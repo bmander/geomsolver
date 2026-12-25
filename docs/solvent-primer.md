@@ -2784,14 +2784,15 @@ document's root:
   surface, where that stands, its area, a point of it and what it meets — never by a number the
   file gave it: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982
   about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. **Choose
-  one by a condition it meets**, in a block over the body you made of it: a point on it, taken off
-  that report, or how it lies.
+  one by a condition it meets**, in a set of the faces of the body you made of it (0.316): a point on
+  it, taken off that report, or how it lies.
 
   ```
   part := solid(bracket)
   p := point
   fix((26mm, 15mm, 10mm)) p                                    // on the hole's wall
-  repeat a in part { when p in a { a round(r: 1mm) part } }    // its rims
+  wall := { a | a in part.faces; p in a }                      // the faces p is on: the wall
+  wall round(r: 1mm) part                                      // its rims
   ```
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
@@ -3149,6 +3150,9 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `repeat a in A { repeat b in B { when b != a { … } } }` | a copy per pair of faces, each made where the two differ |
 | `when c in B and c != a { … }` | made where `c` is one of `B`'s faces and not `a` |
 | `when b != a and b meets a { … }` | made where the two faces share an edge or a corner |
+| `top := { a \| a in part.faces; a perpendicular std.z }` | a set of faces: those of `part` each condition holds of (0.316) |
+| `top round(r: 1mm) part`, `repeat a in top { … }`, `when a not in top { … }` | the set, wherever a path naming faces goes |
+| `q in wall.side` | the side of a set's one surface; E040 where its faces lie on several |
 | `when a parallel std.z { … }` | made where face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
 | `when p in a { … }` | made where the drawn point `p` is on face `a` (0.291) |
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |

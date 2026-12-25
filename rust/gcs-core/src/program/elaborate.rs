@@ -1002,6 +1002,9 @@ fn solids_and_surfaces(
         let unnamed = flat.expansion.face_repeats.iter()
             .any(|abs| res.of.get(abs).is_some_and(|e| e.kind == EntKind::Solid));
         map.unfaced = unnamed || !flat.expansion.directions_wanted.is_empty();
+        if !map.unfaced {
+            made_with(&flat.expansion.face_sets, diags);
+        }
         surfaces::surfaces(sk, res, map, body, skip, diags);
         envelopes::envelopes(sk, res, map, body, generated, held, diags);
         return Ok(());
@@ -1055,9 +1058,27 @@ fn solids_and_surfaces(
     if !unnamed.is_empty() || !drawn.is_empty() {
         return Err(Again::Faces(Named { faces: unnamed, directions: drawn, ..Named::default() }));
     }
+    made_with(&flat.expansion.face_sets, diags);
     surfaces::surfaces(sk, res, map, body, skip, diags);
     envelopes::envelopes(sk, res, map, body, generated, held, diags);
     Ok(())
+}
+
+/// **A set of the faces of a solid made with it** (#993): what stands of the sets no pass could make
+/// (`Expansion::face_sets`) once no more faces are to be named, each said once — the solid is made
+/// only once the set is, and its faces are there only once it is made.  Nothing where something else
+/// was refused, which is why the solid is not there.
+fn made_with(waiting: &[crate::flatten::Waiting], diags: &mut Vec<Diag>) {
+    if diags.iter().any(|d| d.severity() == super::Severity::Error) {
+        return;
+    }
+    for w in waiting {
+        if !diags.iter().any(|d| d.span == w.at && d.code == Code::E003) {
+            diags.push(Diag::new(Code::E003, w.at, None, format!(
+                "`{}` is of the faces of `{1}`, and `{1}` is made with it: a set of faces is of a \
+                 solid made without it", w.called, super::public_path(&w.solid))));
+        }
+    }
 }
 
 /// Whether solid `i` reaches one of `these` among its operands, however far down: another body,

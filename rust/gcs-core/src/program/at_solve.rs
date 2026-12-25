@@ -116,18 +116,21 @@ pub(super) fn unmade(sk: &Sketch, map: &SourceMap, said: &[Diag]) -> Vec<Diag> {
         }
         let Some(e) = map.ent_named(&u.solid).filter(|e| e.kind == EntKind::Solid) else { continue };
         let solid = public_path(&u.solid);
-        let path = |rest: &[String]| public_path(&std::iter::once(u.solid.as_str())
-            .chain(rest.iter().map(String::as_str)).collect::<Vec<_>>().join("."));
-        // a round's `A` and its `B`; `round(r) X` is `X` with itself
+        // a round's `A` and its `B`; `round(r) X` is `X` with itself — and where the round stands
+        // in a block over faces, each copy's `A` a face of that block's (`repeat f in sides { f
+        // round(r: 1mm) part }`), the block's faces are its `A` (#993)
         let (a, b) = match &u.blocks[..] {
             [a] => (a, a),
-            [a, b, ..] => (a, b),
-            [] => continue,
+            [a, rest @ ..] if !rest.is_empty() => {
+                let of: BTreeSet<&String> = a.1.iter().collect();
+                (a, rest.iter().find(|b| b.1.iter().any(|f| !of.contains(f))).unwrap_or(&rest[0]))
+            }
+            _ => continue,
         };
         let between = if a.0 == b.0 {
-            format!("no two of `{}`'s faces meet in an edge of `{solid}`", path(&a.0))
+            format!("no two of `{}`'s faces meet in an edge of `{solid}`", public_path(&a.0))
         } else {
-            format!("`{}` and `{}` meet in no edge of `{solid}`", path(&a.0), path(&b.0))
+            format!("`{}` and `{}` meet in no edge of `{solid}`", public_path(&a.0), public_path(&b.0))
         };
         // the pairs whose edge the word takes: two faces, one of `A` and one of `B` — what else a
         // `when` asked (a corner's third face against a face of its own side, a face against
@@ -146,7 +149,7 @@ pub(super) fn unmade(sk: &Sketch, map: &SourceMap, said: &[Diag]) -> Vec<Diag> {
             if a.1.iter().chain(&b.1).collect::<BTreeSet<_>>().len() != 1 {
                 continue;
             }
-            format!("`{}` is one face, and an edge is where two meet", path(&a.0))
+            format!("`{}` is one face, and an edge is where two meet", public_path(&a.0))
         } else {
             // nothing is said where a pair meets in an edge, or where the boundary cannot say
             let (layers, paths) = bodies.entry(e.i())
@@ -168,7 +171,7 @@ pub(super) fn unmade(sk: &Sketch, map: &SourceMap, said: &[Diag]) -> Vec<Diag> {
                 .find(|blk| blk.1.iter().all(|f| eaten.contains(f.as_str())));
             match (gone, worst) {
                 (Some(blk), _) => format!("none of `{}`'s faces is left on `{solid}`'s \
-                    boundary, the body's other terms having taken them in", path(&blk.0)),
+                    boundary, the body's other terms having taken them in", public_path(&blk.0)),
                 (None, Meeting::Apart) => "they meet nowhere".to_string(),
                 (None, Meeting::Corner) => "they meet only at a corner".to_string(),
                 (None, _) => "they meet only where one goes on tangent into the other, a seam \
@@ -269,14 +272,21 @@ fn along(sk: &Sketch, map: &SourceMap, read: &Read) -> Vec<Diag> {
         let made = w.truth.value();
         let again = w.truth.holds(&|k| now[k]) != made;
         w.reads.iter().zip(now).filter(move |(r, now)| again && *now != r.held())
-            .filter_map(move |(r, _)| Some((w.at, said(r)?, made)))
+            .filter_map(move |(r, _)| Some((w.at, said(r)?, (made, w.set.as_deref()))))
     });
     let turned = turned.map(|(at, (solid, what), made)| (at, solid, (solid, what, made)));
-    grouped(turned).into_iter().map(|(at, (solid, what, made), n)| {
-        let block = if made { "made" } else { "left out" };
+    grouped(turned).into_iter().map(|(at, (solid, what, (made, set)), n)| {
+        let of = match (set, made) {
+            (None, true) => "the `when` over it was decided at the seed, so what it makes is made"
+                .to_string(),
+            (None, false) => "the `when` over it was decided at the seed, so what it makes is left \
+                out".to_string(),
+            (Some(s), true) => format!("the set `{s}` was decided at the seed, so the face is in it"),
+            (Some(s), false) => format!("the set `{s}` was decided at the seed, so the face is left \
+                out of it"),
+        };
         Diag::new(Code::E080, at, None, format!(
-            "`{}`'s {what}{}: the `when` over it was decided at the seed, so what it makes is \
-             {block} — seed the drawing nearer where it solves",
+            "`{}`'s {what}{}: {of} — seed the drawing nearer where it solves",
             public_path(solid), more(n, "face")
         ))
     }).collect()

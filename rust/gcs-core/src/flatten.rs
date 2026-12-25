@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Expansion state stays here; each private module owns one phase of the walk.
 mod values;
+mod queries;
 mod emitted;
 mod expand;
 mod bindings;
@@ -464,6 +465,9 @@ pub struct Expansion {
     /// The solids a block runs over the faces of, whose faces were not given (#183 F4): the
     /// elaborator names them once it has built the solids, and expands again.
     pub face_repeats: BTreeSet<String>,
+    /// Each set of faces not made, its solid's faces not named (#993).  What stands once the
+    /// elaborator can name no more is a set its solid is made with.
+    pub face_sets: Vec<Waiting>,
     /// The plane each face of a solid used as a set is drawn in, under the hidden name its
     /// carrier reads it by (`faces`), for the elaborator to bind once memberships are in.
     pub face_planes: Vec<FacePlane>,
@@ -529,9 +533,9 @@ pub struct Unmade {
     pub at: Span,
     /// The solid, by its absolute name.
     pub solid: String,
-    /// Each block's path past the solid and the faces it ran over (by name from the solid), in
-    /// the order met: a round's `A` then its `B`, once each.
-    pub blocks: Vec<(Vec<String>, Vec<String>)>,
+    /// What each block ran over is called (the path from the solid, or a set of faces' name) and
+    /// its faces (by name from the solid), in the order met: a round's `A` then its `B`, once each.
+    pub blocks: Vec<(String, Vec<String>)>,
     /// Each pair of faces a `when` asked `meets` of (each by its name from the solid), with the
     /// layer it read them in — none where no `when` paired two (one face, paired with itself).
     pub pairs: Vec<([String; 2], usize)>,
@@ -543,7 +547,7 @@ pub struct Unmade {
 /// two solids, or of one not built where the drawing stands).
 #[derive(Default)]
 struct Selecting {
-    blocks: Vec<(String, Vec<String>, Vec<String>)>,
+    blocks: Vec<(String, String, Vec<String>)>,
     pairs: BTreeSet<(String, [String; 2], usize)>,
     /// How many copies' `when`s over faces held: made (#994).
     made: usize,
@@ -668,8 +672,23 @@ impl FaceRead {
 #[derive(Clone, Debug)]
 pub struct WhenRead {
     pub at: Span,
+    /// The set of faces whose conditions it is asked of one face (#993), by its name; `None` for a
+    /// `when`.
+    pub set: Option<String>,
     pub truth: Truth,
     pub reads: Vec<FaceRead>,
+}
+
+/// **A set of faces waiting for its solid's to be named** (#993, `Expansion::face_sets`).
+#[derive(Clone, Debug)]
+pub struct Waiting {
+    /// Its absolute name, `part.faces` one of its own.
+    pub set: String,
+    /// What it is called where it is said.
+    pub called: String,
+    /// The solid, by its absolute name.
+    pub solid: String,
+    pub at: Span,
 }
 
 /// **A `when`'s condition decided** (#763): a truth over what it read of faces (`Read`, each
@@ -1114,6 +1133,8 @@ struct Checks {
 struct Aside {
     /// The blocks waiting for their chain — see `Pending`.
     blocks: Vec<Pending>,
+    /// The sets of faces waiting for their solid's faces, or a set they read — see `queries`.
+    queries: Vec<queries::Query>,
     /// The splines through a chain's corners, waiting for every chain — see `through::Fit`.
     fits: Vec<through::Fit>,
     /// The splines whose items may be curves, waiting for every curve — see `sheets::Sheet`.
@@ -1270,6 +1291,12 @@ struct FaceState {
     /// `Expansion::face_repeats`.
     given: BTreeMap<String, Listed>,
     repeats: BTreeSet<String>,
+    /// Every set of faces met, by its absolute name, and the faces in it once it is made (#993).
+    sets: BTreeMap<String, Option<queries::Members>>,
+    /// Each condition that asked for a set of faces not made: the set, and where it is written.
+    early: Vec<(String, Span)>,
+    /// See `Expansion::face_sets`.
+    waiting: Vec<Waiting>,
     /// See `Expansion::apart`.
     apart: BTreeSet<Apart>,
     /// See `Expansion::pruned`.
@@ -1552,7 +1579,7 @@ impl<'a> Walk<'a> {
             Some(Unmade {
                 at,
                 solid: solid.clone(),
-                blocks: s.blocks.into_iter().map(|(_, rest, listed)| (rest, listed)).collect(),
+                blocks: s.blocks.into_iter().map(|(_, called, listed)| (called, listed)).collect(),
                 pairs: s.pairs.into_iter().map(|(_, faces, layer)| (faces, layer)).collect(),
             })
         }).collect()
@@ -1697,6 +1724,7 @@ impl<'a> Walk<'a> {
             developed: self.developed,
             panels: self.panels,
             face_repeats: self.faces.repeats,
+            face_sets: self.faces.waiting,
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
             curve_places: self.faces.places,
@@ -1728,4 +1756,4 @@ crate::record!(Unbuilt { at, solid, why });
 crate::record!(Unmade { at, solid, blocks, pairs });
 crate::record!(ValueClaimed { text, span, holds, reads });
 crate::record!(Valued { value, dim });
-crate::record!(WhenRead { at, truth, reads });
+crate::record!(WhenRead { at, set, truth, reads });

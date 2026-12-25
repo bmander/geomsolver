@@ -4,6 +4,23 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.316] Sets of faces.** `top := { a | a in part.faces; a perpendicular std.z }` is the set of the
+faces of `part` of which its conditions hold, and is read wherever a path naming faces is: `top
+round(r: 1mm) part`, `repeat a in top`, `a not in top`, `q distance(<= 1mm) top`, a `face`
+argument, a scenario's `fixed top`. The faces are of a solid, of a path (`part.plate.faces`), or of
+another such set, and `part.faces` written alone is all of them. A condition is what a `when` over
+faces asks. So a face of a body a file gives, which has no name to write, is given one: `wall := { a
+| a in part.faces; p in a }`, `plug := solid({ q | q not in wall.side; … })`, where through 0.315 the
+whole edit stood in nested blocks. `.side` of a set whose faces lie on several surfaces is E040; a
+set no face is in is W116, with the face nearest being in it and the condition it breaks; sets of one
+another, or of the faces of a solid made with it, are E003 (#993).
+
+A solid over faces it makes itself (`thin := solid({ q | q in part; q distance(>= 1mm) thin.near
+})`) is E041, where it ended the program. A round in a block over faces (`repeat f in part.drill { f
+round(r: 1mm) part }`) is no longer said to make nothing (W120) where it makes its edges. A member
+`faces` written past a solid, where the solid names no face so, is now this one, where it was a name
+that named nothing.
+
 **[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
 seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
 (§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile

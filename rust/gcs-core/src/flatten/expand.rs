@@ -71,6 +71,7 @@ impl<'a> Walk<'a> {
                 StmtKind::Group(g) => &g.name.text == name,
                 StmtKind::Instance(i) => &i.name.text == name,
                 StmtKind::Set(s) => &s.name.text == name,
+                StmtKind::Faces(s) => &s.name.text == name,
                 StmtKind::Relation(o) => j < k && o.name.as_ref().is_some_and(|n| &n.text == name),
                 _ => false,
             }) || vals.contains_key(name);
@@ -227,6 +228,10 @@ impl<'a> Walk<'a> {
                     let abs = format!("{prefix}{}", set.name.text);
                     self.names.insert(abs.clone());
                     self.set_made(abs, &set.lit, scope, depth, Made { st, path, outer: scope });
+                }
+                // a set of faces: nothing drawn, made once its solid's faces are named (#993)
+                StmtKind::Faces(set) => {
+                    self.faces_met(set, format!("{prefix}{}", set.name.text), scope);
                 }
                 // an energy: each integrand with the scope's numbers written in (#121)
                 StmtKind::Minimize(m) => self.walk_minimize(m, st, scope, vals, path),
@@ -1230,85 +1235,11 @@ impl<'a> Walk<'a> {
             return;
         }
         if b.kind == BlockKind::When {
-            let names = Asked::new(self, scope);
-            let truth = super::values::decided(&b.count, vals, scope, self.units, &names);
-            let decided = truth.as_ref().map(super::Truth::value).map_err(Clone::clone);
-            // faces read apart where the drawing is seeded that alone left the block out, to be
-            // read again where it is solved (#625)
-            let apart = names.apart.take();
-            // and what it read of faces, as first asked (#763), before any asking again: a block
-            // that read one along a direction kept with its condition as a truth over them all,
-            // to be decided again so too
-            let reads = names.reads.take();
-            // what it read of faces, for what the statement selects to be read (#962)
-            let faced = names.faced.get().then(|| {
-                let pairs: Vec<(String, [String; 2], usize)> = reads.iter().filter_map(|r| match r {
-                    super::FaceRead::Meets { solid, faces, layer, .. } => {
-                        Some((solid.clone(), faces.clone(), *layer))
-                    }
-                    _ => None,
-                }).collect();
-                (pairs, reads.iter().any(|r| matches!(r, super::FaceRead::Fixed(_))))
-            });
-            let along = match truth {
-                Ok(truth) if reads.iter()
-                    .any(|r| matches!(r, super::FaceRead::Along(_) | super::FaceRead::Through(_))) => {
-                    Some(super::WhenRead { at: self.faces.at, truth, reads })
-                }
-                _ => None,
-            };
-            let alone = matches!(decided, Ok(false)) && !apart.is_empty() && {
-                names.every.set(true);
-                matches!(super::values::condition(&b.count, vals, scope, self.units, &names),
-                    Ok(true))
-            };
-            let wanted = names.wanted.take();
-            let unread = names.unread.get();
-            let unbuilt = names.unbuilt.take();
-            let across = names.across.take();
-            drop(names);
-            if let Some((pairs, fixed)) = faced {
-                let s = self.faces.selecting.entry(self.faces.at).or_default();
-                s.asked = true;
-                s.made += usize::from(matches!(decided, Ok(true)));
-                s.unsure |= decided.is_err() || fixed;
-                s.pairs.extend(pairs);
-            }
-            if alone {
-                let at = self.faces.at;
-                self.faces.apart.extend(apart.into_iter()
-                    .map(|(solid, faces, layer)| super::Apart { solid, faces, layer, at }));
-            }
-            self.faces.along.extend(along);
-            self.faces.wanted.extend(wanted);
-            if unread {
-                self.faces.unread.insert(b.head);
-            }
-            // a solid not built where the drawing stands: read again where it solves, and its
-            // statement not built if it is not built there either (#994)
-            let at = self.faces.at;
-            for (solid, why) in unbuilt {
-                self.faces.unread.insert(at);
-                let u = super::Unbuilt { at, solid, why };
-                if !self.faces.unbuilt.contains(&u) {
-                    self.faces.unbuilt.push(u);
-                }
-            }
-            match decided {
-                Ok(true) => {
-                    // a frame of its own over the numbers around it, which it shares (#405)
-                    let mut sub = Vals::over(scope.vals.clone());
-                    self.body(&b.body, scope, &mut sub, path, depth + 1);
-                }
-                Ok(false) => {}
-                // faces of two solids asked whether they meet: said by the elaborator, which
-                // knows the bodies, at the document's statement (#961)
-                Err(_) if let Some(across) = across => {
-                    if !self.faces.across.iter().any(|a| a.at == across.at) {
-                        self.faces.across.push(across);
-                    }
-                }
-                Err((code, message)) => self.once(code, b.head, message),
+            let heard = self.ask_faces(&[&b.count], vals, scope, None);
+            if self.hear(heard, b.head, None) == Some(true) {
+                // a frame of its own over the numbers around it, which it shares (#405)
+                let mut sub = Vals::over(scope.vals.clone());
+                self.body(&b.body, scope, &mut sub, path, depth + 1);
             }
             return;
         }
@@ -2383,7 +2314,7 @@ impl Walk<'_> {
     /// The solid a face is listed by, its name from that solid and its path, by what the face
     /// stands for (`disc.opening.rim`): the faces the elaborator gave the walk, looked up by name
     /// (`FaceState::index`), so a `when` costs the same over a body of any size.
-    fn face<'s>(&'s self, abs: &'s str)
+    pub(super) fn face<'s>(&'s self, abs: &'s str)
         -> Option<(&'s str, &'s str, &'s crate::solid::faces::FacePath, &'s super::Listed)> {
         // a solid's name is a prefix of its faces': each prefix ending at a dot, the shortest
         // first, as the solids are ordered
@@ -2416,34 +2347,16 @@ impl Walk<'_> {
         let over = b.over.as_ref()?;
         let [only] = &b.body[..] else { return None };
         let StmtKind::Block(when) = &only.kind else { return None };
-        if when.kind != BlockKind::When || b.joint.is_some() || listed.len() < 2 {
+        if when.kind != BlockKind::When || b.joint.is_some() {
             return None;
         }
         let var = over.var.text.as_str();
         let cond = crate::expr::parse_condition_in(&when.count, self.units).ok()?;
         let other = met_by(&cond, var)?;
-        let sc = self.pending_scope(p);
-        let names = Asked::new(self, &sc);
-        let y = super::values::Names::stands(&names, other)?;
-        drop(names);
-        let (of, ry, py, given) = self.face(&y)?;
-        if of != solid {
-            return None;
-        }
-        let layered = given.read.as_ref().ok()?;
         // the use a copy stands in is read off its prefix up to the block's own key (`use_key`),
         // so every copy reads its pair in the layer the first does
-        let at = format!("{}0.", super::keys::block(sc.prefix(), p.st.id.0));
-        let index = self.faces.index.get(solid)?;
-        let mut apart = Vec::new();
-        for (k, rz) in listed.iter().enumerate().skip(1) {
-            let pz = &given.paths[*index.get(rz)?];
-            let layer = given.layers.layer(&at, &[py, pz]);
-            if !layered.meets(layer).meets(ry, rz) {
-                apart.push((k as u32, layer as u32));
-            }
-        }
-        (!apart.is_empty()).then(|| (ry.to_string(), apart))
+        let sc = self.pending_scope(p);
+        self.apart_from(other, &sc, &Self::copy_prefix(&sc, p.st.id.0), solid, listed)
     }
 
     /// **The pairs a block over a solid's faces read apart and made no copy of, kept** (#994):
@@ -2493,7 +2406,7 @@ impl Walk<'_> {
         let head = format!("`{text}` over {faces} of `{of}`");
         let meets = self.faces.given.get(solid).and_then(|g| {
             let read = g.read.as_ref().ok()?;
-            let at = format!("{}0.", super::keys::block(self.pending_scope(p).prefix(), p.st.id.0));
+            let at = Self::copy_prefix(&self.pending_scope(p), p.st.id.0);
             Some(read.meets(g.layers.layer(&at, &[])))
         });
         // each face's neighbours among those listed, by place, where the boundary says of all
@@ -2536,7 +2449,7 @@ impl Walk<'_> {
 
 /// The face `y` a condition asks `var meets y` (or `y meets var`) of, among the conditions it
 /// joins by `and` — the first such, as the walk reads them — where `y` is not `var` itself.
-fn met_by<'c>(c: &'c crate::expr::Cond, var: &str) -> Option<&'c str> {
+pub(super) fn met_by<'c>(c: &'c crate::expr::Cond, var: &str) -> Option<&'c str> {
     use crate::expr::Cond;
     match c {
         Cond::And(a, b) => met_by(a, var).or_else(|| met_by(b, var)),
@@ -2546,33 +2459,46 @@ fn met_by<'c>(c: &'c crate::expr::Cond, var: &str) -> Option<&'c str> {
     }
 }
 
+/// A name standing for a face while a set of faces asks its conditions of it (`Walk::make_set`),
+/// as a block's copy calls its face by an alias.
+#[derive(Clone, Copy)]
+pub(super) struct Bound<'b> {
+    pub name: &'b str,
+    /// The face, by its absolute name.
+    pub face: &'b str,
+}
+
 /// What a `when` asks of names that are not numbers (#267), answered by the walk as it stands
 /// where the block is met: the aliases made so far — a face a copy runs over among them — read
 /// only for the names a condition asks of (`resolve::Lazy`).
-struct Asked<'w, 'a> {
+pub(super) struct Asked<'w, 'a> {
     walk: &'w Walk<'a>,
     scope: &'w Scope,
+    /// The face a set asks its conditions of, and the scope its name is read in: the root's.
+    bound: Option<(Bound<'w>, Scope)>,
     alias: super::resolve::Lazy<'w, 'a>,
     /// Every pair of faces `meets` read apart (#625): the solid, and each face by its name from it.
-    apart: std::cell::RefCell<Vec<(String, [String; 2], usize)>>,
+    pub(super) apart: std::cell::RefCell<Vec<(String, [String; 2], usize)>>,
     /// Whether every two faces are read as meeting: the condition asked again, to tell whether
     /// the pairs read apart are what left the block out.
-    every: std::cell::Cell<bool>,
+    pub(super) every: std::cell::Cell<bool>,
     /// Every read of faces (#763), `meets`, `parallel` and a point `in` one alike, in the order asked.
-    reads: std::cell::RefCell<Vec<super::FaceRead>>,
+    pub(super) reads: std::cell::RefCell<Vec<super::FaceRead>>,
     /// Every direction, and every point, asked of that the walk was not given.
-    wanted: std::cell::RefCell<Vec<String>>,
+    pub(super) wanted: std::cell::RefCell<Vec<String>>,
     /// Whether a `when` held a face against a direction of a solid whose boundary was not built
     /// where the drawing stood (#948): its E103 deferred, read again where it solves.
-    unread: std::cell::Cell<bool>,
+    pub(super) unread: std::cell::Cell<bool>,
     /// Each solid `meets` was asked of whose boundary is not built where the drawing stands, and
     /// why (#994): read again where it solves, and its statement not built if it is not there.
-    unbuilt: std::cell::RefCell<Vec<(String, String)>>,
+    pub(super) unbuilt: std::cell::RefCell<Vec<(String, String)>>,
     /// Whether the condition read a face at all — compared one with another, or asked whether
     /// two meet or how one lies (#962).
-    faced: std::cell::Cell<bool>,
+    pub(super) faced: std::cell::Cell<bool>,
     /// The first two faces of two solids `meets` was asked of (#961), refused.
-    across: std::cell::RefCell<Option<super::Across>>,
+    pub(super) across: std::cell::RefCell<Option<super::Across>>,
+    /// The first set of faces asked for that is not made (#993).
+    pub(super) unmade: std::cell::RefCell<Option<String>>,
 }
 
 /// The most aliases a walk may have made for `Asked` to hold each answer to the walk's whole table
@@ -2581,10 +2507,11 @@ struct Asked<'w, 'a> {
 const CHECKED: usize = 512;
 
 impl<'w, 'a> Asked<'w, 'a> {
-    fn new(walk: &'w Walk<'a>, scope: &'w Scope) -> Self {
+    pub(super) fn new(walk: &'w Walk<'a>, scope: &'w Scope, bound: Option<Bound<'w>>) -> Self {
         Asked {
             walk,
             scope,
+            bound: bound.map(|b| (b, Scope::absolute())),
             alias: super::resolve::Lazy::new(walk),
             apart: Default::default(),
             every: Default::default(),
@@ -2594,6 +2521,7 @@ impl<'w, 'a> Asked<'w, 'a> {
             unbuilt: Default::default(),
             faced: Default::default(),
             across: Default::default(),
+            unmade: Default::default(),
         }
     }
 
@@ -2619,11 +2547,19 @@ impl<'w, 'a> Asked<'w, 'a> {
 
     /// `ask` of `name`, through the aliases read lazily.
     fn ask<T: PartialEq + std::fmt::Debug>(&self, name: &str,
-        ask: impl Fn(&Ref, &dyn super::resolve::Aliases) -> T) -> T {
-        let r = Ref::dotted(name, Span::default());
-        let found = ask(&r, &self.alias);
+        ask: impl Fn(&Ref, &Scope, &dyn super::resolve::Aliases) -> T) -> T {
+        // a set's own name for the face it asks of is that face, whatever else is called so
+        let own = self.bound.as_ref().and_then(|(b, sc)| match name.strip_prefix(b.name)? {
+            rest if rest.is_empty() || rest.starts_with('.') => Some((format!("{}{rest}", b.face), sc)),
+            _ => None,
+        });
+        let (r, sc) = match &own {
+            Some((face, sc)) => (Ref::dotted(face, Span::default()), *sc),
+            None => (Ref::dotted(name, Span::default()), self.scope),
+        };
+        let found = ask(&r, sc, &self.alias);
         if cfg!(debug_assertions) && self.walk.aliases.len() <= CHECKED {
-            assert_eq!(found, ask(&r, &self.walk.alias_table()), "`{name}`");
+            assert_eq!(found, ask(&r, sc, &self.walk.alias_table()), "`{name}`");
         }
         found
     }
@@ -2631,7 +2567,7 @@ impl<'w, 'a> Asked<'w, 'a> {
 
 impl super::values::Names for Asked<'_, '_> {
     fn stands(&self, name: &str) -> Option<String> {
-        let stands = self.ask(name, |r, alias| self.walk.stands_for(r, self.scope, alias));
+        let stands = self.ask(name, |r, sc, alias| self.walk.stands_for(r, sc, alias));
         // a face compared with another (`b != a`) is a face read (#962)
         if !self.faced.get() && stands.as_deref().is_some_and(|s| self.face(s).is_some()) {
             self.faced.set(true);
@@ -2640,11 +2576,20 @@ impl super::values::Names for Asked<'_, '_> {
     }
 
     fn faces(&self, name: &str) -> Option<Vec<String>> {
-        self.ask(name, |r, alias| self.walk.faces_named(r, self.scope, alias))
+        self.ask(name, |r, sc, alias| self.walk.faces_named(r, sc, alias))
     }
 
     fn among(&self, me: &str, name: &str) -> Option<bool> {
-        self.ask(name, |r, alias| self.walk.among(me, r, self.scope, alias))
+        self.ask(name, |r, sc, alias| {
+            let among = self.walk.among(me, r, sc, alias);
+            if among.is_none() {
+                let set = self.walk.look(alias).find(r, sc).map(|(abs, _)| abs)
+                    .filter(|abs| self.walk.is_face_set(abs));
+                let mut unmade = self.unmade.borrow_mut();
+                *unmade = unmade.take().or(set);
+            }
+            among
+        })
     }
 
     /// Faces of one solid by its `Meets`, read where the drawing is seeded; of one whose boundary
@@ -2755,7 +2700,7 @@ impl super::values::Names for Asked<'_, '_> {
     }
 
     fn past(&self, name: &str) -> Option<String> {
-        self.ask(name, |r, alias| self.walk.past_a_face(r, self.scope, alias))
+        self.ask(name, |r, sc, alias| self.walk.past_a_face(r, sc, alias))
     }
 
     fn running(&self, name: &str) -> bool {

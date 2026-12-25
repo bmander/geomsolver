@@ -39,6 +39,66 @@ pub fn readers_of(sk: &Sketch, body: usize) -> BTreeSet<usize> {
     (0..sk.solids.len()).filter(|&i| reads_faces_of(sk, i, body)).collect()
 }
 
+/// **A solid over faces it makes** (#993): a region that reads the faces of a body made with it —
+/// its own, or another's that is — whose boundary would be read to make that boundary.  Never a
+/// term of the body it reads: a body's readers are taken out of what they read (`without`), so a
+/// round of `part`'s edges acts on `part`.  The first found, or none.
+pub fn reads_itself(sk: &Sketch) -> Option<usize> {
+    // the bodies whose faces region `r` reads
+    let read = |r: usize| -> Vec<usize> {
+        let SolidDef::Region { terms, .. } = &sk.solids[r].def else { return Vec::new() };
+        let of: BTreeSet<usize> = terms.iter().flat_map(|t| t.shape.entities())
+            .filter(|e| e.kind == crate::model::EntKind::Solid && e.i() < sk.solids.len())
+            .map(|e| e.i()).collect();
+        of.into_iter().collect()
+    };
+    // the regions that read faces and make the body `b` as its readers read it
+    let made_of = |b: usize| -> Vec<usize> {
+        let late = readers_of(sk, b);
+        let (mut pending, mut seen, mut out) = (vec![b], BTreeSet::new(), Vec::new());
+        while let Some(s) = pending.pop().filter(|s| *s < sk.solids.len()) {
+            if (s != b && late.contains(&s)) || !seen.insert(s) {
+                continue;
+            }
+            if matches!(sk.solids[s].def, SolidDef::Region { .. }) && !read(s).is_empty() {
+                out.push(s);
+            }
+            pending.extend(sk.solids[s].operands().into_iter().map(|o| o as usize));
+        }
+        out
+    };
+    // each body the regions read is walked once, what it is made of read in turn, and a body
+    // reached again on its own walk is read to be made
+    let mut walked = vec![false; sk.solids.len()];
+    for r in 0..sk.solids.len() {
+        for b in read(r) {
+            if walked[b] {
+                continue;
+            }
+            let mut walk: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
+            let next = |b: usize| -> Vec<(usize, usize)> {
+                made_of(b).into_iter().flat_map(|r| read(r).into_iter().map(move |c| (r, c))).collect()
+            };
+            walked[b] = true;
+            walk.push((b, next(b)));
+            while let Some((_, left)) = walk.last_mut() {
+                let Some((by, c)) = left.pop() else {
+                    walk.pop();
+                    continue;
+                };
+                if walk.iter().any(|(on, _)| *on == c) {
+                    return Some(by);
+                }
+                if !walked[c] {
+                    walked[c] = true;
+                    walk.push((c, next(c)));
+                }
+            }
+        }
+    }
+    None
+}
+
 /// Whether solid `i` reads the faces of `body` (`readers_of`'s test): a region whose terms read
 /// them, or a body other than `body` whose stock does, so every term it has acts on what they
 /// read.  A body's layer stands on the layer beneath, whose faces are its own, so reads nothing.
@@ -191,6 +251,16 @@ impl ListedFaces {
         let (_, own) = self.faces.iter().find(|(name, _)| name == face)?;
         let Some(own) = own else { return Some(Err(lays::ROUNDS_OWN.to_string())) };
         Some(Ok(own.iter().map(|&k| self.read.patch_distance(k, p)).fold(f64::INFINITY, f64::min)))
+    }
+
+    /// Whether the faces named `named` lie on one surface, the same way out (`same_surface`):
+    /// nothing to tell apart in one face, however many pieces it is in.
+    pub fn one_surface(&self, named: &[String]) -> bool {
+        let own = |name: &String| self.faces.iter().find(|(n, _)| n == name)
+            .and_then(|(_, own)| own.as_deref()).and_then(|own| own.first().copied());
+        let mut on = named.iter().filter_map(own);
+        let Some(first) = on.next() else { return true };
+        named.len() < 2 || on.all(|fi| self.read.same_surface(fi, first))
     }
 
     /// The faces `listed` of solid `body`, or `None` where its boundary is not read here: a body

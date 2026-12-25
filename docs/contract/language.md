@@ -459,6 +459,38 @@ none (#993)**: `a.side`, or any step past a whole face's name, on either side of
 naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
 and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
+**A set of faces ([0.316], #993).** `top := { a | a in part.faces; a perpendicular std.z }` is a
+statement of its own (`StmtKind::Faces`, `syntax::FaceSet`), told from a set of points by its first
+statement alone (`words::faces_at`, asked by the parser, the notation and every lookahead), its other
+statements kept as conditions' text, as a `when`'s is, so the notation lowers none of them.
+**It asks what a block asks, by the block's own code** (`flatten/queries.rs`): `Walk::ask_faces`
+decides a condition and `Walk::hear` keeps what it read, for a `when` and for a set alike, so a
+member is read in its layer, read apart, read again where the drawing solves and said where it still
+turns (E080, naming the set, `WhenRead::set`) as a copy is.  The bound name is an override in
+`Asked` (`expand::Bound`), no alias a face, and `a meets b` in a condition prunes as a block's does
+(`apart_from`): a set is made in the faces its solid lists, never their square.  **It is made as
+soon as it can be, and once**: where the walk meets it, or with the pending blocks
+(`settle_queries`, before each is expanded), so one may be of a set written after it; a try that
+does not make it keeps nothing.  Its solid's faces not named, it waits (`Waiting`) and is *unmade*:
+what reads it is unmade with it that pass and nothing said (`unmade_by_refusal`) — but for a solid's
+term over its own faces, made without it, whose faces those are (`Read::only_of`).  What still waits
+when no more is to be named is of a solid made with it, **E003** (`elaborate::made_with`); sets of
+one another are E003 (`last_queries`); a region over the faces of a body made with it is E041
+(`solid::faces::reads_itself`, a body's own readers exempt as `without` takes them out), which
+overflowed the stack through 0.315.
+**It is read as the faces in it, wherever a path is** (`queries::Read`, in `resolve::rewrite`): one
+face as that face's own path, so nothing downstream tells the set from the path (the recognisers
+included); several as `Seg::Faces`, and past the resolver `model::Named::Set`, a face each path
+matches being named (`FacePath::named_by`).  A block, a condition and a set read one listing
+(`Walk::listing`), and a member keeps its place in the solid's list.  `.faces` past a path is that
+path (`past_faces`), unless a face the solid lists is so named.  `.side` is one surface's
+(`ListedFaces::one_surface`, `BodyFaces::same_surface`): of several, E040, whichever way the side is
+written.  **An empty set is said once, at the set** (W116, `holds_none`: the face breaking the fewest
+conditions, and which), or left to W122 where a point is on none of the faces it asked; an operand
+over none is E080.  A round inside a block over faces is judged by the block's faces and the round's
+other operand (`at_solve::unmade`), so a copy that makes its edges is never W120.  Gate:
+`tests/faces_queried.rs`, each case over one body drawn and given.
+
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
 to, and stops every body (`Walk::overflowed`); the elaborator builds nothing of the expansion

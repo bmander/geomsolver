@@ -1025,6 +1025,12 @@ impl<'a> P<'a> {
         let mark = self.in_place.len();
         let kind = match word.as_deref() {
             // `ball := { p | p distance(12mm) c }` — a set, the points its body holds (§6.21)
+            // `top := { a | a in part.faces; a parallel z }` — a set of faces (#993)
+            None if words::faces_at(&self.t, self.i).is_some() => {
+                let set = self.face_set(name)?;
+                self.end_of_stmt();
+                StmtKind::Faces(set)
+            }
             None if self.set_ahead() => {
                 let lit = self.set_lit(next_id)?;
                 self.end_of_stmt();
@@ -2313,7 +2319,10 @@ impl<'a> P<'a> {
         let key = |prefix: &str| Name { text: format!("#{prefix}{at}"), span: Span::at(at) };
         let mut faces = Vec::new();
         let mut sets: Vec<InPlace> = Vec::new();
-        let (name, kind) = if self.set_ahead() {
+        let (name, kind) = if words::faces_at(&self.t, self.i).is_some() {
+            let name = key("s");
+            (name.clone(), StmtKind::Faces(self.face_set(name)?))
+        } else if self.set_ahead() {
             let name = key("s");
             let lit = self.set_lit(next_id)?;
             (name.clone(), StmtKind::Set(crate::syntax::SetDecl { name, lit }))
@@ -2391,10 +2400,56 @@ impl<'a> P<'a> {
         set_at(&self.t, i).is_some()
     }
 
+    /// `{ a | a in X.faces; condition … }` (`words::faces_at`), called `name`: the faces it is of,
+    /// then each condition's text, to the closing brace.
+    fn face_set(&mut self, name: Name) -> Option<crate::syntax::FaceSet> {
+        let lo = self.here().lo as usize;
+        let (first, past) = words::faces_at(&self.t, self.i)?;
+        self.i = first;
+        let bound = self.ident()?;
+        self.i += 1; // `in`
+        let end = self.t.split_off(past);
+        let of = self.refr();
+        self.t.extend(end);
+        let of = of?;
+        self.i = past + 2; // `.faces`
+        let mut conds = Vec::new();
+        loop {
+            self.skip_ends();
+            if self.done() {
+                self.fail_at(Span::new(lo, self.prev_hi()), "a set of faces is not closed: `}`");
+                return None;
+            }
+            if self.eat_p('}') {
+                break;
+            }
+            let from = self.here().lo as usize;
+            let mut depth = 0i32;
+            while !self.done() {
+                match self.peek() {
+                    Some(Tok::P('(' | '[' | '{')) => depth += 1,
+                    Some(Tok::P('}')) if depth == 0 => break,
+                    Some(Tok::P(')' | ']' | '}')) => depth -= 1,
+                    Some(Tok::Nl) if depth == 0 => break,
+                    _ => {}
+                }
+                self.i += 1;
+            }
+            let text = self.text_from(from).split_whitespace().collect::<Vec<_>>().join(" ");
+            conds.push((text, Span::new(from, self.prev_hi())));
+        }
+        Some(crate::syntax::FaceSet { name, bound, of, conds, span: Span::new(lo, self.prev_hi()) })
+    }
+
     /// `{ p | statement … }` — the bound point, then the body through the closing brace, each
     /// statement as a braced body's (§6.21).
     fn set_lit(&mut self, next_id: &mut u32) -> Option<SetLit> {
         let lo = self.here().lo as usize;
+        if words::faces_at(&self.t, self.i).is_some() {
+            self.fail("a set of faces is named where it is read, `top := { a | a in part.faces; … \
+                       }`: a component's set, and one a solid is made of, is a set of points");
+            return None;
+        }
         self.i += 1; // `{`
         self.skip_ends();
         let bound = self.ident()?;
