@@ -312,6 +312,14 @@ impl SourceMap {
         }
     }
 
+    /// Constraint `id` is no more: what made it made the rest.
+    pub(super) fn forget_constraint(&mut self, id: u32) {
+        self.of_constraint.remove(&id);
+        for m in self.made.values_mut() {
+            m.retain(|x| *x != Made::Con(id));
+        }
+    }
+
     pub(super) fn record(&mut self, st: &crate::ir::Statement, what: Made) {
         let site = Site { stmt: st.id, span: st.span, path: InstPath(st.path.clone()) };
         match what {

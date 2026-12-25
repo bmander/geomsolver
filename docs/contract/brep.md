@@ -34,7 +34,8 @@ test of `rust/gcs-core/tests`.
 `--stl-backend occt` / `SOLVENT_KERNEL=occt` (the oracle, of static solids alone: swept cuts are this
 kernel's, #699 F; refused in a build without OCCT), its STEP
 checked by `step_check` against `Solid::of`. `gcs-cli tests/brep_oracle.rs` builds every corpus
-recipe node both ways (where OCCT is off the bar a closed form or OCCT's own declaration decides: a
+recipe node both ways, OCCT handed the node and what it is built of and nothing else
+(`alone`: it stops at the first node it does not build) (where OCCT is off the bar a closed form or OCCT's own declaration decides: a
 whole revolution of lines and arcs is held to Pappus, `pappus`; a Boolean whose edges OCCT declares
 far coarser than its operands' — two tori touching in the hypoid's tooth space — to that tolerance
 times its area, ours rebuilt at tolerances ten times either way within 1e-9, `rebuilt`; a general
