@@ -12,8 +12,8 @@ contract file conflicts with it, the rule is the defect.
 
 **Start here.** Asked to *draw* something — a sketch, constraints, why a figure will not solve —
 read [`docs/solvent-primer.md`](docs/solvent-primer.md) first: the language as the implementation
-accepts it. `solvent-spec.md` is the normative specification but specifies constructs that do not
-parse yet (`hint` as a statement, `path`), so write from the primer.  Asked to work on the
+accepts it. `solvent-spec.md` is the normative specification but specifies a construct that does not
+parse yet (`hint` as a statement), so write from the primer.  Asked to work on the
 *solver* — kernels, diagnosis, decomposition, the bindings, the app — this file and the topic
 files it lists are the contract, and `gcs-solver-program.md` is the staged program it is built to.
 

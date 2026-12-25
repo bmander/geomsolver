@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.302] §10's `path` is retired** (#338). `path outline: ccw = a -> b ~C~ c`, a named and oriented
+traversal of points already declared, was in the specification from 0.1 and parsed by nothing. A
+contour is a chain (§6.6): bound to a name, closed by `-> close`, an arc walked clockwise by
+`arc(sense: cw)`, and carried from copy to copy by a block's body that ends mid-joint. `rev` is no
+keyword, and E011, E012 and E013 are withdrawn. No document changes. Two spellings asked for beside it
+are not added, the language having both: a line's direction from the view's `u`, which is
+`std.x angle(30deg) ab`, and a step `from:` a line or a point, which is `from: along.axes` with
+`along := std.Turned(ab.p1, ab.p2)`.
+
 **[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
 `clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
 deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,
