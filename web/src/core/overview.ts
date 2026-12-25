@@ -11,8 +11,8 @@ import { core, takeJson } from './wasm.js';
 
 /** What a scene item *is*, so a front end can ink them apart: a pane of the glass box, a plane's
  *  own axes at its origin, a view's geometry standing on its plane, a set drawn from a point on
- *  it (which no entity owns), or an edge of the reconstructed object. */
-export type Part = 'face' | 'axis' | 'drawn' | 'set' | 'solid' | 'shell';
+ *  it, a curve or a surface (which no entity owns), or an edge of the reconstructed object. */
+export type Part = 'face' | 'axis' | 'drawn' | 'set' | 'surface' | 'solid' | 'shell';
 
 export interface Item {
   part: Part;
@@ -54,9 +54,12 @@ export function overview(
   return takeJson<Scene>(core().gcs_overview_json(sk.handle, unit, az, el, shaded ? 1 : 0));
 }
 
-/** One polyline of the scene **in space**, before any projection. */
+/** One polyline of the scene **in space**, before any projection — or a surface, whose corners
+ *  `pts` are: the normal at each, three numbers a corner, and three corners a triangle. */
 export interface Item3 extends Omit<Item, 'pts' | 'shade'> {
   pts: [number, number, number][];
+  normals?: number[];
+  tris?: number[];
 }
 
 /** **The scene as it stands in space**, for a renderer with a camera of its own.

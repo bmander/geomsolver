@@ -28,7 +28,11 @@
 //!   march proposes; the predicate is the set.
 //! - *What the body makes* goes with the point: points and circles of its own, places on curves, and
 //!   the directions along a set a foot on it is square to (`Spread`).
-//! - A **surface** is not traced (`Why::Surface`).
+//! - A **surface** is no curve (`Why::Surface`), and is meshed from the point (`sheet`).
+
+mod sheet;
+
+pub use sheet::{beyond, meshed, sheets, Sheet};
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -274,7 +278,7 @@ impl<'s> Local<'s> {
             }
         }
         let firm = unknowns.len();
-        let size = sk.extent();
+        let size = reach(sk);
         let mut rows = Vec::new();
         let mut limits = Vec::new();
         for c in &stated {
@@ -928,9 +932,21 @@ fn along(pts: &[P3]) -> Vec<f64> {
     at
 }
 
+/// The drawing's size, what stands in space measured where it stands: `extent` reads a page, on which
+/// a drawing going up has none.
+fn reach(sk: &Sketch) -> f64 {
+    let at: Vec<P3> = (0..sk.points.len())
+        .filter(|&p| sk.points[p].z.is_some()).map(|p| sk.world_point(p)).collect();
+    let across = |k: usize| {
+        let on = at.iter().map(|w| w[k]);
+        on.clone().fold(f64::NEG_INFINITY, f64::max) - on.fold(f64::INFINITY, f64::min)
+    };
+    (0..3).map(across).fold(sk.extent(), f64::max)
+}
+
 /// What a trace reads: the numbers its statements do, where the point stands, and the size.
 fn key(sk: &Sketch, u: &SetUse) -> Vec<f64> {
-    let mut k = vec![sk.extent()];
+    let mut k = vec![reach(sk)];
     k.extend(sk.world_point(u.point as usize));
     for e in std::iter::once(EntRef::point(u.point as usize)).chain(u.made.iter().copied()) {
         k.extend(sk.own_params(e).iter().map(|&p| sk.params[p as usize].value));
@@ -1016,6 +1032,11 @@ fn on(l: &Local, piece: &Piece, w: P3) -> bool {
 /// point, so one found is there, and one not found is not said to be nowhere.
 pub fn elsewhere(sk: &Sketch, i: usize, piece: &Piece) -> Option<P3> {
     let l = Local::new(sk, &sk.set_uses[i]).ok()?;
+    about(&l, &|w| piece.passes(w))
+}
+
+/// The nearest place on the set found from a grid about the point that `known` does not hold.
+fn about(l: &Local, known: &dyn Fn(P3) -> bool) -> Option<P3> {
     let (home, d) = (l.home(), l.axes.len());
     let w0 = l.world(&home);
     let m: usize = if d == 2 { 13 } else { 5 };
@@ -1030,7 +1051,7 @@ pub fn elsewhere(sk: &Sketch, i: usize, piece: &Piece) -> Option<P3> {
         let w = l.world(&z);
         let away = distance(w, w0);
         // what an open piece was cut at runs on past it, and is no other
-        if away > 0.9 * REACH * l.size || piece.passes(w) || best.is_some_and(|(b, _)| b <= away) {
+        if away > 0.9 * REACH * l.size || known(w) || best.is_some_and(|(b, _)| b <= away) {
             continue;
         }
         best = Some((away, w));

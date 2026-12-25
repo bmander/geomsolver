@@ -5,7 +5,7 @@ use crate::common::{ent, read_solved};
 use gcs_core::program::Elaborated;
 use gcs_core::model::Sketch;
 use gcs_core::report::set_texts;
-use gcs_core::set_trace::{elsewhere, pieces, traced, Ends, Piece, Stop, Why, HELD};
+use gcs_core::set_trace::{elsewhere, pieces, sheets, traced, Ends, Piece, Sheet, Stop, Why, HELD};
 use gcs_core::space::{cross, distance, dot, norm, sub};
 
 /// The one piece a drawing shows, or why there is none.
@@ -203,11 +203,11 @@ fn a_crossing_is_refused_with_its_place() {
 }
 
 #[test]
-fn a_surface_and_a_lone_place_are_refused_by_name() {
+fn a_surface_and_a_lone_place_are_no_curves() {
     let (e, sk, p) = only("c := point\nfix((0, 0, 0)) c\nS := { p | p distance(30mm) c }\n\
                            q := point hint((10, 20, 0))\nq in S\n");
     assert_eq!(p, Err(Why::Surface));
-    assert!(said(&e, &sk)[0].starts_with("set S: not drawn: it is no curve"));
+    assert_eq!(said(&e, &sk), ["set S: a closed surface, drawn from `q`"]);
     // and one whose body makes a point of its own: a cylinder by its foot on the axis
     let (_, _, p) = only("a := point\nb := point\nfix((0, 0, 0)) a\nfix((10, 0, 30)) b\n\
                           ax := line(a, b)\nS := { p |\n  f := point\n  f coincident ax\n  \
@@ -392,4 +392,120 @@ fn a_traced_set_is_drawn_saved_and_copied() {
     let mut hidden = sk.clone();
     hidden.set_hidden([ent(&e, "q")], []);
     assert!(of(&hidden).is_empty());
+}
+
+/// The one surface a drawing shows.
+fn surface(src: &str) -> (Elaborated, Sketch, Sheet) {
+    let (e, sk) = read_solved(src);
+    let found = sheets(&sk);
+    assert_eq!(found.len(), 1, "one surface drawn: {:?}", said(&e, &sk));
+    let sheet = found[0].1.as_ref().clone().expect("a surface");
+    (e, sk, sheet)
+}
+
+/// Its area, each corner having been held to `f` and each triangle to face the way its corners say;
+/// and how many of its edges one triangle has, none having more than two.
+fn covered(sk: &Sketch, s: &Sheet, f: impl Fn([f64; 3]) -> f64) -> (f64, usize) {
+    for &w in &s.pts {
+        assert!(f(w).abs() <= 4.0 * HELD * sk.extent().max(30.0), "{w:?} is off by {}", f(w));
+    }
+    let mut edges = std::collections::BTreeMap::new();
+    let mut area = 0.0;
+    for t in &s.tris {
+        let p = t.map(|i| s.pts[i as usize]);
+        let face = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+        assert!(t.iter().all(|&i| dot(face, s.normals[i as usize]) > 0.0));
+        area += 0.5 * norm(face);
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *edges.entry((a.min(b), a.max(b))).or_insert(0) += 1;
+        }
+    }
+    assert!(edges.values().all(|&n| n <= 2));
+    (area, edges.values().filter(|&&n| n == 1).count())
+}
+
+const TAU: f64 = std::f64::consts::TAU;
+const AXIS: &str = "a := point\nb := point\nfix((0, 0, -30)) a\nfix((0, 0, 0)) b\nax := line(a, b)\n";
+
+#[test]
+fn a_surface_that_closes_is_meshed_whole_and_shut() {
+    // larger than the drawing: a closed one is drawn whole, as a closed curve is
+    let (_, sk, s) = surface("c := point\nfix((0, 0, 0)) c\nS := { p | p distance(30mm) c }\n\
+                              q := point hint((10, 20, 0))\nq in S\n");
+    let (area, open) = covered(&sk, &s, |w| norm(w) - 30.0);
+    assert!(s.closed() && open == 0);
+    close_to(area, 2.0 * TAU * 900.0, 25.0);
+    // the way the distance grows: outward
+    assert!(s.pts.iter().zip(&s.normals).all(|(&p, &n)| dot(p, n) > 29.9));
+}
+
+/// The drawing's size is measured where it stands: this one is a line on the page.
+#[test]
+fn a_bound_ends_a_surface_where_it_says() {
+    let (e, sk, s) = surface("c := point\nd := point\nfix((0, 0, 0)) c\nfix((0, 0, 20)) d\n\
+                              N := { p | p distance(<= 30mm) d }\n\
+                              S := { p | p distance(30mm) c; p in N }\n\
+                              q := point hint((0, 1, 30))\nq in S\n");
+    let (area, open) = covered(&sk, &s, |w| norm(w) - 30.0);
+    // a cap 20mm high
+    close_to(area, TAU * 30.0 * 20.0, 10.0);
+    assert!(s.bound && !s.past && s.lost.is_empty() && open > 0);
+    assert!(s.pts.iter().all(|&w| distance(w, [0.0, 0.0, 20.0]) <= 30.0 + 1e-6));
+    assert_eq!(said(&e, &sk), ["set S: a surface with an edge, drawn from `q`"]);
+}
+
+/// What a body makes goes with each corner: a cylinder by its foot on the axis, cut at the
+/// drawing's reach of the point.
+#[test]
+fn a_surface_whose_body_makes_points_is_meshed() {
+    let (e, sk, s) = surface(&format!(
+        "{AXIS}S := {{ p |\n  f := point\n  f coincident ax\n  g := line(p, f)\n  \
+         g perpendicular ax\n  p distance(12mm) f\n}}\nq := point hint((14, 3, -9))\nq in S\n"));
+    let (_, open) = covered(&sk, &s, |w| w[0].hypot(w[1]) - 12.0);
+    assert!(s.past && !s.bound && s.lost.is_empty() && open > 0);
+    // both sides of it, though the point is on one
+    let q = sk.world_point(ent(&e, "q").i());
+    assert!(s.passes([-q[0], -q[1], q[2]]));
+    assert_eq!(said(&e, &sk), ["set S: a surface that runs on, drawn from `q`"]);
+}
+
+/// Where the set comes to a point nothing is drawn across it, and the place is said.
+#[test]
+fn a_cones_apex_is_left_open_and_said() {
+    let (e, sk, s) = surface(&format!(
+        "{AXIS}S := {{ p | g := line(a, p); ax angle(30deg) g; p distance(<= 20mm) a }}\n\
+         q := point hint((6, 1, -20))\nq in S\n"));
+    let (area, _) = covered(&sk, &s, |w| w[0].hypot(w[1]) - (w[2] + 30.0) / 3f64.sqrt());
+    assert!(s.bound && !s.past && !s.lost.is_empty());
+    assert!(s.lost.iter().all(|&w| distance(w, [0.0, 0.0, -30.0]) < 10.0));
+    let whole = TAU / 2.0 * 400.0 * 0.5;
+    assert!(area < whole && area > 0.9 * whole, "{area} of {whole}");
+    assert!(said(&e, &sk)[0].contains("left open near"), "{:?}", said(&e, &sk));
+}
+
+/// A second point on one surface draws it once; one on a part of it far off is said to be another.
+#[test]
+fn a_surface_is_drawn_once_however_many_points_stand_on_it() {
+    let two = |r: &str| format!("c := point\nfix((0, 0, 0)) c\nS := {{ p | p distance(30mm) c }}\n\
+                                 q := point hint((10, 20, 0))\nq in S\n{r}");
+    let (e, sk, _) = surface(&two("r := point hint((-10, -20, 5))\nr in S\n"));
+    assert_eq!(said(&e, &sk).len(), 1);
+}
+
+/// The scene carries it as triangles with a normal at each corner, while its point is shown.
+#[test]
+fn a_surface_is_in_the_scene_as_triangles() {
+    use gcs_core::overview::{scene3d_of, scene_with, Layer, Part};
+    let (e, mut sk, s) = surface("c := point\nfix((0, 0, 0)) c\nS := { p | p distance(30mm) c }\n\
+                                  q := point hint((10, 20, 0))\nq in S\n");
+    let drawn = |sk: &Sketch| -> Vec<_> {
+        scene3d_of(sk, 0.0, Layer::Datums).into_iter().filter(|i| i.what == Part::Surface).collect()
+    };
+    let it = &drawn(&sk)[0];
+    assert_eq!((&it.pts, it.mesh.as_ref()), (&s.pts, Some(&(s.normals.clone(), s.tris.clone()))));
+    let flat = scene_with(&sk, 1.0, 0.4, 0.3, true);
+    assert_eq!(flat.items.iter().filter(|i| i.what == Part::Surface).count(), s.tris.len());
+    sk.set_hidden([ent(&e, "q")], []);
+    assert!(drawn(&sk).is_empty());
 }

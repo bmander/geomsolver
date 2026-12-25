@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.284] A set that is a surface is drawn from a point on it** (#106). Where `q in S` puts a point in
+space on a surface, or `l tangent S` a contact, the piece of the surface the point stands on is drawn:
+a sphere written by its distance, a cylinder by a foot on its axis, a cone cut by a bound. Nothing new
+is written. It is whole where it closes or its bounds end it, else as far as the drawing reaches, and
+left open where it comes to a point, with the place reported. Through 0.292 it was reported as a surface
+and not drawn. The reach is measured in space, for curves too: a drawing standing up from the page was
+read as having no size.
+
 **[0.292] More sets are drawn from a point on them** (#106). A curve is now followed where the body puts
 its point, or a point of its own, on a drawn spline or curve (`{ p | p coincident s }`, a spline
 raised by 5mm), where it measures from a set by a foot (2mm off a cone), and where the point is drawn

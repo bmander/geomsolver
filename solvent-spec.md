@@ -2285,7 +2285,8 @@ drawn (below):
 there is no way to state one: it is found from the predicate. Where a statement puts a point `q` on
 a set — `q in S`, or the contact of `l tangent S` — then with everything else where it stands, the
 places `S`'s body allows `q` are the set, read where `q` is drawn: in its plane, or in space. Where
-that is a curve it is drawn, by following it from `q`:
+that is a curve it is drawn, by following it from `q`; where it is a surface in space it is drawn too
+(**[0.284]**, below):
 
 - **The piece `q` stands on is drawn**, whole. A set may be in several pieces; another that is found
   is reported with a place on it, a point put there draws it, and one not found is not said to be
@@ -2303,9 +2304,16 @@ that is a curve it is drawn, by following it from `q`:
   reaches.
 - **It is refused, never guessed**, where the body leaves the way on open: branches cross, the curve
   comes to a point, or a surface only touches the view `q` is drawn in. The report names the place.
-  A set that is a surface is reported so and not drawn, and a body that reads what is not followed yet
-  (a surface or a motion, a frame or an arc of its own) is refused in those words.
+  A body that reads what is not followed yet (a surface or a motion, a frame or an arc of its own) is
+  refused in those words, and what a view cuts from a set as an area is reported so and not drawn.
 - Every place drawn satisfies the body itself.
+
+**[0.284] A surface is drawn from a point on it** in the same way: `q in S`, `q` in space and `S` the
+points a distance from a centre, is the sphere. The piece `q` stands on is drawn, once however many
+points stand on it: whole where it closes or its bounds end it near the drawing, and otherwise as far
+as the drawing reaches from `q`. Where it comes to a point, crosses itself or turns too sharply to
+follow, it is left open there and the report names the place. Another piece that is found is reported,
+as a curve's is. What a surface has no answer to is a parameter: none is given it.
 
 A trace is drawn and reported and states nothing: it adds no unknown, no equation and no name a
 statement may read.
