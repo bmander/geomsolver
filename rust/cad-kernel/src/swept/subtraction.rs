@@ -96,7 +96,12 @@ impl Prismatic {
     /// not stand along by: its name and a point of it (model units).
     pub fn along(b: &Brep,n: V,mm: f64) -> Result<Prismatic,(String,V)> {
         let (u,v) = across(n);
-        let plane = Plane {o:[0.;3],u,v,n};
+        // read about the tool's own middle, never the world's origin: what a region is read to grows
+        // with how far its section reaches from the plane's (`Prismatic::reach`), and a cut is one cut
+        // wherever it stands (heights are the world's still: the plane is the one through its origin)
+        let (lo,hi) = b.bounds();
+        let c: V = std::array::from_fn(|k| 0.5*(lo[k]+hi[k])/mm);
+        let plane = Plane {o:std::array::from_fn(|k| c[k]-dot(c,n)*n[k]),u,v,n};
         let (mut caps,mut leaning,mut span) = (Vec::new(),Vec::new(),[f64::INFINITY,f64::NEG_INFINITY]);
         // each side's heights, how far it moves into the material a unit up (a draft's rate; a
         // side standing along the normal's nought), its name and a point of it (model units)
@@ -167,7 +172,8 @@ impl Prismatic {
     /// Whether a side leans across height `h`.
     pub(crate) fn leans(&self,h: f64) -> bool { self.leaning.iter().any(|s| h > s[0] && h < s[1]) }
 
-    /// How far the tool's points reach from the plane's normal through its origin (model units).
+    /// How far the tool's points reach from the plane's normal through its middle (model units): its
+    /// size, the same wherever it stands.
     pub(crate) fn reach(&self) -> f64 {
         self.tool.vertices().iter().map(|v| { let p = self.plane.page(scale(v.p,1./self.mm)); p[0].dhypot(p[1]) }).fold(0.,f64::max)
     }

@@ -90,16 +90,68 @@ fn a_chamfer_of_a_face_no_cut_made_builds_on_a_gear() {
     assert!((taken - formed).abs() < 1e-6, "the chamfer took {taken} mm³, a triangle turned {formed}");
 }
 
-/// A tooth's end: its flank goes on into the round at the root as one fitted sheet, along the whole
-/// of which the kernel would run the chamfer, so a chamfer of the flank's own edge is refused,
-/// naming both faces as the drawing does, and never left unmade with nothing said.
+/// Body `part` of `e` built, with how the kernel refused it if it did.
+fn built(e: &Elaborated) -> gcs_core::brep::topo::Brep {
+    assert!(said(e).is_empty(), "{:?}", said(e));
+    let part = fixtures::solid(e, "part");
+    crate::common::saying(|say| export::exact(&e.sketch, part, None, None, say)).0.unwrap_or_else(|e| panic!("{}", e.message)).solid
+}
+
+/// The length of the edge where face `side` of the first space meets the near face, and how far it turns
+/// (radians), over where the material lies on its inside: read off chords of its curve.
+fn edge(e: &Elaborated, side: &str) -> (f64, f64) {
+    let faces = BodyFaces::read(&e.sketch, fixtures::solid(e, "g.body")).unwrap();
+    let (b, ..) = faces.brep();
+    let face = |n: &str| (0..faces.paths().len()).find(|&i| faces.paths()[i].text() == n).unwrap_or_else(|| panic!("no `{n}`"));
+    let (wall, near) = (face(&format!("indexed[0].{side}")), face("blank.near"));
+    let of = |f: usize| b.faces()[f].loops.iter().flatten().map(|c| c.edge.index()).collect::<Vec<_>>();
+    let ed = &b.edges()[*of(near).iter().find(|e| of(wall).contains(e)).unwrap()];
+    const N: usize = 4000;
+    let at: Vec<V> = (0..=N).map(|k| ed.point(ed.t[0] + (ed.t[1] - ed.t[0]) * k as f64 / N as f64, b.vertices())).collect();
+    let sub = |p: V, q: V| [p[0] - q[0], p[1] - q[1]];
+    let into = |p: V| { let g = b.faces()[wall].outward_gradient(p); let n = g[0].hypot(g[1]); [-g[0] / n, -g[1] / n] };
+    let (mut length, mut turned) = (0.0, 0.0);
+    for w in at.windows(2) {
+        let (d, m0, m1) = (sub(w[1], w[0]), into(w[0]), into(w[1]));
+        let l = d[0].hypot(d[1]);
+        length += l;
+        // (the edge moved a step into the material grows by this much a step)
+        turned += ((m1[0] - m0[0]) * d[0] + (m1[1] - m0[1]) * d[1]) / l;
+    }
+    (length, turned)
+}
+
+/// **A chamfer along one face of a sheet** (#904): the round at a spur gear's root is one face of a
+/// tooth space's one fitted sheet, along the whole of which the kernel cuts the flat, and its chamfer is
+/// the stretch of that between sections square to the edge at the seams.  What it takes there is exact:
+/// at the depth `z` the edge moved `d - z` into the material, `L + θ (d - z)` long, swept over that
+/// strip, `L d² / 2 + θ d³ / 6`.
 #[test]
-fn a_chamfer_along_one_face_of_a_sheet_is_refused_by_name() {
-    let e = gear(0.0, "part.g.body.blank.near chamfer(d: 0.1mm) part.g.body.indexed[0].left");
-    let part = fixtures::solid(&e, "part");
-    let (built, _) = crate::common::saying(|say| export::exact(&e.sketch, part, None, None, say));
-    let refused = built.err().expect("a chamfer of one face of a sheet built");
-    for part in ["`part.g.body.indexed[0].left` meet)", "indexed[0].left` goes on into", "as one fitted sheet"] {
-        assert!(refused.message.contains(part), "no {part:?} in: {}", refused.message);
+fn a_chamfer_along_one_face_of_a_sheet_ends_square_at_its_seams() {
+    let (d, plain) = (0.1, gear(0.0, ""));
+    let whole = gcs_core::brep::props::volume(&built(&plain));
+    let made = built(&gear(0.0, &format!("part.g.body.blank.near chamfer(d: {d}mm) part.g.body.indexed[0].edge0")));
+    made.check(1e-6).unwrap();
+    let (length, turned) = edge(&plain, "edge0");
+    assert!(turned.abs() > 0.5, "the root's round turns {turned}");
+    let (taken, formed) = (whole - gcs_core::brep::props::volume(&made), length * d * d / 2.0 + turned * d.powi(3) / 6.0);
+    assert!((taken - formed).abs() < 1e-7, "the chamfer took {taken} mm³, not {formed}");
+    let flats = made.faces().iter().filter(|f| f.name.to_string().contains("flat")).count();
+    assert_eq!(flats, 1, "one flat along the one face");
+}
+
+/// **A tooth space's end chamfered all round is one flat** (#904): the stretches of a helical gear's
+/// sheet its faces are stand for one run of it, cut at none of the seams between them, the flat running
+/// off both of the space's tips.  At 10° the faces' nets have knots a part in 10¹² apart; at 30° the
+/// flat's last section leans out past the sheet's end.
+#[test]
+fn a_tooth_space_chamfered_all_round_is_one_flat() {
+    for beta in [10.0, 30.0] {
+        let made = built(&gear(beta, "part.g.body.blank.near chamfer(d: 0.1mm) part.g.body.indexed[0]"));
+        made.check(1e-6).unwrap();
+        let flats: Vec<_> = made.faces().iter().filter(|f| f.name.to_string().contains("flat")).collect();
+        assert_eq!(flats.len(), 1, "one flat round the space at {beta}°");
+        // the near face, the rim at both tips and the space's five faces
+        assert_eq!(flats[0].loops.iter().map(|l| l.len()).sum::<usize>(), 8, "at {beta}°");
     }
 }
