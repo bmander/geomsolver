@@ -212,3 +212,40 @@ fn two_touches_on_one_meeting_are_each_found() {
     let sag = 4.*m/3.*(w.powi(3)*l+2.*(k/m).powf(1.5)*cubed);
     common(&ribbed,&plain,[10,22,14],&[[0.,a,CROWN],[0.,-a,CROWN]],4.*w*l*CROWN-sag,1e-9);
 }
+
+/// **A march that comes to a sheet's fold ends at the vertex an edge crosses the other surface at
+/// there** (#1041): the sheet `(v, u², u³)`, folded back on itself along the line `u = 0`, met by a
+/// plane its fold crosses at `[0.1, 0, 0]`. The meeting is `(0.1 − 0.3 u², u², u³)`, its half `u > 0`
+/// traced from a seed on it and ended at that crossing, a seed too, from wherever the march set out:
+/// ended at its last point before the fold, up to a step short of the vertex its edge ends at, it
+/// left the vertex to a stub of its own (the hypoid gear's trim refused, its fan's wall open along
+/// the blank's cylinder).
+#[test]
+fn a_march_to_a_sheets_fold_ends_at_the_vertex_on_it() {
+    // the cubic net's poles, each the blossom of `(u², u³)` at three knots running
+    let knots = [vec![-1.;4],(1..17).map(|i| -1.+i as f64*2./17.).collect(),vec![1.;4]].concat();
+    let row = |x: f64| knots[1..knots.len()-1].windows(3).map(|k| [x,(k[0]*k[1]+k[1]*k[2]+k[2]*k[0])/3.,k[0]*k[1]*k[2]]).collect();
+    let net = Net::of(1,3,vec![0.,0.,1.,1.],knots.clone(),vec![row(-1.),row(1.)],None);
+    let wall = sheet(net).unwrap().faces()[0].surface.clone();
+    let n = 1.09f64.sqrt();
+    let plane = Surface::Plane(cad_kernel::geom::Frame::about([0.1,0.,0.],[1./n,0.3/n,0.]));
+    let at = |u: f64| [0.1-0.3*u*u,u*u,u*u*u];
+    let tol = 1e-8;
+    for k in 0..12 {
+        let seed = at(0.4+0.03*k as f64);
+        let curves = cad_kernel::ssi::trace(&wall,&plane,&[seed,at(0.)],[-2.;3],[2.;3],tol).unwrap();
+        let ends: Vec<[V;2]> = curves.iter().map(|c| cad_kernel::geom::curve_domain(c).unwrap().map(|t| c.point(t))).collect();
+        assert_eq!(curves.len(),1,"from {seed:?}: {ends:?}");
+        // (the sheet's own edge, no vertex given there, to a sheet's numerical foot)
+        for (p,q,within) in [(at(0.),"the fold's crossing",tol),(at(1.),"the sheet's edge",32.*tol)] {
+            let off = ends[0].iter().map(|&e| distance(e,p)).fold(f64::INFINITY,f64::min);
+            assert!(off <= within,"from {seed:?}: an end {off:e} off {q}, of {ends:?}");
+        }
+        let [t0,t1] = cad_kernel::geom::curve_domain(&curves[0]).unwrap();
+        for i in 0..=200 {
+            let p = curves[0].point(t0+(t1-t0)*i as f64/200.);
+            let off = distance(p,at(p[1].max(0.).sqrt()));
+            assert!(off <= 100.*tol,"from {seed:?}: {p:?} is {off:e} off the meeting's near half");
+        }
+    }
+}

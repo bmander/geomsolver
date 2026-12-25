@@ -1,5 +1,6 @@
 //! Which plane each point is drawn in (§6.7).
 
+use crate::fmath::Det;
 use super::resolve::Resolver;
 use super::{Code, Diag, SourceMap};
 use crate::ir::{Operation as StmtKind, Statement as Stmt};
@@ -329,6 +330,8 @@ pub(super) fn twin_parallel(sk: &Sketch, map: &SourceMap, p: usize, first: usize
 /// A point stays in space, its statement a row, where its own declaration or a statement says
 /// it stands there: its seed has a height (`hint(z: …)`), a `fix` holds its three numbers, a
 /// tangency's derivative moves it (§6.21), or it is a `ring`'s, whose copies turn it in space.
+/// Nor can a statement draw a **mirror image** (`star := port mirrored(side)`): it stands where its
+/// original's numbers put it, in the image of the plane that one is drawn in or in space.
 ///
 /// **A curve drawn in a plane is read the same way** (#249): `m coincident g`, `g` a spline or a
 /// traced curve drawn in `P` and `m` standing in space, draws `m` in `P` and the statement is the
@@ -345,6 +348,7 @@ pub(super) fn incidences(
     stating: &[&Stmt],
     deferred: &[super::Deferred],
     rings: &[crate::flatten::RingInfo],
+    images: &[crate::flatten::Reflected],
     diags: &mut Vec<Diag>,
 ) -> (BTreeSet<usize>, BTreeSet<usize>) {
     let ent = |r: &crate::syntax::Ref, sk: &Sketch| {
@@ -379,6 +383,10 @@ pub(super) fn incidences(
                 .map(|e| (e.i(), "a `fix` holds it there")));
         }
     }
+    // each mirror image, whose plane is its original's to say (`mirrors::drawn_as`): a statement of
+    // a plane is a row of it, and a contact is read where the image comes to stand
+    let imaged: BTreeSet<usize> = images.iter().filter_map(|m| res.of.get(&m.copy))
+        .filter(|e| e.kind == EntKind::Point).map(|e| e.i()).collect();
     // every statement read so, gathered before any of them draws a point
     let mut on_planes: Vec<Incidence> = Vec::new();
     let mut on_curves: Vec<Incidence> = Vec::new();
@@ -445,7 +453,7 @@ pub(super) fn incidences(
     // its `in` in another view: on a plane, such a point's statement stays a row in space
     on_planes.retain(|s| s.points.iter().all(|p| match sk.plane_of(*p) {
         Some(v) => v == s.on.i(),
-        None => !kept.contains_key(p),
+        None => !kept.contains_key(p) && !imaged.contains(p),
     }));
     // or unless one of them is said to be on two planes (#141): neither statement is the one that
     // draws it, whichever comes first, so it stands in space and each is a row
@@ -463,7 +471,7 @@ pub(super) fn incidences(
     let mut drawn: BTreeSet<usize> = BTreeSet::new();
     let mut refused = BTreeSet::new();
     let mut draw = |sk: &mut Sketch, map: &mut SourceMap, p: usize, plane: usize| {
-        if sk.plane_of(p).is_none() {
+        if sk.plane_of(p).is_none() && !imaged.contains(&p) {
             sk.set_plane(p, Some(plane));
             map.drawn.insert(p, plane);
             drawn.insert(p);
@@ -656,6 +664,10 @@ pub(super) fn face_planes(
         match views.first().copied().flatten() {
             Some(p) if views.iter().all(|v| *v == Some(p)) => {
                 res.of.insert(f.key.clone(), EntRef::new(EntKind::Frame, p));
+                if f.normal {
+                    let name = format!("{}.{}", sk.plane_name(p), crate::program::NORMAL);
+                    sk.frame_normal(p, &name);
+                }
             }
             _ => diags.push(Diag::new(
                 Code::E040,
@@ -666,20 +678,112 @@ pub(super) fn face_planes(
             )),
         }
     }
+    use crate::flatten::AxisToward;
     for a in axes {
-        let (Some(m), Some(e), Some(p)) =
-            (ent(sk, res, &a.key), ent(sk, res, &a.edge), res.of.get(&a.plane).copied())
-        else {
+        let (Some(m), Some(p)) = (ent(sk, res, &a.key), res.of.get(&a.plane).copied()) else {
             continue;
         };
-        let (EntKind::Axis, EntKind::Line) = (m.kind, e.kind) else { continue };
-        let l = &sk.lines[e.i()];
-        let d = crate::space::sub(sk.world_point(l.p2 as usize), sk.world_point(l.p1 as usize));
-        let Some(dir) = crate::plane::unit(crate::space::cross(sk.basis(p.i()).normal(), d)) else {
+        if m.kind != EntKind::Axis {
             continue;
+        }
+        let normal = sk.basis(p.i()).normal();
+        let dir = match &a.toward {
+            AxisToward::Side(edge) => {
+                let Some(e) = ent(sk, res, edge).filter(|e| e.kind == EntKind::Line) else {
+                    continue;
+                };
+                let l = &sk.lines[e.i()];
+                let d = crate::space::sub(sk.world_point(l.p2 as usize),
+                                          sk.world_point(l.p1 as usize));
+                crate::plane::unit(crate::space::cross(normal, d))
+            }
+            // (the face itself is built after the solids' sets are read: its edges are what is known)
+            AxisToward::Lean { edge } => {
+                let Some(e) = ent(sk, res, edge).filter(|e| e.kind == EntKind::Line) else {
+                    continue;
+                };
+                let edges: Vec<EntRef> = planes.iter().filter(|f| f.key == a.plane)
+                    .flat_map(|f| &f.edges).filter_map(|n| ent(sk, res, n)).collect();
+                let b = sk.basis(p.i());
+                gcs_solve::solid::material_side(sk, &edges, e.i())
+                    .map(|(x, y)| crate::space::sub(b.lift(x, y), b.o))
+            }
+            AxisToward::End { about, turn } => {
+                let Some(axis) = ent(sk, res, about) else { continue };
+                let Some((_, along)) = stands_along(sk, axis) else { continue };
+                let (sin, cos) = turn.to_radians().dsin_cos();
+                crate::plane::unit(along).map(|a| {
+                    let across = crate::space::cross(a, normal);
+                    std::array::from_fn(|k| cos * normal[k] + sin * across[k])
+                })
+            }
         };
+        let Some(dir) = dir else { continue };
         for (q, v) in sk.axes[m.i()].d.into_iter().zip(dir) {
             sk.params[q as usize].value = v;
+        }
+    }
+}
+
+/// A point of a line or an axis and the direction it runs in, in space, where it stands.
+fn stands_along(sk: &Sketch, e: EntRef) -> Option<([f64; 3], [f64; 3])> {
+    match e.kind {
+        EntKind::Line => {
+            let l = &sk.lines[e.i()];
+            let [a, b] = [l.p1, l.p2].map(|p| sk.world_point(p as usize));
+            Some((a, crate::space::sub(b, a)))
+        }
+        EntKind::Axis => {
+            let a = &sk.axes[e.i()];
+            let [at, d] = [a.a, a.d].map(|v| v.map(|q| sk.params[q as usize].value));
+            Some((at, d))
+        }
+        _ => None,
+    }
+}
+
+/// **Where a point put on what a curve sweeps is read on the curve** starts where that point stands
+/// (`flatten::faces`, #373): carried back into the curve's plane, square to it or about the axis —
+/// on the side of the axis the curve is — and the line it is carried along starts out that way.
+/// Once every seed the source gives is in.
+pub(super) fn curve_places(sk: &mut Sketch, res: &Resolver, places: &[crate::flatten::CurvePlace]) {
+    use crate::space::{add, cross, dot, scale, sub};
+    for f in places {
+        let point = |name: &str| ent(sk, res, name).filter(|e| e.kind == EntKind::Point);
+        let (Some(c), Some(far), Some(curve)) =
+            (point(&f.at), point(&f.far), ent(sk, res, &f.curve)) else { continue };
+        let Some(view) = plane_of_entity(sk, curve) else { continue };
+        let normal = sk.basis(view).normal();
+        let like = f.like.as_deref().and_then(point).map(|q| sk.world_point(q.i()));
+        // the middle of what the curve is drawn over, which side of the axis it is on
+        let over: Vec<[f64; 3]> = sk.children(curve).iter().filter(|k| k.kind == EntKind::Point)
+            .map(|k| sk.world_point(k.i())).collect();
+        if over.is_empty() {
+            continue;
+        }
+        let middle = scale(over.iter().copied().fold([0.0; 3], add), 1.0 / over.len() as f64);
+        let (stands, along) = match &f.about {
+            None => (like.unwrap_or(middle), normal),
+            Some(about) => {
+                let Some((at, d)) = ent(sk, res, about).and_then(|e| stands_along(sk, e)) else {
+                    continue;
+                };
+                let Some(d) = crate::plane::unit(d) else { continue };
+                let Some(out) = crate::plane::unit(cross(d, normal)) else { continue };
+                let q = sub(like.unwrap_or(middle), at);
+                let up = dot(q, d);
+                let r = sub(q, scale(d, up));
+                let r = dot(r, r).sqrt().copysign(dot(sub(middle, at), out));
+                (add(at, add(scale(d, up), scale(out, r))), d)
+            }
+        };
+        let [x, y, _] = sk.chart_coords(view, stands);
+        let reach = add(sk.world_in(Some(view), (x, y)), scale(along, crate::flatten::REACH));
+        let (c, far) = (&sk.points[c.i()], &sk.points[far.i()]);
+        let set = [(Some(c.x), x), (Some(c.y), y), (Some(far.x), reach[0]), (Some(far.y), reach[1]),
+                   (far.z, reach[2])];
+        for (q, v) in set {
+            if let Some(q) = q { sk.params[q as usize].value = v; }
         }
     }
 }

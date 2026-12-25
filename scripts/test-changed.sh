@@ -9,7 +9,10 @@
 #
 #   rust/<crate>/tests/<m>.rs, tests/<m>/…    that module, of that suite
 #   a source file, src/<a>/<b>.rs             the core's modules naming `a::b` (or the top module of
-#                                             a top-level file), and those called `b` or `b_…`
+#                                             a top-level file), and those called `b` or `b_…`; for
+#                                             a private module, which no test can name, those naming
+#                                             what its parent re-exports that it declares or
+#                                             implements (`syntax::render_flat` for syntax/print.rs)
 #   the kernel's, cad-kernel/src/<b>.rs       in its own suite as a source file of the core's is
 #                                             in the core's; in the core's as `brep::b`, and its
 #                                             util/<b>.rs as the top module `b`
@@ -53,6 +56,33 @@ naming() {
     local dir=$1; shift
     grep -rl "$@" "$dir" --include='*.rs' 2>/dev/null \
         | sed -e "s|^$dir/||" -e 's|/.*||' -e 's|\.rs$||' | grep -vxE 'main|common' || true
+}
+
+# The file a module is declared in: `src/a.rs` or `src/a/mod.rs` for `src/a/b.rs`, and nothing for
+# a crate's top module.
+parent() {
+    local d=${1%/*}
+    case "$d" in */src) return ;; esac
+    if [ -f "$d.rs" ]; then echo "$d.rs"
+    elif [ "$1" = "$d/mod.rs" ]; then parent "$d.rs"
+    elif [ -f "$d/mod.rs" ]; then echo "$d/mod.rs"; fi
+}
+# The names a test sees a private module by: those its parent re-exports that it declares or
+# implements, or its parent's where it has none and its parent is private too, each as
+# `parent::name`.  Nothing for a module a test can name by its path.
+seen_by() {
+    local f=$1 up stem names
+    up=$(parent "$f"); [ -n "$up" ] && [ -f "$f" ] || return 0
+    stem=${f%/mod.rs}; stem=${stem##*/}; stem=${stem%.rs}
+    grep -qE "^ *pub mod $stem *[;{]" "$up" && return 0
+    # every name of the parent's `pub use` lines, a list over several lines too
+    tr '\n' ' ' < "$up" | grep -oE '(^|[ ;}])pub use [^;]*;' | grep -oE '[A-Za-z_0-9]+' \
+        | sort -u > "$work/exported"
+    names=$({ sed -nE 's/^pub ((unsafe|const|async) )*(fn|struct|enum|trait|type|const|static|union) ([A-Za-z_0-9]+).*/\4/p' "$f"
+              sed -nE 's/^impl(<[^>]*>)? *([^{]* for )?([a-z_]+::)*([A-Z][A-Za-z_0-9]*).*/\4/p' "$f"
+            } | sort -u | comm -12 - "$work/exported")
+    stem=${up%/mod.rs}; stem=${stem##*/}
+    if [ -n "$names" ]; then echo "$names" | sed "s/^/${stem%.rs}::/"; else seen_by "$up"; fi
 }
 
 while IFS= read -r f; do
@@ -106,7 +136,15 @@ while IFS= read -r f; do
             if [ "$path" = "$stem" ]; then pattern="$w$stem::|gcs_core::$stem$e"
             else pattern="$w$path$e"; fi
             naming "$TESTS" -E "$pattern" >> "$work/selected"
-            grep -xE "${stem}(_.*)?" "$work/modules" >> "$work/selected" || true ;;
+            grep -xE "${stem}(_.*)?" "$work/modules" >> "$work/selected" || true
+            for name in $(seen_by "$f"); do
+                # a function's name is a plain word (`parse`), so it is read behind its module's
+                case "${name#*::}" in
+                    [A-Z]*) pattern="$w${name#*::}$e" ;;
+                    *) pattern="$w${name%%::*}::([{]([^}]*[^a-z_0-9])?)?${name#*::}$e" ;;
+                esac
+                naming "$TESTS" -E "$pattern" >> "$work/selected"
+            done ;;
         web/*) web=1 ;;
         rust/examples/*)
             core=1; name=${f##*/}

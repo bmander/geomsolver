@@ -584,6 +584,8 @@ impl Constraint {
             CKind::Stationary => crate::variational::rows(sk, self.id),
             // a held point a free curve passes is its problem's, not a row of the drawing's
             CKind::PointOnCurve if sk.is_peg(self.id) => 0,
+            // the foot of an axis whose place nothing says (`Sketch::rows_by` asks it of many)
+            CKind::AxisFoot => sk.axis_placed(self.args[0].ent().i()) as usize,
             _ => self.n_residuals(),
         }
     }
@@ -1048,6 +1050,11 @@ impl Constraint {
             // a rate's slot is the contact's first unknown, the one it runs over (#365)
             CKind::Rate => &[3],
             CKind::RateDistance => &[4],
+            // a place bounded is the contact's it is stated beside (#109)
+            CKind::CurvePlace => {
+                let [Arg::Ent(at), Arg::Ent(on), ..] = &self.args[..] else { return None };
+                return Some((&[2], at.i(), *on));
+            }
             _ => return None,
         };
         match (&self.args[0], &self.args[2]) {

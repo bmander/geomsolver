@@ -398,10 +398,15 @@ pub fn admit_body(sk: &Sketch,root: usize,options: &Options) -> Result<Admission
     // union's sweep a cut of each member's (#684 C): the body is admitted as the copy of the drawing
     // that writes it so, each sweep by its own class (where every one is a ball's tube, the body is
     // static material there, and nothing is asked)
-    if let Some(lowered) = super::lowered(sk,root) {
-        if !cad::contains_sweep(&lowered,root) { return Ok(Admission {body:root,sweeps:Vec::new()}) }
-        return admit_body(&lowered,root,options)
+    match super::lowered(sk,root) {
+        Some(lowered) if !cad::contains_sweep(&lowered,root) => Ok(Admission {body:root,sweeps:Vec::new()}),
+        Some(lowered) => admit_written(&lowered,root,options),
+        None => admit_written(sk,root,options),
     }
+}
+
+/// `admit_body` of the body `root` as `sk` writes it, no sweep of it read as another's (`lowered`).
+pub(super) fn admit_written(sk: &Sketch,root: usize,options: &Options) -> Result<Admission,Error> {
     let (field,cuts) = static_remainder(sk,root,options.axis_tolerance).map_err(Error::Unreadable)?;
     let mut by_sweep: BTreeMap<usize,Vec<Motion>> = BTreeMap::new();
     let mut order = Vec::new();

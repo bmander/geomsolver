@@ -118,6 +118,16 @@ pub(super) fn face_plane(face: &str) -> String {
     format!("{face}{PLANE}")
 }
 
+/// What one use of a face family's side has of its own, the set and the station it reads (#243).
+pub(super) fn use_of(n: usize) -> String {
+    format!("_on{n}")
+}
+
+/// The station a face family's cap is drawn at, `start` or `end`, after its instance's name.
+pub(super) fn station(end: &str) -> String {
+    format!("_{end}")
+}
+
 /// A face of corners' straight run from its corner `k` to the next, as a block walking the face
 /// reads it (#243 L8): `{face}#run{k}`.
 pub(super) fn run(face: &str, k: usize) -> String {
@@ -132,6 +142,11 @@ pub(super) fn written_face(solid: &str) -> String {
 /// The axis square to a side's edge and along its face's plane: `{face}#{edge}#m`.
 pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
+}
+
+/// A point of the axis a partial turn's end is through: `{solid}#c`.
+pub(super) fn turn_centre(solid: &str) -> String {
+    format!("{solid}#c")
 }
 
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`
@@ -176,11 +191,23 @@ pub(super) fn literal(formal: &str) -> String {
     format!("{formal}#group")
 }
 
-/// A member of a group as it is said (`x.d.r` of `x.d#group.r`), and the formal the group is
-/// written for, where it is one written in place (`literal`).
-pub(super) fn as_given(member: &str) -> (String, Option<&str>) {
-    let marker = literal("");
-    (member.replace(&marker, ""), member.split_once(marker.as_str()).map(|(formal, _)| formal))
+/// The formal `member` is a member of the argument of, where that is a group written in place
+/// (`literal`): `x.d` of `x.d#group.r`.
+pub(super) fn given_for(member: &str) -> Option<&str> {
+    member.split_once(literal("").as_str()).map(|(formal, _)| formal)
+}
+
+/// A formal, or a member of what one was given, as a message says it: `x.d.r` of `x.d#group.r`,
+/// `x.d` of `x.d#given`, and from the formal on where its call has no name (`d.r` of
+/// `t.#i40.d#group.r`).
+pub(super) fn said(key: &str) -> String {
+    let key = key.replace(&literal(""), "");
+    let key = key.trim_end_matches(GIVEN);
+    let unnamed = |s: &&str| s.strip_prefix('#')
+        .is_some_and(|id| !id.bytes().all(|b| b.is_ascii_digit()));
+    let segs: Vec<&str> = key.split('.').collect();
+    let from = segs.iter().rposition(|s| unnamed(&s)).map_or(0, |i| i + 1);
+    segs[from..].join(".")
 }
 
 /// What an interface-typed formal was given, whole (§8.1 [0.84]): `{formal}#given`, judged once

@@ -35,7 +35,10 @@
 //! **A march is held to the march on twice the pieces** (D0's decision 4): the spurious modes of
 //! a discretisation in `u` grow faster than the front does, so a representation error is
 //! amplified, and no solve between nodes is there to check against.  `check` says how far apart
-//! the two are; the gate holds it to bound the error.
+//! the two are; the gate holds it to bound the error.  **The pieces are doubled until it holds**
+//! (#379, `settle`): resolution is per length, not per count, so a front over a whole turn of a
+//! long curve wants more of them than one over an arc.  A march `PIECES_MAX` do not hold is
+//! refused, its count named, never returned coarse.
 
 #[allow(unused_imports)]
 use crate::fmath::Det;
@@ -47,8 +50,16 @@ use crate::traced::RowKind;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The pieces a sampled formal's interval is cut into, unless a caller asks for another count.
+/// The pieces a sampled formal's interval is cut into first, and unless a caller asks for another
+/// count.
 pub const PIECES: usize = 32;
+/// The most pieces a march is held on (`settle`); it is held to the march on twice them.
+pub const PIECES_MAX: usize = 128;
+/// How far a held march may stand from the one on twice its pieces, over the size of the front,
+/// the front's own focusing taken out (`settle`).
+pub const HELD: f64 = 2e-7;
+/// The places along a road a march is held at, evenly.
+const STATIONS: usize = 8;
 /// Below this part of a node's area `|x_d × x_u|` at the home, the surface is folding there.
 pub const FOLD: f64 = 1e-2;
 /// The most nodes a march carries.
@@ -59,6 +70,10 @@ const A_NEWTON: usize = 24;
 const RATE_NEWTON: usize = 8;
 const HOME_NEWTON: usize = 40;
 const RESTARTS: usize = 8;
+/// The nodes a core solves at a time (`Flow::eval`): all `n` of them where there is one core.
+fn run_of(n: usize) -> usize {
+    if crate::par::threads() == 1 { n.max(1) } else { 16 }
+}
 
 /* -- the body ------------------------------------------------------------------------------- */
 
@@ -808,11 +823,11 @@ impl<'a> Body<'a> {
         let whole = self.per[1] != 1.0 && ((span[1] - span[0]) - 360.0).abs() < 1e-9;
         let open = Grid::new(pieces, span, false);
         let mut o = outer[..self.n_outer].to_vec();
-        let mut homes = Vec::with_capacity(open.n());
-        for &s in &open.nodes {
+        let mut homes = crate::par::map(&open.nodes, |&s| {
+            let mut o = o.clone();
             o[1] = s;
-            homes.push(self.cauchy(plan, &o)?);
-        }
+            self.cauchy(plan, &o)
+        }).into_iter().collect::<Option<Vec<_>>>()?;
         let closed = whole && {
             let (a, b) = (&homes[0].0, &homes[homes.len() - 1].0);
             let size = absmax(a).max(1.0);
@@ -896,32 +911,46 @@ impl Flow<'_, '_> {
         self.outer[0] = u;
         self.outer[2..2 + nt].copy_from_slice(&y[nn * ni..nn * ni + nt]);
         let su = grid.derive(&y[..nn * ni], ni);
-        let mut ats = Vec::with_capacity(nn);
-        let mut s = vec![0.0; ni];
-        for j in 0..nn {
-            self.outer[1] = grid.nodes[j];
-            for (k, x) in s.iter_mut().enumerate() {
-                *x = su[j * ni + k] * b.per[1];
+        // each node solved from the branch as it stands, none reading another: a run of them on
+        // each core, the first refused in their order the refusal, as one after another
+        let (a0, v0) = self.branch.split_at(nn * na);
+        let (outer, floor, strict) = (&self.outer, self.area, self.strict);
+        let run = run_of(nn);
+        let runs = crate::par::indices(nn.div_ceil(run), |r| {
+            let mut o = outer.clone();
+            let mut s = vec![0.0; ni];
+            let mut ats = Vec::with_capacity(run);
+            for j in r * run..((r + 1) * run).min(nn) {
+                o[1] = grid.nodes[j];
+                for (k, x) in s.iter_mut().enumerate() {
+                    *x = su[j * ni + k] * b.per[1];
+                }
+                let at = b.node(plan, &o, &y[j * ni..(j + 1) * ni], &s, &a0[j * na..(j + 1) * na],
+                                &v0[j * ni..(j + 1) * ni], strict)
+                    .ok_or(Why::Rank { sigma: grid.nodes[j] })?;
+                let t = plan.t;
+                let fd: [f64; 3] = std::array::from_fn(|c| at.v[t + c] / b.per[0]);
+                let fu: [f64; 3] = std::array::from_fn(|c| su[j * ni + t + c]);
+                let area = crate::space::norm(crate::space::cross(fd, fu));
+                if !(area >= FOLD * floor[j]) {
+                    return Err(Why::Fold { sigma: grid.nodes[j] });
+                }
+                ats.push(at);
             }
-            let (a0, v0) = self.branch.split_at(nn * na);
-            let at = b.node(plan, &self.outer, &y[j * ni..(j + 1) * ni], &s,
-                            &a0[j * na..(j + 1) * na], &v0[j * ni..(j + 1) * ni], self.strict);
-            let Some(at) = at else {
-                self.why = Some(Why::Rank { sigma: grid.nodes[j] });
-                return None;
-            };
-            for k in 0..ni {
-                f[j * ni + k] = at.v[k] / b.per[0];
+            Ok(ats)
+        });
+        let mut ats: Vec<At> = Vec::with_capacity(nn);
+        for run in runs {
+            match run {
+                Ok(run) => ats.extend(run),
+                Err(why) => {
+                    self.why = Some(why);
+                    return None;
+                }
             }
-            let t = plan.t;
-            let fd: [f64; 3] = std::array::from_fn(|c| f[j * ni + t + c]);
-            let fu: [f64; 3] = std::array::from_fn(|c| su[j * ni + t + c]);
-            let area = crate::space::norm(crate::space::cross(fd, fu));
-            if !(area >= FOLD * self.area[j]) {
-                self.why = Some(Why::Fold { sigma: grid.nodes[j] });
-                return None;
-            }
-            ats.push(at);
+        }
+        for (x, v) in f.iter_mut().zip(ats.iter().flat_map(|at| &at.v)) {
+            *x = v / b.per[0];
         }
         for (j, at) in ats.iter().enumerate() {
             for (k, &ix) in plan.a.iter().enumerate() {
@@ -977,23 +1006,40 @@ impl ode::Rate for Flow<'_, '_> {
         let Some(ev) = self.eval(u, y, f) else { return Some(false) };
         let (ni, nt, nn) = (self.plan.i.len(), self.body.n_theta, self.grid.n());
         let width = nn * ni + nt;
-        let all: Vec<usize> = (0..nn).collect();
         dphi.iter_mut().for_each(|x| *x = 0.0);
-        let mut dq = vec![0.0; nn * ni];
-        let mut dt = vec![0.0; nt];
-        for c in 0..m {
-            for (r, x) in dq.iter_mut().enumerate() {
-                *x = phi[r * m + c];
-            }
-            for (r, x) in dt.iter_mut().enumerate() {
-                *x = phi[(nn * ni + r) * m + c];
-            }
-            let Some(moved) = self.moved(&ev, &all, 0.0, &dq, &dt) else { return Some(false) };
-            for (j, dv) in moved {
-                for k in 0..ni {
-                    dphi[(j * ni + k) * m + c] = dv[k];
+        // every column's direction over the state, and its derivative along the sampled formal
+        // (`derive` reads columns side by side)
+        let du = self.grid.derive(&phi[..nn * ni * m], ni * m);
+        let (b, plan) = (self.body, self.plan);
+        let theta: Vec<Vec<f64>> =
+            (0..m).map(|c| (0..nt).map(|r| phi[(nn * ni + r) * m + c]).collect()).collect();
+        let ats = &ev.ats;
+        let run = run_of(nn);
+        let runs = crate::par::indices(nn.div_ceil(run), |r| {
+            let (mut q, mut s) = (vec![0.0; ni], vec![0.0; ni]);
+            let mut out = Vec::with_capacity(run * ni * m);
+            for j in r * run..((r + 1) * run).min(nn) {
+                let lin = b.lin(plan, &ats[j])?;
+                let from = out.len();
+                out.resize(from + ni * m, 0.0);
+                for c in 0..m {
+                    for k in 0..ni {
+                        q[k] = phi[(j * ni + k) * m + c];
+                        s[k] = du[(j * ni + k) * m + c] * b.per[1];
+                    }
+                    let dir = Dir { d: 0.0, q: &q, s: &s, theta: &theta[c] };
+                    for (k, x) in b.moved(plan, &ats[j], &lin, &dir)?.iter().enumerate() {
+                        out[from + k * m + c] = x / b.per[0];
+                    }
                 }
             }
+            Some(out)
+        });
+        let mut at = 0;
+        for run in runs {
+            let Some(run) = run else { return Some(false) };
+            dphi[at..at + run.len()].copy_from_slice(&run);
+            at += run.len();
         }
         Some(dphi[..width * m].iter().all(|x| x.is_finite()))
     }
@@ -1186,6 +1232,17 @@ thread_local! {
     /// encoding, the columns and numbers, the home, how far it runs, the pieces and whether it
     /// carries sensitivities.  By content, as a curve's are (`rates::remembered`).
     static MARCHES: RefCell<Vec<(Vec<u64>, bool, Marched)>> = const { RefCell::new(Vec::new()) };
+    /// The pieces each march was settled on (`settle`), by the same content.
+    static SETTLED: RefCell<Vec<(Vec<u64>, Result<usize, usize>)>> =
+        const { RefCell::new(Vec::new()) };
+}
+
+/// What a march is a function of, as `MARCHES` keys it: the body's encoding but for the count in it
+/// (a march's own is with it), the columns and numbers of `outer`, and `rest`.
+fn key(body: &Body, flat: &[f64], outer: &[f64], rest: [f64; 3]) -> Vec<u64> {
+    flat.iter().enumerate().filter(|(k, _)| *k != crate::traced::PIECES_AT).map(|(_, x)| x)
+        .chain(&outer[2..body.n_outer]).chain(&rest)
+        .map(|x| x.to_bits()).collect()
 }
 
 /// The march of `body` (encoded as `flat`) from `home` at the columns of `outer` to `to`,
@@ -1197,10 +1254,7 @@ pub fn remembered(body: &Body, flat: &[f64], outer: &[f64], home: f64, to: f64, 
     if outer.len() < body.n_outer {
         return Err(None);
     }
-    let mut key: Vec<u64> = Vec::with_capacity(flat.len() + body.n_outer + 3);
-    key.extend(flat.iter().map(|x| x.to_bits()));
-    key.extend(outer[2..body.n_outer].iter().map(|x| x.to_bits()));
-    key.extend([home.to_bits(), to.to_bits(), pieces as u64]);
+    let key = key(body, flat, outer, [home, to, pieces as f64]);
     let seen = MARCHES.with(|c| c.borrow().iter()
         .find(|(k, s, _)| *k == key && (*s || !sens)).map(|e| e.2.clone()));
     if let Some(m) = seen {
@@ -1233,6 +1287,23 @@ pub fn reaches(body: &Body, flat: &[f64], outer: &[f64], home: f64, ends: [f64; 
     })
 }
 
+/// Two marches of one body at one place `u` along its marched formal, over the coarser's nodes:
+/// how far apart their traced points stand.  Read off the two states, no node solved again.
+fn apart(body: &Body, plan: &Plan, coarse: &March, fine: &March, u: f64)
+    -> Option<Vec<([f64; 3], f64)>> {
+    let (a, b) = (body.state(plan, coarse, u, false)?, body.state(plan, fine, u, false)?);
+    let (ni, t) = (plan.i.len(), plan.t);
+    let out: Vec<([f64; 3], f64)> = coarse.grid.nodes.iter().enumerate().map(|(j, &s)| {
+        let x: [f64; 3] = std::array::from_fn(|c| a.y[j * ni + t + c]);
+        let (idx, bas) = fine.grid.at(s);
+        let y = std::array::from_fn(|c| {
+            (0..6).map(|k| bas[0][k] * b.y[idx[k] * ni + t + c]).sum()
+        });
+        (x, crate::space::distance(x, y))
+    }).collect();
+    out.iter().all(|(_, d)| d.is_finite()).then_some(out)
+}
+
 /// **A march held to the march on twice the pieces** (the module's docs): the greatest distance
 /// between the two surfaces at the coarse grid's nodes, at `places` along the marched formal each
 /// reaches — what bounds the coarse march's error, as the gate holds it to.  `None` where either
@@ -1244,14 +1315,96 @@ pub fn check(body: &Body, flat: &[f64], outer: &[f64], home: f64, to: f64, piece
     let fine = remembered(body, flat, outer, home, to, 2 * pieces, false).ok()?;
     let mut worst = 0.0f64;
     for &u in places {
-        if !coarse.reaches(u) || !fine.reaches(u) {
-            return None;
-        }
-        for &s in &coarse.grid.nodes {
-            let a = body.read(&plan, &coarse, u, s, 0, false)?;
-            let b = body.read(&plan, &fine, u, s, 0, false)?;
-            worst = worst.max(crate::space::distance(a.x, b.x));
-        }
+        let at = apart(body, &plan, &coarse, &fine, u)?;
+        worst = at.iter().fold(worst, |w, (_, d)| w.max(*d));
     }
     Some(worst)
+}
+
+/// Whether the march on `pieces` toward `to` is held by the one on twice them (`settle`).
+fn holds(body: &Body, plan: &Plan, flat: &[f64], outer: &[f64], home: f64, to: f64,
+         pieces: usize) -> bool {
+    let march = |to: f64, n: usize| remembered(body, flat, outer, home, to, n, false).ok();
+    // a home that is not to be had is refused as that, on any count
+    let Some(coarse) = march(to, pieces) else { return true };
+    let reached = coarse.path.nodes.last().map_or(0.0, |n| n.u - home);
+    // short of a refusal, the finer march runs as far as the two are read and no further: near a
+    // fold its steps are many, and tell nothing
+    let last = if coarse.refused.is_some() { STATIONS - 1 } else { STATIONS };
+    let far = if last == STATIONS { to } else { home + reached * last as f64 / STATIONS as f64 };
+    let Some(fine) = march(far, 2 * pieces) else { return false };
+    if fine.refused.is_some() {
+        return false;
+    }
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    let mut worst = 0.0f64;
+    let ni = plan.i.len();
+    for k in 0..=last {
+        let u = if k == last { far } else { home + reached * k as f64 / STATIONS as f64 };
+        let Some(at) = apart(body, plan, &coarse, &fine, u) else { return false };
+        // each node's area, against its own at the home: how far the front has focused there
+        let Some(node) = body.state(plan, &coarse, u, false) else { return false };
+        let width = coarse.grid.n() * ni + body.n_theta;
+        let mut flow = body.flow(plan, &coarse, node.branch.clone(), false);
+        let mut f = vec![0.0; width];
+        if flow.eval(u, &node.y[..width], &mut f).is_none() {
+            return false;
+        }
+        let su = coarse.grid.derive(&node.y[..coarse.grid.n() * ni], ni);
+        for (j, (x, d)) in at.iter().enumerate() {
+            let of = |v: &[f64]| -> [f64; 3] { std::array::from_fn(|c| v[j * ni + plan.t + c]) };
+            let area = crate::space::norm(crate::space::cross(of(&f), of(&su)));
+            worst = worst.max(d * (area / coarse.area[j]).min(1.0));
+            for c in 0..3 {
+                lo[c] = lo[c].min(x[c]);
+                hi[c] = hi[c].max(x[c]);
+            }
+        }
+    }
+    worst <= HELD * 0.5 * crate::space::distance(lo, hi)
+}
+
+/// **The pieces a body is marched on** (#379): `PIECES`, doubled until the march each way from
+/// `home` is held by the march on twice them; `Err` of the count where `PIECES_MAX` do not hold
+/// it, a surface refused rather than returned coarse.  A function of the body and its columns
+/// alone.
+///
+/// Held is: at `STATIONS` places evenly along the road, no node of the one further than `HELD` of
+/// the front's size (half its extent's diagonal) from the other's surface, **the front's own
+/// focusing taken out** — a front moving in on itself by a factor magnifies every error in it by
+/// that factor, its data's too, which no count of pieces undoes, so a node's distance is read
+/// times what is left of its area at the home.  A march refused part way is held as far as seven
+/// eighths of its road (the last is the fold's: its place moves with the pieces, and not always
+/// nearer), and its refusal stands.  One that runs where twice the pieces are refused is not held.
+pub fn settle(body: &Body, flat: &[f64], outer: &[f64], home: f64, ends: [f64; 2])
+    -> Result<usize, usize> {
+    let Ok(plan) = body.plan() else { return Ok(PIECES) };
+    if outer.len() < body.n_outer {
+        return Ok(PIECES);
+    }
+    let key = key(body, flat, outer, [home, ends[0], ends[1]]);
+    if let Some(n) = SETTLED.with(|c| c.borrow().iter().find(|(k, _)| *k == key).map(|e| e.1)) {
+        return n;
+    }
+    let held = |n: usize| {
+        ends.iter().all(|&to| to == home || holds(body, &plan, flat, outer, home, to, n))
+    };
+    let mut pieces = PIECES;
+    let settled = loop {
+        if held(pieces) {
+            break Ok(pieces);
+        }
+        if 2 * pieces > PIECES_MAX {
+            break Err(pieces);
+        }
+        pieces *= 2;
+    };
+    SETTLED.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() >= MARCHES_MAX {
+            c.clear();
+        }
+        c.push((key, settled));
+    });
+    settled
 }

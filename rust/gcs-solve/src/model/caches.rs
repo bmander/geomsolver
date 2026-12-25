@@ -231,6 +231,12 @@ pub struct Caches {
     /// Whether each solid's boundary is the field's (`solid::has_sweep`), against `solid::reads`:
     /// asked before every evaluation, a remembered one too, and it reads every operand's route.
     pub(crate) swept: Memo<bool>,
+    /// Each solid's exact B-rep as it was built or supplied, by the shape it was of and where that
+    /// stood (#1371): moved where the solid has only moved since (`Sketch::own_exact`), so a
+    /// touching pair asked at every sample of a sweep builds neither again.
+    pub(crate) exact_moved: crate::solid::Rigidly<Rc<crate::solid::Exact>>,
+    /// `swept`, likewise: a rigid move makes no sweep of a solid.
+    pub(crate) swept_moved: crate::solid::Rigidly<bool>,
     /// Each region solid's meridian (`solid::region::meridian`), against `solid::reads`: every
     /// evaluator, the validation and admission read it, and it is a fold of exact Booleans.
     pub meridian:
@@ -285,6 +291,10 @@ pub struct Caches {
     /// (`solid::paced::restated`, #684 L), against `solid::reads`, a law left unread remembered
     /// too: every entry point asks it.
     pub(crate) paced: Memo<Option<(u32, [f64; 2])>>,
+    /// Each sweep of a union within an intersection or a cut read by the union's members or whole
+    /// (`solid::distributed`, #699 A), against what the body cutting it reads: every entry point
+    /// asks it, and it is up to two admissions.
+    pub(crate) parts: Memo<bool>,
     /// Each body's faces as regions read them (`solid::faces::BodyFaces`, #183), against
     /// `solid::reads`: every round over one body reads the same stratum.
     pub faces: Memo<Result<std::sync::Arc<crate::solid::faces::BodyFaces>, String>>,
@@ -365,6 +375,8 @@ impl Caches {
             // what these remember is asked by key alone, so no solid that takes another's index in
             // the next pass takes what was built for it
             exact: self.exact.carried(),
+            exact_moved: Default::default(),
+            swept_moved: Default::default(),
             faces: self.faces.carried(),
             stepping: self.stepping.carried(),
             lowering: self.lowering.carried(),
@@ -399,6 +411,8 @@ impl Caches {
             exact: self.exact.shared(),
             swept_exact: self.swept_exact.shared(),
             swept: self.swept.shared(),
+            exact_moved: self.exact_moved.clone(),
+            swept_moved: self.swept_moved.clone(),
             meridian: self.meridian.shared(),
             general: self.general.shared(),
             lowering: self.lowering.shared(),
@@ -412,6 +426,7 @@ impl Caches {
             tool: self.tool.shared(),
             roll: self.roll.shared(),
             paced: self.paced.shared(),
+            parts: self.parts.shared(),
             faces: self.faces.shared(),
             whole: self.whole.shared(),
             built: self.built.shared(),
@@ -436,6 +451,8 @@ impl Caches {
         self.placed.borrow_mut().clear();
         self.placed_exact.borrow_mut().clear();
         self.swept.clear();
+        self.exact_moved.clear();
+        self.swept_moved.clear();
         self.swept_exact.clear();
         self.meridian.clear();
         self.general.clear();

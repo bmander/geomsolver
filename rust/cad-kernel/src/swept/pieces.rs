@@ -16,6 +16,9 @@
 //! - **turned about a line along its axis** that misses it (a G2 or G3 arc): likewise, its section
 //!   through both axes turned about the line (planes, cylinders, cones and tori about it) between
 //!   its halves at the two ends — a whole turn that section's solid of revolution alone;
+//! - **turned about a line its axis meets** (a five-axis tilt, or a leaning mill turned about an
+//!   upright line): likewise, its section in the plane of both lines turned, wherever the blank
+//!   stands within reach of what that section carries (`leans`);
 //! - **a ball-end mill slid at a slant** (`raster`): its half cylinder, its ball's quarters and its
 //!   shank's walls, cut off past the blank.
 //!
@@ -32,6 +35,7 @@ use crate::build::{prism,revolve,Profile,ProfileEdge};
 use crate::geom::{Frame,Surface};
 use crate::topo::Brep;
 use crate::trajectory::{Pose,Trajectory};
+use crate::util::fmath::Det;
 use crate::util::space::{add,cross,dot,norm,scale,sub,unit};
 use super::closed::Unbuilt;
 use super::patches::{Element,Revolved};
@@ -50,8 +54,8 @@ enum Move {
     Lifted { at: Pose,s: f64 },
     /// Slid by `d`, square to the axis.
     Across { at: Pose,d: V },
-    /// Turned by `angle` about the line through `q` along the unit `w`, which runs along the
-    /// tool's axis and misses it.
+    /// Turned by `angle` about the line through `q` along the unit `w`, in one plane with the
+    /// tool's axis: along it and missing the tool, or meeting it (`leans`).
     Turned { at: Pose,q: V,w: V,angle: f64 },
     /// A ball-end mill slid at a slant, its ball's centre from `from` to `to`, its axis `axis`.
     Slanted { from: V,to: V,axis: V },
@@ -432,6 +436,127 @@ fn lift(rev: &Revolved,at_: Pose,s: f64) -> Result<Brep,KernelError> {
     prism(&base,0.,s.abs())
 }
 
+/// The unit way the tool's axis (through `o` along `a`) moves under the turn by `angle` about the
+/// line through `q` along `w`, one plane holding both: square to that plane, the way the axis's
+/// points off the line go — the foot's, or, the foot on the line, the points' above it.
+fn way(o: V,a: V,q: V,w: V,angle: f64) -> V {
+    let off = |p: V| { let d = sub(p,q); sub(d,scale(w,dot(d,w))) };
+    let foot = off(o);
+    let u = if norm(cross(w,a)) <= 1e-12 { foot } else { sub(a,scale(w,dot(a,w))) };
+    scale(cross(w,unit(u)),angle.signum())
+}
+
+/// **Whether the tool, turned about a line its axis meets at `O`, `meet` up from its foot, sweeps
+/// within `far` of `O` its section in the plane `P` of the two lines turned, and its halves at the
+/// two ends, and nothing more.**
+///
+/// Turned about the line into `P`, on the side the axis leans to, a point of the tool keeps its
+/// distance from `O` and its height along the line, so it comes no lower along the axis and no
+/// farther from it. A tool that only widens up to its flat top (`flat_top`: every end mill and
+/// drill) holds it there still, unless it has passed the top — which stands `t` above `O`, so no
+/// point within `t` of `O` does. So a point the sweep holds within `t` of `O` is in the section
+/// turned, or, past the turn's end, in the half ahead there (behind, before its start). Past `t`
+/// the top's rim sweeps a band of the sphere about `O`, which no section carries: a blank reaching
+/// there is refused this road.
+fn leans(rev: &Revolved,meet: f64,far: f64) -> bool { flat_top(rev).is_some_and(|(top,_)| far <= top-meet) }
+
+/// Where along the tool's axis from its foot `o`, along `a`, it meets the line through `q` along
+/// `w` — none where it misses it, or runs so nearly along it that it meets it nowhere it is read.
+fn meeting(rev: &Revolved,o: V,a: V,q: V,w: V) -> Option<f64> {
+    let k = cross(w,a);
+    let off = sub(o,q);
+    if !(norm(k) > 1e-6) || dot(off,k).abs()/norm(k) > 1e-9*(1.+rev.size) { return None }
+    let up = sub(a,scale(w,dot(a,w)));
+    Some(-dot(off,up)/dot(up,up))
+}
+
+/// The nearest the tool comes to the point of its axis `h` from its foot: nought where it holds it.
+fn nearest(rev: &Revolved,h: f64) -> f64 {
+    let ends = |z: f64| rev.elements.iter().flat_map(|e| e.ends()).map(|p| p[1]).fold(z,|m,x| if z > 0. { m.min(x) } else { m.max(x) });
+    let (lo,hi) = (ends(f64::INFINITY),ends(f64::NEG_INFINITY));
+    if lo <= h && h <= hi { return 0. }
+    rev.elements.iter().map(|e| match *e {
+        Element::Line {a,b} => {
+            let d = [b[0]-a[0],b[1]-a[1]];
+            let t = ((-a[0]*d[0]+(h-a[1])*d[1])/(d[0]*d[0]+d[1]*d[1])).clamp(0.,1.);
+            (a[0]+t*d[0]).dhypot(a[1]+t*d[1]-h)
+        }
+        Element::Arc {c,r,..} => (c[0].dhypot(c[1]-h)-r).abs(),
+    }).fold(f64::INFINITY,f64::min)
+}
+
+/// Whether a tool turned part of a turn about the line through `q` along `w` that its axis meets
+/// (`leans`) stands off the line, and its halves at the two ends stand apart round it.
+fn apart_through(rev: &Revolved,o: V,a: V,q: V,w: V,angle: f64) -> bool {
+    let e = unit(sub(a,scale(w,dot(a,w))));
+    // the least the tool stands off the line, on the side its axis leans to, and the most it
+    // stands off the plane of the two lines: twice the angle either takes it round, at most
+    let across = |x: V| dot(sub(x,q),e);
+    let lean = norm(sub(e,scale(a,dot(e,a))));
+    let least = rev.elements.iter().map(|m| {
+        let ends = m.ends().map(|p| across(add(o,scale(a,p[1])))-lean*p[0]);
+        let below = match *m { Element::Arc {c,r,..} => across(add(o,scale(a,c[1])))-lean*c[0]-r,_ => f64::INFINITY };
+        ends[0].min(ends[1]).min(below)
+    }).fold(f64::INFINITY,f64::min);
+    least > 1e-6*(1.+rev.size) && angle.abs()+2.*reach_of(rev).datan2(least) < TAU
+}
+
+/// Where the part of the tool's section on the side of the line through `q` along `w` that the unit
+/// `e` points to begins: its boundary cut where it crosses the line, shut along it — the whole
+/// section where it lies on that side, or `None` where it only touches the line.
+fn beside(p: Profile,q: V,e: V,eps: f64) -> Option<Profile> {
+    let height = |x: V| dot(sub(x,q),e);
+    let mut edges = Vec::new();
+    let mut on: Vec<V> = Vec::new();
+    let mut least = f64::INFINITY;
+    for edge in p.loops.iter().flatten() {
+        let (point,span): (Box<dyn Fn(f64) -> V>,[f64;2]) = match *edge {
+            ProfileEdge::Line {a,b} => (Box::new(move |t| add(a,scale(sub(b,a),t))),[0.,1.]),
+            ProfileEdge::Arc {frame,r,span} => (Box::new(move |t: f64| frame.at([r*t.dcos(),r*t.dsin(),0.])),span?),
+            _ => return None,
+        };
+        // the parameters where it crosses the line
+        let mut ts = vec![span[0]];
+        match *edge {
+            ProfileEdge::Line {a,b} => {
+                let (ha,hb) = (height(a),height(b));
+                if ha*hb < 0. { ts.push(ha/(ha-hb)) }
+            }
+            ProfileEdge::Arc {frame,r,..} => {
+                let (h,x,y) = (height(frame.o),r*dot(frame.x,e),r*dot(frame.y,e));
+                let m = x.dhypot(y);
+                if h.abs() < m {
+                    let (mid,half) = (y.datan2(x),(-h/m).dacos());
+                    for t in [mid-half,mid+half] {
+                        let t = span[0]+(t-span[0]).rem_euclid(TAU);
+                        if t < span[1] { ts.push(t) }
+                    }
+                }
+            }
+            _ => return None,
+        }
+        ts.push(span[1]);
+        ts.sort_by(f64::total_cmp);
+        for w in ts.windows(2) {
+            let (a,b) = (point(w[0]),point(w[1]));
+            least = least.min(height(a)).min(height(b));
+            if norm(sub(b,a)) <= eps || height(point(0.5*(w[0]+w[1]))) < 0. { continue }
+            edges.push(match *edge {
+                ProfileEdge::Line {..} => ProfileEdge::Line {a,b},
+                ProfileEdge::Arc {frame,r,..} => ProfileEdge::Arc {frame,r,span:Some([w[0],w[1]])},
+                _ => return None,
+            });
+        }
+        on.extend(ts[1..ts.len()-1].iter().map(|&t| point(t)));
+    }
+    if least > eps { return Some(p) }
+    match on[..] {
+        [a,b] if norm(sub(b,a)) > eps => edges.push(ProfileEdge::Line {a,b}),
+        _ => return None,
+    }
+    Some(Profile {loops:vec![edges],..p})
+}
+
 /// Where a move square to the tool's axis starts or ends: the foot of the axis there (the
 /// meridian's origin), the axis, and the unit way the axis moves.
 type Stand = [V;3];
@@ -446,9 +571,7 @@ fn stands(rev: &Revolved,mv: Move) -> Option<[Stand;2]> {
         }
         Move::Turned {at,q,w,angle} if angle.abs() < TAU*(1.-1e-12) => {
             let (o,a) = (at.point(rev.frame.o),at.vector(rev.frame.z));
-            let off = sub(o,q);
-            let u = unit(sub(off,scale(w,dot(off,w))));
-            let m = scale(cross(w,u),angle.signum());
+            let m = way(o,a,q,w,angle);
             let end = crate::geom::Rigid::turn(q,w,angle);
             Some([[o,a,m],[end.point(o),end.vector(a),end.vector(m)]])
         }
@@ -465,10 +588,8 @@ fn side(rev: &Revolved,mv: Move,eps: f64) -> Result<Brep,KernelError> {
             without_planes(&prism(&section(rev,o,cross(a,m),a,eps),0.,norm(d))?,m)
         }
         Move::Turned {at,q,w,angle} => {
-            let o = at.point(rev.frame.o);
-            let off = sub(o,q);
-            let u = unit(sub(off,scale(w,dot(off,w))));
-            without_planes_holding(&revolve(&section(rev,o,u,at.vector(rev.frame.z),eps),q,w,angle)?,w)
+            let (o,a) = (at.point(rev.frame.o),at.vector(rev.frame.z));
+            without_planes_holding(&revolve(&section(rev,o,cross(a,way(o,a,q,w,1.)),a,eps),q,w,angle)?,w)
         }
         _ => Err(KernelError::failed("a move along the axis or at a slant has no side of this kind")),
     }
@@ -493,17 +614,22 @@ fn chain(rev: &Revolved,moves: &[Move],back: bool,front: bool,tol: f64) -> Resul
     crate::sew::sewn(&faces,tol)
 }
 
-/// **The tool turned a whole turn or more about a line along its axis**: its section through both
-/// axes' solid of revolution.
+/// **The tool turned a whole turn or more about a line along its axis or meeting it**: its section
+/// in the plane of both lines' solid of revolution — where the section crosses the line, that of its
+/// part on the side the axis leans to, which every other point of the tool turns into (`leans`).
 fn ring(rev: &Revolved,at_: Pose,q: V,w: V,angle: f64) -> Result<Brep,KernelError> {
-    let o = at_.point(rev.frame.o);
-    let off = sub(o,q);
-    let u = unit(sub(off,scale(w,dot(off,w))));
-    revolve(&section(rev,o,u,at_.vector(rev.frame.z),1e-9*(1.+rev.size)),q,w,angle)
+    let eps = 1e-9*(1.+rev.size);
+    let (o,a) = (at_.point(rev.frame.o),at_.vector(rev.frame.z));
+    let m = way(o,a,q,w,1.);
+    let part = beside(section(rev,o,cross(a,m),a,eps),q,cross(m,w),eps)
+        .ok_or_else(|| KernelError::failed("a section touching the line it turns about"))?;
+    revolve(&part,q,w,angle)
 }
 
-/// What `piece` over `[lo, hi]` sweeps, read: its move (`Move`), or none where it moves nothing.
-fn read(rev: &Revolved,mill: Option<&super::raster::Mill>,path: &Trajectory,[lo,hi]: [f64;2]) -> Option<Move> {
+/// What `piece` over `[lo, hi]` sweeps, read: its move (`Move`), or none where it moves nothing or
+/// stays clear of the blank.
+/// `far` is how far the blank reaches from a point.
+fn read(rev: &Revolved,mill: Option<&super::raster::Mill>,path: &Trajectory,[lo,hi]: [f64;2],far: &dyn Fn(V) -> f64) -> Option<Move> {
     let closed = Some(Move::Closed {roll:[lo,hi]});
     let (Trajectory::Twist(s) | Trajectory::Placed {twist:s,..}) = path else { return closed };
     let (Ok(p),Ok(q)) = (path.pose(lo),path.pose(hi)) else { return closed };
@@ -530,6 +656,15 @@ fn read(rev: &Revolved,mill: Option<&super::raster::Mill>,path: &Trajectory,[lo,
         let apart = norm(sub(off,scale(w,dot(off,w))));
         let reach = reach_of(rev);
         if norm(cross(w,a)) <= 1e-12 && apart > reach*(1.+1e-9) { return Some(Move::Turned {at:p,q:s.origin,w,angle}) }
+        if let Some(meet) = meeting(rev,o,a,s.origin,w) {
+            // (a turn about a line through `O` keeps the tool as far from it: one farther than the
+            // blank reaches cuts nothing)
+            let far = far(add(o,scale(a,meet)));
+            if nearest(rev,meet) > far { return None }
+            if leans(rev,meet,far) && (angle.abs() >= TAU*(1.-1e-12) || apart_through(rev,o,a,s.origin,w,angle)) {
+                return Some(Move::Turned {at:p,q:s.origin,w,angle})
+            }
+        }
     }
     closed
 }
@@ -604,6 +739,11 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
     // each piece's stretch of the roll, its move, those that reach the blank; each but the first
     // follows one that holds the tool where it starts, so needs no half behind there (`back`) —
     // that piece's own sweep holds it, or (left out) it stands clear of the blank
+    // (how far the blank reaches from a point, as its mesh and the mesh's sag bound it: its box's
+    // corners stand well past a round blank)
+    let meshed = std::cell::OnceCell::new();
+    let far = |o: V| meshed.get_or_init(|| crate::mesh::mesh(blank,1e-3*blank.size(),0.2).ok()).as_ref()
+        .map_or(f64::INFINITY,|m| m.pts.iter().map(|&p| norm(sub(p,o))).fold(0.,f64::max)+m.sag);
     let first = pieces.pieces().iter().position(|p| p.over[1].min(b) > p.over[0].max(a));
     let moves: Vec<(usize,&Trajectory,Move,bool)> = pieces.pieces().iter().enumerate().filter_map(|(i,piece)| {
         let (lo,hi) = (piece.over[0].max(a),piece.over[1].min(b));
@@ -611,7 +751,7 @@ pub(crate) fn cut(blank: &Brep,tool: &Brep,path: &Trajectory,roll: [f64;2],bar: 
         if turns_clear(&rev,&piece.path,lo,bounds,tol) { return None }
         let box_ = reach(tool,&piece.path,[lo,hi])?;
         if !overlap(&box_,&bounds,tol) { return None }
-        Some((i,&piece.path,read(&rev,mill.as_ref(),&piece.path,[lo,hi])?,Some(i) == first))
+        Some((i,&piece.path,read(&rev,mill.as_ref(),&piece.path,[lo,hi],&far)?,Some(i) == first))
     }).collect();
     let eps = 1e-9*(1.+rev.size);
     // slides along one axis line, one after another (a drill's pecks), are one slide over every

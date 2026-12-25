@@ -164,6 +164,13 @@ fn sides(r: Reading, split: bool) -> Vec<(Fv, bool)> {
 /// - past a seam into any other face of the chain (a reflex corner's arc or fill, whose tangent
 ///   plane runs on through the pocket or the tab beyond it), nothing: that face is nearer, and
 ///   says it;
+/// - past an edge reflex from the side the ball is on, where the chain's own reading is of another
+///   face, its patch farther (`BodyFaces::nearest_face`: a lug standing proud of the plate whose
+///   side goes on into it, past the edge it meets the plate's top in), nothing: the material the
+///   ball is in goes on past that edge, and the surface run on, down through the plate, bounds
+///   none of it; and where that other face is as near (a corner's ball standing its radius under
+///   the lug's rim), the patch's own distance, from the edge, not the run-on surface's, which
+///   stands nearer than any of the patch;
 /// - past any other edge, its side carried on where the point is nearer the patch than `d` (a
 ///   tangent plane through the patch's nearest point is no further than it), nothing where not.
 /// A face far from the point holds with no gradient, no row of a step's program (`nearest`), so a
@@ -181,11 +188,12 @@ fn faces_apart(r: &Reading, c: f64, beyond: bool, d: f64) -> Vec<Fv> {
     let sigma = if beyond { 1.0 } else { -1.0 };
     // (looked up, not scanned, as each face's condition is read: a chain grows with a body, #994)
     let chain: Arc<std::collections::BTreeSet<usize>> = Arc::new(r.faces.iter().copied().collect());
+    let all: Arc<Vec<usize>> = Arc::new(r.faces.clone());
     // the faces of the chain each bulging toward the ball on its own
     let toward: Arc<std::collections::BTreeSet<usize>> =
         Arc::new(r.faces.iter().copied().filter(|&g| r.body.bulges(g, beyond, true)).collect());
     r.faces.iter().map(|&fi| {
-        let (body, chain, toward) = (r.body.clone(), chain.clone(), toward.clone());
+        let (body, chain, toward, all) = (r.body.clone(), chain.clone(), toward.clone(), all.clone());
         // the faces it goes on into across a seam, which a point near them reads through it
         let beside: Vec<usize> = r.body.edges_of(fi).iter().filter(|&&e| r.body.seam(e))
             .flat_map(|&e| r.body.faces_of(e).to_vec()).filter(|&h| h != fi && chain.contains(&h))
@@ -217,6 +225,12 @@ fn faces_apart(r: &Reading, c: f64, beyond: bool, d: f64) -> Vec<Fv> {
                     let (s, g) = body.tangent_side(h, at, x);
                     (c * sigma * s, scale(g, c * sigma))
                 }
+                // (a reflex edge as the ball sees it, the chain read by another face)
+                _ if off < d && body.convex(e) == Some(beyond) => match body.nearest_face(&all, x, &[]) {
+                    Some(g) if g != fi && body.patch_distance(g, x) > off => nothing,
+                    Some(g) if g != fi && off > 0.0 => (c * off, scale(sub(x, body.back(at)), c / off)),
+                    _ => side,
+                },
                 _ => if off < d { side } else { nothing },
             }
         }) as Fv

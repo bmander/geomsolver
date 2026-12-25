@@ -70,6 +70,9 @@ pub struct Program {
     /// The modules linked in, in the order they were resolved.  Each one's text is kept, so a
     /// re-parse of the document (`retext`) can link again without asking the host.
     pub modules: Vec<Module>,
+    /// The numbers of a file each function's call, written out (#825), reads by a name of that
+    /// file (`crate::numbers::Written`).  Empty but in the program `numbers::written_out` makes.
+    pub(crate) written: crate::numbers::Written,
     pub(super) next_stmt: u32,
 }
 
@@ -122,6 +125,7 @@ impl Program {
             words: Vec::new(),
             interfaces: Vec::new(),
             modules: Vec::new(),
+            written: Default::default(),
             next_stmt: 0,
         }
     }

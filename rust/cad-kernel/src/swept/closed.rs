@@ -1599,6 +1599,7 @@ pub(super) fn smooth_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,
     let first = build(roll);
     if matches!(&first,Err(Unbuilt::Failed(e)) if e.kind == crate::Kind::Failed) {
         crate::util::meter::go_on()?;
+        if crate::debug() { eprintln!("swept: the smooth road, refused at its first seam ({:?}), tried at another",first.as_ref().err()) }
         if let Some(window) = super::member::band::orbit::BandSweep::rephased(tool,path,roll) {
             match build(window) {
                 Ok(Some(cut)) => return Ok(Some(cut)),
@@ -1630,7 +1631,8 @@ fn strips_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,bl
 /// reach (`HUGGED`), its ends hugging the blank's face (`hugged_ends`); the candidates `find` reads
 /// within it trimmed by membership and judged, and cut from the blank — a latent plug's copies cut
 /// at once (`plug_cut`), or one copy within its sector and patterned round where the blank is one
-/// the turn keeps (`sector_cut`). None where the blank stands in no ring, or `find` reads none.
+/// the turn keeps (`sector_cut`); a plug whose copies overlap, no shell its own, cut so too, every
+/// copy that comes into the sector trimmed within it (`generated::Across`). None where the blank stands in no ring, or `find` reads none.
 #[allow(clippy::too_many_arguments)]
 fn turned_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b: &Brep,road: &str,
     find: &dyn Fn(&super::trim::Reach) -> Result<Option<super::generated::Generated>,Unbuilt>) -> Result<Option<Brep>,Unbuilt> {
@@ -1644,7 +1646,20 @@ fn turned_built(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,b:
     if crate::timing() { eprintln!("{road}: its candidates found in {:?}",clock.elapsed()) }
     if crate::debug() { eprintln!("swept: {road}: {} candidates, {} faces",found.candidates.len(),found.candidates.iter().map(|c| c.faces().len()).sum::<usize>()) }
     match found.sector {
-        Some((plug @ super::trim::Reach::Turned {..},count)) => return plug_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,plug,count).map(Some),
+        Some((plug @ super::trim::Reach::Turned {..},count)) => {
+            let cut = plug_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,plug,count);
+            // (no plug of its own where the sweep's copies overlap within the reach: the sweep cut
+            // from one sector of the blank, every copy that comes into it trimmed at once)
+            let (Err(Unbuilt::Failed(why)),Some(a)) = (&cut,&found.across) else { return cut.map(Some) };
+            if why.kind != crate::Kind::Failed || !crate::pattern::kept_by_turns(b,o,z,tol) { return cut.map(Some) }
+            if crate::debug() { eprintln!("swept: {road}: no plug ({}), cut a sector at a time",why.msg) }
+            crate::util::meter::go_on()?;
+            return match sector_cut(tool,path,roll,&a.candidates,&a.given,bar,tol,b,a.within,count) {
+                Err(e @ Unbuilt::Budget {..}) => Err(e),
+                Err(_) => { crate::util::meter::go_on()?; cut.map(Some) }
+                built => built.map(Some),
+            }
+        }
         Some((within,count)) if crate::pattern::kept_by_turns(b,o,z,tol) => return sector_cut(tool,path,roll,&found.candidates,&found.given,bar,tol,b,within,count).map(Some),
         _ => {}
     }
@@ -1691,8 +1706,9 @@ fn first_shell(b: &Brep) -> Brep {
 }
 
 /// **One copy of a sweep the observer's turn carries onto itself `count` times, cut from a blank the
-/// turn keeps, patterned round**: `candidates`, one copy's, trimmed by membership within its sector
-/// (`within`, a `trim::Reach::Sector`) and judged there, cut from the blank's sector, and that
+/// turn keeps, patterned round**: `candidates`, one copy's — or, where the copies overlap, each that
+/// comes into the sector (`generated::Across`), the sector's sides then cutting their walls —
+/// trimmed by membership within the sector (`within`, a `trim::Reach::Sector`) and judged there, cut from the blank's sector, and that
 /// turned into its copies (`pattern::pattern`).
 #[allow(clippy::too_many_arguments)]
 fn sector_cut(tool: &Brep,path: &Trajectory,roll: [f64;2],candidates: &[Brep],given: &[crate::topo::Given],bar: f64,tol: f64,blank: &Brep,within: super::trim::Reach,

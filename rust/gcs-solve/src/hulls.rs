@@ -125,8 +125,7 @@ impl Builder {
             }
             Reading::Line(e) if e.kind == EntKind::Axis => {
                 let x = &sk.axes[e.i()];
-                let held = x.a.iter().all(|&q| sk.params[q as usize].fixed);
-                let a = if held {
+                let a = if sk.axis_stands_still(e.i()) {
                     Place::Held(x.a.map(|q| sk.params[q as usize].value))
                 } else {
                     let c = self.columns.len();
@@ -243,7 +242,7 @@ impl Builder {
                     EntKind::Axis => {
                         let x = &sk.axes[axis.i()];
                         let held = |q: &[u32; 3]| q.iter().all(|&q| sk.params[q as usize].fixed);
-                        if held(&x.a) && held(&x.d) {
+                        if sk.axis_stands_still(axis.i()) && held(&x.d) {
                             let value = |q: [u32; 3]| q.map(|q| sk.params[q as usize].value);
                             Axis::Held { a: value(x.a), d: value(x.d) }
                         } else {
