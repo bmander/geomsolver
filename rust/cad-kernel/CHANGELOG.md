@@ -35,6 +35,19 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   inside it as outside, and a ball smaller than that, standing there, was
   left out of a cut or counted over in a union, with no refusal. So in every
   release before this one.
+- A STEP file's edge along a closed spline whose vertices stand either side
+  of the point the spline closes at, or both a hair before it, is read as
+  the stretch through that point: it was refused as running against its
+  curve.
+- A chamfer along a fitted sheet's edge, a helical tooth's end, is made in
+  seconds where it took minutes, and ends where its face does: it ran on
+  over the faces cut from the same sheet.
+- A face gear hobbed by a tapered worm is cut where one point of a contact
+  curve was lost between two instants tracked: a worm offset 29 mm was
+  refused ("a contact curve's points lost between two stations").
+- A tool swept in its own plane cuts the same region wherever it stands: a
+  gear with slight undercut, 40 mm from the world's origin, was refused as
+  folding back on itself, where at the origin it was built.
 
 ## [0.43.0] - 2026-12-25
 

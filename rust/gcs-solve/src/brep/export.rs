@@ -295,16 +295,20 @@ fn mirrored_within(sk: &Sketch,body: usize) -> bool {
 /// (`combine`).
 fn compose(sk: &Sketch,body: usize,tolerance: Option<Tolerance>,say: &Say) -> Result<Exact,ExportRefusal> {
     let started = crate::clock::Instant::now();
-    let (built,emptied) = combine(sk,body,&mut |o| if cad::contains_sweep(sk,o) { Ok(exact(sk,o,None,tolerance,say)?.solid) } else { built_static(sk,o) })?;
+    let (built,emptied) = combine(sk,body,&mut |o,over| if cad::contains_sweep(sk,o) { Ok(exact(sk,o,None,tolerance,say)?.solid) } else { built_static(sk,o,over) })?;
     (say.stage)(&format!("`{}` built from its swept material by this kernel: {:.6} mm³, {} faces ({:?})",sk.solid_name(body),
         super::props::volume(&built),built.faces().len(),started.elapsed()));
     (say.mark)(Stage::Fuse);
     Ok(Exact {solid:built,pattern:None,indexed:None,swept:true,held:tolerance,emptied})
 }
 
-/// A static solid built from its recipe by this kernel.
-fn built_static(sk: &Sketch,o: usize) -> Result<Brep,ExportRefusal> {
-    super::recipe::build(&cad::recipe_static(sk,o).at(Stage::Blank)?.recipe).at(Stage::Blank)
+/// A static solid built from its recipe by this kernel: a late term of a body, `over` it as its other
+/// terms make it.
+fn built_static(sk: &Sketch,o: usize,over: Option<cad::Over>) -> Result<Brep,ExportRefusal> {
+    super::recipe::build(&match over {
+        Some(over) => cad::recipe_over(sk,o,over).at(Stage::Blank)?,
+        None => cad::recipe_static(sk,o).at(Stage::Blank)?.recipe,
+    }).at(Stage::Blank)
 }
 
 /// The body rule over operands `part` builds (millimetres): the stock, plus what is put on it, minus
@@ -315,12 +319,12 @@ fn built_static(sk: &Sketch,o: usize) -> Result<Brep,ExportRefusal> {
 /// round of its edges, acts on the body the rest make, after them, fills then cuts (`faces::stratum`),
 /// and a region that holds nowhere is no operand, as in a static body's recipe (#904 C9): a chamfer's
 /// fill beside its convex edge, which was built and refused.
-fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,ExportRefusal>)
+fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize,Option<cad::Over>) -> Result<Brep,ExportRefusal>)
     -> Result<(Brep,Option<String>),ExportRefusal> {
     no_swept_cut(sk,body)?;
     let solid = &sk.solids[body];
     let crate::model::SolidDef::Body {stock,on,through,bound} = &solid.def else { unreachable!("a composed solid is a body") };
-    let mut built = part(*stock as usize)?;
+    let mut built = part(*stock as usize,None)?;
     if built.faces().is_empty() {
         return Ok((built,Some(format!("its stock `{}` holds no material",sk.solid_name(*stock as usize)))))
     }
@@ -330,10 +334,18 @@ fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,Ex
         return Ok((Brep::default(),Some(format!("`{}` holds nowhere",sk.solid_said(*o as usize)))))
     }
     let [on,cut,on_late,cut_late] = crate::solid::faces::stratum(sk,body,held(on),held(through));
-    for (operands,op,word) in [(&on,Op::Union,"union"),(&cut,Op::Cut,"cut"),(bound,Op::Common,"common"),
-        (&on_late,Op::Union,"union"),(&cut_late,Op::Cut,"cut")] {
-        for &o in operands {
-            let operand = part(o as usize)?;
+    // the body the late terms read, once the rest have made it: each is built against it, a rolled
+    // round's ball or flat along its edges, and the runs of one statement as one, as a static body's
+    // recipe has them (#904) — a crease round a tooth space chamfered whole is one flat, not one a face
+    let own = |v: &[u32]| v.iter().map(|&o| (o,Vec::new())).collect::<Vec<_>>();
+    let [on_late,cut_late] = [on_late,cut_late].map(|v| cad::lumped(sk,body,v));
+    let mut made: Option<std::sync::Arc<Brep>> = None;
+    for (operands,op,word,late) in [(own(&on),Op::Union,"union",false),(own(&cut),Op::Cut,"cut",false),(own(bound),Op::Common,"common",false),
+        (on_late,Op::Union,"union",true),(cut_late,Op::Cut,"cut",true)] {
+        for (o,members) in &operands {
+            let o = *o;
+            if late && made.is_none() { made = Some(std::sync::Arc::new(built.clone())) }
+            let operand = part(o as usize,made.as_ref().map(|made| cad::Over {of:body,made,members}))?;
             let name = sk.solid_name(o as usize);
             // an end all but flush with a face of the body is on it, as the recipe's body has it (#836)
             built = super::boolean::combined_written(&built,None,&operand,op,0.).map(|(b,_)| b)
@@ -380,7 +392,7 @@ fn emptied(sk: &Sketch,body: usize) -> ExportRefusal {
 /// The statement that left solid `body`, known empty, no material, in the document's words.
 fn emptied_by(sk: &Sketch,body: usize) -> Result<String,ExportRefusal> {
     if matches!(sk.solids[body].def,crate::model::SolidDef::Body {..}) && !cad::contains_sweep(sk,body) {
-        if let Some(why) = combine(sk,body,&mut |o| built_static(sk,o))?.1 {
+        if let Some(why) = combine(sk,body,&mut |o,over| built_static(sk,o,over))?.1 {
             return Ok(why)
         }
     }
@@ -1248,10 +1260,10 @@ impl Build {
             }
             State::Compose => {
                 let mut parts: Vec<(usize,Option<Brep>)> = self.parts.iter_mut().map(|p| (p.asked,p.take())).collect();
-                let (solid,emptied) = combine(sk,body,&mut |o| match parts.iter_mut().find(|(k,b)| *k == o && b.is_some()) {
+                let (solid,emptied) = combine(sk,body,&mut |o,over| match parts.iter_mut().find(|(k,b)| *k == o && b.is_some()) {
                     Some((_,b)) => Ok(b.take().expect("a part's build")),
                     None if cad::contains_sweep(sk,o) => Err(ExportRefusal::at(Stage::Fuse,"the swept body is used twice")),
-                    None => built_static(sk,o),
+                    None => built_static(sk,o,over),
                 })?;
                 if let Some(why) = emptied { return Err(empty(&sk.solid_name(body),&why)) }
                 (say.stage)(&format!("`{}` combined from its swept material",sk.solid_name(body)));
