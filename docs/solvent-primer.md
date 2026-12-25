@@ -374,6 +374,8 @@ whichever is written first (`l tangent g` is `g tangent l`).
 - **A distance the drawing finds is a length** too: `a distance(d) b` over a `param d` is never met
   by a negative `d`, whatever `d` starts at. A drawing met only that way does not solve, and says so
   of the distance; where the number is to have a sign, write an ordinate.
+- **So is a radius**: no circle solves to a negative one. A drawing met only that way (`side: left` of
+  a circle that stands on the right) does not solve, and says so of the relation that needs it.
 - **Runs, rises and angles keep their signs**, because components compute them.
 - **`angle` is directed**, counter-clockwise positive over the full turn, so it fixes the side as
   well as the tilt; swapping the lines or reversing one changes the reading. An angle equal to

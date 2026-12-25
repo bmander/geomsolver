@@ -72,7 +72,7 @@ fn a_length_met_only_below_nothing_is_said() {
         assert_eq!(sk.constraint(*id).unwrap().kind.name(), "Distance");
         assert_eq!(why, "the solve meets it only at -3mm, and no length is negative");
         assert_eq!((&dg.negative, &dg.conflicts), (&vec![*id], &Some(vec![*id])));
-        assert!(summary(&dg).contains("CONFLICT — a distance no length satisfies"));
+        assert!(summary(&dg).contains("CONFLICT — met only by a length below nothing"));
     }
 }
 

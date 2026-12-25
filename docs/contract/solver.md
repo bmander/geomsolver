@@ -344,6 +344,16 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`tests/cusps.rs`).
   `tests/collapsed_side.rs`, `tests/collapsed_tangent.rs`, `tests/collapsed_mirror.rs` and
   `tests/collapsed_space.rs` are the gates.
+- **A document solve ends on no negative radius** ([0.360]).  The rows that read a radius hold at a
+  negative one too: a point on a circle and two circles touching read squares, and a line touching a
+  circle a signed gap over its stated side.  So where a document solve ends on one
+  (`System::solve_unsteered`, which every recovery and every steer goes through as well) its sign is
+  turned (`System::positive`): kept there where every row holds, only the number having been wrong,
+  else solved on from there, up to `TURNS` times.  One that comes back negative is a failed solve,
+  status `NEGATIVE_RADIUS`, and `diagnose::negative_radius` names the rows that need the sign, in
+  `Diagnosis::out_of_reach` and `negative`.  The plan solver falls back to it where its root has
+  one.  A drag's frame is not judged, nor a radius the drawing fixes.  No row changes: a radius
+  crosses zero on its way as it did.  `tests/radius_sign.rs` is the gate.
 - `Horizontal`/`Vertical` level a line; a `Level` along a view's own axis levels a *pair of
   points* with the same line kernels, and `cgraph` gives it a `virtual_line` in the ground
   x-axis's direction class, so a levelled pair decomposes rather than falling to the residue.

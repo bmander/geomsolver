@@ -38,6 +38,31 @@ pub const COLLAPSED: i32 = 6;
 /// does not (§9.6, #157).
 pub const ORIENTATION_BROKEN: i32 = 7;
 
+/// A `SolveResult::status` of its own: every row holds, and a radius is less than nothing
+/// (`System::positive`).
+pub const NEGATIVE_RADIUS: i32 = 8;
+
+/// How many times a document solve that ends on a negative radius is solved on from there with its
+/// sign turned (`System::positive`).
+const TURNS: usize = 3;
+
+/// The radii of the drawing's circles and arcs that are its to find and stand at less than nothing,
+/// as parameters.
+pub(crate) fn negative_radii(sk: &Sketch) -> Vec<u32> {
+    let mut out: Vec<u32> = sk.circles.iter().map(|c| c.radius)
+        .chain(sk.arcs.iter().map(|a| a.radius))
+        .filter(|&r| sk.params[r as usize].value < 0.0 && !sk.params[r as usize].fixed)
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// Whether a radius the drawing finds is negative (`negative_radii`).
+pub fn radius_negative(sk: &Sketch) -> bool {
+    !negative_radii(sk).is_empty()
+}
+
 /// How short, over the drawing's extent, a line a row reads by its direction may be and still be
 /// a line (`collapsed`): the solve's own relative tolerance, as a bound's.
 const COLLAPSE_TOL: f64 = 1e-6;
@@ -680,6 +705,49 @@ impl System {
 
 
     fn solve_unsteered(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
+        let res = self.solve_signed(sk, opts);
+        self.positive(sk, opts, res)
+    }
+
+    /// **A document solve does not end on a negative radius.**  A radius is a length, and the rows
+    /// that read one read its square (a point on a circle, two circles touching) or a gap over its
+    /// sign (a line on a stated side), so each holds at some negative one too.  Where a solve ends
+    /// there the radius's sign is turned: where every row still holds it was the same figure, and
+    /// only the number is.  Where one does not — two circles touching from outside were one inside
+    /// the other — the drawing is solved on from there, up to `TURNS` times, and one that comes back
+    /// to a negative radius is a failed solve (`NEGATIVE_RADIUS`), left with the sign turned, where
+    /// its rows say what does not hold (`Diagnosis::negative`).
+    fn positive(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult) -> SolveResult {
+        for turn in 0..=TURNS {
+            if !opts.document() || !res.success {
+                break;
+            }
+            let below = negative_radii(sk);
+            if below.is_empty() {
+                break;
+            }
+            for r in below {
+                sk.params[r as usize].value *= -1.0;
+            }
+            let z = self.z0(sk);
+            let rel = self.max_relative_residual(&z);
+            if rel < opts.acceptance_tol {
+                break;
+            }
+            if turn == TURNS {
+                res.success = false;
+                res.status = NEGATIVE_RADIUS;
+                res.message = newton::status_message(NEGATIVE_RADIUS).to_string();
+                res.max_residual = rel;
+                break;
+            }
+            res = self.solve_signed(sk, opts);
+        }
+        res
+    }
+
+    /// `solve_unsteered` before its radii's signs are read (`positive`).
+    pub(crate) fn solve_signed(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
         let mut res = self.solve_rehomed(sk, opts);
         // **Constants read off the pose are read again where the solve ends** (#217): a row in
         // space taken across a line (`parallel`, a point on a line, a plane over a line's hidden
