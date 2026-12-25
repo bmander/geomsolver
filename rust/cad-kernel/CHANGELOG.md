@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
+  apart either side of a corner's fan: the volumes of turned bars, wheels and
+  cutters stand within 1e-6 of their closed forms at the default tolerance,
+  where they were 4e-6 to 1e-4 off (a drafted bar screwed across its crease
+  4.4e-6, where it was 1.7e-5).
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.
