@@ -480,9 +480,15 @@ pub fn distance_to(sk: &Sketch, i: usize, x: f64, y: f64) -> f64 {
 /// one of them *is* constrained, the next solve honours that instead, which is a stronger thing
 /// than "keep the shape" and the user said it first.
 ///
-/// Returns the new control Point, or `None` if `t` is not a place a knot can go.
+/// Returns the new control Point, or `None` if `t` is not a place a knot can go, or a profile is cut
+/// by the spline (#70): its columns are the control points it was built over, so its document is
+/// what the point is added in.
 pub fn insert_control(sk: &mut Sketch, i: usize, t: f64) -> Option<usize> {
-    if !t.is_finite() {
+    let cuts = |cv: &crate::model::CurveE| {
+        matches!(sk.curve_defs[cv.def as usize].body, crate::model::CurveBody::Envelope(_))
+            && cv.args.contains(&EntRef::new(EntKind::Spline, i))
+    };
+    if !t.is_finite() || sk.curves.iter().any(cuts) {
         return None;
     }
     let (t0, t1) = domain(sk, i);

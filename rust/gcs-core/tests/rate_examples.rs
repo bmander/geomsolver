@@ -351,3 +351,55 @@ fn fish_eye_fronts_refocus_square_to_the_rays() {
         assert!(cos.abs() < 1e-6, "at {t}: the front is {cos:.1e} off square to the ray");
     }
 }
+
+/// The contact of `helical_contact.sv` at `(phi, sigma)` (degrees, mm), as the ground sees it: `y`
+/// along the line of action from where the plane of action touches the base cylinder, `sigma` up.
+fn on_action(phi: f64, sigma: f64) -> [f64; 3] {
+    let (r, a, b) = (20.0, 25f64.to_radians(), 15f64.to_radians());
+    let y = r * a.tan() + sigma * b.tan() + r * phi.to_radians();
+    [r * a.cos() - y * a.sin(), r * a.sin() + y * a.cos(), sigma]
+}
+
+/// The same as the pinion sees it: turned back by `phi`.
+fn on_flank(phi: f64, sigma: f64) -> [f64; 3] {
+    let ([x, y, z], (s, c)) = (on_action(phi, sigma), (-phi).to_radians().sin_cos());
+    [c * x - s * y, s * x + c * y, z]
+}
+
+/// **`helical_contact.sv`**: a contact line marched by its member's view of it (#339 D5), with no
+/// word of its own.  `X` is the contact carried back by the pinion's turn and `rate(X over phi)
+/// perpendicular NL` its sliding on the flank, a rate of a point a motion places; the line is the
+/// one that moves rb1 a radian along the line of action, and the flank the pinion's involute
+/// helicoid.  Held square to itself instead (D0's gauge) the points of the line slide along it: the
+/// line is the same on few pieces, and more of them are worse at the end whose points pass the line
+/// the home drew, where only its data's continuation places them (`docs/rates/README.md`, D5).
+#[test]
+fn a_contact_line_is_marched_as_its_member_sees_it() {
+    let src = include_str!("../../examples/rates/helical_contact.sv");
+    let far = |e: &Elaborated, name: &str, pieces: usize, off: &dyn Fn([f64; 3], f64, f64) -> f64| {
+        let i = index(e, name);
+        [-20.0, 20.0].into_iter().flat_map(|to| [0.25 * to, to].map(|at| (to, at)))
+            .flat_map(|(to, at)| (0..=10).map(move |k| (to, at, 2.0 * k as f64)))
+            .map(|(to, phi, s)| {
+                let need = gcs_core::traced::Need::Point;
+                let got = gcs_core::traced::lines_at(&e.sketch, i, pieces, to, [phi, s], need)
+                    .unwrap_or_else(|| panic!("no `{name}` at ({phi}, {s})")).x;
+                off(got, phi, s)
+            }).fold(0.0, f64::max)
+    };
+    let from = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+    let e = determined(src);
+    for pieces in [2, 16] {
+        let ground = far(&e, "contact", pieces, &|x, phi, s| from(x, on_action(phi, s)));
+        let seen = far(&e, "flank", pieces, &|x, phi, s| from(x, on_flank(phi, s)));
+        assert!(ground < 1e-11 && seen < 1e-11, "on {pieces}: {ground:.1e}, seen {seen:.1e}");
+    }
+    let square = src.replace("rate(x over phi) perpendicular A ",
+                             "rate(x over phi) perpendicular rate(x over sigma) ");
+    assert_ne!(square, src);
+    // the points stand elsewhere on the line, so it is the line that is compared
+    let line = |x: [f64; 3], phi: f64, _: f64| from(x, on_action(phi, x[2]));
+    let e = determined(&square);
+    let ground = far(&e, "contact", 2, &line);
+    assert!(ground < 1e-10, "square to itself: {ground:.1e}");
+}
