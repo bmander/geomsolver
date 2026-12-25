@@ -1048,8 +1048,9 @@ t0 := Rung(l0, r0, len: 50)
   `trace` runs.
 - **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless
   declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
-  sheets unless styled. A private entity may still be passed explicitly to another component,
-  itself or as a group's member (`Tip({o: o})`).
+  sheets unless styled. A `construction` solid is never a part: say it of a cutter, or of the solid
+  you cut with where the part of that shape is to be exported too. A private entity may still be
+  passed explicitly to another component, itself or as a group's member (`Tip({o: o})`).
 
 - **A component may call itself**, directly or through others, when a `when` over the numbers it
   is given ends it (1.7): each level is an instance named under the last (`d.s.s.m`). A call given

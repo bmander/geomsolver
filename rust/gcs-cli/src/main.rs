@@ -1072,6 +1072,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     // a part that leaves its root to its seeds, read at the solved pose (#461 PT5)
     if opts.lint && !failed && unbuilt.is_empty() {
         invalid.extend(gcs_core::parts::roots(&e, &sk));
+        // a part by what it says and a tool by its use (#1056)
+        invalid.extend(gcs_core::program::cutters(&e, &sk));
     }
     if !opts.json {
         for d in &invalid { say(s, d.span.lo, severity(d.severity()), d.code.as_str(), &d.message); }
