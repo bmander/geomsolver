@@ -394,6 +394,12 @@ impl Sketch {
         self.traced.iter().position(|t| t.body.is_hung() && t.args == [of])
     }
 
+    /// The traced body a point followed in space is held to through (#398 F), once a relation
+    /// names it (`followed::lower`).
+    pub fn followed_body(&self, i: usize) -> Option<usize> {
+        self.traced.iter().position(|t| t.followed() == Some(i))
+    }
+
     /// The free curve traced curve `e` reads, where it is one in space.
     pub fn hung_curve(&self, e: EntRef) -> Option<usize> {
         let t = (e.kind == EntKind::Traced).then(|| self.traced.get(e.i())).flatten()?;

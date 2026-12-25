@@ -72,13 +72,15 @@ fn edited(name: &str,edits: &[(&str,&str)]) -> Elaborated {
 /// the rod's 20 mm — built as a slide's and held to the driven sweep's own field.
 #[test]
 fn a_slide_that_rises_dwells_and_returns_cuts_what_its_rise_does() {
-    let e = edited("slide.sv",&[(SLID,"param t: Angle over (0deg, 360deg)\n\
-        fix(value == 360deg * min(max(min(t / 90deg, (360deg - t) / 90deg), 0), 1)) feed\n\
+    let e = edited("slide.sv",&[("feed slides(40mm) ax","feed slides ax"),
+        (SLID,"param t: Angle over (0deg, 360deg)\n\
+        fix(value == 40mm * min(max(min(t / 90deg, (360deg - t) / 90deg), 0), 1)) feed\n\
         construction groove := solid({ p | some t: p in wheel at(under: feed) t })")]);
     let groove = fixtures::solid(&e,"groove");
     let (_,[lo,hi]) = gcs_core::solid::paced::restated(&e.sketch,groove)
         .expect("read as its joint's slide");
-    assert!(lo.abs() < 1e-12 && (hi-TAU).abs() < 1e-12,"[{lo}, {hi}]");
+    // a stated slide's roll is its length, a degree a millimetre
+    assert!(lo.abs() < 1e-12 && (hi-40f64.to_radians()).abs() < 1e-12,"[{lo}, {hi}]");
     let Class::ConstantTwist(found) = class(&e,"rod") else { panic!("the constant-twist class") };
     assert!(found.screw.is_slide(),"read as a slide");
     near(exported(&e,"rod"),PI*25.*20.-lens(5.,2.,5.5)*20.,1e-6);
@@ -104,8 +106,9 @@ fn a_ball_rocked_out_and_back_leaves_its_tube_once() {
 #[test]
 fn a_drive_seen_from_another_motion_is_still_refused() {
     let e = edited("slide.sv",&[("use std.motion (slides)","use std.motion (slides, turns)"),
+        ("feed slides(40mm) ax","feed slides ax"),
         (SLID,"param t: Angle over (0deg, 360deg)\n\
-         fix(value == 180deg * (1 - cos(t))) feed\n\
+         fix(value == 20mm * (1 - cos(t))) feed\n\
          spin := frame\nspin turns(1) ax\n\
          construction groove := solid({ p | some t: p in wheel at(under: feed, seen_from: spin) t })")]);
     assert!(gcs_core::solid::paced::restated(&e.sketch,fixtures::solid(&e,"groove")).is_none());

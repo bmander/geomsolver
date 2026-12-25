@@ -62,7 +62,7 @@ impl Incremental {
                 let of = super::cad::recipe_about(sk, b.rep, origin.map(|x| x * mm)).ok()?;
                 recipe::identities(&of).get(&of.root)?.put(&mut bytes)?;
                 origin.put(&mut bytes)?;
-                format!("{:?} {:?} {} {}", b.raw, b.mirror, b.from, b.to).put(&mut bytes)?;
+                format!("{:?} {:?} {:?}", b.raw, b.mirror, b.names).put(&mut bytes)?;
             }
         }
         Some(crate::archive::digest_bytes(&bytes))

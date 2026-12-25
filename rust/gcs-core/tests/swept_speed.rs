@@ -269,6 +269,125 @@ fn two_closed_instances_of_a_swept_gear_are_built_once_and_placed() {
     export::stl(&e.sketch, b, &second, None, &say).unwrap_or_else(|r| panic!("the copy's STL refused at {:?}: {}", r.stage, r.message));
 }
 
+/// `SPURS`'s gear made in three instances given different turns, each seated by its own, and each
+/// instance's then carried by a motion of its own: what each says is a body of its stock alone, and
+/// what is shown of it is that placed — with one placed twice, and one the document only says.
+fn planets() -> String {
+    let (component, _) = SPURS.split_once("a := Spur(").unwrap();
+    format!("{component}\
+component Planet(rot: Angle) {{
+  hub := point
+  hub raised(d: -40mm, along: std.y) std.origin
+  g := Spur(N: 20, m: 1.5mm, z1: 6mm)
+  g seats(turn: rot, up: std.z, east: std.x) hub
+  construction gear := solid(g.gear)
+}}
+in std.front {{
+  construction post := vertical line(std.origin, hint((0, 10)))
+  length(10mm) post
+}}
+orbit := frame
+orbit turns(1) post
+lift := frame
+lift slides(360mm) post
+one := Planet(rot: 0deg)
+two := Planet(rot: 5deg)
+three := Planet(rot: 11deg)
+first := one.gear at(under: orbit) 0deg
+second := two.gear at(under: orbit) 120deg
+carried := three.gear at(under: orbit) 240deg
+third := carried at(under: lift) 30deg
+spare := solid(three.gear)
+")
+}
+
+/// **Gears that only say one gear are one build** (`Sketch::copied`, #668): instances given
+/// different numbers make different solids, but where each solid is a body of its stock alone, or a
+/// placement of one, and the stock one binding's, a host is given one job for all of them — the
+/// same job whichever core names it — and each is drawn from it where the export builds it, its faces
+/// by its own instance's names and routes.  It is one part to an assembly, one row, one colour.
+#[test]
+fn gears_that_only_say_one_gear_are_one_build() {
+    use gcs_core::brep::{export, sweep::Say};
+    use gcs_core::solid::{ApproximationPolicy, ObjectState};
+    let mut e = build(&planets());
+    assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
+    let sk = &e.sketch;
+    let at = |name: &str| e.map.ent_named(name).unwrap().i();
+    let shown: Vec<usize> = ["first", "second", "third", "spare"].map(at).to_vec();
+    let own = sk.object_jobs();
+    sk.supply_objects(true);
+    let jobs = sk.object_jobs();
+    assert_eq!(jobs, own, "a worker, which builds its own objects, names the page's jobs");
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    assert_eq!(jobs[0].solid, at("one.g.gear"));
+    let mut objects = jobs[0].objects.clone();
+    objects.sort();
+    let mut want = shown.clone();
+    want.sort();
+    assert_eq!(objects.iter().filter(|i| want.contains(i)).copied().collect::<Vec<_>>(), want);
+    let mut b = export::Builder::new(sk, jobs[0].solid).unwrap();
+    while !b.step().unwrap() {}
+    assert!(sk.supply_object(jobs[0].solid, b.display().unwrap().clone()).unwrap());
+    let say = Say { stage: &|_: &str| {}, mark: &|_| {} };
+    for (&i, instance) in shown.iter().zip(["one", "two", "three", "three"]) {
+        let name = &sk.solids[i].name;
+        assert_eq!(sk.object_state(i), ObjectState::Built, "`{name}`");
+        let drawn = sk.evaluated_solid(i, ApproximationPolicy::Mesh).unwrap();
+        let built = export::exact(sk, i, None, None, &say).unwrap();
+        let volume = gcs_core::brep::props::volume(&built.solid);
+        assert!((drawn.volume() - volume).abs() < 1e-3 * volume, "`{name}`: {} against {volume}", drawn.volume());
+        // every corner of the export's own build of it on the surface drawn, within its sag
+        let mesh = drawn.world_mesh();
+        for v in built.solid.vertices() {
+            let near = mesh.positions.chunks(3)
+                .map(|q| (0..3).map(|k| (v.p[k] - q[k]).powi(2)).sum::<f64>().sqrt()).fold(f64::INFINITY, f64::min);
+            assert!(near < 0.05, "`{name}`: a corner of its build is {near} mm from what is drawn");
+        }
+        let faces: std::collections::BTreeSet<String> = built.solid.faces().iter().map(|f| f.name.joined()).collect();
+        assert_eq!(drawn.surviving_faces(), &faces, "`{name}`");
+        // (a sector's flanks carry no name, as its build leaves them)
+        assert!(faces.contains(&format!("{instance}.g.gear.tip")), "`{name}`: {faces:?}");
+        assert!(faces.iter().all(|f| f.is_empty() || f.starts_with(&format!("{instance}.g."))), "`{name}`: {faces:?}");
+        // each face is reached by the steps the solid is made through
+        assert_eq!(drawn.face_route(&format!("{instance}.g.gear.tip")).as_deref(),
+            Some(if name == "spare" { "three.gear.g.gear.tip" } else { "g.gear.tip" }), "`{name}`");
+    }
+    // refused, every one of them is, in the build's words
+    sk.refuse_object(jobs[0].solid, "no such tooth").unwrap();
+    for &i in &shown { assert_eq!(sk.object_state(i), ObjectState::Refused("no such tooth".into())) }
+    sk.supply_objects(false);
+    let a = export::assembly(sk, &shown, "gears", None, &|_| None, &say, &mut |_, _| {}).map_err(|(_, r)| r.message).unwrap();
+    assert_eq!(a.products.iter().filter(|p| p.solid.is_some()).count(), 1);
+    export::assembly_step(&a, "gears", None, &say).unwrap();
+    // each use stands its part where the object's own build is
+    let part = a.products.iter().find_map(|p| p.solid.as_ref()).unwrap();
+    for &i in &shown {
+        let u = a.uses.iter().find(|u| u.name == sk.solid_name(i)).unwrap();
+        let stood = part.moved(&u.placement.placing());
+        let built = export::exact(sk, i, None, None, &say).unwrap().solid;
+        let ((lo, hi), (l, h)) = (stood.bounds(), built.bounds());
+        for k in 0..3 { assert!((lo[k] - l[k]).abs() < 1e-6 && (hi[k] - h[k]).abs() < 1e-6, "`{}`", u.name) }
+    }
+    let colours = gcs_core::colours::palette(sk);
+    assert!(shown.iter().all(|i| colours[i] == colours[&shown[0]]));
+    // a colour the drawing states of one gear is that gear's: its build is shared, and in the
+    // assembly it is a part of its own, the same solid in the other colour
+    let model = gcs_core::drawing::Model { sketch: sk, names: &e.map };
+    let red = gcs_core::drawing::colours("model m from \"m.sv\"\nstyle m.second { fill: #ff0000 }\n", "m.svd", "m.sv", model,
+        &mut |path, _| Some(Ok((path.to_string(), String::new())))).unwrap();
+    assert_eq!(red, [(at("second"), [0xff, 0, 0])].into());
+    let mut builds = 0;
+    let of = |i: usize| red.get(&i).or(colours.get(&i)).map(|&c| gcs_core::colours::unit(c));
+    let a = export::assembly(sk, &shown, "gears", None, &of, &say, &mut |_, _| builds += 1).map_err(|(_, r)| r.message).unwrap();
+    assert_eq!(builds, 1);
+    let parts: Vec<_> = a.products.iter().filter(|p| p.solid.is_some()).collect();
+    assert_eq!(parts.iter().map(|p| (p.name.as_str(), p.colour)).collect::<Vec<_>>(),
+        [("first", of(at("first"))), ("second", Some([1., 0., 0.]))]);
+    assert_eq!(parts[0].solid.as_ref().unwrap().bounds(), parts[1].solid.as_ref().unwrap().bounds());
+    export::assembly_step(&a, "gears", None, &say).unwrap();
+}
+
 /// **A swept gear's faces mesh along their rulings** (`brep::mesh`): a surface straight along a
 /// parameter is triangulated as strips across it, each triangle running a ruling's length, so the
 /// twenty-tooth spur's STL is a few thousand triangles — within the bar, none turned — and not the

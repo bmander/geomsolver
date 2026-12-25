@@ -1,6 +1,7 @@
 //! Validated, pose-specific solid geometry. Kernel arrays are local to this value; public
 //! coordinate conversions require frame-specific point types. No consumer can construct one.
 use super::*;
+use crate::model::Naming;
 use crate::{
     csg::{self, Edge, Piece},
     mesh,
@@ -224,21 +225,6 @@ pub struct Renamed {
     shape: std::rc::Rc<Shape>,
 }
 
-/// A name made under one instance read as the same name under another (#566): `from` at its
-/// start rewritten `to`, and any other name left as it is (a face's own `near`, a route).
-pub(crate) struct Renaming<'n> {
-    pub from: &'n str,
-    pub to: &'n str,
-}
-
-impl Renaming<'_> {
-    pub(crate) fn name(&self, s: &str) -> String {
-        match s.strip_prefix(self.from) {
-            Some(rest) => format!("{}{rest}", self.to),
-            None => s.to_string(),
-        }
-    }
-}
 
 impl Shape {
     /// What the document calls the solid (`Sketch::solid_name`).
@@ -249,7 +235,7 @@ impl Shape {
     /// The same shape under names `re` rewrites, a serial of its own: what a host keeps by
     /// serial reads names too.  What it has worked out already is kept, renamed; what it has not
     /// is left to be worked out from what is (the ray indices, which read no name, among them).
-    fn renamed(&self, re: &Renaming<'_>) -> Shape {
+    fn renamed(&self, re: &Naming) -> Shape {
         let pieces = |p: &[Piece]| p.iter().map(|q| Piece { path: re.name(&q.path), ..q.clone() })
             .collect::<Vec<_>>();
         let csg = Csg {
@@ -266,14 +252,17 @@ impl Shape {
         Shape {
             serial: next_serial(),
             renamed_from: Some(self.renamed_from.unwrap_or(self.serial)),
-            name: re.name(&self.name),
+            name: re.own.as_ref().map_or_else(|| re.name(&self.name), |(name, _)| name.clone()),
             policy: self.policy,
             unit: self.unit,
             epsilon: self.epsilon,
             csg,
             boundary: kept(self.boundary.get().map(|b| pieces(b))),
             bounds: self.bounds,
-            paths: self.paths.iter().map(|(k, v)| (re.name(k), re.name(v))).collect(),
+            paths: self.paths.iter().map(|(k, v)| (re.name(k), match &re.own {
+                Some((_, route)) if !route.is_empty() => super::document::placed_name(route, v),
+                _ => re.name(v),
+            })).collect(),
             surviving: self.surviving.iter().map(|f| re.name(f)).collect(),
             round: self.round.iter().map(|r| RoundFeature { of: re.name(&r.of), ..r.clone() })
                 .collect(),
@@ -881,25 +870,24 @@ impl EvaluatedSolid {
             shape: self.shape.clone(),
         }
     }
-    /// **This evaluation's shape under another instance's names** (#566): every name it carries
-    /// that starts with `from` — the instance it was made in — rewritten to start with `to`.
+    /// **This evaluation's shape under another solid's names** (#566): every name it carries
+    /// rewritten as `names` says, from the instance it was made in to the copy's.
     /// Nothing is evaluated again: the geometry is this one's, a shape of its own only for its
     /// names, kept to place wherever this evaluation stands (`placed`).
-    pub(crate) fn renamed(&self, from: &str, to: &str) -> Renamed {
+    pub(crate) fn renamed(&self, names: &Naming) -> Renamed {
         // a solid read as its own, reflected (#578), keeps its names and shares its shape
-        let shape = match from == to {
+        let shape = match names.still() {
             true => self.shape.clone(),
-            false => std::rc::Rc::new(self.shape.renamed(&Renaming { from, to })),
+            false => std::rc::Rc::new(self.shape.renamed(names)),
         };
         Renamed { of: self.shape.serial, shape }
     }
     /// **Another instance's solid of the same binding** (#566): this evaluation moved by
-    /// `motion`, under the names `renamed` gives its shape — renamed again from `from` to `to`
-    /// where it was renamed from another shape.
-    pub(crate) fn placed(&self, motion: &Rigid, renamed: &mut Renamed, from: &str, to: &str)
-        -> Self {
+    /// `motion`, under the names `renamed` gives its shape — renamed again as `names` says where
+    /// it was renamed from another shape.
+    pub(crate) fn placed(&self, motion: &Rigid, renamed: &mut Renamed, names: &Naming) -> Self {
         if renamed.of != self.shape.serial {
-            *renamed = self.renamed(from, to);
+            *renamed = self.renamed(names);
         }
         Self { shape: renamed.shape.clone(), ..self.moved(motion) }
     }

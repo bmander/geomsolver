@@ -121,11 +121,7 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
         let mm = cad::millimetres(sk);
         let mut placed = built.moved(&super::geom::Rigid {r:b.raw.r,t:b.raw.t.map(|k| k*mm)});
         placed.solid.rename_faces(|_,name| {
-            if !name.solid.is_empty() {
-                if let Some(rest) = name.solid.strip_prefix(b.from.as_str()) { name.solid = format!("{}{rest}",b.to); }
-            } else if let Some(rest) = name.face.strip_prefix(b.from.as_str()) {
-                name.face = format!("{}{rest}",b.to);
-            }
+            if !name.solid.is_empty() { name.solid = b.names.name(&name.solid); } else { name.face = b.names.name(&name.face); }
         });
         (say.stage)(&format!("`{}` is `{}` placed: one build of their binding",sk.solid_name(body),sk.solid_name(rep)));
         return Ok(placed)
@@ -431,7 +427,8 @@ impl AllBuilt {
 /// emptiness alone — a cutter with no material cuts nothing, and the part it is of is wrong and says
 /// nothing — and what refuses it is its reader's to say. A swept one is not asked: its reader builds
 /// it whole, and its own evaluation may be a field's. A region they are made of is read so too, by
-/// `empty_pieces`.
+/// `empty_pieces`. An object the exact kernel refuses is said not built as it refuses it, and its
+/// field is not meshed (`Sketch::field_meshed_ahead`, #961).
 pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
     if !crate::solid::EVALUATES {
         let refused = objects.iter().map(|&i| (i,crate::solid::UNEVALUATED.to_string())).collect();
@@ -445,6 +442,9 @@ pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
     supply_exact_where(sk,&|i| asked.contains(&i));
     let mut out = AllBuilt::default();
     for &i in &solids {
+        // (one its field alone is left to is not built, and why is known now: its mesh would add
+        // nothing to say but the minute it takes, and its own refusal in the reason's place)
+        if let Some(u) = sk.field_meshed_ahead(i).filter(|_| asked.contains(&i)) { out.drawn.push((i,u)); continue }
         match sk.evaluated_solid(i,crate::solid::ApproximationPolicy::Mesh) {
             Ok(x) if x.mesh().positions.is_empty() => {
                 out.empty.push((i,emptied_by(sk,i).unwrap_or_else(|_| "it leaves no material".to_string())));
@@ -638,8 +638,9 @@ pub fn prebuild(sk: &Sketch, i: usize) {
 /// the root's axes. A part has its objects' marks (`marks`), and objects of one part marked otherwise
 /// are parts apart. Each part
 /// built is given to `built`, as the world has it, and coloured `colour` of the first object it is
-/// built for (by its solid's index; the objects of one part are one colour). A refusal says which
-/// solid's build refused.
+/// built for (by its solid's index); a gear that only says another (`Sketch::copied`) and is coloured
+/// apart from it is a part of its own, the one build written in each. A refusal says which solid's
+/// build refused.
 pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Tolerance>,colour: &dyn Fn(usize) -> Option<[f64;3]>,
     say: &Say,built: &mut dyn FnMut(usize,&Exact)) -> Result<super::step::Assembly,(usize,ExportRefusal)> {
     use super::step::{Assembly,Mark,Product,Usage};
@@ -651,9 +652,13 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         .filter(|b| (norm(b.u)-1.).abs() <= 1e-9 && (norm(b.v)-1.).abs() <= 1e-9 && dot(b.u,b.v).abs() <= 1e-9)
         .map(|b| Frame {o:b.o.map(|x| x*mm),x:b.u,y:b.v,z:b.normal()});
     // each object as the solid it is and the motion carrying that (millimetres): itself, or what a
-    // chain of placements ends in, which every copy of it shares
-    let carried: Vec<(usize,Option<super::geom::Rigid>)> = objects.iter().map(|&i| cad::placed(sk,i).ok().flatten()
-        .map_or((i,None),|(inner,pose)| (inner,Some(super::sweep::sector::placed(pose,mm))))).collect();
+    // chain of placements ends in, which every copy of it shares; a swept one the solid it is a
+    // copy of however far down it is said (`Sketch::copied`, #668), as the page's one job is
+    let carried: Vec<(usize,Option<super::geom::Rigid>)> = objects.iter().map(|&i| match sk.copied(i) {
+        Some(b) if b.mirror.is_none() && cad::contains_sweep(sk,i) && sk.solids[b.rep].binding.as_ref().is_none_or(|b| b.mirror.is_none()) =>
+            (b.rep,Some(super::geom::Rigid {r:b.raw.r,t:b.raw.t.map(|x| x*mm)})),
+        _ => cad::placed(sk,i).ok().flatten().map_or((i,None),|(inner,pose)| (inner,Some(super::sweep::sector::placed(pose,mm)))),
+    }).collect();
     // each object's part — the solid it is built as: an unmirrored object of a binding its
     // representative's, whose build as the world has it is the binding's own evaluation unless
     // the representative is mirrored; then the first such object's
@@ -665,6 +670,14 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         Some(r) => carried[reps.iter().position(|&x| x == Some(r)).unwrap_or(k)].0,
         None => carried[k].0,
     };
+    // the colour each object is written in: that of the first object which is the same part to a
+    // drawing — a placement or an unmirrored instance of one binding, and not a gear that only
+    // says another (`Sketch::copied`), which a drawing may colour apart
+    let stated: Vec<(usize,bool)> = objects.iter().map(|&i| {
+        let i = cad::placed(sk,i).ok().flatten().map_or(i,|(inner,_)| inner);
+        sk.bound_where(i,true).map_or((i,false),|b| (b.rep,b.mirror.is_some()))
+    }).collect();
+    let colour_of = |k: usize| colour(objects[stated.iter().position(|s| *s == stated[k]).unwrap_or(k)]);
     // what the source calls each solid, as a reader writes it (`p[0].body`, a ring's copy)
     let named = |i: usize| sk.solid_name(i);
     let mut products = vec![Product {name:name.to_string(),solid:None,colour:None,marks:Vec::new()}];
@@ -711,17 +724,20 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
             && x.iter().zip(&y).all(|(p,q)| p.trims.is_some() == q.trims.is_some() && near(&p.numbers,&q.numbers))
     };
     // then the parts, each built once, and each object a use of its part in its group: one binding's
-    // objects are one part where they are marked alike, and a part for each marking where not (its
-    // solid, the first object it is, and its product)
-    let mut parts: Vec<(usize,usize,usize)> = Vec::new();
+    // objects are one part where they are marked and coloured alike, and a part for each marking and
+    // colour where not (its solid, its colour, the first object it is, and its product)
+    let mut parts: Vec<(usize,Option<[u64;3]>,usize,usize)> = Vec::new();
     for (k,&i) in objects.iter().enumerate() {
         let source = source(k);
         let marks = marked(k)?;
-        let alike = parts.iter().filter(|p| p.0 == source).find(|p| same(&products[p.2].marks,p.1,&marks,i)).map(|p| p.2);
+        let colour = colour_of(k);
+        let bits = colour.map(|c| c.map(f64::to_bits));
+        let alike = parts.iter().filter(|p| (p.0,p.1) == (source,bits))
+            .find(|p| same(&products[p.3].marks,p.2,&marks,i)).map(|p| p.3);
         let part = match alike {
             Some(p) => p,
             None => {
-                let made = parts.iter().find(|p| p.0 == source).and_then(|p| products[p.2].solid.clone());
+                let made = parts.iter().find(|p| p.0 == source).and_then(|p| products[p.3].solid.clone());
                 let solid = match made {
                     Some(solid) => solid,
                     None => {
@@ -732,8 +748,8 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
                         match frame(source) { Some(f) => x.solid.moved(&f.unplacing()),None => x.solid }
                     }
                 };
-                products.push(Product {name:named(i),solid:Some(solid),colour:colour(i),marks});
-                parts.push((source,i,products.len()-1));
+                products.push(Product {name:named(i),solid:Some(solid),colour,marks});
+                parts.push((source,bits,i,products.len()-1));
                 products.len()-1
             }
         };
