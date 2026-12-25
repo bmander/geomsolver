@@ -1026,8 +1026,9 @@ impl FaceE {
 impl MotionDef {
     /// A motion goes with what it is written over: a frame along a path with its path and its
     /// frame (#684 D: the walk renumbers a curve traced in space after the motions, so a frame
-    /// along one is left behind).  One the drawing moves is read off the whole drawing, its
-    /// march, so a rebuild carries none.
+    /// along one is left behind).  One the drawing moves goes with its frame, as a
+    /// followed curve goes as drawn: the parameter it runs over is the source's, so nothing is
+    /// read of it until the document it lands in is elaborated.
     pub fn remapped(&self, map: &Remap) -> Option<MotionDef> {
         let motion = |m: u32| renumbered(map, EntKind::Motion, m);
         let line = |l: u32| renumbered(map, EntKind::Line, l);
@@ -1056,7 +1057,8 @@ impl MotionDef {
                 MotionDef::Guided { guide: map(guide)?, frame: renumbered(map, EntKind::Frame, frame)?,
                                     frenet }
             }
-            MotionDef::Followed { .. } => return None,
+            MotionDef::Followed { frame, over } => MotionDef::Followed {
+                frame: renumbered(map, EntKind::Frame, *frame)?, over: over.clone() },
         })
     }
 }

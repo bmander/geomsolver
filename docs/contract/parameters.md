@@ -845,6 +845,12 @@ where a rule came from.
     (`a_carried_point_is_seen_from_another_moving_frame`); the wheel seen from its coupler and an
     idler on a frame at rest, each a constant twist (`a_wheel_seen_from_what_carries_it_is_its_joint`);
     a roller's profile under the wheel (`a_profile_is_generated_under_a_wheel_on_a_coupler`).
+  - **A rebuild** (`graft`) carries such a motion with its frame, and what is made under it, though
+    the parameter is the source's alone: a copy says which it lacks until it is elaborated
+    (`followed_frames::a_rebuilt_drawing_keeps_the_motion_of_a_frame_it_moves`).
+  - **In the library**: `mechanisms/coupler_mill.sv`, a ball on the four-bar's coupler milling the
+    coupler curve into a plate, its field held to the closed form's curve
+    (`followed_frames::a_ball_on_a_coupler_mills_its_curve_into_a_plate`).
   - **Not built**: an instant several motions share solved for, a jointed frame whose own axes the
     drawing moves (it is its joint's, about where that now stands), a roll through a
     body under one (the whole roll, `solid({ p | some t: p in tool at(under: f) t })` cut from a
