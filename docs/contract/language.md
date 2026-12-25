@@ -70,7 +70,7 @@ through the words it uses in turn, a cycle ending it), so the instance stands in
 `d.std.D` written would make it, and the application reads the alias as an instance's datum
 (`Lookup::instance_datum`); E111 for an instance whose body reads none is said at the use's word
 (`Walk::resolve`), and `WordUse` names the instance as written beside the sets (`sets`), so the
-culprit reads `d seats(…) b`. `std.place.seats` and `std.place.raised` are the words;
+culprit reads `d seats(…) b`. `std.place.seats`, `stands` and `raised` are the words;
 `tests/frame_datums.rs` (`a_relation_word_over_an_instance_reads_its_frame_and_places_it`) is the
 gate. A point standing in space is E040 at the operand, or at the use where the operand is a word's
 body's — a relation that cannot settle says first why an operand whose name is found names nothing
