@@ -167,6 +167,47 @@ pub const LE10_SYY_D: f64 = -5.38e6;
 pub const FV32_TAPER: (f64, f64, f64) = (10.0, 5.0, 1.0);
 pub const FV32: [f64; 6] = [44.623, 130.03, 162.70, 246.05, 379.90, 391.44];
 
+/// NAFEMS FV2, the pin-ended double cross (NAFEMS R0015, Selected Benchmarks for Natural Frequency
+/// Analysis, as Altair's and Ansys's verification manuals quote it): an arm's length and the side
+/// of its square section, metres; and its sixteen in-plane frequencies, hertz.
+pub const FV2_ARM: (f64, f64) = (5.0, 0.125);
+pub const FV2: [f64; 16] = [
+    11.336, 17.709, 17.709, 17.709, 17.709, 17.709, 17.709, 17.709,
+    45.345, 57.390, 57.390, 57.390, 57.390, 57.390, 57.390, 57.390,
+];
+
+/// **The double cross's frequencies as a frame**, cycles a unit time: eight like arms of length `l`
+/// joined rigidly at one point 45° apart, their far ends pinned, vibrating in their plane as
+/// Euler–Bernoulli members that stretch.  The middle's turn and its two moves part by symmetry:
+/// - it turns and each arm is pinned at both ends, `sin βL = 0`;
+/// - it stands still and each arm is built in there, `tan βL = tanh βL`: of eight, less the turn's
+///   balance and the two forces', five like modes;
+/// - it moves, along either axis: half the arms' stretch and half their bending about it, each
+///   `cos²` and `sin²` summing to four, balance — `EAγ cot γL + 2EIβ³ cos βL cosh βL /
+///   (sin βL cosh βL − cos βL sinh βL) = 0`, `γ = ω √(ρ/E)`, a root just under the last.
+pub fn double_cross(e: f64, i: f64, rho: f64, area: f64, l: f64) -> [f64; 16] {
+    let speed = (e * i / (rho * area)).sqrt();
+    let cycles = |b: f64| b * b * speed / (2.0 * PI * l * l);
+    let moves = |b: f64| {
+        let gamma = b * b * speed / (l * l) * (rho / e).sqrt();
+        let (s, c, sh, ch) = (b.sin(), b.cos(), b.sinh(), b.cosh());
+        e * area * gamma / (gamma * l).tan()
+            + 2.0 * e * i * (b / l).powi(3) * c * ch / (s * ch - c * sh)
+    };
+    let ring = |k: f64| {
+        let still = clamped_pinned_root(k);
+        let moving = cycles(bisect(moves, still - 0.1, still * (1.0 - 1e-9)));
+        [cycles(k * PI), moving, moving, cycles(still)]
+    };
+    let ([p1, m1, n1, s1], [p2, m2, n2, s2]) = (ring(1.0), ring(2.0));
+    [p1, m1, n1, s1, s1, s1, s1, s1, p2, m2, n2, s2, s2, s2, s2, s2]
+}
+
+/// The `k`th root of `tan x = tanh x`, of a beam built in at one end and pinned at the other.
+fn clamped_pinned_root(k: f64) -> f64 {
+    bisect(|x| x.sin() * x.cosh() - x.cos() * x.sinh(), k * PI, (k + 0.5) * PI)
+}
+
 /// The Rayleigh wave's speed over the shear wave's: the root in (0, 1) of
 /// `(2 − ξ²)² = 4 √(1 − ξ² c_T²/c_L²) √(1 − ξ²)`.
 fn rayleigh(nu: f64) -> f64 {
@@ -305,4 +346,31 @@ fn the_flexural_root_is_kirchhoffs_thin_and_rayleighs_thick() {
     let mn: Vec<_> = modes.iter().map(|&(_, m, n)| (m, n)).collect();
     assert_eq!(mn, [(1, 1), (1, 2), (2, 1), (2, 2), (1, 3), (3, 1)]);
     assert!(modes[1].0 == modes[2].0 && modes[4].0 == modes[5].0, "{modes:?}");
+}
+
+/// **FV2's published frequencies are its beams' closed forms**: `(nπ)²` and the roots of `tan x =
+/// tanh x`, to the five figures they are given to, the arms not stretching.  As a frame, whose arms
+/// do, two of each seven lie under them by less than one part in a hundred, the rest on them.
+#[test]
+fn the_double_crosses_frequencies_are_its_beams() {
+    let r = [1.0, 2.0].map(clamped_pinned_root);
+    assert!((r[0] - 3.926602312).abs() < 1e-9 && (r[1] - 7.068582746).abs() < 1e-9, "{r:?}");
+    let (l, w) = FV2_ARM;
+    let (e, rho, area, i) = (200e9, 8000.0, w * w, w.powi(4) / 12.0);
+    let frame = double_cross(e, i, rho, area, l);
+    let bends = |b: f64| b * b * (e * i / (rho * area)).sqrt() / (2.0 * PI * l * l);
+    for (k, (&f, &published)) in frame.iter().zip(&FV2).enumerate() {
+        let beam = match k {
+            0 => bends(PI),
+            1..=7 => bends(r[0]),
+            8 => bends(2.0 * PI),
+            _ => bends(r[1]),
+        };
+        assert!((beam - published).abs() < 5.1e-4, "{k}: {beam} is published {published}");
+        if matches!(k, 1 | 2 | 9 | 10) {
+            assert!(f < beam && f > 0.99 * beam, "{k}: the middle moves: {f} under {beam}");
+        } else {
+            assert!((f - beam).abs() < 1e-12 * beam, "{k}: {f}, {beam}");
+        }
+    }
 }

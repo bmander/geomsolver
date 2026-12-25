@@ -595,7 +595,8 @@ are refused. `coons::the_block_under_the_coons_patch_of_four_parabolas` is the g
 
 ## A B-spline curve's foot is the nearest of seventeen samples a knot span, refined by Newton
 
-**Gate:** `swept_speed::a_splines_foot_is_the_nearest_point_of_it`.
+**Gate:** `swept_speed::a_splines_foot_is_the_nearest_point_of_it`,
+`crease_corners::a_foot_beside_a_curves_corner_is_on_the_nearest_arm`.
 
 **A B-spline curve's foot** (`BSpline::nearest`) is the nearest of seventeen samples a knot span,
 read off the span's BÃ©zier form, the spans nearest box first and none past the nearest sample found,
@@ -604,6 +605,12 @@ surface's distance and gradient at one point), the answer it would find again â€
 them in another's hands finds its own and holds nothing (`util::kept::Held`). A spline swept or
 turned is inverted near a hint (a pcurve's) by Newton on its curve where that lands on the surface,
 and globally otherwise, as a sheet is.
+
+**Beside a corner the foot is sought down each arm** (`BSpline::beside_corners`): where a knot the
+curve turns at stands within a sample of the nearest one, the corner itself and the
+feet refined from either side of it are read, the nearest kept.  Refined from the corner alone it
+went down the arm the corner's rates are read on: a point `4e-4` off a vee's left arm had its foot
+on the right one, and a crossing of a plane there was never found (#1280).
 
 **A closed spline's foot held at one end is read again from the other, the nearer kept**
 (`BSpline::settled`), closed being its two ends one point, however it passes between them: a loop

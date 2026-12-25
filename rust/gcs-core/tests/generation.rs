@@ -878,3 +878,207 @@ fn an_ellipse_cuts_as_its_circle_does() {
     }
     assert!(read > compared*3/4,"{read} of {compared} ellipse cuts read");
 }
+
+/* -- a spline cuts (#70) --------------------------------------------------------------------- */
+
+/// A pair of cams turning at one rate, `a` drawn as `shape` and `b` cut by it: what
+/// `a_cam_cuts_its_conjugate_cam` draws, with cam `a` left to the test.
+fn cam_pair(shape: &str) -> String {
+    format!("\
+use std
+use std.solids
+use std.motion (slides, spins, turns)
+component Lobe(c: point, a: Length, b: Length, u: Angle) {{
+  p := point(x: c.x + a * cos(u), y: c.y + b * sin(u))
+}}
+in std.front {{
+o1 := point
+o2 := point hint((40, 0))
+fix((0, 0)) o1
+fix((40, 0)) o2
+lc := point hint((3, 0))
+fix((3, 0)) lc
+}}
+cam_a := frame
+cam_a spins(1) o1
+cam_b := frame
+cam_b spins(-1) o2
+{shape}conj := envelope(lobe over t in (0deg, 360deg), under: cam_a, seen_from: cam_b)
+")
+}
+
+/// The lobe as a closed spline of `n` spans, twice continuous all the way round (its last three
+/// control points its first three again): the points `free` are left to the solve, the rest fixed.
+fn spline_lobe(n: usize, free: &[usize]) -> String {
+    // a uniform cubic whose control points stand on an ellipse a little out meets the lobe between
+    // them: at a knot (P₋ + 4P + P₊)/6 is the point P drawn in by (2 + cos(2π/n))/3
+    let out = 3.0 / (2.0 + (2.0 * std::f64::consts::PI / n as f64).cos());
+    let mut s = String::from("in std.front {\n");
+    for k in 0..n {
+        let u = 2.0 * std::f64::consts::PI * k as f64 / n as f64;
+        let at = format!("({:.12}, {:.12})", 3.0 + 14.0 * out * u.cos(), 9.0 * out * u.sin());
+        s += &format!("c{k} := point hint({at})\n");
+        if !free.contains(&k) {
+            s += &format!("fix({at}) c{k}\n");
+        }
+    }
+    let names: Vec<String> = (0..n + 3).map(|k| format!("c{}", k % n)).collect();
+    let knots: Vec<String> = (0..n + 7).map(|k| k.to_string()).collect();
+    s + &format!("lobe := spline({}) knots [{}]\n}}\n", names.join(", "), knots.join(", "))
+}
+
+/// **A spline cam cuts its conjugate** (#70), past the sixteen numbers a tape reads: a closed cam of
+/// 36 spans, 78 of them, cuts what the formula it follows cuts, and touches its own spline at every
+/// roll. Where along the profile a roll cuts is read off the spline's direction, true to the third
+/// power of its spans, so what is between the two falls eightfold as the spans halve.
+#[test]
+fn a_spline_cam_cuts_its_conjugate() {
+    let formula = build(&cam_pair("lobe := trace(Lobe(lc, a: 14, b: 9).p over u in (0, 360))\n"));
+    let want = formula.map.ent_named("conj").unwrap().i();
+    let rolls: Vec<f64> = (0..=36).map(|k| 10.0 * k as f64).collect();
+    let mut off = Vec::new();
+    for n in [18, 36] {
+        let e = build(&cam_pair(&spline_lobe(n, &[])));
+        let (lobe, conj) = (e.map.ent_named("lobe").unwrap().i(), e.map.ent_named("conj").unwrap().i());
+        let mut worst = 0.0f64;
+        for &t in &rolls {
+            let (p, q) = (e.sketch.curve_point(conj, t), formula.sketch.curve_point(want, t));
+            worst = worst.max((p.0 - q.0).hypot(p.1 - q.1));
+            // the cut, carried back into the cam's own drawing, is on its spline
+            let turn = |(x, y): (f64, f64), cx: f64, a: f64| {
+                let (s, c) = a.to_radians().sin_cos();
+                (cx + c * (x - cx) - s * y, s * (x - cx) + c * y)
+            };
+            let on = turn(turn(p, 40.0, -t), 0.0, -t);
+            let d = gcs_core::curve::distance_to(&e.sketch, lobe, on.0, on.1);
+            assert!(d < 1e-9, "at roll {t}: the cut is {d} off the cam");
+        }
+        off.push(worst);
+    }
+    assert!(off[1] < 3e-4, "the conjugate is {} from the formula's", off[1]);
+    assert!((7.0..10.0).contains(&(off[0] / off[1])), "{off:?}: not a cubic's convergence");
+}
+
+/// **A spline drawn straight cuts what its line cuts**: the rack's flank as four control points on a
+/// line, the involute to rounding — a spline tool against the line tool, which shares none of it.
+#[test]
+fn a_straight_spline_cuts_as_its_line() {
+    let e = build(&format!("{RACK}{RACK_MOTION}in std.front {{\n\
+        s0 := point hint((21, 1.7242677))\ns1 := point hint((27, 3.9080896))\n\
+        s2 := point hint((33, 6.0919104))\ns3 := point hint((39, 8.2757323))\n\
+        fix((20.603073792140916, 1.5797985667433127)) s0\nfix((26.867691264046972, 3.8599328555811044)) s1\n\
+        fix((33.13230873595303, 6.140067144418896)) s2\nfix((39.396926207859084, 8.420201433256687)) s3\n\
+        bent := spline(s0, s1, s2, s3)\n}}\n\
+        cut := envelope(flank over t in (-15deg, 15deg), under: rack, seen_from: blank)\n\
+        same := envelope(bent over t in (-15deg, 15deg), under: rack, seen_from: blank)\n"));
+    let (cut, same) = (e.map.ent_named("cut").unwrap().i(), e.map.ent_named("same").unwrap().i());
+    for k in 0..=10 {
+        let t = -15.0 + 3.0 * k as f64;
+        let (a, b) = (e.sketch.curve_point(cut, t), e.sketch.curve_point(same, t));
+        assert!((a.0 - b.0).hypot(a.1 - b.1) < 1e-9, "at roll {t}: {a:?} against {b:?}");
+    }
+}
+
+/// **Every contact a profile takes, a spline cam's takes** (#70), its control points columns of it: a
+/// point the cut must pass through moves the one control point left free, and a line touches the
+/// profile and a circle osculates it, each Jacobian the differences of its rows.
+#[test]
+fn a_contact_on_a_spline_cams_cut_solves_its_control_point() {
+    let made = build(&cam_pair(&spline_lobe(24, &[])));
+    let q = made.sketch.curve_point(made.map.ent_named("conj").unwrap().i(), 0.0);
+    // the point the cut is to pass through: half a millimetre nearer the other cam than it was
+    let g = (q.0 - 0.5, q.1);
+    let src = cam_pair(&spline_lobe(24, &[0])) + &format!("\
+in std.front {{
+o1 distance(0, along: v) c0
+g := point hint(({0}, {1}))
+fix(({0}, {1})) g
+g coincident conj hint(t: 0)
+m := point hint(({0}, {1}))
+n := point hint(({0}, 5))
+m distance(5) n
+touch := line(m, n)
+o1 distance(1, along: v) m
+touch tangent conj hint(t: 5)
+k := point hint((30, 1))
+osc := circle(center: k) hint(r: 8)
+conj curvature osc hint(t: 10)
+o1 distance(0.5, along: v) k
+}}
+", g.0, g.1);
+    let mut e = build(&src);
+    let r = solve(&mut e.sketch, SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    crate::common::fd_jacobian(&e.sketch, 1e-3);
+    let conj = e.map.ent_named("conj").unwrap().i();
+    let c0 = e.sketch.point_xy(e.map.ent_named("c0").unwrap().i());
+    let was = made.sketch.point_xy(made.map.ent_named("c0").unwrap().i());
+    assert!((c0.0 - was.0).abs() > 0.1, "the control point did not move: {c0:?} from {was:?}");
+    let near = (0..=2000).map(|k| e.sketch.curve_point(conj, -5.0 + 0.005 * k as f64))
+        .map(|p| (p.0 - g.0).hypot(p.1 - g.1)).fold(f64::INFINITY, f64::min);
+    assert!(near < 1e-3, "the cut is {near} from the point it is to pass through");
+}
+
+/// **What a spline cannot cut is said** (#70): one with a corner in it, one of more control points
+/// than a profile reads; and past an open spline's end there is no tool, so no cut.
+#[test]
+fn a_spline_that_cannot_cut_is_refused() {
+    let refused = |src: &str, want: &str| {
+        let (prog, errs) = crate::common::parse(src);
+        assert!(errs.is_empty(), "{errs:?}");
+        let e = gcs_core::program::elaborate(&prog);
+        let said: Vec<&String> = e.errors().map(|d| &d.message).collect();
+        assert!(said.iter().any(|m| m.contains(want)), "{said:?}");
+    };
+    let corner = "in std.front {\np0 := point hint((0, 0))\np1 := point hint((3, 1))\np2 := point hint((6, 1))\n\
+        p3 := point hint((9, 0))\np4 := point hint((9, 3))\np5 := point hint((9, 6))\np6 := point hint((12, 9))\n\
+        lobe := spline(p0, p1, p2, p3, p4, p5, p6) knots [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 2]\n}\n";
+    refused(&cam_pair(corner), "a corner at its knot 1");
+    refused(&cam_pair(&spline_lobe(70, &[])), "at most 127 coordinates");
+    // the flank a third as long runs out before the rolls do
+    let e = build(&format!("{RACK}{RACK_MOTION}in std.front {{\n\
+        s0 := point hint((28, 4.27))\ns1 := point hint((29, 4.64))\ns2 := point hint((31, 5.36))\ns3 := point hint((32, 5.73))\n\
+        fix((28, 4.27205953)) s0\nfix((29, 4.63602977)) s1\nfix((31, 5.36397023)) s2\nfix((32, 5.72794047)) s3\n\
+        bent := spline(s0, s1, s2, s3)\n}}\n\
+        cut := envelope(bent over t in (0deg, 25deg), under: rack, seen_from: blank)\n"));
+    let cut = e.map.ent_named("cut").unwrap().i();
+    let there: Vec<bool> = (0..=25).map(|k| e.sketch.curve_point(cut, k as f64).0.is_finite()).collect();
+    // from the first roll, where it cuts, to where the cut runs off its end, and never again
+    let runs = there.iter().take_while(|&&y| y).count();
+    assert!(runs > 0 && runs < there.len() && !there[runs..].contains(&true), "{there:?}");
+}
+
+/// **A profile keeps the spline it was built over** (#70): copied whole it is the same curve; copied
+/// without one of the spline's control points it stays behind; and no control point is put into the
+/// spline under it, though one is where nothing is cut.
+#[test]
+fn a_profile_keeps_the_spline_it_was_built_over() {
+    use gcs_core::model::{EntKind, EntRef, Sketch};
+    let mut e = build(&cam_pair(&spline_lobe(12, &[])));
+    let conj = e.map.ent_named("conj").unwrap().i();
+    let copied = |without: Option<EntRef>| {
+        let mut to = Sketch::new();
+        let mut from = e.sketch.clone();
+        if let Some(p) = without {
+            let kept: Vec<EntRef> = from.primitives().into_iter().filter(|&q| q != p).collect();
+            from = gcs_core::graft::copy(&from, &kept);
+        }
+        gcs_core::graft::graft_onto(&mut to, &from, (0.0, 0.0));
+        to
+    };
+    let whole = copied(None);
+    assert_eq!(whole.curves.len(), 1);
+    for t in [0.0, 100.0, 250.0] {
+        assert_eq!(whole.curve_point(0, t), e.sketch.curve_point(conj, t));
+    }
+    let c4 = e.map.ent_named("c4").unwrap();
+    assert_eq!(c4.kind, EntKind::Point);
+    let less = copied(Some(c4));
+    assert!(less.curves.is_empty(), "a profile over a spline it was not built over");
+    let lobe = e.map.ent_named("lobe").unwrap().i();
+    let ctrl = e.sketch.splines[lobe].ctrl.len();
+    assert_eq!(gcs_core::curve::insert_control(&mut e.sketch, lobe, 5.5), None);
+    assert_eq!(e.sketch.splines[lobe].ctrl.len(), ctrl);
+    e.sketch.curves.clear();
+    assert!(gcs_core::curve::insert_control(&mut e.sketch, lobe, 5.5).is_some());
+}

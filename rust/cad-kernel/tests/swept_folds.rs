@@ -321,3 +321,167 @@ fn an_area_factor_is_the_second_rate_over_the_first() {
     }
     assert!(read.iter().all(|&n| n > 0),"a face is touched nowhere: {read:?}");
 }
+
+/// **`F″` is one function, on every kind of surface** (#1119, `smooth::second_rate`): the second rate
+/// by the roll of a fixed point's distance from the tool, where the tool touches it — against that
+/// distance itself, the point carried in the tool's own frame under a twist whose rate is its own and
+/// its foot on the surface solved, differenced twice. And the way a contact that stands still on the
+/// tool runs there (`smooth::contact_tangent`), its angle to the velocity `−F″`'s: against the
+/// contact beside the point.
+#[test]
+fn the_second_rate_is_the_distances_own_on_every_kind_of_surface() {
+    use cad_kernel::geom::{second,Surface};
+    use cad_kernel::swept::smooth::{contact_tangent,second_rate};
+    use cad_kernel::trajectory::Twist;
+    use cad_kernel::util::space::{add,dot,scale,sub,unit};
+    type V = [f64;3];
+    let mut surfaces = crate::enclosures::surfaces();
+    let net = surfaces.iter().find_map(|x| if let Surface::BSpline(f,n) = &x.1 { (x.0 == "a quintic net").then(|| Surface::Offset(*f,n.clone(),0.2)) } else { None }).unwrap();
+    surfaces.push(("a net's offset",net,[[0.,1.],[0.,1.]]));
+    let mut rng = cad_kernel::util::rng::Rng::new(0x1119);
+    let (mut worst,mut past) = (0f64,0);
+    for (name,s,[u,v]) in &surfaces {
+        let mut read = 0;
+        for _ in 0..40 {
+            let mut of = |r: [f64;2]| r[0]+(r[1]-r[0])*rng.uniform(0.1,0.9);
+            let uv = [of(*u),of(*v)];
+            let (x,su,sv) = s.d1(uv);
+            let n = unit(cross(su,sv));
+            // (off a crease of the kind, where its second partials are two)
+            if norm(cross(su,sv)) < 0.05*norm(su)*norm(sv) || (*name == "a kinked net" && ((uv[0]-0.7).abs() < 0.02 || (uv[1]-0.4).abs() < 0.02)) { continue }
+            let mut some = |k: f64| -> V { std::array::from_fn(|_| rng.uniform(-k,k)) };
+            let (omega,domega,dv0,along) = (some(1.),some(1.),some(1.),some(1.));
+            // a velocity in the tangent plane at `x`: the tool touches it there
+            let vx = sub(along,scale(n,dot(along,n)));
+            let w = Twist {omega,v0:sub(vx,cross(omega,x))};
+            let dw = Twist {omega:domega,v0:dv0};
+            // the point in the tool's frame `t` on, and its distance from the surface along `n`
+            let speed = |q: V,t: f64| { let (o,v0) = (add(w.omega,scale(dw.omega,t)),add(w.v0,scale(dw.v0,t))); scale(add(v0,cross(o,q)),-1.) };
+            let carried = |t: f64| { let mut q = x; let m = 8; let h = t/m as f64;
+                for i in 0..m { let a = i as f64*h; let k1 = speed(q,a); let k2 = speed(add(q,scale(k1,0.5*h)),a+0.5*h);
+                    let k3 = speed(add(q,scale(k2,0.5*h)),a+0.5*h); let k4 = speed(add(q,scale(k3,h)),a+h);
+                    q = add(q,scale(add(add(k1,scale(k2,2.)),add(scale(k3,2.),k4)),h/6.)) } q };
+            let off = |t: f64| { let q = carried(t); let mut p = uv;
+                for _ in 0..60 {
+                    let (y,a,b) = s.d1(p);
+                    let [i,j] = { let d = sub(q,y); let (aa,ab,bb) = (dot(a,a),dot(a,b),dot(b,b)); let (da,db) = (dot(d,a),dot(d,b)); let det = aa*bb-ab*ab;
+                        [(da*bb-db*ab)/det,(db*aa-da*ab)/det] };
+                    p = [p[0]+i,p[1]+j];
+                }
+                let (y,a,b) = s.d1(p);
+                dot(sub(q,y),unit(cross(a,b))) };
+            let twice = |h: f64| (off(h)-2.*off(0.)+off(-h))/(h*h);
+            let want = (4.*twice(1e-3)-twice(2e-3))/3.;
+            let (got,terms) = second_rate(s,uv,&w,&dw).unwrap();
+            // (the terms its rounding is read by do not count the surface's curving)
+            let size = terms+got.abs()+want.abs();
+            worst = worst.max((got-want).abs()/size);
+            assert!((got-want).abs() <= 2e-5*size,"{name} at {uv:?}: {got} against {want}");
+            // the contact under `w` held, a step along its tangent either way
+            let t = contact_tangent([su,sv],second(s,uv),vx,omega).unwrap();
+            let still = second_rate(s,uv,&w,&Twist {omega:[0.;3],v0:[0.;3]}).unwrap().0;
+            let turned = dot(cross(t,vx),n)+still*norm(cross(su,sv));
+            assert!(turned.abs() <= 1e-9*(norm(t)*norm(vx)+1e-12),"{name} at {uv:?}: the tangent's angle to the velocity is not `F″`'s, {turned}");
+            if still < 0. { past += 1 }
+            let (aa,ab,bb) = (dot(su,su),dot(su,sv),dot(sv,sv));
+            let step = { let (da,db) = (dot(t,su),dot(t,sv)); let det = aa*bb-ab*ab; [(da*bb-db*ab)/det,(db*aa-da*ab)/det] };
+            let g = |k: f64| { let (y,a,b) = s.d1([uv[0]+k*step[0],uv[1]+k*step[1]]); dot(unit(cross(a,b)),w.velocity(y)) };
+            let h = 1e-5/(1.+step[0].abs()+step[1].abs());
+            assert!(((g(h)-g(-h))/(2.*h)).abs() <= 1e-5*(norm(t)*(norm(omega)+norm(vx))+1.),"{name} at {uv:?}: `n · v` changes along its tangent");
+            read += 1;
+        }
+        assert!(read >= 20,"{name}: read at {read} places");
+    }
+    eprintln!("{} kinds, {worst:.1e} of its terms off at the most, {past} past a fold",surfaces.len());
+    assert!(past > 0,"no contact read past a fold");
+}
+
+/// **The two closed forms a road reads `F″` by are that function's values** (#1119): a ring's bend at
+/// a contact (`Ring::bends`, a surface of revolution) and a plane face's fold (`general::second_rate`).
+#[test]
+fn a_rings_bend_and_a_plane_faces_fold_are_the_second_rate() {
+    use cad_kernel::build::{prism,torus};
+    use cad_kernel::swept::{general,rings::Ring,smooth::second_rate};
+    use cad_kernel::trajectory::Twist;
+    use cad_kernel::util::space::dot;
+    let ring = torus([0.;3],[0.,0.,1.],3.,1.).unwrap();
+    let read = Ring::read(&ring).unwrap();
+    let mut rng = cad_kernel::util::rng::Rng::new(0x1120);
+    let mut twist = || Twist {omega:std::array::from_fn(|_| rng.uniform(-1.,1.)),v0:std::array::from_fn(|_| rng.uniform(-2.,2.))};
+    let mut contacts = 0;
+    for _ in 0..20 {
+        let (w,dw) = (twist(),twist());
+        for k in 0..12 {
+            for (x,bend) in read.bends(&w,&dw,k as f64*TAU/12.) {
+                let face = &ring.faces()[0];
+                let uv = face.surface.inverse(x);
+                let (at,su,sv) = face.surface.d1(uv);
+                assert!(distance(at,x) < 1e-9);
+                // (the ring's normal is outward, the surface's its partials')
+                let outward = dot(cross(su,sv),[x[0]*(1.-3./x[0].hypot(x[1])),x[1]*(1.-3./x[0].hypot(x[1])),x[2]]).signum();
+                let (f,terms) = second_rate(&face.surface,uv,&w,&dw).unwrap();
+                assert!((outward*f-bend).abs() <= 1e-9*(terms+bend.abs()),"at {x:?}: {bend} against {}",outward*f);
+                contacts += 1;
+            }
+        }
+    }
+    assert!(contacts > 100,"{contacts} contacts read");
+    let block = prism(&polygon(&[[-1.,-1.,0.],[1.,-1.,0.],[1.5,1.,0.],[-1.,1.,0.]]),0.,2.).unwrap();
+    for (f,face) in block.faces().iter().enumerate() {
+        let (w,dw) = (twist(),twist());
+        let uv = [0.3,0.4];
+        let (x,su,sv) = face.surface.d1(uv);
+        let n = cross(su,sv);
+        let outward = dot(n,[x[0],x[1],x[2]-1.]).signum();
+        // (`F″` is asked at a contact: `v` in the plane)
+        let v = w.velocity(x);
+        let w = Twist {v0:std::array::from_fn(|k| w.v0[k]-dot(n,v)*n[k]/dot(n,n)),..w};
+        let (want,terms) = second_rate(&face.surface,uv,&w,&dw).unwrap();
+        let got = general::second_rate(&block,f,x,&w,&dw).unwrap();
+        assert!((got-outward*want).abs() <= 1e-12*terms,"face {f}: {got} against {}",outward*want);
+    }
+}
+
+/// **A contact folds where `F″` is nought along it** (#1119, `contacts::piece_folds`): a ring slid at
+/// leans from its axis, its contact's folds the roots of `F″` along each piece — in the chords where
+/// the piece's shadow along the slide turns back, and no others, and at each `F″` nought to the
+/// chord's sag; none at a lean whose shadow does not turn.
+#[test]
+fn a_contacts_folds_are_the_roots_of_the_second_rate_along_it() {
+    use cad_kernel::query::Located;
+    use cad_kernel::swept::{contacts::{face_contact,piece_folds,Contact},smooth::second_rate};
+    use cad_kernel::trajectory::Twist;
+    use cad_kernel::util::space::{dot,lerp,scale,sub};
+    let ring = cad_kernel::build::torus([0.;3],[0.,0.,1.],3.,1.).unwrap();
+    let located = Located::new(&ring,1e-6);
+    let still = Twist {omega:[0.;3],v0:[0.;3]};
+    let mut folded = 0;
+    for lean in [10f64,60.,70.,80.] {
+        let way = [lean.to_radians().sin(),0.,lean.to_radians().cos()];
+        let w = Twist {omega:[0.;3],v0:way};
+        let Contact::Pieces(pieces) = face_contact(&ring,&located,0,&w,1e-6,64) else { panic!("{lean}°: no pieces") };
+        let mut found = 0;
+        for q in &pieces {
+            let shadow = |p: [f64;3]| sub(p,scale(way,dot(p,way)));
+            // (a point laid twice parts no chords)
+            let steps: Vec<_> = q.points.windows(2).enumerate().filter(|(_,p)| distance(p[0],p[1]) > 1e-9)
+                .map(|(i,p)| (i,sub(shadow(p[1]),shadow(p[0])))).collect();
+            let turns: Vec<usize> = steps.windows(2).filter(|s| dot(s[0].1,s[1].1) < 0.).map(|s| s[1].0).collect();
+            let folds = piece_folds(q,&ring.faces()[0].surface,&w);
+            // (each fold in one of the two chords its turning point parts, and each turn a fold's)
+            assert_eq!(folds.len(),turns.len(),"{lean}°: folds {folds:?}, its shadow turning at {turns:?}");
+            for (&(k,x),&i) in folds.iter().zip(&turns) {
+                assert!(k == i || k+1 == i,"{lean}°: a fold in chord {k}, its shadow turning at {i}");
+                let uv = [0,1].map(|d| q.uv[k][d]+(q.uv[k+1][d]-q.uv[k][d])*x);
+                let f = second_rate(&ring.faces()[0].surface,uv,&w,&still).unwrap().0;
+                assert!(f.abs() < 1e-7,"{lean}°: `F″` {f} at a fold");
+                assert!(distance(ring.faces()[0].surface.point(uv),lerp(q.points[k],q.points[k+1],x)) < 0.01);
+            }
+            found += folds.len();
+        }
+        eprintln!("{lean}°: {} pieces, {found} folds",pieces.len());
+        folded += found;
+        assert!(lean > 45. || found == 0,"{lean}°: {found} folds in a sheet with none");
+    }
+    assert!(folded > 0,"no lean folded");
+}
