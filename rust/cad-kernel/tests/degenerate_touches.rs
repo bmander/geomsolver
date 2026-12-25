@@ -143,6 +143,32 @@ fn a_dip_a_step_passes_over_is_seen_from_its_knots() {
     }
 }
 
+/// **A touch along a curve that a step crosses** (#717): with `q` nought and `g` only coming to nought,
+/// or crossing it level, the two are tangent all along `x = 0`, square to the march along `y = 0`. The
+/// step that crosses it passes the one knot there, the surfaces meeting level at both its ends, and
+/// ran on as one curve from side to side. Parted at the touch, both curves and each way along them,
+/// or refused beside it; from either end, or both.
+#[test]
+fn a_touch_along_a_curve_is_not_stepped_over() {
+    for e in [0.2,0.05,0.02,0.01,0.005,0.001] { for left in [-0.5,0.2,0.5,1.] {
+        for seeds in [&[[-1.,0.,0.]][..],&[[1.,0.,0.]],&[[-1.,0.,0.],[1.,0.,0.]]] {
+            for (k,r) in traced(Step {e,left,middle:0.,right:0.5},0.,seeds).into_iter().enumerate() {
+                let what = format!("e {e}, from {left}, seeds {seeds:?}, way {k}");
+                match r {
+                    Ok(curves) => {
+                        let ends: Vec<_> = curves.iter().map(ends).collect();
+                        assert!(ends.len() == 4 && ends.iter().all(|e| e.iter().any(|&p| distance(p,[0.;3]) <= 1e-5)),"{what}: {ends:?}");
+                        for far in [[-1.,0.,0.],[1.,0.,0.],[0.,-1.,0.],[0.,1.,0.]] {
+                            assert!(ends.iter().flatten().any(|&p| distance(p,far) <= 1e-6),"{what}: none to {far:?}: {ends:?}");
+                        }
+                    }
+                    Err(s) => assert!(distance(s.at,[0.;3]) <= e,"{what}: {s}"),
+                }
+            }
+        }
+    } }
+}
+
 /// **A march ended at a touch stays there**: from one seed, the curve along `y = 0` ends at the
 /// first of two touches, not carried on to the second, within its reach and the way it was going.
 #[test]
