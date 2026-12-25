@@ -19,7 +19,9 @@
 // **What it refuses to pass**, each a claim: a strip that is not whole sheet (`gone`: a hole or a
 // notch across the bend, or a bend already made there), and sheet that runs on beside the bend
 // (`half`, `kept`: an edge or a relief must end it past `fold`), as does a flange that widens past
-// its bend, which only what lies between the bend's two edges goes with.
+// its bend, which only what lies between the bend's two edges goes with.  Nor may what is bent
+// already come back over a later bend's line (`back`: it would be left behind), or a flange pass
+// through the rest of the part (`clash`), even on the way: what one bend makes the next is given.
 //
 // Closed form, a strip `w` wide bent through `a`: the bend holds `a ((r + t)² − r²) w / 2`, and it
 // takes `a (r + k t)` of the blank's length, half to each side of its line.
@@ -29,7 +31,6 @@ use std.solids
 use std.solids (cut, union)
 use std.sets
 use std.measures (volume)
-use std.place (horizontal, vertical)
 
 // The sheet: how thick, and where in the thickness the layer lies that keeps its length when
 // bent, as a fraction of it from the bend's inside face (the K-factor).
@@ -58,12 +59,12 @@ component BendStation(fold: line, out: line, left: line, right: line, upright: p
     d := point hint((0, -2))
     a level(fold) a0
     b level(fold) b0
-    here.origin horizontal a
-    a horizontal b
-    a vertical d
-    b vertical c
-    d horizontal c
-    a distance(-t, along: v) d
+    here.origin level(here.v) a
+    a level(here.v) b
+    a level(here.u) d
+    b level(here.u) c
+    d level(here.v) c
+    a distance(-t, along: here.v) d
     cut_across := face(a, b, c, d, -> close)
   }
 }
@@ -132,6 +133,12 @@ component Bend(blank: solid, fold: line, left: line, right: line, angle: Angle,
     p in std.sets.HalfSpace(fold.p1, off_left, d: 0mm)
     p in std.sets.HalfSpace(fold.p2, off_right, d: 0mm)
   })
+  // nor does what is bent already come back over this bend, which would leave it behind
+  construction back := solid({ p |
+    p in blank; p in flap; p not in lies
+    p in std.sets.HalfSpace(fold.p1, out, d: long / 2)
+  })
+  claim volume(<= 0.001 * 1mm^3) back
   construction kept := solid(blank)
   flap cut kept
   // the sheet does not run on beside the bend: past each end of it is an edge or a relief
@@ -143,10 +150,10 @@ component Bend(blank: solid, fold: line, left: line, right: line, angle: Angle,
     in upright {
       e := point hint((0, 5))
       f := point hint((30, 5))
-      upright.origin distance(if(down == 1, -of.t - r, r), along: v) e
-      upright.origin vertical e
-      e horizontal f
-      e distance(10mm, along: u) f
+      upright.origin distance(if(down == 1, -of.t - r, r), along: upright.v) e
+      upright.origin level(upright.u) e
+      e level(upright.v) f
+      e distance(10mm, along: upright.u) f
       construction axle := line(e, f)
     }
     construction strip := solid({ p | some s: p in BendStation(fold, out, left, right, upright, axle,
@@ -156,6 +163,8 @@ component Bend(blank: solid, fold: line, left: line, right: line, angle: Angle,
     construction turned := slid at(under: axle) rise
     moved := turned at(along: out) -long / 2
     bow := strip at(along: out) -long / 2
+    construction clash := solid({ p | p in moved; p in kept })
+    claim volume(<= 0.001 * 1mm^3) clash
     body := solid(kept)
     moved union body
     bow union body

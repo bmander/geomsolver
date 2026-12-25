@@ -191,3 +191,54 @@ fn bends_in_the_wrong_order_are_refuted() {
     let s = strips(&solved(&src));
     assert_eq!(s.iter().filter(|l| l.ends_with("refuted")).count(), 2, "each strip's outer bend: {s:?}");
 }
+
+/// A hook whose outer bends curl it back over its inner bend's line is refuted, as each bend is made:
+/// the sheet the body is short of its closed form by is what `back` and `clash` say it is.
+/// (Its edges are named `left` and `right`, which the words of the library's own text do not read.)
+#[test]
+fn a_hook_that_curls_back_over_its_own_bend_is_refuted() {
+    let bends = [(20.0, 100.0, 1), (35.0, 135.0, 1), (52.0, 90.0, 0)];
+    let (mut lines, mut made) = (String::new(), String::new());
+    let mut blank = "blank".to_string();
+    for (i, (y, deg, down)) in bends.iter().enumerate() {
+        lines += &format!("
+  a{i} := point hint((0, {y}))
+  b{i} := point hint((20, {y}))
+  a{i} coincident left
+  b{i} coincident right
+  p0 distance({y}mm, along: v) a{i}
+  fold{i} := horizontal line(a{i}, b{i})");
+        made += &format!("
+n{i} := std.sheet.Bend({blank}, fold{i}, left, right, angle: {deg}deg, r: 3mm, of: steel, down: {down})");
+        blank = format!("n{i}.body");
+    }
+    let e = solved(&format!("unit mm
+use std
+use std.solids
+use std.sheet
+use std.place (horizontal, vertical)
+steel := {{t: 2mm, k: 0.44}}
+in std.top {{
+  p0 := point hint((0, 0))
+  p1 := point hint((20, 0))
+  p2 := point hint((20, 80))
+  p3 := point hint((0, 80))
+  p0 coincident std.top.origin
+  horizontal (tip := line(p0, p1)) -> vertical (right := line(p1, p2)) ->
+    horizontal (root := line(p2, p3)) -> vertical (left := line(p3, p0)) -> close
+  length(20mm) tip
+  length(80mm) right{lines}
+}}
+blank := solid(std.solids.Prism(face(tip, right, root, left), from: -steel.t, to: 0mm)){made}
+"));
+    let want = 20.0 * 80.0 * T + bends.iter().map(|b| gained(b.1, 20.0)).sum::<f64>();
+    let short = want - props::volume(&built(&e, "n2.body").0.solid);
+    let said = |what: &str| gcs_core::report::measure_answers(&e.sketch, &e.measures).into_iter()
+        .map(|a| a.text).filter(|l| l.contains(what) && l.ends_with("refuted")).collect::<Vec<_>>();
+    let lost: f64 = [" back: ", " clash: "].iter().map(|w| {
+        let l = said(w);
+        assert_eq!(l.len(), 1, "{w}: {l:?}");
+        l[0].split_once(w).unwrap().1.split(' ').next().unwrap().parse::<f64>().unwrap()
+    }).sum();
+    assert!((short - lost).abs() < 1e-2 && lost > 400.0, "short {short}, said {lost}");
+}

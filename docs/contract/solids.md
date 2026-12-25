@@ -876,7 +876,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   strip whose ends slant is exact, and what lies past it is the blank within half-spaces, carried.
   **What it cannot make right it claims, and the claim fails**: a strip that is not whole sheet (a
   hole would be filled; an inner bend made first), and sheet running on beside the bend, a flange
-  wider than its bend with it, which is undecided where it widens by a slant.
+  wider than its bend with it, which is undecided where it widens by a slant.  What lies past a
+  bend is told by half-spaces, which are endless across the sheet, so sheet an outer bend has
+  brought back over the line would be left behind (`back`), and a flange that passes through the
+  part would be merged with it (`clash`): both are claimed not to be, and what is lost is what they
+  come to (`a_hook_that_curls_back_over_its_own_bend_is_refuted`).
   **The outside corner** (`near_corner`, `far_corner`) is where the finished sizes are given from: to
   90° where the outside faces meet, and past it the bend's farthest reach.  That is this library's
   rule, stated and not cited.  `tests/bent_sheet.rs` is the gate.

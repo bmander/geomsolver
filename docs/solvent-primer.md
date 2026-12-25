@@ -3071,7 +3071,9 @@ one.far_corner distance(25mm, along: one.out) p2                // the right one
   reach, `r + t` past where the bend begins.
 - **What is refused** is a claim that fails, with a figure: a hole or a notch across a bend, or an
   inner bend made before an outer one (`volume(…) gone`), and sheet that runs on beside a bend with
-  no relief past the line (`half clear(0mm) kept`). The edges a bend runs between are straight.
+  no relief past the line (`half clear(0mm) kept`). So is sheet that comes back over a later bend's
+  line, or through the part, as each bend is made in turn (`back`, `clash`): a hook of three bends or
+  more that curls under itself, whose end would be lost. The edges a bend runs between are straight.
 - **Not built yet:** a hole through a bend, and a flange that widens past its bend, whose part beyond
   the two edges stays behind (`half clear(0mm) kept` is then broken or undecided, not kept).
 
