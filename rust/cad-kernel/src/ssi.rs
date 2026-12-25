@@ -3753,26 +3753,27 @@ pub(crate) fn trace_beside(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn 
     trace_landing(a,b,seeds,&mut Known {beside,land:&mut |_,_,_| None,interior:&[]},lo,hi,tol)
 }
 
-/// **Whether a march's step from `p` to `q`, going the way `t`, passes over spans of a sheet's net in
-/// which the two surfaces come near parallel** (#717): a net's shape between two knots says nothing of
-/// it past them, so a dip a few spans wide is seen from neither end of a step across them all. Where
-/// a step passes two of a net's knots or more, the way `∇a × ∇b` faces is read at each knot between
-/// and in the middle of each span, along the straight line in its parameters; turned about there, or
-/// fallen to under half what it is at the step's ends, a shorter step is wanted. **The step a march
-/// leaves a touch by** (`leaving`) starts where the two are parallel, with no rate read yet to say
-/// where they would be again, so it is read whatever it passes, a net's one span at its middle; so
-/// is one from a touch found ahead back to where the march stands (`nearer`).
+/// **Whether a march's step from `p` to `q`, going the way `t`, passes over spans of a sheet's net
+/// in which the two surfaces come near parallel** (#717): a net's shape between two knots says
+/// nothing of it past them, so a dip a few spans wide is seen from neither end of a step across
+/// them all. Where a step passes a net's knot (one is enough: two surfaces touching along a curve
+/// square to the march may do so on it), the way `∇a × ∇b` faces is read at each and in the middle
+/// of each span, along the straight line in its parameters; turned about there, or fallen to under
+/// half what it is at the step's ends, a shorter step is wanted. **The step a march leaves a touch
+/// by** (`leaving`) starts where the two are parallel, with no rate read yet to say where they
+/// would be again, so it is read whatever it passes, a net's one span at its middle; so is one from
+/// a touch found ahead back to where the march stands (`nearer`).
 fn detail_passed(a: &Surface,b: &Surface,p: V,q: V,t: V,leaving: bool) -> bool {
     [(a,b),(b,a)].into_iter().any(|(s,o)| {
         let Surface::BSpline(_,n) = s else { return false };
-        // (a net with no more than one knot within has no two to pass)
+        // (a net with no knot within has none to pass)
         let d = n.domain();
-        if !leaving && (0..2).all(|k| n.breaks(k,d[k]).len() < 2) { return false }
+        if !leaving && (0..2).all(|k| n.breaks(k,d[k]).is_empty()) { return false }
         let [x,y] = crate::util::warm::kept(|| [s.inverse(p),s.inverse(q)]);
         let mut at: Vec<f64> = (0..2).flat_map(|k| n.breaks(k,[x[k],y[k]]).into_iter().map(move |c| (c-x[k])/(y[k]-x[k]))).collect();
         at.sort_by(f64::total_cmp);
         at.dedup_by(|x,y| (*x-*y).abs() < part::PARAM_SLACK);
-        if at.len() < 2 && !leaving { return false }
+        if at.is_empty() && !leaving { return false }
         let way = |f: f64| {
             let uv = std::array::from_fn(|k| x[k]+f*(y[k]-x[k]));
             let on = s.point(uv);
@@ -3782,7 +3783,7 @@ fn detail_passed(a: &Surface,b: &Surface,p: V,q: V,t: V,leaving: bool) -> bool {
         let least = 0.5*first.abs().min(last.abs());
         // (the way it faces read from the end it is longer at: a march leaving a touch starts at nought)
         let facing = if first.abs() > last.abs() { first } else { last }.signum();
-        let spans: Vec<f64> = if leaving { [&[0.],&at[..],&[1.]].concat() } else { at.clone() };
+        let spans = [&[0.],&at[..],&[1.]].concat();
         let middles: Vec<f64> = spans.windows(2).map(|w| 0.5*(w[0]+w[1])).collect();
         at.into_iter().chain(middles).any(|f| way(f).is_some_and(|w| w*facing < least))
     })

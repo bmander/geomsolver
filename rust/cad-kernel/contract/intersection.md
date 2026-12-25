@@ -336,6 +336,7 @@ are met, once each, until none is left, not once when the seeds run out.
 **Gate:** `degenerate_touches::branches_tangent_at_a_touch_are_refused_not_run_through`,
 `degenerate_touches::two_touches_within_a_step_part_the_meeting`,
 `degenerate_touches::a_dip_a_step_passes_over_is_seen_from_its_knots`,
+`degenerate_touches::a_touch_along_a_curve_is_not_stepped_over`,
 `degenerate_touches::a_curve_ending_at_a_touch_is_not_carried_on_to_the_next`,
 `degenerate_touches::a_block_under_the_sheet_cut_level_is_right_or_refused_for_the_touch`.
 
@@ -369,10 +370,12 @@ along" an edge laid beside it.
 **And no step passes over a sheet's detail finer than itself unread** (`ssi::detail_passed`): between
 two places the surfaces' angle is level, two touches, or a tangent one, within one step leave no
 trace at either end of it, and a dip a five-hundredth of its sheet wide was run through. The sheet's
-knots say where its detail is: a step past two of them or more is read at each and in the middle of
-each span between, and shortened where the way `∇a × ∇b` faces has turned about there, or fallen to
-under half what it is at the step's ends. The step a march leaves a touch by, and the one to a touch
-found ahead of it, are read whatever they pass: the search settles on either of two touches a step
+knots say where its detail is: a step past any of them is read at each and in the middle of each
+span between, its own ends' among them, and shortened where the way `∇a × ∇b` faces has turned about
+there, or fallen to under half what it is at the step's ends. One knot is enough: a touch along a
+curve square to the march, on a knot, was run over by a step past that knot alone. The step a march
+leaves a touch by, and the one to a touch found ahead of it, are read whatever they pass: the search
+settles on either of two touches a step
 holds, and the march ends at the nearer.
 
 **A touch is settled by height only where the two stand nearly parallel** (`ssi::touch_near`, within
