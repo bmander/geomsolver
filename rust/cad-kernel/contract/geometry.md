@@ -1027,10 +1027,12 @@ Bernstein coefficient of `g = |A|² − t² w²` is nought or more, `A` its poin
 in homogeneous coordinates and `w` its weight, or where `g` is convex over it and its tangent plane
 at the foot is; one neither settles is halved, and Newton's method started from its corners nearer
 than the foot. Each is held past the rounding of its terms. The slack ends the halving, so there is
-no budget and no answer unproved. **No caller is given a looser one**: a foot decides a side, a
-distance or a seed wherever it is asked. **B-spline sheets only, so far**: a face family's wall and
-a blend's keep a warm foot within a thousandth of their size of the point (`NEAR`), an offset's one
-that stands its distance off to that, and none of the three is proved.
+no budget and no answer unproved. **No caller asking for the nearest is given a looser one**: a
+foot decides a side, a distance or a seed wherever it is asked. A foot carried on from a hint is
+another question (`Surface::inverse_near`): it is the hint's own where that is on the patch, within a
+millionth of its size, and the nearest otherwise. **B-spline sheets only, so far**: a face family's
+wall and a blend's keep a warm foot within a thousandth of their size of the point (`NEAR`), an
+offset's one that stands its distance off to that, and none of the three is proved.
 
 The first foot settled on inside the domain was taken: of points by a folded sheet a third were read
 on another fold, a fifth of its size off at the worst, and the Benchy hull's lip round 21.29 off
