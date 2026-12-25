@@ -37,7 +37,7 @@ fn report(label: &str, e: &gcs_core::program::Elaborated) {
         cids.sort();
         for cid in &cids {
             let con = by_id[cid];
-            let text = io::describe_with(con, &name);
+            let text = io::describe_with(con, e.map.word_of(con.id), &name);
             let first = text.split_whitespace().find(|w| w.contains('.')).unwrap_or("?");
             *parts.entry(part(first)).or_default() += 1;
             *kinds.entry(format!("{:?}", con.kind)).or_default() += 1;

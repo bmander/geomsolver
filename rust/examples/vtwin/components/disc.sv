@@ -6,8 +6,7 @@
 // trapped in a pocket.  Every one of those is that circle swept `tdisc` along the axis, or a
 // circle swept through it, so the thickness is stated once and the views that show it are asked
 // for rather than drawn.  (The nut's *pocket* is the one feature that is not part of the body:
-// it is a hex prism about a radial line, which no sweep the language has can make — see
-// `parts.Grub`.)  The assembly's crank
+// what is drawn does not say how the nut gets into it — see `parts.Grub`.)  The assembly's crank
 // instances it turned to the pin; the part sheet instances it once, the pin at the top.  The
 // crank pin is a 1/4" × 1-1/4" clevis pin: its head in the pocket behind, the two rod eyes on
 // its shank with a washer against the disc and one under the hairpin cotter, so the pin is

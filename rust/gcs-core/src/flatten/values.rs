@@ -101,6 +101,9 @@ pub(super) trait Names {
     /// where `name` names no faces, as `faces`; each face looked up by its name rather than every
     /// face listed (#994).
     fn among(&self, me: &str, name: &str) -> Option<bool>;
+    /// Why the path `name` into a solid names no face of it, eaten or not (W116, #993): `None`
+    /// where it names some, or is no such path.
+    fn no_face(&self, name: &str) -> Option<(Code, String)>;
     /// Whether two faces, each by what its name stands for, share a point (#625): `None` where
     /// either is no face a solid lists, and why not where they are faces of two solids (#961).
     fn meets(&self, a: &str, b: &str) -> Option<Result<bool, String>>;
@@ -256,14 +259,15 @@ fn every(text: &str, bound: &str, of: &str, cond: &Cond, env: &Vals, scope: &Sco
             "`every {bound} in {of}`: `{bound}` is a number here, and each face in turn takes the \
              name: call it something else")));
     }
-    let over = names.over(of)?;
+    let over = names.over(of);
     // one spelling, the set's own first statement's (`a in S.faces`): `S` alone is points, the
     // solid's or those on its faces, wherever a name is bound over it
-    if !of.ends_with(".faces") {
+    if !of.ends_with(".faces") && !matches!(&over, Err((code, _)) if *code != Code::W116) {
         return Err((Code::E103, format!(
             "`every {bound} in {of}` asks of faces, and `{of}` alone is points: the faces are \
              `{of}.faces`")));
     }
+    let over = over?;
     let one = |k: usize| {
         let mut held = Ok(false);
         names.bound_to(bound, over, k, &mut || {
@@ -332,6 +336,10 @@ fn holds(
         }
         Cond::In(x, y) => {
             let me = stands(x)?;
+            // no face is among none, so a misspelled path would only ever say no
+            if let Some((code, why)) = names.no_face(y) {
+                return Err((code, format!("`{x} in {y}` holds of nothing: {why}")));
+            }
             let Some(among) = names.among(&me, y) else {
                 if names.stands(y).is_none() && !env.contains_key(y.as_str()) {
                     return Err(nothing(y));
@@ -1005,7 +1013,9 @@ impl<'a> Walk<'a> {
     /// station was given (`a.x`, `e.p1.y`) and stands in the station: each such number is held
     /// where that geometry stands at each station (`HeldNumber::reads`, #243 L1), so the text is
     /// worked out there whatever it does with them — a product of two, a quotient — as a law in
-    /// the running number is (#243 L8).  `None` outside a station, or for a text reading none.
+    /// the running number is (#243 L8).  Outside a station, a text reading joints' values and no
+    /// other number of the geometry (`a.value`, #398 D), which the elaborator writes in.  `None`
+    /// for any other.
     ///
     /// Each geometry read is made absolute and set aside here, where the number is written and
     /// its names mean what they say (`Checks::dim_reads`): the text is settled again where it is
@@ -1017,7 +1027,7 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) -> Option<String> {
-        if self.in_station(scope).is_none() || !reads_geometry(text, self.units) {
+        if !reads_geometry(text, self.units) {
             return None;
         }
         let own = scope.prefix();
@@ -1030,6 +1040,12 @@ impl<'a> Walk<'a> {
             .filter(|w| w.contains('.') && of(w).is_none() && self.kept(w, scope).is_none())
             .map(|w| (w.clone(), format!("{own}{w}")))
             .collect();
+        // anywhere else the one number of the geometry kept is a joint's value (#398 D)
+        let joint = |w: &String| w.ends_with(&format!(".{}", crate::constraints::JOINT_VALUE));
+        if self.in_station(scope).is_none() && !(geometry.keys().all(joint) && !geometry.is_empty())
+        {
+            return None;
+        }
         let sub = substitute_with(text, |w| {
             of(w).or_else(|| self.kept(w, scope)).or_else(|| geometry.get(w).cloned())
         });
@@ -2161,6 +2177,7 @@ impl<'a> Walk<'a> {
     pub(super) fn value_claim(
         &mut self,
         c: &crate::syntax::ValueClaim,
+        stmt: crate::syntax::StmtId,
         vals: &Vals,
         scope: &Scope,
         prefix: &str,
@@ -2176,7 +2193,7 @@ impl<'a> Walk<'a> {
             }
             let scope = Scope { vals: std::rc::Rc::new(vals.clone()), ..scope.clone() };
             let (text, span, at) = (c.text.clone(), c.span, self.faces.at);
-            self.aside.claims.push(super::queries::Claim { text, span, scope, at });
+            self.aside.claims.push(super::queries::Claim { text, span, stmt, scope, at });
             return;
         }
         let cond = match expr::parse_condition_in(&c.text, self.units) {

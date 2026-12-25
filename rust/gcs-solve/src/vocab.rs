@@ -244,6 +244,11 @@ pub fn num(v: f64) -> String {
     format!("{v}")
 }
 
+/// How the segment opens that says which `in` a given body is read under (#993, `{place}#in[f].
+/// bracket`, the flattener's `keys::stood`): the drawing's own bookkeeping, which `public_path`
+/// leaves out.
+pub const STOOD: &str = "#in[";
+
 /// The number of an application in the key a word's use makes (`#17.u0.`, `flatten::keys`): told
 /// from a block's copy (`#17.0.`), which is an index a reader writes.
 pub fn application_of(part: &str) -> Option<&str> {
@@ -321,6 +326,9 @@ fn path_of(name: &str, labels: bool) -> String {
                 },
                 None => {}
             }
+            continue;
+        }
+        if part.starts_with(STOOD) {
             continue;
         }
         if copies.is_empty() {
@@ -491,7 +499,11 @@ pub fn public_words(message: &str) -> String {
             false if said != token => said.to_string(),
             false => String::new(),
         };
-        let unnamed = token.strip_prefix("#s").is_some_and(is_number);
+        // a set written in place, or one of a name's copies written so (`#s166[0]`)
+        let unnamed = token.strip_prefix("#s").is_some_and(|t| match t.split_once('[') {
+            Some((n, copy)) => is_number(n) && copy.strip_suffix(']').is_some_and(is_number),
+            None => is_number(t),
+        });
         if unnamed && out.ends_with('`') && rest[token.len()..].starts_with('`') {
             out.pop();
             out.push_str("the set written here");
