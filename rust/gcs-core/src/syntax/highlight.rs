@@ -515,13 +515,11 @@ fn tint_inner(
             None => (Some(Tint::Relation), Next::Word),
         };
     }
-    let at_marker = matches!(toks.get(j).map(|(t, _)| t), Some(Tok::Arrow));
     // `p distance(5) level`, `level` a name the file declares: the operand, as the parser reads it
     if named_at_line_end(toks, i) {
         return (None, Next::Word);
     }
-    if (next_word.is_some() || at_line_end || at_marker) && joint_word(w) {
-        // `at_marker` is the far-side marker: `A -> equal -> B`
+    if (next_word.is_some() || at_line_end) && joint_word(w) {
         return (Some(Tint::Relation), Next::Word);
     }
     // `centre right_of(d: 5) o` — a word this file defines or imports, between operands

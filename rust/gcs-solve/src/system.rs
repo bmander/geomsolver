@@ -1223,6 +1223,42 @@ impl System {
         Some(self.blocks[b].row0 + i * self.kernels[self.blocks[b].kid].n_res)
     }
 
+    // -- what a reading over intervals asks (`diagnose::certified`) ------------
+
+    /// The drawing's equations, each a block and an instance of it: the hard ones.
+    pub(crate) fn instances(&self) -> Vec<(usize, usize)> {
+        let mut out = Vec::new();
+        for (b, block) in self.blocks.iter().enumerate() {
+            let n_res = self.kernels[block.kid].n_res;
+            let hard = |i: &usize| self.hard[block.row0 + i * n_res];
+            out.extend((0..block.count).filter(hard).map(|i| (b, i)));
+        }
+        out
+    }
+
+    /// The kernel of block `b`.
+    pub(crate) fn kernel_of(&self, b: usize) -> Kernel {
+        self.kernels[self.blocks[b].kid]
+    }
+
+    /// The parameters instance `i` of block `b` reads.
+    pub(crate) fn params_of(&self, b: usize, i: usize) -> &[i32] {
+        let n = self.kernel_of(b).n_par;
+        &self.blocks[b].gidx[i * n..(i + 1) * n]
+    }
+
+    /// Parameter `p`'s free columns with their weights (`fold`).
+    pub(crate) fn columns_of(&self, p: usize) -> Vec<(usize, f64)> {
+        let mut cs = Vec::new();
+        fold(&self.col_of, &self.dcols, p as i32, &mut cs);
+        cs.into_iter().map(|(c, w)| (c as usize, w)).collect()
+    }
+
+    /// The parameters worked out from others.
+    pub(crate) fn derived(&self) -> &[crate::model::Derivation] {
+        &self.derived
+    }
+
     // -- evaluation ----------------------------------------------------------
 
     /// Free values of the current sketch geometry, in the solver's scaled units (also refreshes

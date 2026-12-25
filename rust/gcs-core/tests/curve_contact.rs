@@ -221,7 +221,8 @@ fn the_contacts_are_operators() {
         .sketch
         .user_constraints()
         .iter()
-        .map(|c| gcs_core::io::describe_with(c, &|x| e.map.name_of(x).cloned()))
+        .map(|c| gcs_core::io::describe_with(c, e.map.word_of(c.id),
+                                             &|x| e.map.name_of(x).cloned()))
         .collect();
     assert!(said.iter().any(|s| s == "inv tangent l"), "{said:?}");
     assert!(said.iter().any(|s| s == "inv curvature osc"), "{said:?}");

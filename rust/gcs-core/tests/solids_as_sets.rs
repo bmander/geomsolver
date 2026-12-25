@@ -557,6 +557,91 @@ fn a_revolution_by_hand_has_named_sides() {
     held("{ p | some t in (0deg, 90deg): p in sec at(under: ax) t }");
 }
 
+/// A document of one module, `plates`, whose family reads its file's `wall`.
+fn with_plates(src: &str) -> Elaborated {
+    use gcs_core::syntax::parse;
+    let plates = "unit mm\nuse std\nwall := 7mm\ncomponent Plate(section: face, t: Length = 7mm) \
+        := { p |\n  p in section.side\n  p distance(<= t, along: n) section\n  \
+        p distance(>= -wall, along: n) section\n}\n";
+    let (mut prog, errs) = parse(src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let linked = gcs_core::modules::link(&mut prog, &mut |name| match name {
+        "plates" => Some(plates.to_string()),
+        _ => gcs_core::library::resolve(name),
+    });
+    assert!(linked.is_empty(), "{linked:?}");
+    let mut e = gcs_core::program::elaborate(&prog);
+    let errs: Vec<_> = e.diags.iter()
+        .filter(|d| d.severity() == gcs_core::program::Severity::Error).collect();
+    assert!(errs.is_empty(), "{errs:?}");
+    let r = gcs_core::solve::solve(&mut e.sketch, gcs_core::solve::SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    e
+}
+
+/// **A family's own numbers are read where the family is** (#744): a constant of its file is the
+/// file's, whether the document calls nothing by that name or something else.
+#[test]
+fn a_familys_numbers_are_read_where_the_family_is() {
+    let doc = RECT.replace("use std.solids (cut)\n", "use std.solids (cut)\nuse plates\n");
+    for own in ["", "wall := 50mm\n"] {
+        let e = with_plates(&format!("{doc}{own}s := solid(plates.Plate(sec))\n\
+            g := solid(plates.Plate(sec, t: 0mm))\n"));
+        assert!(matches!(def(&e, "s"), SolidDef::Prism { .. }), "{:?}", def(&e, "s"));
+        for (name, thick) in [("s", 14.0), ("g", 7.0)] {
+            let v = volume(&e, name);
+            assert!((v - 2400.0 * thick).abs() < 1e-6, "`{own}` {name}: {v}");
+        }
+    }
+}
+
+/// **A set made elsewhere keeps what it was given** (#744): a solid outside the component that
+/// made its set is of that component's section, axis and numbers, whatever the solid's own scope
+/// calls by those names — or calls nothing — and is sketched on as one made beside it.
+#[test]
+fn a_set_made_elsewhere_keeps_what_it_was_given() {
+    let part = |x: u32| format!("in std.front {{\n  a := fix((10, 0)) point\n  \
+        b := fix(({x}, 0)) point\n  c := fix(({x}, 40)) point\n  d := fix((10, 40)) point\n  \
+        ab := line(a, b)\n  bc := line(b, c)\n  cd := line(c, d)\n  da := line(d, a)\n  \
+        o := fix((0, 0)) point\n  t := fix((0, 50)) point\n  ax := line(o, t)\n  \
+        sec := face(ab, bc, cd, da)\n}}\n");
+    let head = "unit mm\nuse std\nuse std.solids\n";
+    let made = format!("component Part() {{\n  T := 7mm\n  A := 90deg\n{}  \
+        w := std.solids.Prism(sec, from: -T, to: 0mm)\n  \
+        r := std.solids.Revolution(sec, about: ax, to: A)\n}}\nq := Part()\n", part(20));
+    let solids = "s := solid(q.w)\nturned := solid(q.r)\n";
+    for own in [String::new(), format!("{}T := 50mm\nA := 180deg\n", part(15))] {
+        let e = solved(&format!("{head}{made}{own}{solids}m := point hint((15, 7, 5))\n\
+            m in boundary(s.far.side)\n"));
+        assert!((volume(&e, "s") - 2800.0).abs() < 1e-6, "{}", volume(&e, "s"));
+        let turned = volume(&e, "turned");
+        assert!((turned - PI * 300.0 * 40.0 / 4.0).abs() < 1e-6, "{turned}");
+        let m = e.sketch.world_point(ent(&e, "m").i());
+        assert!((m[1] - 7.0).abs() < 1e-9, "{m:?}");
+    }
+    // and a set handed to a component, which knows none of what it names
+    let e = solved(&format!("{head}component Of(S: set) {{\n  T := 9mm\n  s := solid(S)\n}}\n{}\
+        T := 4mm\nw := std.solids.Prism(sec, from: -T, to: 0mm)\nq := Of(w)\n", part(20)));
+    assert!((volume(&e, "q.s") - 1600.0).abs() < 1e-6, "{}", volume(&e, "q.s"));
+}
+
+/// **A family under arithmetic is the word's to every reader** (#744): one whose numbers are worked
+/// from its formals adds nothing to the solve, and its cap and its straight side are sketched on.
+#[test]
+fn a_family_under_arithmetic_is_sketched_on() {
+    let own = "component Slab(section: face, t: Length) := { p |\n  p in section.side\n  \
+        p distance(<= 0mm, along: n) section\n  p distance(>= -(2 * t), along: n) section\n}\n";
+    let points = |s: &str| solved(&format!("{RECT}{own}{s}")).sketch.points.len();
+    let (word, slab) = ("s := solid(std.solids.Prism(sec, from: -30mm, to: 0mm))\n",
+                        "s := solid(Slab(sec, t: 15mm))\n");
+    assert_eq!(points(word), points(slab));
+    let e = solved(&format!("{RECT}{own}{slab}m := point hint((5, 30, 5))\n\
+        m in boundary(s.far.side)\nk := point hint((5, 8, 0))\nk in boundary(s.ab.side)\n"));
+    let at = |n: &str| e.sketch.world_point(ent(&e, n).i());
+    assert!((at("m")[1] - 30.0).abs() < 1e-9, "{:?}", at("m"));
+    assert!(at("k")[2].abs() < 1e-9, "{:?}", at("k"));
+}
+
 /// **A draft is read off the bound's tree**, not its printed text: the lean written with its
 /// product the other way round and its spacing changed is the word's drafted prism, and the
 /// same bound over another face's plane is no draft of this one's.
