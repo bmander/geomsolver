@@ -1620,6 +1620,9 @@ pub fn overview3d_json(sk: &Sketch, unit: f64, layer: crate::overview::Layer) ->
             if let Some(p) = it.in_plane {
                 o.set("plane", Json::Int(p.idx as i64));
             }
+            if let Some(i) = it.set {
+                o.set("set", Json::Int(i as i64));
+            }
             if let Some((normals, tris)) = &it.mesh {
                 let flat = normals.iter().flatten().map(|&v| Json::Num(v)).collect();
                 o.set("normals", Json::Arr(flat));
@@ -1630,6 +1633,31 @@ pub fn overview3d_json(sk: &Sketch, unit: f64, layer: crate::overview::Layer) ->
         })
         .collect();
     Json::Arr(items)
+}
+
+/// **The sets a drawing puts points on, as its document has them** (#106), one per use in the
+/// order of `Sketch::set_uses`: `[{set, name?, made?: [lo, hi], at?: [lo, hi]}…]` — the set as a
+/// statement names it (`boundary(k)`), or what the use wrote where it has no name; the name in
+/// that (`k`), absent for one with none; and where the document makes the set and where it states
+/// the use, in its bytes, each absent where a module does.
+pub fn sets_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
+    let span = |s| e.program.document_stmt(s).map(|st| {
+        Json::Arr(vec![Json::Int(st.span.lo as i64), Json::Int(st.span.hi as i64)])
+    });
+    Json::Arr(sk.set_uses.iter().map(|u| {
+        let mut o = object([("set", Json::Str(u.set.clone()))]);
+        if let Some(name) = crate::overview::set_name(u) {
+            o.set("name", Json::Str(name.to_string()));
+            if let Some(made) = e.map.sets.get(name).and_then(|&s| span(s)) {
+                o.set("made", made);
+            }
+        }
+        let at = u.rows.iter().find_map(|&id| e.map.site_of_constraint(id));
+        if let Some(at) = at.and_then(|s| span(s.stmt)) {
+            o.set("at", at);
+        }
+        o
+    }).collect())
 }
 
 /// **The model outline** (#435) over `sk`, the drawing `e` made: `[{label, kind, component?,

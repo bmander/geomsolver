@@ -53,6 +53,15 @@ there is no cut; a corner in its knots is E080. A profile now reads up to 127 co
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
 
+**[0.302] §10's `path` is retired** (#338). `path outline: ccw = a -> b ~C~ c`, a named and oriented
+traversal of points already declared, was in the specification from 0.1 and parsed by nothing. A
+contour is a chain (§6.6): bound to a name, closed by `-> close`, an arc walked clockwise by
+`arc(sense: cw)`, and carried from copy to copy by a block's body that ends mid-joint. `rev` is no
+keyword, and E011, E012 and E013 are withdrawn. No document changes. Two spellings asked for beside it
+are not added, the language having both: a line's direction from the view's `u`, which is
+`std.x angle(30deg) ab`, and a step `from:` a line or a point, which is `from: along.axes` with
+`along := std.Turned(ab.p1, ab.p2)`.
+
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
@@ -214,6 +223,15 @@ curved side, `q in boundary(boss.rim.side)`, over a circle, an arc or a spline, 
 turned about an axis sweeps, at a place on the curve the solve finds: two freedoms are left it. A
 plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
 still is, now for the reason that it stops nowhere.
+
+**[0.279] A line stated tangent to a set turns to a tangent near it** (#106). The contact of `l tangent
+S` starts where the set, met by the plane `l` is drawn in, runs along `l` as drawn, the nearest it of
+such places, and what `S`'s body makes starts there with it. Nothing new is written; a `hint` on the
+line says which tangent, as it did. Before, the contact started at the middle of the line, on the set or
+not: of 288 starts of a line at an ellipse written by its construction, 103 did not solve and 64 came to
+the farther of the two tangents, where now every one solves and 17 do. A drawing whose line stands
+between two tangents may come to the other one. A contact with no such plane, or on a set that is no
+curve in it, starts at the line's middle still.
 
 **[0.277] A face family's set takes a name** (#744). `w := { p | some s: p in Station(g, s: s).f at s }`
 and `body := solid(w)` is the family `solid({ … })` is, as a motion's sweep and every other set

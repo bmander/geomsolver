@@ -422,6 +422,8 @@ pub struct Expansion {
     /// Each closed shell's inside at a region solid's probe (#953), the shell's members recorded
     /// and its body never applied: what `program::developed` makes the probe's term.
     pub shells: Vec<developable::EnclosedInfo>,
+    /// See `SourceMap::sets`.
+    pub sets: BTreeMap<String, crate::syntax::StmtId>,
     /// Every recognised development (#645): its laid rails made by the elaborator
     /// (`model::Developed`).
     pub developed: Vec<developable::DevelopedInfo>,
@@ -1242,6 +1244,8 @@ struct SetState<'a> {
     /// Each band of a recognised sheet at a probe (#645) — see `Expansion::sheets`.
     sheets: Vec<developable::SheetInfo>,
     shells: Vec<developable::EnclosedInfo>,
+    /// See `SourceMap::sets`.
+    by: BTreeMap<String, crate::syntax::StmtId>,
 }
 
 /// A document statement whose `a meets b` read a solid not built where the drawing stands
@@ -1570,6 +1574,7 @@ impl<'a> Walk<'a> {
                 binders: BTreeMap::new(),
                 sheets: Vec::new(),
                 shells: Vec::new(),
+                by: BTreeMap::new(),
             },
             developing: Vec::new(),
             developed: Vec::new(),
@@ -1764,6 +1769,7 @@ impl<'a> Walk<'a> {
             binders: self.sets.binders,
             sheets: self.sets.sheets,
             shells: self.sets.shells,
+            sets: self.sets.by,
             developed: self.developed,
             panels: self.panels,
             face_repeats: self.faces.repeats,

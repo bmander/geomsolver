@@ -272,6 +272,9 @@ impl<'a> Walk<'a> {
         made: Made,
     ) {
         self.sets.made.insert(abs.clone(), Site::new(lit.clone(), scope.clone(), depth));
+        if !abs.contains('#') {
+            self.sets.by.insert(public_path(&abs), made.st.id);
+        }
         // a set made inside a predicate's use is made once per use, and is that use's: no
         // drawing of its own
         let applied = self.sets.applying || !self.words.applying.is_empty();
@@ -1007,7 +1010,12 @@ impl<'a> Walk<'a> {
         let mut app = self.begin(u, &site.scope).of_set();
         let other = w.ops[1 - k].clone();
         let bound = site.lit.bound.text;
-        let called = if abs.contains('#') { self.set_written(&w.ops[k]) } else { name.clone() };
+        // named as the document names it anywhere: its own name, or its boundary's
+        let called = match keys::surface_of(abs) {
+            (of, _) if of.contains('#') => (self.set_written(&w.ops[k]), true),
+            (of, true) => (format!("boundary({})", public_path(of)), false),
+            (of, false) => (public_path(of), false),
+        };
         let beside = body.iter().any(|st| !matches!(st.kind, StmtKind::Relation(_)
             | StmtKind::Param(_) | StmtKind::Group(_) | StmtKind::Decl(_)));
         // a tangency: the body at a contact on the line, then differentiated along it; else the
@@ -1405,7 +1413,8 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// `l tangent S`'s contact: a point standing in space, on the line, seeded at its middle —
+    /// `l tangent S`'s contact: a point standing in space, on the line, seeded at its middle
+    /// (`program::set_uses::start_contacts` starts it on the set, where the set runs along the line) —
     /// declared at the bound name under the use's prefix, so the body reads it as its point.
     fn contact(&mut self, app: &Application, st: &Stmt, bound: &str, at: Span, path: &[PathStep]) {
         let line = local(keys::LINE, at);

@@ -203,6 +203,7 @@ const DOCS: &[(&str, &str)] = &[
     ("face", "A planar region bounded by the edges given, in order, with holes."),
     ("solid", "The points of a set, or another body, as a body."),
     ("coincident", "Two points meet, or a point lies on a line, circle, arc, curve or plane."),
+    ("in", "A point is one of a set's: on a curve or a surface, within a region."),
     ("distance", "A length between two things: points, a point and a line, two planes. With \
                   along, a signed run; with side, which side of a line."),
     ("tangent", "Two things touch. Order carries meaning: an arc tangent to a line is at the arc's end."),
@@ -406,6 +407,11 @@ fn builtin(word: &str, group: &str, fixity: Fixity) -> Option<Entry> {
     if word == "angle" {
         kinds.push(CKind::EqualAngle);
     }
+    // a line touches a set, which the flattener reads and no table settles (§6.21)
+    if word == "tangent" {
+        e.pairs.push(("line".into(), "set".into(), Vec::new()));
+        right.push("set".into());
+    }
     let shapes: Vec<Shape> = kinds.iter().map(|&k| shape(k, word)).collect();
     let operands = if fixity == Fixity::Infix { 2 } else { 1 };
     // the operands named as the word's first sense names them: `p distance q`, `l1 angle l2`
@@ -493,6 +499,15 @@ fn fix() -> Entry {
     e
 }
 
+/// `p in S`: a point on or in a set (§6.21).
+fn membership() -> Entry {
+    let mut e = Entry::new("in", "in", "", "Relations", Form::Infix, doc_of("in"));
+    e.slots.push(Slot::new("p", Role::Left).kinds(&["point"]));
+    e.slots.push(Slot::new("set", Role::Right).kinds(&["set"]));
+    e.pairs.push(("point".into(), "set".into(), Vec::new()));
+    e
+}
+
 /// An entity declared: its kind's children and the numbers it is seeded with.
 fn declaration(kind: EntKind) -> Entry {
     let word = kind_word(kind);
@@ -560,6 +575,7 @@ fn language() -> Vec<Entry> {
     for (w, g) in PREFIX {
         out.extend(builtin(w, g, Fixity::Prefix));
     }
+    out.push(membership());
     out.push(fix());
     out.push(orientation("ccw"));
     out.push(orientation("cw"));

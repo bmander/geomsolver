@@ -53,6 +53,34 @@ fn entities(model: Model<'_>, path: &str) -> Vec<EntRef> {
     model.names.names.iter().filter(|(_, names)| path.is_empty() || names.iter().any(|n| under(&crate::program::public_path(n), path)))
         .map(|(&e, _)| e).collect()
 }
+/// The uses of the sets a path names (`Sketch::set_uses`, #106): of the set it is, `boundary(k)` as
+/// `k`, or of every set in the scope it names.  One written where it is used has no name, and is
+/// under no path but by its point.
+fn sets(model: Model<'_>, path: &str) -> BTreeSet<usize> {
+    if model.names.is_private_path(path) { return BTreeSet::new(); }
+    let named = |u| crate::overview::set_name(u)
+        .is_some_and(|name| path.is_empty() || under(name, path));
+    model.sketch.set_uses.iter().enumerate().filter(|(_, u)| named(u)).map(|(i, _)| i).collect()
+}
+/// Why a rule naming the set `path` alone styles nothing, where no curve of it is drawn in a plane.
+fn no_curve(model: Model<'_>, path: &str, selector: &str) -> Option<String> {
+    let of = sets(model, path);
+    if of.is_empty() {
+        return model.names.sets.contains_key(path).then(|| format!("`{selector}` is a set no point \
+            is put on, so nothing of it is drawn, and a style of it has nothing to show"));
+    }
+    if crate::overview::sets_drawn(model.sketch).iter().any(|(i, _, _)| of.contains(i)) {
+        return None;
+    }
+    let surface = crate::overview::surfaces(model.sketch).iter().any(|(i, _)| of.contains(i));
+    Some(match surface {
+        true => format!("`{selector}` is drawn as a surface, which is on no sheet, so a style of it \
+            has nothing to show; a point drawn in a plane and put on the set draws the curve it \
+            is there"),
+        false => format!("`{selector}` is drawn as no curve in a plane, so a style of it has nothing \
+            to show; the model's report says why"),
+    })
+}
 /// **A view named by a word**, through the world origin: `front`, `back`, `right`, `left`,
 /// `top`, `bottom` and `isometric`, as a sheet's `view` names them and `solventc --view` does;
 /// `None` for any other name.
@@ -136,6 +164,19 @@ fn point(model: Model<'_>, path: &str, span: Span) -> Result<((f64, f64), [f64; 
     Ok((sk.point_xy(e.i()), sk.world_point(e.i())))
 }
 
+/// A curve on the page, named by what it is of, in its style's ink.
+fn polyline(out: &mut String, path: &str, pts: &[(f64, f64)], style: &Style) {
+    let places: Vec<String> = pts.iter().map(|p| format!("{},{}", n(p.0), n(p.1))).collect();
+    out.push_str(&format!("<polyline data-path=\"{}\" points=\"{}\" stroke=\"{}\" stroke-width=\"{}\"",
+        esc(path), places.join(" "), esc(style.color.as_deref().unwrap_or("#000000")),
+        n(style.width.unwrap_or(1.8))));
+    if let Some(dash) = &style.dash {
+        let dash: Vec<String> = dash.iter().map(|v| n(*v)).collect();
+        out.push_str(&format!(" stroke-dasharray=\"{}\"", dash.join(" ")));
+    }
+    out.push_str("/>\n");
+}
+
 /// How far off an assembly's outline its overall extents stand, in paper millimetres.
 const GEN_OFFSET_MM: f64 = 8.0;
 
@@ -163,9 +204,11 @@ fn solids_of(model: Model<'_>, path: &str, target: &str, span: Span)
 }
 
 /// The box round what a sketch view draws of `selected` — what its styles show, a point by its
-/// own — in the plane's coordinates, y up; a plane lying in it mapped there.
+/// own, and the sets `traced` in it — in the plane's coordinates, y up; a plane lying in it mapped
+/// there.
 fn sketch_bounds(sk: &Sketch, points: &BTreeMap<EntRef, Style>, selected: &[EntRef],
-                 lying: &BTreeMap<usize, (Basis, Basis)>) -> Option<[f64; 4]>
+                 lying: &BTreeMap<usize, (Basis, Basis)>,
+                 traced: &[(usize, Vec<(f64, f64)>, Style)]) -> Option<[f64; 4]>
 {
     let drawn: BTreeSet<EntRef> = sk.drawn().into_iter().collect();
     let corners = selected.iter().copied().filter(|e| drawn.contains(e)).filter(|&e| {
@@ -177,7 +220,8 @@ fn sketch_bounds(sk: &Sketch, points: &BTreeMap<EntRef, Style>, selected: &[EntR
             .filter(|p| p.0.is_finite() && p.1.is_finite())
             .map(move |p| map.map_or(p, |(from, to)| to.view_coords(from.lift(p.0, p.1))))
     });
-    crate::renderer::bounds_of(corners)
+    let traced = traced.iter().flat_map(|(_, pts, _)| pts.iter().copied());
+    crate::renderer::bounds_of(corners.chain(traced))
 }
 
 /// The box round what a solid view of `parts` draws, from `frame`, in its coordinates — each
@@ -276,7 +320,9 @@ pub fn render_sheet(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet:
     for r in &rules {
         if !r.selector.starts_with('.') {
             let (_, path, model) = split(&r.selector, models, r.span)?;
-            if entities(model, path).is_empty() {
+            if !entities(model, path).is_empty() { continue }
+            if let Some(why) = no_curve(model, path, &r.selector) { return Err(error(r.span, why)) }
+            if sets(model, path).is_empty() {
                 return Err(error(r.span, format!("style selects no geometry: `{}`", r.selector)));
             }
         }
@@ -298,10 +344,15 @@ pub fn render_sheet(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet:
             paths.push((path, t));
         }
         let mut selected = Vec::new();
+        let mut named_sets = BTreeSet::new();
         for (path, t) in &paths {
             let of = entities(model, path);
-            if of.is_empty() { return Err(error(v.span, format!("no geometry named `{t}`"))) }
+            let on = if v.sketch { sets(model, path) } else { BTreeSet::new() };
+            if of.is_empty() && on.is_empty() {
+                return Err(error(v.span, format!("no geometry named `{t}`")))
+            }
             selected.extend(of);
+            named_sets.extend(on);
         }
         // a point drawn in several planes is selected with its twins, its images there (§6.7)
         let twins: Vec<EntRef> = model.sketch.twins.iter()
@@ -324,7 +375,25 @@ pub fn render_sheet(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet:
             selected.retain(|&e| crate::program::drawn_plane(sk, e)
                 .is_some_and(|q| q == p || lying.contains_key(&q)));
         }
-        if selected.is_empty() { return Err(error(v.span, format!("no geometry named `{first}`"))) }
+        // each set the view names, or whose point it draws where the set has no name, traced in the
+        // plane drawn or one lying in it (#106)
+        let mut traced: Vec<(usize, Vec<(f64, f64)>)> = Vec::new();
+        if v.sketch && !model.sketch.set_uses.is_empty() {
+            let points: BTreeSet<EntRef> = selected.iter().copied().collect();
+            for (i, q, mut pts) in crate::overview::sets_drawn(model.sketch) {
+                let u = &model.sketch.set_uses[i];
+                let point = EntRef::point(u.point as usize);
+                if !named_sets.contains(&i) && !(u.unnamed && points.contains(&point)) { continue }
+                if plane.is_some() && q != plane {
+                    let Some((from, to)) = q.and_then(|q| lying.get(&q)) else { continue };
+                    for p in &mut pts { *p = to.view_coords(from.lift(p.0, p.1)); }
+                }
+                traced.push((i, pts));
+            }
+        }
+        if selected.is_empty() && traced.is_empty() {
+            return Err(error(v.span, format!("no geometry named `{first}`")))
+        }
         // The existing sketch/callout painters take presentation on a Sketch. Adapt a private
         // snapshot; the model passed to us stays immutable, even when two drawings disagree.
         let mut sk = model.sketch.clone();
@@ -353,6 +422,18 @@ pub fn render_sheet(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet:
             named.push((class, selector, &r.style));
         }
         sk.set_sheet(sheet);
+        // a set's curve is of no entity: it is drawn as what is `.visible`, and as the rules over it
+        // say
+        let mut set_classes: BTreeMap<usize, Classes> =
+            traced.iter().map(|&(i, _)| (i, Classes::one("visible"))).collect();
+        for (class, selector, _) in &named {
+            for i in sets(model, selector) {
+                if let Some(of) = set_classes.get_mut(&i) { of.0.push(class.clone()); }
+            }
+        }
+        let traced: Vec<(usize, Vec<(f64, f64)>, Style)> = traced.into_iter()
+            .map(|(i, pts)| (i, pts, crate::style::resolve(sk.sheet(), &set_classes[&i])))
+            .filter(|(_, _, style)| style.shown()).collect();
         let mut point_styles = BTreeMap::<EntRef, Style>::new();
         for (class, selector, style) in named {
             for e in entities(model, selector) {
@@ -399,7 +480,7 @@ pub fn render_sheet(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet:
         };
         // the box round what the view draws, in the model's units, y up
         let sketch_box = match v.sketch && (v.fit.is_some() || v.anchor.is_some()) {
-            true => sketch_bounds(&sk, &point_styles, &selected, &lying),
+            true => sketch_bounds(&sk, &point_styles, &selected, &lying, &traced),
             false => None,
         };
         if let Some((w, h)) = v.fit {
@@ -452,6 +533,11 @@ pub fn render_sheet(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet:
                         n(x), n(y), esc(style.color.as_deref().unwrap_or("#000000"))));
                 } else { crate::svg::entity(&mut out, &sk, e, unit, &at, &polys); }
             }
+            for (i, pts, style) in &traced {
+                let pts: Vec<_> = pts.iter().map(|&p| at(p)).collect();
+                polyline(&mut out, &sk.set_uses[*i].set, &pts, style);
+                shown.extend(pts);
+            }
         } else {
             let picture = picture.expect("a solid view is projected");
             // a section's cut faces first, under the edges that bound them (#315), each part's as
@@ -491,17 +577,9 @@ pub fn render_sheet(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet:
                 classes.0.extend(sk.class_of(e).0);
                 let style = crate::style::resolve(sk.sheet(), &classes);
                 if !style.shown() { continue }
-                let pts: Vec<_> = stroke.pts.into_iter().map(|p| {
-                    let p = at(p);
-                    shown.push(p);
-                    format!("{},{}", n(p.0), n(p.1))
-                }).collect();
-                out.push_str(&format!("<polyline data-path=\"{}\" points=\"{}\" stroke=\"{}\" stroke-width=\"{}\"",
-                    esc(&stroke.path), pts.join(" "), esc(style.color.as_deref().unwrap_or("#000000")), n(style.width.unwrap_or(1.8))));
-                if let Some(dash) = &style.dash {
-                    out.push_str(&format!(" stroke-dasharray=\"{}\"", dash.iter().map(|v| n(*v)).collect::<Vec<_>>().join(" ")));
-                }
-                out.push_str("/>\n");
+                let pts: Vec<_> = stroke.pts.into_iter().map(at).collect();
+                polyline(&mut out, &stroke.path, &pts, &style);
+                shown.extend(pts);
             }
             if v.dimensions {
                 let frame = frame.expect("a solid view has a direction");
