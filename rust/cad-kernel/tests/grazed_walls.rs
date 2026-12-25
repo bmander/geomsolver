@@ -137,9 +137,9 @@ fn every_turn(decimals: i32,solved: bool,refused: &[(&str,i32)]) {
 }
 
 #[test]
-fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4,false,&[("tan",12)]); every_turn(4,true,&[("tan",12),("tan",15)]) }
+fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4,false,&[]); every_turn(4,true,&[]) }
 #[test]
-fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() { every_turn(5,false,&[("coax",9),("tan",36)]); every_turn(5,true,&[("tan",36)]) }
+fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() { every_turn(5,false,&[("coax",9)]); every_turn(5,true,&[]) }
 #[test]
 fn a_wall_grazed_as_a_drawing_to_six_decimals_leaves_it_is_cut() { every_turn(6,false,&[]); every_turn(6,true,&[]) }
 #[test]
@@ -153,4 +153,16 @@ fn the_four_drawings_of_the_issue_are_cut() {
         let v = plate(name,&Drawn {turn:(turn as f64).to_radians(),decimals:5,solved:true},off,g).unwrap_or_else(|e| panic!("{e}"));
         assert!((v-want).abs() < 0.03,"{name} at {turn} degrees: {v}, not {want}");
     }
+}
+
+/// **The groove's end tangent to the pocket's, at every whole degree**: their two cylinders cross in two
+/// lines, the clipped pocket's two corners a hair from one each, and each line is its corner's edge.
+#[test]
+fn two_walls_crossing_at_two_corners_meet_at_both() {
+    let want = 120000.-10.*(360.+36.*PI)-4.*(216.+18.*PI);
+    for decimals in 4..=5 { for solved in [false,true] { for turn in 1..90 {
+        let v = plate("tan",&Drawn {turn:(turn as f64).to_radians(),decimals,solved},-6.,[[18.,30.],[-20.,30.]]).unwrap_or_else(|e| panic!("{e}"));
+        let within = 8e3*0.5f64.sqrt()*10f64.powi(-decimals);
+        assert!((v-want).abs() < within,"{turn} degrees to {decimals} decimals: {v}, not {want}");
+    } } }
 }
