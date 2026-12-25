@@ -2172,6 +2172,13 @@ pub fn unbuilt_text(sk: &crate::model::Sketch, i: usize, u: &crate::solid::Unbui
     crate::vocab::public_words(&format!("`{}` is drawn from {from}, {u}", sk.solid_name(i)))
 }
 
+/// **A solid drawn without a round that cannot exist** (#961): what a picture of solid `i` says where
+/// it is drawn as the part without its refused rounds (`solid::without::refused`), since what a field
+/// would draw of one that cannot exist is no shape there is.
+pub fn without_text(sk: &crate::model::Sketch, i: usize, u: &crate::solid::Unbuilt) -> String {
+    crate::vocab::public_words(&format!("`{}` is drawn without a round or a chamfer that cannot exist, {u}", sk.solid_name(i)))
+}
+
 /// **What writes a solid whose exact export was refused** (#904 A15): where solid `i`'s boundary
 /// is its material field's (`Sketch::is_swept`: a continuous sweep no ball's tube builds, or a
 /// region only the field builds), the faceted output a host offers — `way`, the host's own name
