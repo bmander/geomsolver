@@ -3290,6 +3290,18 @@ E040 (`unexpected `length``), and a bound on a claimed relation (`claim a distan
 still is: the bound is the solve's, the comparison the claim's. **[0.258]** In a swept claim's
 body it is judged at every sample (§9.8).
 
+**[0.320]** **A claim over a set of faces.** `claim every b in X.faces: CONDITION` says that the
+condition holds with `b` naming each face of `X`, a solid, a path naming faces of one or a set of
+faces (§6.21): `claim every b in bores.faces: radius(b) >= 3mm`. It is `every` of a set's condition
+(§12.9), read by the same rules, `.faces` written and the condition any a set asks, and it is a claim
+over measurements in the rest: judged **after** the solve, the faces read where the drawing solved, two
+numbers within the solve's tolerance of each other being one; it **holds** or is **refuted** there,
+and the drawing is the same without it. A processor MUST name a face that refutes it, and say what the
+condition measures of that face. A comparison of a radius does not hold of a face that has none, so
+`claim every b in part.faces: radius(b) >= 3mm` is refuted by a plane. A face a Boolean ate is not
+asked, and of no face at all the claim holds, which MUST be said. It is not made inside a swept claim
+(**E103**).
+
 *Non-normative:* the reference implementation says each claim over values with the values it reads
 in their units (`claim torque >= 2Nm — refuted: torque = 0.0864 N·m`), and `solventc --where NAME`
 reads a value the document names as it reads a position.
@@ -4266,7 +4278,7 @@ type           = num_type | "Side"                                   (* §4.1 [0
                | IDENT { "." IDENT } ;  (* an interface, a group of its shape: §8.1 [0.84] *)
 
 statement      = definition | input | relation | gauge | branch | block | in_block
-               | unit_decl | body_rel | claim_over | energy | measured | equation | hint ;
+               | unit_decl | body_rel | claim_over | claim_faces | energy | measured | equation | hint ;
 measured       = expr ( "<=" | ">=" ) expr ;   (* in a set's body, §6.21 [0.69]: each side a sum of
                                                   numbers and measurements, each times a number *)
 equation       = [ "claim" ] expr ( "==" | "<=" | ">=" ) expr ;  (* §9.12 [0.222]: an `integral`
@@ -4375,6 +4387,7 @@ body_rel       = ref ( "union" | "cut" | "common" ) ref ; (* the body rule, §6.
 (* §9.8 [0.18]: a claim about the object.  The three words are operators like any other, and a
    sweep says how the claims in its body are judged. *)
 solid_claim    = [ "claim" ] ref ( "clear" "(" expr ")" | "fits" "(" expr ")" | "inside" ) ref ;
+claim_faces    = "claim" "every" IDENT "in" name "." "faces" ":" truth ;    (* §9.7 [0.320] *)
 claim_over     = "claim" "over" ref [ "seen_from" ref ] "in" "(" expr "," expr ")"
                  "{" { solid_claim } "}" ;                                  (* seen_from [0.135] *)
 

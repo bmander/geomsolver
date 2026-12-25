@@ -135,6 +135,14 @@ impl SetLit {
     }
 }
 
+impl ValueClaim {
+    /// Whether it is over a set of faces (#993), `claim every b in S.faces: COND`.
+    pub fn over_faces(&self) -> bool {
+        self.text.strip_prefix("every").is_some_and(|rest| rest.starts_with(char::is_whitespace)
+            && rest.trim_start().starts_with(|c: char| c.is_alphabetic() || c == '_'))
+    }
+}
+
 /// `ball := { p | … }` — a set written in place, reading the names of the body it stands in.
 #[derive(Clone, Debug)]
 pub struct SetDecl {

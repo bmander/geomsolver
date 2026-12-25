@@ -9,8 +9,9 @@
 use std::collections::BTreeMap;
 
 use super::{Drawn, FaceAt, MeasuredRead};
-use crate::expr::{Ast, Cmp, Cond};
+use crate::expr::{Ast, Cmp, Cond, Measure};
 use crate::solid::faces::Layered;
+use crate::syntax::Span;
 
 /// The faces an `every` ranges over, each by its absolute name (`FaceAt::name`), in the order the
 /// set holds them.
@@ -55,11 +56,20 @@ pub struct EveryRead {
     pub over: usize,
     pub cond: Cond,
     pub names: BTreeMap<String, Stands>,
-    /// The face the set asks it of.
-    pub on: FaceAt,
+    /// The face the set asks it of; none where it is claimed (`FacesClaimed`).
+    pub on: Option<FaceAt>,
     /// The first face that broke it where the drawing is seeded, by place in its list: none where
     /// it held.
     pub broke: Option<usize>,
+}
+
+/// **A claim over a set of faces** (§9.7, #993), `claim every b in S.faces: COND`: what it reads,
+/// judged where the drawing solves (`program::judge_faces`).
+#[derive(Clone, Debug)]
+pub struct FacesClaimed {
+    pub text: String,
+    pub span: Span,
+    pub read: EveryRead,
 }
 
 /// What the faces and the names of a read are read off, where the drawing stands.
@@ -86,14 +96,39 @@ impl EveryRead {
     /// The first face of its list its condition does not hold of, by place, or `None` where it
     /// holds of them all; the place of one it cannot be read of as `Err`.
     pub fn decide(&self, lists: &[List], pose: &dyn Pose) -> Result<Option<usize>, usize> {
-        let faces = &lists[self.over].faces;
-        let at = Reading { names: &self.names, lists, pose };
-        for (k, f) in faces.iter().enumerate() {
-            if at.there(f) && !at.holds(&self.cond, &mut vec![(self.bound.as_str(), f)]).ok_or(k)? {
+        for (k, held) in self.each(lists, pose) {
+            if !held.ok_or(k)? {
                 return Ok(Some(k));
             }
         }
         Ok(None)
+    }
+
+    /// Each face of its list there is any of, by place, with whether its condition holds of it:
+    /// `None` where it cannot be read of it.
+    pub fn each<'r>(&'r self, lists: &'r [List], pose: &'r dyn Pose)
+        -> impl Iterator<Item = (usize, Option<bool>)> + 'r {
+        let at = Reading { names: &self.names, lists, pose };
+        lists[self.over].faces.iter().enumerate().filter_map(move |(k, f)| at.there(f)
+            .then(|| (k, at.holds(&self.cond, &mut vec![(self.bound.as_str(), f)]))))
+    }
+
+    /// What each measurement the condition makes comes to with face `k` of its list under its name,
+    /// as written: `None` of a face that has none.  Not those of a face an `every` in it names.
+    pub fn measured(&self, lists: &[List], pose: &dyn Pose, k: usize)
+        -> Vec<(String, Measure, Option<f64>)> {
+        let at = Reading { names: &self.names, lists, pose };
+        let bound = [(self.bound.as_str(), &lists[self.over].faces[k])];
+        let mut out: Vec<(String, Measure, Option<f64>)> = Vec::new();
+        for (m, of) in self.cond.measures() {
+            let text = m.text(&of);
+            let Some(f) = at.face(&of[0], &bound) else { continue };
+            let read = pose.solid(&f.solid).and_then(|s| s.faces(f.layer).measures(&f.face, m));
+            if let (Some(Ok(v)), false) = (read, out.iter().any(|(t, ..)| *t == text)) {
+                out.push((text, m, v));
+            }
+        }
+        out
     }
 }
 
@@ -186,6 +221,7 @@ impl<'r> Reading<'r> {
 }
 
 // Object file schema.
+crate::record!(FacesClaimed { text, span, read });
 crate::record!(List { faces, order });
 crate::choice!(Stands { Face(a0), Faces(a0), Drawn(a0) });
 crate::record!(EveryRead { text, bound, over, cond, names, on, broke });

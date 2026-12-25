@@ -2103,6 +2103,11 @@ impl<'a> Walk<'a> {
         if self.sym.is_some() || !self.claims_judged.insert((c.span, prefix.clone())) {
             return None;
         }
+        if c.over_faces() {
+            self.err(Code::E103, c.span, "a claim over a set of faces is judged once, where the \
+                drawing solves; it stands outside a swept claim".to_string());
+            return None;
+        }
         let cond = match expr::parse_condition_in(&c.text, self.units) {
             Ok(cond) => cond,
             Err(e) => {
@@ -2152,6 +2157,16 @@ impl<'a> Walk<'a> {
             return;
         }
         let said = |e: String| format!("`{}`: {e}", c.text);
+        // one over a set of faces (#993), asked once the sets are made
+        if c.over_faces() {
+            if let Err(e) = expr::parse_face_condition_in(&c.text, self.units) {
+                return self.err(Code::E103, c.span, said(e));
+            }
+            let scope = Scope { vals: std::rc::Rc::new(vals.clone()), ..scope.clone() };
+            let (text, span, at) = (c.text.clone(), c.span, self.faces.at);
+            self.aside.claims.push(super::queries::Claim { text, span, scope, at });
+            return;
+        }
         let cond = match expr::parse_condition_in(&c.text, self.units) {
             Ok(cond) => cond,
             Err(e) => return self.err(Code::E103, c.span, said(e)),
