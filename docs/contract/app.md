@@ -979,7 +979,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   and shown by its eye it is drawn (`SketchView.shownRows`, which Inside parts turned on or off lets
   go); View ▸ Show ▸ Inside parts draws every part's insides.  **Shown on its parts**
   (`Sketch::on_parts`), the datums left are drawn small and quiet: a pane is the box of what is
-  shown on it, no narrower than half the objects' largest side (`overview::panes`, `PART_DATUM`)
+  shown on it, no narrower than half the objects' largest side (`overview::panes`, `PART_DATUM`;
+  half the whole drawing's before the first object is built, `drawn_side`, #668)
   rather than the workspace, an axis reaches as far, the box draws them faint (`QUIET`) and labels
   each pane with its plane's name.  Gates:
   `an_assembly_on_its_parts_draws_its_datums_the_size_of_its_objects` (`tests/workspace.rs`) and
