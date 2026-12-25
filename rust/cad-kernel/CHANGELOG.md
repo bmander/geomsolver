@@ -72,6 +72,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   inside it as outside, and a ball smaller than that, standing there, was
   left out of a cut or counted over in a union, with no refusal. So in every
   release before this one.
+- `Brep::placed` moves a solid by a rigid motion, or reflects it where the
+  motion does; `Rigid::reflects` says which.
 
 ## [0.43.0] - 2026-12-25
 
