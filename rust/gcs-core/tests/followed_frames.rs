@@ -869,30 +869,33 @@ fn what_the_solve_holds_under_a_wheel_on_a_coupler_is_refused() {
 }
 
 /// **A roll of a set's own is not the drawing's parameter**: a face swept over `r` under a frame
-/// riding on the coupler is swept by the wheel's turn alone, the coupler where it stands; swept over
-/// `t`, by both.
+/// riding on the coupler is what the wheel's turn alone sweeps, the coupler where it stands, a
+/// revolution; swept over `t`, it is carried by both.  And on a frame the parameter does not move it
+/// is that revolution over `t` too.
 #[test]
 fn a_face_swept_over_its_own_roll_leaves_the_coupler_standing() {
     use gcs_core::model::RegionShape;
-    let motion = |roll: &str, at: &str| {
-        let e = solved(&wheeled(&format!("in std.top {{\n  \
+    let arm = |roll: &str, at: &str, under: &str| {
+        let e = solved(&wheeled(&format!("still := std.Turned(a, d) in std.front\n\
+            in still.axes {{\n  idler := frame\n  idler turns(1) still.axes.normal\n}}\n\
+            in std.top {{\n  \
             q0 := point\n  q1 := point\n  q2 := point\n  \
             fix((20, 0)) q0\n  fix((22, 0)) q1\n  fix((22, 2)) q2\n  \
-            edge := line(q0, q1) -> line(q1, q2) -> line(q2, q0) -> close\n  sec := face(edge)\n}}\n\
-            arm := solid({{ p | some {roll}: p in sec at(under: wheel) {at} }})\n")));
+            edge := line(q0, q1) -> line(q1, q2) -> line(q2, q0) -> close\n  \
+            sec := face(edge)\n}}\n\
+            arm := solid({{ p | some {roll}: p in sec at(under: {under}) {at} }})\n")));
         let i = e.map.ent_named("arm").unwrap().i();
-        let SolidDef::Region { terms, .. } = &e.sketch.solids[i].def else { panic!("no region") };
-        let m = terms.iter().find_map(|t| match t.shape {
-            RegionShape::Swept { motion, .. } => Some(motion),
-            _ => None,
-        }).expect("a swept face");
-        Family::read(&e.sketch, m as usize).unwrap().at(1.0).unwrap()
+        (e.sketch.solids[i].def.clone(), e)
     };
-    let (own, both) = (motion("r in (0deg, 90deg)", "r"), motion("t", "t"));
-    let (b0, one) = (pins(0.0).0, 1f64.to_degrees());
-    let x = turned([20.0, 0.0], b0, one);
-    let got = own.point([20.0, 0.0, 0.0]);
-    assert!(gcs_core::space::distance(got, [x[0], 0.0, x[1]]) < 1e-9, "{got:?}");
-    let got = both.point([20.0, 0.0, 0.0]);
-    assert!(gcs_core::space::distance(got, wheel_borne([20.0, 0.0], one)) < 1e-8, "{got:?}");
+    assert!(matches!(arm("r in (0deg, 90deg)", "r", "wheel").0, SolidDef::Revolve { .. }));
+    assert!(matches!(arm("t in (0deg, 90deg)", "t", "idler").0, SolidDef::Revolve { .. }));
+    let (def, e) = arm("t in (0deg, 90deg)", "t", "wheel");
+    let SolidDef::Region { terms, .. } = def else { panic!("{def:?}") };
+    let m = terms.iter().find_map(|t| match t.shape {
+        RegionShape::Swept { motion, .. } => Some(motion),
+        _ => None,
+    }).expect("a swept face");
+    let got = Family::read(&e.sketch, m as usize).unwrap().at(1.0).unwrap().point([20.0, 0.0, 0.0]);
+    let want = wheel_borne([20.0, 0.0], 1f64.to_degrees());
+    assert!(gcs_core::space::distance(got, want) < 1e-8, "{got:?} {want:?}");
 }

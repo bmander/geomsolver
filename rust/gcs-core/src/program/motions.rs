@@ -463,6 +463,16 @@ pub(super) struct Borne {
     over: String,
 }
 
+/// Whether motion `m` reads a path not settled yet (`Borne`), through relatives and inverses.
+pub(super) fn unsettled(sk: &Sketch, res: &Resolver, m: usize) -> bool {
+    res.borne.borrow().iter().any(|b| b.node == m) || match sk.motions[m].def {
+        MotionDef::Relative { source, observer } => unsettled(sk, res, source as usize)
+            || unsettled(sk, res, observer as usize),
+        MotionDef::Inverse { of } => unsettled(sk, res, of as usize),
+        _ => false,
+    }
+}
+
 /// Whether the drawing may move frame `f` as a parameter runs: it has axes, no joint, and is not
 /// held outright.
 fn movable(sk: &Sketch, f: u32) -> bool {
@@ -633,6 +643,21 @@ fn composed(sk: &mut Sketch, res: &Resolver, source: Vec<Leg>, observer: Vec<Leg
 /// frame of is as it was read.  A relation the solve holds, a meshing and a prism's side read no
 /// march, and one under such a path is refused; a profile in the plane is cut again.
 pub(super) fn settle(sk: &mut Sketch, res: &Resolver, map: &SourceMap, body: &[&Statement],
+                     diags: &mut Vec<Diag>) {
+    settled(sk, res, map, body, diags);
+    // a set that says what a sweep says, under what its motion now is (#737)
+    for i in 0..sk.solids.len() {
+        let crate::model::SolidDef::Region { terms, .. } = &sk.solids[i].def else { continue };
+        let waited = terms.iter().any(|t| matches!(t.shape,
+            crate::model::RegionShape::Swept { motion, .. }
+                if unsettled(sk, res, motion as usize)));
+        if let Some(def) = waited.then(|| crate::solid::defined::recognised(sk, terms)).flatten() {
+            sk.solids[i].def = def;
+        }
+    }
+}
+
+fn settled(sk: &mut Sketch, res: &Resolver, map: &SourceMap, body: &[&Statement],
                      diags: &mut Vec<Diag>) {
     let borne = res.borne.borrow().clone();
     if borne.is_empty() {
