@@ -3912,7 +3912,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                     continue
                 }
                 // no touch at a point: the two touch along a curve through it, read from the
-                // meeting's critical set by whoever asked (`meeting::ridges`, #778)
+                // meeting's critical set by whoever asked (`meeting::ridges_from`, #778)
                 None => return Err(shallow(p0)),
             } }
         }

@@ -1082,6 +1082,24 @@ closed form's two lines and its circle to 1e-9
 (`meeting::two_surfaces_crossing_at_a_fiftieth_of_a_degree_are_met_in_their_closed_form`). A point
 is on such a branch within `8 tol / sin θ` (`on_a_branch`, A3's reach).
 
+## A march in both surfaces' parameters takes no step over a saddle beside the meeting
+
+**Gate:** `saddle_level::a_torus_a_hair_off_a_cubes_sides_is_cut_past_its_saddles`,
+`saddle_level::a_plane_a_hair_off_a_torus_saddle_meets_it_in_branches_that_turn_away`.
+
+**A step of `parametric` is no longer than a quarter of the way to an isolated critical point beside
+the meeting** (`PAST_SADDLE`, #711), and need be no shorter than a quarter of how far the meeting
+passes it, `√(2 |f| / |κ|)`. At a saddle of one surface's distance `f` from the other, where they stand
+parallel and do not meet, two branches turn away from each other. A torus twenty tolerances past a
+cube's side has the two within 3e-4 of the saddle, where the march's step was 0.02: it landed on the
+other branch, and the turn it is held to is read at a step's two ends, whose ways agreed. Both
+branches were laid across the gap, and the cube's sides did not close.
+
+The critical points are those read already where the march is refused (`critical_within`), so none is
+searched for: a meeting read through given seeds alone (`meeting::through`), and one whose refused
+point lies on a side of a box, read none and are marched as before. One nearer the meeting than
+`ON_CURVE` tolerances is a touch, which the branches run through.
+
 ## A step marched in both surfaces' parameters lands ahead of where it set out while any shorter one does
 
 **Gate:** `ctc_booleans::either_half_of_a_band_in_common_with_a_rolled_round_is_built`,
