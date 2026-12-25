@@ -11,7 +11,7 @@
 use crate::KernelError;
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use super::geom::{Rigid,Surface,Uv,V};
+use super::geom::{Curve,Rigid,Surface,Uv,V};
 use super::topo::{Brep,Coedge,EdgeCurve,EdgeId,Face,Pcurve,VertexId};
 use crate::util::space::{cross,distance,norm,sub};
 use std::f64::consts::TAU;
@@ -281,6 +281,14 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         s => s.clone(),
     }).collect();
 
+    // and each spline the sector cut short to its edge's stretch: the edge between two faces of one
+    // sheet is drawn along the whole of the sheet, past what is left of it
+    let curves: Vec<EdgeCurve> = sector.edges().iter().map(|e| match &e.curve {
+        EdgeCurve::Curve(Curve::BSpline(c)) if { let [a,b] = c.domain(); e.t[1]-e.t[0] < 0.99*(b-a) } =>
+            EdgeCurve::Curve(Curve::BSpline(Arc::new(c.segment(e.t)))),
+        c => c.clone(),
+    }).collect();
+
     let mut out = Brep::editor();
     // the vertices: every copy's, a far side's being the next copy's near one
     let mut vid = vec![VertexId(u32::MAX);count*sector.vertices().len()];
@@ -299,7 +307,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         let e_id = EdgeId::new(e);
         let near = near_edges.binary_search(&e_id).is_ok();
         if side_of(e_id) && !(near && split[e]) && !(near && k == 0 && { let f = across(e_id,sides[0])?; ring[f] && revolved[f] }) { continue }
-        let curve = match &edge.curve { EdgeCurve::Curve(c) => EdgeCurve::Curve(c.moved(&turn(k))),EdgeCurve::Degenerate => EdgeCurve::Degenerate };
+        let curve = match &curves[e] { EdgeCurve::Curve(c) => EdgeCurve::Curve(c.moved(&turn(k))),EdgeCurve::Degenerate => EdgeCurve::Degenerate };
         eid[k*sector.edges().len()+e] = out.edge(curve,edge.t,edge.v.map(|v| vertex(k,v)));
     } }
     // the faces: one a group of pieces

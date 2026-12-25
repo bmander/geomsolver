@@ -31,7 +31,9 @@ prism read off a B-rep names each side by its face, `Cutter::sided`) (#904 C9): 
 no name, so `body.indexed[0].left` answered to nothing. A body built as **one sector turned round** is
 named as one built whole: each copy's cut faces under the placement that stands there
 (`Sector::keys`, `pattern::Built::rename`), where every copy had carried the sector's own
-placement, one tooth space's name on all of them. A planar sweep's envelope and a planar
+placement, one tooth space's name on all of them. A copy's spline edges are cut
+to their stretch as its sheets are (`pattern::pattern`), an edge between two of a sheet's faces
+being drawn along the whole of the cutter's. A planar sweep's envelope and a planar
 subtraction's region are one surface over every side of the cutter: their faces are named by the
 cut alone, and what names one of the cutter's faces there is told which cannot be read
 (`BodyFaces::unnamed_over`). Gate: `rounds_on_swept.rs`, and the kernel's `swept_named.rs`.
