@@ -298,6 +298,77 @@ fn the_outside_of_an_interval_or_a_conjunction_is_its_complement() {
     }
 }
 
+/// **However a set says its conditions, outside it is where any one fails** (#109): sides of other
+/// sets and bounds of the set's own, in either order, two of each, nested, joined by `or` and beside
+/// a `some`, each solid held at drawn points to the conditions as written and its volume to the
+/// closed form.  One bound of its own beside a side had the bound turned round and the side kept,
+/// so what was left was a piece of the set and was said to be solved.
+#[test]
+fn outside_sides_and_bounds_is_where_any_one_fails() {
+    use std::f64::consts::PI;
+    type Held = fn(f64, [f64; 3]) -> bool;
+    let ball = |r: f64| 4.0 / 3.0 * PI * r * r * r;
+    let (v3, v5, v6, v8) = (ball(3.0), ball(5.0), ball(6.0), ball(8.0));
+    // what is taken from a ball of 8 about the origin, `r` how far a point stands from there
+    let cases: [(&str, Held, f64); 17] = [
+        ("p not in { q | q in hx; q distance(<= 5mm) a }", |r, p| !(p[0] >= 0.0 && r <= 5.0),
+         v8 - v5 / 2.0),
+        ("p not in { q | q distance(<= 5mm) a; q in hx }", |r, p| !(p[0] >= 0.0 && r <= 5.0),
+         v8 - v5 / 2.0),
+        ("p not in named", |r, p| !(p[0] >= 0.0 && r <= 5.0), v8 - v5 / 2.0),
+        ("p not in { q | q not in hx; q distance(<= 5mm) a }", |r, p| !(p[0] < 0.0 && r <= 5.0),
+         v8 - v5 / 2.0),
+        ("p not in { q | q in hx; q distance(>= 5mm) a }", |r, p| !(p[0] >= 0.0 && r >= 5.0),
+         (v8 + v5) / 2.0),
+        ("p not in { q | q in hx; q distance(in: (3mm, 5mm)) a }",
+         |r, p| !(p[0] >= 0.0 && (3.0..=5.0).contains(&r)), v8 - (v5 - v3) / 2.0),
+        ("p not in { q | q in hx; q in hy; q distance(<= 5mm) a }",
+         |r, p| !(p[0] >= 0.0 && p[1] >= 0.0 && r <= 5.0), v8 - v5 / 4.0),
+        ("p not in { q | q in hx; a distance(>= 0mm, along: std.z) q; q distance(<= 5mm) a }",
+         |r, p| !(p[0] >= 0.0 && p[2] >= 0.0 && r <= 5.0), v8 - v5 / 4.0),
+        ("p not in { q | a distance(>= 0mm, along: std.z) q; q in hx; q distance(<= 5mm) a; q in hy }",
+         |r, p| !(p.iter().all(|&c| c >= 0.0) && r <= 5.0), v8 - v5 / 8.0),
+        ("p not in { q | q in named; a distance(>= 0mm, along: std.y) q }",
+         |r, p| !(p[0] >= 0.0 && p[1] >= 0.0 && r <= 5.0), v8 - v5 / 4.0),
+        ("p not in { q | q not in { r | r in hx; r distance(<= 5mm) a }; q distance(<= 6mm) a }",
+         |r, p| r > 6.0 || p[0] >= 0.0 && r <= 5.0, v8 - v6 + v5 / 2.0),
+        ("p in { q | q not in { r | r in hx; r distance(<= 5mm) a } }",
+         |r, p| !(p[0] >= 0.0 && r <= 5.0), v8 - v5 / 2.0),
+        ("p not in { q | q in hx or q in hy; q distance(<= 5mm) a }",
+         |r, p| !((p[0] >= 0.0 || p[1] >= 0.0) && r <= 5.0), v8 - 0.75 * v5),
+        ("p in { q | q distance(<= 3mm) a; q in hx } or p in { q | q not in hx; q distance(<= 5mm) a }",
+         |r, p| r <= if p[0] >= 0.0 { 3.0 } else { 5.0 }, (v5 + v3) / 2.0),
+        ("p in hy or p not in { q | q in hx; q distance(<= 5mm) a }",
+         |r, p| p[1] >= 0.0 || !(p[0] >= 0.0 && r <= 5.0), v8 - v5 / 4.0),
+        ("p not in { q | some r in three: q distance(<= 2mm) r; q in hx }",
+         |r, p| !(p[0] >= 0.0 && r <= 5.0), f64::NAN),
+        ("p not in { q | a distance(>= 0mm, along: std.x) q; some r in three: q distance(<= 2mm) r }",
+         |r, p| !(p[0] >= 0.0 && r <= 5.0), f64::NAN),
+    ];
+    for (said, held, want) in cases {
+        let e = solved(&format!("unit mm\nuse std\na := point\nfix((0, 0, 0)) a\n\
+            hx := {{ p | a distance(>= 0mm, along: std.x) p }}\n\
+            hy := {{ p | a distance(>= 0mm, along: std.y) p }}\n\
+            three := {{ p | p distance(<= 3mm) a }}\n\
+            named := {{ q | q in hx; q distance(<= 5mm) a }}\n\
+            s := solid({{ p | p distance(<= 8mm) a; {said} }})\n"));
+        let s = ent(&e, "s").i();
+        let field = MaterialField::read(&e.sketch, s, 1e-10).unwrap_or_else(|m| panic!("`{said}`: {m}"));
+        let mut rng = gcs_core::rng::Rng::new(109);
+        for _ in 0..400 {
+            let p = [(); 3].map(|_| rng.uniform(-9.0, 9.0));
+            let r = p.iter().map(|c| c * c).sum::<f64>().sqrt();
+            assert_eq!(field.side(p) < 0.0, r <= 8.0 && held(r, p), "`{said}` at {p:?}");
+        }
+        // what `some` reads is built of its field, and has no exact boundary to measure
+        if want.is_finite() {
+            let built = e.sketch.exact_solid(s).unwrap_or_else(|m| panic!("`{said}`: {m}"));
+            let got = gcs_core::brep::props::volume(&built.brep);
+            assert!((got - want).abs() < 1e-3 * want, "`{said}`: {got} against {want}");
+        }
+    }
+}
+
 /// **A grown set's surface** (#192): the side's bound made the equality, the surface the offset
 /// stands at — so within ½ of the surface of a ball of 2 grown by 1 is within ½ of the sphere
 /// of 3, as a measurement from a set reads it (#183 F2).
