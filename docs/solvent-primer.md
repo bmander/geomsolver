@@ -1485,6 +1485,13 @@ passing a reference line and measuring bearings from it. Contacts with a curve (
 `tangent`, `curvature`) are exact. A whole turn that comes back is closed: a contact wraps across
 its seam.
 
+A body may be written over a run as over any other geometry: `g: path` given a line, an arc or a
+spline (or `g: arc`, `g: spline`), with a point on it where the formal says, `q coincident(t == u)
+g`. The curve moves with the run. An arc's `t` goes from the start written, whichever way it turns,
+and a spline's over its knots (0 to 1 for four points, 0 to 2 for five), as on the sheet. A named
+chain is several runs, so trace once over each link. A curve reads at most 16 coordinates, its
+formals' and its numbers' together: a spline of seven points and one number.
+
 A locus usually has several solutions. The body selects one by, strongest first: a **signed**
 constraint (a point-to-line distance's sign chooses a winding); an orientation predicate `ccw`/`cw`
 (read at the anchor and carried by continuity); a seed. Where no place of its points is found that
