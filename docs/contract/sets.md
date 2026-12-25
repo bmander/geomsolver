@@ -301,7 +301,10 @@ pose's `sense:`, so a lifted program keeps the root.
 arc, `{ p | p coincident c; ccw(b, a, p) }` — applied with the body to a point put in the set and to a
 tangency's contact, held as any stated orientation is ([solver.md](solver.md)) and stated of no derivative.  It
 makes the set no region (`BodyShape::region`), so an arc may be touched; beside a number it is a
-condition of its own (`BodyShape::turns`), so `not in` the two is E040.  `tests/bounded_sets.rs`.
+condition of its own (`BodyShape::turns`), so `not in` the two is E040.  A side of another set beside
+one number is two conditions as well, `{ q | q in one; q distance(<= 5mm) b }` (`region_body`): a solid
+reads its outside as the complement and a drawn point's is E040, and neither turns the number alone.
+`tests/bounded_sets.rs`, `offsets::outside_sides_and_bounds_is_where_any_one_fails`.
 A contact's place bounded in a body, `p coincident(t in (0, 1)) k`, is one too, its bound the
 contact's (relations.md).
 
@@ -461,15 +464,25 @@ carries the point into the face (`screwed_sets::a_screwed_sections_reading_is_a_
 a triangle pointing at the axis up a steep screw, pair by pair and point by point).  A screw's
 level crossing is read as it was, by the one roll that carries the point back to the plane: its
 value moves faster than the point far from the axis, so a sweep of such a body is not yet held to
-its field.  A turn's is read about a line in the face's plane as before.  Refused, by `Carried::checked` and so by the
+its field.  A turn's is read about a line in the face's plane as before.  **A turn about a line off it**
+([0.341], #49 item 8; `Crossing::Round`, `Reading::about_line`) carries each point back to the face's
+plane twice a turn, at two places mirror images in the plane through the line square to the face's:
+so a face on one side of that plane is met there once, and is read there — the point's height held
+to those the face spans, its way out no less than half how near the face comes, the face's value over
+the stretch of that place against the point; past the interval's ends the roll as an arc, no greater
+than the face's least reading within that half, where the angle turns fast.  It is finite everywhere
+and one-Lipschitz.  Refused, by `Carried::checked` and so by the
 field and the route alike, with its reason: a screw's face leaning on its axis, an axial face that
 reaches the axis or — carried more than a turn — spans as much as the screw rises a turn (the sweep
-meets itself), a slide along the face's plane, a turn about a line off it; a motion that is no
+meets itself), a slide along the face's plane, a turn about a line square to it or
+about one off it whose face touches or crosses the plane through the line square to its own (past it the sweep meets
+itself; read off the edges exactly, `Edge::bounds_along`); a motion that is no
 constant twist (several steps, a law) is refused by the field.  It names no running parameter, so a
 component's body writes it as the document's does, where a face family cannot stand.  Its faces are
 named off the definition alone (`carried::face_names`, read by `face_paths`): the section's sides
 by their edges, then `start` and `end` (none for a turn through a whole one), as the kernel names
-the build.  `tests/screwed_sets.rs` is the gate.  Where a solid's set has a body of one
+the build.  `tests/screwed_sets.rs` is the gate,
+`tests/turned_sets.rs` that of a turn off the plane.  Where a solid's set has a body of one
 statement saying a sweep, the flattener reads it as the sweep of the same points (`flatten/said.rs`,
 off its parsed statements, in place or under a name; the parser reads none, #744): `solid({ p | p inside(under: m,
 seen_from: g, over t in (a, b)) tool })` the motion sweep (`SolidDef::Swept`, a stated roll), `over
@@ -964,7 +977,10 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   with these rows it is solved without them and each is read there, so a wrong one says nothing of
   the statements placing its plane or of a right one elsewhere.  **A set of faces** (#993) on one
   surface is the face it holds (`curve_on_set`), its carrier made under the set's own name; on
-  several it is E040.  A face of a body a file gives has no carrier: a curve is claimed on it, by a
+  several it is E040 stated, and claimed each piece of the curve is read against the faces of each
+  surface in turn (`solid::on_face::within`): on where one holds it, undecided where it passes from
+  one to another along a line their surfaces share.  How far off is the farthest it comes, closed on
+  between the places looked at (`on_face::farthest`).  A face of a body a file gives has no carrier: a curve is claimed on it, by a
   set, and stating one is E040.  `tests/line_on_face.rs` is the gate.
 
 - **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a
