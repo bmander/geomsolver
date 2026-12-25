@@ -1226,3 +1226,14 @@ fn solve_gram<T: Num>(levels: &[(T, V<T>)]) -> Option<Vec<T>> {
         _ => return None,
     })
 }
+
+// Object file schema.
+crate::choice!(Axis { Held { a, d }, Line { a, b }, Read { a, d } });
+crate::choice!(Direction { Held(a0), Normal(a0), Read(a0), Toward(a0) });
+crate::choice!(Frame { Held(a0), Read(a0) });
+crate::record!(Hull { columns, frames, sheets, nodes, x0, feet0, extent, reads, facets });
+crate::choice!(Place { Held(a0), Space(a0), Plane { frame, c }, Chart { frame, c } });
+crate::choice!(Profile { Line { a, b }, Circle { c, r } });
+crate::record!(Read { at, along });
+crate::choice!(Sheet { Cap { frame, h }, Extruded { frame, curve }, Turned { frame, axis, curve },
+    Ordinate { at, along, c, m, t }, Facets { first, count } });

@@ -1189,3 +1189,6 @@ impl Row {
 
 
 }
+
+// Object file schema.
+crate::record!(Row { structure, drive, columns, x, coarser });

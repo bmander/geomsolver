@@ -395,3 +395,9 @@ impl Moved {
 fn sub(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
+
+// Object file schema.
+crate::choice!(Edge { Line { a, b }, Arc { c, from, to, r, ccw }, Circle { c, r } });
+crate::record!(Moved { columns, edges, nodes, x0, laplace, stack });
+crate::choice!(Node { At(a0), On(a0, a1), Inner });
+crate::record!(Stack { basis, of });

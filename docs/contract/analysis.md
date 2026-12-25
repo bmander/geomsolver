@@ -519,6 +519,12 @@ unless a rule names another.
   written (**E040**): a region bounded by a spline or a curve (not moved yet), drawn in a plane the
   solve turns, under a direction the solve moves, or left free (`Row::check`).
 
+- **A compiled drawing keeps the meshes its driving rows read** (`gcs-core::object`; the gate
+  `hulls::a_compiled_drawing_keeps_its_rows_meshes`). `Sketch::meshed` and `meshed_at` are written
+  with the drawing, as it is written and as it is solved: they are no cache. A drawing read back
+  without them would mesh its rows afresh at each compile and at each reading of the constants, so
+  one compiled system would read two meshes, and a filled body's would never be refined past
+  `bodies::COARSEST`.
 - **A region is meshed again where its mesh folds** (#510 S2; `System::stop_at`'s
   `Stop::Folded`, `System::remeshed`). A mesh moved far enough folds: the drilled plate's
   hole, meshed at 18mm, cannot be read past about 26.93mm, short of the 27.7mm a quarter of its

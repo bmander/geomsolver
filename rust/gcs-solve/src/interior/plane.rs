@@ -361,3 +361,8 @@ impl Laid {
 pub(crate) fn var<const N: usize>(p: [f64; 2], at: usize) -> P<Dual<N>> {
     [Dual::var(p[0], at), Dual::var(p[1], at + 1)]
 }
+
+// Object file schema.
+crate::choice!(Laid { Pressure { sides, p, depth }, Along { sides, force }, Over { elements, force },
+    Body { elements, force } });
+crate::record!(Tri6 { n, e, nu, rho, depth, strain });
