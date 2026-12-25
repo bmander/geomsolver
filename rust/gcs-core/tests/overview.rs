@@ -491,7 +491,7 @@ use std.solids
 use std.solids (cut)
 use std.motion (turns)
 in std.front {{
-  construction centerline flip_line := line(hint((40, -10)), hint((40, 10)))
+  construction flip_line := line(hint((40, -10)), hint((40, 10)))
   fix((40, -10)) flip_line.p1
   fix((40, 10)) flip_line.p2
 }}

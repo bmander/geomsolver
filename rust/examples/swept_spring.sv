@@ -28,7 +28,7 @@ component Sphere(center: point, r: Length) {
 }
 
 in std.front {
-  construction centerline spindle := line(std.origin, hint((0, 1)))
+  construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
   private start := point hint((coil_r, 0))
   start right_of(d: coil_r) std.origin

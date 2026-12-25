@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.354] The modifier `centerline` is retired** (#76). An axis or a centre path is supporting
+geometry, `construction ax := line(a, b)`, and how it is drawn is its drawing's: `style m.ax {
+display: inline; dash: 12 3 2 3 }`. The word written before a declaration is refused with that, and
+so is a drawing's `.centerline`, whose built-in dash goes with it; `centerline` alone is a name now.
+Through 0.353 it was a second role beside `construction`, which nothing in the model read.
+
 **[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
 on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
 draws the sheet, and of a meshing the path of contact. It runs past the roll its `over` states, as a

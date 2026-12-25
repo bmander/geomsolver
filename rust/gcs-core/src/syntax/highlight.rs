@@ -33,7 +33,7 @@ pub enum Tint {
     Seed,
     /// The `==` constraint operator.
     Claim,
-    /// `class centerline`, and the `.centerline` a drawing's `style` names — presentation, which
+    /// `class ghost`, and the `.hidden` a drawing's `style` names — presentation, which
     /// is a different statement from what the drawing is and reads as one
     Class,
     /// `sqrt`, `pi`, `length(…)` — what an expression knows before the document says anything:

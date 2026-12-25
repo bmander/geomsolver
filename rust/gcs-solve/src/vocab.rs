@@ -192,10 +192,10 @@ pub fn all_of<S: AsRef<str>>(items: &[S]) -> String {
     }
 }
 
-/// The classes a declaration carries, in the order they were written: `class centerline heavy`.
+/// The classes a declaration carries, in the order they were written: `class ghost heavy`.
 ///
 /// Several, because one costs nothing now and forecloses nothing: on a conflicting property the
-/// later class wins, so `class centerline heavy` is a centreline drawn thick.
+/// later class wins, so `class ghost heavy` is a ghost drawn thick.
 ///
 /// **Tags, to the model** (#409, step 5).  An entity and a constraint carry their classes as
 /// names and nothing else: what a class looks like is the sheet's (`style::Sheet`), resolved by
