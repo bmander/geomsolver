@@ -250,7 +250,7 @@ fn a_row_said_twice_is_named_and_set_aside_by_the_march() {
                (d.n_params + 1, d.n_params, d.n_params));
     assert!(d.over.is_empty() && d.implied.is_empty(), "{:?} {:?}", d.over, d.implied);
     let said: Vec<String> = d.said_twice.iter()
-        .map(|&c| gcs_core::io::describe_with(e.sketch.constraint(c).unwrap(),
+        .map(|&c| gcs_core::io::describe_with(e.sketch.constraint(c).unwrap(), e.map.word_of(c),
                                               &|r| e.map.name_of(r).cloned()))
         .collect();
     assert_eq!(d.n_said_twice, 1);

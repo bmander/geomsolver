@@ -176,18 +176,8 @@ pub(crate) fn stand_axes(sk: &mut Sketch) {
     }
 }
 
-/// W113 for two planes that lie on one another — turned alike up to a turn in themselves and
-/// standing in one place — where a relation reads points drawn in each: one plane in space, read
-/// twice, and the relation is read in space where the plane would do.  Permitted (a part's plane
-/// turned within the front is the common case, and two parts drawn on one plane relate nothing),
-/// and said once, at the later plane's declaration — where the document holds it (`Placing`,
-/// #904 A13): a plane a definition of a module declares at the instance that drew it, and a
-/// frame's own datum (`std.front` read in an instance's body) at its frame's, named as the
-/// document reads it (`crank.std.front`), never inside `std`.  A relation that places an
-/// instance (`Seats`) is none: a mate is read in space however its planes come out, and has no
-/// form in the plane to write instead (#1374).
-pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Placing)
-    -> Vec<Diag> {
+/// The planes that lie on one another, two by two, with the relations reading points drawn in both.
+pub(crate) fn lying(sk: &Sketch) -> std::collections::BTreeMap<(usize, usize), Vec<&Constraint>> {
     use std::collections::BTreeMap;
     // the planes each relation reads drawn points of — a plane's own origin is where the plane
     // stands, not drawing in it
@@ -201,15 +191,32 @@ pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Pla
             }
         }
     }
-    let mut out = Vec::new();
-    let mut said: BTreeSet<usize> = BTreeSet::new();
     let tol = ON_PLANE * sk.extent().max(1.0);
     pairs.retain(|&(i, j), _| sk.basis(i).coplanar(&sk.basis(j), tol));
+    pairs
+}
+
+/// W113 for two planes that lie on one another — turned alike up to a turn in themselves and
+/// standing in one place — where a relation reads points drawn in each: one plane in space, read
+/// twice, and the relation is read in space where the plane would do.  Permitted (a part's plane
+/// turned within the front is the common case, and two parts drawn on one plane relate nothing),
+/// and said once, at the later plane's declaration — where the document holds it (`Placing`,
+/// #904 A13): a plane a definition of a module declares at the instance that drew it, and a
+/// frame's own datum (`std.front` read in an instance's body) at its frame's, named as the
+/// document reads it (`crank.std.front`), never inside `std`.  A relation that places an
+/// instance (`Seats`) is none: a mate is read in space however its planes come out, and has no
+/// form in the plane to write instead (#1374).
+pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Placing)
+    -> Vec<Diag> {
+    use std::collections::BTreeMap;
+    let pairs = lying(sk);
     if pairs.is_empty() {
-        return out;
+        return Vec::new();
     }
+    let mut out = Vec::new();
+    let mut said: BTreeSet<usize> = BTreeSet::new();
     let seats = Seats::read(sk, map);
-    let lying = pairs.into_iter()
+    let across = pairs.into_iter()
         .filter(|(_, by)| by.iter().any(|c| !seats.placed_by(c)))
         .map(|(pair, _)| pair);
     // each frame's own datum (#542), by the frame it is of and its name in `FrameDatums`
@@ -226,7 +233,7 @@ pub(crate) fn coplanar(sk: &Sketch, map: &SourceMap, place: &super::refused::Pla
         (None, Some(&(f, d))) => format!("{}.std.{d}", sk.plane_name(f)),
         (None, None) => sk.plane_name(p),
     };
-    for (i, j) in lying {
+    for (i, j) in across {
         if !said.insert(j) {
             continue;
         }

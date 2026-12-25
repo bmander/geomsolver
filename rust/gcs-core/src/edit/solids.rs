@@ -425,7 +425,7 @@ fn reworded(prog: &Program, solid: syntax::StmtId,
     use crate::flatten::said::{binding, said};
     let said = prog.resolve_component(&inst.component.text, None).ok()
         .and_then(|k| prog.components.get(k))
-        .and_then(|c| said(c.set.as_ref()?, &binding(c, inst)));
+        .and_then(|c| said(c.set.as_ref()?, &binding(c, inst), &|_, _| None));
     // (a motion's sweep has no extent of a face either)
     let said = said.filter(|s| !matches!(s.sweep, syntax::Sweep::Swept { .. } | syntax::Sweep::Rolled { .. }));
     let Some(crate::flatten::said::Said { sweep: was, of: face, .. }) = said else {
@@ -555,7 +555,7 @@ fn rounds_edit(
     let body = object.name.clone();
     // a body a file gives is the file's, never extended (#993 stage 2): a round is written on a
     // body made of it, as a body word is
-    if matches!(object.def, crate::model::SolidDef::Given(_)) {
+    if matches!(object.def, crate::model::SolidDef::Given(..)) {
         return Err(crate::program::never_extended(&body, &format!(
             "to {} — `part := solid({body})` — and pick its edges", word.as_str())));
     }

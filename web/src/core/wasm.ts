@@ -60,6 +60,8 @@ export interface Abi {
   gcs_elab_stmt_span(h: number, stmt: number, out: number): number;
   gcs_elab_outline_json(h: number, s: number): number;
   gcs_elab_sets_json(h: number, s: number): number;
+  gcs_elab_solved_warnings_json(h: number, s: number): number;
+  gcs_sketch_may_warn(h: number): number;
   gcs_elab_part_colours_json(h: number, s: number, p: number, n: number): number;
   gcs_elab_retext(h: number, p: number, n: number): number;
   gcs_elab_commit_seeds(h: number, sk: number): number;
@@ -262,8 +264,8 @@ export interface Abi {
   gcs_sketch_refuse_object(h: number, idx: number, ptr: number, len: number): number;
   gcs_sketch_object_states(h: number): number;
   gcs_exact_builder_free(b: number): void;
-  gcs_sketch_solid_claims_json(h: number): number;
-  gcs_claim_judge_new(h: number): number;
+  gcs_elab_claims_json(h: number, s: number): number;
+  gcs_claim_judge_new(h: number, s: number): number;
   gcs_claim_judge_step(j: number): number;
   gcs_claim_judge_progress(j: number): number;
   gcs_claim_judge_verdicts_json(j: number): number;

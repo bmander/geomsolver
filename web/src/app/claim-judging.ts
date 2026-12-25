@@ -10,9 +10,7 @@
  * A job belongs to one state of the drawing — its text and where it stands: an edit that leaves
  * both as they were leaves the job (or its verdicts) standing, and anything else is a new job,
  * which ends the last at the worker's next pose.  Frames of an old job are ignored here. */
-import {
-  solidClaims, type ClaimProgress, type ClaimVerdict, type SolidClaim,
-} from '../core/claims.js';
+import type { ClaimProgress, ClaimVerdict, SolidClaim } from '../core/claims.js';
 import { handed, ModuleOutbox, type Handed } from '../core/modules.js';
 import type { Document } from '../core/program.js';
 
@@ -100,7 +98,7 @@ export class ClaimJudging {
    *  (or its verdicts) is of this very drawing. */
   start(doc: Document): void {
     if (!this.spawn) return;
-    const claims = solidClaims(doc.sketch);
+    const claims = doc.claims();
     if (!claims.length) {
       if (this.of) this.cancel();
       this.of = null;
