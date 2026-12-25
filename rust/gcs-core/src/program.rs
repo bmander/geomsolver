@@ -4,6 +4,7 @@
 //! Evaluate expressions once after all declarations and constraints are built.
 
 mod curves;
+mod cutters;
 mod developed;
 mod diagnostics;
 mod drift;
@@ -36,6 +37,7 @@ mod beams;
 mod bends;
 mod bound;
 mod mirrors;
+mod set_uses;
 mod source_map;
 mod refused;
 mod unkept;
@@ -46,6 +48,7 @@ mod traced;
 
 pub use diagnostics::{Code, Diag, Severity};
 pub use refused::{refusal_cause, refusal_site, with_free, Free};
+pub use cutters::cutters;
 pub use drift::{drift, DRIFT};
 pub use scenarios::{Line, Stated};
 pub use measures::MeasureStated;
