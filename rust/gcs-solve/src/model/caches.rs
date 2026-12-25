@@ -331,6 +331,15 @@ pub struct Caches {
     #[allow(clippy::type_complexity)]
     pub(crate) traced3: RefCell<BTreeMap<usize, (Rc<Result<crate::follow::Followed, String>>,
                                                   [f64; 2], Vec<[f64; 3]>)>>,
+    /// Each set traced from a point on it (`set_trace::traced`, #106), by its use, against what
+    /// the trace reads: the scene draws it every time it is built.
+    #[allow(clippy::type_complexity)]
+    pub(crate) set_traces: RefCell<BTreeMap<usize, (Vec<f64>, Rc<Result<crate::set_trace::Piece,
+                                                                         crate::set_trace::Why>>)>>,
+    /// Each set meshed from a point on it (`set_trace::meshed`), as `set_traces` holds a curve.
+    #[allow(clippy::type_complexity)]
+    pub(crate) set_sheets: RefCell<BTreeMap<usize, (Vec<f64>, Rc<Result<crate::set_trace::Sheet,
+                                                                         crate::set_trace::Why>>)>>,
     /// Each profile generated under frames the drawing moves, its encoding with their tables
     /// attached (`Sketch::generated_flat`, #398 F), by curve, against the rides it read and its
     /// plane: a curve's every point reads it.
@@ -369,6 +378,8 @@ impl Caches {
             followed: Default::default(),
             tracks: Default::default(),
             traced3: Default::default(),
+            set_traces: Default::default(),
+            set_sheets: Default::default(),
             generated: Default::default(),
             objects_side: Default::default(),
             held: Held::default(),
@@ -436,6 +447,8 @@ impl Caches {
             shell: self.shell.shared(),
             followed: self.followed.clone(),
             traced3: self.traced3.clone(),
+            set_traces: self.set_traces.clone(),
+            set_sheets: self.set_sheets.clone(),
             generated: self.generated.clone(),
             tracks: self.tracks.clone(),
             objects_side: self.objects_side.clone(),
@@ -477,6 +490,8 @@ impl Caches {
         self.followed.borrow_mut().clear();
         self.tracks.borrow_mut().clear();
         self.traced3.borrow_mut().clear();
+        self.set_traces.borrow_mut().clear();
+        self.set_sheets.borrow_mut().clear();
         self.generated.borrow_mut().clear();
         self.objects_side.borrow_mut().take();
     }

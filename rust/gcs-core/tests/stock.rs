@@ -62,6 +62,21 @@ fn a_cut_list_counts_each_part_at_its_own_size() {
     ]);
 }
 
+/// **Copies a motion carries are one row**, called what they are copies of (#1056).
+#[test]
+fn copies_a_motion_carries_are_one_row() {
+    let (_, sk) = crate::common::read_solved("unit mm\nuse std\nuse std.solids\n\
+        use std.motion (slides)\nuse std.place (coords)\nin std.front {\n  a := point\n  \
+        b := point hint((30, 0))\n  c := point hint((30, 4))\n  d := point hint((0, 4))\n  \
+        a coords(du: 0mm, dv: 0mm) std.front\n  b coords(du: 30mm, dv: 0mm) std.front\n  \
+        c coords(du: 30mm, dv: 4mm) std.front\n  d coords(du: 0mm, dv: 4mm) std.front\n}\n\
+        board := solid(std.solids.Prism(face(a, b, c, d, -> close), from: 0mm, to: 2mm))\n\
+        lift := frame\nlift slides(360mm) std.z\n\
+        repeat 2 as i { course := board at(under: lift) 7deg * (i + 1) }\n");
+    assert_eq!(gcs_core::stock::text(&sk, &cut_list(&sk).unwrap())[1..],
+               ["  3 × board: 30 × 4 × 2 — board, course[0], course[1]"]);
+}
+
 /// **The smallest box square to the faces**: a box turned about two axes is boxed at its own
 /// sides, and a body with no flat face (points alone) square to the world's axes.
 #[test]

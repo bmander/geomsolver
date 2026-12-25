@@ -136,6 +136,7 @@ fn ledger(sk: &Sketch) {
         traced: _,
         reversed: _,                  // `arcs`
         duals: _,                     // `duals`
+        set_uses: _,                  // `set_uses`, once the constraints are in
         twins: _,                     // `twins`
         constraints: _,               // stated rows by `constraints`; intrinsic rows derived from
                                       // the fields copied (`along`), by `Sketch::derive_all`
@@ -273,6 +274,7 @@ impl<'a> Walk<'a> {
         self.roles();
         let duals = self.duals();
         let expr = self.constraints(&duals);
+        self.set_uses();
         self.along();
         self.rates();
         self.held_reads();
@@ -638,6 +640,14 @@ impl<'a> Walk<'a> {
                 },
                 false => def.clone(),
             };
+            // a spline that came with fewer control points than it had is not the tool this profile was
+            // built over (#70): the profile's columns are its, so it stays behind
+            if matches!(def.body, crate::model::CurveBody::Envelope(_)) {
+                let columns: usize = moved.args.iter().map(|&e| dst.entity_params(e).len()).sum();
+                if 1 + columns + moved.values.len() != def.vars.len() {
+                    continue;
+                }
+            }
             let at = match dst.curve_defs.iter().position(|d| d.name == def.name) {
                 Some(k) => k,
                 None => {
@@ -815,6 +825,24 @@ impl<'a> Walk<'a> {
             }
         }
         expr
+    }
+
+    /// Each use of a set, while its point, every point it says turns and all its body stated came
+    /// along: a use short of a statement is of a larger set.
+    fn set_uses(&mut self) {
+        for u in &self.src.set_uses {
+            let point = |p: u32| self.r.point(p as usize).map(|p| p as u32);
+            let rows = u.rows.iter().map(|id| self.r.constraints.get(id).copied()).collect();
+            let turns = u.turns.iter()
+                .map(|(t, ccw)| Some(([point(t[0])?, point(t[1])?, point(t[2])?], *ccw))).collect();
+            let made = u.made.iter().map(|&e| self.r.ent(e)).collect();
+            if let (Some(point), Some(rows), Some(turns), Some(made)) =
+                (point(u.point), rows, turns, made)
+            {
+                let u = crate::model::SetUse { point, rows, turns, made, ..u.clone() };
+                self.dst.set_uses.push(u);
+            }
+        }
     }
 
     fn rates(&mut self) {

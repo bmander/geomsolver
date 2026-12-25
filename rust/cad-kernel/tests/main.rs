@@ -123,6 +123,7 @@ mod step_roundtrip;
 mod step_folds;
 mod step_shared_nets;
 mod step_sound;
+mod step_structure;
 mod surface_contact;
 mod swept_apex;
 mod swept_candidates;
