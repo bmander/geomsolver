@@ -1,7 +1,7 @@
 //! **`x at(along: l) d` is `x` slid the length `d` along `l`** (#1056): a solid, a point and a
 //! frame read under the slide along a line or an axis, minted once per line as the turn about it is
 //! (`motions::slide`), its instant a length — with no frame, so no unknown.
-use crate::common::{at, at_path, close, ent, parse, read, refused, text::solved};
+use crate::common::{at, at_path, close, parse, read, refused, text::solved};
 use gcs_core::constraints::CKind;
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
 use gcs_core::model::SolidDef;

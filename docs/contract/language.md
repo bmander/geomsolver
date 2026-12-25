@@ -827,7 +827,11 @@ a datum standing at its frame's place read as that frame (`views::frame_of`), so
 before the drawing is solved, its place as well as its turn, and a part seated in a seated part
 (a gearbox's rails at a table's points and headings in its base) once that part stands
 (`a_part_seated_in_another_frame_starts_where_its_seat_puts_it`,
-`parts_seated_in_a_seated_part_start_where_they_stand`). **A part mated by relations on what it
+`parts_seated_in_a_seated_part_start_where_they_stand`). A statement between two planes not placed
+yet, one of which the drawing places (a loft's end, its origin on a point the solve finds), waits
+until that one is placed, and where nothing places it both keep their seeds: solved there, each
+leant to the other's (`views::Drawn`, `edit_datums::sketching_on_a_lofts_end_lies_where_its_section_stands`).
+**A part mated by relations on what it
 made starts where its own solve, placed whole, puts it** (#904 A5, `program::mated`): a mate on
 its members (a gear's axis along a shaft, a pinion's square to an axis) gives nothing to seed the
 frame from before the part is solved, and the frame's six numbers are read through every point
