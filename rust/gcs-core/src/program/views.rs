@@ -436,12 +436,13 @@ fn place_planes(sk: &mut Sketch) -> Vec<bool> {
     for _ in 0..sk.frames.len() + sk.axes.len() + 1 {
         let newly = placed.carried(sk, &along);
         let before = taken.len();
+        let ready = |r: &Reads| {
+            r.through.iter().all(|&p| placed.planes[p]) && !drawn.waits(r, &placed)
+        };
         for r in &reads {
             let unplaced = r.axes.iter().any(|&k| !placed.axes[k])
                 || r.planes.iter().any(|&p| !placed.planes[p]);
-            let ready = r.through.iter().all(|&p| placed.planes[p])
-                && !drawn.waits(r, &placed);
-            if unplaced && ready {
+            if unplaced && ready(r) {
                 taken.insert(r.id);
             }
         }
@@ -451,8 +452,7 @@ fn place_planes(sk: &mut Sketch) -> Vec<bool> {
             .filter(|r| taken.contains(&r.id) && r.planes.iter().any(|&p| !placed.planes[p]))
             .flat_map(|r| r.stands.iter().copied()).collect();
         for r in &reads {
-            let ready = r.through.iter().all(|&p| placed.planes[p]);
-            if ready && r.stands.iter().any(|k| by.contains(k)) {
+            if ready(r) && r.stands.iter().any(|k| by.contains(k)) {
                 taken.insert(r.id);
             }
         }
