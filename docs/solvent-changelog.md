@@ -46,7 +46,10 @@ outer copy: a `repeat` over the faces of a body with six holes made three copies
 `part.hole[1]` in a round took two, a point was reported by its internal key, and no reference
 reached one copy. `hole[1]` for such a name is now **E101**, listing the names, and `part.hole` is
 still every copy's. An instance a copy holds is reached with the index of what it repeats,
-`row[1].hole[2]`, which was published and could not be written.
+`row[1].hole[2]`, which was published and could not be written. No report, diagnosis or refusal says
+an internal key: a conflict in a copy is `a[0] distance(5) b[0]` where it was `#8.0.a distance(5)
+#8.0.b`, and the pieces of a round named `port_rim` are `port_rim.taken[0][1]`. `--solid` takes no key: where
+two solids go by one name it is `pad[0] (1)` and `pad[0] (2)`, in the order they are written.
 
 **[0.320] A claim over a set of faces.** `claim every b in bores.faces: radius(b) >= 3mm` says a
 condition of every face of a set, a path or a solid, any condition a set of faces asks. It is judged

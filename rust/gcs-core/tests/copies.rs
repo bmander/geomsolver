@@ -118,3 +118,50 @@ fn an_index_short_of_a_nested_copy_is_refused_with_the_full_names() {
     // of the right number, and past the last copy: no such entity, and nothing more to say
     assert_eq!(refusal("p[1][5]"), "no such entity: `p[1][5]`");
 }
+
+/// **A name two solids share picks neither, and each by its number** (`Sketch::solid_called`): in
+/// the order they are written, the ninth statement before the tenth, and never by a key.
+#[test]
+fn solids_of_one_name_are_picked_by_their_number() {
+    let blocks: String = (1..=6).map(|h| format!(
+        "repeat 1 as i {{ pad := solid(std.solids.Prism(loop, from: 0mm, to: {h}mm)) }}\n")).collect();
+    let src = format!("unit mm\nuse std\nuse std.solids\nin std.top {{\n  loop := step(u: 5mm, \
+                       v: 0mm) (ab := line) -> step(v: 5mm) (bc := line) -> step(u: 0mm) (cd := \
+                       line) -> step(v: 0mm) (da := line) -> close\n}}\n{blocks}");
+    let e = crate::common::build(&src);
+    let sk = &e.sketch;
+    let m = sk.solid_called("pad[0]").unwrap_err();
+    assert!(m.starts_with("`pad[0]` names 6 solids: say which, `pad[0] (1)`, `pad[0] (2)`"), "{m}");
+    assert!(m.contains("a name of its own") && !m.contains('#'), "{m}");
+    // written in turn 1 to 6 high
+    let policy = gcs_core::solid::ApproximationPolicy::from_unit(0.0);
+    let tall = |i: usize| sk.evaluated_solid(i, policy).unwrap().world_bounds();
+    for k in 1..=6 {
+        let i = sk.solid_called(&format!("pad[0] ({k})")).unwrap();
+        assert!((tall(i).hi[2] - tall(i).lo[2] - k as f64).abs() < 1e-9, "{k}");
+        assert!(sk.solid_called(&sk.solids[i].name).is_err(), "a key picks none");
+    }
+    assert!(sk.solid_called("pad[0] (7)").is_err());
+}
+
+/// **What the diagnosis and the report say of a copy is its public name**, never the key it is
+/// held by: a conflict within a copy, and a name two blocks of one scope both make, which no
+/// index tells apart and the report numbers.
+#[test]
+fn a_report_of_a_copy_holds_no_key() {
+    let e = crate::common::build(&crate::common::front(
+        "repeat 2 as i { a := point\n  b := point\n  fix((10 * i, 0)) a\n  a distance(5) b }\n\
+         repeat 1 as i { a := point\n  fix((70, 7)) a }\n"));
+    let said: Vec<String> = e.sketch.user_constraints().iter()
+        .map(|c| gcs_core::io::describe_with(c, &|r| e.map.said(r))).collect();
+    assert_eq!(said, ["a[0] distance(5) b[0]", "a[1] distance(5) b[1]"]);
+    let rows = gcs_core::report::positions(&e.sketch, &e.map);
+    let at = |name: &str| rows.iter().filter(|(n, _)| n == name).map(|r| r.1).collect::<Vec<_>>();
+    assert!(rows.iter().all(|(n, _)| !n.contains('#')), "{rows:?}");
+    assert_eq!((at("a[1].x"), at("a[0].x"), at("a[0].x (2)")), (vec![10.0], vec![0.0], vec![70.0]));
+    assert_eq!(at("a[0].y (2)"), [7.0]);
+    // and the page's names of them, no two alike and none left out
+    let each: Vec<String> =
+        e.map.said_each().into_values().filter(|n| n.starts_with("a[")).collect();
+    assert_eq!(each, ["a[0]", "a[1]", "a[0] (2)"]);
+}
