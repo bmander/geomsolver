@@ -1078,7 +1078,7 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
     let off = |fitted: &Fitted,unit: f64| super::sheet::first_off(fitted,&contacts,unit,tolerance).map(|k| held[k]);
     let Some(c) = off(&fitted,tracer.unit) else { return Ok(fitted) };
     // a sheet whose own edge dips into the blank between two nodes of its grid stops short of the
-    // contacts past it: laid wider, it holds them, where another patch is on no wider sheet either
+    // contacts past it: laid wider, it holds them where they are the same patch's
     for wider in WIDER {
         if super::sheet::edge_in_blank(&fitted.face,fitted.sheet.rows.max(fitted.sheet.columns),inside).at(Stage::Reach)?.is_empty() { break }
         (say.stage)(&format!("`{name}`: its contacts run on past the sheet's edge in the blank; laid {wider} times as far out of it"));
