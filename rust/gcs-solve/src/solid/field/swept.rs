@@ -156,10 +156,11 @@ fn at_edge(t: f64,lo: f64,hi: f64,open_lo: bool,open_hi: bool,margin: f64) -> bo
 /// not a bound: a deeper minimum away from the window is not looked for.
 pub(super) fn follow(value: &impl Fn(f64) -> f64,a: f64,b: f64,time: Option<f64>,accuracy: f64) -> Least {
     let mut width = if time.is_some_and(f64::is_finite) { (b-a)/1024. } else { (b-a)/64. };
-    let mut centre = time.filter(|t| t.is_finite()).unwrap_or_else(|| (0..=256)
+    let mut centre = time.filter(|t| t.is_finite()).map(|t| t.clamp(a,b)).unwrap_or_else(|| (0..=256)
         .map(|k| a+(b-a)*k as f64/256.).min_by(|x,y| value(*x).total_cmp(&value(*y))).unwrap_or(a));
     let mut found = Least {at:centre,value:value(centre)};
     for _ in 0..16 {
+        let here = Least {at:centre,value:value(centre)};
         let (lo,hi) = ((centre-0.5*width).max(a),(centre+0.5*width).min(b));
         // Brent to the accuracy asked, read off the parabola through its best points
         found = brent(value,lo,hi,1e-12*(1.+hi.abs()),60,|_,slack| slack <= 0.25*accuracy);
@@ -167,13 +168,70 @@ pub(super) fn follow(value: &impl Fn(f64) -> f64,a: f64,b: f64,time: Option<f64>
         for end in [a,b] {
             if end >= lo && end <= hi { let v = value(end); if v < found.value { found = Least {at:end,value:v}; } }
         }
+        // No lower than where it was, it is where it was: over a stretch the value is level along (a
+        // point the tool stays over) every time is least, and a search that took whichever of them it
+        // ended at walked off along the stretch a window at a time (#1401).
+        if here.value <= found.value+0.25*accuracy { found = here; break; }
         // At the window's edge, and not the roll's: the minimum lies beyond; follow it.
         let margin = 0.02*width;
         if !at_edge(found.at,lo,hi,lo > a,hi < b,margin) { break; }
-        centre = found.at+if found.at-lo < margin { -0.45*width } else { 0.45*width };
+        centre = (found.at+if found.at-lo < margin { -0.45*width } else { 0.45*width }).clamp(a,b);
         width = (2.*width).min((b-a)/64.);
     }
     found
+}
+
+/// The step a slope over the roll is read by, as a fraction of the roll.
+pub(super) const SLOPE: f64 = 1e-6;
+
+/// Whether `value` is level over the roll about `found`, to the accuracy its least is found to: a
+/// thirty-second of the roll read at its ends and between, where any contact's parabola has risen.
+pub(super) fn level(value: &impl Fn(f64) -> f64,a: f64,b: f64,found: Least,accuracy: f64) -> bool {
+    [-64.,-256.,256.,64.].iter().all(|&k| (value((found.at+(b-a)/k).clamp(a,b))-found.value).abs() <= accuracy)
+}
+
+/// Where the edge two pieces of a tool meet in generates its sweep, as `edge` finds it.
+pub(super) struct EdgeContact {
+    /// The roll time, within the roll.
+    pub at: f64,
+    /// The sweep's value there.
+    pub value: f64,
+    /// The first piece's share of the two gradients the sweep's is a mix of.
+    pub share: f64,
+    /// One piece holds the sweep alone: whether it is the first.
+    pub alone: Option<bool>,
+}
+
+/// The least over the roll, near `time`, of the greater of a tool's two pieces: at an edge that
+/// generates the sweep, where one falls and the other rises through it. There the two are equal, and
+/// the time is found by Newton on their difference; elsewhere one piece, touching by its own least,
+/// holds the sweep alone.
+///
+/// As a piece's carrier runs on past the piece, the edge's surface runs on a little past the roll's
+/// own ends, by the two pieces' slopes there, `alone` saying whose the sweep really is: a point
+/// followed along it up to the roll's end must have the surface on both sides of that end, or what
+/// is found of it is the pose's own face, turned from it (#1401).
+pub(super) fn edge(x: &impl Fn(f64) -> f64,y: &impl Fn(f64) -> f64,a: f64,b: f64,time: Option<f64>,accuracy: f64) -> EdgeContact {
+    let found = follow(&|t| x(t).max(y(t)),a,b,time,accuracy);
+    let h = SLOPE*(b-a);
+    let reach = (b-a)/64.;
+    let mut t = found.at;
+    for _ in 0..12 {
+        let at = t.clamp(a,b);
+        let (lo,hi) = ((at-h).max(a),(at+h).min(b));
+        let (sx,sy) = ((x(hi)-x(lo))/(hi-lo),(y(hi)-y(lo))/(hi-lo));
+        if !(sx*sy < 0.) { break; }
+        let (vx,vy) = (x(at)+sx*(t-at),y(at)+sy*(t-at));
+        if (vx-vy).abs() <= accuracy {
+            // past the end by more than a point on the surface is off it
+            let past = (t-at).abs()*(sx.abs()+sy.abs()) > 1e3*accuracy;
+            return EdgeContact {at,value:0.5*(vx+vy),share:sy/(sy-sx),alone:past.then_some((sx < 0.) == (t > b))};
+        }
+        t -= (vx-vy)/(sx-sy);
+        if !((t-found.at).abs() <= reach) { break; }
+    }
+    let first = x(found.at) >= y(found.at);
+    EdgeContact {at:found.at,value:found.value,share:if first { 1. } else { 0. },alone:Some(first)}
 }
 
 /// `SweptField::depth`, as a fraction of the source's diagonal.
@@ -487,9 +545,21 @@ const AT_LEAST_BUDGET: u64 = 16;
 
 /// The minimum in a bracket of the roll, by Brent's search, to `stop` of its value — the accuracy
 /// asked, a thousandth of the value itself for a reading far from the boundary — or to 10⁻⁸ of the
-/// bracket, where the value is within 10⁻¹⁶ of the bracket's rise, whichever comes first.
+/// bracket, where the value is within 10⁻¹⁶ of the bracket's rise, whichever comes first. That is a
+/// parabola's rise. A least that is a corner instead — the contact of a tool's edge, one of its faces
+/// falling and the other rising through it — is off by its slope times the bracket, so where the value
+/// still rises by more than `stop` that near the least it is searched on, to the roll's roundoff (#1401).
 fn minimum_between(roll: &Roll,lo: f64,hi: f64,stop: f64) -> Least {
-    brent(&|t| roll.at_time(t),lo,hi,(1e-8*(hi-lo)).max(1e-15*(1.+hi.abs())),80,|_,slack| slack <= stop)
+    let value = |t: f64| roll.at_time(t);
+    let fine = 1e-15*(1.+hi.abs());
+    let near = (1e-8*(hi-lo)).max(fine);
+    let settled = std::cell::Cell::new(false);
+    let found = brent(&value,lo,hi,near,80,|_,slack| { settled.set(slack <= stop); settled.get() });
+    if settled.get() || near <= fine { return found; }
+    let (lo,hi) = ((found.at-2.*near).max(lo),(found.at+2.*near).min(hi));
+    if value(lo).max(value(hi))-found.value <= stop { return found; }
+    let closer = brent(&value,lo,hi,fine,80,|_,slack| slack <= stop);
+    if closer.value < found.value { closer } else { found }
 }
 
 impl SweptField {
@@ -718,7 +788,7 @@ impl SweptField {
     /// when the whole roll is searched after all. That is a continuation, not a minimum: a deeper
     /// contact elsewhere is not looked for, and a caller that takes it must check its conclusions
     /// another way (the refinement checks a crossing's bracket by `side`).
-    fn minimum_hinted(&self,p: [f64;3],accuracy: f64,relative: f64,tie: f64,hint: Option<f64>,local: bool) -> SweptMinimum {
+    pub(super) fn minimum_hinted(&self,p: [f64;3],accuracy: f64,relative: f64,tie: f64,hint: Option<f64>,local: bool) -> SweptMinimum {
         let roll = self.roll(p);
         let (a,b) = (roll.a,roll.b);
         let last = Roll::LAST;

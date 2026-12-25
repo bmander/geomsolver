@@ -3,9 +3,9 @@
 use cad_kernel::{
     swept::{
         degree::{
-            BoundaryEvent, Envelope, EventBox, Generator, Hit, ProjectionTest, RegionOrder,
-            RegionVisit, RootBox, RunCut, SearchBox, SectionIndex, SectionReport, SelectionIssue,
-            SourceCover, SourceMap, StripSeam,
+            BoundaryEvent, CriticalKind, CriticalStop, Envelope, EventBox, Generator, Hit,
+            ProjectionTest, RegionOrder, RegionVisit, RootBox, RunCut, SearchBox, SectionIndex,
+            SectionReport, SelectionIssue, SourceCover, SourceMap, StripSeam,
         },
         dump,
     },
@@ -41,9 +41,9 @@ fn main() -> Result<(), String> {
     let full_grid = match mode.as_deref() {
         None => false,
         Some("grid") => true,
-        Some("tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection" | "views" | "coverage") => false,
+        Some("isolate" | "critical" | "tiles" | "regions" | "adaptive" | "continue" | "events" | "atlas" | "selection" | "views" | "coverage") => false,
         _ => return Err(
-            "expected coverage, views, selection, atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
+            "expected isolate, critical, coverage, views, selection, atlas, events, continue, adaptive, regions, tiles, grid or no sampling mode"
                 .into(),
         ),
     };
@@ -60,6 +60,9 @@ fn main() -> Result<(), String> {
         ],
         [TAU, PI, yaw.to_radians()],
     )?;
+    let mut args = args.peekable();
+    let refine = matches!(mode.as_deref(), Some("critical" | "isolate"))
+        && args.next_if(|s| s == "refine").is_some();
     // With "cover", selection checks every reported stack against
     // the unmodified input, including original generator identities.
     let cover = match args.next().as_deref() {
@@ -99,8 +102,157 @@ fn main() -> Result<(), String> {
         .map(|env| env.section_index(bins))
         .transpose()?;
     let comparison = raw.as_ref().zip(cover.as_ref().map(|c| &c.map));
+    let setup = Instant::now();
     let env = Envelope::new(cover.as_ref().map_or(&b, |c| &c.tool), &path, [0., 1.], 192)?
         .with_source_uncertainty(5e-7)?;
+    if mode.as_deref() == Some("isolate") {
+        let index = env.section_index(1)?;
+        let setup_s = setup.elapsed().as_secs_f64();
+        let start = Instant::now();
+        let cover = index.isolate_critical_times(bins, count)?;
+        let seconds = start.elapsed().as_secs_f64();
+        let mut counts = [0usize; 5];
+        for e in &cover.events {
+            counts[match e.kind {
+                CriticalKind::Minimum => 0,
+                CriticalKind::Maximum => 1,
+                CriticalKind::Saddle => 2,
+                CriticalKind::Concave => 3,
+                CriticalKind::Convex => 4,
+            }] += 1;
+        }
+        let [min, max, saddle, concave, convex] = counts;
+        let reference = env.critical_times(64, 192)?;
+        let traced_events = cover
+            .events
+            .iter()
+            .filter(|q| q.trace_angle.is_some())
+            .count();
+        if refine {
+            let fine =
+                index.isolate_critical_times(bins.saturating_mul(2), count.saturating_mul(2))?;
+            let mut extra: Vec<_> = fine
+                .events
+                .iter()
+                .filter(|e| e.trace_angle.is_some())
+                .collect();
+            let mut shared = 0;
+            for q in cover.events.iter().filter(|e| e.trace_angle.is_some()) {
+                if let Some(i) = extra.iter().position(|e| q.same_root(e)) {
+                    if extra.swap_remove(i).kind != q.kind {
+                        return Err("inconsistent traced root classification".into());
+                    }
+                    shared += 1;
+                }
+            }
+            eprintln!(
+                "traced yaw={yaw} shared={shared} coarse_only={} fine_only={} fine_complete={}",
+                traced_events - shared,
+                extra.len(),
+                fine.traced_complete
+            );
+        }
+        let mut remaining = cover.events;
+        let mut common = 0;
+        let mut interior = 0;
+        let mut pending = 0;
+        for event in &reference.events {
+            if let Some(i) = remaining.iter().position(|q| q.same_root(event)) {
+                let other = remaining.swap_remove(i);
+                if (event.kind, event.negative_theta) != (other.kind, other.negative_theta) {
+                    return Err("inconsistent isolated event".into());
+                }
+                common += 1;
+                interior += usize::from(event.side.is_none());
+                continue;
+            }
+            let overlap = |a: [f64; 2], b: [f64; 2]| a[0] <= b[1] && b[0] <= a[1];
+            if cover.pending.iter().any(|p| {
+                p.face == event.face
+                    && p.side == event.side
+                    && p.trace_angle == event.trace_angle
+                    && overlap(p.time, event.within[3])
+                    && if p.side.is_some() {
+                        overlap(p.source[0], event.within[2])
+                    } else {
+                        (0..2).all(|i| overlap(p.source[i], event.within[i]))
+                    }
+            }) {
+                pending += 1;
+            } else {
+                return Err(format!(
+                    "reference root missing from critical cover {event:?}"
+                ));
+            }
+        }
+        let mut open = std::collections::BTreeSet::new();
+        let mut unsupported = 0;
+        let mut trace_budget = std::collections::BTreeSet::new();
+        let mut trace_resolution = std::collections::BTreeSet::new();
+        for p in &cover.pending {
+            open.insert((p.face, p.side));
+            if p.trace_angle.is_some() {
+                match p.reason {
+                    CriticalStop::Budget => {
+                        trace_budget.insert((p.face, p.side));
+                    }
+                    CriticalStop::Resolution => {
+                        trace_resolution.insert((p.face, p.side));
+                    }
+                    CriticalStop::Unsupported => {
+                        return Err("unsupported chart carrying a trace angle".into())
+                    }
+                }
+            }
+            unsupported += usize::from(p.reason == CriticalStop::Unsupported);
+        }
+        assert_eq!(cover.affine + cover.complete + open.len(), cover.charts);
+        println!("yaw,budget,bins,setup_s,search_s,charts,affine,complete,tested,excluded,open_boxes,min,max,saddle,concave,convex,matched,pending_reference,open_charts,unsupported,unmatched_supports,local,matched_interior,traced,traced_complete,traced_events,trace_budget,trace_resolution");
+        println!("{yaw},{count},{bins},{setup_s:.6},{seconds:.6},{},{},{},{},{},{},{min},{max},{saddle},{concave},{convex},{common},{pending},{},{unsupported},{},{},{interior},{},{},{traced_events},{},{}",
+            cover.charts,cover.affine,cover.complete,cover.tested,cover.excluded,cover.pending.len(),open.len(),remaining.len(),cover.local,cover.traced,cover.traced_complete,trace_budget.len(),trace_resolution.len());
+        return Ok(());
+    }
+    if mode.as_deref() == Some("critical") {
+        let setup_s = setup.elapsed().as_secs_f64();
+        let start = Instant::now();
+        let report = env.critical_times(count, bins)?;
+        let seconds = start.elapsed().as_secs_f64();
+        let mut counts = [0; 5];
+        let mut negative = 0;
+        for e in &report.events {
+            counts[match e.kind {
+                CriticalKind::Minimum => 0,
+                CriticalKind::Maximum => 1,
+                CriticalKind::Saddle => 2,
+                CriticalKind::Concave => 3,
+                CriticalKind::Convex => 4,
+            }] += 1;
+            negative += usize::from(e.negative_theta == Some(true));
+        }
+        let [min, max, saddle, concave, convex] = counts;
+        println!("yaw,grid,bins,faces,setup_s,search_s,starts,unresolved_starts,outside_trim,unsupported_sides,min,max,saddle,concave,convex,negative_theta");
+        println!("{yaw},{count},{bins},{},{setup_s:.6},{seconds:.6},{},{},{},{},{min},{max},{saddle},{concave},{convex},{negative}",
+                 b.faces().len(), report.starts, report.unresolved, report.outside_trim, report.unsupported_sides);
+        if refine {
+            let start = Instant::now();
+            let fine = env.critical_times(2 * count, 2 * bins)?;
+            let elapsed = start.elapsed().as_secs_f64();
+            let mut remaining = fine.events;
+            let mut common = 0;
+            for event in &report.events {
+                if let Some(i) = remaining.iter().position(|e| event.same_root(e)) {
+                    let other = remaining.swap_remove(i);
+                    if (event.kind, event.negative_theta) != (other.kind, other.negative_theta) {
+                        return Err("inconsistent critical point classification".into());
+                    }
+                    common += 1;
+                }
+            }
+            eprintln!("refined yaw {yaw} search {elapsed:.6}s shared {common} coarse_only {} fine_only {} unresolved starts {}",
+                report.events.len()-common,remaining.len(),fine.unresolved);
+        }
+        return Ok(());
+    }
     let now = Instant::now();
     let index = env.section_index(bins)?;
     eprintln!("yaw {yaw} bins {bins} index {:?}", now.elapsed());

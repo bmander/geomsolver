@@ -95,9 +95,9 @@ impl Envelope<'_> {
     ) -> Result<Network, KernelError> {
         net.check_tracing(paths)?;
         for r in [reach, 3. * reach, 17. * reach] {
-            net = self.bridge_short_trims(paths, net, r)?;
+            net = timed("bridge_short_trims", || self.bridge_short_trims(paths, net, r))?;
         }
-        self.nearby_vertex(paths, &mut net, reach);
+        timed("nearby_vertex", || self.nearby_vertex(paths, &mut net, reach));
         // Source links may be walked from either sector. Put the
         // moving edge in slot zero, as required by contact_crossing.
         let reverse: Vec<_> = paths
@@ -124,9 +124,9 @@ impl Envelope<'_> {
             }
             net = Network::assemble(paths, net.vertices)?;
         }
-        net = self.split_contacts(paths, net)?;
-        net = self.refit_plane(paths, net, reach);
-        self.close_rims(paths, &mut net, reach);
+        net = timed("split_contacts", || self.split_contacts(paths, net))?;
+        net = timed("refit_plane", || self.refit_plane(paths, net, reach));
+        timed("close_rims", || self.close_rims(paths, &mut net, reach));
         let mut remove = Vec::new();
         for (id, p) in paths.iter().enumerate() {
             if net.ends[id] != [None, None] || p[0].kind != SeamKind::Crossing {
@@ -144,16 +144,7 @@ impl Envelope<'_> {
         if remove.is_empty() {
             return Ok(net);
         }
-        let mut vertices = net.vertices;
-        for (_, fan) in &mut vertices {
-            for u in fan {
-                u.arc -= remove.partition_point(|&i| i < u.arc);
-            }
-        }
-        for &i in remove.iter().rev() {
-            paths.remove(i);
-        }
-        Network::assemble(paths, vertices)
+        Network::without(paths, net.vertices, &remove)
     }
 }
 

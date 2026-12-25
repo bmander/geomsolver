@@ -65,18 +65,18 @@ impl Envelope<'_> {
     ) -> Network {
         let loose = (0..2 * paths.len())
             .flat_map(|i| [EndUse::at(i, 0), EndUse::at(i, 1)])
-            .filter(|u| net.ends[u.arc][u.last as usize].is_none())
+            .filter(|&u| net.is_open(u))
             .collect::<Vec<_>>();
         for &u in &loose {
             let x = end_seam(paths, u);
-            if net.ends[u.arc][u.last as usize].is_some()
+            if !net.is_open(u)
                 || x.kind != Crossing
                 || !matches!(x.sides.map(|h|h.generator),[Edge(i),Edge(j)] if i!=j)
             {
                 continue;
             }
             let mut starts = loose.iter().filter_map(|&v| {
-                if net.ends[v.arc][v.last as usize].is_some() {
+                if !net.is_open(v) {
                     return None;
                 }
                 let b = end_seam(paths, v);
@@ -823,7 +823,7 @@ impl Envelope<'_> {
         })
     }
 
-    fn exposed_split(&self, s: Seam) -> bool {
+    pub(super) fn exposed_split(&self, s: Seam) -> bool {
         let [a, b] = s.sides;
         let Some(d) = normalised(add(a.normal, b.normal)) else {
             return false;
