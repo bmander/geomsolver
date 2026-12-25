@@ -19,9 +19,9 @@ pub use super::OperandId;
 use crate::space::distance;
 mod graph;
 mod trace;
-pub use graph::features;
+pub use graph::{features,joined};
 use trace::{pin,trace};
-use graph::{split,Segments};
+use graph::{off,split,Segments};
 
 type P = [f64;3];
 
@@ -159,13 +159,18 @@ pub(super) fn creases_under<S: CreaseSource + ?Sized>(field: &S,seeds: &[(P,[Ope
         if c.points.len() < 2 { continue; }
         // A trace that ended on another crease's middle splits that crease there, so the two share
         // a corner rather than one ending beside the other.
+        // Both its ends may be on one crease, which the first has then cut in two: the second splits
+        // whichever half it lies on (split where it had been, the point went in as a chord right
+        // across the hole the crease runs round, #961).
+        let mut halved = None;
         for (e,at) in [(c.ends[0],c.points[0]),(c.ends[1],*c.points.last().unwrap())] {
             if let End::Met(k) = e {
                 let n = out.len();
+                let k = match halved { Some((was,other)) if was == k && off(&out[other],at) < off(&out[k],at) => other, _ => k };
                 index.remove(k,&out[k]);
                 split(&mut out,k,at);
                 index.add(k,&out[k]);
-                if out.len() > n { index.add(n,&out[n]); }
+                if out.len() > n { index.add(n,&out[n]); halved = Some((k,n)); }
             }
         }
         // (an image keeps the original's operands and ends, a `Met` naming the crease it met)

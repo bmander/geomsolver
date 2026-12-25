@@ -8,6 +8,28 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point's foot on a face family's wall is walked on with the wall's
+  curvature where sixty steps do not settle it: near the wall's centre of
+  curvature the walk stopped 5e-4 of the radius short, nine tenths of the
+  way there.
+- Two parallel edges a hair apart that leave one merged vertex are ordered
+  round it by the side each stands on: read each from its own end they tied,
+  and "a plane's pieces do not close".
+- A vertex cuts an edge standing as near it as the vertex's own edges were
+  measured off their faces: a pocket's corner a micrometre and a half off a
+  groove's line was passed by, and their cut refused.
+- A traced meeting with a sheet on either side (an extrusion, a
+  revolution, a blend, a family's wall, a net, an offset) is enclosed with
+  a proof, as one of two analytic surfaces is: a search through it was
+  read by the trace's own error bound, measured. So is a piece of any
+  trace a rounding or two long.
+- A rational spline, curve or net, is enclosed as closely across a knot
+  as many times over as its degree as beside it, where it is smooth there
+  (an ellipse's quarters): its rate held values no point near it has.
+- The proved bound on how far a mesh stands from its solid covers the
+  strips between a face's edges and the chords they are sampled by, and a
+  gap no two solids' faces are nearer than is proved from it
+  (`apart::faces_gap`, not yet on the public surface).
 - A tool slid, turned or screwed through a blank is cut wherever the blank
   reaches it, however thin the blank is along the tool's path: a wall thinner
   than a 360th of a slide, or a degree of a turn, was left whole.
