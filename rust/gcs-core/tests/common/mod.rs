@@ -240,7 +240,7 @@ pub fn said(e: &Elaborated) -> Vec<String> {
     e.sketch
         .user_constraints()
         .iter()
-        .map(|c| io::describe_with(c, &|r| e.map.name_of(r).cloned()))
+        .map(|c| io::describe_with(c, e.map.word_of(c.id), &|r| e.map.name_of(r).cloned()))
         .collect()
 }
 

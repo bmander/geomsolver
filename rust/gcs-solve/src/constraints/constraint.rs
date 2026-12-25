@@ -57,10 +57,6 @@ pub struct Constraint {
     /// elaborator (`program::elaborate`'s `finish`); the full callout layout leaves it out, as it
     /// does a repeated copy, and asking for it by id still draws it.  Presentation, like `class`.
     pub elsewhere: bool,
-    /// The defined word the statement was written with (§9.9), where it was one: `a horizontal
-    /// b` reaches the sketch as the `Level` its body states, and is described as written.
-    /// Presentation, like `class`; `graft` carries it while its operands survive.
-    pub word: Option<WordUse>,
     /// **Stated as its derivative** (§6.21): this row's rate as a tangency's use moves along the
     /// set — the index of its `Sketch::duals` entry, which says what moves each column it reads.
     /// What `l tangent S` makes of each row of a set's body, at the contact on `l`.  `None` for
@@ -90,28 +86,6 @@ pub struct Constraint {
     pub witness: Option<u32>,
 }
 
-/// A defined relation word as a statement wrote it — see `Constraint::word`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WordUse {
-    pub word: String,
-    /// The entities the statement's operands named, in written order: two of an infix word —
-    /// but for a set (§6.21), which is no entity and stands in `set`.
-    pub ops: Vec<EntRef>,
-    /// The parentheses' text as written (`d: 5mm`), or empty.
-    pub args: String,
-    /// The operands that are sets, each by its place among the operands and its name as written.
-    pub sets: Vec<(usize, String)>,
-}
-
-impl WordUse {
-    /// The word it was written with, while every operand it named came along (§9.9).
-    pub fn remapped(&self, map: &crate::model::Remap) -> Option<WordUse> {
-        let WordUse { word, ops, args, sets } = self;
-        Some(WordUse { word: word.clone(), ops: crate::model::renumbered_all(map, ops)?,
-                       args: args.clone(), sets: sets.clone() })
-    }
-}
-
 impl Constraint {
     /// **The constraint over a renumbering** (`graft`): every entity it names through `map`, and
     /// `None` where one did not come along — a constraint comes along exactly when all its
@@ -122,7 +96,7 @@ impl Constraint {
     pub fn remapped(&self, map: &crate::model::Remap, param: &dyn Fn(u32) -> Arg,
                     dual: &dyn Fn(usize) -> Option<usize>) -> Option<Constraint> {
         let Constraint { id: _, kind, args, soft, origin: _, claim, free: _, class, written,
-                         repeated, elsewhere, word, along, bound, initially, carried: _,
+                         repeated, elsewhere, along, bound, initially, carried: _,
                          witness } = self;
         // an intrinsic row is its owner's, derived again where the copy lands (`derive_all`)
         debug_assert!(!self.is_intrinsic(), "an intrinsic row is derived where a copy lands");
@@ -146,7 +120,6 @@ impl Constraint {
             written: written.clone(),
             repeated: *repeated,
             elsewhere: *elsewhere,
-            word: word.as_ref().and_then(|w| w.remapped(map)),
             along: match along {
                 Some(d) => Some(dual(*d)?),
                 None => None,
@@ -276,7 +249,6 @@ impl Constraint {
             written: None,
             repeated: false,
             elsewhere: false,
-            word: None,
             along: None,
             bound: None,
             initially: false,
@@ -1287,5 +1259,4 @@ impl InteriorRow {
 
 // Object file schema.
 crate::record!(Constraint { id, kind, args, soft, origin, claim, free, class, written, repeated, elsewhere,
-    word, along, bound, initially, carried, witness });
-crate::record!(WordUse { word, ops, args, sets });
+    along, bound, initially, carried, witness });

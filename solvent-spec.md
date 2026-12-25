@@ -574,8 +574,8 @@ LINK   ::= PREFIX* (DECL | "(" [NAME ":="] DECL ")") | REF       // [0.219] "(" 
 PREFIX ::= a constraint name whose spec is one entity slot     // horizontal, vertical
          | "step" "(" STEPARG ("," STEPARG)* ")"                // [0.101] step(u: s, dv: b)
 STEPARG ::= ("u" | "v" | "du" | "dv") ":" EXPR | "from" ":" REF
-JOINT  ::= "->" INFIX* ["->"] | INFIX+ ["->"]                  // at least one marker or word
-         | "->" ROUND ["->"]                                     // [0.179] a corner rounded
+JOINT  ::= "->" INFIX* | INFIX+                                // [0.338] the marker once, before the words
+         | "->" ROUND                                            // [0.179] a corner rounded
 INFIX  ::= "tangent" | "equal" | a constraint name whose spec is two entity slots
 ROUND  ::= "round" "(" ["r" ":"] EXPR ")" | "(" NAME ":=" "round" "(" ["r" ":"] EXPR ")" ")"
 ```
@@ -615,7 +615,7 @@ Naming a chain never closes an endpoint gap by itself.
 **[0.8] Threading is a statement, not an inference.** The `->` marker on a joint says the two links beside it share a boundary point, threaded left-to-right along the traversal below; its absence says they do not. `->` alone is the plain corner — this is what `to` said through 0.7, and `to` is retired into the marker. `-> INFIX` is a corner that also states the relation, at the point just threaded. `INFIX` alone is the relation and no corner: `a_br equal a_tr equal a_tl` says three arcs are the same size and nothing whatever about where they meet, and welding them would be an invention. Because each joint states its own threading, a chain may mix declarations and names freely — `(l1 := line(a, b)) perpendicular (l2 := line(c, d))` declares two separate lines at a right angle, and `(l1 := line(a, k.start)) -> tangent k` extends a fresh contour onto geometry that is already there.
 
 - A **prefix** desugars to that constraint applied to the declaration it stands before: `bottom := horizontal line(b1, b2)` is `bottom := line(b1, b2)` plus `horizontal bottom`. Eligibility is registry-derived — one entity slot and nothing else — so a new unary constraint joins the grammar without the grammar changing.
-- **[0.8] A joint may state several relations.** `A -> equal angle(30deg) B` states both between the two links, at the corner the marker threads; each word desugars to a statement of its own, with its own identity and span. The marker may stand on either side of the words, or both — `A -> equal -> B` is the one joint `A -> equal B` is — and words with no marker state their relations and weld nothing. The words need no punctuation because fixity sorts them: a word is read at the joint until one opens the next link — an element keyword, or a prefix word standing before one — so in `-> tangent horizontal line b` the tangency is the corner's and the levelling is the link's. Deleting one relation splices its word out and leaves the rest standing; the whole joint deleted at once falls back to what a single word's deletion would be — the corner stays, or the statement breaks. **[0.20]** A trailing placement is the drawing's (§13.1), refused in model source.
+- **[0.8] A joint may state several relations.** `A -> equal angle(30deg) B` states both between the two links, at the corner the marker threads; each word desugars to a statement of its own, with its own identity and span. **[0.338]** The marker stands once, before the words: `A equal -> B` and `A -> equal -> B` are refused with `-> equal` to write. Words with no marker state their relations and weld nothing. The words need no punctuation because fixity sorts them: a word is read at the joint until one opens the next link — an element keyword, or a prefix word standing before one — so in `-> tangent horizontal line b` the tangency is the corner's and the levelling is the link's. Deleting one relation splices its word out and leaves the rest standing; the whole joint deleted at once falls back to what a single word's deletion would be — the corner stays, or the statement breaks. **[0.20]** A trailing placement is the drawing's (§13.1), refused in model source.
 - A **joint** stands between two links and says how they meet. Each joint constrains its two neighbours without changing which links the chain traverses; the optional binding names that traversal. Joint words have no operator precedence. `a equal b equal c` is therefore two statements, not three, and n operands give n−1 — the same rank as any other spanning set over the same elements, stated as a path rather than a star. An INFIX word is the two-argument counterpart of PREFIX, derived from the same registry: it desugars to that constraint over the pair, positionally, and MUST fit both — a word whose slots the pair cannot fill is an error, not a guess.
 - **[0.5]** `equal` is **polymorphic**: `equal_length` between lines, `equal_radius` between circles or arcs, and an error between one of each, since no constraint equates a length to a radius. Like `tangent` it is drafting vocabulary rather than a constraint name, so no registry lookup can resolve it — the pair it stands between does. Where a chain declares its elements the keywords settle it as the program is read; where a chain names them it cannot be settled until the names are resolved, since a name may be declared further down the body (P2) or come from a component, so the word travels to elaboration and is settled there. Both report the same error.
 - **Threading.** **[0.8]** A link a marker reaches is a line or an arc — an element with an entry and an exit, read left to right (`p1 → p2`; CCW, `start → end`); a kind with no boundary points — a circle — cannot be reached by a marker, though it may stand in a chain no marker touches. At each `->` the shared point may be named by one side, by both in agreement (two different names are an error), or — between two declarations — by nobody: the chain then mints it, the earlier-built side's boundary being an anonymous child with a name (its dotted path, §6.1), which fills the later side's slot. `(l1 := line) -> (l2 := line)` is therefore two lines and three points, one shared. **[0.253]** A link that only *names* an element threads by that element's declaration, wherever in the body it stands (P2): `l1 -> l2` is the corner `(l1 := line) -> (l2 := line)` is — the point one side's declaration names, or with neither, the earlier-built side's own, taking the other side's slot, so `l1.p2` and `l2.p1` are one point — with the same refusals (**E040** where the two name different points, or one has no ends), and `l1 -> tangent l2` is the at-form there (below). An arc whose ends are both named MAY be walked from its end, read off the declarations as **[0.251]** reads a declared one. The two MUST be declared where one body's names reach both; elements of two bodies are welded by `coincident`. *Through 0.252 the declared side had to name the shared point, and two names could not meet.* An end no marker reaches is an implicit child like any other unwritten slot (§6.1).
@@ -1857,7 +1857,9 @@ turn from the frame at the home to the one at `u`): a face drawn in it and swept
 parameter runs, `solid({ p | some s: p in sec at s })` (§6.9), stands at every station where the
 frame does, `s` the path's parameter, and a frame drawn off its path is refused once the drawing has
 solved (**E080**). A relation the solve holds reads no frame along a path (**E080**): draw in it,
-and sweep what is drawn.
+and sweep what is drawn. **[0.342]** A solid under such a frame is read at an angle, a radian for
+each unit of `u` (`some t in (0rad, 1rad)`, `x at(under: f) 0.5rad`), and a number other than 0
+written there with no unit is **E103**.
 
 **[0.143] A drive.** A value that reads a declared parameter (`param t: Angle over (a, b)`, §6.3)
 *drives* its frame by it: the value is the frame's **law**, any expression of the parameter — a
@@ -1995,7 +1997,7 @@ profile := envelope(roller over t in (0deg, 360deg), under: follower_on_cam, sid
 ```
 
 The same word over a **tool of the sheet** — a point, line, circle, arc, a spline **[0.315]**, a curve
-from a computed point, or a profile itself generated by a point, line, circle or arc — and a planar motion (built from turns about points and slides, either seen from another)
+from a computed point, a traced curve **[0.346]**, or a profile itself generated by a point, line, circle or arc — and a planar motion (built from turns about points and slides, either seen from another)
 is a **curve of the drawing**, not a spatial envelope: the profile the tool cuts in the moving
 frame, as the roll runs over `[from, to]`. It is a curve like any other (§6.5): it is drawn, and
 `p coincident f`, `f tangent l` and `f curvature k` hold against it, each owning the roll at its contact
@@ -2010,7 +2012,7 @@ centres, its slides' lines — are columns of the curve, so a contact on a gener
 the tool and the motion to suit: a rack's pressure angle chosen so its cut passes a point, a
 cam's roller placed so the profile it cuts bends at a stated radius. The joints' ratios and advances
 are numbers of the curve; **[0.155]** a joint driven by its frame's value (§6.14) stands at the
-law's value of the roll, the law a constant of the curve. A rotation about a line in space, a traced tool, and a generated tool
+law's value of the roll, the law a constant of the curve. A rotation about a line in space, a free curve, and a generated tool
 whose own tool is not a point, line, circle or arc are errors here (**E080**). A generated tool must be
 declared before the profile it cuts.
 
@@ -2021,6 +2023,13 @@ three times or more inside its interval is a corner and **E080**: cut with the s
 it, and with the point. A profile reads at most 127 coordinates, its tool's and its motion's
 together (sixty control points under one or two motions); more is **E080**. A curve from a computed
 point still reads sixteen numbers itself (§6.5).
+
+**A traced curve cuts [0.346]**: a component's point as a number of it runs, `trace(leg.m over u in
+(0deg, 360deg))`, or a point of the drawing followed along a declared parameter, `trace(m over u)`. The
+profile's columns are the curve's own — the points it is written over, and the numbers left unknown
+(`leg.reach`) — so a contact on what a linkage's coupler curve cuts solves the linkage. The path is the
+one drawn, on the branch it is drawn on, wherever its linkage stands. A followed point that a relation
+could not be held to (§6.5) cannot cut either, and is **E080** saying why.
 
 **Exact orders.** `C`, `C'` and `C''` are exact: the root `s` and the cut are read in truncated
 Taylor arithmetic along the roll, each order of `s` one division by `F_s`. A point, line, circle or
@@ -3301,6 +3310,14 @@ A claim MUST be judged. At a solution, diagnosis classifies each claim as exactl
 * **consuming** — the claim holds, but its rows add rank: only the pose satisfies it, and
   enforcing it would have removed a freedom. The claim claims too much.
 
+**Certified. [0.347]** Whether a claim holds, and what rank it adds, are read in floating point, to
+a tolerance. A theorem MAY besides be **certified to X**: near the drawn pose there is one at which
+every equation the claim rests on holds exactly, and at it the claim's residual is at most `X` times
+its own size, to the power of length it carries (a residual of angles is its own number). `X` MUST
+be proved, rounding included, and rounded up wherever it is shown; an implementation that cannot
+prove one MUST say only *theorem*. The numbers a drawing states are taken as the implementation
+holds them. Where the drawing has freedoms left, the margin is that of the pose drawn.
+
 A claim MUST NOT introduce unknowns: a relation whose signature carries a solver-owned
 parameter (a curve contact's `t`) is an error as a claim (**E040**), since its unknown would
 appear in no equation. A claim's dimension may be an expression, but MUST NOT bind a free
@@ -3390,8 +3407,9 @@ and the drawing is the same without it. A processor MUST name a face that refute
 condition measures of that face. A comparison of a radius does not hold of a face that has none, so
 `claim every b in part.faces: radius(b) >= 3mm` is refuted by a plane. A face a Boolean ate is not
 asked, and of no face at all the claim holds, which MUST be said; a path that names no face of the
-solid it goes into is **W116**, here and in a set's `every`, and the claim is not judged. It is not
-made inside a swept claim (**E103**).
+solid it goes into is **W116**, here, in a set's `every`, after `in` in a condition of faces and in
+the body of a set of points, and the claim is not judged. A condition of faces names a copy as a
+reference does, `part.pin[1]` (§12.5). It is not made inside a swept claim (**E103**).
 
 *Non-normative:* the reference implementation says each claim over values with the values it reads
 in their units (`claim torque >= 2Nm — refuted: torque = 0.0864 N·m`), and `solventc --where NAME`
@@ -3955,7 +3973,7 @@ use bracket                 // bracket.step beside the document, or an ancestor
 part := solid(bracket)      // the points of the body the file gives
 ```
 
-- **It is a solid and a set.** The name is read in the root of a file that `use`s the module,
+- **It is a solid and a set.** The name is read anywhere in a file that `use`s the module,
   wherever a solid's name is read: `solid(bracket)` (§6.9), `p in bracket` in a set's body
   (§6.21), the tool of a body word (`bracket cut pin`), a claim (`every q in part: q in bracket`,
   §9.8). Its faces are the file's, each on its own surface; no name a document can write reaches
@@ -3971,16 +3989,16 @@ part := solid(bracket)      // the points of the body the file gives
   **E080** at that statement, once, naming the body to make and the author's own statement over it
   (`part := solid(bracket)`, then `drill cut part`; through a definition's formal, `…, and give
   `part` where it is given`).
-- **It stands in the document's own space.** The file's origin and axes are the world's
-  (`std.origin`, `std.x`, `std.y`, `std.z`), whatever plane of the world a statement is written in
-  (`in std.top { … }`). Its lengths are read in the file's own units and carried to the document's
-  `unit`. It stands elsewhere read at an instant, as any solid does. A read a frame would have to
-  place — in a definition's body (an instance's, mirrored or not, said once for all instances of
-  one binding), in a `ring`, or under `in` of a frame that is not one of `std`'s (a joint's frame,
-  a claim under it, a formal given the body in an instance posed so) — is **E106** at the read,
-  never left at the world. A `repeat` turns nothing: each copy is the body where it stands. A set
-  or a body made of it at the root stands in the world wherever it is read later, as every root
-  solid does.
+- **It stands where it is read** **[0.339]**, as a point's coordinates do. The file's origin and axes
+  are those of the innermost frame around the read: the frame of an `in f { … }` (or of a datum of
+  `f`'s, `in f.top`), else the one the enclosing instance stands in, whose `std.origin`, `std.x`,
+  `std.y`, `std.z` they are there, else the world's. A plane of `std`'s (`in std.top { … }`) moves
+  nothing. In a `ring` each copy's is the representative's, turned as the copy is; a mirrored
+  instance's is reflected with it; and it moves with its frame. Its lengths are read in the file's own
+  units and carried to the document's `unit`. Only its own name is so placed: a formal given it reads
+  the one the call names, and a set or a body made of it stands where it was made, as every solid
+  does. A read under `in` of a drawn plane, which has no origin and axes to stand it by, is **E106** at
+  the read. *From 0.230 through 0.338 any read but one at the world was E106.*
 - **A file that gives no one solid** — one the implementation cannot read, or one giving several
   solids — is **E072** at the `use`, once: the reader's reason with the module's name in front, or
   how many solids the file gives. Nothing is said of what is made of it — a statement whose
@@ -4167,7 +4185,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E102 | **[0.48]** a relation word nothing defines where it is written (§9.9), naming the import that would where a module defines it |
 | E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1) |
 | E105 | a `fix` of a number the entity does not have (§13) **[0.34]** |
-| E106 | a construct the language has and elaboration does not yet: a driving row in a second load scenario (§9.11) **[0.164]**; **[0.230]** a given body read where a frame would have to place it — in a definition's body (a mirrored instance's too), a `ring`, or under `in` of a frame that is not the world's (a joint's, a claim's, a posed instance's formal) (§14.4) |
+| E106 | a construct the language has and elaboration does not yet: a driving row in a second load scenario (§9.11) **[0.164]**; **[0.339]** a given body read under `in` of a drawn plane, which is no frame (§14.4) |
 | E107 | a measurement of the solved drawing where a number is needed before the solve (§6.14) **[0.27]** |
 | E108 | a part whose rows leave one of its own unknowns free, so that a parent would have to place it from outside (§8.2) **[0.162]** |
 | E109 | a part stating a fact about what it is given rather than about what it makes: a row of none of its own unknowns, or past what they take (§8.2) **[0.162]** |
@@ -4190,11 +4208,12 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | W112 | a `param`, formal or block binder declared over a built-in name (§3.3, §5) — the built-in is what an expression reads **[0.17]** |
 | W113 | two planes lying on one another, with a relation reading points drawn in each: one plane in space, read twice (§6.7) **[0.42]** |
 | W114 | a free curve whose length nothing holds and no length makes its energy stationary in (§9.10) **[0.57]** |
-| W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]**; or a set of faces no face is in (§6.21) **[0.316]** |
+| W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]**; or a set of faces no face is in (§6.21) **[0.316]**; or such a path read by a condition of faces or a set of points **[0.320]** |
 | W117 | a solid a claim over a frame's roll names (§9.8) placed at an instant of another frame's motion: the sweep turns only what is placed under the frame it names, so the solid stands still **[0.214]** |
 | W120 | a round or a chamfer (§12.8) whose faces are the solid's but meet in no edge of it where the drawing is solved — nowhere, at a corner alone, along tangent seams alone, all taken in by the body's other terms, or one face alone: it makes nothing **[0.223]** |
 | W121 | a trace whose body is had nowhere at its anchor where the drawing is solved (§6.5): no place of its points was found that meets its relations, or only one turned against an orientation it states **[0.259]** |
 | W122 | a drawn point a set of faces' `p in a` asks a solid's faces of (§12.9) that is on none of them where the drawing is solved: no face is chosen by it **[0.291]** |
+| W124 | a union that reads its own body's faces, so is joined after the body's cuts (§6.9), and shares material with one of them whose faces it does not read: it fills what the cut took **[0.345]** |
 
 ### 16.3 DOF ledger
 

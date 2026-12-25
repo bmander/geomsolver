@@ -219,6 +219,7 @@ pub fn render_flat(p: &mut Program) -> Result<&str, PrintError> {
     p.modules.clear();
     p.text = out;
     p.in_blocks.clear();
+    p.frames.clear();
     Ok(&p.text)
 }
 
@@ -1496,7 +1497,7 @@ fn rate_text(kind: CKind, args: &[Option<Arg>]) -> Option<String> {
 /// direction in the word that named it or as the reference it is, a plane's own word against the
 /// plane its first point is the origin of (`q distance(d, along: u) P`), and a level in its
 /// own word (`a level(up) b`) — the standard library's `a horizontal b` is a word a file must
-/// import, and a constraint written with it says so itself (`Constraint::word`).  The form is
+/// import, and a constraint written with it is described by it (`SourceMap::word_of`).  The form is
 /// the core's and is never written.  `None` for every other kind.
 fn ordinate_text(kind: CKind, args: &[Option<Arg>]) -> Option<String> {
     use crate::constraints::Toward;

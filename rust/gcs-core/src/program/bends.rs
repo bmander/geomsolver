@@ -1,6 +1,6 @@
 //! **A walk's seeds carry across its fillets** (#338): where a walk of steps (#330) turns through
-//! an arc touching the run before it and the run after it, `step(dv: a) (ab := line) -> tangent ->
-//! radius(r) (f := arc(…)) -> tangent -> step(u: s) (cd := line)` or a corner round's
+//! an arc touching the run before it and the run after it, `step(dv: a) (ab := line) -> tangent
+//! radius(r) (f := arc(…)) -> tangent step(u: s) (cd := line)` or a corner round's
 //! `-> round(r: r) step(u: s) (cd := line)`, the arc's far end follows from what is stated: where
 //! the run before it ends and which way that run goes, the radius, the arc's turn, and which way
 //! the run after it goes, which its step says.  So the end, the centre and the radius start

@@ -255,7 +255,7 @@ fn body_rule(
         match body_operands(sk, res, r) {
             // **a given body is never extended** (#993 stage 2): it is the file's, and stays
             // nameable as given — the body a statement makes of it is named, and extended
-            Ok((_, b)) if matches!(sk.solids[b.i()].def, SolidDef::Given(_)) => {
+            Ok((_, b)) if matches!(sk.solids[b.i()].def, SolidDef::Given(..)) => {
                 let given = &r.body.root.text;
                 // the fix in the author's own words: the statement as written there — a word of
                 // their own (`drill bore bracket`) or the primitive — with the body named for the
