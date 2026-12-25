@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A ball rolls against a lip's line past the lip's end only from there to the
+  end of the run: elsewhere the line crossed a run far from the edge, and the
+  round there was built up to a quarter too small, in silence, or refused.
 - The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
   apart either side of a corner's fan: the volumes of turned bars, wheels and
   cutters stand within 1e-6 of their closed forms at the default tolerance,
