@@ -892,8 +892,9 @@ line level, along the axis or in one plane with it stays a line; any other is `t
 hyperbola's stretch; an arc is a sharp circle's `turned::Rim`. A spline through a whole turn is
 refused by name.
 
-Gate: `turned_off_plane::a_section_turned_about_a_line_off_its_plane_sweeps_its_volume`, squares,
-lozenges and discs, upright and leaning, to 1e-7 of `θ sin β A m`.
+**Gate:** `turned_off_plane::a_section_turned_about_a_line_off_its_plane_sweeps_its_volume`,
+`turned_off_plane::a_section_is_built_clear_of_the_plane_across_and_refused_from_where_it_touches`,
+`turned_off_plane::a_splines_poles_past_the_plane_refuse_nothing`.
 
 ## A sliver its tolerances cannot orient turns no way
 
