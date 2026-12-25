@@ -195,6 +195,7 @@ mod interior;
 mod iterative;
 mod io;
 mod jacobians;
+mod joint_values;
 mod jansen;
 mod joins;
 mod joint_words;

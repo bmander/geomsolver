@@ -1675,8 +1675,8 @@ declared `param t: Angle over (…)` (`claim over t { … }`, or a stretch, `cla
 reads `t` placed there. A refuted sweep says the sample where it fails by most. A claim over a
 frame turns only what is placed under that frame: a solid read at an instant of another frame
 stands still (W117). Frames that turn together, a gear train, are claimed over one parameter:
-`param t: Angle over (0deg, 12deg)`, `fix(value == t) sun_turn` and `fix(value == t)
-planet_turn` (each turns its ratio times `t`), `sun_at := sun.body at sun_turn`, `planet_at :=
+`param t: Angle over (0deg, 12deg)`, `fix(value == t) sun_turn` and `fix(value ==
+-sun_turn.value * Zs / Zp) planet_turn`, `sun_at := sun.body at sun_turn`, `planet_at :=
 planet.body at planet_turn`, then `claim over t { sun_at clear(0.005mm) planet_at }`.
 
 **A claim over values.** A design table's figures are claimed as a drawing's facts are:
@@ -3830,11 +3830,13 @@ rides on a frame (`in f { … }`), as for any reading. **A frame carried**: `n :
 every frame that moves is a frame read at a roll. A frame turns about another's axis as about a
 line: `screw screws(pitch) base.normal`.
 
-**A joint's value**: a jointed frame stands at an instant of the roll,
-`fix(value == τ) f` beside its ratio and advance — its joint turned `ratio · τ` and risen `advance
-· τ / 360°` from where it is drawn; with no value it stands at rest. `n := x in f` is `x` drawn in
-`f`, where its value puts it: the reading `x at(under: f) τ` with the frame's instant, a frame, a
-solid or a point as `x` is. The value is an angle worked out as a dimension is, so it may read a
+**A joint's value** is how far it has moved from where it is drawn, `fix(value == 40deg) f`: the
+angle a turn or a screw has turned (a screw's travel is its advance by that), the length a slide has
+gone, `fix(value == 7mm) f`; with none it stands at rest. It says the whole movement, so the joint's
+word leaves its number out — `f turns l`, `f spins o`, `f slides l` — and a value beside a ratio
+other than 1, or beside a slide's advance, is E040 saying which to drop and what the value would
+then be. `n := x at f` is `x` drawn in `f`, where its value puts it: a frame, a solid or a point as
+`x` is. The value is worked out as a dimension is, so it may read a
 face family's running number (read again at every station) or name an unknown the solve finds:
 
 ```sv
@@ -3843,6 +3845,28 @@ screw screws(pitch) base.normal
 fix(value == 360deg * turns * s) screw
 n := base at screw// `Helix`'s station: base where the screw stands
 ```
+
+**One joint read by another**: `a.value` is `a`'s value in any dimension, a joint's own included,
+so a train is relations between values:
+
+```sv
+a := frame
+a turns l
+fix(value == 40deg) a
+b := frame
+b turns m
+fix(value == -0.5 * a.value) b                 // half as far, the other way: 20° back
+rack := frame
+rack slides path
+fix(value == r * a.value / 1rad) rack          // a length: the arc rolled off a wheel of radius r
+```
+
+Take `a`'s value out and `b` turns `-0.5` times as fast as `a` over the roll, as `ratio: -0.5` says.
+Two joints may read each other (`a` at `30deg - b.value / 2`, `b` at `a.value / 2`: 24° and 12°);
+values that settle nothing, or that read each other through anything but a linear expression, are
+E103. A slide stated outright, or a value reading another's through a sine, has a place and no rate:
+`x at f` reads it, `x at(under: f) τ` and a sweep over the roll are E040 — write it over a declared
+parameter.
 
 `std.stations.Helix`, `std.stations.OnHelix` and `std.stations.Twisted` are written so. A frame with
 a value rides on none, and no frame rides on it but one declared in its block (below). A value over
@@ -3897,9 +3921,9 @@ in (carrier := frame) {
   }
 }
 carrier spins(1) o
-planet spins(-3) pin                              // the carrier's pin, where the carrier stands
+planet spins pin                                  // the carrier's pin, where the carrier stands
 fix(value == t) carrier
-fix(value == t) planet
+fix(value == -3 * carrier.value) planet           // three times as fast, the other way
 ```
 
 Blocks of valued frames nest as deep as a train does, the outer frame's value first; a valued frame
@@ -3912,8 +3936,8 @@ holds the two to one another, corner for corner):
 
 ```sv
 spin := frame
-spin spins(-3) pin0                               // the planet's pin, drawn at rest
-fix(value == t) spin
+spin spins pin0                                   // the planet's pin, drawn at rest
+fix(value == -3 * t) spin
 orbit := frame
 orbit spins(1) o
 fix(value == t) orbit
@@ -3937,8 +3961,8 @@ stands at the law's value for every `t`. A reading of its motion over the roll r
 ```sv
 param t: Angle over (0deg, 360deg)
 follower := frame
-follower slides(360mm) stem                        // its value in degrees is its rise in mm
-fix(value == 5deg * (1 - cos(t))) follower
+follower slides stem
+fix(value == 5mm * (1 - cos(t))) follower          // its rise
 roller := r0 at follower// where the law puts it at the held `t`
 groove := solid({ p | some t: p in ball at(under: follower, seen_from: cam) t })
 ```

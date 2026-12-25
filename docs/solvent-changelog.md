@@ -33,6 +33,21 @@ both open. Through 0.332 the turn was read where the drawing is seeded, so an ou
 ordinates and dimensions place every corner still wanted a hint at each: with none, a round could
 be stated turning the wrong way, and the drawing did not solve (#904).
 
+**[0.332] A joint's value is its movement, and is read** (#398, D). `fix(value == v) f` states how
+far the joint has moved: the angle a turn or a screw has turned, a screw's travel being its advance
+by that, and the length a slide has gone. `a.value` reads it in any dimension, another joint's value
+included, so `fix(value == -0.5 * a.value) b` turns `b` half as far as `a`, the other way, and `a
+turns l`, `a spins o` and `a slides l` leave out the number a value replaces. Joints reading one
+another are solved together where their values are linear in each other (E103 where they are not, or
+settle nothing); a joint stating no value is read where its ratio and advance put it at the roll
+asked, so a train may be written as relations between values or by `ratio:`, which stays.
+
+Through 0.331 a value was the instant of the roll the joint stood at, and `a.value` was E103. The two
+agree at ratio 1. Elsewhere the statement is now an error naming its replacement, and nothing
+changes in silence: `b turns(-0.5) l` with `fix(value == t) b` is E040 (write `b turns l`, `fix(value
+== -0.5 * t) b`), and `f slides(12mm) l` with `fix(value == 360deg * x) f` is E040 (write `f slides
+l`, `fix(value == 12mm * x) f`).
+
 **[0.331] Retaining rings for shafts and bores to 100 mm** (#904 C10). `std.retaining` holds DIN 471's
 rings of normal type for shafts of 8 to 100 mm, `din471_8` to `din471_100`, and DIN 472's for bores of
 10 to 100 mm, `din472_10` to `din472_100`, where it held four rows. Each number is one that two

@@ -22,6 +22,7 @@ mod relations;
 mod resolve;
 mod solids;
 mod surfaces;
+mod joint_values;
 mod motions;
 mod moved_points;
 mod envelopes;
