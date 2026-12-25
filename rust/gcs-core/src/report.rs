@@ -1163,21 +1163,13 @@ pub fn solids_refused_where(sk: &Sketch, map: &crate::program::SourceMap, p: &cr
 
 /// **The names a reader is told, as a reader writes them** (#940): a copy of a repeated block,
 /// which the elaborator keys by its statement (`#53.0.c0.x`), by the path a reference writes
-/// (`c0[0].x`, `public_path`), so a report survives a line moved above it.  Where two copies come
-/// to one path (what a word's body makes in a block's copy), both keep their keys.
+/// (`c0[0].x`, `public_path`), so a report survives a line moved above it.  A part the language
+/// made for itself has no such path (`rail.#srun`) and is not reported, and two of one name are
+/// told apart (`vocab::told_apart`).
 fn published(out: std::collections::BTreeMap<String, f64>) -> Vec<(String, f64)> {
-    use crate::program::public_path;
-    if !out.keys().any(|n| n.contains('#')) {
-        return out.into_iter().collect();
-    }
-    let mut taken: std::collections::BTreeMap<String, usize> = Default::default();
-    let named: Vec<(String, String, f64)> = out.into_iter().map(|(n, v)| {
-        let p = public_path(&n);
-        *taken.entry(p.clone()).or_default() += 1;
-        (n, p, v)
-    }).collect();
-    let mut kept: Vec<(String, f64)> = named.into_iter()
-        .map(|(n, p, v)| (if taken[&p] == 1 { p } else { n }, v)).collect();
+    let said = crate::vocab::told_apart(out.keys().map(String::as_str));
+    let mut kept: Vec<(String, f64)> = said.into_iter().zip(out.into_values())
+        .filter_map(|(n, v)| Some((n?, v))).collect();
     kept.sort_by(|a, b| a.0.cmp(&b.0));
     kept
 }

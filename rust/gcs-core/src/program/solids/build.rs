@@ -737,6 +737,6 @@ fn axis_may_lie_in(sk: &Sketch, plane: Option<u32>, ax: usize) -> bool {
 /// holds no copy.
 fn written_name(d: &Decl) -> Option<String> {
     let crate::syntax::DeclName::Copy(name) = &d.name else { return None };
-    let written = crate::program::public_path(&name.text);
+    let written = crate::vocab::written_path(&name.text);
     (written != name.text).then_some(written)
 }

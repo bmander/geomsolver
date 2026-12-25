@@ -11,7 +11,7 @@
 //! elaborates again fails here too until it is taken off.
 use std::path::{Path, PathBuf};
 
-use gcs_core::{library, modules, par, program, syntax};
+use gcs_core::{io, library, modules, par, program, report, solid, syntax, vocab};
 
 /// What does not elaborate today, by path (under `rust/examples/`, or `lib/` for the library),
 /// each with a diagnostic it gives.  Empty: the dimension tables read through a `use` (the
@@ -35,23 +35,47 @@ pub(crate) fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 
 /// Every error `text` gives, parsed, linked through `resolve` and elaborated: the syntax's, the
 /// linker's and the elaborator's, each as `CODE: message`.
+/// And each name it would tell a reader that is a key (`keys_said`).
 fn errors<F: Into<modules::Found>>(text: &str, resolve: &mut dyn FnMut(&str) -> Option<F>)
-    -> Vec<String> {
+    -> (Vec<String>, Vec<String>) {
     let (mut prog, errs) = syntax::parse(text);
     if !errs.is_empty() {
-        return errs.iter().map(|e| format!("E100: {}", e.message)).collect();
+        return (errs.iter().map(|e| format!("E100: {}", e.message)).collect(), Vec::new());
     }
     let linked = modules::link(&mut prog, resolve);
     let e = program::elaborate(&prog);
-    linked.iter().chain(e.errors())
+    let errs = linked.iter().chain(e.errors())
         .filter(|d| d.severity() == program::Severity::Error)
         .map(|d| format!("{}: {}", d.code.as_str(), d.message))
-        .collect()
+        .collect();
+    (errs, keys_said(&e))
+}
+
+/// **Every name a reader is told of the document that carries a `#`**: of a number the report
+/// lists, a solid, a face as a refusal names it, a constraint as the diagnosis words it.  A key
+/// holds a statement's number, which no source writes and an edit above it moves.
+fn keys_said(e: &program::Elaborated) -> Vec<String> {
+    let sk = &e.sketch;
+    // (no solid is asked for: what a solid is measured by goes by the name checked here)
+    let numbers = report::positions_where(sk, &e.map, &|_| false).into_iter().map(|(n, _)| n);
+    let rows = sk.constraints.iter().map(|c| io::describe_with(c, &|r| e.map.said(r)));
+    let solids = (0..sk.solids.len()).flat_map(|i| {
+        let name = sk.solid_name(i);
+        let faces: Vec<String> = solid::faces::face_paths(sk, i).iter()
+            .map(|f| vocab::face_said(&format!("{name}.{}", f.text()))).collect();
+        std::iter::once(name).chain(faces)
+    });
+    let mut out: Vec<String> = numbers.chain(rows).chain(solids)
+        .filter(|n| n.contains('#')).collect();
+    out.sort();
+    out.dedup();
+    out
 }
 
 /// Each document under `rust/examples/` and each library module that does not elaborate, by its
 /// path, with its errors: read on every core (`par::map`), a few documents taking seconds each.
-fn failing() -> Vec<(String, Vec<String>)> {
+/// Beside each its `keys_said`.
+fn failing() -> (Vec<(String, Vec<String>)>, Vec<(String, Vec<String>)>) {
     let rust = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let root = rust.join("examples");
     let mut files = Vec::new();
@@ -77,12 +101,21 @@ fn failing() -> Vec<(String, Vec<String>)> {
         };
         (name.clone(), errs)
     });
-    read.into_iter().filter(|(_, errs)| !errs.is_empty()).collect()
+    let (mut failing, mut keyed) = (Vec::new(), Vec::new());
+    for (name, (errs, keys)) in read {
+        if !errs.is_empty() {
+            failing.push((name.clone(), errs));
+        }
+        if !keys.is_empty() {
+            keyed.push((name, keys));
+        }
+    }
+    (failing, keyed)
 }
 
 #[test]
 fn every_example_and_library_module_elaborates() {
-    let failing = failing();
+    let (failing, keyed) = failing();
     let fresh: Vec<_> =
         failing.iter().filter(|(n, _)| !KNOWN.iter().any(|(k, _)| k == n)).collect();
     let mended: Vec<_> =
@@ -94,4 +127,5 @@ fn every_example_and_library_module_elaborates() {
     assert!(fresh.is_empty(), "examples that no longer elaborate: {fresh:#?}");
     assert!(mended.is_empty(), "examples that elaborate again, to take off `KNOWN`: {mended:#?}");
     assert!(otherwise.is_empty(), "examples in `KNOWN` failing otherwise: {otherwise:#?}");
+    assert!(keyed.is_empty(), "names published by a key, which no reader can write: {keyed:#?}");
 }

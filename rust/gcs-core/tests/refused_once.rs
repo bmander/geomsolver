@@ -155,6 +155,11 @@ fn a_refusal_is_said_at_its_round_by_the_names_the_document_reads() {
                "`taken[1].round` with `b1.post.rim` (#218): cut[0]");
     // a key inside a path is a copy's too, and a message is published through the same words
     assert_eq!(public_words("`p.#7.1.peg` and `#7.1.peg.far`"), "`p.peg[1]` and `peg[1].far`");
+    // a named round's piece goes by the round's name, a family's number and a set's surface by the
+    // words that wrote them
+    assert_eq!(public_words("`v.rim#17.0.#7.0.#9.1.taken` rim#17.0.filled.round rim#17.1.taken"),
+               "`v.rim.taken[0][1]` rim.filled.round rim[1].taken");
+    assert_eq!(public_words("(1 - #f0.s) * 2mm in plate.far#surface"), "(1 - s) * 2mm in plate.far.surface");
     let no_key = "a key `#12` is none, nor is #4's";
     assert_eq!(public_words(no_key), no_key);
     let src = include_str!("../../examples/rounds/bullnose.sv")

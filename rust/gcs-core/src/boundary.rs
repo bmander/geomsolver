@@ -477,7 +477,7 @@ fn analyse(
     inst: &Instanced,
 ) -> Analysis {
     let comp = &prog.components[inst.comp];
-    let name_of = |e: EntRef| map.name_of(e).cloned();
+    let name_of = |e: EntRef| map.said(e);
     let ent_name = |e: EntRef| name_of(e).unwrap_or_else(|| crate::model::entity_name(e));
     let inside = |id: u32| map.site_of_constraint(id).is_some_and(|s| inst.contains(&s.path));
     let zero = sk.zero;
@@ -487,7 +487,7 @@ fn analyse(
         .filter(|p| !own.contains(p) && Some(*p) != zero).collect();
     let describe = |c: &Constraint| crate::io::describe_with(c, &name_of);
     let mut a = Analysis {
-        instance: inst.prefix.trim_end_matches('.').to_string(),
+        instance: crate::vocab::public_path(inst.prefix.trim_end_matches('.')),
         ..Analysis::default()
     };
     // read off the definition, not the names: an instance under an anonymous key (a face

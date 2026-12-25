@@ -332,6 +332,20 @@ copy holds. Gates: `copies::a_copy_in_a_copy_is_named_by_an_index_of_each_block`
 `copies::an_index_short_of_a_nested_copy_is_refused_with_the_full_names`,
 `face_names::a_grid_of_holes_is_36_names`.
 
+**No name a reader is told holds a `#`.** What a report, a diagnosis, a refusal, a constraint list
+and the page call a thing is `vocab::said_path` of its key (`SourceMap::said` of an entity), and a
+sentence quoting a key goes through `vocab::public_words` (`io::describe_with` does). A named use's
+label is the name the document gave it (`port_rim#17.0.taken` is `port_rim.taken`; `written_path`
+keeps the statement, for the route of a face alone); a section's number is said as its section
+writes it (`#f0.s` is `s`). A part the language made for itself (`rail.#srun`) has no name: the
+report leaves it out, and a sentence says its kind and index (`L4`). A face no path reaches is a
+face of its body (`vocab::face_said`). Where two blocks of one scope make one name, the report
+and the page number it (`a[0].x (2)`, `vocab::told_apart`). One place still says a key: `--solid`, asked
+for a name two solids share, lists the keys it takes (`Sketch::solid_called`). Gate:
+`every_example::every_example_and_library_module_elaborates` holds every example and library module
+to it; `copies::a_report_of_a_copy_holds_no_key`,
+`rim_rounds::faces_meet_in_the_layer_of_the_round_that_asks`.
+
 **A `when` asks nothing of faces ([0.316], #993).** `a meets b`, `a parallel l`, `a perpendicular l`
 and `in` ask only of faces, and `a == b` does where either name is a face's or a set of them's
 (`Walk::asks_faces`, over `Cond::compared`): each is a **set of faces'** to ask (*A set of faces*,

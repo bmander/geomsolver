@@ -2630,7 +2630,7 @@ test('a diagnostic and a source map index the string, not the core\'s bytes', ()
   const centre = d.map.entities.find((x) => x.name === 'g.center')!;
   assert.ok(centre && centre.lo > dash, 'the centre is in the map, past the em dash');
   assert.equal(text.slice(centre.lo, centre.hi), 'center := point');
-  const lo = d.map.entities.find((x) => x.name?.endsWith('.t.r.lo'))!;
+  const lo = d.map.entities.find((x) => /\.t\[0\]\.r\.lo$/.test(x.name ?? ''))!;
   assert.ok(lo, 'a flank end is in the map');
   assert.equal(text.slice(lo.lo, lo.hi), 'lo := point hint((0, 0))');
   d.dispose();

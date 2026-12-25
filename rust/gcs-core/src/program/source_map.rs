@@ -254,6 +254,23 @@ impl SourceMap {
         self.names.get(&self.called(e))?.first()
     }
 
+    /// `name_of` as a reader is told it (`vocab::said_path`): what every report and message says,
+    /// never a key.
+    pub fn said(&self, e: EntRef) -> Option<String> {
+        self.name_of(e).and_then(|n| crate::vocab::said_path(n))
+    }
+
+    /// `said` of every entity a statement made, no two alike: where two blocks of one scope make
+    /// one name, each past the first is numbered as the report numbers it (`vocab::told_apart`).
+    pub fn said_each(&self) -> BTreeMap<EntRef, String> {
+        let mut keyed: Vec<(&String, EntRef)> = self.of_entity.keys()
+            .filter_map(|&e| Some((self.name_of(e)?, e))).collect();
+        keyed.sort();
+        let (keys, ents): (Vec<_>, Vec<_>) = keyed.into_iter().unzip();
+        ents.into_iter().zip(crate::vocab::told_apart(keys.into_iter().map(String::as_str)))
+            .filter_map(|(e, n)| Some((e, n?))).collect()
+    }
+
     /// The same, where a statement may also be **written** with it — so `None` for one copy of a
     /// block, which the source calls `#3.0.p` and cannot say.
     pub(crate) fn writable_name(&self, e: EntRef) -> Option<&String> {
