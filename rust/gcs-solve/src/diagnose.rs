@@ -72,7 +72,7 @@ use numeric::{Gate, Numeric};
 pub use numeric::{parts_null_spaces, rank_and_null, removable_constraints};
 pub use parts::rank_by_parts;
 pub use solid_claims::{
-    at_samples, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
+    at_samples, current_pose, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
 };
 

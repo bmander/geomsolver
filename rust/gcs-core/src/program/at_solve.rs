@@ -232,6 +232,7 @@ pub(super) fn off_every_face(sk: &Sketch, map: &SourceMap, said: &[Diag]) -> Vec
 pub struct FacesJudged {
     pub text: String,
     pub span: Span,
+    pub stmt: crate::syntax::StmtId,
     /// Whether it holds of every face, or why it has no answer.
     pub holds: Result<bool, String>,
     /// How many faces it was asked of, and each that breaks it by its absolute name.
@@ -243,9 +244,17 @@ pub struct FacesJudged {
     pub reads: Vec<(String, Option<crate::flatten::Valued>)>,
 }
 
+impl FacesJudged {
+    /// `c` with no answer, and why.
+    pub(crate) fn unanswered(c: &crate::flatten::FacesClaimed, why: String) -> FacesJudged {
+        FacesJudged { text: c.text.clone(), span: c.span, stmt: c.stmt, holds: Err(why), of: 0,
+            broken: Vec::new(), bound: c.read.bound.clone(), reads: Vec::new() }
+    }
+}
+
 /// **Judge a claim over a set of faces** at the drawing `sk` solved to, its solids read there.
 pub fn judge_faces(sk: &Sketch, map: &SourceMap, c: &crate::flatten::FacesClaimed) -> FacesJudged {
-    let mut judged = FacesJudged { text: c.text.clone(), span: c.span, holds: Ok(true), of: 0,
+    let mut judged = FacesJudged { text: c.text.clone(), span: c.span, stmt: c.stmt, holds: Ok(true), of: 0,
         broken: Vec::new(), bound: c.read.bound.clone(), reads: Vec::new() };
     if !crate::solid::EVALUATES {
         judged.holds = Err("this build evaluates no solid".to_string());

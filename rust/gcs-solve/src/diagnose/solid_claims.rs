@@ -320,6 +320,19 @@ fn pose_count(c: &SolidClaim) -> usize {
     if c.over.is_some() { SWEEP_STEPS + 1 } else { 1 }
 }
 
+/// Whether the pose `sk` stands in satisfies its constraints: what a claim read there, and at no
+/// other pose, is judged at.
+pub fn current_pose(sk: &Sketch) -> Result<(), String> {
+    let mut sys = crate::system::System::new(sk);
+    let z = sys.z0(sk);
+    let residual = sys.max_relative_residual(&z);
+    if residual.is_finite() && residual < super::DiagnoseOptions::default().tol {
+        Ok(())
+    } else {
+        Err("current pose does not satisfy the drawing's constraints".to_string())
+    }
+}
+
 /// **The drawing's claims about solids, judged a pose at a time** (`step`), so a host can say
 /// where the judging stands between poses and drop it for a newer drawing: a claim over a sweep
 /// is 37 poses, each a solid evaluated, and a drawing's claims take seconds.  `judge_solids` is
@@ -342,18 +355,8 @@ impl ClaimJudge {
     pub fn new(sk: &Sketch) -> ClaimJudge {
         // A single-pose claim must describe the current drawing, not a newly solved copy.
         // Check once for all such claims; sweeps solve and validate their own attempted poses.
-        let current_pose = if sk.solid_claims.iter().any(|c| c.over.is_none()) {
-            let mut sys = crate::system::System::new(sk);
-            let z = sys.z0(sk);
-            let residual = sys.max_relative_residual(&z);
-            if residual.is_finite() && residual < super::DiagnoseOptions::default().tol {
-                Ok(())
-            } else {
-                Err("current pose does not satisfy the drawing's constraints".to_string())
-            }
-        } else {
-            Ok(())
-        };
+        let current_pose = if sk.solid_claims.iter().any(|c| c.over.is_none()) { current_pose(sk) }
+            else { Ok(()) };
         ClaimJudge {
             current_pose, claim: 0, reading: None, poses: Vec::new(), verdicts: Vec::new(),
         }

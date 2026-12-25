@@ -73,6 +73,44 @@ fn a_claim_is_judged_where_the_drawing_solves() {
     }
 }
 
+/// A host's judge steps the claims about solids and then those over faces, a claim a step, counting
+/// them together; one over faces is undecided where the pose is not the drawing's.
+#[test]
+fn a_page_judges_the_claims_over_faces_after_those_about_solids() {
+    use gcs_core::program::{stated_json, ClaimsJudge};
+    let (_, e, d) = read(DRAWN, &format!("{SETS}claim every b in bores.faces: radius(b) >= 6.5mm\n\
+        claim every q in part: q in part\nclaim every b in flats.faces: area(b) > 1mm^2\n"));
+    assert!(d.is_empty(), "{d:?}");
+    let mut e = solving(e);
+    let faces = &e.face_claims;
+    let stated = stated_json(&e.sketch, faces);
+    let of = |o: &gcs_core::json::Json, k: &str| o.get(k).unwrap().as_str().to_string();
+    let texts: Vec<String> = stated.arr().iter().map(|c| of(c, "text")).collect();
+    assert_eq!(texts[1..], ["claim every b in bores.faces: radius(b) >= 6.5mm",
+                            "claim every b in flats.faces: area(b) > 1mm^2"]);
+    let mut judge = ClaimsJudge::new(e.sketch.clone(), e.map.clone(), faces.clone());
+    assert!(!judge.step());
+    assert_eq!(judge.progress().doing(), format!("judging {} (2 of 3)", texts[1]));
+    assert!(!judge.step() && judge.step());
+    assert_eq!((judge.progress().fraction(), judge.progress().doing()),
+               (1.0, "judged 3 claims".to_string()));
+    let said = judge.verdicts_json();
+    let kinds: Vec<String> = said.arr().iter().map(|v| of(v, "verdict")).collect();
+    assert_eq!(kinds[1..], ["refuted", "holds"]);
+    assert!(of(&said.arr()[1], "line").contains("refuted by `part.drill.hole`"));
+    for (v, c) in said.arr().iter().zip(stated.arr()) {
+        assert_eq!(v.get("stmt").unwrap().as_i64(), c.get("stmt").unwrap().as_i64());
+    }
+    // moved off its constraints
+    let r = (0..e.sketch.params.len()).find(|&i| (e.sketch.params[i].value - 6.0).abs() < 1e-9);
+    e.sketch.params[r.unwrap()].value = 2.0;
+    let mut judge = ClaimsJudge::new(e.sketch.clone(), e.map.clone(), e.face_claims.clone());
+    while !judge.step() {}
+    let said = judge.verdicts_json();
+    assert_eq!(of(&said.arr()[1], "verdict"), "undecided");
+    assert!(of(&said.arr()[1], "line").contains("does not satisfy the drawing's constraints"));
+}
+
 /// What it is not, each refused once; and the containment `every` beside it, as it was.
 #[test]
 fn what_a_claim_over_faces_is_not() {

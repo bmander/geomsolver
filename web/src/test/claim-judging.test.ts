@@ -7,7 +7,6 @@ import test from 'node:test';
 import {
   ClaimJudging, type ClaimFrame, type ClaimJob, type JudgeWorker, type Judging,
 } from '../app/claim-judging.js';
-import { ClaimJudge, solidClaims } from '../core/claims.js';
 import { diagnose } from '../core/diagnose.js';
 import * as modules from '../core/modules.js';
 import { Document } from '../core/program.js';
@@ -77,7 +76,7 @@ function solved(text: string): Document {
 test('the stepped judge says where it stands and comes to the report\'s verdicts', () => {
   modules.forget();
   const doc = solved(SLIDING);
-  const claims = solidClaims(doc.sketch);
+  const claims = doc.claims();
   assert.equal(claims.length, 2);
   assert.match(claims[0].text, /^claim over reach/);
   // where each was written is the document's to say, by its statement
@@ -85,7 +84,7 @@ test('the stepped judge says where it stands and comes to the report\'s verdicts
   assert.equal(doc.text.slice(at.lo, at.hi), 'claim arm clear(40mm) wall');
   assert.equal(doc.spanOfStatement(1e6), undefined, 'no such statement');
 
-  const judge = ClaimJudge.create(doc.sketch);
+  const judge = doc.judgeClaims();
   const first = judge.progress();
   assert.equal(first.fraction, 0);
   assert.equal(first.stmt, claims[0].stmt);
@@ -104,6 +103,26 @@ test('the stepped judge says where it stands and comes to the report\'s verdicts
   const judged = diagnose(doc.sketch);
   const left = diagnose(doc.sketch, { solidClaims: false });
   assert.deepEqual([left.status, left.summary], [judged.status, judged.summary]);
+  doc.dispose();
+});
+
+test('a claim over a set of faces is judged with those about solids', () => {
+  modules.forget();
+  const faces = SLIDING.replace('claim arm clear(40mm) wall', `ends := { a | a in wall.faces; a parallel std.x }
+claim every b in ends.faces: area(b) > 1mm^2
+claim every b in wall.faces: area(b) > 13mm^2`);
+  const doc = solved(faces);
+  const claims = doc.claims();
+  assert.equal(claims.length, 3);
+  assert.equal(claims[1].text, 'claim every b in ends.faces: area(b) > 1mm^2');
+  const at = doc.spanOfStatement(claims[2].stmt)!;
+  assert.equal(doc.text.slice(at.lo, at.hi), 'claim every b in wall.faces: area(b) > 13mm^2');
+  const judge = doc.judgeClaims();
+  while (!judge.step()) { /* to the end */ }
+  const verdicts = judge.verdicts();
+  assert.deepEqual(verdicts.map((v) => v.verdict), ['sampled-success', 'holds', 'refuted']);
+  assert.match(verdicts[2].line, /^claim every b in wall\.faces: .* — refuted by .*area\(b\) = 12/);
+  judge.dispose();
   doc.dispose();
 });
 
@@ -127,7 +146,7 @@ test('a drawing\'s claims are one job, asked again only when the drawing or its 
   assert.equal(stub.posted.length, 1);
   const job = stub.last as Extract<ClaimJob, { kind: 'claims' }>;
   assert.equal(job.kind, 'claims');
-  assert.deepEqual(job.claims, solidClaims(doc.sketch));
+  assert.deepEqual(job.claims, doc.claims());
   assert.deepEqual([...job.x], [...doc.sketch.getX()]);
   assert.deepEqual(told[0]?.claims, job.claims);
 
@@ -181,7 +200,7 @@ test('the worker judges the page\'s drawing a pose at a time and posts the verdi
   scope.postMessage = (m) => posted.push(m);
   await import('../app/mesh-worker.js');
   const doc = solved(SLIDING);
-  const claims = solidClaims(doc.sketch);
+  const claims = doc.claims();
   const send = (job: ClaimJob): void =>
     scope.onmessage!({ data: job } as unknown as MessageEvent<ClaimJob>);
   send({ kind: 'claims', id: 7, text: doc.text, modules: [], x: doc.sketch.getX(), claims });

@@ -2150,6 +2150,7 @@ impl<'a> Walk<'a> {
     pub(super) fn value_claim(
         &mut self,
         c: &crate::syntax::ValueClaim,
+        stmt: crate::syntax::StmtId,
         vals: &Vals,
         scope: &Scope,
         prefix: &str,
@@ -2165,7 +2166,7 @@ impl<'a> Walk<'a> {
             }
             let scope = Scope { vals: std::rc::Rc::new(vals.clone()), ..scope.clone() };
             let (text, span, at) = (c.text.clone(), c.span, self.faces.at);
-            self.aside.claims.push(super::queries::Claim { text, span, scope, at });
+            self.aside.claims.push(super::queries::Claim { text, span, stmt, scope, at });
             return;
         }
         let cond = match expr::parse_condition_in(&c.text, self.units) {

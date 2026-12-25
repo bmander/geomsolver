@@ -29,6 +29,7 @@ pub(super) const FACES: &str = "faces";
 pub(super) struct Claim {
     pub text: String,
     pub span: Span,
+    pub stmt: crate::syntax::StmtId,
     pub scope: Scope,
     /// The document's statement it was met under.
     pub at: Span,
@@ -508,7 +509,9 @@ impl Walk<'_> {
                 (heard.truth, heard.faced) = (None, false);
                 heard.apart.clear();
                 if let (Some(_), Some(read)) = (self.hear(heard, c.span, &c.text), read) {
-                    self.face_claims.push(super::FacesClaimed { text: c.text, span: c.span, read });
+                    self.face_claims.push(super::FacesClaimed {
+                        text: c.text, span: c.span, stmt: c.stmt, read,
+                    });
                 }
             }
             self.faces.at = mark;

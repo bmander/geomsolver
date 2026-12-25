@@ -659,8 +659,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   and every other word of the diagnosis as it was.  The page's diagnosis does so (`solidClaims:
   false`) and `app/claim-judging.ts` runs a `claims` job in its own instance of the mesh worker —
   the drawing's text, its pose and the claims as the page's core names them
-  (`gcs_sketch_solid_claims_json`; a worker that names others refuses) — a newer drawing or pose
-  ending it at its next pose.  The footer says where it stands (a spinner, the core's words, a bar,
+  (`gcs_elab_claims_json`; a worker that names others refuses) — a newer drawing or pose
+  ending it at its next pose.  A claim over a set of faces (#993, `claim every b in S.faces: …`)
+  builds the solid it is of, so it is judged there too: `program::ClaimsJudge` steps those about
+  solids and then those, one a step, counted together, undecided at a pose the drawing's constraints
+  do not hold at (`tests/faces_claimed.rs`'s
+  `a_page_judges_the_claims_over_faces_after_those_about_solids`).  The footer says where it stands (a spinner, the core's words, a bar,
   a clock); the verdict washes the claim's statement as a claim's does (`.claim-held`,
   `.claim-refuted`, `.claim-undecided`; `Document.spanOfStatement`).  Gates:
   `a_judge_stepped_a_pose_at_a_time_comes_to_the_verdicts`,
