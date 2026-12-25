@@ -56,7 +56,7 @@ fn pointed(tip: V,axis: V,out: V,point: Point,apex_first: bool) -> Brep {
 /// admission asks the same way.
 fn walked(tool: &Tool,path: &Trajectory,roll: [f64;2],inside: &(dyn Fn(V) -> bool+Sync)) -> Characteristic {
     let sweep = Generating {tool,path,roll,whole:false,mm:1.};
-    check_screw(&sweep,inside,None,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
+    check_screw(&sweep,inside,&|_| None,None,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
 }
 
 /// Every node of `walked` a point of `tool`'s boundary in contact under `screw`, its normal the

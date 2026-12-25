@@ -581,10 +581,7 @@ impl<'a> P<'a> {
             };
             if round.is_some() {
                 hi = self.prev_hi();
-                if self.peek() == Some(&Tok::Arrow) {
-                    self.i += 1;
-                    hi = self.prev_hi();
-                }
+                self.second_marker(&mut hi, "round(…)");
                 self.skip_ends();
             }
             // a run of words, each stating a relation at this joint: `-> tangent equal` is a
@@ -647,6 +644,19 @@ impl<'a> P<'a> {
         Some((joints, close, open))
     }
 
+    /// **A joint's `->` stands once, before its words** ([0.338], #76): one standing after them,
+    /// `A equal -> B` or `A -> equal -> B`, is refused with what to write, and stepped over.
+    /// Whether one stood here; `*hi` follows it.
+    fn second_marker(&mut self, hi: &mut usize, said: &str) -> bool {
+        let stands = self.peek() == Some(&Tok::Arrow);
+        if stands {
+            self.fail(&format!("a joint's `->` stands once, before its words: `-> {said}` (spec §6.6)"));
+            self.i += 1;
+            *hi = self.prev_hi();
+        }
+        stands
+    }
+
     /// `round(r: R)` or `(k := round(r: R))` at a threaded joint (#576), where one stands —
     /// `Some(None)` where none does, and `None` where one could not be read.  Its parentheses hold
     /// its one number, the radius, labelled `r:` or not — the dimension its `radius` states.
@@ -705,8 +715,8 @@ impl<'a> P<'a> {
     }
 
     /// The run of words at one joint, each stating a relation there, up to a word that opens
-    /// the next link or a far-side marker (which threads the joint, `*thread`); `*hi` follows
-    /// the last marker or word taken.
+    /// the next link; `*hi` follows the last word taken.  A `->` standing after a word is refused
+    /// and read as the joint's own (`*thread`), so one mistake is one message.
     fn joint_words(
         &mut self,
         thread: &mut bool,
@@ -737,14 +747,12 @@ impl<'a> P<'a> {
             self.retired_within(&w)?;
             words.push((w, args, Span::new(lo, self.prev_hi())));
             *hi = self.prev_hi();
-            // the marker may stand on either side of the words, or both — `A -> equal -> B`
-            // is the one joint `A -> equal B` is — and any marker threads.  Read beside its
-            // word, before the line break, so a continuation onto the next line never picks
-            // up a marker that was written to start a statement there
-            if self.peek() == Some(&Tok::Arrow) {
+            // read beside its word, before the line break
+            let said: Vec<String> = words.iter()
+                .map(|(w, a, _)| if a.is_empty() { w.clone() } else { format!("{w}(…)") })
+                .collect();
+            if self.second_marker(hi, &said.join(" ")) {
                 *thread = true;
-                self.i += 1;
-                *hi = self.prev_hi();
                 break;
             }
             // a line ending in a joint word continues its chain onto the next
@@ -1216,7 +1224,7 @@ impl<'a> P<'a> {
         chained: Chained,
         next_id: &mut u32,
     ) -> Option<Stmt> {
-        let rel = self.joint_relation(word, args, at, left, right, threaded)?;
+        let rel = self.joint_relation(word, args, at, left, right, threaded);
         let id = self.mint_stmt(next_id, span)?;
         Some(Stmt { id, kind: StmtKind::Relation(rel), span, chained })
     }
@@ -1436,10 +1444,15 @@ impl<'a> P<'a> {
         // each line ends at a point of its own now, where the arc touches it
         for (side, slot) in [(li, exit), (ri, entry)] {
             if let LinkBody::Decl(d) = &mut links[side].body {
+                let mut named = None;
                 if let Some(g) = d.children.get_mut(slot) {
-                    if matches!(g.first(), Some(Kid::Ref(_))) {
+                    if let Some(Kid::Ref(r)) = g.first() {
+                        named = Some(r.clone());
                         g.clear();
                     }
+                }
+                if corner.is_some() {
+                    d.rounded.push((slot, named));
                 }
             }
         }
@@ -1646,23 +1659,23 @@ impl<'a> P<'a> {
     /// Lower a joint word for the operand kinds.  A threaded `tangent` is the regular form the
     /// core's table gives for the shared point (`constraints::tangency_at`), never chosen here.
     fn joint_relation(
-        &mut self,
+        &self,
         word: &str,
         extra: &[OpArg],
         at: Span,
         left: Side,
         right: Side,
         threaded: bool,
-    ) -> Option<Relation> {
-        let Side { ent: lref, kind: lk, .. } = left;
-        let Side { ent: rref, kind: rk, .. } = right;
+    ) -> Relation {
+        let Side { ent: lref, .. } = left;
+        let Side { ent: rref, .. } = right;
         // A joint is the infix operator its word already is, written between two links instead
         // of between two names — so it makes the same `Written` a lone statement does, and
         // `program::constrain` settles both.  The chain contributes the one thing it knows and
         // the operator cannot: *which end* two links meet at.
         let written = |w: &str, ops: Vec<Ref>, args: Vec<OpArg>| {
             let word = Name { text: w.to_string(), span: at };
-            Some(word_relation(word, Fixity::Infix, ops, args, at, self.lowered_word(at)))
+            word_relation(word, Fixity::Infix, ops, args, at, self.lowered_word(at))
         };
         let end = |w: &str| {
             vec![OpArg::Named(Name { text: "at".into(), span: at }, Arg::Word(w.to_string()))]
@@ -1680,31 +1693,11 @@ impl<'a> P<'a> {
             // known yet: the declared side names the point, and elaboration refuses a name of a
             // kind the form does not take
             let touch = |s: Side| Touch { kind: s.kind, end: s.end };
-            let ended = |k: Option<EntKind>| k.filter(|k| k.ends().is_some());
-            match tangency_at(touch(left), touch(right)) {
-                Some(t) => {
-                    let (x, y) = if t.swap { (rref, lref) } else { (lref, rref) };
-                    let args = t.at.map_or_else(|| extra.to_vec(), end);
-                    return written(t.word, vec![x.clone(), y.clone()], args);
-                }
-                // two arcs meeting at a corner already touch there, so `TangentCircleCircle`
-                // would be a row that is zero at every solution — a *tangency between names* is
-                // a real statement, but at a shared corner there is nothing left for it to say.
-                // A side with no ends threads nothing, which `thread` has said already
-                None => {
-                    if let (Some(a), Some(b)) = (ended(lk), ended(rk)) {
-                        self.errs.push(SynErr {
-                            span: at,
-                            message: format!(
-                                "`tangent` does not join {} to {} at a corner: they already \
-                                 meet there, and there is no regular form left to state",
-                                a.a(),
-                                b.a()
-                            ),
-                        });
-                        return None;
-                    }
-                }
+            // a side with no ends has no form, and threads nothing, which `thread` has said already
+            if let Some(t) = tangency_at(touch(left), touch(right)) {
+                let (x, y) = if t.swap { (rref, lref) } else { (lref, rref) };
+                let args = t.at.map_or_else(|| extra.to_vec(), end);
+                return written(t.word, vec![x.clone(), y.clone()], args);
             }
         }
         written(word, vec![lref.clone(), rref.clone()], extra.to_vec())

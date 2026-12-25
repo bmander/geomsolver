@@ -69,6 +69,7 @@ pub(super) fn in_space_traced(sk: &Sketch, res: &Resolver, d: &Decl,
 /// and class, its body compiled once the motions are (`traced_bodies`).
 pub(super) fn placeholder(d: &Decl) -> TracedE {
     TracedE { body: crate::traced::Body { flat: Vec::new() }, args: Vec::new(), values: Vec::new(),
+              pose: Vec::new(),
               over: Vec::new(), home: [0.0; 2], name: d.name.key().text.clone(),
               class: d.class.clone() }
 }
@@ -217,7 +218,9 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
         return Err((Code::E103, dg.span, dg.message.clone()));
     }
     let traced = ex.aliases.get(&of.point).cloned().unwrap_or_else(|| of.point.clone());
-    let body: Vec<&Stmt> = ex.flat.iter().collect();
+    // a declaration read by one written above it is lowered first (P2)
+    let flat = super::ordered::ordered(ex.flat, super::ordered::Needs::Traced);
+    let body: Vec<&Stmt> = flat.iter().collect();
     let mut low = Lowering::new(sk.units, &vars, formals);
     let angle = |name: &str| comp.formals.iter().any(|f| f.name.text == name && f.ty == Ty::Angle);
     low.swept = running[0].0.text.clone();
@@ -313,7 +316,7 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
         Some((f, _)) => info.values.get(&f.text).and_then(|a| a.number()).unwrap_or(over[k].from),
         None => 0.0,
     });
-    Ok(Some(TracedE { body: flat, args, values: numbers, over, home,
+    Ok(Some(TracedE { body: flat, args, values: numbers, over, home, pose: Vec::new(),
         name: d.name.key().text.clone(), class: d.class.clone() }))
 }
 
@@ -394,7 +397,7 @@ impl Drawn {
                         .into());
                 }
                 Ok(Drawn { row: RowKind::Traced, width: t.body.n_theta(),
-                           consts: crate::traced::consts_of(t), kind: e.kind })
+                           consts: crate::traced::consts_of(sk, t), kind: e.kind })
             }
         }
     }

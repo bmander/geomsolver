@@ -286,8 +286,11 @@ fn loop_items(
                 items.push(Item { entity: e, name })
             }
             // a curve standing alone that comes back to where it started is a whole loop, as a
-            // circle is (every reader of the loop asks again of the solved curve)
-            EntKind::Curve if refs.len() == 1 && !closed && sk.curve_closed(e.i()) => items.push(Item { entity: e, name }),
+            // circle is (every reader of the loop asks again of the solved curve, which is all that is
+            // asked of a profile still to be generated, over whole turns, #70)
+            EntKind::Curve if refs.len() == 1 && !closed
+                && (sk.curve_closed(e.i()) || sk.curve_ungenerated(e.i()) && sk.curve_turns_whole(e.i())) =>
+                items.push(Item { entity: e, name }),
             EntKind::Curve => {
                 report(Code::E080, r.span, format!("a curve runs on past where a face needs it: name the stretch, \
                     `{} from p to q`, between two points held on it", r.root.text));

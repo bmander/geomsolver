@@ -277,6 +277,11 @@ pub fn resolve(sk: &Sketch, si: usize, unit: f64) -> Csg {
 // local triangles only to subtract it again. Page input precision is still bounded by f64.
 pub(super) fn frame_origin(sk: &Sketch, si: usize, unit: f64) -> [f64; 3] {
     first_placed(sk,si,|s,by| s.face().and_then(|f| face_poly(sk,f as usize,unit)).map(|p| by.point(p.lift(0))))
+        // of no face: where a body a file gives stands (#993 stage 5)
+        .or_else(|| first_placed(sk,si,|s,by| match &s.def {
+            SolidDef::Given(_,at) => sk.stand_pose(at).map(|b| by.point(b.o)),
+            _ => None,
+        }))
         .unwrap_or([0.0; 3])
 }
 
@@ -578,7 +583,8 @@ fn build(
     }
     // a body a file gives (#993 stage 2): its B-rep's own mesh, as its exact evaluation meshes it
     // (`evaluated::brep_facets`), each face its whole path — the solid's name and the face's
-    if let SolidDef::Given(g) = &sol.def {
+    if let SolidDef::Given(g, at) = &sol.def {
+        let Some(at) = sk.stood(at) else { return Term::Empty };
         let b = g.brep();
         let face = |k: usize| {
             crate::brep::topo::FaceOrigin::under(&name, b.faces()[k].name.joined()).joined()
@@ -586,7 +592,7 @@ fn build(
         let mm = super::cad::millimetres(sk);
         if boxed {
             // its box, read once (`Given::extent`), all of it a stand-in's face 0
-            let (lo, hi) = g.extent();
+            let (lo, hi) = g.extent_stood(&at);
             if !lo[0].is_finite() { return Term::Empty }
             let at = |p: [f64; 3]| -> [f64; 3] { std::array::from_fn(|k| p[k] / mm - origin[k]) };
             let faces = (0..b.faces().len().min(1)).map(face).collect();
@@ -595,7 +601,7 @@ fn build(
         }
         let faces: Vec<String> = (0..b.faces().len()).map(face).collect();
         let index: Vec<usize> = (0..faces.len()).collect();
-        let Ok(m) = super::evaluated::brep_facets(b, mm, unit, &index, origin) else { return Term::Empty };
+        let Ok(m) = super::evaluated::brep_facets(&g.stood(&at), mm, unit, &index, origin) else { return Term::Empty };
         if m.facets.is_empty() { return Term::Empty }
         prims.push(Prim { facets: m.facets, bbox: m.bbox, faces, of: name, exact: true });
         return Term::Prim(prims.len() - 1);
@@ -660,7 +666,7 @@ fn build(
             }
             SolidDef::Body { .. } | SolidDef::Placed { .. } | SolidDef::Mirrored { .. }
                 | SolidDef::Swept { .. } | SolidDef::Region { .. }
-                | SolidDef::Family { .. } | SolidDef::Given(_) => unreachable!(),
+                | SolidDef::Family { .. } | SolidDef::Given(..) => unreachable!(),
         };
         let Some(p) = built else { return Term::Empty };
         prims.push(p);

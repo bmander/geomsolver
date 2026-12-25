@@ -156,8 +156,8 @@ fn a_flank_cut_under_a_drive_lags_by_its_law() {
     const A: f64 = 4.0;
     let pair = |pinion: &str| format!("param t: Angle over (-40deg, 40deg)\n{MESH}\
 cut_gear := frame
-cut_gear turns(-0.5) gear_ax
-fix(value == t + {A}deg * sin(2 * t)) cut_gear
+cut_gear turns gear_ax
+fix(value == -0.5 * (t + {A}deg * sin(2 * t))) cut_gear
 cut_pinion := frame
 cut_pinion turns(1) pinion_ax
 fix(value == {pinion}) cut_pinion

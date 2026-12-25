@@ -69,6 +69,8 @@ pub struct EveryRead {
 pub struct FacesClaimed {
     pub text: String,
     pub span: Span,
+    /// The statement it is.
+    pub stmt: crate::syntax::StmtId,
     pub read: EveryRead,
 }
 
@@ -221,7 +223,7 @@ impl<'r> Reading<'r> {
 }
 
 // Object file schema.
-crate::record!(FacesClaimed { text, span, read });
+crate::record!(FacesClaimed { text, span, stmt, read });
 crate::record!(List { faces, order });
 crate::choice!(Stands { Face(a0), Faces(a0), Drawn(a0) });
 crate::record!(EveryRead { text, bound, over, cond, names, on, broke });
