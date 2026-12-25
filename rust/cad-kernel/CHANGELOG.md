@@ -95,6 +95,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   taken to stand in its ball's section was read by its distance from the
   origin, and a rim rounded to its corner's own radius, its top a degree
   off level, was refused ten metres off.
+- A file's sliver of a face, two loose edges between the same two vertices, keeps its two sides
+  through a cut of the body: they were merged as one edge, and every cut refused.
 
 ## [0.43.0] - 2026-12-25
 
