@@ -8,9 +8,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- A convex round whose ball is wider than the wall behind its edge is refused
-  by that wall, with its place and thickness, where it was said to "roll off
-  its offsets' meeting".
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
@@ -46,6 +43,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool swept in its own plane cuts the same region wherever it stands: a
   gear with slight undercut, 40 mm from the world's origin, was refused as
   folding back on itself, where at the origin it was built.
+- A convex round whose ball is wider than the wall behind its edge is refused
+  by that wall, with its place and thickness, where it was said to "roll off
+  its offsets' meeting".
 
 ## [0.43.0] - 2026-12-25
 
