@@ -258,7 +258,7 @@ refused by the parser naming the distance and the set grown, #266: one spelling,
 set's body is held so (`sets::lowered`, at `Site::new`) and each use read so, and the
 elaborator's readers (`relations::shape`, `side_of_plane`, `face_term`, `ends_term`) take either spelling
 through `Written::side` (the bound on the signed distance from the surface, and its level). A tangency to a region is E040, once, in
-`expand_set_uses`; the derivative pass drops whatever `states_bound`. `boundable` adds `PointLine3` (a cylinder in space) and `Angle3` (a cone), the latter
+`expand_set_uses`; the derivative pass drops whatever `states_bound`. `boundable` adds `PointLine3` and `PointAxisDistance` (a cylinder in space, about a line or an axis: `RegionShape::Cylinder { about }`, `axis::a_cylinder_stands_about_an_axis`) and `Angle3` (a cone), the latter
 read straight off its cosine (`Constraint::reading`); an angle in a view is refused (signed: a
 half-plane), but a set's body never reads one (below). `Constraint::reading_range` (`magnitude()` without a `side:`, or `Angle3`'s half
 turn) keeps `Bound::aims` — the mirror, then two, four and eight times as far past the edge,
