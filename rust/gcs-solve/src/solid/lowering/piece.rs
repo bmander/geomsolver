@@ -531,7 +531,10 @@ fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Sectio
     if !run_ends.iter().any(|&(_, _, vid)| body.goes_on_at(run, vid)) {
         // (a run cut off by faces at both its ends, going on across no seam: rolled whole where
         // asked, carried on past each end as a cut crease is, its run the whole of it)
-        if !(whole && crate::brep::fillet::rolls_cut(b, body.q(at), body.tolerance() * mm)) {
+        // (and one ending nowhere, whose ball runs off its face across a seam its crease does not cross)
+        let (q, tol) = (body.q(at), body.tolerance() * mm);
+        if !(whole && if run_ends.is_empty() { crate::brep::fillet::rolls_over(b, q, r * mm, tol) }
+            else { crate::brep::fillet::rolls_cut(b, q, tol) }) {
             return None;
         }
         let points: Vec<V> = run.iter().flat_map(|&e| (0..=8).map(move |k| body.along(e, k as f64 / 8.0))).collect();

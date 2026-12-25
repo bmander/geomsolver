@@ -1034,6 +1034,13 @@ fn heal(faces: &mut Vec<Face>,handed: &mut Known,history: &mut Vec<FaceSource>,l
     out
 }
 
+impl WEdge {
+    /// How far off its edge a use's pcurve may stand where a curve was merged into it: as far as that
+    /// curve, or the tolerance where it stood nearer, and a vertex's tolerance
+    /// (`Editor::measure_merged`).
+    fn merged_bar(&self,tol: Tol) -> Option<f64> { self.witness.is_some().then(|| self.gap.max(tol.length())+tol.length()) }
+}
+
 /// Add working edge `w` between vertices `v` to `ed`, carrying any operand edge tolerance and
 /// measuring its merge witness and end-to-vertex gaps above `floor` (`pool.tol`).
 fn add_wedge(ed: &mut Editor,w: &WEdge,v: [VertexId;2],floor: f64) -> EdgeId {
@@ -1051,6 +1058,7 @@ fn working_brep(out: &[WEdge],pool: &Pool,faces: Vec<Face>,given: Vec<Given>) ->
     for i in 0..pool.pts.len() { ed.copy_vertex(&pool.vertex(i)); }
     for w in out { add_wedge(&mut ed,w,w.v.map(VertexId),pool.tol.length()); }
     for f in faces { ed.face(f); }
+    ed.measure_merged(&out.iter().enumerate().filter_map(|(i,w)| Some((EdgeId::new(i),w.merged_bar(pool.tol)?))).collect(),pool.tol.length());
     ed.set_given(given);
     ed.finish()
 }
@@ -1684,11 +1692,12 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
             if witness.is_some() { (out[j as usize].gap,out[j as usize].witness) = (most,witness); }
         }
     }
-    let split = Split {pieces_of,out,rep,gone};
+    let mut split = Split {pieces_of,out,rep,gone};
     crate::util::meter::go_on()?;
     // 5. each face split by what lies on it, traced in its parameters
     let osculating = arr.osculating();
     let pieces = arr.faces_split(&meetings,&split).map_err(|e| blamed(e,&osculating))?;
+    arr.off_shared(&meetings,&pieces,&mut split.out);
     arr.say.arranged();
     // each edge a meeting laid, where no piece of an operand's own edge is merged into it (the
     // operands' edges are the first working edges)
@@ -1954,10 +1963,18 @@ impl<'a> Arrangement<'a> {
     /// Surfaces `i` and `j`'s meeting settled on `c`, an edge of operand `s` through the points `at`
     /// which lies on both, where the two touch along it and it is not their meeting as found
     /// (`seamed`).
+    ///
+    /// **Each edge of theirs, not the first alone** (#976): two walls crossing a few micrometres deep
+    /// meet in two lines, and a strip of a third wall between may have an edge beside each. Settling
+    /// the first gives the two surfaces' meeting (`Shared::settle`), which is no caller's own given
+    /// meeting and leaves its other curves to be settled; stopped there, a groove's wall ran through
+    /// the strip's one corner and 0.7 micrometres past its other, and the strip closed at neither.
+    /// (An edge no curve still unsettled is beside settles nothing more.)
     fn seam(&mut self,s: Side,i: usize,j: usize,c: &super::geom::Curve,at: &[V]) {
         use super::geom::Curve;
         let tol = self.tol;
-        if self.shared.given(i,j) { return }
+        let settled = self.shared.settled(i,j).to_vec();
+        if self.shared.given(i,j) && settled.is_empty() { return }
         let (a,b) = (self.shared.surface(i).clone(),self.shared.surface(j).clone());
         let touching = |p: &V| norm(crate::util::space::cross(a.gradient(*p),b.gradient(*p))) < super::ssi::SHALLOW;
         if !at.iter().all(touching) { return }
@@ -1965,7 +1982,8 @@ impl<'a> Arrangement<'a> {
         // which of the curves found are the edge: each point of it nowhere parted from that curve
         let is_edge = |k: &Curve| k.kind() == c.kind()
             && at.iter().all(|&p| touching_between(&a,&b,p,k.point(k.inverse(p)),tol));
-        let (beside,kept): (Vec<Curve>,Vec<Curve>) = found.into_iter().partition(is_edge);
+        let (beside,kept): (Vec<Curve>,Vec<Curve>) = found.into_iter().partition(|k| !settled.contains(k) && is_edge(k));
+        if beside.is_empty() && !settled.is_empty() { return }
         if matches!(&beside[..],[k] if at.iter().all(|&p| distance(k.point(k.inverse(p)),p) <= tol.length())) { return }
         if super::debug() { eprintln!("brep: an edge of {} near {:?} is the meeting of the two surfaces touching along it, for {} found",s.name(),at[2],beside.len()) }
         self.shared.settle(i,j,c.clone(),kept);
@@ -2163,6 +2181,7 @@ impl<'a> Arrangement<'a> {
             // `tol`, `Brep::measure_tolerances`) is read at its own: it lies in a face it is
             // that near
             let surface = &solids[other].faces()[fi].surface;
+            let fine = tol;
             let tol = tol.max(e.tol());
             // (searched on the face's own stretch of a sheet, `Located::read_surface`: none past
             // its parameters is a crossing of the face, and a net running on past it, folded, can
@@ -2188,7 +2207,9 @@ impl<'a> Arrangement<'a> {
                 }
                 meets => meets,
             };
-            let meets = at_its_ends(meets,c,e.t,surface,tol);
+            // (taken to its end at the arrangement's own tolerance, whatever the edge's: every other
+            // edge crossing the same surfaces there is read at that, `at_its_ends`)
+            let meets = at_its_ends(meets,c,e.t,surface,fine);
             (meets,started.elapsed().as_secs_f64())
         });
         // (how many were read and what they cost all told, said before any is acted on: a refusal
@@ -3389,6 +3410,33 @@ impl<'a> Arrangement<'a> {
         Ok(pieces)
     }
 
+    /// **An edge bounding a face read as one surface with its own lies off that face as far as it
+    /// stands from it** (#976): two faces within `ON_CURVE` tolerances of each other are one surface
+    /// (`classed`), and no meeting is laid between them, so an edge of the one bounds a piece of the
+    /// other as it is. It stands off its own surface by its own gap, and off the other's by that and
+    /// how far the two stand apart, which merging edges (step 4) never measures, there being one.
+    fn off_shared(&self,meetings: &Meetings,pieces: &[(Side,usize,Vec<Vec<Half>>)],out: &mut [WEdge]) {
+        for (s,fi,piece) in pieces {
+            if !meetings.same_pairs.iter().any(|m| m.holds(*s,*fi).is_some()) { continue }
+            let surface = &self.solids[*s].faces()[*fi].surface;
+            for h in piece.iter().flatten() {
+                let w = &mut out[h.edge as usize];
+                let EdgeCurve::Curve(c) = &w.curve else { continue };
+                let within = w.gap+self.tol.on_curve();
+                let mut most = w.gap.max(self.tol.length());
+                let mut witness = None;
+                for k in 0..=8 {
+                    let t = w.t[0]+(w.t[1]-w.t[0])*k as f64/8.;
+                    let p = c.point(t);
+                    let foot = surface.point(surface.inverse(p));
+                    let d = distance(foot,p);
+                    if d > most && d <= within { most = d; witness = Some((t,foot)); }
+                }
+                if witness.is_some() { (w.gap,w.witness) = (most,witness); }
+            }
+        }
+    }
+
     /// Face `fi` of solid `s`'s boundary as halves — each of its edges' pieces, the way its loop
     /// walks it, with its curve in the face's parameters (`piece_pcurve`) — and where each loop's
     /// halves end.
@@ -3819,6 +3867,12 @@ impl<'s,'a> Touches<'s,'a> {
 /// stood near (a seam's crossing of the rim), and the sheet's corner tangled. A root from which the
 /// edge runs back to its nearer end within `ON_CURVE` tolerances of the surface all the way is
 /// read at that end, a touch.
+///
+/// **At the arrangement's own tolerance `tol`, not the edge's** (#976): an edge measured 1.2e-6 off
+/// its faces crosses a wall steeply 1.4e-6 from its end, and so does every other edge along the two
+/// walls that cross there, each a point of its own. Taken to its end at eight times what it was
+/// measured at, that one alone was a touch at the corner, the meeting's curve passed the corner by,
+/// and the wall's strip was closed at its foot and open at its top.
 fn at_its_ends(meets: Meets,c: &Curve,t: [f64;2],surface: &Surface,tol: Tol) -> Meets {
     let Meets::At(roots) = meets else { return meets };
     let reach = tol.on_curve();
@@ -5123,6 +5177,7 @@ fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
         for l in &mut f.loops { for c in l { c.edge = emap[&c.edge]; } }
         result.face(f);
     }
+    result.measure_merged(&emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].merged_bar(pool.tol)?))).collect(),pool.tol.length());
     result
 }
 

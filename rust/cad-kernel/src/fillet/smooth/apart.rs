@@ -156,11 +156,18 @@ fn within(outline: &[Uv],p: Uv,periods: [Option<f64>;2]) -> bool {
     }))
 }
 
-/// `es` (edges of `b`) in the loops they close: every vertex of them on two.
-fn loops_of(b: &Brep,es: &BTreeSet<usize>) -> Result<Vec<Vec<usize>>,KernelError> {
+/// `es` (edges of `b`) in the loops they close: every vertex of them on two — or, where the crease
+/// touches a seam, on two of the crease's (`run`) and two of the seam's, each going on into its own.
+fn loops_of(b: &Brep,es: &BTreeSet<usize>,run: &BTreeSet<usize>) -> Result<Vec<Vec<usize>>,KernelError> {
     let mut at: BTreeMap<VertexId,Vec<usize>> = BTreeMap::new();
     for &e in es { for v in b.edges()[e].v { at.entry(v).or_default().push(e) } }
-    if at.values().any(|x| x.len() != 2) {
+    // the edges `e` goes on into at `v`
+    let on = |v: VertexId,e: usize| -> Vec<usize> {
+        let all = &at[&v];
+        let own: Vec<usize> = all.iter().copied().filter(|g| run.contains(g) == run.contains(&e)).collect();
+        if all.len() == 4 && own.len() == 2 { own } else { all.clone() }
+    };
+    if es.iter().any(|&e| b.edges()[e].v.iter().any(|&v| on(v,e).len() != 2)) {
         return Err(KernelError::failed("a round's strip on a face closes in no loop"))
     }
     let (mut left,mut out) = (es.clone(),Vec::new());
@@ -168,7 +175,7 @@ fn loops_of(b: &Brep,es: &BTreeSet<usize>) -> Result<Vec<Vec<usize>>,KernelError
         let mut l = vec![e];
         let mut i = 0;
         while i < l.len() {
-            for v in b.edges()[l[i]].v { for &g in &at[&v] { if left.remove(&g) { l.push(g) } } }
+            for v in b.edges()[l[i]].v { for g in on(v,l[i]) { if left.remove(&g) { l.push(g) } } }
             i += 1;
         }
         out.push(l);
@@ -194,12 +201,15 @@ fn settled(ball: &Ball,sides: &Sides,mut on: [usize;2],mut c: V) -> Result<([usi
     Err(KernelError::failed(format!("the ball of {} settles on no face over its crease's end",ball.names)))
 }
 
-/// Where the ball stands over the middle of `link` of a closed crease, and the way along it there:
-/// the faces it touches, its centre and the way.
-fn over_middle(ball: &Ball,sides: &Sides,link: &Link) -> Result<([usize;2],V,V),KernelError> {
+/// Where the ball stands over the middle of `link` of a closed crease (`over_link`).
+fn over_middle(ball: &Ball,sides: &Sides,link: &Link) -> Result<([usize;2],V,V),KernelError> { over_link(ball,sides,link,0.5) }
+
+/// Where the ball stands over `link` of a crease at `s` of its edge, and the way along it there: the
+/// faces it touches, its centre and the way.
+fn over_link(ball: &Ball,sides: &Sides,link: &Link,s: f64) -> Result<([usize;2],V,V),KernelError> {
     let ed = &ball.b.edges()[link.edge];
     let EdgeCurve::Curve(cv) = &ed.curve else { return Err(KernelError::failed(format!("{} meet at a point",ball.names))) };
-    let t = 0.5*(ed.t[0]+ed.t[1]);
+    let t = ed.t[0]+(ed.t[1]-ed.t[0])*s;
     let p = cv.point(t);
     let o = [ball.offset(link.faces[0])?,ball.offset(link.faces[1])?];
     let ways = [0,1].map(|k| scale(ball.toward(&o[k],link.faces[k],p),-1.));
@@ -250,6 +260,14 @@ pub(super) fn parted(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bo
         return crease.links.iter().any(|l| over_middle(&ball,&sides,l).is_ok_and(|(on,..)| on != l.faces))
     }
     ends_of(m,&ball,crease,&chain).is_ok_and(|(_,ends,_)| ends.iter().any(|e| e.on != e.own))
+}
+
+/// Whether the ball rolled round `crease`, one closing on itself, stands on another face than the
+/// crease's own anywhere, read every 256th of each of its edges.
+pub(super) fn leaves(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bool {
+    let ball = Ball {b,names:&m.names,concave:m.concave,r,tol};
+    let sides = Sides {b,by:&m.by,ending:BTreeSet::new()};
+    crease.links.iter().any(|l| (0..256).any(|i| over_link(&ball,&sides,l,i as f64/256.).is_ok_and(|(on,..)| on != l.faces)))
 }
 
 /// The ball of radius `r` rolled along `crease`, its contacts walked over each side's faces apart
@@ -533,6 +551,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
         }
     }
     super::super::surface_face_of(&mut out,&net,[&contact_edges[0],&contact_edges[1]],arcs,None);
+    let of_crease: BTreeSet<usize> = run.iter().map(|&e| usize::from(e)).collect();
     for (k,strip) in strips.iter().enumerate() {
         for (&f,es) in strip {
             let reversed = b.faces()[f].reversed != concave;
@@ -544,7 +563,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
                 continue
             }
             let mut found: Vec<(Surface,Loop)> = Vec::new();
-            for es in loops_of(out.as_brep(),es)? {
+            for es in loops_of(out.as_brep(),es,&of_crease)? {
                 let pts: Vec<V> = es.iter().flat_map(|&e| { let ed = &out.edges()[e];
                     (0..8).map(|i| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*i as f64/8.,out.vertices())).collect::<Vec<V>>() }).collect();
                 let own = &b.faces()[f].surface;
@@ -561,7 +580,10 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
             found.sort_by(|x,y| y.1.area.abs().total_cmp(&x.1.area.abs()));
             let mut faces: Vec<(Surface,Vec<Uv>,Vec<Vec<Coedge>>)> = Vec::new();
             for (surface,l) in found {
-                let hole = faces.iter().position(|(s,outline,_)| within(outline,l.pts[0],s.periods()));
+                // (by its point farthest off the other: the two may touch at one, where a crease touches a seam)
+                let off = |outline: &[Uv],p: Uv| outline.iter().map(|q| (p[0]-q[0]).hypot(p[1]-q[1])).fold(f64::INFINITY,f64::min);
+                let hole = faces.iter().position(|(s,outline,_)| l.pts.iter().copied()
+                    .max_by(|&p,&q| off(outline,p).total_cmp(&off(outline,q))).is_some_and(|p| within(outline,p,s.periods())));
                 let loop_ = turned(l.coedges,(l.area > 0.) == (reversed != hole.is_some()));
                 match hole { Some(i) => faces[i].2.push(loop_),None => faces.push((surface,l.pts,vec![loop_])) }
             }
