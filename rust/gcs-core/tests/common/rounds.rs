@@ -547,12 +547,15 @@ pub fn bullnose_root(big: f64, nose: f64, r: f64) -> f64 {
 /// top crosses the seam in another section than the root's edge does.
 pub fn bullnose_root_at(big: f64, nose: f64, r: f64, cy: f64) -> f64 {
     let (rs, rn) = (big + r, nose + r);
-    rolled(
+    // (the spine's curvature jumps where it passes over the seam: summed between its two passings)
+    let over = (-cy / rs).clamp(-1.0, 1.0).asin();
+    [[over, PI - over], [PI - over, 2.0 * PI + over]].iter().filter(|s| s[1] > s[0]).map(|&span| rolled_over(
         &|phi: f64| {
             let (s, co) = phi.sin_cos();
             let y = cy + rs * s;
             [rs * co, y, if y <= 0.0 { rn } else { (rn * rn - y * y).sqrt() }]
         },
+        span,
         [&|p: V| if p[1] <= 0.0 { [0.0, 0.0, -1.0] } else { unit([0.0, -p[1], -p[2]]) },
             &|p: V| unit([-p[0], cy - p[1], 0.0])],
         [&|o: V, w: V| {
@@ -565,7 +568,9 @@ pub fn bullnose_root_at(big: f64, nose: f64, r: f64, cy: f64) -> f64 {
         },
             &|o, w| ray_cylinder(o, w, [0.0, cy, 0.0], 2, big)],
         r,
-    )
+        &[],
+        &[],
+    )).sum()
 }
 
 /// A cylinder of radius `radius` about `(cx, cy)`, square to `z`, through the plane `z = h0 − s x`

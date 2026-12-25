@@ -821,22 +821,30 @@ fn project(p: V, rows: &[(V, f64, bool)], tol: f64) -> Option<V> {
     if let Some(y) = choose(&active[..k]) {
         return Some(y);
     }
+    // An answer other than the point nearest under the equalities alone holds as an equality some
+    // inequality that point breaks (keeping all of those it holds so, that point would be nearer),
+    // so choices of rows it keeps every one of are read only where no other is the answer
+    let free_of = onto(p, rows, &active[..k]).map(|(y, _)| y);
+    let broken = |i: usize| free_of.is_none_or(|y| dot(rows[i].0, y) - rows[i].1 > 0.0);
     // (as many of them as are free to stand beside the equalities)
     let upto = |f: usize| if free >= f { ineqs.len() } else { 0 };
-    for (i, &first) in ineqs.iter().enumerate().take(upto(1)) {
-        active[k] = first;
-        if let Some(y) = choose(&active[..k + 1]) {
-            return Some(y);
-        }
-        for (j, &second) in ineqs.iter().enumerate().skip(i + 1).take(upto(2)) {
-            active[k + 1] = second;
-            if let Some(y) = choose(&active[..k + 2]) {
+    for held in [false, true] {
+        let read = |set: &[usize]| set.iter().any(|&i| broken(i)) != held;
+        for (i, &first) in ineqs.iter().enumerate().take(upto(1)) {
+            active[k] = first;
+            if let Some(y) = read(&active[k..k + 1]).then(|| choose(&active[..k + 1])).flatten() {
                 return Some(y);
             }
-            for &third in ineqs.iter().skip(j + 1).take(upto(3)) {
-                active[k + 2] = third;
-                if let Some(y) = choose(&active[..k + 3]) {
+            for (j, &second) in ineqs.iter().enumerate().skip(i + 1).take(upto(2)) {
+                active[k + 1] = second;
+                if let Some(y) = read(&active[k..k + 2]).then(|| choose(&active[..k + 2])).flatten() {
                     return Some(y);
+                }
+                for &third in ineqs.iter().skip(j + 1).take(upto(3)) {
+                    active[k + 2] = third;
+                    if let Some(y) = read(&active[k..k + 3]).then(|| choose(&active[..k + 3])).flatten() {
+                        return Some(y);
+                    }
                 }
             }
         }
