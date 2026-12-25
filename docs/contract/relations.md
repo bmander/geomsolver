@@ -304,10 +304,27 @@ came from.
   A trailing placement attaches to the line's **one** relation and is refused on a line stating
   several; where none is written the parser records the spot (`place_span`, an empty span), so
   callout writeback splices where the parser said and re-derives nothing.
+  **`-> tangent` runs on** (0.273): the walk leaves one link in the direction it enters the next.
+  A tangency at a point holds at a cusp too, and the seeds chose between them: seven of the
+  shipped examples doubled back once their hints were taken out.  Which way each link is walked is
+  the chain's to know, so the joint says it, in a row with one root: the turn from one link's
+  direction onto the other's, nil where the walk runs on and half a turn at the cusp, its cut.
+  `CKind::RunsOn` is a line and an arc in one plane, `RunsOn3` the same out of the arc's plane,
+  and `TangentArcsAt` two arcs.  Not a stated orientation (`Sketch::orientations`): steering
+  carries one point at a time and a few in all, and `rect_fillets_under` with no hint starts six
+  joints doubled back.  The parser and `flatten::threads` write the at-form as before
+  (`TangentArcLine`, `TangentLineCircleAt`), and `program::relations::across_views` lowers it
+  where `Stmt::chained` says the statement is a joint (`Chained::threads`) — so an infix
+  `k tangent(at: end) l` leaves both roots, and `j tangent(at: end) k` of two arcs is E040 naming
+  the two ways to say it.  The kinds name the line's end, which says which link is walked first,
+  so a drawing written back as source writes the joint (`syntax::operator_text`), never the infix.
+  A line of no length holds the row, as it does `tangent_arc_line`'s (`direction_lines`): a
+  section's flat may vanish at a loft's end, and `solve::collapsed` refuses one in a drawing.  A
+  drag through the turn-back point stops there.  `tests/runs_on.rs`.
   At a threaded joint the shared point is named by exactly one side (or both, in agreement — or
   an arc with both ends written names it as its end, entered there, or as its start, left there:
   walked end to start, [0.129], `solids.md`), so a threaded `tangent` always desugars to the regular At-form (`TangentArcLine`/
-  `TangentLineCircleAt`, or `Parallel` between lines) — never the bare pair, rank-deficient at
+  `TangentLineCircleAt`, lowered to `RunsOn`; `TangentArcsAt` between arcs; `Parallel` between lines) — never the bare pair, rank-deficient at
   every solution; `at:` is only supplied by a threaded joint, and an *unthreaded* `tangent` is the
   plain pair, correct exactly when the two are separate.  At a corner with a name-link the
   declared side names the shared point (`(t := line(p3, k.start)) -> tangent k`;
@@ -351,7 +368,7 @@ came from.
   `flatten::threads` — at the head of `resolve`, every declaration walked and no reference read yet —
   fills one slot with the other's boundary by `thread`'s own rule and takes the statement out, so
   nothing past the flattener sees it and nothing merges two points already made.  The `-> tangent`
-  on such a corner is given its at-form there (`constraints::tangency_at`).  A corner alone on its
+  on such a corner is given its at-form there (`constraints::joint_tangency`).  A corner alone on its
   line is deleted as a statement (`Chained::No`); one inside a chain is `Stuck`.
   `tests/threads.rs` is the gate.
 - **A corner round is a joint** (#576, [0.179]): `A -> round(r: R) B` (`-> (k := round(r: R))` to

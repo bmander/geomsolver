@@ -59,14 +59,14 @@ horizontal top
 vertical left
 vertical right
 
-a_br tangent(at: start) bottom
-a_br tangent(at: end) right
-a_tr tangent(at: start) right
-a_tr tangent(at: end) top
-a_tl tangent(at: start) top
-a_tl tangent(at: end) left
-a_bl tangent(at: start) left
-a_bl tangent(at: end) bottom
+bottom -> tangent a_br
+a_br -> tangent right
+right -> tangent a_tr
+a_tr -> tangent top
+top -> tangent a_tl
+a_tl -> tangent left
+left -> tangent a_bl
+a_bl -> tangent bottom
 
 a_br equal a_tr
 a_tr equal a_tl
@@ -186,11 +186,10 @@ fn threading_fills_the_ends_nobody_wrote() {
         .sketch
         .user_constraints()
         .iter()
-        .filter(|c| c.kind == CKind::TangentArcLine)
-        .map(|c| format!("{:?}", c.args))
+        .filter(|c| c.kind == CKind::RunsOn)
+        .map(|c| c.contact_point(&e.sketch).unwrap() as u32)
         .collect();
-    assert_eq!(ats.len(), 2, "one tangency per joint");
-    assert!(ats[0].contains("start") && ats[1].contains("end"), "{ats:?}");
+    assert_eq!(ats, [e.sketch.arcs[0].start, e.sketch.arcs[0].end], "one tangency per joint");
 }
 
 /// `close` threads the last exit to the first entry, which is what makes a contour a loop.
@@ -336,7 +335,9 @@ c := point hint((5, 5))
                 c := point hint((5, 5))\nd := point hint((15, 5))\n\
                 (k := arc(center: c, start: p1, end: p2) hint(r: 5)) -> tangent \
                 (m := arc(center: d, start: p2, end: p3) hint(r: 5))\n";
-    refuses(arcs, "already meet there");
+    // two arcs run on into one another there (0.273)
+    let e = read(arcs);
+    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::TangentArcsAt));
 
     let circle = "p1 := point hint((0, 0))\np2 := point hint((10, 0))\nc := point hint((5, 5))\n\
                   (q := circle(center: c) hint(r: 5)) -> (b := line(p1, p2))\n";
@@ -463,7 +464,7 @@ fn removing_a_chain_relation_splices_a_word() {
         .sketch
         .user_constraints()
         .iter()
-        .find(|c| c.kind == CKind::TangentArcLine)
+        .find(|c| c.kind == CKind::RunsOn)
         .expect("a joint")
         .id;
     let out = edit::remove(&e, &e.program, &e.sketch, &[], &[tangency]);
@@ -471,7 +472,7 @@ fn removing_a_chain_relation_splices_a_word() {
     assert!(out.text.contains("(a := line(p1, p2)) -> (k := arc"), "{}", out.text);
     let again = read(&out.text);
     assert_eq!(
-        again.sketch.user_constraints().iter().filter(|c| c.kind == CKind::TangentArcLine).count(),
+        again.sketch.user_constraints().iter().filter(|c| c.kind == CKind::RunsOn).count(),
         1,
         "one joint stepped down to a plain corner"
     );
@@ -869,16 +870,17 @@ fn a_comment_between_words_survives_the_splice() {
     read(&out.text);
 }
 
-/// A word the desugarer refused still holds the joint's text: it emitted no statement, so no
+/// A word refused still holds the joint's text: it states no constraint, so no
 /// doom can count it, and deleting the sibling's constraint must not compose the whole-joint
 /// splice and take the refused word — and its diagnostic — along.
 #[test]
 fn a_refused_word_holds_its_joint() {
     let src = "c1 := point hint((0, 0))\nc2 := point hint((30, 0))\n\
-               (a := arc(center: c1)) -> tangent equal (b := arc(center: c2))\n";
+               (a := arc(center: c1)) -> perpendicular equal (b := arc(center: c2))\n";
     let (prog, errs) = parse(src);
-    assert!(!errs.is_empty(), "the threaded arc-arc tangent is refused, which is the point");
+    assert!(errs.is_empty(), "{errs:?}");
     let e = elaborate(&prog);
+    assert!(!e.ok(), "two arcs are not perpendicular, which is the point");
     let eq = e
         .sketch
         .user_constraints()
@@ -888,7 +890,7 @@ fn a_refused_word_holds_its_joint() {
         .id;
     let out = edit::remove(&e, &prog, &e.sketch, &[], &[eq]);
     assert!(out.refused.is_none(), "{:?}", out.refused);
-    assert!(out.text.contains("tangent"), "the refused word stays: {}", out.text);
+    assert!(out.text.contains("perpendicular"), "the refused word stays: {}", out.text);
 }
 
 /// What no set of splices can unpick is refused whole: an entity standing as a name link
@@ -1063,7 +1065,7 @@ fn a_corner_onto_existing_geometry() {
         .sketch
         .user_constraints()
         .into_iter()
-        .find(|c| c.kind == CKind::TangentLineCircleAt)
+        .find(|c| c.kind == CKind::RunsOn)
         .expect("the at-form");
     assert!(format!("{:?}", c.args).contains("p2"), "tangent at the line's exit: {:?}", c.args);
 
@@ -1074,7 +1076,7 @@ fn a_corner_onto_existing_geometry() {
         .sketch
         .user_constraints()
         .into_iter()
-        .find(|c| c.kind == CKind::TangentLineCircleAt)
+        .find(|c| c.kind == CKind::RunsOn)
         .expect("the at-form");
     assert!(format!("{:?}", c.args).contains("p1"), "tangent at the line's entry: {:?}", c.args);
     assert_eq!(c.contact_point(&e.sketch), Some(e.sketch.arcs[0].end as usize));
@@ -1093,7 +1095,7 @@ fn a_corner_onto_existing_geometry() {
     let e = read(&format!("{base}(t := line(p3)) -> tangent k\n"));
     assert_eq!(e.sketch.lines.last().unwrap().p2, e.sketch.arcs[0].start);
     let c = e.sketch.user_constraints().into_iter()
-        .find(|c| matches!(c.kind, CKind::TangentLineCircleAt | CKind::TangentArcLine))
+        .find(|c| c.kind == CKind::RunsOn)
         .expect("the at-form");
     assert_eq!(c.contact_point(&e.sketch), Some(e.sketch.arcs[0].start as usize));
 }

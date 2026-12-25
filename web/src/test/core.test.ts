@@ -641,10 +641,10 @@ test('JSON round-trips every example', () => {
 
 test('removing an arc centre removes the arc and its tangencies', () => {
   const sk = examples.rectFillets();
-  const nArcC = sk.constraints.filter((c) => c instanceof C.TangentArcLine).length;
+  const nArcC = sk.constraints.filter((c) => C.isType(c, 'RunsOn')).length;
   const back = io.without(sk, [sk.arcs[0].center]);
   assert.equal(back.arcs.length, 3);
-  assert.equal(back.constraints.filter((c) => c instanceof C.TangentArcLine).length, nArcC - 2);
+  assert.equal(back.constraints.filter((c) => C.isType(c, 'RunsOn')).length, nArcC - 2);
   io.dumps(back);          // every kept constraint references only live entities
 });
 

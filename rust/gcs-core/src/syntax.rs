@@ -406,6 +406,15 @@ pub enum Fall {
     Close,
 }
 
+impl Chained {
+    /// Whether this is a worded joint that threads, `-> tangent`: two links meeting at a corner,
+    /// and what the word says of them there.
+    pub fn threads(self) -> bool {
+        matches!(self, Chained::Joint | Chained::Close
+            | Chained::Member { fall: Fall::Joint | Fall::Close, .. })
+    }
+}
+
 impl From<Fall> for Chained {
     fn from(f: Fall) -> Chained {
         match f {

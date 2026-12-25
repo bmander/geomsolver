@@ -131,12 +131,15 @@ fn a_worded_corner_is_the_at_form() {
     let arc = "k := arc(center: hint((0, 10)), start: hint((0, 0)), end: hint((10, 10)))\n";
     let line = "l := line(hint((-20, 0)), hint((0, 0)))\n";
     for (src, kind) in [
-        (format!("{line}{arc}l -> tangent k\n"), CKind::TangentArcLine),
-        (format!("{arc}{line}k -> tangent l\n"), CKind::TangentArcLine),
+        (format!("{line}{arc}l -> tangent k\n"), CKind::RunsOn),
+        (format!("{arc}{line}k -> tangent l\n"), CKind::RunsOn),
         (format!("{line}m := line(hint((0, 0)), hint((9, 1)))\nl -> tangent m\n"),
          CKind::Parallel),
         (format!("{line}m := line(hint((0, 0)), hint((9, 1)))\nl -> equal m\n"),
          CKind::EqualLength),
+        // two arcs run on into one another (0.273)
+        (format!("{arc}m := arc(center: hint((5, 10)), end: hint((0, 10)))\nk -> tangent m\n"),
+         CKind::TangentArcsAt),
     ] {
         let e = read(&src);
         assert_eq!(kinds(&e), vec![kind], "{src}");
@@ -146,6 +149,7 @@ fn a_worded_corner_is_the_at_form() {
         };
         match src.contains("k -> tangent l") {
             true => shared(&e, "k.end", "l.p1"),
+            false if src.contains("-> tangent m") && src.contains("arc(") => shared(&e, "k.end", "m.start"),
             false if src.contains("arc(") => shared(&e, "l.p2", "k.start"),
             false => shared(&e, "l.p2", "m.p1"),
         };
@@ -154,7 +158,7 @@ fn a_worded_corner_is_the_at_form() {
 }
 
 /// What cannot meet is refused with the cause: two points named, a kind with no ends, an element
-/// with itself, two arcs said tangent where they already touch, and elements of two bodies.
+/// with itself, and elements of two bodies.
 #[test]
 fn the_refusals() {
     let said = refused("a := point\nb := point\nl1 := line(hint((0, 0)), a)\n\
@@ -165,8 +169,6 @@ fn the_refusals() {
     assert!(said.contains("no ends to thread"), "{said}");
     let said = refused("l := line\nl -> l\n");
     assert!(said.contains("meets itself"), "{said}");
-    let said = refused("j := arc\nk := arc\nj -> tangent k\n");
-    assert!(said.contains("already meet there"), "{said}");
     let said = refused("component C { l := line\n fix((1, 1)) l.p1 }\nm := line\nx := C()\n\
                         m -> x.l\n");
     assert!(said.contains("not declared in one body"), "{said}");

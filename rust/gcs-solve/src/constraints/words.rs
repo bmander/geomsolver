@@ -339,6 +339,9 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             // centres and the point on one line, one regular row — a corner round's at its arc's
             // end
             (x, y) if round(x) && round(y) && at_point => CKind::TangentCirclesAt,
+            // two arcs at an end of the first: what a chain's joint writes, never a statement of
+            // its own (`program::relations`)
+            (Arc, Arc) if sel("at").is_some() => CKind::TangentArcsAt,
             // two round things meeting at a corner already touch there, so a threaded joint's
             // `at:` naming an end has no regular form to pick — refused, never a silently
             // degenerate row
@@ -529,6 +532,16 @@ pub fn tangency_at(a: Touch, b: Touch) -> Option<TangentAt> {
     };
     let both = [named(a, b, false), named(b, a, true)];
     both.into_iter().flatten().min_by_key(|(rank, _)| *rank).map(|(_, t)| t)
+}
+
+/// `tangency_at` as a chain's joint asks it, `a -> tangent b`: and two arcs at the end they share
+/// run on into one another there (`CKind::TangentArcsAt`), the first's end naming it.
+pub fn joint_tangency(a: Touch, b: Touch) -> Option<TangentAt> {
+    tangency_at(a, b).or_else(|| {
+        let arc = |t: Touch| t.kind == Some(EntKind::Arc);
+        let at = (arc(a) && arc(b)).then(|| EntKind::Arc.end_name(a.end?))??;
+        Some(TangentAt { word: "tangent", swap: false, at: Some(at) })
+    })
 }
 
 /// **Whether the language itself has a word of this fixity** (§9.9): what a relation word may

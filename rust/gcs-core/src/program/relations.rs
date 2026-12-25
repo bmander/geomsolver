@@ -459,6 +459,15 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
         gauge(cx, &r, st);
         return None;
     }
+    // two arcs tangent at an end of one is the joint's, the walk running on: said on its own it
+    // names no walk
+    if ckind == CKind::TangentArcsAt && !cx.doc.stmt(st.id).is_some_and(|s| s.chained.threads()) {
+        let m = "`tangent` at an end of an arc does not relate two arcs: `j -> tangent k` runs on \
+                 from one into the other where they meet, and `j tangent(at: P) k` is tangent at \
+                 the point `P` of both, at a cusp too";
+        cx.diags.push(Diag::on(Code::E040, st, m.to_string()));
+        return None;
+    }
     let spec = ckind.spec();
     let (mut args, mut left_out) = arguments(cx, &r, st)?;
     if let Some(message) = spatial_as_set(&cx.sk, &cx.map, ckind, &args) {
@@ -1136,9 +1145,20 @@ fn across_views(
         super::reading::read_twins(&cx.sk, &mut args);
     }
     let said = |i: usize| left_out.get(i) != Some(&true);
+    // at a chain's joint a line and an arc run on, which is one root of the tangency's two (0.273)
+    let joint = if cx.doc.stmt(st.id).is_some_and(|s| s.chained.threads()) {
+        at_joint(&cx.sk, ckind, &args)
+    } else {
+        None
+    };
+    let runs_on = |cx: &Elab<'_>, k: CKind| {
+        joint.clone().filter(|a| {
+            crate::constraints::Constraint::new(k, a.clone()).runs_along(&cx.sk).is_some()
+        }).map(|a| (k, k.spec(), a, vec![false; 3]))
+    };
     match super::reading::in_space(&cx.sk, ckind, &args, said, reader) {
-        Ok(None) => Some((ckind, spec, args, left_out)),
-        Ok(Some((k, a, l))) => Some((k, k.spec(), a, l)),
+        Ok(None) => runs_on(cx, CKind::RunsOn).or(Some((ckind, spec, args, left_out))),
+        Ok(Some((k, a, l))) => runs_on(cx, CKind::RunsOn3).or(Some((k, k.spec(), a, l))),
         Err((key, message)) => {
             // a selector that says nothing there is said at its key, a word with no meaning there
             // at the statement
@@ -1164,6 +1184,28 @@ fn across_views(
             None
         }
     }
+}
+
+/// A line and an arc tangent at an end of one, as `RunsOn` states it: the line, the arc and which
+/// end of the line they share.  `None` for any other kind, or a point that is no end of the line.
+fn at_joint(sk: &Sketch, kind: CKind, args: &[CArg]) -> Option<Vec<CArg>> {
+    let (k, l) = match kind {
+        CKind::TangentArcLine => (0, 1),
+        CKind::TangentLineCircleAt => (1, 0),
+        _ => return None,
+    };
+    let at = crate::constraints::Constraint::new(kind, args.to_vec()).contact_point(sk)?;
+    let line = &sk.lines[args[l].ent().i()];
+    // an arc in space is drawn over points of its own, each tied to the one it is written with
+    let ties = sk.arcs.get(args[k].ent().i()).filter(|_| args[k].ent().kind == EntKind::Arc)
+        .and_then(|a| a.round.as_ref()).map_or(&[][..], |r| &r.ties);
+    let at = ties.iter().find(|t| t[0] as usize == at).map_or(at, |t| t[1] as usize);
+    let end = match [line.p1, line.p2].map(|p| sk.twinned(p as usize, at)) {
+        [true, false] => "p1",
+        [false, true] => "p2",
+        _ => return None,
+    };
+    Some(vec![args[l].clone(), args[k].clone(), CArg::Str(end.into())])
 }
 
 /// The numbers a kind refuses by value, each said where written: whether one was.
@@ -1914,7 +1956,7 @@ pub(super) fn repeated(
 /// `start` is the model's `end` (#528).  One said to turn clockwise keeps the word as written, which
 /// `Constraint::contact_point` reads.
 fn written_end(sk: &Sketch, ckind: CKind, i: usize, args: &[CArg], v: CArg) -> CArg {
-    if ckind != CKind::TangentArcLine || i != 2 {
+    if !matches!(ckind, CKind::TangentArcLine | CKind::TangentArcsAt) || i != 2 {
         return v;
     }
     let CArg::Str(w) = &v else { return v };

@@ -91,8 +91,8 @@ hole_d := 1.2mm
 hole_arc := 33.5mm           // the arc they are drilled on, from the first hole to the last
 
 // One section of the airfoil, drawn in `n` about the stacking axis at its origin. Its numbers may
-// run with the span. It has no seed: every root is said, by an angle or by which of three points
-// in line lies between the others.
+// run with the span. It has no seed: every root is said, by an angle or by a joint the profile
+// runs on through.
 component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: Angle,
                   le_wedge: Angle, te_wedge: Angle, r_le: Length, r_te: Length, r_aft: Length,
                   mid_u: Length, mid_v: Length) {
@@ -122,7 +122,6 @@ component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: A
     ss_le := point
     ps_le := point
     ss_te := point
-    ps_te := point
     private construction r_ss_le := line(cle, ss_le)
     private construction r_ps_le := line(cle, ps_le)
     private construction r_ss_te := line(cte, ss_te)
@@ -130,34 +129,16 @@ component Section(n: plane, chord: Length, stagger: Angle, inlet: Angle, exit: A
     axial angle(ps_in - 90deg) r_ps_le
     axial angle(ss_out + 90deg) r_ss_te
 
-    // the sides' centres, and `crest`, where the suction side's two arcs meet
-    c_fwd := point
-    c_aft := point
-    c_ps := point
-    crest := point
-
-    // the profile, counter-clockwise from the trailing edge: each arc counter-clockwise from
-    // its start but the pressure side's, which the walk takes from its end
-    le := arc(center: cle, start: ss_le, end: ps_le)
-    pressure := arc(center: c_ps, start: ps_te, end: ps_le)
-    te := arc(center: cte, start: ps_te, end: ss_te)
-    suction_aft := arc(center: c_aft, start: ss_te, end: crest)
-    suction_fwd := arc(center: c_fwd, start: crest, end: ss_le)
+    // The profile, counter-clockwise from the trailing edge, running on through every joint: each
+    // arc is counter-clockwise from its start but the pressure side's, which the walk takes from
+    // its end.
+    (te := arc(center: cte, end: ss_te)) -> tangent (suction_aft := arc) ->
+      tangent (suction_fwd := arc(end: ss_le)) -> tangent (le := arc(center: cle, end: ps_le)) ->
+      tangent (pressure := arc(start: te.start, end: ps_le)) -> tangent close
     profile := face(pressure, te, suction_aft, suction_fwd, le)
     radius(r_le) le
     radius(r_te) te
     radius(r_aft) suction_aft
-
-    // Every joint smooth, the profile running on through it: the joint and the two centres are
-    // in line, and which lies between the others says which way the arcs bend.  Two arcs
-    // turning one way have the smaller's centre between the joint and the larger's; two turning
-    // opposite ways, the joint between the centres.  In line alone would let an arc double back
-    // from its joint, a second root the section is as well solved by.
-    cle coincident(t in (0, 1)) line(ss_le, c_fwd)
-    cte coincident(t in (0, 1)) line(ss_te, c_aft)
-    c_fwd coincident(t in (0, 1)) line(crest, c_aft)
-    ps_le coincident(t in (0, 1)) line(cle, c_ps)
-    ps_te coincident(t in (0, 1)) line(cte, c_ps)
   }
 }
 

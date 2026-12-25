@@ -1,7 +1,7 @@
 //! Chain parsing, boundary threading, and relation desugaring.
 
 use super::P;
-use crate::constraints::{is_operator, tangency_at, Fixity, Touch};
+use crate::constraints::{is_operator, joint_tangency, Fixity, Touch};
 use crate::model::EntKind;
 use crate::style::Classes;
 use crate::syntax::lexer::Tok;
@@ -1643,7 +1643,7 @@ impl<'a> P<'a> {
     }
 
     /// Lower a joint word for the operand kinds.  A threaded `tangent` is the regular form the
-    /// core's table gives for the shared point (`constraints::tangency_at`), never chosen here.
+    /// core's table gives for the shared point (`constraints::joint_tangency`), never chosen here.
     fn joint_relation(
         &mut self,
         word: &str,
@@ -1675,35 +1675,16 @@ impl<'a> P<'a> {
         if word == "tangent" {
             // the joint knows the shared point — where the chain leaves one link and enters the next — so the
             // tangency is stated *at* it, in the regular form the core's one table says
-            // (`constraints::tangency_at`).  A side that only names an element is a kind not
+            // (`constraints::joint_tangency`).  A side that only names an element is a kind not
             // known yet: the declared side names the point, and elaboration refuses a name of a
             // kind the form does not take
             let touch = |s: Side| Touch { kind: s.kind, end: s.end };
-            let ended = |k: Option<EntKind>| k.filter(|k| k.ends().is_some());
-            match tangency_at(touch(left), touch(right)) {
-                Some(t) => {
-                    let (x, y) = if t.swap { (rref, lref) } else { (lref, rref) };
-                    let args = t.at.map_or_else(|| extra.to_vec(), end);
-                    return written(t.word, vec![x.clone(), y.clone()], args);
-                }
-                // two arcs meeting at a corner already touch there, so `TangentCircleCircle`
-                // would be a row that is zero at every solution — a *tangency between names* is
-                // a real statement, but at a shared corner there is nothing left for it to say.
-                // A side with no ends threads nothing, which `thread` has said already
-                None => {
-                    if let (Some(a), Some(b)) = (ended(lk), ended(rk)) {
-                        self.errs.push(SynErr {
-                            span: at,
-                            message: format!(
-                                "`tangent` does not join {} to {} at a corner: they already \
-                                 meet there, and there is no regular form left to state",
-                                a.a(),
-                                b.a()
-                            ),
-                        });
-                        return None;
-                    }
-                }
+            // every pair of links with ends has one; a side with none threads nothing, which
+            // `thread` has said already
+            if let Some(t) = joint_tangency(touch(left), touch(right)) {
+                let (x, y) = if t.swap { (rref, lref) } else { (lref, rref) };
+                let args = t.at.map_or_else(|| extra.to_vec(), end);
+                return written(t.word, vec![x.clone(), y.clone()], args);
             }
         }
         written(word, vec![lref.clone(), rref.clone()], extra.to_vec())

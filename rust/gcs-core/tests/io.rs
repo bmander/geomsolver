@@ -23,12 +23,12 @@ fn round_trip_all_examples() {
 #[test]
 fn without_removes_dependents() {
     let sk = examples::rect_fillets(100.0, 60.0, 10.0, 0.0);
-    let n_arc_c = sk.constraints.iter().filter(|c| c.kind == CKind::TangentArcLine).count();
+    let n_arc_c = sk.constraints.iter().filter(|c| c.kind == CKind::RunsOn).count();
     let centre = EntRef::point(sk.arcs[0].center as usize);
     let sk2 = graft::without(&sk, &[centre], &[]);
     assert_eq!(sk2.arcs.len(), 3);
     assert_eq!(
-        sk2.constraints.iter().filter(|c| c.kind == CKind::TangentArcLine).count(),
+        sk2.constraints.iter().filter(|c| c.kind == CKind::RunsOn).count(),
         n_arc_c - 2
     );
     io::dumps(&sk2, Some(1)); // every kept constraint references only live entities

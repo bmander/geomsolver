@@ -392,6 +392,11 @@ fn touches(sk: &Sketch, derived: &[bool], c: &crate::constraints::Constraint) ->
     !derived.is_empty() && c.params(sk).iter().any(|&p| derived[p as usize])
 }
 
+/// Whether a tangency at a point names its line before its round.
+fn line_first(kind: CKind) -> bool {
+    matches!(kind, CKind::TangentLineCircleAt | CKind::RunsOn)
+}
+
 pub fn build(sk: &Sketch) -> ConstraintGraph {
     let mut g = ConstraintGraph::default();
     let derived = sk.derived_mask();
@@ -582,10 +587,11 @@ pub fn build(sk: &Sketch) -> ConstraintGraph {
             // `relation_bound` has to count it the same way for both.
             // and at a point named on a circle or an arc (#251), the round first as an arc's
             CKind::TangentArcLine | CKind::TangentLineCircleAt | CKind::TangentCircleAt
-                if known(&g, c.args[if c.kind == CKind::TangentLineCircleAt { 1 } else { 0 }].ent())
+            | CKind::RunsOn
+                if known(&g, c.args[if line_first(c.kind) { 1 } else { 0 }].ent())
                     .is_some() =>
             {
-                let arc = c.kind != CKind::TangentLineCircleAt;
+                let arc = !line_first(c.kind);
                 let round = c.args[if arc { 0 } else { 1 }].ent();
                 let ln = c.args[if arc { 1 } else { 0 }].ent().i();
                 let Some(at) = c.contact_point(sk) else { continue };

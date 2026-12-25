@@ -164,9 +164,14 @@ pub enum K {
     // a point on the surface a straight or a round edge makes turned about an axis (#373)
     PointOnTurnedLine,
     PointOnTurnedRound,
+    // two arcs running on into one another at the end they share
+    TangentArcsAt,
+    // a line and an arc running on into one another, in space and in a plane
+    RunsOn3,
+    RunsOn,
 }
 
-pub const N_KERNELS: usize = 110;
+pub const N_KERNELS: usize = 113;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -3381,6 +3386,40 @@ fn tangent_circle_at3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
     [vdot(r, d), vdot(n, d)]
 }
 
+/// `tangent_circle_at3`'s columns, K = (s): the turn about `n̂` from the way the arc goes round at
+/// the point, `n̂ × r̂`, onto `s` times the line's `d̂`, and `n̂·d̂`.  `s` (`runs_along`) is the
+/// line's sense where a walk leaves one in the direction it enters the other, so the turn is nil
+/// there and half a turn where it doubles back, its cut (`tangent_arcs_at`).  Degree 0.
+fn runs_on3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+    let r = vunit(vsub(vec3(v, 0), vec3(v, 3)));
+    let run = vsub(vec3(v, 9), vec3(v, 6));
+    let d = vunit(run);
+    let (_, _, n) = frame(vec3(v, 12), vec3(v, 15));
+    [turn_along(vdot(r, d), vdot(vcross(n, r), d), k[0], vlen(run, 0.0)), vdot(n, d)]
+}
+
+/// The turn from the way an arc goes round at a point of it onto `s` times a line's direction,
+/// `out` and `along` that direction's shares outward along the radius and along the arc, `len`
+/// the line's length.  Read by its direction as `tangent_arc_line` is, floored as that is: a line
+/// shorter than `MIN_LINE_LEN` turns by its share of it and one of no length not at all, so a
+/// section whose flat vanishes at its end is solved there too (`direction_lines`).
+fn turn_along<T: Num>(out: T, along: T, s: f64, len: T) -> T {
+    if out.val() == 0.0 && along.val() == 0.0 {
+        return out;
+    }
+    let turn = T::atan2(T::cst(s) * out, T::cst(s) * along);
+    if len.val() < MIN_LINE_LEN { turn * len / T::cst(MIN_LINE_LEN) } else { turn }
+}
+
+/// Columns of `runs_on`: (P, C, A, B), K = (s) — `tangent_arc_line`'s: the point a line and an arc
+/// share, the arc's centre and the line's ends.  `runs_on3`'s turn, in the plane: nil where a walk
+/// leaves one in the direction it enters the other, half a turn where it doubles back, its cut
+/// (`tangent_arcs_at`).  Degree 0, radians.
+fn runs_on_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    let (r, d) = (sub2(vec2(v, 0), vec2(v, 2)), sub2(vec2(v, 6), vec2(v, 4)));
+    [turn_along(dot2(r, d), r[0] * d[1] - r[1] * d[0], k[0], dot2(d, d).sqrt())]
+}
+
 /// Columns of `tangent_line_circle3`: (A, B, C, r, du, dv), K = (side) — the line's ends' hidden
 /// points, the round's centre's, its radius and its plane's axes.  `n̂·(A − C)` and `n̂·(B − C)`,
 /// the line in the round's plane, then `((B − A) × (C − A))·n̂ / |B − A| − side·r`: the centre a
@@ -3685,6 +3724,19 @@ fn tangent_circles_at_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
     let l = dot2(w, w).sqrt();
     let l = if l.val() > MIN_LINE_LEN { l } else { T::cst(MIN_LINE_LEN) };
     [(u[0] * w[1] - u[1] * w[0]) / l]
+}
+
+/// Columns of `tangent_arcs_at`: (p, a, b), K = (s) — the point two arcs share, and their centres.
+/// The turn from the first's radius to `p` onto `s` times the second's, `s` +1 where one arc ends
+/// at `p` and the other starts there, −1 where both do the same: nil where a walk leaves one arc
+/// in the direction it enters the other, and half a turn where it doubles back, which
+/// `tangent_circles_at` cannot tell apart.  Its cut stands at that cusp, the pose farthest from
+/// the solution, so a descent runs away from it (`wrap_turn`).  Degree 0, radians.
+fn tangent_arcs_at_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    let (p, a, b) = (vec2(v, 0), vec2(v, 2), vec2(v, 4));
+    let (u, w) = (sub2(p, a), sub2(p, b));
+    let s = T::cst(k[0]);
+    [T::atan2(s * (u[0] * w[1] - u[1] * w[0]), s * dot2(u, w))]
 }
 
 /* -- a point carried by a map (#357) --------------------------------------------------------
@@ -4010,6 +4062,9 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("tangent_line_circle3", tangent_line_circle3_rows, n_res: 3, n_par: 16, degree: 1, n_const: 1),
     num_kernel!("point_on_turned_line", point_on_turned_line_rows, n_res: 1, n_par: 18, degree: 1, n_const: 0),
     num_kernel!("point_on_turned_round", point_on_turned_round_rows, n_res: 1, n_par: 16, degree: 1, n_const: 0),
+    num_kernel!("tangent_arcs_at", tangent_arcs_at_rows, n_res: 1, n_par: 6, degree: 0, n_const: 1),
+    num_kernel!("runs_on3", runs_on3_rows, n_res: 2, n_par: 18, degree: 0, n_const: 1),
+    num_kernel!("runs_on", runs_on_rows, n_res: 1, n_par: 8, degree: 0, n_const: 1),
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

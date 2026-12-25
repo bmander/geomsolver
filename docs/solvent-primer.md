@@ -603,7 +603,10 @@ ROUND  ::= round(r: E)  |  '(' NAME ':=' round(r: E) ')'
 **`->` states that two links share a boundary point; nothing else does.** Threading runs left to
 right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
 
-- `->` alone is a plain corner; `-> tangent` is a corner also tangent there (the regular at-form).
+- `->` alone is a plain corner; `-> tangent` is a corner the walk **runs on** through: it leaves one
+  link in the direction it enters the next (0.273), between a line and an arc or between two arcs,
+  whatever the hints say. A walk that doubles back there, a cusp, is written as a plain corner with
+  the tangency beside it, `k1 -> k2` and `k1 tangent(at: P) k2`, which holds either way.
 - The shared point may be named by either side (or both, agreeing) or by neither, and then the
   chain mints it: `(l1 := line) -> (l2 := line)` is two lines and three points.
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
