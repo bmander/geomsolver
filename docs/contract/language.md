@@ -454,7 +454,10 @@ its own (`ListedFaces::through`): the figures a report prints a place to, so a p
 says so with another condition.  **A selection of nothing is said**: a point on none of the faces a
 statement asked it of, where the drawing is solved, is **W122** there, with how far the nearest is
 (`at_solve::off_every_face`) — never where a block was made by it (`p not in a`), nor where a face
-is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.
+is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.  **A path past a face names
+none (#993)**: `a.side`, or any step past a whole face's name, on either side of an `in` is E103
+naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
+and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got

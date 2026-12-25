@@ -2769,7 +2769,8 @@ document's root:
   ```
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
-  far off the nearest is; one on an edge is on both its faces. A face of a given body cannot yet be
+  far off the nearest is; one on an edge is on both its faces. Name the face itself: `p in a.side`
+  is E103, for a path past a face names none. A face of a given body cannot yet be
   deleted or moved (#993 stage 4), and a face path over it that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.
