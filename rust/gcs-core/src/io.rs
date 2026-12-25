@@ -51,6 +51,12 @@ fn ref_from_json(sk: &Sketch, j: &Json, what: &str) -> Result<EntRef, String> {
     }
     let kind = EntKind::from_wire(a[0].as_str())
         .ok_or_else(|| format!("unknown {what} kind {:?}", a[0].as_str()))?;
+    // a curve is a component's, and no sketch's JSON ever held one: what says so of a file is not
+    // that its number is wrong (#6)
+    if kind == EntKind::Curve && sk.count(kind) == 0 {
+        return Err("it relates something to a curve, and the JSON of a sketch holds none: only \
+            the source it was drawn from has the curve's component".into());
+    }
     Ok(EntRef::new(kind, index(a[1].as_i64(), sk.count(kind), what)?))
 }
 
