@@ -1192,7 +1192,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   `SolidDef::legs` is the one reading: a family over one path is one leg.  `family::march` steps
   each leg over its own part (`leg_part`) — the first from its drawn station, **each later one
   from its first station, its part started where the last leg ended** (`carry_over`: points put
-  at the same place in space, planes in the same pose, radii the same), so the drawing's branch
+  at the same place in space, their lifts on them, planes in the same pose, radii the same: a lift
+  left where the leg was seeded is brought over by the solve, which turned a rated frame 0.02 mm at
+  a bar's corner), so the drawing's branch
   on the first link is carried along the chain — settles the samples across every leg, reads
   only the family's own ends as limits (a joint that will not solve is refused), shifts each
   leg's stations by its index, judges the whole run and densifies leg by leg; the joint station,

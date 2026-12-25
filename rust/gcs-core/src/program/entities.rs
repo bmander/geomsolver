@@ -1692,33 +1692,37 @@ fn stated_place(sk: &Sketch, c: &crate::constraints::Constraint) -> Option<[f64;
     use crate::constraints::{Arg, CKind};
     let (Arg::Ent(on), t) = (c.args.get(1)?, c.args.get(2)?) else { return None };
     if !matches!(c.kind, CKind::PointOnTraced | CKind::PointAlongLine | CKind::PointAlongLine3
-        | CKind::LineFraction | CKind::ArcFraction | CKind::PointOnSpline) {
+        | CKind::PointAlongArc | CKind::PointAlongArc3 | CKind::PointOnSpline) {
         return None;
     }
     let t = match t {
         Arg::Param(t) => Some(&sk.params[*t as usize]).filter(|q| q.fixed)?.value,
         _ => t.num(),
     };
+    let flat = |p: usize| sk.points[p].z.is_none(); // a round or a spline is read in its plane
     match c.kind {
         CKind::PointOnTraced => {
             crate::traced::reading(sk, on.i(), [t, 0.0], crate::traced::Need::Point)
                 .map(|r| r.position)
         }
-        CKind::PointAlongLine | CKind::PointAlongLine3 | CKind::LineFraction => {
+        CKind::PointAlongLine | CKind::PointAlongLine3 => {
             let l = &sk.lines[on.i()];
             let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
             Some(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t))
         }
-        CKind::ArcFraction => {
+        CKind::PointAlongArc | CKind::PointAlongArc3 => {
             let (of, (a, b)) = (sk.arcs[on.i()].center as usize, sk.arc_angles(on.i()));
             let turn = if sk.arc_runs_back(on.i()) { b - (b - a) * t } else { a + (b - a) * t };
             let (sin, cos) = turn.dsin_cos();
-            let (r, (x, y)) = (sk.radius_value(*on), sk.point_xy(of));
-            Some(sk.world_in(sk.plane_of(of), (x + r * cos, y + r * sin)))
+            // (its radius by the point it starts at: the number is the solve's to settle)
+            let (x, y) = sk.point_xy(of);
+            let (sx, sy) = sk.point_xy(sk.arcs[on.i()].start as usize);
+            let r = (sx - x).hypot(sy - y);
+            flat(of).then(|| sk.world_in(sk.plane_of(of), (x + r * cos, y + r * sin)))
         }
         CKind::PointOnSpline => {
             let of = sk.splines[on.i()].ctrl[0] as usize;
-            Some(sk.world_in(sk.plane_of(of), crate::curve::point_at(sk, on.i(), t)))
+            flat(of).then(|| sk.world_in(sk.plane_of(of), crate::curve::point_at(sk, on.i(), t)))
         }
         _ => None,
     }

@@ -6,10 +6,12 @@ keep the spellings of their day.
 
 **[0.334] A point stated at a place on any path starts there.** A point nothing seeds, stated at a
 known place on a line, an arc or a spline (`m coincident(t == 0.3) g`), starts at that place, as one
-on a traced curve has since 0.278. So a station of `std.stations` starts standing on its guide, and a
-sketch on the end of a loft along a spline stays where it was drawn; through 0.333 the solve swung
-the station into place and carried the sketch with it. What a drawing states is unchanged, but where
-it has several solutions the one found may be another.
+on a traced curve has since 0.278. So a station of `std.stations` starts standing on its guide. A
+sketch on the end of a loft along a spline stays where it was drawn, where the solve swung the
+station into place and carried the sketch with it; and `OnArc`'s plane has its `u` running out from
+the arc's centre, as it says, where through 0.333 it could come to run in, and a section on it half
+round. A place bounded, `t in (0.2, 0.4)`, is no one place, and such a point starts where it did.
+What a drawing states is unchanged, but where it has several solutions the one found may be another.
 
 **[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
 on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
