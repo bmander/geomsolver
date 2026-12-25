@@ -443,8 +443,9 @@ pub(super) fn keyword_names(toks: &[(Tok, Span)], i: usize) -> bool {
         Some(Tok::P('(' | ':') | Tok::Define | Tok::Arrow) => return false,
         _ => {}
     }
-    // the joint after it, its words read past to where a marker would thread it: the first a
-    // joint's whatever it stands before, `line distance(3mm) line`
+    // the joint after it, its words read past to where a misplaced marker would stand (the
+    // parser's refusal, `second_marker`, is then the one message): the first a joint's whatever
+    // it stands before, `line distance(3mm) line`
     let mut j = i + 1;
     while word_at(toks, j).is_some_and(|w| joint_word(w)
         && (j == i + 1 || !opens_link(w, link_word(toks, past_args(toks, j)))))

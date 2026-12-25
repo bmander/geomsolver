@@ -13,14 +13,18 @@
 //! roll carries the point back to the face's plane; a screw's face in a plane holding its axis (a
 //! thread drawn through it) is reached once a turn, so the rolls a turn apart that could carry the
 //! point back into it are read and the least taken.  Either way the point is within the sweep
-//! where such a roll is in the interval and the point carried back is in the face.  A turn is read
-//! about the line in the face's plane as before (`region::general`); it is built here too, so an
-//! interval that does not begin at nothing is exact.
+//! where such a roll is in the interval and the point carried back is in the face.  A turn about a
+//! line in the face's plane is read as before (`region::general`); it is built here too, so an
+//! interval that does not begin at nothing is exact.  **A turn about a line off it** (#49 item 8)
+//! carries each point back to the plane twice a turn, at two points mirror images in the plane
+//! through the line square to the face's: a face on one side of that plane is met there once, and
+//! is read there (`Round`).
 //!
 //! Refused, with its reason, where the sweep would meet itself or has no volume: a screw's face
 //! leaning on its axis, one through the axis that reaches it or — carried more than a turn — spans
-//! as much as the screw rises a turn, a slide along the face's own plane, a turn about a line off
-//! it.
+//! as much as the screw rises a turn, a slide along the face's own plane, a turn about a line
+//! square to it, and one about a line off it whose face reaches the plane through the line square
+//! to its own, where the two sides sweep one place.
 use crate::brep::geom::Carry;
 use crate::brep::recipe::Writer;
 use crate::model::{RegionShape, Sketch, SolidDef};
@@ -36,7 +40,7 @@ type V = [f64; 3];
 
 /// A face carried over an interval of a constant twist: the face, the motion and its screw (a turn
 /// of no advance, a slide of no ratio), the interval of the roll in order (radians), and how the
-/// motion crosses the face's plane — none for a turn, whose field `general` reads.
+/// motion crosses the face's plane — none for a turn about a line in it, whose field `general` reads.
 #[derive(Clone, Debug)]
 pub struct Carried {
     pub face: u32,
@@ -48,11 +52,41 @@ pub struct Carried {
 
 /// How a screw's or a slide's path crosses the section's plane: once (`Level`: a slide's crossing
 /// plane, a screw's plane square to its axis), or once a turn where the plane holds a screw's axis
-/// (`Axial`: the half-plane the section lies in and its reach there).
+/// (`Axial`: the half-plane the section lies in and its reach there), or a turn about a line off the
+/// plane holds each point's circle to it (`Round`).
 #[derive(Clone, Copy, Debug)]
 enum Crossing {
     Level,
     Axial(Axial),
+    Round(Round),
+}
+
+/// A turn's section off the line it turns about: which side of the plane through the line square to
+/// its own it stands, how near that plane it comes and the heights it spans (`field::section_span`).
+fn round(sk: &Sketch, face: u32, b: &Basis, screw: &Screw) -> Result<Round, String> {
+    let (n, d) = (b.normal(), screw.axis);
+    let square = crate::space::cross(d, n);
+    if crate::space::norm(square) <= 1e-9 {
+        return Err("a face turned about a line square to its plane slides on itself and sweeps no \
+            volume".into());
+    }
+    let out = crate::space::unit(square);
+    let [across, heights] =
+        crate::solid::field::section_span(sk, face as usize, screw.origin, [out, d])?;
+    let tol = 1e-9 * (1.0 + across[0].abs().max(across[1].abs()));
+    let (out, near) = if across[0] > tol {
+        (out, across[0])
+    } else if across[1] < -tol {
+        (out.map(|x| -x), -across[1])
+    } else {
+        return Err("a face turned about a line off its plane stands clear of the plane through \
+            the line square to its own, on one side of it: past it, its sweep meets itself".into());
+    };
+    let up = crate::space::cross(d, out);
+    let (nd, nf) = (dot(n, d), dot(n, up));
+    // how far off the line the plane stands, across `up`, at the height `h`: `lift + lean h`
+    let (lift, lean) = (dot(n, sub(b.o, screw.origin)) / nf, -nd / nf);
+    Ok(Round::new([out, up, d], near, heights, [lift, lean]))
 }
 
 /// A screw's section in a plane holding its axis: the half-plane it lies in, how near the axis it
@@ -100,11 +134,14 @@ fn swept(sk: &Sketch, solid: usize) -> Option<(u32, [f64; 2], u32)> {
 
 impl Carried {
     /// Face `face` under motion `m` over the interval `roll` of its roll, where `m` advances — a
-    /// screw or a slide, whose field this reads: `None` for a turn as for any motion no constant
-    /// twist, else the sweep or why it is refused.
+    /// screw or a slide — or turns it about a line off its plane, whose field this reads: `None` for
+    /// a turn about a line in it as for any motion no constant twist, else the sweep or why it is
+    /// refused.
     pub fn advancing(sk: &Sketch, m: u32, roll: [f64; 2], face: u32)
         -> Option<Result<Carried, String>> {
-        twist(sk, m).filter(|s| !s.is_turn()).map(|s| Carried::checked(sk, m, s, roll, face))
+        let f = sk.faces.get(face as usize)?;
+        let within = |s: &Screw| super::defined::lies_in(&super::reads::face_basis(sk, f), s.origin, s.axis);
+        twist(sk, m).filter(|s| !(s.is_turn() && within(s))).map(|s| Carried::checked(sk, m, s, roll, face))
     }
 
     /// Region solid `solid`, where its one term is a face carried over an interval of a constant
@@ -124,11 +161,10 @@ impl Carried {
         }
         let across = dot(b.normal(), screw.axis).abs();
         let crossing = if screw.is_turn() {
-            if !super::defined::lies_in(&b, screw.origin, screw.axis) {
-                return Err("a face swept by a turn is read point by point where the line it turns \
-                    about lies in the face's plane".into());
+            match super::defined::lies_in(&b, screw.origin, screw.axis) {
+                true => None,
+                false => Some(Crossing::Round(round(sk, face, &b, &screw)?)),
             }
-            None
         } else if screw.is_slide() {
             if across <= 1e-9 {
                 return Err("a face slid along its own plane sweeps no volume: a slide sweeps a \
@@ -170,7 +206,7 @@ impl Carried {
         Carry::Screw { center: s.origin, axis: s.axis, angle: s.ratio * run, advance }
     }
 
-    /// The field's reading of the sweep (a screw's or a slide's: a turn's is `general`'s): the
+    /// The field's reading of the sweep (that of a turn about a line in the plane is `general`'s): the
     /// section's plane and region, and the planes the sweep is within.
     pub(crate) fn reading(&self, sk: &Sketch) -> Result<Reading, String> {
         let Some(crossing) = self.crossing else {
@@ -207,11 +243,7 @@ impl Carried {
         }
         let normal = b.normal();
         let frame = crate::brep::geom::Frame::about(s.origin, s.axis);
-        let axial = match crossing {
-            Crossing::Level => None,
-            Crossing::Axial(a) => Some(a),
-        };
-        Ok(Reading { carried: self.clone(), axial, basis: b, normal, frame, region, planes })
+        Ok(Reading { carried: self.clone(), crossing, basis: b, normal, frame, region, planes })
     }
 }
 
@@ -247,16 +279,18 @@ pub fn face_names(sk: &Sketch, solid: usize) -> Option<Vec<String>> {
     Some(v)
 }
 
-/// **A screw's or a slide's sweep read point by point**: negative within it.  A point's path
+/// **A sweep read point by point** (a screw's, a slide's, a turn's about a line off the face's
+/// plane): negative within it.  A point's path
 /// crosses the section's plane at one roll (`Crossing::Level`), or once a turn into the half-plane
-/// the section lies in (`Crossing::Axial`); it is within the sweep where such a roll is in the
+/// the section lies in (`Crossing::Axial`) or on the side of the line it stands on
+/// (`Crossing::Round`); it is within the sweep where such a roll is in the
 /// interval and the motion carries it back there into the face — the region's value at the point
 /// carried back, or how far along its path the roll falls outside the interval, the least over the
 /// rolls that could carry it into the face.
 pub(crate) struct Reading {
     carried: Carried,
-    /// An axial crossing's half-plane and the section's reach in it; none for a level one.
-    axial: Option<Axial>,
+    /// How the motion crosses the section's plane, with its reach there.
+    crossing: Crossing,
     basis: Basis,
     /// The section's plane's normal, and the frame about the screw's axis its angles are read in.
     normal: V,
@@ -283,13 +317,54 @@ impl Reading {
     /// The reading at `p`: negative within the sweep.
     pub fn value(&self, p: V) -> f64 {
         let s = &self.carried.screw;
-        match &self.axial {
-            None => {
+        match &self.crossing {
+            Crossing::Level => {
                 let rate = dot(self.normal, s.axis) * (s.advance / TAU);
                 self.at(p, dot(self.normal, sub(p, self.basis.o)) / rate, rate.abs())
             }
-            Some(a) => self.through_axis(a, p),
+            Crossing::Axial(a) => self.through_axis(a, p),
+            Crossing::Round(r) => self.about_line(r, p),
         }
+    }
+
+    /// **A turn's reading at `p`, its line off the section's plane: finite everywhere and
+    /// one-Lipschitz**, as `through_axis`'s.
+    ///
+    /// `p` at the height `z` and the radius `ρ` turns through the plane where it stands
+    /// `s = lift + lean z` across the line, so `x = √(ρ² − s²)` out along it, on the section's
+    /// side.  Read there with `z` held to the heights the section spans and `x` no less than
+    /// `inner`, half how near the section comes, the point moves at most `stretch` a length, and the
+    /// section's value and how far `x` falls short of the section are taken over that; past the
+    /// heights the reading is no less than the way past them.
+    ///
+    /// Through part of a turn the roll that carries the plane's point to `p` is `p`'s angle less that
+    /// of the point, `atan2(s, x)`, and how far it falls outside the interval is read as an arc at
+    /// the radius (`arc`) where it too is one-Lipschitz — for `ρ` of `inner` or more: within that the
+    /// section's reading is `floor` or more, and the arc is taken no greater than it.
+    fn about_line(&self, r: &Round, p: V) -> f64 {
+        let s = &self.carried.screw;
+        let q = sub(p, s.origin);
+        let [x, y, z] = r.axes.map(|a| dot(q, a));
+        let h = z.clamp(r.heights[0], r.heights[1]);
+        let off = r.lift[0] + r.lift[1] * h;
+        let out = (x * x + y * y - off * off).max(r.inner * r.inner).sqrt();
+        let at: V = std::array::from_fn(|k| s.origin[k] + out * r.axes[0][k] + off * r.axes[1][k]
+                                        + h * r.axes[2][k]);
+        let (u, v) = self.basis.view_coords(at);
+        let section = self.region.value([u, v]).max(r.near - out) / r.stretch;
+        let section = if z == h { section } else { section.max((z - h).abs()) };
+        let [a, b] = self.carried.roll.map(|t| t * s.ratio);
+        let (a, b) = (a.min(b), a.max(b));
+        if b - a >= TAU - 1e-12 {
+            return section;
+        }
+        let turned = (y.datan2(x) - off.datan2(out) - a).rem_euclid(TAU) + a;
+        let past = if turned <= b {
+            -(turned - a).min(b - turned)
+        } else {
+            (turned - b).min(a + TAU - turned)
+        };
+        section.max((r.arc * past).min(r.floor))
     }
 
     /// **An axial crossing's reading at `p`: finite everywhere and one-Lipschitz**, as every term
@@ -416,5 +491,37 @@ impl Axial {
         } else {
             q - (q / (2.0 * self.inner)).min(1.0) * (self.inner - rho)
         }
+    }
+}
+
+/// **A turn's crossing as its reading takes it** (`Reading::about_line`): the way out along the
+/// section's plane from the line, the way across and the line's own (`axes`), how near the plane
+/// across the section comes and the heights it spans, how far across the plane stands at nothing and
+/// how much further a length up the line (`lift`), the least way out read (`inner`), the stretch a
+/// point's place in the plane is taken over, the radius the roll past the interval is an arc at, and
+/// the section's least reading within `inner` of the line.
+#[derive(Clone, Copy, Debug)]
+struct Round {
+    axes: [V; 3],
+    near: f64,
+    heights: [f64; 2],
+    lift: [f64; 2],
+    inner: f64,
+    stretch: f64,
+    arc: f64,
+    floor: f64,
+}
+
+impl Round {
+    fn new(axes: [V; 3], near: f64, heights: [f64; 2], lift: [f64; 2]) -> Round {
+        let inner = 0.5 * near;
+        // the furthest across the plane stands over the heights, against the least way out
+        let far = heights.map(|h| (lift[0] + lift[1] * h).abs()).into_iter().fold(0.0, f64::max);
+        let steep = far / inner;
+        // the place `(x, s, z)` against `ρ` and against `z`
+        let stretch = ((1.0 + steep * steep)
+            + (1.0 + lift[1] * lift[1] * (1.0 + steep * steep))).sqrt();
+        Round { axes, near, heights, lift, inner, stretch, arc: inner / (1.0 + stretch),
+                floor: (near - inner) / stretch }
     }
 }

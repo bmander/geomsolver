@@ -120,18 +120,37 @@ where a rule came from.
     τ)`, `coincident(at: τ)`, an envelope's and a meshing's `from:`/`to:`, `solid(… over …)` and a
     curve written bare (`k := leg.toe over …`). The corpus is written in the new spellings and no
     solved value moved.
-- **A joint's value** (#391 S3, [0.141]): a jointed frame stands at an instant of the roll,
-  `fix(value == τ) f` beside its ratio and advance (`constraints::JOINT_VALUE`; the parser keeps
+- **A joint's value** (#391 S3, [0.141]; its movement since #398 D, [0.332]): how far the joint has
+  moved from where it is drawn, `fix(value == v) f` (`constraints::JOINT_VALUE`; the parser keeps
   the slot's text as `Arg::Dim`, so the flattener settles it as a dimension and it may read a face
-  family's running number, read again at every station, or a declared unknown).  Its joint is
-  turned `ratio · τ` and risen `advance · τ / 360°` from where it is drawn — linear in `τ`, ratio
-  and advance its slopes — and a frame stating none stands at rest, `0deg`
-  (`motions::value_of`).  The value is no number of the frame's and states no row:
+  family's running number, read again at every station, or a declared unknown): the angle turned of a
+  turn and of a screw, whose travel is its advance by it, and the length gone of a slide.  A frame
+  stating none stands at rest.
+  - **Stated once** (`program::joint_values`, E040): beside a ratio other than 1 or a slide's
+    advance the movement is said twice, and an Angle for a slide says none; each is refused with
+    what to leave out and the value that then says the same, so no document written before 0.332
+    changes what it means in silence.  A joint word whose number is read only as a slot of a `fix`
+    may leave it out (`f turns l`, `f slides l`; `flatten/words.rs`), and the slot goes with it.
+  - **Read in a dimension**: `a.value`, kept in the text by the flattener
+    (`Expansion::joint_reads`) and written in as the text of `a`'s value before anything reads a
+    number, so a row, a placed solid, a drive's law and an instant followed work out one text.
+    Joints reading one another are a linear system `v = Mv + c`, solved here and by no unknown of
+    the drawing's; a system not linear or singular is E103.
+  - **As the shared roll runs**: a joint stating none moves by its ratio or advance, one stated
+    outright turns with the roll from its value, and one reading others moves at the rate of its
+    text in theirs, which is the node's ratio (or advance) `motions` lowers it by.  One with no such
+    rate — a slide stated outright, a value nonlinear in what it reads — is read where it stands
+    and refused over the roll (`motions::carried`).  A joint over a declared parameter reads only
+    joints stated over it (E103).
+  - **Gate**: `tests/joint_values.rs`.
+
+  The node keeps an instant of the roll within: its joint turned `ratio · τ` and risen `advance ·
+  τ / 360°`, `τ` the instant at which it has moved by its value (`motions::value_of`).  The value is no number of the frame's and states no row:
   `program::motions::values` reads it off the statement into `Resolver::values`, after the
   memberships and before any reading is built, and `motions::holding` hands the `fix` the rest of
   its slots; a reconcile reads it as no gauge, so a gesture never takes the statement out
-  (`a_joints_value_survives_a_reconcile`).  An Angle, checked there once (E103, as is a declared
-  parameter read in it); refused: a value of anything but a jointed frame (E080), one given twice
+  (`a_joints_value_survives_a_reconcile`).  An Angle, or a slide's Length, checked once (E103);
+  refused: a value of anything but a jointed frame (E080), one given twice
   (E040), a frame with a value riding on another, and one a frame rides on (E080, naming
   `n := base in f`) — a frame declared in its block rides on it no more (#823, below).  What its
   `in` block draws stands where the value puts it (#398 B, below); through [0.144] anything drawn
@@ -332,6 +351,29 @@ where a rule came from.
     coordinates, a held number), as they stand (`CurveE::values`).  A row reading `t` is its kind's free twin over a tape of its text, as a
     component trace's dimension over its formal is.  The traced point is no column of the curve
     (`Sketch::entity_params` leaves a followed curve's argument out).
+  - **What the moving rows leave free is set aside** ([0.328], `followed::placed`): a point held to
+    the trace at an instant and tied to the mechanism besides (`y coincident(t == 90deg) path`,
+    `swung := line(d, y)`, `ground angle(100deg) swung`) is joined to the block through the pin
+    they share, and only the held relation places it.  The under-determined part of the block's
+    Dulmage–Mendelsohn decomposition is no part of the locus, so no row kept reads a number set
+    aside; a relation at an instant is stated so, and there is no `when` of one.
+    `tests/followed_held.rs`'s `a_ground_solves_so_the_rocker_stands_at_an_angle_at_an_instant`.
+  - **And so is what only hangs on the point** ([0.335], `followed::upstream`): of what is left,
+    the lowering keeps the rows the traced point is worked out from — each number given an equation
+    of its own, the first written first, and the rows followed back from the point through what they
+    read — so a frame on the coupler, or a part drawn about the point that says something twice,
+    neither spends the numbers a curve reads (`tape::MAX_VARS`) nor leaves the body no square
+    system.  A row that says again what the kept ones say is kept, and the body refused.
+    `tests/followed_frames.rs`'s `what_hangs_on_a_traced_point_is_no_part_of_its_trace`.
+  - **A point carried to an instant is no part of a march** ([0.335], `Still::carried`): `y := m
+    at(under: f) τ` is held to the trace of a point `f` holds, so while that point stands still in
+    `f` its contact is the same at every instant, and is set aside like any still block: `y` keeps
+    its numbers to the bit.  Each station judges it (`Still::strayed`, to the solve's own reach): a
+    point that moves in the frame, as a ground point does in a coupler's, puts its contact among
+    the readers and the march is made again — carried then from where each station stands, right and
+    slow, since each solves a contact that marches the linkage itself.
+    `tests/followed_frames.rs`'s `a_point_a_coupler_carries_is_where_its_pose_puts_it` and
+    `a_ground_point_a_coupler_carries_goes_from_where_the_drawing_stands`.
   - **One solve** (the issue's order question, decided): the locus is anchored where the drawing
     stands, at the instant `t` is held (`Sketch::curve_home`), its pose the drawing's own, so a
     solve holding a relation to the trace solves the drawing there and the trace from there
@@ -345,8 +387,8 @@ where a rule came from.
   - **Stated late** (`program::elaborate`'s `held_to_followed`): a relation naming a followed
     point is stated after every other row, once `expr::evaluate` has bound the unknowns their
     numbers read; the point is lowered then, and the numbers worked out again.  **Refused**
-    (E061, and `validate` wherever the curve is not lowered): what moves leaving free a number it
-    places (a coordinate solved through the trace is declared as a number instead, `param l:
+    (E061, and `validate` wherever the curve is not lowered): what moves leaving free the traced
+    point (a coordinate solved through the trace is declared as a number instead, `param l:
     Length`), stating more rows than it places, a row with no static kernel (a curve contact, a
     derivative), a number no point, circle or arc owns, a turned copy's, a traced point that does
     not move, nothing reading `t`, and more than `tape::MAX_VARS` outer numbers or the locus's own
@@ -363,8 +405,7 @@ where a rule came from.
     Jansen's leg went with its free crank (#398 L).
 - **General drives** (#391 S5, [0.143]): a joint's value that reads a declared parameter
   *drives* the frame by it — the value is a law, any expression of the parameter, and the frame
-  stands at its joint turned `ratio · law(θ)` and risen `advance · law(θ) / 360°` at the roll
-  `θ`.
+  stands at its joint moved by `law(θ)` at the roll `θ` (a screw risen `advance · law(θ) / 360°`).
   - **One clock**: a reading of the frame's motion over the roll reads the roll as that parameter,
     so the joint stands at the law's value of the roll rather than at the roll — a value of `t`
     alone is the frame undriven.  Stage 3's rule for a value that reads none stands: the joint
@@ -532,6 +573,16 @@ where a rule came from.
     directly, `ω = T × T′ + τ |C′| T`.  `at` carries the rate (`envelope::Motion::of_parts`), `pose_at`
     the pose; an inverse is the step undone (`back`).  No constant twist: `screw`, `turning`,
     `sliding`, `in_plane`, `in_frame`, `instantaneous` and `NormalVelocity` refuse it.
+  - **Swept, a frame along an arc or a circle is the turn it is** (#880 K1, `guide::turn`): a
+    sweep under it over a roll within the path is carried along the turn about the arc's axis,
+    over the roll read from the frame's home (`Family::swept_over`), so its tool cuts by every
+    road a turn's does.  A roll past the path's ends is left as it was, the frame standing nowhere
+    there.  Gate: `guided_frames::a_pin_carried_along_an_arc_cuts_exactly`.
+  - **A solid's roll under one says its unit** ([0.342], #880, `solids::build::said_in_an_angle`):
+    a bound or a pose written as a bare number other than 0 is E103, naming the radian to write,
+    where the motion is a frame along a path, its inverse, or a relative motion of one
+    (`follows_path`).  Read in degrees, as a turn's is, it stopped a 57th of the way along.  Gate:
+    `guided_frames::a_bare_number_of_a_paths_roll_is_refused`.
   - **Enclosed over a stretch** (`Along::stretch`): samples a step `w` apart, every point within
     `|C′|·w/2` of one and every turn within `|ω|·w/2`, `|C′|` and `|C″|` bounded over the whole
     path for certain — a line's and an arc's exactly, a polynomial spline's off its hodographs'
@@ -666,7 +717,7 @@ where a rule came from.
     relation); the bodies are evaluated where they stand, so a scrub re-evaluates every moving
     part's.
 - **A frame the drawing moves** (#398 F, [0.150], `motion/track.rs`): a frame with axes and no
-  joint, riding on none, placed by relations on geometry the drawing moves as a declared parameter
+  joint, placed by relations on geometry the drawing moves as a declared parameter
   runs (`coupler := std.Turned(b, c) in std.front`), is a motion over it — so a sweep, an envelope
   and a placement read the followed drawing as they read a joint.
   - **Minted where a reading runs over a declared parameter** (`motions::frame_motion`'s `over`,
@@ -709,15 +760,68 @@ where a rule came from.
     in the plane — the same fit, read in `taylor::Jet`, `φ = 2 atan2(z, w)`.  A motion leaving the
     plane (a turn about another axis, the origin off its level) is E080 after the solve
     (`program::solid_diagnostics`), and draws nothing.
-  - **Refused**: a relation the solve holds reading it — a point carried at a roll (E080 in
-    `relations`, `envelope::held` behind it, `motion::unread_march`'s words), a relation held to
-    a profile generated under one (`constraints::validate`); a graft carries none.
+  - **A point carried by one** ([0.335], `program/moved_points.rs`) is written out in what a
+    followed drawing is held to by, since no row reads the march: a **twin** of the point drawn in
+    the frame's own coordinates (`Sketch::draw_held`), tied to it where the drawing stands (so it is
+    carried from there, as a placed solid is by `Track`); the twin's trace in space, lowered
+    (`followed::lower`'s `held`) with the twin's three numbers among its columns, after the free
+    values; and a point on that trace at the instant, which the relation is stated of — three rows
+    in space, and for a point drawn in a view at a stated instant its two there (`CKind::Level`
+    along each of the view's axes), as a joint's `CarriedPointIn` is.  A trace serves every instant
+    one point is read at under one frame.  Every followed point is lowered before any twin is tied
+    (`elaborate::held_to_followed`), so no body is lowered over a tie.  None of it is declared,
+    drawn or reported (`Sketch::carried_owned`, in `undrawn` and past `reconcile`).
+  - **A frame riding on one** ([0.348], `motions::Leg`, `legs`): a path of frames
+    ([frames.md](frames.md)) is read as legs, outermost first — a run of joints, or a frame the
+    drawing moves.  Where such a frame stands is already where the drawing puts it, whatever it
+    rides on, so of several before a joint only the **innermost** carries it: `[coupler, wheel]` is
+    `C(τ)·J(τ)`, `J` about its axis where the drawing now stands, and `[coupler, wheel, grip]` is
+    `C·J·C⁻¹·G` where the drawing moves `grip` as well.  Seen from another path, `o⁻¹·s`, what the
+    two share is left out (`motions::parted`), so the wheel seen from its coupler is its joint, a
+    constant twist that reads no march.
+    - **Which frames the drawing moves is known once its rows are stated** (`followed::moves`): one
+      some number of whose origin or axes is worked out, by the matching `upstream` reads, from a
+      row reading the parameter.  A number something moving is only held to is worked out from none
+      of it.  Until then a reading through a frame it may move (`motions::movable`: axes, no joint,
+      not held outright) is a motion node of its own (`motions::borne`, `Resolver::borne`), its
+      joints' alone, and `motions::settle` makes it its legs composed.  Where the parameter moves
+      none of the path's frames the node is left as its joints', so a document that declares a
+      parameter beside a seated gear reads the gear's turn as if it declared none.
+    - A face swept over a roll of the set's own (`some r in (a, b)`) is not read over the parameter
+      (`relations::swept_term`): the joint turns by `r`, the drawing standing where it is
+      (`a_face_swept_over_its_own_roll_leaves_the_coupler_standing`).  One swept over the parameter
+      stays the region its set says until its motion is settled, and only then is read as the
+      revolution it may be (`defined::recognised`).
+    - A profile in the plane is cut again under the settled motion (`Resolver::profiles`).
+    - **A carried point** goes a leg at a time (`moved_points::Plan`): a run of joints is a joint's
+      carried point to a place minted on the way, a frame the drawing moves the twin, the trace and
+      the point on it, and one undone the same with its ends changed about, `y` where `C(τ)·y` is
+      the place the leg starts at.  The relation is stated of the last.  It is **seen from another
+      moving frame** so.  Every trace is still lowered before any twin is tied.
+  - **Refused**: a point read by several motions at an instant the solve is left to find (E080,
+    `moved_points::plan`: a joint's roll and a place along a trace are not one unknown); an
+    envelope in space the solve holds to, a prism's side or a meshing under a frame riding on one
+    (E080, `motions::settle`, `motion::unread_march`'s words); one at an instant outside the
+    parameter's interval (E080, `motion::past`, a placed solid's words); a relation held to a
+    profile generated under one (`constraints::validate`); a graft carries none.
   - **A trace in space**: `trace(m over t)` of a point in space is no longer E060
     (`entities::drawn_in_planes`): `Sketch::followed_world` is where the drawing puts it at
     `CURVE_STEPS` instants, in the world (`Caches::traced3`, against the march by identity and
     the stretch), drawn by
-    `overview::scene3d` and in no view (`followed_points` reads none); held to by nothing yet
-    (`followed::lower`).
+    `overview::scene3d` and in no view (`followed_points` reads none).
+  - **Held to in space** ([0.329]): a relation naming one lowers it to a **traced body**
+    (`followed::lower`'s `space`), the same block a planar one's locus is made of — the rows that
+    move with `t`, the free values their columns — over whatever unknowns move, a point's lift
+    among them.  The body is a `TracedE` whose one argument is the followed curve and whose `pose`
+    is those unknowns; the name reads it, so its contacts are a curve in space's (a point, in space
+    or in a plane, a line tangent, a rate) and it is drawn once, by the march's points
+    (`overview::traced_polyline`).  **It is carried from where the drawing stands**
+    (`traced::Body::posed`, `View::carried`): solved at the home from the pose, both read off the
+    sheet at every compile (`traced::consts_of`), and stepped to a place along its tangent, each
+    correction judged one of the same branch's or the step halved — never solved from seeds, since
+    the drawing is what picks the branch.  The last few readings are kept against every number they
+    read, so a Jacobian marches nothing its residual did.  A graft carries it unlowered, as a
+    planar one's.
   - **Gate**: `tests/followed_frames.rs` — a frame on a four-bar's coupler carrying the coupler's
     midpoint along the closed form (1e-8) and its direction with the coupler's, its rate against a
     difference (1e-5); `MotionBounds` holding every sampled pose of 24 stretches and the speed
@@ -725,18 +829,31 @@ where a rule came from.
     distance against the closed form's (1e-6), cut from a plate; a ball placed at 90°; a roller on
     the coupler, its envelope square to the coupler curve at its radius and on the near side of
     the instant centre (1e-6); an RSSR's coupler midpoint traced in space against its closed form
-    (1e-8), drawn in the scene; the refusals.
+    (1e-8), drawn in the scene; a point held to it at an instant and at every station of the march,
+    the body's place and rate at each degree of the turn, a line tangent to it, where it crosses a
+    plane, and the coupler's length solved through it, their Jacobians against differences; a
+    point on the coupler and one on the ground carried to six instants of the turn against the
+    closed form's pose (1e-8), in a view by two rows, a plane whole, and the coupler's length and an
+    instant solved through one; the refusals.
+  - **Gate for what rides** ([0.348]): `followed_frames` again — a wheel on the coupler, five
+    points, a placed ball and a sweep each 5° of the turn against the closed form (1e-8)
+    (`a_frame_riding_on_a_coupler_turns_as_the_coupler_goes`); a frame with no axes and a point drawn
+    in the wheel's block (`what_a_couplers_block_holds_rides_on_the_coupler`); points seen from the
+    rocker, from a drum, and on a drum from the rocker
+    (`a_carried_point_is_seen_from_another_moving_frame`); the wheel seen from its coupler and an
+    idler on a frame at rest, each a constant twist (`a_wheel_seen_from_what_carries_it_is_its_joint`);
+    a roller's profile under the wheel (`a_profile_is_generated_under_a_wheel_on_a_coupler`).
   - **A rebuild** (`graft`) carries such a motion with its frame, and what is made under it, though
     the parameter is the source's alone: a copy says which it lacks until it is elaborated
     (`followed_frames::a_rebuilt_drawing_keeps_the_motion_of_a_frame_it_moves`).
   - **In the library**: `mechanisms/coupler_mill.sv`, a ball on the four-bar's coupler milling the
     coupler curve into a plate, its field held to the closed form's curve
     (`followed_frames::a_ball_on_a_coupler_mills_its_curve_into_a_plate`).
-  - **Not built**: a frame the drawing moves read by a relation the solve holds, a roll through a
+  - **Not built**: an instant several motions share solved for, a jointed frame whose own axes the
+    drawing moves (it is its joint's, about where that now stands), a roll through a
     body under one (the whole roll, `solid({ p | some t: p in tool at(under: f) t })` cut from a
     body,
-    reads the roll about 0), a frame riding on one, a
-    trace in space held to, and a meshing on one.
+    reads the roll about 0), and a meshing on one.
 - **A profile in the plane generated under a drive** (#398 G, [0.155], `generate::Drive`): a
   turn or a slide in a planar envelope's motion whose frame's value reads a declared parameter
   stands at the law's value of the roll, so a cam is cut from its law.

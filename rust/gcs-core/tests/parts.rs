@@ -673,13 +673,14 @@ in std.side {
     let name = |x| e.map.name_of(x).cloned();
     let said = |ids: &[u32]| -> Vec<String> {
         ids.iter().map(|&id| gcs_core::io::describe_among(
-            &e.sketch, e.sketch.constraint(id).unwrap(), ids, &name)).collect()
+            &e.sketch, &e.map, e.sketch.constraint(id).unwrap(), ids, &name)).collect()
     };
     assert_eq!((d.dof, d.implied.len()), (0, 1), "{d:?}");
     assert_eq!(said(&d.implied), ["std.side.origin level(up) q, of q right_of(d: 30mm) \
                                   std.side.origin"]);
     // both of the word's rows named, it is the word that is said
-    let whole: Vec<u32> = e.sketch.user_constraints().iter().filter(|c| c.word.is_some())
+    let whole: Vec<u32> = e.sketch.user_constraints().iter()
+        .filter(|c| e.map.word_of(c.id).is_some())
         .map(|c| c.id).collect();
     assert_eq!(said(&whole), ["q right_of(d: 30mm) std.side.origin"; 2]);
 }

@@ -250,7 +250,7 @@ fn a_row_said_twice_is_named_and_set_aside_by_the_march() {
                (d.n_params + 1, d.n_params, d.n_params));
     assert!(d.over.is_empty() && d.implied.is_empty(), "{:?} {:?}", d.over, d.implied);
     let said: Vec<String> = d.said_twice.iter()
-        .map(|&c| gcs_core::io::describe_with(e.sketch.constraint(c).unwrap(),
+        .map(|&c| gcs_core::io::describe_with(e.sketch.constraint(c).unwrap(), e.map.word_of(c),
                                               &|r| e.map.name_of(r).cloned()))
         .collect();
     assert_eq!(d.n_said_twice, 1);
@@ -391,10 +391,12 @@ fn a_trace_over_a_parameter_prints_back_and_refuses_what_it_cannot_mean() {
     // a stretch outside the parameter's interval
     refused(&format!("{bar}coupler := trace(m over t in (-10deg, 90deg))\n"),
             "runs over an increasing stretch of its interval, `(0, 360)`");
-    // held to, a point in space: traced in space (#398 F), and held to by nothing yet
+    // held to, a point in space that is only at its distance from what moves: traced in space, a
+    // curve only where what moves places it (#398 F)
     refused(&format!("{bar}s := point hint((1, 2, 3))\ns distance(3) m\nk := trace(s over t)\n\
         q := point hint((1, 2, 3))\nq coincident k\n"),
-            "the point it traces stands in space, and a trace in space is held to by nothing yet");
+            "is traced as `t` runs, and the solve cannot hold to it: the rows that move with `t` \
+             leave 2 of the numbers they place free");
 }
 
 /// The diagnosis of `src`, read and solved.

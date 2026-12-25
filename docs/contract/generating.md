@@ -144,7 +144,7 @@ old outputs; renames are atomic per file, not across files. Native-path tests mu
 mesh defects.
 
 **Planar generation (§6.15.1, #61):** `envelope(tool over t in (a, b), under: m, side:)` over a tool
-of the sheet (point/line/circle/arc/spline/formula curve) and a planar motion (`spins`, a turn about a
+of the sheet (point/line/circle/arc/spline/formula curve/traced curve) and a planar motion (`spins`, a turn about a
 point of a view, is `MotionDef::Turn`, a rotation square to its view in space) is a **curve**
 (`CurveBody::Envelope`, `program/generated.rs`, built with motions after the primitives, before
 constraints): `F = X_s × X_t = 0` in the tool parameter, `C`..`C''` exact by `taylor::Jet`s, `C'''`
@@ -171,7 +171,30 @@ built over the control points its spline had: a paste that loses one leaves the 
 `generation::a_spline_cam_cuts_its_conjugate` (a closed cam of 36 spans, 78 coordinates, against the
 formula it follows), `…::a_straight_spline_cuts_as_its_line`,
 `…::a_contact_on_a_spline_cams_cut_solves_its_control_point`, `…::a_spline_that_cannot_cut_is_refused`.
-A traced curve is still no tool.
+
+**A traced tool (#70):** `generate::Tool::Traced` reads a traced curve by solving its block at the place
+its root stands (`locus::tool`), its point and three derivatives exact by the implicit function; nothing
+is fitted or sampled. It is read on the branch it is drawn on: marched from its home, never solved from
+its seeds at the place. Where it is anchored — its home, and its pose, or for a body that states a rate
+the interval its march reaches over (`Sketch::trace_anchor`, one reading for a contact on the curve and
+for a profile it cuts) — is the drawing's, so the definition leaves it blank and `generate::posed` writes
+it wherever a profile is read (`Sketch::generated_flat`, `Generated::contact_consts`), and a cache of the
+profile is keyed by it. Its poses are carried from one place asked to the next under the contact's own
+key; a drawing's reading starts from none (`Work::drawn`), so what is drawn does not depend on what was
+asked before. A tool whose columns are known only once the drawing's rows are stated — a point followed
+along a parameter, a curve over a number left unknown — leaves its profile **waiting**: a curve of its
+own name, with an empty encoding (`Sketch::curve_ungenerated`), generated with the followed points'
+lowering (`generated::late`), before any relation held to it is stated; a face takes it for a whole loop
+meanwhile, and asks again of the solved curve. A relation held to a profile a followed point cuts is no
+row of that point's march (`Sketch::curve_through_followed`). Pasted, such a profile stays behind with
+the lowering. A profile drawn is one march: each sample's root is carried from the last's, in steps no
+longer than the march from the anchor takes (`generate::onward`), and only where that fails is it sought
+afresh. Gates: `generation::a_traced_coupler_curve_cuts_its_conjugate` (against the linkage solved by
+hand), `…::a_followed_coupler_curve_cuts_its_conjugate`, `…::a_traced_line_cuts_as_its_line`,
+`…::a_curve_traced_from_a_rate_cuts_as_what_it_is`,
+`…::a_contact_on_a_coupler_curves_cut_solves_its_link`,
+`…::a_coupler_curves_cut_is_one_wherever_its_linkage_stands`,
+`…::a_coupler_curves_cut_bounds_a_solid`, `…::a_followed_point_that_does_not_move_cuts_nothing`.
 
 **One engine for a prism's side (#70):** `side := surface(prism, edge: e)` names a prism's side
 too; its `envelope` under a motion keeping the prism's view is built with the drawing
@@ -3416,8 +3439,13 @@ apart and join the other way, so a piece stands in other company at one turn tha
 piece whose life ends beyond the reach has no wall there (`Folding::Gone`), one whose life ends within
 it is refused. **A piece is near the reach where any point of it is** (`Smooth::reaching`), read no
 farther apart than half the margin read past the reach: a corner of a stretch within the ring
-between two points read ended its walls open in the blank. Gates:
-`swept_smooth::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
+between two points read ended its walls open in the blank. **A curve's point lost from where it
+stood is sought from its neighbour** (`Smooth::threaded`): the seven points a contact curve is held
+by are each sought from where the station had them, then by a walk from the curve's end, then from
+the nearest of them found; only a curve no way runs along is refused (a worm offset 29 mm, one
+point of seven lost at an instant between two stations). Gates:
+`swept_smooth::a_contact_curve_is_followed_at_any_instant_between_two_stations`,
+`…::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
 `…::a_piece_is_followed_through_the_instant_its_root_is_on_a_vertex`,
 `…::a_piece_with_any_point_within_the_reach_is_read_as_reaching_it`, and whole, against the
 definition, `…::spiroids_off_the_nominal_are_hobbed_as_they_are_defined` (slow tier).
@@ -6012,7 +6040,10 @@ B-rep** (`Subtraction::read`, `Prismatic::along`): the plane is square to the fi
 faces' normals the motion keeps at five rolls (P1), and every face is a cap (a plane square to it),
 a side (a plane or a cylinder along it) or a leaning side (a plane, or a cone about a line along
 it), the sides across any one height leaning alike — by one draft, or none (Q1, refused naming the
-face and a point of it: a slanted cut, a side of a prism lying across the plane, a torus).  Its
+face and a point of it: a slanted cut, a side of a prism lying across the plane, a torus).  The
+plane is read about the tool's own middle, never the world's origin (#668): the region's tolerances
+are taken from how far the section reaches from it, so a cut is one cut wherever it stands
+(`swept_dispatch::a_racks_region_is_the_same_wherever_the_gear_stands`).  Its
 section at a height is the face the B-rep, cut there by a half-space (`build::kept`), leaves on the
 plane, read from the slab's side of a cap at a cap's own height; each loop's lines and arcs walked
 with the material on the left from the step on the tool's first face (each face told apart by its

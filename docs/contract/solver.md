@@ -372,6 +372,23 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`System::conditioned_over`, a column per witness unknown after the free ones) — every motion
   the drawing allows is followed by one of the witnesses; with no witness it is the lone claim's
   test — and *consuming* otherwise.  Every row of the block is filed under the one verdict.
+  **A theorem's margin is proved, or not stated** (#61, [0.347], `diagnose::certified`): *theorem*
+  is the rank test's word and stays so; "certified to X" says besides that every equation the claim
+  rests on — those that reach its columns through others — holds exactly at some pose by the
+  drawn one, and the claim is out there by at most `X` of its own size (`Sizes`) to its kernel's degree.
+  Krawczyk's test over the equations' own rows read as outward-rounded intervals, `m` of them over
+  `m` pivot columns, the freedoms left held where drawn; the inverse, the middle and the box are
+  floats, whose error can only fail it.  None is given where a row has no enclosure (a curve's, a
+  trace's, an analysis's), where the equations depend on one another, or past `certified::MOST` of
+  them.  Asked for by `DiagnoseOptions::certify`, which `solventc` sets and the page does not, and
+  read off the system in hand; it changes nothing else the diagnosis says
+  (`a_margin_changes_nothing_else`).  **A kernel's rows are written over `enclosure::Row`, which
+  gives no value**: a floor, a wrap, a sign or a comparison is asked of the number, and an interval
+  that stands on both sides says it cannot tell, so a kernel that branches on a value does not
+  compile into an enclosure.  `Row::bearing` is a bearing to whole turns, for a row that wraps it or
+  takes its sine; one that scales it reads `Row::atan2`.  A constant is squared or turned in the
+  row's own arithmetic, never in floats before it.  `tests/certified.rs` holds every enclosure to
+  its kernel (`an_enclosure_holds_what_the_kernel_reads`) and names the kernels with none.
   `io::describe` prefixes `claim `; `callout.rs` draws a claimed dimension
   **parenthesised** — the whole label (`(R50)`, never `R(50)`), wrapped *before* measuring.
   **A verdict is shown where the claim is written, quietly**: a wash behind the statement
@@ -555,7 +572,14 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   and one side of the cutter's axis or the other, and from its own solution and start alone the
   shaft drive written back found its kinks or not by the thirteenth digit of its hints
   (`written_back::a_kink_is_found_by_crossing_one_bound_and_then_the_other`, and in the slow tier
-  `the_shaft_drive_written_back_solves_at_every_last_digit`). Constants read off the pose
+  `the_shaft_drive_written_back_solves_at_every_last_digit`). **Nor is a root that collapses a
+  line a row reads by its direction one of the block's** (`Search::directions`, by
+  `solve::collapsed`'s rule and tolerance, for a line the block places an end of): the rows hold
+  there whatever else, a bound at zero holds at its edge, and the blocks after it, solved off such
+  a figure, come to nothing. The hypoid's pinion cone so stood with its apex and its foot on one
+  point (`written_back::a_block_does_not_rest_on_a_line_of_no_length`). It is asked only where a
+  search is made, so a drawing stating no bound and no orientation is judged whole, at its end, as
+  before; so is a tangency at a cusp. Constants read off the pose
   (`CKind::reads_pose`) are refreshed before each block (`refresh_consts`) and put back for the
   polish. A steered solve whose crossings leave a bound or a stated orientation broken runs the
   pass from its start (not under `BlockMode::Off`). **A drawing is judged at its own size**: a failed document solve ending more

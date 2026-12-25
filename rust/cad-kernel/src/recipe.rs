@@ -188,8 +188,8 @@ impl Node {
             Node::Offset {body,by,names} => offset_node(&body.built_among(built,built_names,floor,strata)?,by,names),
             // a B-rep given whole (#993 stage 2): handed through untouched, moved only where the
             // recipe is written about another origin than the file's
-            Node::Given(g) if g.by == [0.;3] => Ok(crate::topo::Brep::clone(&g.brep)),
-            Node::Given(g) => Ok(g.brep.moved(&Rigid {r:Rigid::identity().r,t:g.by})),
+            Node::Given(g) if g.by == Rigid::identity() => Ok(crate::topo::Brep::clone(&g.brep)),
+            Node::Given(g) => Ok(g.brep.moved(&g.by)),
             // a profile carried over an interval of a constant twist (#846), from where it begins
             Node::Carried {profile,start,carry} =>
                 Ok(super::build::carried(&Profile::of(profile)?.moved(&Rigid::from_rows(start)),*carry)?),
@@ -299,7 +299,10 @@ fn through_node(profile: &Section,uses: &[Use],built: &BTreeMap<i64,Brep>) -> Bu
 fn region_node(pieces: &[Kept],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64) -> Built {
     let mut solid: Option<Brep> = None;
     for piece in pieces {
-        let b = piece.node.built(built,built_names,floor)?;
+        let mut b = piece.node.built(built,built_names,floor)?;
+        if let Some(face) = &piece.face {
+            b.rename_faces(|_,n| *n = FaceOrigin::face(face.clone()));
+        }
         solid = Some(match solid {
             None if piece.keep => b,
             None => return Err(KernelError::failed("recipe: a region's first piece is one it keeps within")),
@@ -439,15 +442,25 @@ fn rolled_run(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
 /// `rolled_run`'s piece, made.
 fn run_rolled(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
     let mut piece = match k.flat {
+        // a run's stretch of a flat along a whole fitted sheet (#904)
+        Some((legs,on)) if k.whole.is_some() => {
+            let along = super::fillet::flat_whole(stratum,k.at,legs,Some(on),tol).map_err(|e| e.saying(|e| format!("a flat along a sheet: {e}")))?;
+            stretch(along,k.at,0.,k.whole.as_ref().expect("a stretch"),floor)?
+        }
         Some((legs,on)) => super::fillet::flat_along(stratum,k.at,legs,Some(on),tol).map_err(|e| e.saying(|e| format!("a flat along a run: {e}")))?,
         None if k.beside => super::fillet::roll_beside(stratum,k.at,k.radius,tol)
             .map_err(|e| e.saying(|e| format!("a standing ball beside a run: {e}")))?,
         None => match &k.whole {
             // a run's stretch of a whole smooth crease (#1154 item 2)
             Some(w) => {
-                let rolled = super::fillet::roll_whole(stratum,k.at,k.radius,tol)
-                    .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease: {e}")))?;
-                stretch(&rolled,k.at,k.radius,w,floor)?
+                // (along a fitted sheet cut into faces, one run to the ball, no crease of several: #904)
+                let rolled = if super::fillet::whole_key(stratum,k.at,k.radius,tol).is_some() {
+                    super::fillet::roll_whole(stratum,k.at,k.radius,tol)
+                } else {
+                    super::fillet::roll(stratum,k.at,k.radius,tol).map(std::sync::Arc::new)
+                }.map_err(|e| e.saying(|e| format!("a round along a whole smooth crease: {e}")))?;
+                let along = super::fillet::Spined {piece:rolled.piece.clone(),spine:rolled.spine.clone(),reach:rolled.reach,trims:rolled.trims.clone()};
+                stretch(along,k.at,k.radius,w,floor)?
             }
             None => super::fillet::roll_across(stratum,k.at,k.radius,tol,&k.wedge)
                 .map_err(|e| e.saying(|e| format!("a rolled round: {e}")))?.piece,
@@ -486,8 +499,8 @@ fn run_rolled(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
 /// cuts off at a few degrees leaves its round standing within the cut millimetres on, and the run
 /// cut off there is the run that round is the field's (Benchy's band, the knuckle's run a few
 /// hundredths long before a carrier's cylinder cuts it off, the sliver of its round 3 mm on).
-fn stretch(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floor: f64) -> Built {
-    let (slices,between) = sliced(rolled,on,radius,w);
+fn stretch(rolled: super::fillet::Spined,on: [f64;3],radius: f64,w: &Whole,floor: f64) -> Built {
+    let (slices,between) = sliced(&rolled,on,radius,w);
     let mut piece = rolled.piece.clone();
     if let Some(&(a,..)) = w.cuts.first() {
         let grow = 2.*rolled.reach+radius;
@@ -522,9 +535,10 @@ fn stretch(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floo
         piece = cut_before(&piece,at,normal,reach,floor)
             .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease cut at its run's end: {e}")))?;
     }
-    // (cut about its end alone, the crease's other stretch is left past the cut: of the parts, the
-    // one the run's own crease runs along)
-    if slices.contains(&true) {
+    // (cut about its end alone, the crease's other stretch is left past the cut, and one standing in
+    // the box beside it — a tooth space's far flank — past none: of the parts, the one the run's own
+    // crease runs along)
+    if !w.cuts.is_empty() {
         let parts = piece.connected_shells();
         let off = |part: &[super::topo::FaceId]| {
             let of = piece.sub(part);
@@ -546,7 +560,7 @@ fn stretch(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floo
 /// other's** (a boss's foot reaching just past its plate's edge round, all of its circle but a few
 /// degrees on the plate, #948): then what is not the run's is what lies behind both planes at once,
 /// the rest of the loop there and nothing of the run.
-fn sliced(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole) -> (Vec<bool>,bool) {
+fn sliced(rolled: &super::fillet::Spined,on: [f64;3],radius: f64,w: &Whole) -> (Vec<bool>,bool) {
     use crate::util::space::{distance,dot,sub};
     const STATIONS: usize = 512;
     let spine = super::geom::Curve::BSpline(std::sync::Arc::new(rolled.spine.clone()));
