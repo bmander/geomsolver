@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.323] A distance from an axis** (#904). `p distance(5mm) std.y` puts a point 5 mm from an axis's
+line, measured square to it in space whatever view the point is drawn in: what `distance` already
+said of a line across views, now of `std.x`, `std.y`, `std.z`, a frame's axes and any drawn. It is a
+magnitude, so it takes no `side:`; it may be bounded (`<= 5mm`), claimed and measured (`claim
+distance(p, std.y) <= 5mm`), and it places an axis that nothing else does. A set's body reads it as
+a cylinder, so `std.sets.Cylinder(std.y, r: 5mm)` needs no line drawn along the axis. Through 0.322
+it was E040, "`distance` does not relate a point to an axis".
+
 **[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
 std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is
@@ -47,6 +55,17 @@ there is no cut; a corner in its knots is E080. A profile now reads up to 127 co
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
 
+**[0.312] Which side a line touches a round on, at its own end** (#904 B6). `l tangent(at: p1,
+side: left) c` is the tangency at `l.p1` and the centre on `l`'s left: `at:` states the equation and
+`side:` the orientation, `ccw(l.p1, l.p2, c.center)`, or `cw` for `right`. Alone, `side:` is the
+equation it was. A claim may say either and not both. Through 0.301 the two together were E040, and
+a drawing wrote the `ccw` itself.
+
+**[0.311] Two lines on one line** (#904 B5). `a coincident b` between two drawn lines holds both
+ends of `b` on the endless line through `a`: two equations, whichever way each runs, and the two need
+not touch. Two that share an end state the far end's alone. It may be claimed, and between lines of
+two views it is said in space. Through 0.301 it was E040, and a drawing said it of each end.
+
 **[0.310] What an instance drew, and a solid, mirrored by name** (#1056). `right := left
 mirrored(side)` takes an instance or a solid the body has, and an arc or a circle, beside the point,
 the line, the spline and the sheet of [0.238]. An instance's image is the image of what it drew,
@@ -54,6 +73,29 @@ what it was given included, so `left := Panel(sill, plate)`, hung between points
 its other hand: `right.nose` and `right.body` are the reflections of `left`'s, with no unknown and
 no row. Through 0.309 each was E112. `Panel(sill, plate) mirrored(side)`, a call given an entity, is
 E112 still, and its message names the form that works.
+
+**[0.308] The four forms of a spline** (#904 C10). `std.splines` holds the rest of ISO 4156's basic
+racks: `FormSpline(std.splines.fillet45, m: 1mm, Z: 19, …)` takes its form first, as a key takes its
+size, one of `flat30`, `fillet30`, `fillet37_5` and `fillet45`. `Spline(m: 1mm, Z: 19, …)` is [0.294]'s,
+the flat root at 30 degrees, and a call to it is written as it was. The hub's roots, at its major
+diameter, are drawn sharp in every form.
+
+**[0.307] Fine threads, and threads with clearance** (#904 C10). `std.threads` holds every size of
+ISO 262 from 3 mm to 64, coarse (`m36`) and fine (`m10x1_25`, a point in a pitch written `_`), and with
+each its pitch's fundamental deviations from ISO 965-1, `e`, `f` and `g`. `Thread` takes the two its
+parts are cut to, `es` for the rod and `EI` for the hole, none unless said: `es: -std.threads.m20.g`
+is a rod's of class 6g, with the clearance the class leaves it. It says the diameters to turn and
+to bore, `major` and `minor`. The grade, how far below that a part may be, is not drawn.
+
+**[0.306] Shaft seals up to 400 mm, and their bore's chamfer** (#904 C10). `std.seals` holds the
+rest of ISO 6194-1's sizes, `seal55x72x8` to `seal400x440x20`. The bore a `LipSeal` cuts is 1.2 mm
+deeper than a seal wider than 10 mm, and its mouth is opened by the lead-in chamfer the standard
+asks for, at the middle of each of its ranges: 0.85 mm long, or 1.35 for the wider, at 20 degrees. A
+housing drawn with [0.298] loses that little more at its bore's mouth.
+
+**[0.305] Keys for shafts up to 500 mm** (#904 C10). `std.keys` holds the rest of DIN 6885-1's
+rows, `key14x9` to `key100x50`, for shafts past 44 mm and up to 500. They are read from ISO/R 773,
+whose table two published tables of DIN 6885-1 agree with in every row, [0.293]'s included.
 
 **[0.302] §10's `path` is retired** (#338). `path outline: ccw = a -> b ~C~ c`, a named and oriented
 traversal of points already declared, was in the specification from 0.1 and parsed by nothing. A

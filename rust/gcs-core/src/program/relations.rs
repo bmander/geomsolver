@@ -1165,6 +1165,24 @@ fn arguments(
     Some((args, left_out))
 }
 
+/// **Two lines joined at an end lie on one line when the other end of the second does** (#904 B5):
+/// the end they share is on both, its row identically zero, so the statement is that of the far
+/// end alone.
+fn joined(sk: &Sketch, ckind: CKind, args: &mut [CArg]) -> CKind {
+    let (CKind::LineOnLine, [CArg::Ent(a), CArg::Ent(b)]) = (ckind, &*args) else { return ckind };
+    let ends = |l: &EntRef| [sk.lines[l.i()].p1, sk.lines[l.i()].p2];
+    let on = ends(a);
+    let far = match ends(b).map(|p| on.contains(&p)) {
+        [true, _] => ends(b)[1],
+        [_, true] => ends(b)[0],
+        _ => return ckind,
+    };
+    let (far, a) = (EntRef::point(far as usize), *a);
+    args[0] = CArg::Ent(far);
+    args[1] = CArg::Ent(a);
+    CKind::PointOnLine
+}
+
 /// **Across views, a word means the relation in space**: the planes its operands' points are
 /// drawn in (`reading`) decide it, and the statement is the kind in space from here on — or
 /// refused, where the word has no meaning there or a selector says nothing there. A point drawn
@@ -1180,6 +1198,9 @@ fn across_views(
     left_out: Vec<bool>,
     reader: super::reading::Reader,
 ) -> Option<(CKind, &'static [(&'static str, SpecKind)], Vec<CArg>, Vec<bool>)> {
+    let was = ckind;
+    let ckind = joined(&cx.sk, ckind, &mut args);
+    let spec = if ckind == was { spec } else { ckind.spec() };
     if ckind != CKind::Project {
         super::reading::read_twins(&cx.sk, &mut args);
     }
@@ -1459,8 +1480,7 @@ fn region_or_row(
             && c.bound.is_none();
         let term = match on_line && cx.probes.binders.contains_key(&probe) {
             true => {
-                let line = c.args[1].ent().i() as u32;
-                let shape = crate::model::RegionShape::Cylinder { line };
+                let shape = crate::model::RegionShape::Cylinder { about: c.args[1].ent() };
                 let at = crate::model::TermNumber::stated(0.0);
                 Ok(crate::model::RegionTerm { name: term_name,
                     ..crate::model::RegionTerm::new(shape, crate::vocab::Cmp::Le, at) })

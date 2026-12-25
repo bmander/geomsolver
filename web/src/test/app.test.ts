@@ -2292,7 +2292,7 @@ q := arc(center: m) hint(r: 8)
   assert.equal(said('coincident', 'ab', 'm'), 'PointOnLine');
   assert.equal(said('coincident', 'm', 'k'), 'PointOnCircle');
   assert.equal(said('coincident', 'q', 'e'), 'PointOnCircle', 'an arc is a circle here');
-  assert.equal(said('coincident', 'ab', 'cd'), undefined, 'two lines do not meet as one');
+  assert.equal(said('coincident', 'ab', 'cd'), 'LineOnLine', 'two lines on one line');
   assert.equal(said('midpoint', 'ab', 'm'), 'Midpoint');
   assert.equal(said('midpoint', 'm', 'e'), undefined);
   assert.equal(said('parallel', 'k', 'q'), undefined);
