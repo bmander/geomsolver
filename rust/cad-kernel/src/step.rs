@@ -272,15 +272,20 @@ fn spline(o: &mut Out,degree: usize,ids: &[String],knots: &[f64],weights: Option
 }
 
 /// The parameters of a stretch of a curve at which `at` (a point, in space or in a face's
-/// parameters) may be joined by chords whose middles map within `tol` of the curve (`off`
-/// measures that): a traced curve's own points between the ends (`Curve::breaks`), and more
-/// wherever a chord strays.
+/// parameters) may be joined by chords that map within `tol` of the curve (`off` measures that): the
+/// curve's own breaks between the ends (`Curve::breaks`; a traced curve's points), the eighths of
+/// any other, and more wherever a chord strays.
 /// `None` past `MOST` points: a polyline the file would carry in millions of points (a pcurve on
 /// a toolpath's net within 1e-7 mm, 2.5 million) is not written.
 fn samples(c: &Curve,t: [f64;2],tol: f64,off: &dyn Fn(f64,f64) -> f64) -> Option<Vec<f64>> {
     let mut ts: Vec<f64> = vec![t[0]];
-    if let Curve::Traced(_) = c { ts.extend(c.breaks(t)); }
-    else { ts.extend((1..8).map(|k| t[0]+(t[1]-t[0])*k as f64/8.)); }
+    ts.extend(c.breaks(t));
+    if !matches!(c,Curve::Traced(_)) {
+        ts.extend((1..8).map(|k| t[0]+(t[1]-t[0])*k as f64/8.));
+        ts.retain(|&x| x == t[0] || (x-t[0])*(t[1]-x) > 0.);
+        ts.sort_by(|x,y| ((x-t[0])*(t[1]-t[0])).total_cmp(&((y-t[0])*(t[1]-t[0]))));
+        ts.dedup();
+    }
     ts.push(t[1]);
     let mut out = vec![t[0]];
     for w in ts.windows(2) {
@@ -563,10 +568,123 @@ fn bezier_pcurve(uv: &dyn Fn(f64) -> super::geom::Uv,duv: &dyn Fn(f64) -> super:
     let off = |q: [f64;2],s: f64| {
         let foot = surface.point(uv(s));
         gap.set(gap.get().max(distance(foot,c.point(s))));
-        distance(surface.point(q),foot)
+        image_off(surface,q,foot)
     };
-    let (poles,knots,miss) = hermite_fit(uv,duv,&off,t,&breaks_of(c,t),bar)?;
+    // (at an end where the sheet is collapsed, the place and rate the pcurve comes in with; none
+    // where it is collapsed on the way: `hermite_fit` reads it one-sided there)
+    let mut breaks = breaks_of(c,t);
+    let ends = [0,1].map(|k| arrival(uv,surface,c,&breaks,t[k],t[1-k]));
+    breaks.retain(|b| (0..2).all(|k| ends[k].as_ref().is_none_or(|e| t[k] != *b && !e.holds(*b))));
+    breaks.extend(ends.iter().flatten().filter(|e| e.narrow).map(|e| e.x+e.h));
+    let end = |s: f64| ends.iter().flatten().find(|e| s == e.x || e.holds(s));
+    let at = |s: f64| end(s).map_or_else(|| uv(s),|e| e.at(uv,s));
+    let duv = |s: f64| if let Some(e) = end(s) { e.rate(duv,s) } else if collapsed(surface,uv(s)).is_some() { [f64::NAN;2] } else { duv(s) };
+    // (where the sheet is narrower than the edge stands off it, the image is measured from the
+    // edge, within a few of what the edge stands off anyway, and the file states that)
+    let off = |q: [f64;2],s: f64| {
+        let Some(e) = end(s).filter(|e| e.holds(s)) else { return off(q,s) };
+        let d = image_off(surface,q,c.point(s));
+        gap.set(gap.get().max(d));
+        (d-4.*e.off).max(0.)
+    };
+    let (poles,knots,miss) = hermite_fit(&at,&duv,&off,t,&breaks,bar)?;
     Some((poles,knots,miss,gap.get()))
+}
+
+/// **How far the point a reader gives a fitted pcurve at `q` stands from `foot`**: a net's read past
+/// its domain on its end spans' continuation (`Net::d2_continued`), as a reader evaluates the
+/// surface it was given, where `Surface::point` holds the point at the domain's edge and so reads a
+/// curve run off the sheet beside a corner it is collapsed at as standing on the corner. Off the
+/// domain by more than `OUTSIDE` of its width no nearness counts: the face's region is bounded by
+/// the curve in its parameters.
+fn image_off(surface: &Surface,q: [f64;2],foot: V) -> f64 {
+    let Surface::BSpline(_,n) = surface else { return distance(surface.point(q),foot) };
+    let d = n.domain();
+    if (0..2).any(|k| (d[k][0]-q[k]).max(q[k]-d[k][1]) > OUTSIDE*(d[k][1]-d[k][0])) { return f64::INFINITY }
+    distance(n.d2_continued(q[0],q[1])[0],foot)
+}
+
+/// How far a fitted pcurve may leave its sheet's domain where it is measured, in the domain's width.
+const OUTSIDE: f64 = 1e-6;
+
+/// **Where an edge's pcurve arrives at its end `x`, and at what rate, where its sheet is collapsed
+/// there**: along the row that is one point every parameter names the end, the foot found there is
+/// whichever its search began at, and the pcurve's own is the limit of its feet on the way. Fitted to
+/// the foot instead, a pcurve arriving at v = 0.99404 was given 0.99357 at its end and a rate from
+/// the jump between them, a pole half the sheet's width off it (CADGenBench 242's fillets, 206's
+/// and 238's alike).
+struct Arrival {
+    /// The end, and how far from it (signed, toward the other) the feet are read.
+    x: f64,h: f64,
+    /// The parameter that is no place at the end, and what it and the other are there and their rates.
+    across: usize,p: [f64;2],d: [f64;2],
+    /// Whether the sheet is narrower on the way than the edge stands off it (`off`, the most), so
+    /// that a foot there is no place either: the pcurve then runs straight in from `x+h`.
+    narrow: bool,off: f64,
+}
+impl Arrival {
+    /// Whether `s` is on the stretch run straight in.
+    fn holds(&self,s: f64) -> bool { self.narrow && (s-self.x)*(self.x+self.h-s) >= 0. && s != self.x+self.h }
+    fn at(&self,uv: &dyn Fn(f64) -> super::geom::Uv,s: f64) -> [f64;2] {
+        if s == self.x { return self.p }
+        let mut q = uv(s);
+        q[self.across] = self.p[self.across]+(s-self.x)*self.d[self.across];
+        q
+    }
+    fn rate(&self,duv: &dyn Fn(f64) -> super::geom::Uv,s: f64) -> [f64;2] {
+        if s == self.x { return self.d }
+        let mut d = duv(s);
+        d[self.across] = self.d[self.across];
+        d
+    }
+}
+
+/// An edge's `Arrival` at its end `x`, `None` where its sheet is not collapsed there: read from the
+/// three nearest thousandths of the edge (closer where it breaks sooner), or, where the sheet is not
+/// yet thirty times as wide there as the edge stands off it, from as far back as it is (at most an
+/// eighth of the edge, and before it breaks).
+fn arrival(uv: &dyn Fn(f64) -> super::geom::Uv,surface: &Surface,c: &Curve,breaks: &[f64],x: f64,toward: f64) -> Option<Arrival> {
+    let foot = uv(x);
+    let across = collapsed(surface,foot)?;
+    let Surface::BSpline(_,n) = surface else { return None };
+    let [lo,hi] = n.domain()[across];
+    let way = (toward-x).signum();
+    let nearest = breaks.iter().map(|b| (b-x)*way).filter(|&d| d > 0.).fold((toward-x).abs(),f64::min);
+    let mut h = (1e-3*(toward-x).abs()).min(nearest/4.);
+    let (mut narrow,mut most) = (false,0f64);
+    loop {
+        let q = uv(x+h*way);
+        let (y,su,sv) = surface.d1(q);
+        let (wide,off) = (norm(if across == 0 { su } else { sv })*(hi-lo),distance(y,c.point(x+h*way)));
+        most = most.max(off);
+        if wide >= 30.*off { break }
+        if 1.5*h > nearest.min(0.375*(toward-x).abs())/3. { break }
+        narrow = true;
+        h *= 1.5;
+    }
+    let h = h*way;
+    let q = [1.,2.,3.].map(|k| uv(x+k*h));
+    let mut p = foot;
+    p[across] = if narrow { 2.*q[0][across]-q[1][across] } else { 3.*q[0][across]-3.*q[1][across]+q[2][across] }.clamp(lo,hi);
+    let mut d = std::array::from_fn(|k| (-3.*p[k]+4.*q[0][k]-q[1][k])/(2.*h));
+    if narrow { d[across] = (q[0][across]-p[across])/h }
+    // (from a border of the sheet the pcurve sets out into it, or along it)
+    for (k,[lo,hi]) in n.domain().into_iter().enumerate() {
+        if p[k] == lo && d[k]*way < 0. || p[k] == hi && d[k]*way > 0. { d[k] = 0. }
+    }
+    Some(Arrival {x,h,across,p,d,narrow,off:most})
+}
+
+/// Which of `surface`'s parameters is no place at `uv`, if one is: a net's rate along it under a
+/// millionth of the other's over their domains, a row of its poles come to one point. A foot's
+/// rate along that row is a quotient by next to nothing, finite and thousands of times what the
+/// curve does.
+fn collapsed(surface: &Surface,uv: super::geom::Uv) -> Option<usize> {
+    let Surface::BSpline(_,n) = surface else { return None };
+    let d = n.domain();
+    let (_,su,sv) = surface.d1(uv);
+    let (a,b) = (norm(su)*(d[0][1]-d[0][0]),norm(sv)*(d[1][1]-d[1][0]));
+    (a.min(b) < 1e-6*a.max(b)).then_some(usize::from(b < a))
 }
 
 /// **A traced intersection as a cubic** over its own parameter (`hermite_fit`), which no entity
@@ -610,8 +728,9 @@ fn bezier_curve(c: &Curve,t: [f64;2],bar: f64) -> Option<(Vec<V>,Vec<f64>,f64)> 
 enum PcurvePlan {
     /// A line through `origin` along `d` (its rate in the edge's parameter).
     Line { origin: [f64;2],d: [f64;2] },
-    /// The kernel's own spline in the face's parameters, its poles as they are written.
-    Own { degree: usize,poles: Vec<[f64;2]>,knots: Vec<f64>,weights: Option<Vec<f64>> },
+    /// The kernel's own spline in the face's parameters, its poles as they are written, and how
+    /// far it was measured off the edge.
+    Own { degree: usize,poles: Vec<[f64;2]>,knots: Vec<f64>,weights: Option<Vec<f64>>,miss: f64 },
     /// A plane's circle: its centre, its axis's direction and radius.
     Circle { centre: [f64;2],x: [f64;2],r: f64 },
     /// A spline of its poles and knots: a plane's B-spline carried over, or a fitted cubic, with
@@ -669,7 +788,8 @@ fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net:
         (Pcurve::Curve(pc),_,_) if matches!(**pc,Curve::BSpline(_)) && net.is_none_or(OnNet::plain) => {
             let Curve::BSpline(bs) = &**pc else { unreachable!() };
             PcurvePlan::Own {degree:bs.degree,poles:bs.poles.iter().map(|q| step_uv(&f.surface,[q[0],q[1]])).collect(),
-                knots:bs.knots.iter().map(|k| k-shift).collect(),weights:bs.weights.clone()}
+                knots:bs.knots.iter().map(|k| k-shift).collect(),weights:bs.weights.clone(),
+                miss:(own_miss(&f.surface,pc,bs,c,e.t)-gap).max(0.)}
         }
         (_,Surface::Plane(pl),Curve::Line {p,d}) => {
             let (l,dl) = (pl.local(*p),pl.dir_local(*d));
@@ -702,7 +822,8 @@ fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net:
         _ => {
             let off = |ta: f64,tz: f64| {
                 let (ua,uz) = (feet.at(ta),feet.at(tz));
-                distance(f.surface.point([(ua[0]+uz[0])/2.,(ua[1]+uz[1])/2.]),c.point((ta+tz)/2.))
+                // (at its quarters: where the edge bends inside a chord its middle may lie on it)
+                [0.25,0.5,0.75].iter().map(|s| distance(f.surface.point([ua[0]+s*(uz[0]-ua[0]),ua[1]+s*(uz[1]-ua[1])]),c.point(ta+s*(tz-ta)))).fold(0.,f64::max)
             };
             let within = fit.polyline(tol).max(gap);
             let ts = samples(c,e.t,within,&off)?;
@@ -713,6 +834,19 @@ fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net:
             PcurvePlan::Polyline {points:ts.iter().map(|&t| at(t)).collect(),knots:ts.iter().map(|&t| t-shift).collect(),within}
         }
     })
+}
+
+/// **How far the kernel's own pcurve `pc`, written as it is, stands off its edge** at the same
+/// parameter, at eight places between each two of its knots: a file read carries its curves within
+/// its edges' tolerance and no nearer, and written again states what they hold (a spline 1.6e-5 mm
+/// off its edge was written in a file stating 2e-7).
+fn own_miss(surface: &Surface,pc: &Curve,bs: &crate::nurbs::BSpline,c: &Curve,t: [f64;2]) -> f64 {
+    let (a,z) = (t[0].min(t[1]),t[0].max(t[1]));
+    let at: Vec<f64> = std::iter::once(a).chain(crate::nurbs::distinct(&bs.knots).into_iter().map(|k| k.0).filter(|&k| k > a && k < z)).chain([z]).collect();
+    at.windows(2).flat_map(|w| (0..=8).map(move |k| w[0]+(w[1]-w[0])*k as f64/8.)).map(|s| {
+        let q = pc.point(s);
+        distance(surface.point([q[0],q[1]]),c.point(s))
+    }).fold(0.,f64::max)
 }
 
 // Preserve the stations of a nonuniform piecewise affine map.
@@ -812,10 +946,10 @@ fn pcurve_written(o: &mut Out,plan: PcurvePlan,surface: usize,context2: usize) -
             let v = o.add(format!("VECTOR('',#{dir},{})",real(l)));
             (o.add(format!("LINE('',#{p},#{v})")),0.)
         }
-        PcurvePlan::Own {degree,poles,knots,weights} => {
+        PcurvePlan::Own {degree,poles,knots,weights,miss} => {
             let ids: Vec<String> = poles.iter().map(|&q| format!("#{}",p2(o,q))).collect();
             let own = spline(o,degree,&ids,&knots,weights.as_deref());
-            return (written(o,own),0.,true)
+            return (written(o,own),miss,true)
         }
         PcurvePlan::Circle {centre,x,r} => {
             let p = p2(o,centre);
