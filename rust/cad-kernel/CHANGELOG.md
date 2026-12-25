@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The meter counts a curve's crossings of a surface as measured where the
+  surface's enclosure was measured (the wall a tool leaves where it touches
+  its own motion): they were counted proved, by the curve's alone.
+
 ## [0.43.0] - 2026-12-25
 
 - A STEP file's part carries curves beside its solid, a score or a bend
