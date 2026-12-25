@@ -1548,14 +1548,15 @@ STEP written:
 
 | | Asked | Got |
 |---|---:|---:|
-| Whole run, boat and STEP included | 120 s | 89 s |
+| Whole run, boat and STEP included | 120 s | 92 to 107 s |
 | STEP | 100 MB | 31.1 MB |
 | Stated uncertainty | 1 µm | 1 µm |
 
-The boat takes 15 s of it, the trims about 49, the sheets about 20. The
-result is one solid of 1,697 faces, 4,833 edges and six shells, with every
-edge used once each way. Run-to-run times on the same machine varied by
-as much as 40%.
+That is four runs of one build on one machine, whose speed drifts. The boat
+takes 13 to 18 s of it, the trims 60 to 72 and the sheets about 20. The
+bench has to be run with `--timeout 120`, as its own limit is 60 s. The
+result is one solid of 1,839 faces, 5,234 edges and six shells, with every
+edge used once each way.
 
 **What closing does not show.** An envelope that closes can still have
 left something out. The first one that closed ran flat over the lettering
