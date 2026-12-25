@@ -212,8 +212,7 @@ impl SourceMap {
     pub fn is_private_path(&self, name: &str) -> bool {
         self.private_names.keys().any(|p| {
             let public = public_path(p);
-            [p.as_str(), public.as_str()].iter().any(|p| name == *p ||
-                name.strip_prefix(*p).is_some_and(|tail| tail.starts_with('.') || tail.starts_with('[')))
+            [p.as_str(), public.as_str()].iter().any(|p| crate::vocab::reaches(name, p))
         })
     }
 
@@ -273,6 +272,21 @@ impl SourceMap {
     /// What the source calls an entity, where it calls it anything.
     pub fn name_of(&self, e: EntRef) -> Option<&String> {
         self.names.get(&self.called(e))?.first()
+    }
+
+    /// `name_of` as a reader is told it (`vocab::said_path`): what every report and message says,
+    /// never a key.
+    pub fn said(&self, e: EntRef) -> Option<String> {
+        self.name_of(e).and_then(|n| crate::vocab::said_path(n))
+    }
+
+    /// `said` of every entity a statement made, no two alike: where two blocks of one scope make
+    /// one name, each past the first is numbered as the report numbers it (`vocab::told_apart`).
+    pub fn said_each(&self) -> BTreeMap<EntRef, String> {
+        let (keys, ents): (Vec<&str>, Vec<EntRef>) = self.of_entity.keys()
+            .filter_map(|&e| Some((self.name_of(e)?.as_str(), e))).unzip();
+        ents.into_iter().zip(crate::vocab::told_apart(&keys))
+            .filter_map(|(e, n)| Some((e, n?))).collect()
     }
 
     /// The same, where a statement may also be **written** with it — so `None` for one copy of a

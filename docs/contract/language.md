@@ -344,6 +344,33 @@ against something drawn is E103, something drawn compared as a number E103, a na
 nothing E101. A switch is `when flag == 1`, never `repeat flag` — the count of zero or one named its
 copies (`sm[0]`), a `when` keeps the name (`sm`).
 
+**A copy's name ([0.322]).** `vocab::public_path` is the one spelling of a key as a reader writes it:
+an index of each block the name is made in, the outermost first (`#10.0.#9.1.hole` is `hole[0][1]`),
+and `resolve::copy_of` the one reading of it, matching the whole run of a key's copies against the
+whole run of indices, so a name with too few or too many is no copy and `vocab::misindexed` says the
+full names (E101; a reference, a face path, `--solid` and `--where` alike). What stands before the
+indices is a container, resolved by itself, so `row[1].hole[2]` reads as it is published. A `when`
+makes no key. **A word's application is spelled apart from a copy** (`keys::application`, `#17.u0.`
+where a copy is `#17.0.`): its number is no index a document wrote, and gives none to what a block's
+copy holds. Gates: `copies::a_copy_in_a_copy_is_named_by_an_index_of_each_block`,
+`copies::an_index_short_of_a_nested_copy_is_refused_with_the_full_names`,
+`face_names::a_grid_of_holes_is_36_names`.
+
+**No name a reader is told holds a `#`.** What a report, a diagnosis, a refusal, a constraint list
+and the page call a thing is `vocab::said_path` of its key (`SourceMap::said` of an entity), and a
+sentence quoting a key goes through `vocab::public_words` (`io::describe_with` does). A named use's
+label is the name the document gave it (`port_rim#17.0.taken` is `port_rim.taken`; `written_path`
+keeps the statement, for the route of a face alone); a section's number is said as its section
+writes it (`#f0.s` is `s`). A part the language made for itself (`rail.#srun`) has no name: the
+report leaves it out, and a sentence says its kind and index (`L4`). A face no path reaches is a
+face of its body, and several are counted (`vocab::face_said`, `faces_quoted`). Where two blocks of one scope make one name, the report
+and the page number it (`a[0].x (2)`, `vocab::told_apart`). `--solid`
+picks by the same number and by no key (`Sketch::solid_called`). Gate:
+`every_example::every_example_and_library_module_elaborates` holds every example and library module
+to it; `copies::a_report_of_a_copy_holds_no_key`,
+`copies::solids_of_one_name_are_picked_by_their_number`,
+`rim_rounds::faces_meet_in_the_layer_of_the_round_that_asks`.
+
 **A `when` asks nothing of faces ([0.316], #993).** `a meets b`, `a parallel l`, `a perpendicular l`
 and `in` ask only of faces, and `a == b` does where either name is a face's or a set of them's
 (`Walk::asks_faces`, over `Cond::compared`): each is a **set of faces'** to ask (*A set of faces*,

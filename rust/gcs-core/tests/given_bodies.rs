@@ -1070,3 +1070,16 @@ fn a_round_says_a_given_bodys_faces_as_its_faces() {
             "{said:?}");
     assert!(said.iter().any(|(path, s)| *s == format!("`{path}`")), "{said:?}");
 }
+
+/// **A region over a file's faces, not built, says whose faces they are**: two faces no path
+/// reaches are two faces of the body, and not the keys they are held by.
+#[test]
+fn a_region_over_a_files_faces_is_refused_by_their_body() {
+    let e = solved("unit mm\nuse bracket\nuse std\npart := solid(bracket)\n\
+        t := point\nfix((1mm, 1mm, 20mm)) t\ns := point\nfix((0mm, 1mm, 10mm)) s\n\
+        top := { a | a in part.faces; a perpendicular std.z; t in a }\n\
+        side := { a | a in part.faces; a parallel std.z; s in a }\n\
+        v := solid({ q | q distance(<= 3mm) boundary(top); q in top.side; q in side.side })\n");
+    let why = e.sketch.exact_solid(solid_named(&e, "v")).err().expect("no entry builds it").to_string();
+    assert!(why.contains("(where 2 faces of `part.bracket` meet)") && !why.contains('#'), "{why}");
+}

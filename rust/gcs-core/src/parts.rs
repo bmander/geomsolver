@@ -118,7 +118,7 @@ fn drawn(e: &Elaborated) -> impl Iterator<Item = &Instanced> {
 
 /// What the document calls entity `r`.
 fn ent_name(e: &Elaborated, r: EntRef) -> String {
-    e.map.name_of(r).cloned().unwrap_or_else(|| entity_name(r))
+    e.map.said(r).unwrap_or_else(|| entity_name(r))
 }
 
 /// The constraints whose last row is the language's own, saying again what the statements around
@@ -310,7 +310,7 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         // `x.normal.u`), and a row the language built for a declaration (an axis's unit row, a
         // point's lift) at that declaration, where no statement written is among them
         let named = |x: EntRef| map.name_of(x)
-            .map(|n| n.strip_prefix(inst.prefix.as_str()).unwrap_or(n).to_string())
+            .and_then(|n| crate::vocab::said_path(n.strip_prefix(inst.prefix.as_str()).unwrap_or(n)))
             .or_else(|| datums.get_or_init(|| map.keys()
                 .filter_map(|(k, x)| {
                     crate::flatten::frame_datum(k).map(|(_, d)| (x, format!("std.{d}")))
@@ -477,11 +477,12 @@ fn read_parts(e: &Elaborated, sk: &Sketch, d: &Diagnosis, settled: bool) -> Read
     let Some((world, read)) = instances(e, sk) else { return Reading::default() };
     let mut out = Reading { instances: read.len(), ..Reading::default() };
     out.definitions = read.iter().map(|r| r.inst.comp).collect::<BTreeSet<_>>().len();
-    let name_of = |r: EntRef| e.map.name_of(r).cloned();
+    let name_of = |r: EntRef| e.map.said(r);
     let text = |id: u32| {
         sk.constraint(id).map(|c| format!("`{}`", crate::io::describe_with(c, &name_of)))
     };
-    let label = |r: &Read| format!("part `{}` (`{}`)", r.inst.prefix.trim_end_matches('.'),
+    let label = |r: &Read| format!("part `{}` (`{}`)",
+        crate::vocab::public_path(r.inst.prefix.trim_end_matches('.')),
         prog.component_id(r.inst.comp));
     let inputs = |r: &Read| -> Vec<String> {
         let mut names: Vec<String> = Vec::new();

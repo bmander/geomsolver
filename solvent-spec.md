@@ -3621,6 +3621,8 @@ repeat N as i { ... }
 
 Pure elaboration: N copies of the body, index `i` ∈ 0..N−1 available in expressions and hints. `next`/`prev` are illegal in `repeat` (**E020**); cross-instance references use explicit indexing `name[k]` from outside or arithmetic indexing patterns from inside. **[0.8]** A body ending mid-joint (§6.6) states its trailing joint between consecutive copies and leaves the last copy's unstated — the joint is the block's own statement, so this does not put `next` in the body's scope.
 
+**[0.322] A copy in a copy has an index of each block**, the outermost first: `hole` made in a `repeat 3 as j` within a `repeat 2 as i` is `hole[i][j]`, `hole[0][0]` to `hole[1][2]`, in a reference and wherever a name is published. Each `repeat`, `cycle` and `ring` the name is declared under, up to the instance or the document that holds it, gives one index; a `when` gives none, and an instance has its own (`row[1].hole[2]`). A name written with fewer indices than it has blocks, and at least one, is **E101**, as one with more is, and the refusal MUST list the names; it is never read as one block's index over every copy of the other's. A face path that writes a step with no index still names every copy's (`part.hole`). Inside a copy a name is read from the nearest scope out, so `hole[j]` in the outer block's body is that copy's own.
+
 ### 12.2 `cycle` — structural closure, no symmetry
 
 ```
