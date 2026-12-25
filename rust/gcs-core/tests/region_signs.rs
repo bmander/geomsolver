@@ -131,7 +131,7 @@ fn a_mesher_searches_for_a_cut_only_near_it() {
     let resolution = Resolution { finest: 0.1, coarsest: 0.4, tolerance: 0.01 };
     let mut rng = Rng::new(7);
     let (mut away, mut near) = (0, 0);
-    for k in 0..600 {
+    for k in 0..1200 {
         // a point within half a unit of the ball, one in three of them where the round is
         let lean = if k % 3 == 0 { 4.0 } else { 0.0 };
         let v: [f64; 3] = std::array::from_fn(|i| rng.uniform(-1.0, 1.0) + if i == 0 { lean } else { 0.0 });
@@ -157,8 +157,7 @@ fn a_mesher_searches_for_a_cut_only_near_it() {
             assert_eq!(read < 0.0, exact < 0.0, "{p:?}: {read} against {exact}");
         }
     }
-    // (few of those near it: a corner once read is kept)
-    assert!(away > 100 && near > 0, "{away} away, {near} near");
+    assert!(away > 100 && near > 10, "{away} away, {near} near");
 }
 
 /// What is read between two numbers is the value there, and on its side of them past either, no
