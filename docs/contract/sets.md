@@ -934,12 +934,47 @@ derivative rows found removable are `Diagnosis::expected`, out of `implied`/`ove
 painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
 (`Written::assemble`). `tests/plane_tangent.rs` is the gate.
 
+- **A curve on a bounded face** (#1394, [0.303]): `score in plate.body.far`, a drawn line, arc,
+  circle or spline and a face named bare.  The flattener reads it before the face's other uses
+  (`flatten/faces.rs`, `curve_on_face`): **stated**, it makes the rows that lay the curve in the
+  face's own carrier `{face}#surface`, beside the statement and worded as it was written
+  (`Worded::laid`) — a line's ends, a spline's control points (`keys::control`, a path the source
+  cannot write), a round's centre and its plane tangent there — and **claimed** it makes none.
+  Both record a `model::OnFace`.  A face that is not flat is E040 naming the claim.
+  **A row the drawing holds already is left out** (`program::laid`, `diagnose::surplus`): one whose
+  removal from the solved drawing costs no rank and leaves it holding, so a line drawn in the
+  face's plane, or in a view hung on it, is never said to be redundant; one that is no equation at
+  all (`constraints::drawn_off`: a point against the view it is drawn in) is dropped at nothing and
+  is E040 at a distance, saying it.  **Held off its face by the rest of the drawing**, a curve is
+  the one statement refused, E040 with how far (`Beside::broken`): where the drawing does not solve
+  with these rows it is solved without them and each is read there, so a wrong one says nothing of
+  the statements placing its plane or of a right one elsewhere.  **A set of faces** (#993) on one
+  surface is the face it holds (`curve_on_set`), its carrier made under the set's own name; on
+  several it is E040.  A face of a body a file gives has no carrier: a curve is claimed on it, by a
+  set, and stating one is E040.  `tests/line_on_face.rs` is the gate.
+
+- **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a
+  scope with no prefix, never closed (`faces::reading`), since the solid's own scope is a closed
+  component's wherever one makes it.  Every name the body reads — the edge, the plane, the hidden
+  axis, a revolution's `about` — is written absolute (`Walk::absolute`).  What is made *where the
+  solid is*, the hidden axis and a run's line, keeps the instance's prefixes too
+  (`faces::beside`).  **From outside a mirrored instance a face is its image** (#578): its carrier,
+  its plane and its axis are each made once more under `…#image` (`Walk::image_of`), over the images
+  of the edges, a cap's distance, a draft and a turn each the other way because a plane's image is
+  right-handed; what is not made so is E040 from outside: a curved side, and a turn about an axis
+  the instance did not make.  **A face given by
+  corners** has the straight runs it makes as sides, `close0` on, named in the elaborator's order
+  (`faces::runs`, to be kept with `close_gaps`); a run between two corners is the line `keys::run`
+  once a side reads it, one between a corner and an edge is E040.  `tests/line_on_face.rs` holds
+  each of them.
+
 - **A face of a solid is a set** (#162 F5, [0.66], [0.68]): `b0.near`, `b0.far`, a straight side
   `b0.ab` and `body.b0.near` name the face, and `.surface` its carrier — the one a drawn point or
   plane reads, made by the flattener from the solid's own text before the uses are expanded
   (`flatten/faces.rs`, `Walk::face_sets`; a face written in place too) under the hidden key
   `{face}#surface`, the asking operand rewritten to it (`surface_of`); a bare face from a drawn
-  use is E040 naming `.surface` (a region's point reads it, #183 above): a cap `{ p | p
+  point is E040 naming `.surface` (a region's point reads it, #183 above; a drawn curve, the bullet
+  above): a cap `{ p | p
   distance(D, along: n) f0#plane }` (`coincident` at 0), a side `{ p | p
   level(M) e.p1 }` over a hidden axis `M` square to the edge, parallel to the plane.  `f0#plane`
   is a name the source cannot write, bound by the elaborator to the plane the face's edges are

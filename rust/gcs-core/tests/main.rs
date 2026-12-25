@@ -201,6 +201,7 @@ mod laws;
 mod lexicon;
 mod limit_measure;
 mod linalg;
+mod line_on_face;
 mod lines;
 mod lists;
 mod drawn_cauchy;
