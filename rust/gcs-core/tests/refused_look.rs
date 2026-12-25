@@ -91,6 +91,30 @@ fn a_refused_round_is_said_before_its_field_is_meshed() {
     assert_eq!(dome.sketch.field_meshed_ahead(ent(&dome, "drum").i()), None);
 }
 
+/// **Asked whether it builds, a refused round is answered with why, and its field is not meshed**
+/// (#961): `--build` gave the mesher a minute on a pocket's floor round wider than its corner, and led
+/// with the mesher's own refusal, that its curves could not be protected. Said at once, in the words
+/// that name the corner and the ball.
+#[test]
+fn a_refused_round_is_said_not_built_without_its_field_meshed() {
+    let e = solved("unit mm\nuse std\nuse std.solids (cut)\nuse std.rounds (round)\nin std.top {\n  a := point\n  b := point\n  \
+        c := point\n  d := point\n  fix((-60, -40)) a\n  fix((60, -40)) b\n  fix((60, 40)) c\n  fix((-60, 40)) d\n  \
+        plate_f := face(a, b, c, d, -> close)\n  p := point\n  q := point\n  r := point\n  s := point\n  fix((-30, -20)) p\n  \
+        fix((30, -20)) q\n  fix((30, 20)) r\n  fix((-30, 20)) s\n  (e0 := line(p, q)) -> (k1 := round(r: 5mm)) \
+        (e1 := line(q, r)) -> (k2 := round(r: 5mm)) (e2 := line(r, s)) -> (k3 := round(r: 5mm)) (e3 := line(s, p)) \
+        -> (k0 := round(r: 5mm)) close\n  pocket_f := face(e0, k1, e1, k2, e2, k3, e3, k0)\n}\n\
+        plate := solid(std.solids.Prism(plate_f, from: 0mm, to: 20mm))\n\
+        pocket := solid(std.solids.Prism(pocket_f, from: 10mm, to: 21mm))\npocket cut plate\n\
+        plate.pocket.far round(r: 8mm) plate.pocket\n");
+    let i = ent(&e, "plate").i();
+    let clock = std::time::Instant::now();
+    let found = gcs_core::brep::export::all_built(&e.sketch, &[i]);
+    assert!(clock.elapsed().as_secs_f64() < 5.0, "its field was meshed: {:?}", clock.elapsed());
+    assert!(found.refused.is_empty() && !found.sound(), "{:?}", found.refused);
+    let [(of, why)] = &found.drawn[..] else { panic!("{} said not built", found.drawn.len()) };
+    assert!(*of == i && why.why.contains("of radius 8mm") && why.why.contains("tighter than the ball"), "{}", why.why);
+}
+
 /// A mesher reads a field that searches from its adaptive distance field: within the cells' reach
 /// of the exact value everywhere, its sign wherever the surface is farther than a cell, and the
 /// same field read exactly by anything else.  One read in closed form — the post alone, a prism —
