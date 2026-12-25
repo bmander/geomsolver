@@ -2855,7 +2855,7 @@ pub(crate) fn ellipse_spline(a: f64,b: f64) -> cad_kernel::nurbs::BSpline {
 
 /// The prism `h` up from z = 0 on a closed spline lying there, the loop's one edge, its side named
 /// `side`.
-fn spline_prism(c: cad_kernel::nurbs::BSpline,h: f64) -> cad_kernel::topo::Brep {
+pub(crate) fn spline_prism(c: cad_kernel::nurbs::BSpline,h: f64) -> cad_kernel::topo::Brep {
     let floor = Profile {origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![ProfileEdge::Spline(std::sync::Arc::new(c))]],
         names:vec![vec!["side".into()]]};
     prism(&floor,0.,h).unwrap()

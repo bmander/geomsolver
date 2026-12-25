@@ -121,9 +121,9 @@ fn alone(sk: &Sketch, i: usize) -> Option<(CurveDef, Vec<f64>, Home)> {
         return None;
     }
     // the columns stand before the values in the variable table, so the body reads as it did
+    def.name = def.renamed(&def.component, &[]);
     let columns = std::mem::take(&mut def.columns);
     def.values.splice(0..0, columns);
-    def.name = CurveDef::key(&def.component, &def.port, &def.param, &[]);
     Some((def, values, Home::At(sk.curve_home(i))))
 }
 
@@ -344,8 +344,8 @@ fn written(e: &Elaborated, clip: &Clip, source: &str, dx: f64, dy: f64) -> Resul
     let mut figure = clip.sketch.clone();
     for d in &mut figure.curve_defs {
         if let Some(n) = renamed.get(&d.component) {
+            d.name = d.renamed(n, &d.columns);
             d.component = n.clone();
-            d.name = CurveDef::key(n, &d.port, &d.param, &d.columns);
         }
     }
     let (from, to) = (figure.units, doc.sketch.units);

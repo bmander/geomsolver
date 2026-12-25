@@ -188,3 +188,53 @@ fn a_third_plane_ends_the_crease_at_their_corner() {
 }
 
 fn close(a: [f64;3],b: [f64;3],tol: f64) -> bool { (0..3).all(|k| (a[k]-b[k]).abs() <= tol) }
+
+/// A crease through `points` that ends nowhere in particular, or closes.
+fn traced(points: Vec<[f64;3]>,closed: bool) -> crease::Crease {
+    let end = if closed { crease::End::Closed } else { crease::End::Lost };
+    crease::Crease {points,closed,operands:[solid::OperandId::new(0,0),solid::OperandId::new(1,0)],ends:[end;2]}
+}
+
+/// The length of the curve through `c`.
+fn length(c: &[[f64;3]]) -> f64 { c.windows(2).map(|w| space::distance(w[0],w[1])).sum() }
+
+/// **A closed crease two others end on is cut in two there**: a circle met from outside at two
+/// points of it, each a corner the three curves there share (#961: a hole's floor met by two edges
+/// down its wall kept the second alone, and the first could not be protected).
+#[test]
+fn a_closed_crease_met_twice_is_cut_at_both() {
+    let n = 100;
+    let ring = |a: f64| [8.*a.cos(),8.*a.sin(),0.];
+    let circle: Vec<_> = (0..=n).map(|k| ring(std::f64::consts::TAU*(k%n) as f64/n as f64)).collect();
+    let up = |a: f64| { let p = ring(a); traced((0..=10).map(|k| [p[0],p[1],k as f64]).collect(),false) };
+    let (a,b) = (std::f64::consts::TAU*0.1,std::f64::consts::TAU*0.6);
+    let curves = crease::joined(vec![traced(circle,true),up(a),up(b)],0.5);
+    assert_eq!(curves.len(),4,"the circle's two arcs and the two edges");
+    for at in [ring(a),ring(b)] {
+        let ends = curves.iter().filter(|c| c[0] == at || *c.last().unwrap() == at).count();
+        assert_eq!(ends,3,"at {at:?}");
+    }
+    let arcs: Vec<f64> = curves.iter().filter(|c| c.iter().all(|p| p[2] == 0.)).map(|c| length(c)).collect();
+    assert!(arcs.len() == 2 && arcs.iter().all(|l| (l-8.*std::f64::consts::PI).abs() < 0.05),"{arcs:?}");
+}
+
+/// **Creases crossing between their ends are each split at the crossing** (#961: an edge of a wall
+/// flush with a plate's side, traced on down it through the plate's own), one line through two
+/// others as much; a crease beside another, or over it clear of it, is left whole.
+#[test]
+fn creases_crossing_between_their_ends_share_a_corner_there() {
+    let line = |a: [f64;3],b: [f64;3]| traced((0..=7).map(|k| space::lerp(a,b,k as f64/7.)).collect(),false);
+    let across = |z: f64| line([-3.,0.1,z],[4.,0.1,z]);
+    let upright = |x: f64| line([x,-3.,0.],[x,4.,0.]);
+    let curves = crease::joined(vec![across(0.),upright(0.2),upright(1.7)],0.5);
+    assert_eq!(curves.len(),7,"the line in three, each it crosses in two: {curves:?}");
+    for at in [[0.2,0.1,0.],[1.7,0.1,0.]] {
+        let ends: Vec<_> = curves.iter().flat_map(|c| [c[0],*c.last().unwrap()]).filter(|&e| space::distance(e,at) < 0.1).collect();
+        assert_eq!(ends.len(),4,"{ends:?}");
+        assert!(ends.iter().all(|&e| e == ends[0]) && close(ends[0],at,1e-12),"one point: {ends:?}");
+    }
+    assert!((curves.iter().map(|c| length(c)).sum::<f64>()-21.).abs() < 1e-12);
+    // over it by a step, and beside it
+    assert_eq!(crease::joined(vec![across(0.5),upright(0.2)],0.5).len(),2);
+    assert_eq!(crease::joined(vec![upright(0.2),upright(0.4)],0.5).len(),2);
+}

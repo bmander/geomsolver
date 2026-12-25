@@ -320,6 +320,29 @@ fn say_once(diags: &mut Vec<Diag>, span: Span, stmt: StmtId, message: String) {
     }
 }
 
+/// **An instance named where a set or an entity is wanted** (#49, item 6): it stands for no solid
+/// of its own, so the refusal names the ones it holds, `x.body` first where it has one.
+fn whole_instance(cx: &Elab<'_>, o: &Ref) -> Option<String> {
+    let name = &o.root.text;
+    if !o.path.is_empty() || cx.res.lookup(o).is_some()
+        || !cx.map.instances.iter().any(|i| i.prefix.strip_suffix('.') == Some(name)) {
+        return None;
+    }
+    let mut solids = cx.res.solids_in(name);
+    if let Some(body) = solids.iter().position(|s| s == "body") {
+        solids = vec![solids.swap_remove(body)];
+    }
+    let named = |s: &String| format!("`{name}.{s}`");
+    Some(match &solids[..] {
+        [] => format!("`{name}` is an instance of a component, which is no point, set or solid \
+                       itself: name what is meant in it, `{name}.NAME`"),
+        [one] => format!("`{name}` is an instance of a component, not a solid: its solid is \
+                          {}", named(one)),
+        many => format!("`{name}` is an instance of a component, not a solid: name one of its \
+                         solids, {}", many.iter().take(4).map(named).collect::<Vec<_>>().join(", ")),
+    })
+}
+
 /// A relation stated: settled into a constraint and added to the sketch, its id returned — or
 /// applied as a gauge, taken as a region's term, or refused, and no id. The steps below, in the
 /// order each may end it.
@@ -468,7 +491,19 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
                 let here = st.span.lo <= o.span.lo && o.span.hi <= st.span.hi;
                 Some((if here { o.span } else { st.span }, m))
             }));
-            let (span, message) = past.unwrap_or(why);
+            let whole = || r.form.written().and_then(|w| w.ops.iter().find_map(|o| {
+                let here = st.span.lo <= o.span.lo && o.span.hi <= st.span.hi;
+                Some((if here { o.span } else { st.span }, whole_instance(cx, o)?))
+            }));
+            let named = past.is_none().then(whole).flatten();
+            if named.is_some() {
+                // the set it was asked of is refused with it, said once
+                let points = r.form.written().into_iter().flat_map(|w| &w.ops)
+                    .filter_map(|o| cx.res.entity(&cx.sk, o)).filter(|e| e.kind == EntKind::Point);
+                let probes = points.map(|e| e.i()).collect::<Vec<_>>();
+                cx.probes.refused.extend(probes);
+            }
+            let (span, message) = past.or(named).unwrap_or(why);
             cx.diags.push(Diag::within(Code::E040, span, st.id, message));
             return None;
         }
