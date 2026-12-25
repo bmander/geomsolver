@@ -10,6 +10,10 @@
 // member that must stand turned there is drawn turned.  The joint's axis runs the way what it is
 // held to does (#535) — a line from its start toward its end, an axis its own way, a view's
 // normal out of it — so which way a turn goes and a slide runs is the drawing's, never a seed's.
+//
+// A joint whose value is stated, `fix(value == -0.5 * a.value) f`, is where that says and leaves its
+// number out: `f turns l`, `f spins o`, `f slides l`.  The value is how far it has moved, the angle a
+// turn or a screw has turned and the length a slide has gone (#398).
 
 // `f turns(ratio) l`: `f` turns about the line `l`, `ratio` radians a radian of the roll, and
 // moves not at all along it.

@@ -529,7 +529,11 @@ impl System {
                         held.params[i as usize].fixed = true;
                     }
                 }
-                let _ = System::new(&held).solve_unsteered(&mut held, opts);
+                let mut apart = System::new(&held);
+                std::mem::swap(&mut apart.rootless, &mut self.rootless);
+                let _ = apart.solve_unsteered(&mut held, opts);
+                self.searched += apart.searched;
+                std::mem::swap(&mut apart.rootless, &mut self.rootless);
                 sk.set_x(&held.get_x());
                 let again = self.solve_unsteered(sk, opts);
                 if again.success && choices_broken(sk, free).is_empty() {

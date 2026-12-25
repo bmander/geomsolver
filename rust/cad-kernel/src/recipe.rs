@@ -188,8 +188,8 @@ impl Node {
             Node::Offset {body,by,names} => offset_node(&body.built_among(built,built_names,floor,strata)?,by,names),
             // a B-rep given whole (#993 stage 2): handed through untouched, moved only where the
             // recipe is written about another origin than the file's
-            Node::Given(g) if g.by == [0.;3] => Ok(crate::topo::Brep::clone(&g.brep)),
-            Node::Given(g) => Ok(g.brep.moved(&Rigid {r:Rigid::identity().r,t:g.by})),
+            Node::Given(g) if g.by == Rigid::identity() => Ok(crate::topo::Brep::clone(&g.brep)),
+            Node::Given(g) => Ok(g.brep.moved(&g.by)),
             // a profile carried over an interval of a constant twist (#846), from where it begins
             Node::Carried {profile,start,carry} =>
                 Ok(super::build::carried(&Profile::of(profile)?.moved(&Rigid::from_rows(start)),*carry)?),
@@ -299,7 +299,10 @@ fn through_node(profile: &Section,uses: &[Use],built: &BTreeMap<i64,Brep>) -> Bu
 fn region_node(pieces: &[Kept],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64) -> Built {
     let mut solid: Option<Brep> = None;
     for piece in pieces {
-        let b = piece.node.built(built,built_names,floor)?;
+        let mut b = piece.node.built(built,built_names,floor)?;
+        if let Some(face) = &piece.face {
+            b.rename_faces(|_,n| *n = FaceOrigin::face(face.clone()));
+        }
         solid = Some(match solid {
             None if piece.keep => b,
             None => return Err(KernelError::failed("recipe: a region's first piece is one it keeps within")),
