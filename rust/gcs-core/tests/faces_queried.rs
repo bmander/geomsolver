@@ -78,6 +78,9 @@ fn rim() -> f64 {
     2.0 * PI * (6.0 * area + moment)
 }
 
+/// The block's volume with both of the hole's rims rounded to 1.
+pub(crate) fn rounded_rims() -> f64 { whole() - 2.0 * rim() }
+
 /// The set of every face, and `part.faces` itself, are the solid's faces: rounded all over.
 #[test]
 fn every_face_of_a_solid() {

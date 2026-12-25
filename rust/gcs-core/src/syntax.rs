@@ -125,6 +125,16 @@ pub struct SetLit {
     pub span: Span,
 }
 
+impl SetLit {
+    /// The relation `st` states of how the set's own point lies along something, which no point
+    /// does: neither word settles over one, and a document cannot give either another meaning.
+    pub fn lies<'s>(&self, st: &'s Stmt) -> Option<&'s Written> {
+        let StmtKind::Relation(r) = &st.kind else { return None };
+        r.form.written().filter(|w| matches!(w.word.text.as_str(), "parallel" | "perpendicular")
+            && w.ops.iter().any(|o| ref_text(o) == self.bound.text))
+    }
+}
+
 /// `ball := { p | … }` — a set written in place, reading the names of the body it stands in.
 #[derive(Clone, Debug)]
 pub struct SetDecl {

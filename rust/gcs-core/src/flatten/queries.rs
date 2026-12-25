@@ -10,7 +10,7 @@
 //! members keep the solid's own order, and a block over it numbers its copies along the set, as one
 //! over a path does along the faces the path names.
 
-use super::expand::{Asked, Bound};
+use super::expand::{Asked, Bound, Overs};
 use super::resolve::{names_no_face, Lazy};
 use super::table::Vals;
 use super::{keys, FaceState, Listed, Scope, Truth, Waiting, Walk};
@@ -99,7 +99,15 @@ pub(super) struct Heard {
     across: Option<super::Across>,
     /// The first set of faces it asked for that is not made.
     unmade: Option<String>,
+    /// The first solid it asked the faces of that are not named.
+    unnamed: Option<String>,
+    /// Of each condition that is an `every` that did not hold, the name its face stands under and
+    /// the first face that broke it.
+    broken_by: Vec<Option<(String, String)>>,
 }
+
+/// The face nearest being in a set: its place, which conditions hold of it, and `Heard::broken_by`.
+type Near = (usize, Vec<bool>, Vec<Option<(String, String)>>);
 
 /// Whether `faces` of the solid `given` lies on more than one surface, read in the layer under
 /// the prefix `at`: `false` where its boundary is not read.
@@ -279,8 +287,9 @@ fn no_side(name: &str) -> (Code, String) {
 impl Walk<'_> {
     /// `conds` decided together in `scope`, `bound` the set's name standing for the face it is
     /// asked of.  Nothing is kept of it until it is heard (`hear`).
-    fn ask_faces(&self, conds: &[&str], vals: &Vals, scope: &Scope, bound: Bound) -> Heard {
-        let names = Asked::new(self, scope, Some(bound));
+    fn ask_faces(&self, conds: &[&str], vals: &Vals, scope: &Scope, bound: Bound,
+        over: &Overs) -> Heard {
+        let names = Asked::new(self, scope, Some(bound), over);
         let decide = || super::values::decided_all(conds, vals, scope, self.units, &names);
         let truths = decide();
         // faces read apart where the drawing is seeded that alone left the block out, to be read
@@ -292,6 +301,16 @@ impl Walk<'_> {
         let faced = names.faced.get();
         let held: Vec<bool> = truths.iter().flatten().map(Truth::value).collect();
         let decided = truths.as_ref().map(|_| held.iter().all(|h| *h)).map_err(Clone::clone);
+        let broken_by = truths.iter().flatten().map(|t| match t {
+            Truth::Read(k, false) => match &reads[*k] {
+                super::FaceRead::Every(e) => {
+                    let f = &self.faces.every.borrow()[e.over].faces[e.broke?];
+                    Some((e.bound.clone(), f.name.clone()))
+                }
+                _ => None,
+            },
+            _ => None,
+        }).collect();
         let truth = truths.ok().and_then(|all| all.into_iter()
             .reduce(|a, b| Truth::And(Box::new(a), Box::new(b))));
         let alone = matches!(decided, Ok(false)) && !apart.is_empty() && {
@@ -306,6 +325,8 @@ impl Walk<'_> {
             unbuilt: names.unbuilt.take(),
             across: names.across.take(),
             unmade: names.unmade.take(),
+            unnamed: names.unnamed.take(),
+            broken_by,
         }
     }
 
@@ -337,7 +358,8 @@ impl Walk<'_> {
         self.faces.apart.extend(apart.into_iter()
             .map(|(solid, faces, layer)| super::Apart { solid, faces, layer, at }));
         if let Some(truth) = truth.filter(|_| reads.iter()
-            .any(|r| matches!(r, FaceRead::Along(_) | FaceRead::Through(_) | FaceRead::Measured(_)))) {
+            .any(|r| matches!(r, FaceRead::Along(_) | FaceRead::Through(_) | FaceRead::Measured(_)
+                | FaceRead::Every(_)))) {
             self.faces.along.push(super::SetRead { at, set: set.to_string(), truth, reads });
         }
         self.faces.wanted.extend(wanted);
@@ -577,13 +599,18 @@ impl Walk<'_> {
             .collect();
         let vals = Vals::over(sc.vals.clone());
         let mut asked: Vec<(usize, Heard)> = Vec::new();
+        let over = Overs::default();
         for (k, f) in list.faces.iter().enumerate().filter(|(k, _)| !skip.contains(k)) {
             let face = format!("{}.{f}", list.solid);
-            let heard = self.ask_faces(&conds, &vals, sc, Bound { name, face: &face });
+            let heard = self.ask_faces(&conds, &vals, sc, Bound { name, face: &face }, &over);
             if let Err((code, m)) = &heard.decided {
                 if let Some(set) = heard.unmade {
                     self.faces.at = mark;
                     return Settled::Reads(set);
+                }
+                if let Some(solid) = heard.unnamed {
+                    self.faces.at = mark;
+                    return Settled::Waits(solid);
                 }
                 if !last {
                     self.faces.at = mark;
@@ -602,7 +629,7 @@ impl Walk<'_> {
             _ => None,
         }).reduce(|a, b| a || b) == Some(false);
         let nearest = asked.iter().min_by_key(|(_, h)| h.held.iter().filter(|x| !**x).count())
-            .map(|(k, h)| (*k, h.held.clone()));
+            .map(|(k, h)| (*k, h.held.clone(), h.broken_by.clone()));
         let mut made = Vec::new();
         let mut refused = false;
         for (k, heard) in asked {
@@ -666,13 +693,17 @@ impl Walk<'_> {
 
     /// Why the set `q` of the faces `list` holds none (W116): the face nearest being in it, by how
     /// many of the conditions it breaks, and which.
-    fn holds_none(&self, q: &Query, list: &Listing, nearest: Option<(usize, Vec<bool>)>) -> String {
+    fn holds_none(&self, q: &Query, list: &Listing, nearest: Option<Near>) -> String {
         let of = public_path(&list.called);
         let head = format!("`{}` holds none of the faces of `{of}`, so nothing is made of it",
                            q.called);
-        let Some((k, held)) = nearest else { return head };
-        let broken: Vec<String> = q.set.conds.iter().zip(held).filter(|(_, h)| !h)
-            .map(|((c, _), _)| format!("`{c}`")).collect();
+        let Some((k, held, by)) = nearest else { return head };
+        let broken: Vec<String> = q.set.conds.iter().zip(held.iter().zip(by)).filter(|(_, (h, _))| !**h)
+            .map(|((c, _), (_, by))| match by {
+                // which of the others it is that breaks it
+                Some((b, face)) => format!("`{c}` (`{b}` being {})", face_quoted(&face)),
+                None => format!("`{c}`"),
+            }).collect();
         format!("{head}: the nearest to it is {}, of which {} not hold",
                 face_quoted(&format!("{}.{}", list.solid, list.faces[k])),
                 match broken.len() {

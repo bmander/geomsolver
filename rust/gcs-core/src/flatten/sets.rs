@@ -271,7 +271,10 @@ impl<'a> Walk<'a> {
         depth: usize,
         made: Made,
     ) {
-        self.sets.made.insert(abs.clone(), Site::new(lit.clone(), scope.clone(), depth));
+        // (what is asked of a face and stated of a point is said of the text, `lying_points`)
+        let mut read = lit.clone();
+        read.body.retain(|st| lit.lies(st).is_none());
+        self.sets.made.insert(abs.clone(), Site::new(read, scope.clone(), depth));
         // a set made inside a predicate's use is made once per use, and is that use's: no
         // drawing of its own
         let applied = self.sets.applying || !self.words.applying.is_empty();

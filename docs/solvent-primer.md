@@ -3048,6 +3048,7 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `a parallel std.z` in a set | face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
 | `p in a` in a set | the drawn point `p` is on face `a` (0.291) |
 | `radius(a) == 3mm`, `area(a) > 100mm^2` in a set | what face `a` measures: the radius of a cylinder or a sphere, any face's area (0.302). A plane, a cone or a torus has no one radius and is chosen by no comparison of it, `!=` included |
+| `every b in flats.faces: area(b) <= area(a)` in a set | the condition holds with `b` each face of the set `flats` in turn, `a` among them: here `a` is the largest (0.303). `.faces` is written, `flats` alone being points; a face a Boolean ate is passed over; in `and` and `or` it goes in parentheses |
 | `when a meets b { … }` | E100: a `when` asks nothing of faces; name the set and `repeat` over it (0.301) |
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |
 

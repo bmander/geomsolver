@@ -312,6 +312,9 @@ pub enum Cond {
     /// `a parallel l`, `a perpendicular l`: a face lying along a direction, or square to it, as
     /// the relation word says of a plane and an axis (#763).
     Along(Along, String, String),
+    /// `every b in S: COND`: the condition holds with `b` standing for each face of the set of
+    /// faces `S` (#993), `text` as it is written.
+    Every { name: String, of: String, cond: Box<Cond>, text: String },
     And(Box<Cond>, Box<Cond>),
     Or(Box<Cond>, Box<Cond>),
     Not(Box<Cond>),
@@ -336,6 +339,10 @@ impl Cond {
                 b.collect_deps(out);
             }
             Cond::Not(a) => a.collect_deps(out),
+            Cond::Every { name, of, cond, .. } => {
+                out.extend(cond.deps().into_iter().filter(|n| !own(name, n)));
+                out.insert(of.clone());
+            }
             Cond::In(a, b) | Cond::Meets(a, b) | Cond::Along(_, a, b) => {
                 out.insert(a.clone());
                 out.insert(b.clone());
@@ -351,6 +358,10 @@ impl Cond {
             Cond::And(a, b) => Cond::And(Box::new(a.map_vars(f)), Box::new(b.map_vars(f))),
             Cond::Or(a, b) => Cond::Or(Box::new(a.map_vars(f)), Box::new(b.map_vars(f))),
             Cond::Not(a) => Cond::Not(Box::new(a.map_vars(f))),
+            Cond::Every { name, of, cond, text } => Cond::Every {
+                name: name.clone(), of: of.clone(), text: text.clone(),
+                cond: Box::new(cond.map_vars(f)),
+            },
             Cond::In(..) | Cond::Meets(..) | Cond::Along(..) => self.clone(),
         }
     }
@@ -373,7 +384,7 @@ impl Cond {
                 a.collect_measures(out);
                 b.collect_measures(out);
             }
-            Cond::Not(a) => a.collect_measures(out),
+            Cond::Not(a) | Cond::Every { cond: a, .. } => a.collect_measures(out),
             Cond::In(..) | Cond::Meets(..) | Cond::Along(..) => {}
         }
     }
@@ -387,6 +398,9 @@ impl Cond {
             Cond::Cmp(..) => Vec::new(),
             Cond::And(a, b) | Cond::Or(a, b) => [a.compared(), b.compared()].concat(),
             Cond::Not(a) => a.compared(),
+            // what it runs over, and what its condition asks of but the face it stands for
+            Cond::Every { name, of, cond, .. } => std::iter::once((of.as_str(), true))
+                .chain(cond.compared().into_iter().filter(|(n, _)| !own(name, n))).collect(),
             Cond::In(a, b) | Cond::Meets(a, b) | Cond::Along(_, a, b) => vec![(a, true), (b, true)],
         }
     }
@@ -399,9 +413,14 @@ impl Cond {
             Cond::Cmp(..) => false,
             Cond::And(a, b) | Cond::Or(a, b) => a.names_geometry() || b.names_geometry(),
             Cond::Not(a) => a.names_geometry(),
-            Cond::In(..) | Cond::Meets(..) | Cond::Along(..) => true,
+            Cond::In(..) | Cond::Meets(..) | Cond::Along(..) | Cond::Every { .. } => true,
         }
     }
+}
+
+/// Whether `n` is the bound name `name`, or a path past it.
+fn own(name: &str, n: &str) -> bool {
+    n.strip_prefix(name).is_some_and(|rest| rest.is_empty() || rest.starts_with('.'))
 }
 
 /// **How a face lies against a direction** (#763), as a set asks it: `Parallel` where the
@@ -554,7 +573,7 @@ crate::choice!(Ast { Num(a0, a1), Var(a0), Neg(a0), Bin(a0, a1, a2), Call(a0, a1
     a2), As(a0, a1, a2) });
 crate::choice!(Cmp { Lt, Le, Gt, Ge, Eq, Ne });
 crate::choice!(Cond { Cmp(a0, a1, a2), In(a0, a1), Meets(a0, a1), Along(a0, a1, a2), And(a0, a1), Or(a0, a1),
-    Not(a0) });
+    Not(a0), Every { name, of, cond, text } });
 crate::record!(Expr { text, value });
 crate::record!(Free { param, m, c });
 crate::choice!(Measure { Length, Radius, Distance, Angle, Area });

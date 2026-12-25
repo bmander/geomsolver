@@ -457,6 +457,24 @@ none (#993)**: `a.side`, or any step past a whole face's name, on either side of
 naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
 and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
+**Of every face of a set ([0.303], #993).** `every b in S.faces: COND` is a condition of a set of faces
+(`Cond::Every`, read by `parse_face_condition_in` alone, `every` a word only before a name).  **It is
+one read, whatever it runs over** (`FaceRead::Every`, `flatten/every.rs`): what each name of `COND`
+stands for is found once for the face the set asks of, and `EveryRead::decide` goes over `S` to the
+first face that breaks it, the one rule at the seed and where the drawing solves.  So a set keeps a
+record a face and never a pair, `S`'s faces once for them all (`Expansion::every`), and its time is a
+pass over `S` a face: 406 faces against 406 is half a second.  It is asked of one face of `S` first
+as any condition is (`values::every`, `decide`), which is where a mistake in it is said, over an
+empty `S` of the set's own face.  **It runs over what the body has** (`Reading::there`): a face a
+Boolean ate is listed by `part.faces` and passed over.  Where a solid it reads is not built it comes to what its faces are taken to
+be, one by one, as a pair is (`FaceRead::Fixed`).  `S` waits as a set's own faces do: on a set not
+made (E003 where it is the set itself), on a solid whose faces are not named
+(`Heard::unnamed`).  `.faces` is one spelling, the set's own first statement's: `S` alone is points wherever a
+name is bound over it (E103), and a set of points stating `parallel` or `perpendicular` of its own
+point is E040 at the set (`program::lying_points`, `SetLit::lies`): a set's body is otherwise read
+only where the set is used.  What a statement selects (W120) reads no pair of it.  Gate:
+`tests/faces_every.rs`.
+
 **What a face measures ([0.302], #993).** `radius(a)` and `area(a)` in a set of faces' condition,
 compared as numbers are.  `area` is read only there (`expr::OF_FACES`, `parse_face_condition_in`):
 elsewhere the name is `std.measures`' word or a function's.  A comparison that measures faces is one

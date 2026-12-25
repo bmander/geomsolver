@@ -4,6 +4,18 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.303] Of every face of a set.** A set of faces' condition may ask of every face of another set, or
+of its own: `deck := { a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`, the largest;
+`pilots := { a | a in bores.faces; every b in bores.faces: radius(a) <= radius(b) }`, the smallest holes;
+`every b in part.faces: b == a or not (b meets a) or b parallel std.z`, a face all of whose neighbours
+run along z. It holds over no face, and passes over a face a Boolean ate. Through 0.302 no condition
+compared a face with more than the ones it named (#993).
+
+`.faces` is written wherever faces are meant: `flats` alone is points, those on its faces. So `{ a | a in
+flats; a perpendicular std.z }`, a set of points asked how a face lies, is E040 where it is written,
+naming `flats.faces`. Through 0.302 it was said only where the set was used, and an unused one passed
+in silence.
+
 **[0.302] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
 std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is

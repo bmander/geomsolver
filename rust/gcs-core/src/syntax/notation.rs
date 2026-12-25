@@ -571,8 +571,10 @@ impl Lowering<'_> {
         let end = statement_end(t, i);
         let shape = "`every` reads one solid within another, claimed: `claim every q in a: q in b`";
         if !self.claimed(i) {
-            self.fail(t[i].1, "`every` states what holds of every point of a solid, and is read \
-                in a claim for now: `claim every q in a: q in b`, one solid within another");
+            self.fail(t[i].1, "`every` states what holds of every point of a solid in a claim, \
+                `claim every q in a: q in b`, one solid within another, and of every face of a \
+                set in a set of faces, `{ a | a in part.faces; every b in S.faces: … }`: a \
+                set of points asks neither");
             return end;
         }
         let parsed = (|| {
