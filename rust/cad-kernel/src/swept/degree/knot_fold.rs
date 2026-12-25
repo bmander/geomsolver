@@ -243,20 +243,13 @@ impl Envelope<'_> {
 
     pub(in crate::swept::degree::network) fn knot_folds(
         &self,
-        paths: &mut [Vec<Seam>],
+        paths: &mut Vec<Vec<Seam>>,
         mut net: Network,
     ) -> Network {
-        let open: Vec<_> = net
-            .ends
-            .iter()
-            .flatten()
-            .enumerate()
-            .filter_map(|(k, v)| v.is_none().then_some(EndUse::at(k, 0)))
-            .collect();
-        let out = |s: Seam, u: EndUse| scale(s.tangent, if u.last { 1. } else { -1. });
+        let open = net.open_ends();
         for &u in &open {
             let a = end_seam(paths, u);
-            if a.kind != Smooth || net.ends[u.arc][u.last as usize].is_some() {
+            if a.kind != Smooth || !net.is_open(u) {
                 continue;
             }
             let mut candidates = open.iter().copied().filter(|&v| {
@@ -272,7 +265,7 @@ impl Envelope<'_> {
             let Some(mut v) = candidates.next() else {
                 continue;
             };
-            if candidates.next().is_some() || net.ends[v.arc][v.last as usize].is_some() {
+            if candidates.next().is_some() || !net.is_open(v) {
                 continue;
             }
             if a.sides[0].generator != end_seam(paths, v).sides[0].generator {
@@ -292,12 +285,17 @@ impl Envelope<'_> {
                 [(u, v), (u.other(), v.other())]
                     .into_iter()
                     .filter_map(|(u, v)| {
-                        self.knot_fold(end_seam(paths, u), end_seam(paths, v), out(a, u), out(b, v))
-                            .map(|q| (u, v, q))
+                        self.knot_fold(
+                            end_seam(paths, u),
+                            end_seam(paths, v),
+                            outward(a, u),
+                            outward(b, v),
+                        )
+                        .map(|q| (u, v, q))
                     });
             if let Some((u, v, q)) = proposals.next() {
                 if proposals.next().is_none() {
-                    net = q.attach(paths, net, u, v)
+                    q.attach(paths, &mut net, u, v)
                 }
             }
         }

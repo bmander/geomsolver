@@ -234,10 +234,7 @@ impl Envelope<'_> {
             .chain(&returning)
             .copied()
             .collect::<Vec<_>>();
-        if !crate::util::par::map_in_order(&stations, |&s| self.transition_clear(s))
-            .into_iter()
-            .all(|v| v)
-        {
+        if !crate::util::par::all_in_order(&stations, |&s| self.transition_clear(s)) {
             return None;
         }
         Some(Coupled {
@@ -311,14 +308,7 @@ impl Coupled {
         let second = EndUse::at(paths.len() * 2 + 2, 0);
         let mut vertices = net.vertices.clone();
         vertices.push((triple, vec![v, first, second]));
-        vertices.push((
-            Junction {
-                point: fold.point,
-                sectors: fold.sides.to_vec(),
-                gap: norm(sub(fold.sides[0].point, fold.sides[1].point)),
-            },
-            vec![u, first.opposite()],
-        ));
+        vertices.push((Junction::at(fold), vec![u, first.opposite()]));
         vertices.push((pinch, vec![second.opposite()]));
         paths.extend([crossing, returning]);
         let Ok(next) = Network::assemble(paths, vertices) else {
@@ -326,7 +316,7 @@ impl Coupled {
             return None;
         };
         paths[v.arc] = base;
-        interior::extend_path(paths, u, &mut smooth[1..].to_vec());
+        extend_path(paths, u, smooth[1..].to_vec());
         Some(next)
     }
 }

@@ -4,15 +4,6 @@ use super::*;
 use Generator::{Edge, Face};
 use SeamKind::{Boundary, Crossing, Smooth};
 
-fn between(a: Hit, b: Hit, kind: SeamKind) -> Seam {
-    Seam {
-        point: a.point,
-        sides: [a, b],
-        kind,
-        tangent: cross(a.normal, b.normal),
-    }
-}
-
 // Orient E_u into the material edge at the vertex. For a section
 // increasing along D the rate of u is b/(b*c-a*d). Require a
 // resolved, strictly inward derivative on each outgoing crossing.
@@ -47,12 +38,12 @@ impl Envelope<'_> {
         let d = sub(to[0].point, from[0].point);
         let axis = normalised(d)?;
         let step = norm(d) / n as f64;
-        let mut arc = vec![between(from[0], from[1], Crossing)];
+        let mut arc = vec![Seam::between(from[0], from[1], Crossing)];
         let sign = dot(cross(from[0].normal, from[1].normal), axis).signum();
         for k in 1..=n {
             let last = *arc.last()?;
             let q = if k == n {
-                between(to[0], to[1], Crossing)
+                Seam::between(to[0], to[1], Crossing)
             } else {
                 let p = add(from[0].point, scale(d, k as f64 / n as f64));
                 self.untrimmed_crossing(last.sides, p, scale(axis, sign))?
@@ -120,7 +111,7 @@ impl Envelope<'_> {
         }
         let root = Seam {
             point: j.point,
-            ..between(x, y, Boundary)
+            ..Seam::between(x, y, Boundary)
         };
         p.extend(self.wall_extension(prev, EndUse::at(1, 0), root, reach)?);
         multi_visit::restore(p, u)
@@ -169,7 +160,10 @@ impl Envelope<'_> {
     fn corner_pair(&self, paths: &[Vec<Seam>], ends: [EndUse; 4], reach: f64) -> Option<Proposal> {
         let [a, b, c, d] = ends.map(|u| end_seam(paths, u));
         let solve = |l: Seam, r: Seam, limit: f64| {
-            self.junction(&[l, r, between(r.sides[1], l.sides[0], Crossing)], limit)
+            self.junction(
+                &[l, r, Seam::between(r.sides[1], l.sides[0], Crossing)],
+                limit,
+            )
         };
         let left = solve(a, b, reach)?;
         let right = solve(c, d, self.size * 0.005)?;
@@ -211,7 +205,7 @@ impl Envelope<'_> {
                 u,
                 Seam {
                     point: j.point,
-                    ..between(h, k, Crossing)
+                    ..Seam::between(h, k, Crossing)
                 },
                 reach,
             )?;
@@ -282,8 +276,8 @@ impl Envelope<'_> {
                 let Some(j) = self.junction(
                     &[
                         sm,
-                        between(sm.sides[1], b, Crossing),
-                        between(b, a, Crossing),
+                        Seam::between(sm.sides[1], b, Crossing),
+                        Seam::between(b, a, Crossing),
                     ],
                     step * 3.,
                 ) else {
@@ -304,7 +298,7 @@ impl Envelope<'_> {
                 };
                 let last = Seam {
                     point: j.point,
-                    ..between(a, b, Crossing)
+                    ..Seam::between(a, b, Crossing)
                 };
                 p.push(last);
                 return Some((j, p));
@@ -346,8 +340,8 @@ impl Envelope<'_> {
         }
         let Face(i) = f.generator else { return None };
         let Face(j) = g.generator else { return None };
-        let start = between(f, g, Smooth);
-        let end = between(x, y, Smooth);
+        let start = Seam::between(f, g, Smooth);
+        let end = Seam::between(x, y, Smooth);
         let (id, mut u) = self.transition_edge(start)?;
         if self.transition_edge(end)?.0 != id {
             return None;
@@ -418,16 +412,9 @@ impl Envelope<'_> {
         mut net: Network,
         reach: f64,
     ) -> Network {
-        let mut free = vec![];
-        for (k, v) in net.ends.iter().flatten().enumerate() {
-            if v.is_none() {
-                for side in 0..2 {
-                    free.push(EndUse::at(k, side))
-                }
-            }
-        }
+        let free = net.open_uses();
         for &a in &free {
-            let open = |u: EndUse| net.ends[u.arc][u.last as usize].is_none();
+            let open = |u: EndUse| net.is_open(u);
             let s = |u| end_seam(paths, u);
             let gen = |u| s(u).sides.map(|h| h.generator);
             let [f @ Face(_), x @ Edge(_)] = gen(a) else {
@@ -494,7 +481,7 @@ impl Envelope<'_> {
         // Enumerate a bounded strip by walking the existing uses.
         // Both ends of the central crossing must be free.
         for &xf in &free {
-            let open = |u: EndUse| net.ends[u.arc][u.last as usize].is_none();
+            let open = |u: EndUse| net.is_open(u);
             let s = |u| end_seam(paths, u);
             let gen = |u| s(u).sides.map(|h| h.generator);
             let [x @ Edge(_), f @ Face(_)] = gen(xf) else {
@@ -654,7 +641,7 @@ impl Proposal {
                     return None;
                 }
                 let path = if u.arc < self.base {
-                    if net.ends[u.arc][u.last as usize].is_some() {
+                    if !net.is_open(u) {
                         return None;
                     }
                     &paths[u.arc]
@@ -672,23 +659,15 @@ impl Proposal {
         if !(2 * self.base..2 * (self.base + self.added.len())).all(|k| used.contains(&k)) {
             return None;
         }
-        if !crate::util::par::map_in_order(&self.checks, |&q| exposed(q))
-            .into_iter()
-            .all(|ok| ok)
-        {
+        if !crate::util::par::all_in_order(&self.checks, |&q| exposed(q)) {
             return None;
         }
-        let mut vertices = net.vertices.clone();
-        vertices.extend(self.stars);
-        paths.extend(self.added);
-        let Ok(next) = Network::assemble(paths, vertices) else {
-            paths.truncate(self.base);
+        if !net.graft(paths, self.stars, self.added, []) {
             return None;
-        };
+        }
         for (u, p) in self.edits {
             paths[u.arc] = p
         }
-        *net = next;
         Some(())
     }
 }
@@ -874,7 +853,10 @@ impl Envelope<'_> {
             ],
             reach,
         )?;
-        let triple = self.junction(&[s, q, between(q.sides[1], s.sides[0], Crossing)], reach)?;
+        let triple = self.junction(
+            &[s, q, Seam::between(q.sides[1], s.sides[0], Crossing)],
+            reach,
+        )?;
         let [xx, _, yy] = triple.sectors[..] else {
             return None;
         };
@@ -884,8 +866,8 @@ impl Envelope<'_> {
             .ok()??;
         let cut = self.junction(
             &[
-                between(xx, yy, Crossing),
-                between(yy, eta.sides[1], Crossing),
+                Seam::between(xx, yy, Crossing),
+                Seam::between(yy, eta.sides[1], Crossing),
                 rev(eta),
             ],
             size,
@@ -900,8 +882,8 @@ impl Envelope<'_> {
         let cross = self.junction(
             &[
                 smooth,
-                between(smooth.sides[1], yc, Crossing),
-                between(yc, smooth.sides[0], Crossing),
+                Seam::between(smooth.sides[1], yc, Crossing),
+                Seam::between(yc, smooth.sides[0], Crossing),
             ],
             size,
         )?;
@@ -920,8 +902,8 @@ impl Envelope<'_> {
         let switch = self.junction(
             &[
                 far,
-                between(far.sides[1], ww, Boundary),
-                between(ww, far.sides[0], Crossing),
+                Seam::between(far.sides[1], ww, Boundary),
+                Seam::between(ww, far.sides[0], Crossing),
             ],
             reach,
         )?;
@@ -954,7 +936,7 @@ impl Envelope<'_> {
         let [jb, wb, yb] = last.sectors[..] else {
             return None;
         };
-        let tangent = |a, b| between(a, b, SeamKind::Tangent);
+        let tangent = |a, b| Seam::between(a, b, SeamKind::Tangent);
         let wj = prop.add(self.material_arc(w, j, None, tangent(w0, j0), finish)?);
         let lj = prop.add(self.material_arc(l, j, None, tangent(l0, j0), tangent(l1, j1))?);
         let xi = prop.add(self.material_arc(x, i, None, tangent(x1, i1), tangent(xc, ic))?);
@@ -962,16 +944,16 @@ impl Envelope<'_> {
             id,
             j,
             Some(i),
-            between(j1, i1, Smooth),
-            between(jd, id1, Smooth),
+            Seam::between(j1, i1, Smooth),
+            Seam::between(jd, id1, Smooth),
         )?);
         let xy = prop.add(self.corner_arc([xx, yy], [xc, yc], 32)?);
         let iy = prop.add(self.corner_arc([id1, yd], [ic, yc], 32)?);
         let jy = prop.add(self.pinch_wall([jd, yd], [jb, yb])?);
-        let mut orbit = vec![between(yb, wb, Boundary)];
+        let mut orbit = vec![Seam::between(yb, wb, Boundary)];
         for k in 1..=48 {
             let t = yb.args[2] + (yh.args[2] - yb.args[2]) * k as f64 / 48.;
-            let station = between(wall(y, t)?, wall(w, t)?, Boundary);
+            let station = Seam::between(wall(y, t)?, wall(w, t)?, Boundary);
             orbit.push(station);
         }
         order::direct(&mut orbit)?;
@@ -1044,7 +1026,7 @@ impl Envelope<'_> {
     pub(super) fn pinch_wall(&self, start: [Hit; 2], end: [Hit; 2]) -> Option<Vec<Seam>> {
         let axis = normalised(sub(end[0].point, start[0].point))?;
         let gap = |[a, b]: [Hit; 2]| a.args[2] - b.args[2];
-        let mut arc = vec![between(start[0], start[1], Crossing)];
+        let mut arc = vec![Seam::between(start[0], start[1], Crossing)];
         for k in 1..32 {
             let s = arc.last()?.sides;
             let p = add(
@@ -1062,7 +1044,7 @@ impl Envelope<'_> {
             }
             arc.push(q);
         }
-        arc.push(between(end[0], end[1], Crossing));
+        arc.push(Seam::between(end[0], end[1], Crossing));
         order::direct(&mut arc)?;
         Some(arc)
     }

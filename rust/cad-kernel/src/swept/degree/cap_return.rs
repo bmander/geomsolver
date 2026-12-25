@@ -11,15 +11,6 @@ mod overlap;
 use Generator::{End, Face, Start};
 use SeamKind::{Boundary, Cap, Crossing, Smooth};
 
-fn link(a: Hit, b: Hit, kind: SeamKind) -> Seam {
-    Seam {
-        sides: [a, b],
-        kind,
-        point: a.point,
-        tangent: cross(a.normal, b.normal),
-    }
-}
-
 // Use the four surface coordinates and the moving time together.
 // The cap time is fixed. Projecting each lift separately can leave
 // the trimmed patch even when the corrected station is interior.
@@ -131,8 +122,10 @@ fn cap_face(g: Generator) -> Option<Generator> {
     }
 }
 
-fn outward(s: Seam, u: EndUse) -> V {
-    scale(s.tangent, if u.last { 1. } else { -1. })
+/// An arm without its first station, which is the tip it starts from.
+fn from_tip(mut arm: Vec<Seam>) -> Vec<Seam> {
+    arm.remove(0);
+    arm
 }
 
 fn ordered(arm: &mut [Seam], tol: f64) -> Option<()> {
@@ -181,7 +174,7 @@ impl Envelope<'_> {
             generator: Face(j),
             ..l
         };
-        let edge = link(r, other, Smooth);
+        let edge = Seam::between(r, other, Smooth);
         let (id, finish) = self.transition_edge(edge)?;
         let e = self.tool.edge(id);
         let m = self.pose(t)?;
@@ -205,7 +198,11 @@ impl Envelope<'_> {
             .ok()??
             .sides[1];
         let cut = self.junction(
-            &[c, link(fixed, h, Crossing), link(h, moving, Smooth)],
+            &[
+                c,
+                Seam::between(fixed, h, Crossing),
+                Seam::between(h, moving, Smooth),
+            ],
             reach,
         )?;
         let [f, g, h] = cut.sectors[..] else {
@@ -223,8 +220,8 @@ impl Envelope<'_> {
         if !(reach..self.size * 0.005).contains(&d) {
             return None;
         }
-        let crossing = link(h, g, Crossing);
-        let fold = self.junction(&[crossing, link(g, h, Cap)], d)?;
+        let crossing = Seam::between(h, g, Crossing);
+        let fold = self.junction(&[crossing, Seam::between(g, h, Cap)], d)?;
         let [y, z] = fold.sectors[..] else {
             return None;
         };
@@ -235,9 +232,9 @@ impl Envelope<'_> {
         }
         let mut arms = [vec![a], vec![b], vec![c]];
         for (n, last) in [
-            link(l, corner.sectors[1], Boundary),
-            link(corner.sectors[1], r, Cap),
-            link(f, g, Crossing),
+            Seam::between(l, corner.sectors[1], Boundary),
+            Seam::between(corner.sectors[1], r, Cap),
+            Seam::between(f, g, Crossing),
         ]
         .into_iter()
         .enumerate()
@@ -264,8 +261,8 @@ impl Envelope<'_> {
             arms[n].push(last);
             ordered(&mut arms[n], self.source_threshold())?;
         }
-        let mut smooth = vec![link(h, f, Smooth)];
-        let mut cap = vec![link(z, y, Cap)];
+        let mut smooth = vec![Seam::between(h, f, Smooth)];
+        let mut cap = vec![Seam::between(z, y, Cap)];
         let mut returning = vec![crossing];
         let axis = normalised(sub(y.point, h.point))?;
         for n in 1..32 {
@@ -303,9 +300,9 @@ impl Envelope<'_> {
             }
             returning.push(q);
         }
-        smooth.push(link(other, r, Smooth));
-        cap.push(link(l, other, Cap));
-        returning.push(link(y, z, Crossing));
+        smooth.push(Seam::between(other, r, Smooth));
+        cap.push(Seam::between(l, other, Cap));
+        returning.push(Seam::between(y, z, Crossing));
         let mut added = [smooth, cap, returning];
         for arm in &mut added {
             ordered(arm, 8. * self.source_threshold())?;
@@ -329,9 +326,7 @@ impl Envelope<'_> {
         let Some(n) = normalised(add(s.sides[0].normal, s.sides[1].normal)) else {
             return false;
         };
-        let source = self
-            .theta_source
-            .get_or_init(|| crate::query::Located::new(self.tool, e * 0.001));
+        let source = self.located();
         let Some(m) = self.pose(s.sides[0].args[2]) else {
             return false;
         };
@@ -347,17 +342,7 @@ impl Envelope<'_> {
         mut net: Network,
         reach: f64,
     ) -> Network {
-        let free: Vec<_> = net
-            .ends
-            .iter()
-            .enumerate()
-            .flat_map(|(i, ends)| {
-                ends.iter()
-                    .enumerate()
-                    .filter(|(_, v)| v.is_none())
-                    .flat_map(move |(j, _)| [EndUse::at(2 * i + j, 0), EndUse::at(2 * i + j, 1)])
-            })
-            .collect();
+        let free = net.open_uses();
         let mut proposals = vec![];
         let mut folds = vec![];
         let mut overlaps = vec![];
@@ -430,32 +415,26 @@ impl Envelope<'_> {
                 .flat_map(|p| p.iter().skip(1))
                 .copied()
                 .collect();
-            if !crate::util::par::map_in_order(&samples, |&s| self.cap_exposed(s))
-                .into_iter()
-                .all(|v| v)
-            {
+            if !crate::util::par::all_in_order(&samples, |&s| self.cap_exposed(s)) {
                 continue;
             }
             let [a, b, c] = uses;
             let old = paths.len();
             let [smooth, cap, crossing] = [0, 1, 2].map(|i| EndUse::at(2 * (old + i), 0));
-            let mut vertices = net.vertices.clone();
-            vertices.push((
-                q.corner,
-                vec![a, b, smooth.opposite().other(), cap.opposite().other()],
-            ));
-            vertices.push((q.cut, vec![c, crossing.other(), smooth]));
-            vertices.push((q.fold, vec![crossing.opposite(), cap]));
-            paths.extend(q.added);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (z, mut arm) in uses.into_iter().zip(q.arms) {
-                    arm.remove(0);
-                    interior::extend_path(paths, z, &mut arm);
-                }
-                net = next;
-            } else {
-                paths.truncate(old)
-            }
+            let corners = [
+                (
+                    q.corner,
+                    vec![a, b, smooth.opposite().other(), cap.opposite().other()],
+                ),
+                (q.cut, vec![c, crossing.other(), smooth]),
+                (q.fold, vec![crossing.opposite(), cap]),
+            ];
+            net.graft(
+                paths,
+                corners,
+                q.added,
+                uses.into_iter().zip(q.arms.map(from_tip)),
+            );
         }
         for (uses, q) in folds {
             if uses.iter().all(|z| degree[z.end()] == 1) {
@@ -544,7 +523,7 @@ mod tests {
                     ..a
                 };
                 let s = env
-                    .cap_section(link(a, b, Crossing), point, [1., 0., 0.])
+                    .cap_section(Seam::between(a, b, Crossing), point, [1., 0., 0.])
                     .unwrap();
                 assert!(norm(sub(s.point, point)) < 1e-8);
                 assert!((s.sides[0].args[2] - time(1. - 3. * u)).abs() < 1e-8);
@@ -557,7 +536,7 @@ mod tests {
                     ..a
                 };
                 let corrected = env
-                    .cap_section(link(off, b, Crossing), point, [1., 0., 0.])
+                    .cap_section(Seam::between(off, b, Crossing), point, [1., 0., 0.])
                     .unwrap();
                 let [x, y, _] = corrected.sides[0].args;
                 assert!((y - 3. * x * x).abs() < 1e-11);

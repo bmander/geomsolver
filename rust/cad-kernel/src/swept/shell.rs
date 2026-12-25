@@ -131,7 +131,7 @@ fn refined(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &[(Generator,
             seen.iter().for_each(|&i| least[i] = 100);
         }
     }
-    *arcs = par::indices(arcs.len(), |i| refine::arc(src, &arcs[i], NEAR / 3., least[i]).0);
+    *arcs = par::indices(arcs.len(), |i| refine::arc(src, &arcs[i], NEAR / 3., least[i]));
 }
 
 /// The rings of every generator, each with its holes.

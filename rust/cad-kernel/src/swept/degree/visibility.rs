@@ -5,14 +5,6 @@ use super::*;
 use crate::swept::member::Depth;
 use Generator::*;
 use SeamKind::*;
-fn link(a: Hit, b: Hit, kind: SeamKind) -> Seam {
-    Seam {
-        sides: [a, b],
-        tangent: cross(a.normal, b.normal),
-        kind,
-        point: a.point,
-    }
-}
 // Follow the alternating incidence chain. An edge/face intersection with
 // both ends free identifies the returning pair. At one end the edge time
 // reaches a cap. The other end meets the face's material coedge.
@@ -170,7 +162,7 @@ impl Envelope<'_> {
                 b.args = [v, 0., t];
                 a.point = m.point(x);
                 b.point = n.point(y);
-                return Some(link(a, b, Crossing));
+                return Some(Seam::between(a, b, Crossing));
             }
             u -= d[0];
             v -= d[1];
@@ -179,7 +171,7 @@ impl Envelope<'_> {
         None
     }
     fn walk(&self, from: [Hit; 2], to: [Hit; 2], kind: SeamKind, pinch: bool) -> Option<Vec<Seam>> {
-        let mut out = vec![link(from[0], from[1], kind)];
+        let mut out = vec![Seam::between(from[0], from[1], kind)];
         let d = sub(to[0].point, from[0].point);
         let axis = normalised(d)?;
         let n = 32;
@@ -200,7 +192,7 @@ impl Envelope<'_> {
             let solve = |s: [Hit; 2]| match kind {
                 Boundary => self.untrimmed_boundary(s, pos).ok()?,
                 Crossing => self
-                    .contact_cut(link(s[0], s[1], Crossing), pos, axis)
+                    .contact_cut(Seam::between(s[0], s[1], Crossing), pos, axis)
                     .or_else(|| {
                         self.untrimmed_crossing(
                             s,
@@ -221,7 +213,7 @@ impl Envelope<'_> {
             let st = solve(seed).or_else(|| solve(alternate))?;
             out.push(st);
         }
-        out.push(link(to[0], to[1], kind));
+        out.push(Seam::between(to[0], to[1], kind));
         // Reject a Newton jump to a remote branch. Only the ordinary
         // section chart is monotone along the chord. At a pinch the two
         // times, instead, must stay ordered right up to the last point.
@@ -298,9 +290,7 @@ impl Envelope<'_> {
         let [s, a0, l0, r0, g0, w0] = [u, v, w, x, y, base].map(|u| end_seam(p, u));
         // A face foot close to a coedge can be lost if its numerical
         // tolerance is as large as the penetration we are testing.
-        let source = self.theta_source.get_or_init(|| {
-            crate::query::Located::new(self.tool, self.source_threshold() * 0.001)
-        });
+        let source = self.located();
         let hidden = |depth: &mut Depth, s: Seam| {
             let result = depth.cover(
                 source,
@@ -321,7 +311,8 @@ impl Envelope<'_> {
             }
         }
         let corner = |[a, b, c]: [Hit; 3], [x, y, z]: [SeamKind; 3]| {
-            self.junction(&[link(a, b, x), link(b, c, y), link(c, a, z)], reach)
+            let around = [(a, b, x), (b, c, y), (c, a, z)].map(|(a, b, k)| Seam::between(a, b, k));
+            self.junction(&around, reach)
         };
         let [e, f] = a0.sides;
         let Edge(i) = e.generator else {
@@ -350,7 +341,7 @@ impl Envelope<'_> {
             [late, early, on_edge(early)?],
             [Crossing, Tangent, Crossing],
         )?;
-        let left = self.pinch(link(l.sectors[0], l.sectors[2], Crossing), reach);
+        let left = self.pinch(Seam::between(l.sectors[0], l.sectors[2], Crossing), reach);
         let start = on_edge(f)?;
         let (point, root) = self.speed_zero(z, start, 0.01)?;
         let [em, zm] = self
@@ -419,7 +410,7 @@ impl Envelope<'_> {
             [ee, r0.sides[1], r0.sides[0]],
             [Crossing, Tangent, Crossing],
         )?;
-        let right = self.pinch(link(k.sectors[0], k.sectors[2], Crossing), reach);
+        let right = self.pinch(Seam::between(k.sectors[0], k.sectors[2], Crossing), reach);
         let (c, d, r, left, right) = (c?, d?, r?, left?, right?);
         // Check the interior samples removed by Network::clipped too.
         for (end, cut) in [(u, &a), (x, &k), (y, &d)] {
@@ -494,11 +485,11 @@ impl Envelope<'_> {
         // Neighbouring samples share foot seeds. Each batch gets an
         // independent seed so thread scheduling cannot change the result.
         let batches: Vec<_> = p[old..].iter().flat_map(|arc| arc.chunks(8)).collect();
-        let clear = crate::util::par::map_in_order(&batches, |batch| {
+        let clear = crate::util::par::all_in_order(&batches, |batch| {
             let mut depth = Depth::default();
             batch.iter().all(|&s| hidden(&mut depth, s) == Some(false))
         });
-        if !clear.into_iter().all(|ok| ok) {
+        if !clear {
             return None;
         }
         let [ab, bc, cd, dr, kr, lm, cm, mr, lp, kp] =

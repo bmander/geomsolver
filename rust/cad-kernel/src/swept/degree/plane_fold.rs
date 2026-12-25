@@ -21,12 +21,9 @@ impl Envelope<'_> {
         mut net: Network,
         reach: f64,
     ) -> Network {
-        let free = (0..paths.len() * 2)
-            .flat_map(|i| [EndUse::at(i, 0), EndUse::at(i, 1)])
-            .filter(|u| net.ends[u.arc][u.last as usize].is_none())
-            .collect::<Vec<_>>();
+        let free = net.open_uses();
         for &tip in &free {
-            let loose = |u: EndUse| net.ends[u.arc][u.last as usize].is_none();
+            let loose = |u: EndUse| net.is_open(u);
             if !loose(tip) {
                 continue;
             }
@@ -85,15 +82,11 @@ impl Envelope<'_> {
             }
             let (first, last, joint, fold, path) = choices.pop().unwrap();
             let id = paths.len();
-            let mut vertices = net.vertices.clone();
-            vertices.push((joint, vec![first, tip, EndUse::at(2 * id + 1, 1)]));
-            vertices.push((fold, vec![last, EndUse::at(2 * id, 0)]));
-            paths.push(path);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                net = next
-            } else {
-                paths.pop();
-            }
+            let corners = [
+                (joint, vec![first, tip, EndUse::at(2 * id + 1, 1)]),
+                (fold, vec![last, EndUse::at(2 * id, 0)]),
+            ];
+            net.graft(paths, corners, [path], []);
         }
         net
     }

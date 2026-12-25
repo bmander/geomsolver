@@ -5,16 +5,8 @@ use super::*;
 use Generator::{Edge, Face};
 use SeamKind::{Boundary, Crossing, Smooth, Tangent};
 
-fn seam(a: Hit, b: Hit, kind: SeamKind) -> Seam {
-    Seam {
-        point: a.point,
-        sides: [a, b],
-        kind,
-        tangent: cross(a.normal, b.normal),
-    }
-}
 fn pair(a: Hit, b: Hit) -> Seam {
-    seam(a, b, Crossing)
+    Seam::between(a, b, Crossing)
 }
 fn fan(a: Hit, b: Hit, c: Hit) -> [Seam; 3] {
     [pair(a, b), pair(b, c), pair(c, a)]
@@ -164,7 +156,10 @@ impl Envelope<'_> {
         let vertex = self.tool.vertex(v).p;
         let zz = self.rim_witness(j, z.args[0], t, m, vertex)?;
         let xx = self.rim_witness(i, x.args[0], t, m, vertex)?;
-        let other = self.junction(&[pair(xx, w), pair(w, zz), seam(zz, xx, Boundary)], reach)?;
+        let other = self.junction(
+            &[pair(xx, w), pair(w, zz), Seam::between(zz, xx, Boundary)],
+            reach,
+        )?;
         Some(Visit {
             orbit,
             left,
@@ -359,7 +354,7 @@ impl Envelope<'_> {
         let [Edge(i), Face(f)] = start.map(|h| h.generator) else {
             return None;
         };
-        let mut arc = vec![seam(start[0], start[1], Tangent)];
+        let mut arc = vec![Seam::between(start[0], start[1], Tangent)];
         for k in 1..32 {
             let [u, _, t] = start[0].args;
             let du = end[0].args[0] - u;
@@ -370,7 +365,7 @@ impl Envelope<'_> {
             }
             arc.push(q);
         }
-        arc.push(seam(end[0], end[1], Tangent));
+        arc.push(Seam::between(end[0], end[1], Tangent));
         order::direct(&mut arc)?;
         Some(arc)
     }
@@ -430,7 +425,7 @@ impl Envelope<'_> {
         let mut out = paths.to_vec();
         let mut stars = net.vertices.clone();
         let mut checks = Vec::new();
-        for (id, end) in [(a, pair(x, y)), (b, seam(z, x, Boundary))] {
+        for (id, end) in [(a, pair(x, y)), (b, Seam::between(z, x, Boundary))] {
             let mut arm = multi_visit::towards(paths, id);
             let tip = *arm.last()?;
             let extra = if tip.kind == Crossing {
@@ -559,8 +554,14 @@ impl Envelope<'_> {
             order::direct(&mut path)?;
             Some(path)
         };
-        let hl = add_arc(inherited(seam(fh, gh, Smooth), seam(fs, gs, Smooth))?);
-        let ho = add_arc(inherited(seam(xh, zh, Boundary), seam(xo, zo, Boundary))?);
+        let hl = add_arc(inherited(
+            Seam::between(fh, gh, Smooth),
+            Seam::between(fs, gs, Smooth),
+        )?);
+        let ho = add_arc(inherited(
+            Seam::between(xh, zh, Boundary),
+            Seam::between(xo, zo, Boundary),
+        )?);
         let rank = |r: Seam| {
             let [wall, face] = r.sides;
             Junction {
@@ -624,10 +625,7 @@ impl Envelope<'_> {
         stars.extend(added);
         let candidate = Network::assemble(&out, stars).ok()?;
         candidate.clipped(&out).ok()?;
-        if !crate::util::par::map_in_order(&checks, |&q| self.wall_exposed(q))
-            .into_iter()
-            .all(|v| v)
-        {
+        if !crate::util::par::all_in_order(&checks, |&q| self.wall_exposed(q)) {
             return None;
         }
         Some((out, candidate))
@@ -638,16 +636,9 @@ impl Envelope<'_> {
         mut net: Network,
         reach: f64,
     ) -> Network {
-        let mut open = vec![];
-        for (k, v) in net.ends.iter().flatten().enumerate() {
-            if v.is_none() {
-                for side in 0..2 {
-                    open.push(EndUse::at(k, side));
-                }
-            }
-        }
+        let open = net.open_uses();
         for &a in &open {
-            if net.ends[a.arc][a.last as usize].is_some() {
+            if !net.is_open(a) {
                 continue;
             }
             let q = end_seam(paths, a);
@@ -659,7 +650,7 @@ impl Envelope<'_> {
             }
             let Some(b) = only(open.iter().copied().filter(|&b| {
                 let s = end_seam(paths, b);
-                net.ends[b.arc][b.last as usize].is_none()
+                net.is_open(b)
                     && s.kind == Boundary
                     && s.sides.map(|h| h.generator) == [Edge(j), Edge(i)]
                     && norm(sub(q.point, s.point)) <= reach
@@ -668,7 +659,7 @@ impl Envelope<'_> {
             };
             let s = end_seam(paths, b);
             if open.iter().copied().any(|other| {
-                if other == a || net.ends[other.arc][other.last as usize].is_some() {
+                if other == a || !net.is_open(other) {
                     return false;
                 }
                 let r = end_seam(paths, other);

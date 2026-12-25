@@ -1,5 +1,6 @@
 //! Two independent contact charts can overlap where the approximation
 //! by a common material edge ends. See lean/OverlapCut.lean.
+use super::fold::Join;
 use super::*;
 
 // Signed displacement along the common normal ray. Only use a
@@ -66,15 +67,6 @@ fn cap_order(arm: &mut [Seam], tol: f64) -> Option<()> {
     order::direct(arm)
 }
 
-pub(super) struct Join {
-    corner: Junction,
-    triple: Junction,
-    splice: Junction,
-    cap: Vec<Seam>,
-    moving: Vec<Seam>,
-    arms: [Vec<Seam>; 3],
-}
-
 impl Envelope<'_> {
     fn overlap_lift(&self, h: Hit, line: Line) -> Option<Hit> {
         let mut q = self.solve(&index::Seed::local(self, h.generator)?, line, h.args)?;
@@ -139,7 +131,7 @@ impl Envelope<'_> {
             let b = self.overlap_lift(g, line)?;
             let slope = |n| dot(dir, n) / dot(normal, n);
             Some(Cut {
-                seam: link(a, b, Crossing),
+                seam: Seam::between(a, b, Crossing),
                 x,
                 height: dot(sub(a.point, b.point), normal),
                 slope: slope(b.normal) - slope(a.normal),
@@ -176,7 +168,7 @@ impl Envelope<'_> {
             let tangent = scale(q.tangent, dot(q.tangent, dir).signum());
             let slope = -dot(tangent, y.normal) / dot(a.normal, y.normal);
             Some(Cut {
-                seam: link(b, y, Crossing),
+                seam: Seam::between(b, y, Crossing),
                 x,
                 height: dot(sub(y.point, a.point), a.normal),
                 slope,
@@ -191,9 +183,9 @@ impl Envelope<'_> {
             };
             let Some(tri) = self.junction(
                 &[
-                    link(x, cap, Cap),
-                    link(cap, y, Crossing),
-                    link(y, x, Crossing),
+                    Seam::between(x, cap, Cap),
+                    Seam::between(cap, y, Crossing),
+                    Seam::between(y, x, Crossing),
                 ],
                 64. * tol,
             ) else {
@@ -225,7 +217,10 @@ impl Envelope<'_> {
         {
             return None;
         }
-        let corner = self.junction(&[a, b, link(b.sides[1], a.sides[0], Crossing)], reach)?;
+        let corner = self.junction(
+            &[a, b, Seam::between(b.sides[1], a.sides[0], Crossing)],
+            reach,
+        )?;
         let [l, r, h] = corner.sectors[..] else {
             return None;
         };
@@ -253,9 +248,9 @@ impl Envelope<'_> {
 
         let mut arms = [vec![a], vec![b], vec![d]];
         for (arm, (last, idx)) in arms.iter_mut().zip([
-            (link(l, r, Boundary), 0),
-            (link(r, h, Cap), 1),
-            (link(x, y, Cap), 3),
+            (Seam::between(l, r, Boundary), 0),
+            (Seam::between(r, h, Cap), 1),
+            (Seam::between(x, y, Cap), 3),
         ]) {
             let s = arm[0];
             let delta = sub(last.point, s.point);
@@ -288,8 +283,8 @@ impl Envelope<'_> {
             ordered(arm, tol)?;
         }
 
-        let start = link(z, y, Crossing);
-        let end = link(h, l, Crossing);
+        let start = Seam::between(z, y, Crossing);
+        let end = Seam::between(h, l, Crossing);
         let mut cap = vec![start];
         let delta = sub(l.point, y.point);
         for n in 1..4 {
@@ -357,61 +352,19 @@ impl Envelope<'_> {
             sectors: first.sides.to_vec(),
             gap: norm(sub(first.point, first.sides[1].point)),
         };
-        moving.push(link(z, x, Crossing));
+        moving.push(Seam::between(z, x, Crossing));
         moving.reverse();
         ordered(&mut moving, tol)?;
         Some(Join {
             corner,
             triple,
-            splice,
+            last: splice,
             cap,
             moving,
-            arms,
+            arms: arms.into(),
         })
     }
 }
-impl Join {
-    pub(super) fn attach(
-        self,
-        env: &Envelope<'_>,
-        paths: &mut Vec<Vec<Seam>>,
-        net: &mut Network,
-        [a, b, c, d]: [EndUse; 4],
-    ) {
-        let samples: Vec<_> = self
-            .arms
-            .iter()
-            .flat_map(|arm| arm.iter().skip(1))
-            .chain(&self.cap)
-            .chain(&self.moving)
-            .copied()
-            .collect();
-        if !crate::util::par::map_in_order(&samples, |&s| env.cap_exposed(s))
-            .into_iter()
-            .all(|v| v)
-        {
-            return;
-        }
-        let old = paths.len();
-        let cap = EndUse::at(2 * old, 0);
-        let moving = EndUse::at(2 * old + 2, 0);
-        let mut vertices = net.vertices.clone();
-        vertices.push((self.corner, vec![a, b, cap.opposite()]));
-        vertices.push((self.triple, vec![d, cap.other(), moving]));
-        vertices.push((self.splice, vec![c, moving.opposite().other()]));
-        paths.extend([self.cap, self.moving]);
-        if let Ok(next) = Network::assemble(paths, vertices) {
-            for (z, mut arm) in [a, b, d].into_iter().zip(self.arms) {
-                arm.remove(0);
-                interior::extend_path(paths, z, &mut arm);
-            }
-            *net = next;
-        } else {
-            paths.truncate(old)
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,7 +383,7 @@ mod tests {
             ..a
         };
         Cut {
-            seam: link(a, b, Crossing),
+            seam: Seam::between(a, b, Crossing),
             x,
             height,
             slope,

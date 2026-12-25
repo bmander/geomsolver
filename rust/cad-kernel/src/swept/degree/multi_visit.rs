@@ -154,10 +154,10 @@ impl Envelope<'_> {
         Some((j, arms))
     }
 
-    fn multi_cuts(&self, paths: &mut [Vec<Seam>], mut net: Network, reach: f64) -> Network {
-        let loose = loose_visits(&net);
+    fn multi_cuts(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network, reach: f64) -> Network {
+        let loose = net.open_ends();
         for &b in &loose {
-            let open = |u: EndUse| net.ends[u.arc][u.last as usize].is_none();
+            let open = |u: EndUse| net.is_open(u);
             let q = end_seam(paths, b);
             let [Face(i), Face(j)] = q.sides.map(|h| h.generator) else {
                 continue;
@@ -211,13 +211,10 @@ impl Envelope<'_> {
                 continue;
             }
             let (j, arms, ends) = matches.pop().unwrap();
-            let mut vertices = net.vertices.clone();
-            vertices.push((j, ends.to_vec()));
-            if let Ok(next) = Network::assemble(paths, vertices) {
+            if net.graft(paths, [(j, ends.to_vec())], [], []) {
                 for (u, arm) in ends.into_iter().zip(arms) {
                     paths[u.arc] = arm
                 }
-                net = next;
             }
         }
         net
@@ -461,10 +458,7 @@ impl Envelope<'_> {
             .chain(&right)
             .copied()
             .collect::<Vec<_>>();
-        if !crate::util::par::map_in_order(&stations, |&q| self.transition_clear(q))
-            .into_iter()
-            .all(|ok| ok)
-        {
+        if !crate::util::par::all_in_order(&stations, |&q| self.transition_clear(q)) {
             return None;
         }
         Some(VisitFan {
@@ -482,9 +476,9 @@ impl Envelope<'_> {
         reach: f64,
     ) -> Network {
         let mut net = self.multi_cuts(paths, net, reach);
-        let loose = loose_visits(&net);
+        let loose = net.open_ends();
         for &e in &loose {
-            let open = |u: EndUse| net.ends[u.arc][u.last as usize].is_none();
+            let open = |u: EndUse| net.is_open(u);
             let s = end_seam(paths, e);
             let [Face(i), Face(j)] = s.sides.map(|h| h.generator) else {
                 continue;
@@ -518,35 +512,20 @@ impl Envelope<'_> {
             let (ue, ua, fan) = choices.pop().unwrap();
             let [j, end, tip, finish] = fan.roots;
             let [link, first, second] = [0, 1, 2].map(|n| EndUse::at(2 * (paths.len() + n), 0));
-            let mut vertices = net.vertices.clone();
-            vertices.extend([
+            let corners = [
                 (j, vec![ue, link, first]),
                 (end, vec![ua, link.opposite(), second]),
                 (tip, vec![first.opposite()]),
                 (finish, vec![second.opposite()]),
-            ]);
-            paths.extend(fan.arms);
-            if let Ok(next) = Network::assemble(paths, vertices) {
+            ];
+            if net.graft(paths, corners, fan.arms, []) {
                 paths[ue.arc] = fan.cross_arm;
                 paths[ua.arc] = fan.smooth;
-                net = next;
-            } else {
-                paths.truncate(link.arc)
             }
         }
         net
     }
 }
-// Avoid building proximity lists for the already sewn bulk of a sweep.
-fn loose_visits(net: &Network) -> Vec<EndUse> {
-    net.ends
-        .iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(idx, v)| v.is_none().then_some(EndUse::at(idx, 0)))
-        .collect()
-}
-
 struct VisitFan {
     roots: [Junction; 4],
     arms: [Vec<Seam>; 3],

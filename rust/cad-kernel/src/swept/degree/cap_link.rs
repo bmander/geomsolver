@@ -192,7 +192,7 @@ impl Envelope<'_> {
         let [spine, first, second] = [0, 1, 2].map(|d| EndUse::at(2 * (n + d), 0));
         let corner = |mut fan: Vec<EndUse>, extra: EndUse, kind, point| {
             let mut ss: Vec<_> = fan.iter().copied().map(seam).collect();
-            ss.push(link(ss.last()?.sides[1], ss[0].sides[0], kind));
+            ss.push(Seam::between(ss.last()?.sides[1], ss[0].sides[0], kind));
             let j = self.junction(&ss, reach)?;
             if norm(sub(j.point, point)) > self.source_threshold() {
                 return None;
@@ -211,9 +211,9 @@ impl Envelope<'_> {
         let (u, w, c) = (edge(&top), end(&top)?, end(&left)?);
         let triple = self.junction(
             &[
-                link(u, w, Boundary),
-                link(w, c, Crossing),
-                link(c, u, Crossing),
+                Seam::between(u, w, Boundary),
+                Seam::between(w, c, Crossing),
+                Seam::between(c, u, Crossing),
             ],
             reach,
         )?;
@@ -221,11 +221,19 @@ impl Envelope<'_> {
             return None;
         };
         let added = [
-            self.cap_spoke(link(w, u, Boundary), link(e, d, Boundary), t)?,
-            self.cap_spoke(link(edge(&left), c, Crossing), link(d, f, Crossing), t)?,
             self.cap_spoke(
-                link(edge(&right), end(&right)?, Crossing),
-                link(e, f, Crossing),
+                Seam::between(w, u, Boundary),
+                Seam::between(e, d, Boundary),
+                t,
+            )?,
+            self.cap_spoke(
+                Seam::between(edge(&left), c, Crossing),
+                Seam::between(d, f, Crossing),
+                t,
+            )?,
+            self.cap_spoke(
+                Seam::between(edge(&right), end(&right)?, Crossing),
+                Seam::between(e, f, Crossing),
                 t,
             )?,
         ];
@@ -314,7 +322,7 @@ impl Envelope<'_> {
                 }
             }
         }
-        for mut q in links {
+        for q in links {
             if q.extensions.iter().any(|(u, _)| count[u.end()] != 1) {
                 continue;
             }
@@ -325,23 +333,10 @@ impl Envelope<'_> {
                 .chain(q.extensions.iter().flat_map(|(_, p)| &p[..p.len() - 1]))
                 .copied()
                 .collect::<Vec<_>>();
-            if !crate::util::par::map_in_order(&samples, |&s| self.cap_exposed(s))
-                .into_iter()
-                .all(|b| b)
-            {
+            if !crate::util::par::all_in_order(&samples, |&s| self.cap_exposed(s)) {
                 continue;
             }
-            let mut vertices = net.vertices.clone();
-            vertices.extend(q.stars);
-            paths.extend(q.added);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (u, arm) in &mut q.extensions {
-                    interior::extend_path(paths, *u, arm);
-                }
-                net = next;
-            } else {
-                paths.truncate(net.ends.len());
-            }
+            net.graft(paths, q.stars, q.added, q.extensions);
         }
         net
     }
@@ -424,7 +419,7 @@ mod tests {
                     args: [u, v, time(0.)],
                     ..a
                 };
-                link(a, b, Crossing)
+                Seam::between(a, b, Crossing)
             };
             let arc = env.cap_spoke(station(0.), station(0.5), time(0.)).unwrap();
             for q in arc {

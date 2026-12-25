@@ -1,5 +1,6 @@
 //! Least squares tensor splines on a masked grid plus scattered points.
 use super::spline::*;
+use crate::util::space::sub;
 type V = [f64; 3];
 
 pub struct Fit {
@@ -220,7 +221,7 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
                 let id = if outer == 0 { i * mb + j } else { j * mb + i };
                 let Some(v) = data.grid[id] else { continue };
                 let (first, row) = rows[inner].row(j);
-                let mut r = sub3(v, origin);
+                let mut r = sub(v, origin);
                 for (h, &w) in here[first..].iter().zip(row) {
                     (0..3).for_each(|c| r[c] -= w * h[c]);
                 }
@@ -235,7 +236,7 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
             }
         }
         scattered(&mut |idx, val, v, weight| {
-            let mut r = sub3(v, origin);
+            let mut r = sub(v, origin);
             for (&i, &w) in idx.iter().zip(val) {
                 for c in 0..3 {
                     r[c] -= w * x[3 * i + c];
@@ -262,8 +263,4 @@ pub fn fit(bases: [Basis; 2], data: &Data) -> Fit {
         }
     }
     Fit { bases, poles }
-}
-
-fn sub3(a: V, b: V) -> V {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }

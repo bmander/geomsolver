@@ -195,7 +195,7 @@ impl Envelope<'_> {
     }
     pub(super) fn smooth_spans(
         &self,
-        paths: &mut [Vec<Seam>],
+        paths: &mut Vec<Vec<Seam>>,
         mut net: Network,
         reach: f64,
     ) -> Network {
@@ -264,17 +264,8 @@ impl Envelope<'_> {
             }
             let n = arc.len() / 2;
             let mid = arc[n];
-            let mut vertices = net.vertices.clone();
-            vertices.push((
-                Junction {
-                    point: mid.point,
-                    sectors: mid.sides.to_vec(),
-                    gap: norm(sub(mid.sides[0].point, mid.sides[1].point)),
-                },
-                vec![u, v.other()],
-            ));
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (end, mut part) in [
+            if net.graft(paths, [(Junction::at(mid), vec![u, v.other()])], [], []) {
+                for (end, part) in [
                     (u, arc[..=n].to_vec()),
                     (v, arc[n..].iter().rev().copied().collect()),
                 ] {
@@ -284,9 +275,8 @@ impl Envelope<'_> {
                     } else {
                         p.remove(0);
                     }
-                    interior::extend_path(paths, end, &mut part);
+                    extend_path(paths, end, part);
                 }
-                net = next;
             }
         }
         net

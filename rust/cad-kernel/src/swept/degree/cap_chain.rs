@@ -7,15 +7,6 @@ use super::*;
 use Generator::{Edge, End, Face, Start};
 use SeamKind::{Boundary, Crossing};
 
-fn link(a: Hit, b: Hit) -> Seam {
-    Seam {
-        point: a.point,
-        sides: [a, b],
-        kind: Crossing,
-        tangent: cross(a.normal, b.normal),
-    }
-}
-
 fn same_cap(a: Generator, b: Generator) -> bool {
     a != b && matches!((a, b), (Start(_), Start(_)) | (End(_), End(_)))
 }
@@ -126,8 +117,14 @@ impl Envelope<'_> {
 
     fn cap_chain(&self, paths: &[Vec<Seam>], uses: [EndUse; 5], reach: f64) -> Option<Proposal> {
         let [a, b, c, d, e] = uses.map(|u| end_seam(paths, u));
-        let left = self.junction(&[a, b, link(b.sides[1], a.sides[0])], reach)?;
-        let right = self.junction(&[e, d, link(d.sides[1], e.sides[0])], reach)?;
+        let left = self.junction(
+            &[a, b, Seam::between(b.sides[1], a.sides[0], Crossing)],
+            reach,
+        )?;
+        let right = self.junction(
+            &[e, d, Seam::between(d.sides[1], e.sides[0], Crossing)],
+            reach,
+        )?;
         let [x, p, q] = left.sectors[..] else {
             return None;
         };
@@ -141,7 +138,14 @@ impl Envelope<'_> {
             args: [x.args[0], 0., z.args[2]],
             ..x
         };
-        let mid = self.junction(&[c, link(h, seed), link(seed, g)], 16. * reach)?;
+        let mid = self.junction(
+            &[
+                c,
+                Seam::between(h, seed, Crossing),
+                Seam::between(seed, g, Crossing),
+            ],
+            16. * reach,
+        )?;
         let [i, j, k] = mid.sectors[..] else {
             return None;
         };
@@ -191,7 +195,7 @@ impl Envelope<'_> {
             let last = Seam {
                 point: root.point,
                 kind: end_seam(paths, u).kind,
-                ..link(l, r)
+                ..Seam::between(l, r, Crossing)
             };
             prop.extend(self, paths, u, last, reach)?;
         }
@@ -209,14 +213,7 @@ impl Envelope<'_> {
         mut net: Network,
         reach: f64,
     ) -> Network {
-        let mut free = vec![];
-        for (k, v) in net.ends.iter().flatten().enumerate() {
-            if v.is_none() {
-                for side in 0..2 {
-                    free.push(EndUse::at(k, side));
-                }
-            }
-        }
+        let free = net.open_uses();
         let s = |u| end_seam(paths, u);
         let gen = |u| s(u).sides.map(|h| h.generator);
         let mut options = vec![];
@@ -319,7 +316,7 @@ mod tests {
             ..a
         };
         let leave = Hit { distance: 1., ..a };
-        let check = |hits: &[Hit]| exits(&env, link(a, b), dir, hits);
+        let check = |hits: &[Hit]| exits(&env, Seam::between(a, b, Crossing), dir, hits);
         assert_eq!(check(&[enter, enter, a, b]), Some(true));
         assert_eq!(check(&[enter, enter, b, a]), Some(true));
         assert_eq!(check(&[enter, enter, enter, a, b, leave]), Some(false));

@@ -387,9 +387,7 @@ impl Envelope<'_> {
 
     pub(super) fn transition_clear(&self, q: Seam) -> bool {
         let e = self.source_threshold();
-        let source = self
-            .theta_source
-            .get_or_init(|| crate::query::Located::new(self.tool, e * 0.001));
+        let source = self.located();
         let Some(d) = normalised(add(q.sides[0].normal, q.sides[1].normal)) else {
             return false;
         };
@@ -493,10 +491,7 @@ impl Envelope<'_> {
             .chain(crossing[1..crossing.len() - 1].iter())
             .copied()
             .collect::<Vec<_>>();
-        if !crate::util::par::map_in_order(&stations, |&q| self.transition_clear(q))
-            .into_iter()
-            .all(|v| v)
-        {
+        if !crate::util::par::all_in_order(&stations, |&q| self.transition_clear(q)) {
             return None;
         }
         Some(Transition { smooth, crossing })
@@ -517,7 +512,6 @@ impl Envelope<'_> {
         let tip = end_seam(paths, u);
         let b = end_seam(paths, v);
         let (id, end) = self.transition_edge(tip)?;
-        let out = |s: Seam, z: EndUse| scale(s.tangent, if z.last { 1. } else { -1. });
         let path = &paths[u.arc];
         let mut negative = end;
         let mut dir = 0.;
@@ -549,8 +543,8 @@ impl Envelope<'_> {
                 if n == 0 {
                     return None;
                 }
-                let da = out(a, u);
-                let db = out(b, v);
+                let da = outward(a, u);
+                let db = outward(b, v);
                 let q = self
                     .transition(a, b, da, db, reach)
                     .or_else(|| self.knot_fold(a, b, da, db))?;
@@ -574,7 +568,7 @@ impl Envelope<'_> {
 
     pub(super) fn recover_folds(
         &self,
-        paths: &mut [Vec<Seam>],
+        paths: &mut Vec<Vec<Seam>>,
         mut net: Network,
         reach: f64,
     ) -> Network {
@@ -602,8 +596,8 @@ impl Envelope<'_> {
             } else {
                 p.drain(..n);
             }
-            net = q.attach(paths, net, a, b);
-            if net.ends[a.arc][a.last as usize].is_none() {
+            q.attach(paths, &mut net, a, b);
+            if net.is_open(a) {
                 paths[a.arc] = old;
             }
         }
@@ -617,11 +611,10 @@ impl Envelope<'_> {
     ) -> Network {
         for (u, v) in transition_pairs(paths, &net, reach) {
             let orders = [(u, v), (u.other(), v.other())];
-            let out = |s: Seam, z: EndUse| scale(s.tangent, if z.last { 1. } else { -1. });
             let mut coupled = orders.into_iter().filter_map(|(u, v)| {
                 let a = end_seam(paths, u);
                 let b = end_seam(paths, v);
-                self.coupled(a, b, out(a, u), out(b, v), reach)
+                self.coupled(a, b, outward(a, u), outward(b, v), reach)
                     .map(|q| (u, v, q))
             });
             if let Some((u, v, q)) = coupled.next() {
@@ -635,7 +628,7 @@ impl Envelope<'_> {
             let mut matches = orders.into_iter().filter_map(|(u, v)| {
                 let a = end_seam(paths, u);
                 let b = end_seam(paths, v);
-                self.transition(a, b, out(a, u), out(b, v), reach)
+                self.transition(a, b, outward(a, u), outward(b, v), reach)
                     .map(|q| (u, v, q))
             });
             let Some((u, v, q)) = matches.next() else {
@@ -644,7 +637,7 @@ impl Envelope<'_> {
             if matches.next().is_some() {
                 continue;
             }
-            net = q.attach(paths, net, u, v);
+            q.attach(paths, &mut net, u, v);
         }
         net
     }
@@ -695,24 +688,13 @@ fn transition_pairs(paths: &[Vec<Seam>], net: &Network, reach: f64) -> Vec<(EndU
 }
 
 impl Transition {
-    fn attach(self, paths: &mut [Vec<Seam>], mut net: Network, u: EndUse, v: EndUse) -> Network {
-        let q = self;
-        let event = *q.smooth.last().unwrap();
-        let mut vertices = net.vertices.clone();
-        vertices.push((
-            Junction {
-                point: event.point,
-                sectors: event.sides.to_vec(),
-                gap: norm(sub(event.sides[0].point, event.sides[1].point)),
-            },
-            vec![u, v.other()],
-        ));
-        if let Ok(next) = Network::assemble(paths, vertices) {
-            interior::extend_path(paths, u, &mut q.smooth[1..].to_vec());
-            interior::extend_path(paths, v, &mut q.crossing[1..].to_vec());
-            net = next;
-        }
-        net
+    fn attach(self, paths: &mut Vec<Vec<Seam>>, net: &mut Network, u: EndUse, v: EndUse) {
+        let corner = Junction::at(*self.smooth.last().unwrap());
+        let tails = [
+            (u, self.smooth[1..].to_vec()),
+            (v, self.crossing[1..].to_vec()),
+        ];
+        net.graft(paths, [(corner, vec![u, v.other()])], [], tails);
     }
 }
 

@@ -148,17 +148,14 @@ impl Envelope<'_> {
             {
                 continue;
             }
-            let mut vertices = net.vertices.clone();
-            for (k, q) in roots.into_iter().enumerate() {
-                let end = EndUse::at(2 * paths.len() + k, 1);
-                vertices.push((q.joint, vec![q.tips[0], q.tips[1], end]));
-            }
-            paths.push(arc);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                net = next;
-            } else {
-                paths.pop();
-            }
+            let old = paths.len();
+            let corners = roots.into_iter().enumerate().map(|(k, q)| {
+                (
+                    q.joint,
+                    vec![q.tips[0], q.tips[1], EndUse::at(2 * old + k, 1)],
+                )
+            });
+            net.graft(paths, corners, [arc], []);
         }
         net
     }
@@ -261,9 +258,7 @@ impl Envelope<'_> {
         // Require separate visible visits on opposite sides of the
         // trim and veto any station with an interior inverse pose.
         let tol = self.source_threshold();
-        let source = self
-            .theta_source
-            .get_or_init(|| crate::query::Located::new(self.tool, tol * 0.001));
+        let source = self.located();
         let checks = crate::util::par::map_in_order(&arc[1..n], |&q| {
             let mut depth = crate::swept::member::Depth::default();
             // exterior_visit uses asymmetric tilts. Reversing the tangent

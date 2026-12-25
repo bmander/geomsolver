@@ -166,12 +166,6 @@ impl Envelope<'_> {
                 }
             }
         }
-        // Build the inverse-trajectory index only when a material cut
-        // actually needs an interior witness.
-        let locate = || {
-            self.theta_source
-                .get_or_init(|| Located::new(self.tool, self.source_threshold() * 0.001))
-        };
         // Descending order keeps indices valid after splitting a path.
         for ((id, k), mut pair) in cuts.into_iter().rev() {
             if narrow
@@ -180,29 +174,21 @@ impl Envelope<'_> {
                 && pair[0]
                     .tips
                     .iter()
-                    .all(|u| uses[u.end()] == 1 && net.ends[u.arc][u.last as usize].is_none())
+                    .all(|u| uses[u.end()] == 1 && net.is_open(*u))
                 && matches!(paths[id][0].kind, Boundary | Cap | Tangent)
             {
                 let cut = pair.pop().unwrap();
                 if let Some((last, path)) =
-                    self.terminal_cut(&paths[id], net.ends[id], k, &cut, reach, locate())
+                    self.terminal_cut(&paths[id], net.ends[id], k, &cut, reach, self.located())
                 {
-                    let mut vertices = net.vertices.clone();
-                    vertices.push((
-                        cut.joint,
-                        vec![
-                            cut.tips[0],
-                            cut.tips[1],
-                            EndUse {
-                                arc: id,
-                                last,
-                                side: 0,
-                            },
-                        ],
-                    ));
-                    if let Ok(next) = Network::assemble(paths, vertices) {
+                    let end = EndUse {
+                        arc: id,
+                        last,
+                        side: 0,
+                    };
+                    let corner = (cut.joint, vec![cut.tips[0], cut.tips[1], end]);
+                    if net.graft(paths, [corner], [], []) {
                         paths[id] = path;
-                        net = next;
                     }
                 }
                 continue;
@@ -212,10 +198,7 @@ impl Envelope<'_> {
                     && pair
                         .iter()
                         .any(|c| c.tips.iter().any(|u| uses[u.end()] != 1)))
-                || pair
-                    .iter()
-                    .flat_map(|p| p.tips)
-                    .any(|u| net.ends[u.arc][u.last as usize].is_some())
+                || pair.iter().flat_map(|p| p.tips).any(|u| !net.is_open(u))
             {
                 continue;
             }
@@ -260,7 +243,7 @@ impl Envelope<'_> {
                         (norm(sub(y, q.point)) < step * f * 0.1).then_some(q)
                     })?;
                     self.buried_visit(
-                        locate(),
+                        self.located(),
                         &mut Depth::default(),
                         inside,
                         cut.joint.sectors[1],
@@ -302,7 +285,7 @@ impl Envelope<'_> {
                 continue;
             };
             let witness =
-                matches!(l.kind, Cap | Tangent).then(|| (locate(), left.joint.sectors[1]));
+                matches!(l.kind, Cap | Tangent).then(|| (self.located(), left.joint.sectors[1]));
             if self.hidden_interval(l, r, witness).is_none() {
                 continue;
             }

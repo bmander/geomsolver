@@ -1,16 +1,20 @@
 //! Clip an overshooting smooth contact and a cap contact at distinct events.
 //! The two crossings share one visit. See lean/CapFold.lean.
 use super::*;
-use crate::query::{Feature, Located, Place};
+use crate::query::{Feature, Place};
 
+/// Two ends brought to a corner on the cap, a third to where the last one
+/// ends, and the two arcs between them.
 pub(super) struct Join {
-    corner: Junction,
-    triple: Junction,
-    fold: Junction,
-    // Both leave the triple, first toward the corner, then toward the fold.
-    cap: Vec<Seam>,
-    moving: Vec<Seam>,
-    extensions: [Vec<Seam>; 2],
+    pub(super) corner: Junction,
+    pub(super) triple: Junction,
+    pub(super) last: Junction,
+    // Both leave the triple, first toward the corner, then toward the last.
+    pub(super) cap: Vec<Seam>,
+    pub(super) moving: Vec<Seam>,
+    /// What brings the ends to their corners: the first, the second and, if
+    /// it has to move at all, the fourth.
+    pub(super) arms: Vec<Vec<Seam>>,
 }
 
 // Follow the existing trace inward only while it remains a single,
@@ -72,9 +76,7 @@ impl Envelope<'_> {
             return None;
         }
         let eps = self.source_threshold();
-        let source = self
-            .theta_source
-            .get_or_init(|| Located::new(self.tool, eps * 0.001));
+        let source = self.located();
         let p = self.pose(q.args[2])?.inverse().point(s.point);
         let foot = source.nearest_feature(p, 2. * q.distance + eps)?;
         if !matches!(foot.feature,Feature::Face{face,..} if face==i)
@@ -158,12 +160,12 @@ impl Envelope<'_> {
             return None;
         }
         let edge = self.transition_edge(c)?.0;
-        if self.transition_edge(link(j, i, Smooth))?.0 != edge {
+        if self.transition_edge(Seam::between(j, i, Smooth))?.0 != edge {
             return None;
         }
         corner.sectors.pop();
         let mut extensions = [vec![a], vec![b]];
-        for (k, last) in [link(l, r, Boundary), link(r, j, Cap)]
+        for (k, last) in [Seam::between(l, r, Boundary), Seam::between(r, j, Cap)]
             .into_iter()
             .enumerate()
         {
@@ -200,13 +202,13 @@ impl Envelope<'_> {
             }
         }
         let [u, v] = earlier?.sides;
-        let fold = self.junction(&[c, link(v, u, Crossing)], radius)?;
+        let fold = self.junction(&[c, Seam::between(v, u, Crossing)], radius)?;
         let [g, h] = fold.sectors[..] else {
             return None;
         };
         if self.contact_theta(h)?.abs() > self.contact_theta(v)? * 1e-5
             || self.contact_theta(g)? <= 0.
-            || self.transition_edge(link(g, h, Smooth))?.0 != edge
+            || self.transition_edge(Seam::between(g, h, Smooth))?.0 != edge
             || dot(sub(g.point, u.point), outward(c, uses[2])) <= 0.
         {
             return None;
@@ -216,7 +218,14 @@ impl Envelope<'_> {
         // visits together, independently of the fold on the cap.
         let [x, y] = d.sides;
         let z = c.sides[0];
-        let triple = self.junction(&[d, link(y, z, Crossing), link(z, x, Crossing)], radius)?;
+        let triple = self.junction(
+            &[
+                d,
+                Seam::between(y, z, Crossing),
+                Seam::between(z, x, Crossing),
+            ],
+            radius,
+        )?;
         let [m, n, o] = triple.sectors[..] else {
             return None;
         };
@@ -245,15 +254,25 @@ impl Envelope<'_> {
             }
             self.covered_tip(s, other)?;
         }
-        let cap = self.crossing_arm(link(o, n, Crossing), link(j, l, Crossing), t, true)?;
-        let moving = self.crossing_arm(link(o, m, Crossing), link(g, h, Crossing), t, false)?;
+        let cap = self.crossing_arm(
+            Seam::between(o, n, Crossing),
+            Seam::between(j, l, Crossing),
+            t,
+            true,
+        )?;
+        let moving = self.crossing_arm(
+            Seam::between(o, m, Crossing),
+            Seam::between(g, h, Crossing),
+            t,
+            false,
+        )?;
         Some(Join {
             corner,
             triple,
-            fold,
+            last: fold,
             cap,
             moving,
-            extensions,
+            arms: extensions.into(),
         })
     }
 }
@@ -267,37 +286,29 @@ impl Join {
         [a, b, c, d]: [EndUse; 4],
     ) {
         let samples: Vec<_> = self
-            .extensions
+            .arms
             .iter()
             .flat_map(|arm| arm.iter().skip(1))
             .chain(&self.cap)
             .chain(&self.moving)
             .copied()
             .collect();
-        if !crate::util::par::map_in_order(&samples, |&s| env.cap_exposed(s))
-            .into_iter()
-            .all(|v| v)
-        {
+        if !crate::util::par::all_in_order(&samples, |&s| env.cap_exposed(s)) {
             return;
         }
         let old = paths.len();
         let cap = EndUse::at(2 * old, 0);
         let moving = EndUse::at(2 * old + 2, 0);
-        let mut vertices = net.vertices.clone();
-        vertices.push((self.corner, vec![a, b, cap.opposite()]));
-        vertices.push((self.triple, vec![d, cap.other(), moving]));
-        vertices.push((self.fold, vec![c, moving.opposite().other()]));
-        paths.extend([self.cap, self.moving]);
-        if let Ok(next) = Network::assemble(paths, vertices) {
-            for (z, mut arm) in [a, b].into_iter().zip(self.extensions) {
-                arm.remove(0);
-                interior::extend_path(paths, z, &mut arm);
-            }
-            // split_contacts clips both overshoots at the solved visits.
-            *net = next;
-        } else {
-            paths.truncate(old)
-        }
+        let corners = [
+            (self.corner, vec![a, b, cap.opposite()]),
+            (self.triple, vec![d, cap.other(), moving]),
+            (self.last, vec![c, moving.opposite().other()]),
+        ];
+        // split_contacts clips the overshoots at the solved visits.
+        let tails = [a, b, d]
+            .into_iter()
+            .zip(self.arms.into_iter().map(from_tip));
+        net.graft(paths, corners, [self.cap, self.moving], tails);
     }
 }
 

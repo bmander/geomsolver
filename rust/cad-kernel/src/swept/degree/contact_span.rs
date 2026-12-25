@@ -132,9 +132,7 @@ impl Envelope<'_> {
         let t = q.sides[0].args[2];
         let m = self.pose(t)?;
         let e = self.source_threshold();
-        let source = self
-            .theta_source
-            .get_or_init(|| crate::query::Located::new(self.tool, e * 0.001));
+        let source = self.located();
         let inner = add(
             m.inverse().point(q.point),
             scale(normalised(inward)?, 4. * e),
@@ -473,7 +471,7 @@ impl Envelope<'_> {
                 .chain(p.extensions.iter().flat_map(|(_, a)| &a[..a.len() - 1]))
                 .copied()
                 .collect::<Vec<_>>();
-            let visible = crate::util::par::map_in_order(&samples, |&q| {
+            let visible = crate::util::par::all_in_order(&samples, |&q| {
                 if p.partial && matches!(q.kind, Tangent | Boundary) {
                     self.span_clear(q) == Some(true)
                 } else if q.kind == Smooth {
@@ -485,23 +483,15 @@ impl Envelope<'_> {
                     self.wall_exposed(q)
                 }
             });
-            if !visible.into_iter().all(|v| v) {
+            if !visible {
                 continue;
             }
-            let mut vertices = net.vertices.clone();
-            for (k, mut c) in p.ends.into_iter().enumerate() {
-                c.fan.push(EndUse::at(2 * paths.len() + k, 1));
-                vertices.push((c.joint, c.fan));
-            }
-            paths.push(p.arc);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (u, mut part) in p.extensions {
-                    interior::extend_path(paths, u, &mut part);
-                }
-                net = next;
-            } else {
-                paths.pop();
-            }
+            let old = paths.len();
+            let corners = p.ends.into_iter().enumerate().map(|(k, mut c)| {
+                c.fan.push(EndUse::at(2 * old + k, 1));
+                (c.joint, c.fan)
+            });
+            net.graft(paths, corners, [p.arc], p.extensions);
         }
         net
     }

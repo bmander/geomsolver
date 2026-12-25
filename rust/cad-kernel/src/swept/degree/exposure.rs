@@ -1,7 +1,7 @@
 //! Index-independent exposure at a continued smooth edge.
 //! See lean/ExposureBall.lean for the shared clearance budget.
 use super::*;
-use crate::query::{Located, Place};
+use crate::query::Place;
 use crate::swept::member::Depth;
 
 impl Envelope<'_> {
@@ -52,9 +52,7 @@ impl Envelope<'_> {
             let (j, right) = self.exclusive_lift(s, add(s.point, offset), d)?;
             (i != j).then_some((i, left, right, k * k * e))
         })?;
-        let source = self
-            .theta_source
-            .get_or_init(|| Located::new(self.tool, e * 0.001));
+        let source = self.located();
         let centre = add(s.point, scale(d, height));
         let step = scale(d, 4. * e);
         let radius = height - 2. * e;

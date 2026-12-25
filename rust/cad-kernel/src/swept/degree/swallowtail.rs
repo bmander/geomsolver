@@ -103,8 +103,7 @@ impl Envelope<'_> {
         let Some(d) = normalised(add(s.sides[0].normal, s.sides[1].normal)) else {
             return false;
         };
-        let source =
-            self.theta_source.get_or_init(|| crate::query::Located::new(self.tool, e * 0.001));
+        let source = self.located();
         [256., 64., 16.].into_iter().any(|k| {
             let centre = add(s.point, scale(d, k * e));
             crate::swept::member::Depth::default().clears(

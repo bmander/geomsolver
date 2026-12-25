@@ -355,17 +355,9 @@ fn least(a: &[[f64; 6]; 6], r: &[f64; 6]) -> Option<[f64; 6]> {
     Some([0, 1, 2, 3, 4, 5].map(|k| (0..6).map(|i| a[i][k] * y[i]).sum()))
 }
 
-/// Value at x of the cubic through up to four nodes.
-fn weights(s: &[f64], x: f64) -> Vec<f64> {
-    (0..s.len())
-        .map(|p| (0..s.len()).filter(|q| *q != p).map(|q| (x - s[q]) / (s[p] - s[q])).product())
-        .collect()
-}
-
 /// Refine until the cubic through the stations predicts every new
-/// station within 'tol', and there are 'least' of them. Also returns the largest residual kept, and
-/// the largest residual of a traced station.
-pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f64, f64) {
+/// station within 'tol', and there are 'least' of them.
+pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
     let sides = line[0].sides.map(|h| Material::new(src, h.generator));
     let mut out = line.to_vec();
     use crate::swept::degree::Generator::*;
@@ -453,7 +445,6 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         split.push(w[1]);
     }
     out = split;
-    let mut kept: f64 = 0.;
     let mut open = vec![true; out.len() - 1];
     for pass in 0..16 {
         if !open.iter().any(|o| *o) {
@@ -482,7 +473,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
                 for (f, count, far) in [(0.5, 4, 0.3), (0.5, 2, 0.3), (0.2, 4, 0.3), (0.8, 4, 0.3), (0.2, 2, 0.3), (0.8, 2, 0.3), (0.5, 2, 1.5), (0.2, 2, 1.5), (0.8, 2, 1.5)] {
                     let count = n.min(count);
                     let a = if count == 2 { i } else { i.saturating_sub(1).min(n - count) };
-                    let w = weights(&s[a..a + count], s[i] + f * gap);
+                    let w = crate::family::weights(&s[a..a + count], s[i] + f * gap);
                     let mix = |f: &dyn Fn(&Seam) -> V| (0..count).fold([0.; 3], |v, p| add(v, scale(f(&out[a + p]), w[p])));
                     let mut z = out[i];
                     z.point = mix(&|q| q.point);
@@ -509,17 +500,15 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
                         moved = moved.max(distance(image, sub(z.point, guess.point)));
                     }
                     let firm = (0..2).map(|k| arc.firm(k, z.sides[k].args)).fold(1., f64::max);
-                    done = Some((z, e, firm * moved > tol || count == 2 || f != 0.5));
+                    done = Some((z, firm * moved > tol || count == 2 || f != 0.5));
                     break;
                 }
-                if let Some((z, e, more)) = done {
-                    kept = kept.max(e);
+                if let Some((z, more)) = done {
                     next.push(z);
                     fresh.extend([more, more]);
                     next.push(out[i + 1]);
                     continue;
                 }
-                kept = kept.max(gap);
             }
             fresh.push(false);
             next.push(out[i + 1]);
@@ -541,7 +530,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         past_cusp(&mut out);
         out.reverse();
     }
-    (out, kept, start)
+    out
 }
 
 /// A contact can be solved to end just before a cusp of its own and run

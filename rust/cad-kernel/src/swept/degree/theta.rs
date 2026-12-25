@@ -3,7 +3,7 @@
 //! The invariant proposes a time, never a visibility verdict.
 
 use super::*;
-use crate::query::{Located, Place};
+use crate::query::Place;
 
 /// At contact w = α a + β b. We differentiate the unnormalized
 /// normal speed, so the result is θ times the positive area density.
@@ -72,9 +72,7 @@ impl Envelope<'_> {
         let h = (-16. * eps / q)
             .sqrt()
             .min(0.001 * (self.span[1] - self.span[0]));
-        let source = self
-            .theta_source
-            .get_or_init(|| Located::new(self.tool, eps * 0.001));
+        let source = self.located();
         [t + h, t - h].into_iter().any(|at| {
             if at == t || !(self.span[0]..=self.span[1]).contains(&at) {
                 return false;

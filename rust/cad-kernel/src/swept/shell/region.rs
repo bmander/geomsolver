@@ -1,7 +1,8 @@
 //! Fit one trimmed region of a moving surface in a fixed chart.
 use super::spline::*;
 use super::tensor::{self, Data, Fit};
-use std::collections::VecDeque;
+use crate::util::space::distance;
+use std::{cell::OnceCell, collections::VecDeque};
 type V = [f64; 3];
 
 /// A surface over a plane chart. Its state is what an implicit equation
@@ -32,19 +33,22 @@ pub struct Region<'a> {
     /// Closed polygons, in either direction (even-odd).
     pub loops: Vec<Vec<Station>>,
     pub creases: [Vec<f64>; 2],
+    /// The samples each reading of it starts from.
+    first: OnceCell<Option<Grid>>,
 }
 
+#[derive(Clone)]
 struct Grid {
     xs: [Vec<f64>; 2],
     nodes: Vec<Option<Node>>,
     inside: Vec<bool>,
 }
 
-fn dist(a: V, b: V) -> f64 {
-    ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
-}
+impl<'a> Region<'a> {
+    pub fn new(map: &'a dyn Map, loops: Vec<Vec<Station>>, creases: [Vec<f64>; 2]) -> Self {
+        Self { map, loops, creases, first: OnceCell::new() }
+    }
 
-impl Region<'_> {
     /// The box of the loops, with what a trim bulges past its stations:
     /// the vertex of the parabola through each three of them.
     pub fn domain(&self) -> [[f64; 2]; 2] {
@@ -123,7 +127,7 @@ impl Region<'_> {
                     continue 'retry;
                 };
                 let next = along(slope);
-                let miss = dist(r, std::array::from_fn(|k| n.r[k] + 0.5 * (change[k] + next[k])));
+                let miss = distance(r, std::array::from_fn(|k| n.r[k] + 0.5 * (change[k] + next[k])));
                 let length = step[0].hypot(step[1]);
                 if miss > 0.25 * length && parts < 64 {
                     parts *= 4;
@@ -202,7 +206,7 @@ impl Region<'_> {
             }
             tries[id] += 1;
             let Some((world, r, slope)) = self.map.at(s.ab, s.r) else { continue };
-            if dist(r, s.r) > 1e-3 {
+            if distance(r, s.r) > 1e-3 {
                 continue;
             }
             nodes[id] = self.walk(s.ab, Node { world, r, slope }, [xs[0][id / nb], xs[1][id % nb]]);
@@ -246,6 +250,10 @@ impl Region<'_> {
             }
         }
         Some(Grid { xs, nodes, inside })
+    }
+
+    fn start(&self) -> Option<Grid> {
+        self.first.get_or_init(|| self.grid(16)).clone()
     }
 
     fn grid(&self, count: usize) -> Option<Grid> {
@@ -336,7 +344,7 @@ impl Region<'_> {
     /// Controls of a coarse fit, to rank charts by what they need.
     pub fn trial(&self, tol: f64, cap: usize) -> Option<usize> {
         // The fibres of either way alone tell the knots that way.
-        let mut grid = self.grid(16)?;
+        let mut grid = self.start()?;
         let [(p, a), (q, b)] = self.knots(&mut grid, &[3, 5], 0.5 * tol, (cap / 4).min(40))?;
         let n = [(p, a, 0), (q, b, 1)].map(|(p, a, k)| Basis::new(p, &a, &self.creases[k]).len());
         (n[0] * n[1] <= cap).then_some(n[0] * n[1])
@@ -356,8 +364,8 @@ impl Region<'_> {
         x
     }
 
-    pub fn fit(&self, tol: f64, cap: usize) -> Option<(Fit, f64)> {
-        let mut grid = self.grid(16)?;
+    pub fn fit(&self, tol: f64, cap: usize) -> Option<Fit> {
+        let mut grid = self.start()?;
         let mut points: Vec<([f64; 2], V)> = self.loops.iter().flatten().map(|s| (s.ab, s.world)).collect();
         let d = self.domain();
         // No more spans one way than leave room for four controls the other.
@@ -401,17 +409,17 @@ impl Region<'_> {
                     let Some(r) = res[i * nb + j] else { continue };
                     let c = &mut cell[span(0, grid.xs[0][i]) * cells + span(1, grid.xs[1][j])];
                     if grid.inside[i * nb + j] {
-                        c.0 = c.0.max(dist(r, [0.; 3]));
+                        c.0 = c.0.max(distance(r, [0.; 3]));
                         on_grid = on_grid.max(c.0);
                     }
                     if i + 1 < na {
                         if let Some(q) = res[(i + 1) * nb + j] {
-                            c.1[0] = c.1[0].max(dist(r, q));
+                            c.1[0] = c.1[0].max(distance(r, q));
                         }
                     }
                     if j + 1 < nb {
                         if let Some(q) = res[i * nb + j + 1] {
-                            c.1[1] = c.1[1].max(dist(r, q));
+                            c.1[1] = c.1[1].max(distance(r, q));
                         }
                     }
                 }
@@ -419,7 +427,7 @@ impl Region<'_> {
             let mut on_trim: f64 = 0.;
             let firmly = |x: [f64; 2], e: f64| if e * tensor::FIRMEST > tol { e * tensor::firm(fit.tangents(x)) } else { e };
             for (x, p) in &points {
-                let e = firmly(*x, dist(fit.eval(*x), *p));
+                let e = firmly(*x, distance(fit.eval(*x), *p));
                 on_trim = on_trim.max(e);
                 let c = &mut cell[span(0, x[0]) * cells + span(1, x[1])];
                 c.0 = c.0.max(e);
@@ -440,7 +448,7 @@ impl Region<'_> {
                                 let Some(p) = self.probe(&grid, x) else {
                                     return None;
                                 };
-                                let e = dist(p, fit.eval(x));
+                                let e = distance(p, fit.eval(x));
                                 between = between.max(e);
                                 if e > tol {
                                     let c = &mut cell[span(0, x[0]) * cells + span(1, x[1])];
@@ -464,7 +472,7 @@ impl Region<'_> {
                         let x = [0, 1].map(|k| x[k].clamp(d[k][0], d[k][1]));
                         let s = &lp[i];
                         let Some(p) = self.map.at(s.ab, s.r).and_then(|(world, r, slope)| self.walk(s.ab, Node { world, r, slope }, x)) else { continue };
-                        let miss = firmly(x, dist(p.world, fit.eval(x)));
+                        let miss = firmly(x, distance(p.world, fit.eval(x)));
                         between = between.max(miss);
                         if miss > tol {
                             let c = &mut cell[span(0, x[0]) * cells + span(1, x[1])];
@@ -476,7 +484,7 @@ impl Region<'_> {
                 worst = worst.max(between);
             }
             if worst <= tol {
-                return Some((fit, worst));
+                return Some(fit);
             }
             // Split a bad cell only across the direction whose own fibres
             // miss. Where neither misses, follow the residual.

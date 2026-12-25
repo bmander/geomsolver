@@ -144,16 +144,7 @@ impl Envelope<'_> {
         if remove.is_empty() {
             return Ok(net);
         }
-        let mut vertices = net.vertices;
-        for (_, fan) in &mut vertices {
-            for u in fan {
-                u.arc -= remove.partition_point(|&i| i < u.arc);
-            }
-        }
-        for &i in remove.iter().rev() {
-            paths.remove(i);
-        }
-        Network::assemble(paths, vertices)
+        Network::without(paths, net.vertices, &remove)
     }
 }
 

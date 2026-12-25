@@ -5,10 +5,6 @@ use crate::{enclose::Enclosed, geom::Curve, topo::EdgeId};
 use Generator::{End, Face, Start};
 use SeamKind::{Boundary, Cap, Crossing};
 
-fn outgoing(s: Seam, u: EndUse) -> V {
-    scale(s.tangent, if u.last { 1. } else { -1. })
-}
-
 // A global closest-point iteration can step across a knot onto a
 // different parameterization. Isolate the section on each span and
 // require a nonzero projected derivative throughout the bracket.
@@ -128,7 +124,7 @@ impl Envelope<'_> {
     // direction. A sewn end or an interior station blocks a later hit.
     fn first_forward(&self, paths: &[Vec<Seam>], u: EndUse) -> Option<(EndUse, f64)> {
         let s = end_seam(paths, u);
-        let axis = outgoing(s, u);
+        let axis = outward(s, u);
         let pair = s.sides.map(|h| h.generator);
         let tol = self.source_threshold();
         let mut stops = vec![];
@@ -172,7 +168,7 @@ impl Envelope<'_> {
             side,
         };
         let b = end_seam(paths, v);
-        if dot(outgoing(b, v), axis) > -0.98 {
+        if dot(outward(b, v), axis) > -0.98 {
             return None;
         }
         Some((v, len))
@@ -180,7 +176,7 @@ impl Envelope<'_> {
 
     fn first_stop(&self, paths: &[Vec<Seam>], u: EndUse) -> Option<(EndUse, Vec<Seam>)> {
         let s = end_seam(paths, u);
-        let axis = outgoing(s, u);
+        let axis = outward(s, u);
         if s.kind == SeamKind::Smooth {
             let (v, _) = self.first_forward(paths, u)?;
             if self.first_forward(paths, v)?.0 != u {
@@ -230,9 +226,7 @@ impl Envelope<'_> {
 
     fn exposed_arm(&self, arc: &[Seam]) -> bool {
         let tol = self.source_threshold();
-        let source = self
-            .theta_source
-            .get_or_init(|| crate::query::Located::new(self.tool, tol * 0.001));
+        let source = self.located();
         if arc.first().is_some_and(|s| s.kind == SeamKind::Smooth) {
             // Both incident sheets must keep their transverse order.
             let order = crate::util::par::map_in_order(arc, |&q| self.exposed_order(q));
@@ -420,7 +414,7 @@ impl Envelope<'_> {
         found
     }
 
-    fn through_cuts(&self, paths: &mut [Vec<Seam>], mut net: Network, reach: f64) -> Network {
+    fn through_cuts(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network, reach: f64) -> Network {
         let mut stops = vec![];
         for k in 0..paths.len() * 2 {
             if net.ends[k / 2][k % 2].is_some() {
@@ -432,7 +426,7 @@ impl Envelope<'_> {
                 if !matches!(s.kind, Cap | Crossing) {
                     continue;
                 }
-                if let Some((id, axis, root)) = self.arrival(s, outgoing(s, u), reach) {
+                if let Some((id, axis, root)) = self.arrival(s, outward(s, u), reach) {
                     stops.push((u, id, axis, root));
                 }
             }
@@ -464,8 +458,7 @@ impl Envelope<'_> {
             }
             let (v, _, _, b) = stops[j];
             if [u, v].iter().any(|z| {
-                net.ends[z.arc][z.last as usize].is_some()
-                    || stops.iter().filter(|p| p.0.end() == z.end()).count() != 1
+                !net.is_open(*z) || stops.iter().filter(|p| p.0.end() == z.end()).count() != 1
             }) {
                 continue;
             }
@@ -499,7 +492,6 @@ impl Envelope<'_> {
             if arms.len() != 2 {
                 continue;
             }
-            let mut vertices = net.vertices.clone();
             let gap = a
                 .sides
                 .into_iter()
@@ -509,59 +501,34 @@ impl Envelope<'_> {
             if gap > tol {
                 continue;
             }
-            vertices.push((
-                Junction {
-                    point: a.point,
-                    sectors: a.sides.to_vec(),
-                    gap,
-                },
-                vec![u, v.other()],
-            ));
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (z, mut part) in arms {
-                    interior::extend_path(paths, z, &mut part)
-                }
-                net = next;
-            }
+            let corner = Junction {
+                point: a.point,
+                sectors: a.sides.to_vec(),
+                gap,
+            };
+            net.graft(paths, [(corner, vec![u, v.other()])], [], arms);
         }
         net
     }
     pub(super) fn one_sided(
         &self,
-        paths: &mut [Vec<Seam>],
+        paths: &mut Vec<Vec<Seam>>,
         mut net: Network,
         reach: f64,
     ) -> Network {
         net = self.through_cuts(paths, net, reach);
         for i in 0..paths.len() * 2 {
             let u = EndUse::at(i, 0);
-            if net.ends[u.arc][u.last as usize].is_some()
-                || !matches!(end_seam(paths, u).kind, Boundary | SeamKind::Smooth)
-            {
+            if !net.is_open(u) || !matches!(end_seam(paths, u).kind, Boundary | SeamKind::Smooth) {
                 continue;
             }
             let Some((v, arc)) = self.first_stop(paths, u) else {
                 continue;
             };
-            if net.ends[v.arc][v.last as usize].is_some() || !self.exposed_arm(&arc) {
+            if !net.is_open(v) || !self.exposed_arm(&arc) {
                 continue;
             }
-            let n = arc.len() / 2;
-            let mid = arc[n];
-            let mut vertices = net.vertices.clone();
-            vertices.push((
-                Junction {
-                    point: mid.point,
-                    sectors: mid.sides.to_vec(),
-                    gap: norm(sub(mid.sides[0].point, mid.sides[1].point)),
-                },
-                vec![u, v.other()],
-            ));
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                interior::extend_path(paths, u, &mut arc[..=n].to_vec());
-                interior::extend_path(paths, v, &mut arc[n..].iter().rev().copied().collect());
-                net = next;
-            }
+            net.join(paths, u, v, &arc);
         }
         net
     }

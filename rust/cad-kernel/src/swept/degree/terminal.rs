@@ -1,16 +1,9 @@
 //! Last regular intersections and one-sided limits after branch ordering.
 //! See lean/TerminalCrossing.lean.
+use super::order::between;
 use super::*;
 use Generator::{Edge, Face};
 use SeamKind::Crossing;
-
-fn outward(s: Seam, u: EndUse) -> V {
-    scale(s.tangent, if u.last { 1. } else { -1. })
-}
-
-fn between(x: f64, a: f64, b: f64) -> bool {
-    x > a.min(b) && x < a.max(b)
-}
 
 impl Envelope<'_> {
     // At a narrow exterior wedge the central ray can miss the entire
@@ -72,15 +65,9 @@ impl Envelope<'_> {
         paths: &mut Vec<Vec<Seam>>,
         mut net: Network,
     ) -> Network {
-        let open: Vec<_> = net
-            .ends
-            .iter()
-            .flatten()
-            .enumerate()
-            .filter_map(|(k, v)| v.is_none().then_some(EndUse::at(k, 0)))
-            .collect();
+        let open = net.open_ends();
         for &u in &open {
-            if net.ends[u.arc][u.last as usize].is_some() {
+            if !net.is_open(u) {
                 continue;
             }
             let u = if matches!(end_seam(paths, u).sides[0].generator, Edge(_)) {
@@ -101,12 +88,7 @@ impl Envelope<'_> {
                         prev.sides.swap(0, 1);
                     }
                     if let Some((arm, end)) = self.edge_tip(a, prev, outward(a, u)) {
-                        let mut stars = net.vertices.clone();
-                        stars.push((end, vec![u]));
-                        if let Ok(next) = Network::assemble(paths, stars) {
-                            interior::extend_path(paths, u, &mut arm[1..].to_vec());
-                            net = next;
-                        }
+                        net.graft(paths, [(end, vec![u])], [], [(u, arm[1..].to_vec())]);
                     }
                 }
             }
@@ -129,7 +111,7 @@ impl Envelope<'_> {
                         joint.sectors.push(remote);
                         fan.insert(1, z);
                         if let Ok(next) = Network::assemble(paths, stars) {
-                            interior::extend_path(paths, u, &mut arm[1..].to_vec());
+                            extend_path(paths, u, arm[1..].to_vec());
                             net = next;
                         }
                     }
@@ -151,7 +133,7 @@ impl Envelope<'_> {
                     .find(|&w| end_seam(paths, w).sides.map(|h| h.generator) == gens)
             });
             let Some(v) = mates.next() else { continue };
-            if mates.next().is_some() || net.ends[v.arc][v.last as usize].is_some() {
+            if mates.next().is_some() || !net.is_open(v) {
                 continue;
             }
             let b = end_seam(paths, v);
@@ -167,25 +149,9 @@ impl Envelope<'_> {
                 continue;
             };
             let mid = arm.len() / 2;
-            let q = arm[mid];
-            let mut stars = net.vertices.clone();
-            stars.push((
-                Junction {
-                    point: q.point,
-                    sectors: q.sides.to_vec(),
-                    gap: norm(sub(q.sides[0].point, q.sides[1].point)),
-                },
-                vec![u, v.other()],
-            ));
-            if let Ok(next) = Network::assemble(paths, stars) {
-                interior::extend_path(paths, u, &mut arm[1..=mid].to_vec());
-                interior::extend_path(
-                    paths,
-                    v,
-                    &mut arm[mid..arm.len() - 1].iter().rev().copied().collect(),
-                );
-                net = next;
-            }
+            let corner = (Junction::at(arm[mid]), vec![u, v.other()]);
+            let back = arm[mid..arm.len() - 1].iter().rev().copied().collect();
+            net.graft(paths, [corner], [], [(u, arm[1..=mid].to_vec()), (v, back)]);
         }
         net
     }
@@ -355,10 +321,7 @@ impl Envelope<'_> {
             let [a, b] = q.sides;
             checks.extend([q, Seam { sides: [b, a], ..q }]);
         }
-        if !crate::util::par::map_in_order(&checks, |&q| self.span_clear(q) == Some(true))
-            .into_iter()
-            .all(|clear| clear)
-        {
+        if !crate::util::par::all_in_order(&checks, |&q| self.span_clear(q) == Some(true)) {
             return None;
         }
         order::direct(&mut path)?;
@@ -402,10 +365,7 @@ impl Envelope<'_> {
             }
         }
         let inner = &samples[1..samples.len() - 1];
-        if !crate::util::par::map_in_order(inner, |&q| self.transition_clear(q))
-            .into_iter()
-            .all(|clear| clear)
-        {
+        if !crate::util::par::all_in_order(inner, |&q| self.transition_clear(q)) {
             return None;
         }
         order::direct(&mut samples)?;
@@ -535,7 +495,7 @@ impl Envelope<'_> {
             halves.reverse();
         }
         let [left, right] = halves.map(|v| EndUse { side, ..v });
-        interior::extend_path(&mut out, u, &mut tail[1..].to_vec());
+        extend_path(&mut out, u, tail[1..].to_vec());
         staged.vertices.push((j, vec![u, right, left.other()]));
         let next = Network::assemble(&out, staged.vertices).ok()?;
         next.check_tracing(&out).ok()?;

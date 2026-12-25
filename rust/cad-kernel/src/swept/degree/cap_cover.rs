@@ -5,7 +5,6 @@ use super::*;
 use crate::{
     enclose::Enclosed,
     geom::{Curve, Surface},
-    query::Located,
     swept::member::Depth,
     util::interval::Iv,
 };
@@ -164,9 +163,7 @@ impl Envelope<'_> {
         let Some(m) = self.pose(time) else {
             return false;
         };
-        let source = self
-            .theta_source
-            .get_or_init(|| Located::new(self.tool, self.source_threshold() * 0.001));
+        let source = self.located();
         if !radius.hi().is_finite() {
             return false;
         }

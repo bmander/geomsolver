@@ -250,6 +250,13 @@ impl<'a> Envelope<'a> {
             .max(crate::geom::tolerance(self.size))
     }
 
+    /// The source, indexed for distances. One index serves every pass, so
+    /// its tolerance is chosen here alone.
+    fn located(&self) -> &crate::query::Located<'a> {
+        let index = || crate::query::Located::new(self.tool, self.source_threshold() * 0.001);
+        self.theta_source.get_or_init(index)
+    }
+
     fn pose(&self, t: f64) -> Option<Motion> {
         match self.saved_pose(t) {
             Some(m) => Some(*m),

@@ -16,6 +16,18 @@ pub struct Junction {
     pub gap: f64,
 }
 
+impl Junction {
+    /// The corner of two sectors at one station of a seam.
+    pub(super) fn at(s: Seam) -> Self {
+        let gap = norm(sub(s.sides[0].point, s.sides[1].point));
+        Self {
+            point: s.point,
+            sectors: s.sides.to_vec(),
+            gap,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Tie {
     Independent,

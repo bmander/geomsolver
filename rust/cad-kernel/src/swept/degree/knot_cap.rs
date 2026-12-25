@@ -159,7 +159,7 @@ impl Envelope<'_> {
         } else {
             1.
         };
-        let dir = scale(tip.tangent, if z.last { 1. } else { -1. });
+        let dir = outward(tip, z);
         let mut arm = vec![tip];
         let mut sign = None;
         for j in 1..=8 {
@@ -521,7 +521,7 @@ impl Envelope<'_> {
             let Some(Bridge { arms, rim }) = self.knot_bridge(paths, [a, b], reach) else {
                 continue;
             };
-            let mut vertices = net.vertices.clone();
+            let mut corners = vec![];
             for (j, z) in [a, b].into_iter().enumerate() {
                 let q = *arms[j].last().unwrap();
                 let joint = Junction {
@@ -533,17 +533,9 @@ impl Envelope<'_> {
                         .fold(0., f64::max),
                     sectors: q.sides.to_vec(),
                 };
-                vertices.push((joint, vec![z, EndUse::at(paths.len() * 2 + j, 1)]));
+                corners.push((joint, vec![z, EndUse::at(paths.len() * 2 + j, 1)]));
             }
-            paths.push(rim);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (u, mut arm) in [a, b].into_iter().zip(arms) {
-                    interior::extend_path(paths, u, &mut arm);
-                }
-                net = next;
-            } else {
-                paths.pop();
-            }
+            net.graft(paths, corners, [rim], [a, b].into_iter().zip(arms));
         }
         net
     }

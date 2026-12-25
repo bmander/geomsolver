@@ -108,7 +108,7 @@ impl Envelope<'_> {
         let start = tip.sides[0].args[cut.fixed];
         let mut arm = vec![tip];
         let mut prev = tip;
-        let out = scale(tip.tangent, if z.last { 1. } else { -1. });
+        let out = outward(tip, z);
         let visit = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
         for j in 1..=8 {
             let value = cut.value + (start - cut.value) * ((8 - j) as f64 / 8.);
@@ -210,7 +210,7 @@ impl Envelope<'_> {
 
     pub(super) fn chart_seams(
         &self,
-        paths: &mut [Vec<Seam>],
+        paths: &mut Vec<Vec<Seam>>,
         mut net: Network,
         reach: f64,
     ) -> Network {
@@ -261,14 +261,12 @@ impl Envelope<'_> {
             if counts[a.end()] != 1 || counts[b.end()] != 1 {
                 continue;
             }
-            let mut vertices = net.vertices.clone();
-            vertices.push((joint, vec![a, b.other()]));
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (z, mut arm) in [a, b].into_iter().zip(arms) {
-                    interior::extend_path(paths, z, &mut arm);
-                }
-                net = next;
-            }
+            net.graft(
+                paths,
+                [(joint, vec![a, b.other()])],
+                [],
+                [a, b].into_iter().zip(arms),
+            );
         }
         net
     }

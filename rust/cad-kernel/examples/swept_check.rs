@@ -30,12 +30,6 @@
 //! minimum of the samples. A dip between two samples is missed by at most the way the carried
 //! point goes in half a step, which is printed. phi errs upwards by that, never below the truth.
 //!
-//! Found of the shells built at e42a7f57 (1664 faces) and 57210b4 (1699): within 4e-4 mm wherever
-//! sampled but on the first of the two faces called `Face(780)`, the stern (1641 of the one, 1676
-//! of the other). There the shell runs flat over dimples left between the passes of the
-//! lettering, up to 5.0e-3 mm deep in the one and 4.1e-3 in the other (at
-//! [194.2330, 107.8119, 84.4610] and [200.1600, 108.0925, 83.2542]).
-//!
 //! A sliver, a fold or a wavy edge can mislead this checker too: an outlier is read again by a
 //! plain scan and by the kernel's query, and is no finding until they agree.
 //!

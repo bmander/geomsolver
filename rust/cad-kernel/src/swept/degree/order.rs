@@ -7,7 +7,8 @@ use Generator::{Edge, End, Face, Start};
 use SeamKind::{Boundary, Crossing, Tangent};
 
 type Star = (Junction, Vec<EndUse>);
-fn between(x: f64, a: f64, b: f64) -> bool {
+/// Strictly between, whichever of the two is the greater.
+pub(super) fn between(x: f64, a: f64, b: f64) -> bool {
     x > a.min(b) && x < a.max(b)
 }
 
@@ -140,8 +141,7 @@ impl Envelope<'_> {
         net: &Network,
         a: EndUse,
     ) -> Option<(Vec<Vec<Seam>>, Network)> {
-        if net.ends[a.arc][a.last as usize].is_some() || net.ends[a.arc][!a.last as usize].is_none()
-        {
+        if !net.is_open(a) || net.ends[a.arc][!a.last as usize].is_none() {
             return None;
         }
         // Fix the order of the inverse visits before taking Newton

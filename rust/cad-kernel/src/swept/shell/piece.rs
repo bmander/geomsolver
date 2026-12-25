@@ -216,7 +216,18 @@ struct Tracer<'a> {
     hi: V,
 }
 
-impl Tracer<'_> {
+impl<'a> Tracer<'a> {
+    fn about(material: &'a Material<'a>, size: V, args: impl Iterator<Item = V>) -> Self {
+        let mut lo = [f64::MAX; 3];
+        let mut hi = [f64::MIN; 3];
+        for p in args {
+            for k in 0..3 {
+                lo[k] = lo[k].min(p[k] * size[k]);
+                hi[k] = hi[k].max(p[k] * size[k]);
+            }
+        }
+        Self { material, size, step: norm(sub(hi, lo)) / 400., lo, hi }
+    }
     fn scaled(&self, x: V) -> V {
         [0, 1, 2].map(|k| x[k] * self.size[k])
     }
@@ -342,15 +353,7 @@ impl Piece {
     pub fn divide(&self, m: &Material, arcs: &mut Arcs, size: V, n: V, c: f64) -> Option<Vec<Ring>> {
         let flat: Vec<Vec<At>> = self.rings.iter().map(|r| m.flatten(arcs, r)).collect();
         let wound = flat.iter().find_map(|f| winds(m, f)).map(|(k, p)| (k, p.abs() * size[k]));
-        let mut lo = [f64::MAX; 3];
-        let mut hi = [f64::MIN; 3];
-        for p in flat.iter().flatten() {
-            for k in 0..3 {
-                lo[k] = lo[k].min(p.args[k] * size[k]);
-                hi[k] = hi[k].max(p.args[k] * size[k]);
-            }
-        }
-        let tr = Tracer { material: m, size, step: norm(sub(hi, lo)) / 400., lo, hi };
+        let tr = Tracer::about(m, size, flat.iter().flatten().map(|p| p.args));
         let height = |p: &At| dot(n, tr.scaled(p.args));
         let mut crossings: Vec<Crossing> = vec![];
         for (ring, r) in flat.iter().enumerate() {
@@ -458,7 +461,7 @@ impl Piece {
             link[i] = Some((id, false));
             link[j] = Some((id, true));
             let ends = [flat[x.ring][x.at].world, flat[crossings[j].ring][crossings[j].at].world];
-            added.push(super::refine::arc(m.src, &self.seams(m, &tr, &path, ends)?, 1e-4, 0).0);
+            added.push(super::refine::arc(m.src, &self.seams(m, &tr, &path, ends)?, 1e-4, 0));
         }
         arcs.cuts.append(&mut added);
         // Boundary intervals leave one crossing and end at the next.
@@ -558,15 +561,7 @@ pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: imp
     let pts: Vec<V> = flat.iter().flatten().map(|a| a.args).collect();
     let size = m.size(&pts);
     let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0.6, 0., 0.8], [0.6, 0.8, 0.], [0., 0.6, 0.8]];
-    let mut lo = [f64::MAX; 3];
-    let mut hi = [f64::MIN; 3];
-    for p in &pts {
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k] * size[k]);
-            hi[k] = hi[k].max(p[k] * size[k]);
-        }
-    }
-    let tr = Tracer { material: m, size, step: norm(sub(hi, lo)) / 400., lo, hi };
+    let tr = Tracer::about(m, size, pts.iter().copied());
     let r = &flat[h];
     for n in axes {
         for part in 0..5 {

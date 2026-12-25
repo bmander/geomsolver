@@ -57,6 +57,12 @@ pub(crate) fn map_in_order<T: Sync,R: Send>(items: &[T],f: impl Fn(&T) -> R + Sy
     items.iter().map(|x| super::warm::fresh(|| f(x))).collect()
 }
 
+/// Whether `f` holds of every item, **each of them asked** whatever the others answer: what is
+/// charged to the meter and kept by a cache does not depend on which was read first.
+pub(crate) fn all_in_order<T: Sync>(items: &[T],f: impl Fn(&T) -> bool + Sync) -> bool {
+    map_in_order(items,f).into_iter().all(|held| held)
+}
+
 /// `f(0), f(1), …, f(n - 1)`, in that order, spread over the cores as `map` is.
 pub fn indices<R: Send>(n: usize,f: impl Fn(usize) -> R + Sync) -> Vec<R> {
     indices_with(n,|| (),|_,i| f(i))

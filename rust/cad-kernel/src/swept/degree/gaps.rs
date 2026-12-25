@@ -1,6 +1,20 @@
 use super::*;
 use Generator::*;
 use SeamKind::*;
+use std::collections::BTreeMap;
+
+/// The loose ends, by the two sheets that meet there.
+type LoosePairs = BTreeMap<[Generator; 2], Vec<EndUse>>;
+
+fn loose_pairs(paths: &[Vec<Seam>], net: &Network) -> LoosePairs {
+    let mut pairs = BTreeMap::new();
+    for u in net.open_ends() {
+        let mut pair = end_seam(paths, u).sides.map(|q| q.generator);
+        pair.sort();
+        pairs.entry(pair).or_insert_with(Vec::new).push(u);
+    }
+    pairs
+}
 
 impl Envelope<'_> {
     // A short strip of double coverage can separate two visible
@@ -207,8 +221,7 @@ impl Envelope<'_> {
             b = b.other();
             y = end_seam(paths, b);
         }
-        let outward = |u: EndUse, s: Seam| scale(s.tangent, if u.last { 1. } else { -1. });
-        let (dx, dy) = (outward(a, x), outward(b, y));
+        let (dx, dy) = (outward(x, a), outward(y, b));
         let delta = sub(y.point, x.point);
         let distance = norm(delta);
         if distance > self.size * 0.04
@@ -234,7 +247,7 @@ impl Envelope<'_> {
         let path = &paths[b.arc];
         for k in 1..path.len() {
             let q = path[if b.last { path.len() - 1 - k } else { k }];
-            let d = outward(b, q);
+            let d = outward(q, b);
             if dot(d, dy) < 0.98 {
                 return None;
             }
@@ -260,16 +273,42 @@ impl Envelope<'_> {
         }
         net = timed("clip_intervals", || self.clip_intervals(paths, net, reach, true));
         net = timed("continue_interior", || self.continue_interior(paths, net, reach))?;
-        let loose: Vec<_> = (0..paths.len() * 2)
-            .map(|k| EndUse::at(k, 0))
-            .filter(|u| net.ends[u.arc][u.last as usize].is_none())
-            .collect();
-        let mut pairs = std::collections::BTreeMap::new();
-        for u in loose {
-            let mut pair = end_seam(paths, u).sides.map(|q| q.generator);
-            pair.sort();
-            pairs.entry(pair).or_insert_with(Vec::new).push(u);
-        }
+        let pairs = loose_pairs(paths, &net);
+        self.cut_smooth(paths, &mut net, &pairs, reach);
+        self.join_pairs(paths, &mut net, &pairs, reach);
+        let remove = self.redundant(paths, &net, reach);
+        net = Network::without(paths, net.vertices, &remove)?;
+        net = timed("missing_branches", || self.missing_branches(paths, net, reach));
+        net = timed("one_sided", || self.one_sided(paths, net, reach));
+        net = timed("edge_transitions", || self.edge_transitions(paths, net, reach));
+        net = timed("cap_regions", || self.cap_regions(paths, net, reach));
+        net = timed("wall_links", || self.wall_links(paths, net, reach));
+        net = timed("contact_spans", || self.contact_spans(paths, net, reach));
+        net = timed("orbit_bridges", || self.orbit_bridges(paths, net, reach));
+        net = timed("chart_seams", || self.chart_seams(paths, net, reach));
+        net = timed("split_contacts", || self.split_contacts(paths, net))?;
+        net = timed("close_triples", || self.close_triples(paths, net, reach));
+        net = timed("edge_returns", || self.edge_returns(paths, net, reach));
+        net = timed("multi_visits", || self.multi_visits(paths, net, reach));
+        net = timed("corner_fans", || self.corner_fans(paths, net, reach));
+        net = timed("cap_chains", || self.cap_chains(paths, net, reach));
+        net = timed("wall_visits", || self.wall_visits(paths, net, reach));
+        net = timed("smooth_spans", || self.smooth_spans(paths, net, reach));
+        net = timed("knot_caps", || self.knot_caps(paths, net, reach));
+        net = timed("knot_folds", || self.knot_folds(paths, net));
+        net = timed("recover_folds", || self.recover_folds(paths, net, reach));
+        // What the steps between have continued can now bound a trim.
+        Ok(timed("clip_intervals", || self.clip_intervals(paths, net, reach, true)))
+    }
+
+    /// End a crossing on the smooth contact it runs into.
+    fn cut_smooth(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        net: &mut Network,
+        pairs: &LoosePairs,
+        reach: f64,
+    ) {
         // A face pair may have several disjoint returns. Accept only
         // mutually unique solutions, independently of enumeration order.
         let mut cuts = Vec::new();
@@ -297,20 +336,21 @@ impl Envelope<'_> {
             let Some((j, a, b)) = self.smooth_cut(paths, a, b, reach) else {
                 continue;
             };
-            let mut vertices = net.vertices.clone();
-            vertices.push((j, vec![a, b]));
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                if let Ok(clipped) = next.clipped(paths) {
-                    net = next;
-                    *paths = clipped;
-                }
-            }
+            net.graft_clipped(paths, [(j, vec![a, b])], []);
         }
+    }
+
+    /// Where just two ends of a pair of sheets are loose, close what lies
+    /// between them.
+    fn join_pairs(
+        &self,
+        paths: &mut Vec<Vec<Seam>>,
+        net: &mut Network,
+        pairs: &LoosePairs,
+        reach: f64,
+    ) {
         for tips in pairs.values() {
-            if tips
-                .iter()
-                .any(|u| net.ends[u.arc][u.last as usize].is_some())
-            {
+            if tips.iter().any(|&u| !net.is_open(u)) {
                 continue;
             }
             let &[mut u, mut v] = tips.as_slice() else {
@@ -357,14 +397,7 @@ impl Envelope<'_> {
                     _ => None,
                 };
                 if let Some(j) = joint {
-                    let mut vertices = net.vertices.clone();
-                    vertices.push((j, vec![u, v.other()]));
-                    if let Ok(next) = Network::assemble(paths, vertices) {
-                        if let Ok(clipped) = next.clipped(paths) {
-                            net = next;
-                            *paths = clipped;
-                        }
-                    }
+                    net.graft_clipped(paths, [(j, vec![u, v.other()])], []);
                 }
                 continue;
             }
@@ -373,45 +406,7 @@ impl Envelope<'_> {
             }
             if matches!(a.kind, Boundary | Tangent) {
                 if let Some(path) = self.regular(a, b, false) {
-                    let n = path.len() / 2;
-                    let mid = path[n];
-                    let mut vertices = net.vertices.clone();
-                    vertices.push((
-                        Junction {
-                            sectors: mid.sides.to_vec(),
-                            gap: norm(sub(mid.sides[0].point, mid.sides[1].point)),
-                            point: mid.point,
-                        },
-                        vec![u, v.other()],
-                    ));
-                    if let Ok(next) = Network::assemble(paths, vertices) {
-                        for (z, side) in [(u, &path[..=n]), (v, &path[n..])] {
-                            let mut side = side.to_vec();
-                            if z == v {
-                                side.reverse();
-                            }
-                            if z.side == 1 {
-                                for s in &mut side {
-                                    s.sides.swap(0, 1);
-                                }
-                            }
-                            let t = &mut paths[z.arc];
-                            if dot(
-                                if z.last { t.last().unwrap() } else { &t[0] }.tangent,
-                                side[0].tangent,
-                            ) < 0.
-                            {
-                                for s in &mut side {
-                                    s.tangent = scale(s.tangent, -1.);
-                                }
-                            }
-                            if z.last {
-                                t.extend(side);
-                            } else {
-                                t.splice(..0, side.into_iter().rev());
-                            }
-                        }
-                        net = next;
+                    if net.join(paths, u, v, &path) {
                         continue;
                     }
                 }
@@ -432,36 +427,22 @@ impl Envelope<'_> {
                     }) {
                         continue;
                     }
-                    let mut vertices = net.vertices.clone();
-                    for (k, (j, x)) in corners.into_iter().zip(tips).enumerate() {
-                        vertices.push((
-                            j,
-                            vec![
-                                EndUse {
-                                    arc: paths.len(),
-                                    last: k == 1,
-                                    side: 0,
-                                },
-                                x.other(),
-                            ],
-                        ));
-                    }
-                    paths.push(path);
-                    if let Ok(next) = Network::assemble(paths, vertices) {
-                        if let Ok(clipped) = next.clipped(paths) {
-                            net = next;
-                            *paths = clipped;
-                            continue;
-                        }
-                    }
-                    paths.pop();
+                    let first = EndUse::at(2 * paths.len(), 0);
+                    let ends = [first, first.opposite()];
+                    let corners = corners.into_iter().zip(tips).zip(ends);
+                    let corners = corners.map(|((j, x), end)| (j, vec![end, x.other()]));
+                    net.graft_clipped(paths, corners, [path]);
                 }
             }
         }
+    }
+
+    /// The loose arcs that other, sewn trims stand for already.
+    fn redundant(&self, paths: &[Vec<Seam>], net: &Network, reach: f64) -> Vec<usize> {
         let mut remove = Vec::new();
         for (i, p) in paths.iter().enumerate() {
             if net.ends[i] == [None, None]
-                && (self.covered_cap(p) || self.sewn_retrace(p, paths, &net))
+                && (self.covered_cap(p) || self.sewn_retrace(p, paths, net))
             {
                 remove.push(i);
                 continue;
@@ -490,36 +471,7 @@ impl Envelope<'_> {
                 remove.push(i);
             }
         }
-        for (_, fan) in &mut net.vertices {
-            for u in fan {
-                u.arc -= remove.partition_point(|&i| i < u.arc);
-            }
-        }
-        for i in remove.into_iter().rev() {
-            paths.remove(i);
-        }
-        net = Network::assemble(paths, net.vertices)?;
-        net = timed("missing_branches", || self.missing_branches(paths, net, reach));
-        net = timed("one_sided", || self.one_sided(paths, net, reach));
-        net = timed("edge_transitions", || self.edge_transitions(paths, net, reach));
-        net = timed("cap_regions", || self.cap_regions(paths, net, reach));
-        net = timed("wall_links", || self.wall_links(paths, net, reach));
-        net = timed("contact_spans", || self.contact_spans(paths, net, reach));
-        net = timed("orbit_bridges", || self.orbit_bridges(paths, net, reach));
-        net = timed("chart_seams", || self.chart_seams(paths, net, reach));
-        net = timed("split_contacts", || self.split_contacts(paths, net))?;
-        net = timed("close_triples", || self.close_triples(paths, net, reach));
-        net = timed("edge_returns", || self.edge_returns(paths, net, reach));
-        net = timed("multi_visits", || self.multi_visits(paths, net, reach));
-        net = timed("corner_fans", || self.corner_fans(paths, net, reach));
-        net = timed("cap_chains", || self.cap_chains(paths, net, reach));
-        net = timed("wall_visits", || self.wall_visits(paths, net, reach));
-        net = timed("smooth_spans", || self.smooth_spans(paths, net, reach));
-        net = timed("knot_caps", || self.knot_caps(paths, net, reach));
-        net = timed("knot_folds", || self.knot_folds(paths, net));
-        net = timed("recover_folds", || self.recover_folds(paths, net, reach));
-        // What the steps between have continued can now bound a trim.
-        Ok(timed("clip_intervals", || self.clip_intervals(paths, net, reach, true)))
+        remove
     }
 }
 

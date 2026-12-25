@@ -251,6 +251,17 @@ impl Envelope<'_> {
         None
     }
 
+    /// The one edge along which two faces of the source meet.
+    pub(super) fn common_edge(&self, i: usize, j: usize) -> Option<crate::topo::EdgeId> {
+        let mut common = self.tool.faces()[i]
+            .loops
+            .iter()
+            .flatten()
+            .filter(|c| self.material_coedge(c.edge, j).is_some());
+        let id = common.next()?.edge;
+        common.next().is_none().then_some(id)
+    }
+
     // A change of visit ordering across a smooth source edge can
     // enclose a visible strip of single-time contact. Find the two
     // folds independently. A sign change alone never sews a corner.
@@ -258,15 +269,7 @@ impl Envelope<'_> {
         let [Face(i), Face(j)] = a.sides.map(|h| h.generator) else {
             return None;
         };
-        let mut common = self.tool.faces()[i]
-            .loops
-            .iter()
-            .flatten()
-            .filter(|c| self.material_coedge(c.edge, j).is_some());
-        let id = common.next()?.edge;
-        if common.next().is_some() {
-            return None;
-        }
+        let id = self.common_edge(i, j)?;
         let e = self.tool.edge(id);
         let coedge = |p: V, t: f64| -> Option<Seam> {
             let body = self.pose(t)?.inverse().point(p);
@@ -276,11 +279,7 @@ impl Envelope<'_> {
         };
         let end = |s: Seam, dir: V| {
             if s.kind == Smooth {
-                return Some(Junction {
-                    point: s.point,
-                    sectors: s.sides.to_vec(),
-                    gap: norm(sub(s.sides[0].point, s.sides[1].point)),
-                });
+                return Some(Junction::at(s));
             }
             let mut q: Seam = coedge(s.point, s.sides[0].args[2])?;
             q.sides.swap(0, 1);
@@ -341,7 +340,7 @@ impl Envelope<'_> {
         let mut pairs = std::collections::BTreeMap::new();
         for k in 0..paths.len() * 2 {
             let u = EndUse::at(k, 0);
-            if net.ends[u.arc][u.last as usize].is_some() {
+            if !net.is_open(u) {
                 continue;
             }
             let s = end_seam(paths, u);
@@ -412,80 +411,31 @@ impl Envelope<'_> {
             if degrees[u.end()] != 1 || degrees[v.end()] != 1 {
                 continue;
             }
-            let mut vertices = net.vertices.clone();
             if end_seam(paths, u).kind != end_seam(paths, v).kind {
                 // Extend the existing smooth arc up to the solved fold.
-                let (tip, corner, mut add) = if end_seam(paths, u).kind == Smooth {
+                let (tip, corner, add) = if end_seam(paths, u).kind == Smooth {
                     (u, r, path[1..].to_vec())
                 } else {
                     (v, l, path[..path.len() - 1].iter().rev().copied().collect())
                 };
-                vertices.push((corner, vec![u, v.other()]));
-                if let Ok(next) = Network::assemble(paths, vertices) {
-                    extend_path(paths, tip, &mut add);
-                    net = next;
-                }
+                net.graft(paths, [(corner, vec![u, v.other()])], [], [(tip, add)]);
                 continue;
             }
             // Two folds delimit a new smooth arc with opposite uses.
             let first = EndUse::at(2 * paths.len(), 0);
-            vertices.push((l, vec![u, first.other()]));
-            vertices.push((r, vec![first.opposite(), v.other()]));
-            paths.push(path);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                if let Ok(clipped) = next.clipped(paths) {
-                    *paths = clipped;
-                    net = next;
-                    continue;
-                }
-            }
-            paths.pop();
+            let corners = [
+                (l, vec![u, first.other()]),
+                (r, vec![first.opposite(), v.other()]),
+            ];
+            net.graft_clipped(paths, corners, [path]);
         }
         for (u, v, arc) in matches {
             if degrees[u.end()] != 1 || degrees[v.end()] != 1 {
                 continue;
             }
-            let n = arc.len() / 2;
-            let mid = arc[n];
-            let mut vertices = net.vertices.clone();
-            vertices.push((
-                Junction {
-                    sectors: mid.sides.to_vec(),
-                    point: mid.point,
-                    gap: norm(sub(mid.sides[0].point, mid.sides[1].point)),
-                },
-                vec![u, v.other()],
-            ));
-            let Ok(next) = Network::assemble(paths, vertices) else {
-                continue;
-            };
-            for (z, mut part) in [
-                (u, arc[..=n].to_vec()),
-                (v, arc[n..].iter().rev().copied().collect()),
-            ] {
-                extend_path(paths, z, &mut part);
-            }
-            net = next;
+            net.join(paths, u, v, &arc);
         }
         Ok(net)
-    }
-}
-
-pub(super) fn extend_path(paths: &mut [Vec<Seam>], z: EndUse, part: &mut Vec<Seam>) {
-    if dot(end_seam(paths, z).tangent, part[0].tangent) < 0. {
-        for q in part.iter_mut() {
-            q.tangent = scale(q.tangent, -1.);
-        }
-    }
-    if z.side == 1 {
-        for q in part.iter_mut() {
-            q.sides.swap(0, 1);
-        }
-    }
-    if z.last {
-        paths[z.arc].append(part);
-    } else {
-        paths[z.arc].splice(0..0, part.drain(..).rev());
     }
 }
 

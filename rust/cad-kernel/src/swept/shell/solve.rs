@@ -1,4 +1,5 @@
 //! Fit every bounding region, dividing the ones no single chart holds.
+use super::assemble::Union;
 use super::chart::{self, Chart, View};
 use super::piece::*;
 use super::region::{Region, Station};
@@ -10,6 +11,7 @@ use crate::{
     util::space::*,
     V,
 };
+use std::sync::OnceLock;
 
 /// The surface under a face, in its chart's two coordinates.
 pub enum Sheet {
@@ -38,13 +40,13 @@ impl Leaf {
         let y = [0, 1, 2].map(|k| (x[k] - self.origin[k]) * self.size[k]);
         [dot(self.rows[0], y), dot(self.rows[1], y)]
     }
-    /// The surface's tangents along the chart's coordinates.
     pub fn point(&self, [a, b]: [f64; 2]) -> V {
         match &self.sheet {
             Sheet::Fitted(f) => f.eval([a, b]),
             Sheet::Moved(s) => s.d1([a / self.size[0], b / self.size[1]]).0,
         }
     }
+    /// The surface's tangents along the chart's coordinates.
     pub fn tangents(&self, [a, b]: [f64; 2]) -> [V; 2] {
         match &self.sheet {
             Sheet::Fitted(f) => f.tangents([a, b]),
@@ -133,35 +135,31 @@ fn winding(m: &Material, flat: &[At]) -> f64 {
 }
 
 /// Orient every connected shell so its regions lie to the right of
-/// their rings, by the vote of its contact regions. Returns the shell
-/// of each ring.
-pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)]) -> Vec<usize> {
-    let mut shell: Vec<usize> = (0..wires.len()).collect();
-    fn root(p: &mut [usize], mut i: usize) -> usize {
-        while p[i] != i {
-            p[i] = p[p[i]];
-            i = p[i];
-        }
-        i
-    }
+/// their rings, by the vote of its contact regions.
+pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)]) {
+    let mut shells = Union((0..wires.len()).collect());
     let mut first = vec![usize::MAX; traced.len()];
     for w in 0..wires.len() {
         for u in &wires[w].1 {
             if first[u.arc] == usize::MAX {
                 first[u.arc] = w;
             } else {
-                let (a, b) = (root(&mut shell, first[u.arc]), root(&mut shell, w));
-                shell[a.max(b)] = a.min(b);
+                shells.join(first[u.arc], w);
             }
         }
     }
-    for i in 0..wires.len() {
-        shell[i] = root(&mut shell, i);
-    }
+    let shell: Vec<usize> = (0..wires.len()).map(|i| shells.root(i)).collect();
     let arcs = Arcs { traced, cuts: vec![] };
+    let materials = crate::util::par::indices(wires.len(), |i| Material::new(src, wires[i].0));
+    // Each ring in the chart that sees it best, for what may lie within it.
+    let flat = |c: &Chart, x: V| {
+        let p = c.plane(x);
+        [p[0], p[1]]
+    };
+    let views: Vec<OnceLock<Option<(Chart, Vec<[f64; 2]>)>>> = wires.iter().map(|_| OnceLock::new()).collect();
     let votes = crate::util::par::indices(wires.len(), |i| {
         let (g, r) = &wires[i];
-        let m = Material::new(src, *g);
+        let m = &materials[i];
         let f = m.flatten(&arcs, r);
         if let Generator::Start(k) | Generator::End(k) = g {
             let own = |r: &Ring| m.flatten(&arcs, r).iter().map(|a| [a.args[0], a.args[1]]).collect::<Vec<_>>();
@@ -182,20 +180,19 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         // Only a ring within another of its generator can be a hole.
         let hole = wires.iter().enumerate().any(|(j, (h, o))| {
             j != i && h == g && {
-                let o: Vec<V> = m.flatten(&arcs, o).iter().map(|a| a.args).collect();
-                let charts = chart::candidates(&m, &[o.clone()]);
-                let best = charts.iter().max_by(|a, b| a.0.total_cmp(&b.0));
-                best.is_none_or(|(_, c)| {
-                    let flat = |x: V| {
-                        let p = c.plane(x);
-                        [p[0], p[1]]
-                    };
-                    let ring: Vec<[f64; 2]> = o.iter().map(|&x| flat(x)).collect();
-                    2 * f.iter().filter(|a| within(flat(a.args), &ring)).count() > f.len()
+                let view = views[j].get_or_init(|| {
+                    let o: Vec<V> = m.flatten(&arcs, o).iter().map(|a| a.args).collect();
+                    let charts = chart::candidates(&materials[j], &[o.clone()]);
+                    let (_, c) = charts.into_iter().max_by(|a, b| a.0.total_cmp(&b.0))?;
+                    let ring = o.iter().map(|&x| flat(&c, x)).collect();
+                    Some((c, ring))
+                });
+                view.as_ref().is_none_or(|(c, ring)| {
+                    2 * f.iter().filter(|a| within(flat(c, a.args), ring)).count() > f.len()
                 })
             }
         });
-        winding(&m, &f) * f.len() as f64 * if hole { 1e-6 } else { 1. }
+        winding(m, &f) * f.len() as f64 * if hole { 1e-6 } else { 1. }
     });
     let mut sum = vec![0.; wires.len()];
     for (i, v) in votes.iter().enumerate() {
@@ -240,7 +237,6 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
             }
         }
     }
-    shell
 }
 
 /// Pairs of uses that take the same stretch of one arc.
@@ -341,11 +337,11 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
             seen = true;
             let at = |(&x, a): (&V, &At)| Station { ab: v.plane(a.world), r: v.state(x), world: a.world };
             let loops = loops.iter().zip(&flat).map(|(l, f)| l.iter().zip(f).map(at).collect()).collect();
-            let r = Region { map: &v, loops, creases: [vec![], vec![]] };
+            let r = Region::new(&v, loops, [vec![], vec![]]);
             // A sheet may be pleated by less than any of this resolves. No
             // division rids it of that, but a large enough view does.
             let cap = if least < 1e-3 { 1000 } else { 500 };
-            if let Some((fit, _)) = r.fit(tol, cap).map(|x| finer(&r, x, tol)) {
+            if let Some(fit) = r.fit(tol, cap).map(|x| finer(&r, x, tol)) {
                 return Trial::Leaf(Leaf {
                     piece: piece.clone(),
                     sheet: Sheet::Fitted(fit),
@@ -368,14 +364,14 @@ fn attempt(m: &Material, arcs: &Arcs, piece: &Piece, tol: f64, depth: usize) -> 
 }
 
 /// A small net nearer its sheet, while that still leaves it small.
-fn finer(r: &Region, x: (Fit, f64), tol: f64) -> (Fit, f64) {
-    let n = x.0.bases[0].len() * x.0.bases[1].len();
+fn finer(r: &Region, x: Fit, tol: f64) -> Fit {
+    let n = x.bases[0].len() * x.bases[1].len();
     if n > 400 {
         return x;
     }
     // Spans as thin as that follow noise beside a crease.
     let sound = |f: &Fit| f.bases.iter().all(|b| b.knots.windows(2).all(|w| w[1] == w[0] || w[1] - w[0] > 2e-3));
-    r.fit(0.15 * tol, (4 * n).min(3000)).filter(|y| sound(&y.0)).unwrap_or(x)
+    r.fit(0.15 * tol, (4 * n).min(3000)).filter(sound).unwrap_or(x)
 }
 
 /// A leaf in the linear chart of the source's arguments that needs the
@@ -420,15 +416,20 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
                     }
                 }
             }
-            Region { map: c, loops, creases }
+            Region::new(c, loops, creases)
         })
         .collect();
     // Many small nets are read faster than a large one. A fit ten times
     // nearer takes some three times the controls.
     let cap = if depth > 3 { 1200 } else { 8000 };
     let most = (cap / 2).min(2500);
+    // One cubic each way: no net has fewer controls.
+    const LEAST: usize = 16;
     let mut best: Option<(usize, usize)> = None;
     for (k, r) in regions.iter().enumerate() {
+        if best.is_some_and(|b| b.0 == LEAST) {
+            break;
+        }
         let got = r.trial(10. * tol, best.map_or(most, |b| b.0));
         if let Some(n) = got.filter(|n| best.is_none_or(|b| *n < b.0)) {
             best = Some((n, k));
@@ -437,7 +438,7 @@ fn charted(m: &Material, piece: &Piece, flat: &[Vec<At>], loops: &[Vec<V>], tol:
     // Fibres can mislead where the net itself fits. That takes long to find
     // out, so it is left until few divisions remain.
     let k = best.map(|b| b.1).or_else(|| (0..regions.len()).find(|&k| depth < 3 && regions[k].fit(10. * tol, most).is_some()))?;
-    let (fit, _) = regions[k].fit(tol, cap).map(|x| finer(&regions[k], x, tol))?;
+    let fit = regions[k].fit(tol, cap).map(|x| finer(&regions[k], x, tol))?;
     let c: &Chart = &charts[k].1;
     Some(Leaf { piece: piece.clone(), sheet: Sheet::Fitted(fit), size: c.size, origin: c.origin, rows: c.rows, view: None })
 }
@@ -657,63 +658,60 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             }
         }
     }
-    for (way, c, f) in levels {
-        let n = way;
+    for (n, c, f) in levels {
         let h: Vec<f64> = args.iter().map(|x| (0..3).map(|k| n[k] * x[k] * size[k]).sum()).collect();
-        {
-            let pick = |up: bool| -> Vec<V> {
-                let all: Vec<V> = h.iter().zip(&grads).filter(|(h, _)| (**h > c) == up).map(|x| *x.1).collect();
-                let k = all.len().div_ceil(160).max(1);
-                all.into_iter().step_by(k).collect()
-            };
-            let (a, b) = (pick(false), pick(true));
-            if a.len().min(b.len()) < 3 {
-                continue;
-            }
-            let (x, y) = (chart::margin(&a).min(0.4), chart::margin(&b).min(0.4));
-            // A stretch used twice must first come apart.
-            let apart = pairs
-                .iter()
-                .filter(|p| {
-                    let at = |u: usize| {
-                        let all: Vec<bool> = owner.iter().zip(&h).filter(|(o, h)| **o == u && (**h - c).abs() > 1e-7).map(|(_, h)| *h > c).collect();
-                        let up = all.iter().filter(|x| **x).count();
-                        (up == 0 || up == all.len()).then_some(up > 0)
-                    };
-                    matches!((at(p[0]), at(p[1])), (Some(a), Some(b)) if a != b)
-                })
-                .count();
-            if folded {
-                // Parted from the rest, and seen along one direction.
-                let mut bad = 0.;
-                let mut seen: f64 = 0.4;
-                for up in [false, true] {
-                    let side = || (0..h.len()).filter(|&i| (h[i] > c) == up);
-                    let n = side().count() as f64;
-                    let k = side().filter(|&i| bent[i]).count() as f64;
-                    bad += 2. * k * (n - k) / n;
-                    if k > 0. {
-                        let w: Vec<V> = side().filter(|&i| rates[i] > PINCH).filter_map(|i| normalised(flat[i].normal)).step_by((n as usize / 160).max(1)).collect();
-                        seen = seen.min(chart::margin(&w));
-                    }
-                }
-                let n = h.len() as f64;
-                let gain = 1. - bad / (2. * all * (n - all) / n).max(1e-9);
-                let score = if folds == Some(true) {
-                    // All of it can be seen, so what matters is how small
-                    // the part about the pinch is.
-                    let i = (0..h.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
-                    let far = |up: bool| (0..h.len()).filter(|&j| (h[j] > c) == up).map(|j| distance(spot(j), spot(i))).fold(0., f64::max);
-                    let (own, other) = (far(h[i] > c), far(h[i] <= c));
-                    gain - own / own.max(other)
-                } else {
-                    gain + 3. * seen
-                };
-                order.push((score, way, c));
-                continue;
-            }
-            order.push((10. * apart as f64 + x.min(y) + 0.1 * x.max(y) + 0.1 * f.min(1. - f), n, c));
+        let pick = |up: bool| -> Vec<V> {
+            let all: Vec<V> = h.iter().zip(&grads).filter(|(h, _)| (**h > c) == up).map(|x| *x.1).collect();
+            let k = all.len().div_ceil(160).max(1);
+            all.into_iter().step_by(k).collect()
+        };
+        let (a, b) = (pick(false), pick(true));
+        if a.len().min(b.len()) < 3 {
+            continue;
         }
+        if folded {
+            // Parted from the rest, and seen along one direction.
+            let mut bad = 0.;
+            let mut seen: f64 = 0.4;
+            for up in [false, true] {
+                let side = || (0..h.len()).filter(|&i| (h[i] > c) == up);
+                let count = side().count() as f64;
+                let k = side().filter(|&i| bent[i]).count() as f64;
+                bad += 2. * k * (count - k) / count;
+                if k > 0. {
+                    let w: Vec<V> = side().filter(|&i| rates[i] > PINCH).filter_map(|i| normalised(flat[i].normal)).step_by((count as usize / 160).max(1)).collect();
+                    seen = seen.min(chart::margin(&w));
+                }
+            }
+            let count = h.len() as f64;
+            let gain = 1. - bad / (2. * all * (count - all) / count).max(1e-9);
+            let score = if folds == Some(true) {
+                // All of it can be seen, so what matters is how small
+                // the part about the pinch is.
+                let i = (0..h.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
+                let far = |up: bool| (0..h.len()).filter(|&j| (h[j] > c) == up).map(|j| distance(spot(j), spot(i))).fold(0., f64::max);
+                let (own, other) = (far(h[i] > c), far(h[i] <= c));
+                gain - own / own.max(other)
+            } else {
+                gain + 3. * seen
+            };
+            order.push((score, n, c));
+            continue;
+        }
+        let (x, y) = (chart::margin(&a).min(0.4), chart::margin(&b).min(0.4));
+        // A stretch used twice must first come apart.
+        let apart = pairs
+            .iter()
+            .filter(|p| {
+                let at = |u: usize| {
+                    let all: Vec<bool> = owner.iter().zip(&h).filter(|(o, h)| **o == u && (**h - c).abs() > 1e-7).map(|(_, h)| *h > c).collect();
+                    let up = all.iter().filter(|x| **x).count();
+                    (up == 0 || up == all.len()).then_some(up > 0)
+                };
+                matches!((at(p[0]), at(p[1])), (Some(a), Some(b)) if a != b)
+            })
+            .count();
+        order.push((10. * apart as f64 + x.min(y) + 0.1 * x.max(y) + 0.1 * f.min(1. - f), n, c));
     }
     order.sort_by(|a, b| b.0.total_cmp(&a.0));
     let base = arcs.cuts.len();

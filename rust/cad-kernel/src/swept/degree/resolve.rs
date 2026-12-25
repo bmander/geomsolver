@@ -93,16 +93,12 @@ impl Envelope<'_> {
                         let start = paths.len();
                         let l = |i| EndUse::at(2 * (start + i), 0);
                         let r = |i| EndUse::at(2 * (start + i) + 1, 1);
-                        let mut vertices = net.vertices.clone();
-                        vertices.push((a, vec![fan[0], fan[1], l(0), r(2)]));
-                        vertices.push((b, vec![fan[2], l(1), r(0)]));
-                        vertices.push((c, vec![fan[3], l(2), r(1)]));
-                        paths.extend(arcs);
-                        if let Ok(next) = Network::assemble(paths, vertices) {
-                            net = next
-                        } else {
-                            paths.truncate(start)
-                        }
+                        let corners = [
+                            (a, vec![fan[0], fan[1], l(0), r(2)]),
+                            (b, vec![fan[2], l(1), r(0)]),
+                            (c, vec![fan[3], l(2), r(1)]),
+                        ];
+                        net.graft(paths, corners, arcs, []);
                     }
                 }
             }
@@ -111,27 +107,10 @@ impl Envelope<'_> {
             }
             let (path, joints, fan) = options.pop().unwrap();
             let arc = paths.len();
-            paths.push(path);
-            let mut vertices = net.vertices.clone();
-            for (i, j) in joints.into_iter().enumerate() {
-                vertices.push((
-                    j,
-                    vec![
-                        fan[i * 2],
-                        fan[i * 2 + 1],
-                        EndUse {
-                            arc,
-                            last: i == 1,
-                            side: i,
-                        },
-                    ],
-                ));
-            }
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                net = next
-            } else {
-                paths.pop();
-            }
+            let corners = joints.into_iter().enumerate().map(|(i, j)| {
+                (j, vec![fan[i * 2], fan[i * 2 + 1], EndUse::at(2 * arc + i, i)])
+            });
+            net.graft(paths, corners, [path], []);
         }
         let net = timed("bridge_creases", || self.bridge_creases(paths, net, reach));
         let net = timed("bridge_pinches", || self.bridge_pinches(paths, net, reach));
@@ -746,13 +725,13 @@ impl Envelope<'_> {
             .filter(|u| paths[u.arc][0].kind == SeamKind::Tangent)
             .collect();
         for (i, &a) in tips.iter().enumerate() {
-            if net.ends[a.arc][a.last as usize].is_some() {
+            if !net.is_open(a) {
                 continue;
             }
             let l = end_seam(paths, a);
             let mut options = Vec::new();
             for &b in &tips[i + 1..] {
-                if a.arc == b.arc || net.ends[b.arc][b.last as usize].is_some() {
+                if a.arc == b.arc || !net.is_open(b) {
                     continue;
                 }
                 let r = end_seam(paths, b);
@@ -945,7 +924,7 @@ impl Envelope<'_> {
             .collect::<Vec<_>>();
         for &tip in &free {
             let s = end_seam(paths, tip);
-            if s.kind != SeamKind::Tangent || net.ends[tip.arc][tip.last as usize].is_some() {
+            if s.kind != SeamKind::Tangent || !net.is_open(tip) {
                 continue;
             }
             let Generator::Edge(i) = s.sides[0].generator else {
@@ -971,7 +950,7 @@ impl Envelope<'_> {
             let pick = |kind: SeamKind, from: Generator, point: V, r: f64| {
                 let mut choices = free.iter().flat_map(|&u| [u, u.other()]).filter(|&u| {
                     let a = end_seam(paths, u);
-                    net.ends[u.arc][u.last as usize].is_none()
+                    net.is_open(u)
                         && a.kind == kind
                         && a.sides[0].generator == from
                         && norm(sub(a.point, point)) <= r

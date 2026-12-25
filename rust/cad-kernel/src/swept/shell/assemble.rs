@@ -150,16 +150,17 @@ fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], on: &[bool], tol: f64) -> (Ba
     }
 }
 
-struct Union(Vec<usize>);
+/// Disjoint sets, each known by the least of its members.
+pub struct Union(pub Vec<usize>);
 impl Union {
-    fn root(&mut self, mut i: usize) -> usize {
+    pub fn root(&mut self, mut i: usize) -> usize {
         while self.0[i] != i {
             self.0[i] = self.0[self.0[i]];
             i = self.0[i];
         }
         i
     }
-    fn join(&mut self, a: usize, b: usize) {
+    pub fn join(&mut self, a: usize, b: usize) {
         let (a, b) = (self.root(a), self.root(b));
         self.0[a.max(b)] = a.min(b);
     }
@@ -262,6 +263,9 @@ pub fn brep(
             }
             lengths.push(counts);
         }
+        if parted {
+            break (key, union, stretches, lengths);
+        }
         let mut more = false;
         for (&(a, lo, hi), sides) in &stretches {
             let line = &lines[a][lo..=hi];
@@ -297,7 +301,7 @@ pub fn brep(
                 open.extend([(i, j), (j, k)]);
             }
         }
-        if parted || !more {
+        if !more {
             break (key, union, stretches, lengths);
         }
         parted = true;
@@ -333,7 +337,7 @@ pub fn brep(
             })
         };
         if line.len() < 6 || cut && (0..line.len() - 1).any(strays) {
-            line = refine::arc(src, &line, 0.2 * tol, 6).0;
+            line = refine::arc(src, &line, 0.2 * tol, 6);
             for (chart, s) in charts.iter_mut().zip(s) {
                 let leaf = faces[s.face].0;
                 let at = |z: &Seam| leaf.plane(z.sides[s.side].args, z.point);

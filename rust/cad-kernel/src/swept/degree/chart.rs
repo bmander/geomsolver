@@ -41,6 +41,13 @@ pub struct Seam {
     pub tangent: V,
 }
 
+impl Seam {
+    /// Where two visits meet, running along both of their sheets.
+    pub(super) fn between(a: Hit, b: Hit, kind: SeamKind) -> Self {
+        Self { kind, sides: [a, b], point: a.point, tangent: cross(a.normal, b.normal) }
+    }
+}
+
 impl Patch<'_, '_> {
     /// Local coordinates in model units. Returns None outside the
     /// source domain, where the branch is hidden or if the lift fails.

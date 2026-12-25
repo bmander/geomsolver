@@ -12,15 +12,6 @@ struct Link {
     extensions: Vec<(EndUse, Vec<Seam>)>,
 }
 
-fn seam(a: Hit, b: Hit, kind: SeamKind) -> Seam {
-    Seam {
-        kind,
-        sides: [a, b],
-        point: a.point,
-        tangent: cross(a.normal, b.normal),
-    }
-}
-
 fn mix(a: Hit, b: Hit, f: f64) -> Hit {
     let blend = |x, y| add(x, scale(sub(y, x), f));
     Hit {
@@ -82,7 +73,7 @@ impl Envelope<'_> {
         // Only the order of the two visits is invariant. Either time
         // may have an interior extremum along a regular spatial cut.
         let delta = end[0].args[2] - end[1].args[2];
-        let mut arc = vec![seam(start[0], start[1], Crossing)];
+        let mut arc = vec![Seam::between(start[0], start[1], Crossing)];
         let n = 32;
         for i in 1..n {
             let f = i as f64 / n as f64;
@@ -95,7 +86,7 @@ impl Envelope<'_> {
             }
             arc.push(q);
         }
-        arc.push(seam(end[0], end[1], Crossing));
+        arc.push(Seam::between(end[0], end[1], Crossing));
         for w in arc.windows(2) {
             let d = sub(w[1].point, w[0].point);
             if dot(d, axis) < 0.25 * norm(d) || norm(d) > 4. * norm(chord) / n as f64 {
@@ -200,7 +191,7 @@ impl Envelope<'_> {
         let z = d.opposite();
         let fill = |ss: &[Seam], kind| {
             let mut fan = ss.to_vec();
-            fan.push(seam(ss.last()?.sides[1], ss[0].sides[0], kind));
+            fan.push(Seam::between(ss.last()?.sides[1], ss[0].sides[0], kind));
             self.junction(&fan, reach)
         };
         // Only the limiting point has a common material vertex.
@@ -221,9 +212,9 @@ impl Envelope<'_> {
             let [x, y, z] = [(x0, x1), (y0, y1), (z1, z0)].map(|(a, b)| mix(a, b, f));
             self.junction(
                 &[
-                    seam(x, y, Crossing),
-                    seam(y, z, Crossing),
-                    seam(z, x, Crossing),
+                    Seam::between(x, y, Crossing),
+                    Seam::between(y, z, Crossing),
+                    Seam::between(z, x, Crossing),
                 ],
                 reach,
             )
@@ -373,23 +364,10 @@ impl Envelope<'_> {
                 .chain(q.extensions.iter().flat_map(|(_, p)| &p[..p.len() - 1]))
                 .copied()
                 .collect::<Vec<_>>();
-            if !crate::util::par::map_in_order(&stations, |&s| self.wall_exposed(s))
-                .into_iter()
-                .all(|v| v)
-            {
+            if !crate::util::par::all_in_order(&stations, |&s| self.wall_exposed(s)) {
                 continue;
             }
-            let mut vertices = net.vertices.clone();
-            vertices.extend(q.corners);
-            paths.extend(q.arcs);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (u, mut p) in q.extensions {
-                    interior::extend_path(paths, u, &mut p);
-                }
-                net = next;
-            } else {
-                paths.truncate(net.ends.len());
-            }
+            net.graft(paths, q.corners, q.arcs, q.extensions);
         }
         net
     }

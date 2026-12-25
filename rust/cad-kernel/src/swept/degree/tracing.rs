@@ -789,10 +789,6 @@ fn resolve_alternatives(
     net
 }
 
-/// Whether loops of trims thinner than the grid are looked for. They are
-/// found, and some of what they lead to is not closed yet.
-const LEAVES: bool = true;
-
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
 fn recover(
@@ -831,7 +827,7 @@ fn recover(
         // the lines has no such end, and is looked for once on its own.
         let mut left = vec![];
         if idle || pass == limit || net.wires.len() == closed.len() {
-            if LEAVES && region.is_none() && !looked {
+            if region.is_none() && !looked {
                 left = timed("leaves", || env.leaves(paths));
                 say!("{} contacts leave a face unfollowed", left.len());
             }

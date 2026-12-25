@@ -13,15 +13,6 @@ struct Return {
     link: Vec<Seam>,
 }
 
-fn crossing(x: Hit, y: Hit) -> Option<Seam> {
-    Some(Seam {
-        kind: Crossing,
-        point: x.point,
-        sides: [x, y],
-        tangent: normalised(cross(x.normal, y.normal))?,
-    })
-}
-
 // D points back along the surviving smooth seam. Both intersections
 // must cut it on the exterior side of R, with a margin for the actual
 // change in normal across the material edge.
@@ -140,7 +131,7 @@ impl Envelope<'_> {
         if dt.abs() < 1e-10 * (self.span[1] - self.span[0]) {
             return None;
         }
-        let triple = self.junction(&[a, c, crossing(y, a.sides[0])?], reach)?;
+        let triple = self.junction(&[a, c, coupled::pair(y, a.sides[0])?], reach)?;
         let [reg, common, remote] = triple.sectors[..] else {
             return None;
         };
@@ -224,14 +215,14 @@ impl Envelope<'_> {
         }
         incoming.push(Seam {
             point: triple.point,
-            ..crossing(common, remote)?
+            ..coupled::pair(common, remote)?
         });
         let mut far = self.return_fold(id, b, v, s)?;
         let mut fold = *far.last()?;
         fold.sides.swap(0, 1);
         let mut link = vec![Seam {
             point: triple.point,
-            ..crossing(remote, reg)?
+            ..coupled::pair(remote, reg)?
         }];
         // Ordinary plane sections keep the intersection accurate
         // until the two times approach one another. Then the signed
@@ -277,10 +268,7 @@ impl Envelope<'_> {
             .chain(&link)
             .copied()
             .collect::<Vec<_>>();
-        if !crate::util::par::map_in_order(&stations, |&q| self.transition_clear(q))
-            .into_iter()
-            .all(|ok| ok)
-        {
+        if !crate::util::par::all_in_order(&stations, |&q| self.transition_clear(q)) {
             return None;
         }
         Some(Return {
@@ -358,18 +346,14 @@ impl Envelope<'_> {
             triples.push([a, b, c]);
         }
         for ends in triples {
-            if ends
-                .iter()
-                .any(|u| net.ends[u.arc][u.last as usize].is_some())
-            {
+            if ends.iter().any(|&u| !net.is_open(u)) {
                 continue;
             }
             let tips = ends.map(|u| end_seam(paths, u));
-            let dirs =
-                ends.map(|u| scale(end_seam(paths, u).tangent, if u.last { 1. } else { -1. }));
+            let dirs = ends.map(|u| outward(end_seam(paths, u), u));
             let Some(Return {
                 triple,
-                mut near,
+                near,
                 mut far,
                 mut incoming,
                 link,
@@ -388,21 +372,13 @@ impl Envelope<'_> {
             }
             let fold = *link.last().unwrap();
             let new = EndUse::at(paths.len() * 2, 0);
-            let mut vertices = net.vertices.clone();
-            vertices.push((triple, vec![a, c, new]));
-            vertices.push((
-                Junction {
-                    point: fold.point,
-                    sectors: fold.sides.to_vec(),
-                    gap: norm(sub(fold.sides[0].point, fold.sides[1].point)),
-                },
-                vec![new.opposite(), b],
-            ));
-            paths.push(link);
-            let Ok(next) = Network::assemble(paths, vertices) else {
-                paths.pop();
+            let corners = [
+                (triple, vec![a, c, new]),
+                (Junction::at(fold), vec![new.opposite(), b]),
+            ];
+            if !net.graft(paths, corners, [link], []) {
                 continue;
-            };
+            }
             if a.last {
                 paths[a.arc].pop();
             } else {
@@ -410,10 +386,9 @@ impl Envelope<'_> {
             }
             incoming.remove(0);
             far.remove(0);
-            interior::extend_path(paths, a, &mut near);
-            interior::extend_path(paths, b, &mut far);
-            interior::extend_path(paths, c, &mut incoming);
-            net = next;
+            extend_path(paths, a, near);
+            extend_path(paths, b, far);
+            extend_path(paths, c, incoming);
         }
         net
     }

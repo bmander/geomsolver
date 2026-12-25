@@ -19,15 +19,6 @@ struct Bridge {
     changes: Vec<(usize, Vec<Seam>)>,
 }
 
-fn crossing(a: Hit, b: Hit) -> Seam {
-    Seam {
-        kind: Crossing,
-        sides: [a, b],
-        point: a.point,
-        tangent: cross(a.normal, b.normal),
-    }
-}
-
 fn visit_order(q: Seam) -> f64 {
     q.sides[1].args[2] - q.sides[0].args[2]
 }
@@ -105,7 +96,7 @@ impl Envelope<'_> {
                 if norm(sub(x.point, y.point)) > crate::geom::tolerance(self.size) {
                     return None;
                 }
-                let mut seam = crossing(x, y);
+                let mut seam = Seam::between(x, y, Crossing);
                 seam.point = m.point(p);
                 return Some(seam);
             }
@@ -234,7 +225,7 @@ impl Envelope<'_> {
             face,
             (a.sides[0].args[2] + b.sides[0].args[2]) * 0.5,
         )?;
-        let end = crossing(orbit.sectors[0], orbit.sectors[2]);
+        let end = Seam::between(orbit.sectors[0], orbit.sectors[2], Crossing);
         let u1 = end.sides[0].args[0];
         let u0 = ex.t[usize::from(u1 == ex.t[0])];
         let vertex = ex.v[usize::from(u1 == ex.t[0])];
@@ -330,7 +321,7 @@ impl Envelope<'_> {
             };
             changes.push((cut, self.wall_extension(tip, u, terminal, reach)?));
         }
-        let terminal = crossing(mid, start.sides[1]);
+        let terminal = Seam::between(mid, start.sides[1], Crossing);
         changes.push(self.approach_split(
             paths,
             ends[3],
@@ -445,23 +436,20 @@ impl Envelope<'_> {
             let [a, b, c, d] = p.ends;
             let [split, orbit] = p.joints;
             let e = 2 * paths.len();
-            let mut vertices = net.vertices.clone();
-            vertices.push((split, vec![c, d, EndUse::at(e, 1)]));
-            vertices.push((orbit, vec![a, b, EndUse::at(e + 1, 1)]));
-            paths.push(p.arc);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                for (u, (cut, mut part)) in p.ends.into_iter().zip(p.changes) {
+            let corners = [
+                (split, vec![c, d, EndUse::at(e, 1)]),
+                (orbit, vec![a, b, EndUse::at(e + 1, 1)]),
+            ];
+            if net.graft(paths, corners, [p.arc], []) {
+                for (u, (cut, part)) in p.ends.into_iter().zip(p.changes) {
                     let path = &mut paths[u.arc];
                     if u.last {
                         path.truncate(path.len() - cut);
                     } else {
                         path.drain(..cut);
                     }
-                    interior::extend_path(paths, u, &mut part);
+                    extend_path(paths, u, part);
                 }
-                net = next;
-            } else {
-                paths.pop();
             }
         }
         net
