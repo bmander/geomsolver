@@ -1362,26 +1362,34 @@ fn end_rail(read: &Smooth,path: &Trajectory,r: &super::silhouette::Rail,wall: &S
 /// **A curve's images on a surface, one for each stretch of it on the surface's patch** (a wall's rim
 /// on its group's posed faces, `boundaries`): read at `ts` and between the curve's breaks by its feet,
 /// each from the last where that settles, on it within `tol`, each stretch's end halved to where the
-/// curve leaves the patch. By its feet and not the surface's implicit: a tool's face parted into
-/// patches (the tapered worm's flank, one helicoid in four) reads the whole helicoid by its
-/// implicit, and a rim crossing from one patch onto the next was given no image on the second and
-/// one stopping a look short of the first's edge, so neither posed face was parted along it (#1121).
+/// curve leaves the patch — by half what the image's fit is held to (`arranged::FIT`): an end let
+/// run on until it stood a tolerance off held a point no fit could come within its quarter of, the
+/// rim was left its chords, 2.9e-4 off on the tapered worm at 0.8 rad, and a cut crossing it a hair
+/// from the end pose was marked beside the corner and not at it (#1121). By its feet and not the
+/// surface's implicit: a tool's face parted into patches (the tapered worm's flank, one helicoid in
+/// four) reads the whole helicoid by its implicit, and a rim crossing from one patch onto the next
+/// was given no image on the second and one stopping a look short of the first's edge, so neither
+/// posed face was parted along it (#1121).
 fn images(c: &Curve,ts: &[f64],s: &Surface,tol: f64) -> Vec<Vec<(f64,Uv)>> {
     let Some([t0,t1]) = crate::geom::curve_domain(c) else { return Vec::new() };
-    let on = |t: f64,near: Option<Uv>| -> Option<Uv> {
+    let onto = |t: f64,near: Option<Uv>,reach: f64| -> Option<Uv> {
         let p = c.point(t);
-        let held = |uv: &Uv| distance(s.point(*uv),p) <= tol;
+        let held = |uv: &Uv| distance(s.point(*uv),p) <= reach;
         near.and_then(|n| s.foot_from(p,n)).filter(held).or_else(|| Some(s.inverse(p)).filter(held))
     };
+    let on = |t: f64,near: Option<Uv>| onto(t,near,tol);
     let looks = 64*(c.breaks([t0,t1]).len()+1);
     let mut at: Vec<f64> = (0..=looks).map(|i| t0+(t1-t0)*i as f64/looks as f64).chain(ts.iter().copied()).collect();
     at.sort_by(f64::total_cmp);
     at.dedup();
-    // (where it leaves the patch between `a`, on it, and `b`, off it: halved to a hair of the domain)
+    // (where it leaves the patch between `a`, on it, and `b`, off it: halved to a hair of the domain;
+    // a stretch lying farther off than `hair` all along held to the tolerance to its end)
     let edge = |mut a: (f64,Uv),mut b: f64| -> (f64,Uv) {
+        let hair = 0.5*super::arranged::FIT*tol;
+        let reach = if onto(a.0,Some(a.1),hair).is_some() { hair } else { tol };
         while (b-a.0).abs() > 1e-13*(t1-t0) {
             let m = 0.5*(a.0+b);
-            match on(m,Some(a.1)) { Some(uv) => a = (m,uv),None => b = m }
+            match onto(m,Some(a.1),reach) { Some(uv) => a = (m,uv),None => b = m }
         }
         a
     };

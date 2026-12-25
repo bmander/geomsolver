@@ -255,7 +255,7 @@ impl<'a> Walk<'a> {
                     // geometry, or a group whose numbers it carries, as a definition's member
                     super::copy_members(vals, &text, &name, &mut numbers);
                     let (r, read) = match self.file_group(&text, scope) {
-                        Some(abs) => anywhere(&abs, r.span, scope),
+                        Some(abs) => anywhere(&abs, r.span),
                         None => (r.clone(), scope.clone()),
                     };
                     self.checks.group_fields.push((name.clone(), field.span));
@@ -343,7 +343,7 @@ impl<'a> Walk<'a> {
                         },
                     };
                     let (r, scope) = match file {
-                        Some(abs) => anywhere(&abs, r.span, scope),
+                        Some(abs) => anywhere(&abs, r.span),
                         None => (r.clone(), scope.clone()),
                     };
                     let (r, scope) = (&r, &scope);
@@ -936,6 +936,6 @@ fn formal_name(prefix: &str, inst: &str, formal: &str) -> String {
 
 /// A file's group named by the key the walk holds it under (`file_group`), and the scope that
 /// reads such a key from anywhere.
-fn anywhere(abs: &str, span: Span, scope: &Scope) -> (Ref, Scope) {
-    (Ref::dotted(abs, span), Scope::absolute(scope.access.clone()))
+fn anywhere(abs: &str, span: Span) -> (Ref, Scope) {
+    (Ref::dotted(abs, span), Scope::absolute())
 }

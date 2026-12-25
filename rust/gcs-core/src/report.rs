@@ -2141,6 +2141,21 @@ pub fn all_built_text(sk: &crate::model::Sketch, found: &crate::brep::export::Al
     lines
 }
 
+/// **That a run built none of the document's solids** (#1056), where it has any: what it reports as
+/// solved may hold one its own statements leave no material, so it says that it did not look, and
+/// what does.  Nothing where one was built, whatever for, as the drawing now stands, or where a
+/// claim about solids was `judged`, which builds them, over a parameter in copies of the drawing.
+pub fn none_built_text(sk: &crate::model::Sketch, judged: bool) -> Option<String> {
+    use crate::solid::ApproximationPolicy::{Mesh, Report};
+    let _holding = sk.caches.held.open();
+    let objects = crate::model::objects(sk);
+    let built = |&i: &usize| sk.supplied_exact_solid(i).is_some()
+        || [Mesh, Report].into_iter().any(|p| sk.built_solid(i, p).is_some());
+    (!judged && !objects.is_empty() && !objects.iter().any(built)).then(|| {
+        "no solid was built: --build checks that each one builds and holds material".to_string()
+    })
+}
+
 /// `all_built_text`'s findings as data.
 pub fn all_built_json(sk: &crate::model::Sketch, found: &crate::brep::export::AllBuilt) -> Json {
     let named = |i: usize, why: String| object([
@@ -2207,6 +2222,16 @@ pub fn interference_text(sk: &crate::model::Sketch, found: &crate::clear::Interf
         found.claimed, found.unbuilt.len()))];
     lines.extend(interference_rows(sk, found, site).into_iter().map(Row::text));
     lines
+}
+
+/// **A pair the sweep has just found to share material** (`clear::interference_over`'s `first`,
+/// #1371), said while it still runs: on one line, where the parameter stands at the first sample
+/// they do.  How deep they come to be, and at how many samples, is the report's to say.
+pub fn interference_first_text(sk: &crate::model::Sketch, over: &crate::model::Running,
+                               w: &crate::clear::Worst, site: Site) -> String {
+    format!("interference over {}: {} {} at {} = {}, the first sample they do", over.name,
+        meeting_pair(sk, &w.meeting, site), meeting_depth(sk, &w.meeting), over.name,
+        crate::follow::reading(over, w.at, sk.units))
 }
 
 /// One finding of a check of every pair: what is said of it, where its two solids meet, the

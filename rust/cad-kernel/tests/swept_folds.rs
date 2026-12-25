@@ -237,6 +237,18 @@ fn the_whole_turn_contour_has_no_mixed_cells() {
     assert!(count > 0);
 }
 
+/// The turn begun later, where the start pose cuts the fan of a chain across the corner of two of
+/// its edges: the cut's image turns there, and left its samples it stood 1.2e-2 off its curve and
+/// the cell beside it read both ways.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, arranging the tapered worm's contour")]
+fn a_cut_crossing_a_fan_where_its_chain_turns_leaves_no_mixed_cell() {
+    let tool = thread();
+    let tol = cad_kernel::geom::tolerance(tool.size());
+    let count = cad_kernel::swept::strips::check_contour(&tool,&in_mesh(),[0.3,1.3],0.01,tol).unwrap();
+    assert!(count > 0);
+}
+
 mod thread;
 
 /// **E3's area factor is `−F″/f_t`** (#1119, `admission::area_factor`), on every kind of face a

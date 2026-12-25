@@ -126,6 +126,16 @@ number that does not work out is E103 at the argument. Through 0.280 only the ca
 `p.top`: through the group it was E103, "no such entity", and an interface asking for it "has no
 number `top`".
 
+**[0.280] The ends of a turn, a drafted side and a curved one** (#373, #737). A revolution that
+stops short of a whole turn has two faces to draw on: `boundary(part.start.side)` is the plane the
+face is drawn in and `boundary(part.end.side)` the plane it stops in, either way round. A drafted
+prism's flat side is one too, leaning as the solid's does, where the prism stands to one side of its
+face's plane; across it the side is two planes under one name, E040. A point is put on a prism's
+curved side, `q in boundary(boss.rim.side)`, over a circle, an arc or a spline, and on what a spline
+turned about an axis sweeps, at a place on the curve the solve finds: two freedoms are left it. A
+plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
+still is, now for the reason that it stops nowhere.
+
 **[0.278] Statements in any order.** A statement may stand above anything it reads, in the document,
 a component, a block or a traced body (P2, #61). Through 0.277 some were refused or misread unless
 what they read came first: a solid or an envelope of a set defined below it, a chain given to a face
@@ -161,15 +171,16 @@ otherwise free to turn, carrying no moment. Geometry pressing it between its end
 at a free curve's own end was refused for want of a contact. A canonical name the integral did not
 bind (`p.y` in `integral(p.y over q)`) is E101; it was read as the point.
 
-**[0.272] The ends of a turn, a drafted side and a curved one** (#373, #737). A revolution that
-stops short of a whole turn has two faces to draw on: `boundary(part.start.side)` is the plane the
-face is drawn in and `boundary(part.end.side)` the plane it stops in, either way round. A drafted
-prism's flat side is one too, leaning as the solid's does, where the prism stands to one side of its
-face's plane; across it the side is two planes under one name, E040. A point is put on a prism's
-curved side, `q in boundary(boss.rim.side)`, over a circle, an arc or a spline, and on what a spline
-turned about an axis sweeps, at a place on the curve the solve finds: two freedoms are left it. A
-plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
-still is, now for the reason that it stops nowhere.
+**[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
+reads what it is given however that is written: a list, a record or a group in place
+(`private row := Row(q: [(0mm, 0mm), (3mm, 0mm)])`), where it was **E101** naming a key the source
+cannot write. A group whose member names private geometry hands it on, `Tip({o: o})`, as `Tip(o)`
+does; read through an untyped group it was **E101** in the body. A private `frame` may be stood in by
+an instance reading `std.front`, a private solid's faces walked and rounded
+(`repeat e in [box.near, box.far] { e round(r: 2mm) box.bc }`), and two private instances of a
+`symmetric` family be one set, each of which was **E101** inside `std` or at the family. And a private instance's arguments
+are reached by its name from inside its component alone: `t.row.q` read outside it is **E101**, where
+it was accepted if what `q` was given is public, or is geometry `q` names itself.
 
 **[0.271] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
 part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on

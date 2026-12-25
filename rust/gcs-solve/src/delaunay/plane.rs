@@ -11,7 +11,9 @@
 //! over it) or too big (`Criteria::size`) gets its circumcentre, unless the circumcentre
 //! encroaches a segment, which is split instead.  Under a bound of √2 every triangle's least
 //! angle is over 20.7°, and a small feature — a hole, a tight curve — grades its neighbours down
-//! to its size and back up away from it, so the mesh is fine where the region is.
+//! to its size and back up away from it, so the mesh is fine where the region is.  How fast it
+//! grades up from a curved side is `Criteria::grade`'s: the angles alone let a triangle beside a
+//! hole be half the hole's radius however fine the hole's own pieces are.
 //!
 //! Each triangle gets its sides' middles: on a segment the curve's point at the middle of its
 //! parameters, so the element is curved as the side is; elsewhere the straight middle.  Every
@@ -53,6 +55,9 @@ pub struct Criteria {
     pub size: f64,
     /// The most a piece of a curved side may turn, in radians.
     pub turn: f64,
+    /// How fast a triangle may grow away from a curved side: its circumradius is at most the
+    /// length of each first piece of one, and this times its distance from that piece's middle.
+    pub grade: f64,
     /// The most points the mesh may take, past which it is refused.
     pub most: usize,
 }
@@ -427,6 +432,10 @@ fn refine(tri: &mut Tri, segs: &mut Vec<Seg>, sides: &[&Side], criteria: &Criter
     -> Result<(), String>
 {
     let mut stuck: BTreeSet<[u32; 3]> = BTreeSet::new();
+    let curved: Vec<(P, f64)> = segs.iter().filter(|s| !sides[s.side].straight).map(|s| {
+        let (a, b) = (tri.p(s.a), tri.p(s.b));
+        ([0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1])], (b[0] - a[0]).hypot(b[1] - a[1]))
+    }).collect();
     loop {
         // conform: no segment encroached, each split looked at again with every other, as a
         // split may encroach the segments about it
@@ -439,14 +448,14 @@ fn refine(tri: &mut Tri, segs: &mut Vec<Seg>, sides: &[&Side], criteria: &Criter
         classify(tri, segs);
         // the bad triangles of the region, by index
         let worse: Vec<usize> = (0..tri.tris.len()).filter(|&t| {
-            tri.inside[t] && bad(tri, t, criteria)
+            tri.inside[t] && bad(tri, t, criteria, &curved)
                 && !stuck.contains(&tri.tris[t])
         }).collect();
         if worse.is_empty() {
             return Ok(());
         }
         for t in worse {
-            if !tri.inside[t] || !bad(tri, t, criteria) {
+            if !tri.inside[t] || !bad(tri, t, criteria, &curved) {
                 continue;
             }
             let (c, _, _) = tri.circle(t);
@@ -480,10 +489,15 @@ fn too_many(criteria: &Criteria) -> String {
              its refinement to end", criteria.most)
 }
 
-/// Whether triangle `t` is bad: too long for its shortest side, or too big.
-fn bad(tri: &Tri, t: usize, criteria: &Criteria) -> bool {
+/// Whether triangle `t` is bad: too long for its shortest side, too big, or too big for where it
+/// stands from a curved side's pieces (`curved`: each one's middle and its length).
+fn bad(tri: &Tri, t: usize, criteria: &Criteria, curved: &[(P, f64)]) -> bool {
     let (_, r, least) = tri.circle(t);
-    r > criteria.ratio * least || r > criteria.size
+    let q = tri.tris[t].map(|v| tri.p(v));
+    let c: P = std::array::from_fn(|k| (q[0][k] + q[1][k] + q[2][k]) / 3.0);
+    r > criteria.ratio * least || r > criteria.size || curved.iter().any(|(m, long)| {
+        r > long + criteria.grade * (c[0] - m[0]).hypot(c[1] - m[1])
+    })
 }
 
 /// Segment `i` split at its parameter's middle, on its curve: its first half in its place, its
