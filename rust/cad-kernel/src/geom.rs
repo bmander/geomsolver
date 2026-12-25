@@ -625,7 +625,7 @@ fn net_moved(n: &super::nurbs::Net,m: &Rigid) -> super::nurbs::Net {
 /// multiplicity three followed by its pole row given again, the sheet 0.7° creased there) — a knot
 /// as smooth as that (a rational circle's quarter knots) is not one, its distance read as any other
 /// point's. `creased_at` gives the two sides' rates (`−` first) where the kink `uv[k]` creases.
-fn crease_knots(n: &super::nurbs::Net,k: usize) -> &[f64] { n.kept().joints[k].get(|| n.kinks(k)) }
+pub(crate) fn crease_knots(n: &super::nurbs::Net,k: usize) -> &[f64] { n.kept().joints[k].get(|| n.kinks(k)) }
 fn creased_at(n: &super::nurbs::Net,k: usize,uv: Uv) -> Option<[V;2]> {
     let d = n.domain();
     // (read on the continuation: a foot's search on an offset's sheet runs past its domain)
@@ -2015,7 +2015,8 @@ pub(crate) struct Feet(std::sync::OnceLock<Vec<[Option<Uv>;2]>>);
 
 impl PartialEq for Traced {
     fn eq(&self,o: &Traced) -> bool {
-        self.a == o.a && self.b == o.b && self.pts == o.pts && self.closed == o.closed && self.carried == o.carried
+        // (its points first: two traces of one pair of surfaces differ there, and the surfaces are nets)
+        std::ptr::eq(self,o) || self.pts == o.pts && self.closed == o.closed && self.carried == o.carried && self.a == o.a && self.b == o.b
     }
 }
 
@@ -2586,7 +2587,7 @@ fn run_on(c: &Curve,t: f64) -> (V,V) {
     c.d1(t)
 }
 
-pub(crate) fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
+pub fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
     if let Surface::BSpline(_,n) = surface { let [_,_,_,suu,suv,svv] = n.d2(uv[0],uv[1]); return (suu,suv,svv) }
     let at = |k: usize,s: f64| { let mut q = uv; q[k] += s; let (_,a,b) = surface.d1(q); (a,b) };
     // along `k`: the rates of `(S_u, S_v)`, by a central difference, or a one-sided one on `uv`'s

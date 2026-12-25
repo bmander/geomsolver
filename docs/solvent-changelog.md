@@ -4,6 +4,18 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
+edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
+bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
+`hex.p.e[i]`, which `--lint` reported as W204, is `hex.v[i]` and `hex.e[i]`, and `hex.p` is E101. A
+`Polygon`'s outline is the `face` of its edges, `face(poly.e)`, whatever its count.
+
+**[0.300] A part stood by two of its axes.** `std.place` gains `g stands(z, y) p`: `g`'s origin on
+`p`, its z along `z` and its y along `y`, so a crank whose bore is its own y is `shaft stands(z:
+throw, y: std.y) centre`. Through 0.299 it was `seats` with `turn: -90deg`, a number no design has,
+and `0deg` there solved a quarter turn round (#1370). By z and x it is `seats(turn: 0deg, up: …,
+east: …)`, as it was. The language gains no form, and every solved position is unchanged.
+
 **[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
 `clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
 deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,
@@ -68,7 +80,9 @@ has no name to write, is chosen by where it is: `repeat a in part { when p in a 
 part } }`. A point on none of a solid's faces is W122, with how far off the nearest is. A given
 body's faces are run over as any solid's, by `parallel`, `perpendicular` and `meets` too; through
 0.290 a block over them made nothing and said nothing, so `round(r: 1mm) part` left every edge sharp
-in silence (#993). `p in a` of a point was E103, "names no faces", through 0.290.
+in silence (#993). `p in a` of a point was E103, "names no faces", through 0.290. A path past a face
+(`p in a.side`, `a not in a.side`) is E103: it names no face, and `in` it never held, `not in` it
+always did, with nothing said.
 
 **[0.290] A `when` that measures the drawing.** `when length(wall) > 96in { … }` makes its block
 where the condition holds once the drawing is solved: a splice where a rafter is longer than a board.
@@ -142,6 +156,16 @@ number that does not work out is E103 at the argument. Through 0.280 only the ca
 `p.top`: through the group it was E103, "no such entity", and an interface asking for it "has no
 number `top`".
 
+**[0.280] The ends of a turn, a drafted side and a curved one** (#373, #737). A revolution that
+stops short of a whole turn has two faces to draw on: `boundary(part.start.side)` is the plane the
+face is drawn in and `boundary(part.end.side)` the plane it stops in, either way round. A drafted
+prism's flat side is one too, leaning as the solid's does, where the prism stands to one side of its
+face's plane; across it the side is two planes under one name, E040. A point is put on a prism's
+curved side, `q in boundary(boss.rim.side)`, over a circle, an arc or a spline, and on what a spline
+turned about an axis sweeps, at a place on the curve the solve finds: two freedoms are left it. A
+plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
+still is, now for the reason that it stops nowhere.
+
 **[0.279] A line stated tangent to a set turns to a tangent near it** (#106). The contact of `l tangent
 S` starts where the set, met by the plane `l` is drawn in, runs along `l` as drawn, the nearest it of
 such places, and what `S`'s body makes starts there with it. Nothing new is written; a `hint` on the
@@ -173,15 +197,16 @@ otherwise free to turn, carrying no moment. Geometry pressing it between its end
 at a free curve's own end was refused for want of a contact. A canonical name the integral did not
 bind (`p.y` in `integral(p.y over q)`) is E101; it was read as the point.
 
-**[0.272] The ends of a turn, a drafted side and a curved one** (#373, #737). A revolution that
-stops short of a whole turn has two faces to draw on: `boundary(part.start.side)` is the plane the
-face is drawn in and `boundary(part.end.side)` the plane it stops in, either way round. A drafted
-prism's flat side is one too, leaning as the solid's does, where the prism stands to one side of its
-face's plane; across it the side is two planes under one name, E040. A point is put on a prism's
-curved side, `q in boundary(boss.rim.side)`, over a circle, an arc or a spline, and on what a spline
-turned about an axis sweeps, at a place on the curve the solve finds: two freedoms are left it. A
-plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
-still is, now for the reason that it stops nowhere.
+**[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
+reads what it is given however that is written: a list, a record or a group in place
+(`private row := Row(q: [(0mm, 0mm), (3mm, 0mm)])`), where it was **E101** naming a key the source
+cannot write. A group whose member names private geometry hands it on, `Tip({o: o})`, as `Tip(o)`
+does; read through an untyped group it was **E101** in the body. A private `frame` may be stood in by
+an instance reading `std.front`, a private solid's faces walked and rounded
+(`repeat e in [box.near, box.far] { e round(r: 2mm) box.bc }`), and two private instances of a
+`symmetric` family be one set, each of which was **E101** inside `std` or at the family. And a private instance's arguments
+are reached by its name from inside its component alone: `t.row.q` read outside it is **E101**, where
+it was accepted if what `q` was given is public, or is geometry `q` names itself.
 
 **[0.271] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
 part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on

@@ -5,7 +5,7 @@
 //! at a named stage before the final gate; a failure at the final gate, a timeout, or an error
 //! at no named stage is a fault of the construction's contracts, and the harness reports it.
 //!
-//! All three tests are ignored (minutes each): `cargo test -p gcs-cli --features occt
+//! All three tests are ignored (minutes each): `cargo test -p gcs-cli
 //! --test generating_harness -- --ignored --nocapture`. `SOLVENT_HARNESS_ONLY=<substring>`
 //! runs the matching cases. The matrix is written to `build/harness/<test>.md`.
 use std::{io::Read,path::{Path,PathBuf},process::{Command,Stdio},time::{Duration,Instant}};
@@ -25,8 +25,8 @@ enum Expect {
     Either,
 }
 
-/// An independent answer: a one-Lipschitz function negative in material, and the volume.
-struct Truth { sd: Box<dyn Fn(V) -> f64+Sync>, volume: Option<f64> }
+/// An independent answer: a one-Lipschitz function negative in material.
+struct Truth { sd: Box<dyn Fn(V) -> f64+Sync> }
 
 struct Case {
     name: String,
@@ -52,7 +52,6 @@ struct Record {
     timed_out: bool,
     seconds: f64,
     message: String,
-    volume: Option<f64>,
     agreement: Option<String>,
     mesh: Option<Mesh>,
     truth: Option<(usize,usize,usize)>,
@@ -104,9 +103,6 @@ fn run(case: &Case) -> Record {
     for line in text.lines() {
         let body = line.trim_start_matches("solventc: ");
         let body = body.split_once("] ").map(|(_,b)| b).filter(|_| body.starts_with('[')).unwrap_or(body);
-        if let Some(rest) = body.strip_prefix("united the material: ") {
-            record.volume = rest.split_whitespace().next().and_then(|v| v.parse().ok());
-        }
         if body.starts_with("field agreement:") { record.agreement = Some(body.to_string()); }
         if !line.starts_with("solventc: [") && line.starts_with("solventc: ") && !body.contains("is in the generating-sweep class") {
             record.message = body.to_string();
@@ -135,11 +131,6 @@ fn fault(case: &Case,r: &Record) -> Option<String> {
     let exported = r.exit == Some(0) && r.completed.iter().any(|(k,_)| k == "written");
     if r.timed_out { return Some(format!("timed out after {}",r.completed.last().map_or("nothing",|(k,_)| k))); }
     if let (Some(t),true) = (&r.truth,exported) { if t.2 > 0 { return Some(format!("{} truth probes disagree",t.2)); } }
-    if let (Some(truth),Some(v),true) = (&case.truth,r.volume,exported) {
-        if let Some(expected) = truth.volume {
-            if (v-expected).abs() > 1e-3*expected.abs().max(1.) { return Some(format!("volume {v:.6} against {expected:.6}")); }
-        }
-    }
     match (case.expect,r.failed_at.as_deref()) {
         (Expect::Export,None) if exported => None,
         (Expect::Export,_) => Some(format!("expected an export, refused at {}",r.failed_at.as_deref().unwrap_or("?"))),
@@ -204,15 +195,15 @@ fn truth_agreement(triangles: &[[V;3]],sd: &(dyn Fn(V) -> f64+Sync)) -> (usize,u
 fn owner(stage: &str) -> &'static str { Stage::from_key(stage).and_then(Stage::owner).unwrap_or("?") }
 
 fn report(name: &str,cases: &[Case],records: &[Record]) {
-    let mut table = String::from("| Case | Expect | Reached | Refused at | Owner | Time | Volume | Agreement | Truth (probes/withdrawn/disagree) | Mesh (triangles, tiny, tiny area) | Fault |\n| --- | --- | --- | --- | --- | ---: | ---: | --- | --- | --- | --- |\n");
+    let mut table = String::from("| Case | Expect | Reached | Refused at | Owner | Time | Agreement | Truth (probes/withdrawn/disagree) | Mesh (triangles, tiny, tiny area) | Fault |\n| --- | --- | --- | --- | --- | ---: | --- | --- | --- | --- |\n");
     let mut owners: std::collections::BTreeMap<&str,usize> = Default::default();
     for (c,r) in cases.iter().zip(records) {
         let agreement = r.agreement.as_deref().and_then(|a| a.split(", ").last()).unwrap_or("—");
         let who = r.failed_at.as_deref().map_or("exported",owner);
         *owners.entry(who).or_default() += 1;
-        table += &format!("| {} | {:?} | {} | {} | {} | {:.0} s | {} | {} | {} | {} | {} |\n",c.name,c.expect,
+        table += &format!("| {} | {:?} | {} | {} | {} | {:.0} s | {} | {} | {} | {} |\n",c.name,c.expect,
             r.completed.last().map_or("—",|(k,_)| k),r.failed_at.as_deref().unwrap_or("—"),who,r.seconds,
-            r.volume.map_or("—".into(),|v| format!("{v:.4}")),agreement,
+            agreement,
             r.truth.map_or("—".into(),|t| format!("{}/{}/{}",t.0,t.1,t.2)),
             r.mesh.as_ref().map_or("—".into(),|m| format!("{}, {}, {:.2e} mm²",m.triangles,m.tiny,m.tiny_area)),
             r.fault.as_deref().unwrap_or("ok"));
@@ -277,7 +268,7 @@ fn swept_truth(tool: fn(V) -> f64,observer: fn(V,f64) -> V,cx: f64,radius: f64,l
             best = best.min(tool(rot_cradle(observer(p,t),-ratio*t)));
         }
         post_sd(p,cx,radius,low,high).max(-best)
-    }),volume:None}
+    })}
 }
 
 /// The ring lens at height 2.
@@ -285,9 +276,8 @@ fn ring_lens_sd(q: V) -> f64 {
     let r = (q[0]-3.).hypot(q[1])-1.;
     (r.hypot(q[2]-1.8)-0.5).max(r.hypot(q[2]-2.2)-0.5)
 }
-/// The coaxial lens at height 2, 0.4 apart.
-fn lens_sd(q: V) -> f64 { ((q[0]-3.).hypot(q[1]).hypot(q[2]-1.6)-1.).max((q[0]-3.).hypot(q[1]).hypot(q[2]-2.4)-1.) }
 fn sphere_sd(q: V) -> f64 { (q[0]-3.).hypot(q[1]).hypot(q[2]-2.)-1. }
+fn ball_at_none_sd(q: V) -> f64 { (q[0]-3.).hypot(q[1]).hypot(q[2])-1. }
 fn torus_sd(q: V) -> f64 { (((q[0]-3.).hypot(q[1])-1.).hypot(q[2]-2.))-0.5 }
 
 #[test]
@@ -301,37 +291,37 @@ fn fixtures() {
             Some(swept_truth(torus_sd,rot_skew,4.,0.4,0.5,2.5,0.25,75.))),
         // A post tall enough that the torus, turned on past the roll's limit, comes back into
         // it: the rectangular sheet extended past the roll does too, where the true boundary is
-        // the clear cap. Refused at the sheet until the sheet is trimmed at the roll's limits.
+        // the clear cap. Refused at the sheet.
         fixture("torus through a tall post (extension re-enters)",torus(2.),cradle_roll(0.25,Observer::Skew),75.,post(4.,0.4,-2.,2.),
             Expect::Refuse("sheet"),None),
         // A sphere's contact curve is a great circle, which crosses every meridian of its axis.
         fixture("sphere through a post (skew axes)",sphere(2.),cradle_roll(0.25,Observer::Skew),90.,post(3.5,0.4,1.,2.),Expect::Export,
             Some(swept_truth(sphere_sd,rot_skew,3.5,0.4,1.,2.,0.25,90.))),
-        // The crease fan with poles: a lens about the tool's axis. Class B's reproducer in seconds:
-        // it agrees with its truth but meshes with hundreds of sub-micron slivers along the crease
-        // and an edge used three times, refused where the STL is checked. Moved 0.05 either way
-        // it is refused at the fit instead, near a pole where the meridian stations meet.
-        fixture("lens through a post (crease slivers)",lens(2.,0.4,false),cradle_roll(0.25,Observer::Skew),60.,post(3.5,0.4,1.,2.5),Expect::Either,
-            Some(swept_truth(lens_sd,rot_skew,3.5,0.4,1.,2.5,0.25,60.))),
+        // The crease fan with poles: a lens about the tool's axis, whose poles' stations stand on
+        // the turning axis. Refused at the sheet.
+        fixture("lens through a post (poles)",lens(2.,0.4,false),cradle_roll(0.25,Observer::Skew),60.,post(3.5,0.4,1.,2.5),
+            Expect::Refuse("sheet"),None),
         // The crease without a pole: a sharp-rimmed ring, as a cutter blade's tip.
         fixture("ring lens through a post (crease fan)",ring_lens(2.),cradle_roll(0.25,Observer::Skew),75.,post(4.,0.4,0.5,2.),
             Expect::Export,Some(swept_truth(ring_lens_sd,rot_skew,4.,0.4,0.5,2.,0.25,75.))),
         // Two spheres about parallel axes, as the gear's cutter bounds its crown by an indexed
         // neighbour: the second face meets a meridian section of the first in two arcs, one each
-        // side of the crease, which the profile walk cannot yet name apart. Refused at the reach.
-        fixture("lens about two axes",lens(2.,0.,true),cradle_roll(0.25,Observer::Skew),60.,post(3.5,0.4,1.,2.5),Expect::Refuse("reach"),None),
+        // side of the crease. Refused at the sheet.
+        fixture("lens about two axes",lens(2.,0.,true),cradle_roll(0.25,Observer::Skew),60.,post(3.5,0.4,1.,2.5),Expect::Refuse("sheet"),None),
         // Meeting axes: a surface of revolution's contact equation has no constant term, and a
         // ring where its amplitude vanishes is in contact at every time. Admission names it.
         fixture("torus, meeting axes (a stationary ring)",torus(2.),cradle_roll(0.25,Observer::Crossed),60.,post(4.,0.4,-2.,2.),
             Expect::Refuse("admission"),None),
         // Meeting axes again: a sphere point whose normal passes through the point where the axes
         // meet is in contact at every time. Two such points, isolated, pass 0.447 from the post's
-        // axis; a post of radius 0.5 takes them in, and admission names them.
-        fixture("sphere, meeting axes (stationary points in the blank)",sphere(2.),cradle_roll(0.25,Observer::Crossed),60.,post(3.,0.5,-2.,2.),
-            Expect::Refuse("admission"),None),
+        // axis, and a post of radius 0.5 takes them in: the tube of the ball's path has them on it
+        // as any others.
+        fixture("sphere, meeting axes (points always in contact)",sphere(2.),cradle_roll(0.25,Observer::Crossed),60.,post(3.,0.5,-2.,2.),
+            Expect::Export,Some(swept_truth(sphere_sd,rot_x,3.,0.5,-2.,2.,0.25,60.))),
         // Parallel axes: the sphere's poles are in contact at every time and pass through the
-        // post, which admission must name rather than the construction meet.
-        fixture("sphere, parallel axes (stationary poles)",sphere(0.),cradle_roll(0.25,Observer::Parallel),60.,post(3.,0.4,-2.,2.),Expect::Refuse("admission"),None),
+        // post, the ball's tube again.
+        fixture("sphere, parallel axes (poles always in contact)",sphere(0.),cradle_roll(0.25,Observer::Parallel),60.,post(3.,0.4,-2.,2.),Expect::Export,
+            Some(swept_truth(ball_at_none_sd,rot_z,3.,0.4,-2.,2.,0.25,60.))),
     ];
     let faults = run_all("fixtures",cases);
     assert!(faults.is_empty(),"{faults:#?}");

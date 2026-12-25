@@ -122,3 +122,17 @@ fn a_point_on_no_face_is_said() {
     assert!(diags.iter().any(|d| d.code.as_str() == "E103" && d.message.contains(
         "asks whether the point `l` is on the face `a`, and `l` is no point drawn")), "{diags:?}");
 }
+
+/// A path past the binder names no face of a given body either: refused, where `p in a.side` chose
+/// nothing and `p not in a.side` every face.
+#[test]
+fn a_path_past_the_binder_is_refused() {
+    for cond in ["p in a.side", "p not in a.side", "p in a.nonsense", "a in a.side"] {
+        let (prog, _) = linked_with(&format!("{GIVEN}p := point\nfix((26mm, 15mm, 10mm)) p\n\
+            repeat a in part {{ when {cond} {{ a round(r: 1mm) part }} }}\n"),
+            &|name| (name == "bracket").then(|| DRILLED.to_string()));
+        let diags = elaborate(&prog).diags;
+        assert!(diags.iter().any(|d| d.code.as_str() == "E103"
+            && d.message.contains("it is a path past the face `a`")), "{cond}: {diags:?}");
+    }
+}

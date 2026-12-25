@@ -236,7 +236,7 @@ fn pair_edges(b: &mut Editor,tol: Tol,open: bool,across: Option<&dyn Fn(Uv) -> O
     let along = |b: &Brep,i: usize,j: usize| -> Option<bool> {
         let (ei,ej) = (&b.edges()[i],&b.edges()[j]);
         let (EdgeCurve::Curve(ci),EdgeCurve::Curve(cj)) = (&ei.curve,&ej.curve) else { return None };
-        same_edge(ci,ei.t,ei.v.map(VertexId::raw),cj,ej.t,ej.v.map(VertexId::raw),tol)
+        same_edge(ci,ei.t,ei.v.map(VertexId::raw),cj,ej.t,ej.v.map(VertexId::raw),0.,tol)
     };
     let face_of = |e: usize| uses[e][0].face;
     // the edge kept: the one bounding the face hardest to invert onto, else the face given first

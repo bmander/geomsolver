@@ -1548,3 +1548,31 @@ fn a_stretch_of_a_circle_ending_on_planes_off_its_axis_is_carried_to_them() {
         assert!(v < plate - spandrel, "one arc {one_arc}: the whole rim takes more: {v}");
     }
 }
+
+/// **Two rounds meeting beside a touch are searched for once** (#948): the rim of a lug standing off
+/// its plate rounded all along, two of whose rolled pieces touch along a curve and are refused as one
+/// solid.  Their union refused in its arrangement is no more made again as a common
+/// (`boolean::unioned_or_apart`), and where a branch crosses the touch is sought once a point, not
+/// once each way from it (`boolean::crossing_near`); the body is what it was.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 10 s: a search from hundreds of points beside a touch")]
+fn two_rounds_meeting_beside_a_touch_are_searched_for_once() {
+    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.solids (union)\nuse std.rounds (round)\nin std.top {\n\
+        a := point\n  b := point\n  c := point\n  d := point\n\
+        fix((-6.53, 7.5)) a\n  fix((0, 7.5)) b\n  fix((0, -7.5)) c\n  fix((-6.53, -7.4)) d\n\
+        f := line(a, b) -> line(b, c) -> line(c, d) -> line(d, a) -> close\n  o := point\n  fix((-5.21, 5.25)) o\n\
+        rim := circle(center: o) hint(r: 5.46)\n  radius(5.46mm) rim\n}\n\
+        plate := solid(std.solids.Prism(f, from: 0mm, to: 10mm))\n\
+        lug := solid(std.solids.Prism(face(rim), from: -3mm, to: 14.15mm))\n\
+        body := solid(plate)\nlug union body\npart := solid(body)\n\
+        part.body.plate.near round(r: 3.1mm) part.body.plate\n");
+    e.sketch.caches.clear();
+    let counted = gcs_core::brep::Context::new();
+    let x = counted.run(|| e.sketch.exact_solid(ent(&e, "part").i())).unwrap();
+    let v = props::volume(&x.brep);
+    assert!((v - 2090.211716).abs() < 1e-5 && x.brep.faces().len() == 21, "{v} {}", x.brep.faces().len());
+    let ([asked, sought], combined) = (counted.counts().crossings(), counted.counts().combined());
+    eprintln!("{combined} combined, {asked} asked, {sought} sought");
+    // (393 points; 1582 searches where each was sought both ways, and all of it for the common too)
+    assert!(sought > 0 && sought < 500, "{asked} asked, {sought} sought");
+}

@@ -249,7 +249,7 @@ fn a_point_on_a_curved_side_is_on_the_curve_carried() {
     assert!((at(&f, "m")[0] - q[0]).abs() < 1e-6, "{q:?} {:?}", at(&f, "m"));
 }
 
-/// **A drafted prism's flat side is a set** (#737, [0.272]): the plane through its edge leaning into
+/// **A drafted prism's flat side is a set** (#737, [0.280]): the plane through its edge leaning into
 /// the material as it leaves the face's plane, above it or below, whichever way round the loop is
 /// drawn, and a hole's side out of the hole: the section at the ordinate `h` is the face's, each
 /// side moved `|h| tan θ` into the material (§6.9).
