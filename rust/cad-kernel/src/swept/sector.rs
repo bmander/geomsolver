@@ -193,6 +193,12 @@ impl Frame {
 /// How many slices the cuts' span is read in.
 pub(crate) const SLICES: usize = 16;
 
+/// How far past half a slice `h` a point may lie from its middle and still be the slice's: enough
+/// that one on the border of two is of both, wherever the body stands.  A sheet carried up a prism
+/// has its contacts in rows evenly up the span, each on a border, which rounding would otherwise
+/// give to either slice or to none.
+fn half(h: f64) -> f64 { h/2.*(1.+1e-6) }
+
 /// A sector's side: in each slice of the cuts' span, the angle midway across the gap its cuts
 /// leave, and the gap. Its turn by one pitch is the sector's other side.
 #[derive(Clone,Debug)]
@@ -264,7 +270,7 @@ impl Boundary {
         let (mut knots,mut phase): (Vec<f64>,Vec<f64>) = (Vec::new(),Vec::new());
         for i in 0..SLICES {
             let middle = lo+(i as f64+0.5)*h;
-            let own: Vec<f64> = read.iter().filter(|r| (r.0-middle).abs() <= h/2.).map(|r| r.1).collect();
+            let own: Vec<f64> = read.iter().filter(|r| (r.0-middle).abs() <= half(h)).map(|r| r.1).collect();
             if own.is_empty() { continue; }
             let (at,gap) = widest(own.into_iter(),pitch);
             let angle = at+gap/2.;
@@ -367,7 +373,7 @@ impl Boundary {
             // every slice whose window holds this point
             let r = self.frame.radius(p);
             for ((k,g),&nearest) in self.knots.iter().zip(&self.gaps).zip(&self.inner) {
-                if (s-k).abs() > h/2. { continue; }
+                if (s-k).abs() > half(h) { continue; }
                 any = true;
                 let within = (off-g[0]).min(g[1]-off);
                 clear = clear.min(if within > 0. { (within*r).max(nearest-r) } else { within*r });

@@ -49,7 +49,11 @@ translations, relatives; a turn about a point of a view read as the turn about t
 square to the view, `Step::Turn`, as a carried point reads one, #398 G; a driven joint at its law's
 value of the roll, the law in the constants past the steps, parameters.md; a measured number
 refused), so a residual is exact and
-a Jacobian exact by forward differentiation (`kernels::Dual`, eight columns a pass). `Parts::of`
+a Jacobian exact by forward differentiation (`kernels::Dual`, eight columns a pass).
+A contact's own roll is **in degrees** ([0.326]), as a meshing's phase is, turned to radians where
+its rows and its frame read it (`held::local_owned`); a flank's place within a meshing, and every
+reading apart from the solve (`held::read`, `seed`), is in radians.
+`Parts::of`
 reads the columns (lifts, an axis's place and direction, a free number) and constants (`Layout`,
 `HEADER`, `STEP`); a set's turn starts at `SetShape::reference`, read once — before the solve
 places the axis, so a reference within 30° of the axis as solved gives way to the first world

@@ -26,7 +26,7 @@ reach := 10mm
 // `g`, scaled `1 + (scale − 1)·s` and turned `twist · s`.
 component Section(g: line, up: axis, prof: face, o: point, x: point, reach: Length, twist: Angle,
                   scale: Scalar, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: twist, reach: reach * (1 + (scale - 1) * s), s: s)
   sec := prof mapped(o -> st.n.origin, x -> tw.t) in st.n
 }
@@ -34,7 +34,7 @@ component Section(g: line, up: axis, prof: face, o: point, x: point, reach: Leng
 // The same, its scale's law a sine: `1 + (scale − 1)·sin(180°·s)`.
 component Swell(g: line, up: axis, prof: face, o: point, x: point, reach: Length, scale: Scalar,
                 s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: 0deg, reach: reach * (1 + (scale - 1) * sin(180 * s)),
                              s: s)
   sec := prof mapped(o -> st.n.origin, x -> tw.t) in st.n

@@ -97,7 +97,7 @@ pub use field::BoundaryComponent;
 mod raycast;
 mod section;
 pub(crate) mod family;
-pub use family::{Stepping, Steppings};
+pub use family::{integrated, Stepping, Steppings};
 pub mod sheet;
 pub mod enclosed;
 pub mod rated;
@@ -641,6 +641,7 @@ fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
             crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
             return Ok(vec![*source]);
         }
+        SolidDef::Mirrored { source, .. } => return Ok(vec![*source]),
         SolidDef::Prism { face, from, to, .. } => {
             if !from.value.is_finite() || !to.value.is_finite() || from.value == to.value {
                 return Err(fail("a prism needs two distinct finite ordinates"));
