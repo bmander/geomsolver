@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.324] A set whose body makes an arc or an axis is drawn.** `S := { p | t := point in std.front;
+k := arc(p, t, f); t coincident l; l tangent(at: t) k }`, the centres of the arcs that touch a line
+and end at a point, is drawn as its curve from a point on it, and so is a set placed by an `axis` its
+body makes. Through 0.323 the report said the body made one of its own, and nothing was drawn (#106).
+
 **[0.323] A distance from an axis** (#904). `p distance(5mm) std.y` puts a point 5 mm from an axis's
 line, measured square to it in space whatever view the point is drawn in: what `distance` already
 said of a line across views, now of `std.x`, `std.y`, `std.z`, a frame's axes and any drawn. It is a
