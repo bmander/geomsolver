@@ -64,6 +64,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the blank is there: a flange between the heights the blank was asked at was
   refused, and a hoop standing off a gear's rim was left whole where the rack
   should have cut it, with nothing said.
+- A tool slid, turned or screwed through a blank is cut wherever the blank
+  reaches it, however thin the blank is along the tool's path: a wall thinner
+  than a 360th of a slide, or a degree of a turn, was left whole.
 
 ## [0.43.0] - 2026-12-25
 
