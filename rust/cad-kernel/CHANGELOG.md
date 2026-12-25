@@ -10,6 +10,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 - A STEP file's part carries curves beside its solid, a score or a bend
   line: named, trimmed, and checked in the file as it is written.
+- A point's foot on a face family's wall is walked on with the wall's
+  curvature where sixty steps do not settle it: near the wall's centre of
+  curvature the walk stopped 5e-4 of the radius short, nine tenths of the
+  way there.
 - The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
   apart either side of a corner's fan: the volumes of turned bars, wheels and
   cutters stand within 1e-6 of their closed forms at the default tolerance,
