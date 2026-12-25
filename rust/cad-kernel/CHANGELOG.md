@@ -74,6 +74,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   release before this one.
 - `Brep::placed` moves a solid by a rigid motion, or reflects it where the
   motion does; `Rigid::reflects` says which.
+- A thread swept under two turns whose boundary is refused as left open is
+  read once more by finer chords along its faces' edges: a slight worm was
+  refused that is built so.
 
 ## [0.43.0] - 2026-12-25
 
