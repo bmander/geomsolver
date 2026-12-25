@@ -123,7 +123,15 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                     return std::iter::once(face).chain(crate::solid::lowering::CAPS)
                         .map(str::to_string).collect();
                 }
-                let mut v: Vec<String> = terms.iter().map(|t| t.name.clone())
+                // a drawn face's prism (#1056): a side by each edge it is swept from, as a
+                // prism's; an edge no name was given goes by its set, as the kernel builds it
+                let of = |t: &crate::model::RegionTerm| match t.shape {
+                    crate::model::RegionShape::Section { face } => sk.faces.get(face as usize)
+                        .map_or(Vec::new(), |f| f.boundaries().flat_map(|(_, n)| n.iter()
+                            .map(|n| if n.is_empty() { t.name.clone() } else { n.clone() })).collect()),
+                    _ => vec![t.name.clone()],
+                };
+                let mut v: Vec<String> = terms.iter().flat_map(of)
                     .filter(|n| !(reads && n.is_empty())).collect();
                 v.dedup();
                 return v;

@@ -100,6 +100,7 @@ mod derived;
 mod describe;
 mod developable;
 mod diagnose;
+mod differ;
 mod draft;
 mod draft_corners;
 mod drafted_tools;
