@@ -21,6 +21,9 @@ export type Kind =
 export const WAYS = ['behind', 'front', 'both'] as const;
 export type Way = typeof WAYS[number];
 
+/** One of an extrusion's two ends, as the language names it (the core's `End`). */
+export type PrismEnd = 'from' | 'to';
+
 /** The core's kind ids (`kind_id` in the ABI), one per kind with a proxy here — the one table:
  *  an axis is 16 and a curve traced in space 18, past kinds that have none. */
 export const KIND_ID: Record<Kind, number> =
@@ -898,6 +901,12 @@ export class Sketch {
    *  an extrusion being sized shows before the source says it.  False for a solid no prism. */
   setPrism(i: number, way: Way, d: number): boolean {
     return core().gcs_sketch_set_prism(this.handle, i, WAYS.indexOf(way), d) !== 0;
+  }
+
+  /** Move one end of prism `i` where it stands, `at` along its normal, the other end kept.  False
+   *  for a solid no prism, and for an end put on the other or past it. */
+  setPrismEnd(i: number, end: PrismEnd, at: number): boolean {
+    return core().gcs_sketch_set_prism_end(this.handle, i, end === 'from' ? 0 : 1, at) !== 0;
   }
 
   /** Re-turn revolution `i` where it stands through `degrees`, signed (negative clockwise about

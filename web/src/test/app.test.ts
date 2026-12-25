@@ -2564,14 +2564,75 @@ test('a double-click on a body opens the operand its face is of, and says what h
   doubleClickAt(view, [85, 0, 5]);
   assert.deepEqual(view.liveExtent, { kind: 'extrusion', solid: 'boss', way: 'behind', d: 9 });
   view.endExtent();
-  // ends uneven about its face are two numbers, and neither is the one to change
-  const uneven = docView(EXTRUDING
-    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 2))\n');
-  uneven.onStatus = (m) => said.push(m);
-  uneven.orbit = { az: 0.6, el: 0.5 };
-  doubleClickAt(uneven, [10, -2, 30]);
-  assert.equal(uneven.liveExtent, null);
+  // a turn that starts off its face is two numbers, and has no one handle to change either by
+  const off = docView(`use std
+use std.solids
+in std.front {
+  o := point hint((0, 0))
+  e := point hint((10, 0))
+  g := point hint((10, 30))
+  h := point hint((0, 30))
+  base := line(o, e)
+  side := line(e, g)
+  top := line(g, h)
+  up := line(h, o)
+}
+drum := solid(std.solids.Revolution(face(base, side, top, up), about: up, from: 10deg, to: 60deg))
+`);
+  off.onStatus = (m) => said.push(m);
+  off.sizeAgain({ name: 'drum', index: off.doc.solids()[0].index, face: 'drum.side' });
+  assert.equal(off.liveExtent, null);
   assert.ok(said.some((m) => /change it where it is written/.test(m)), said.join('\n'));
+});
+
+test('a double-click on an extrusion of uneven ends opens the end it is nearer', () => {
+  const view = docView(EXTRUDING
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5 - 3, to: 2))\n');
+  view.orbit = { az: 0.6 - Math.PI / 2, el: 0.3 };
+  const before = view.source;
+  // the front's normal is −y: the near cap, `to`, is at y = −2
+  doubleClickAt(view, [10, -2, 30]);
+  assert.deepEqual(view.liveExtent, { kind: 'end', solid: 'block', end: 'to', d: 2 });
+  // left where it was, its text stands
+  assert.equal(view.commitExtent('2'), null);
+  assert.equal(view.source, before);
+  // dragged, that end moves and the other keeps its text; never onto the other end or past it
+  const drag = (y: number): void => view.sizeExtent(...seenAt(view, [30, y, 20]));
+  drag(-6);
+  assert.deepEqual(view.liveExtent, { kind: 'end', solid: 'block', end: 'to', d: 6 });
+  drag(20);
+  assert.equal((view.liveExtent as { d: number }).d, 6);
+  assert.equal(view.commitExtent(), null);
+  assert.ok(view.source.includes('from: -5 - 3, to: 6)'), view.source);
+  assert.equal(view.commitExtent('3 * 3'), null);
+  assert.ok(view.source.includes('from: -5 - 3, to: 3 * 3)'), view.source);
+  assert.equal((view.liveExtent as { d: number }).d, 9);
+  // an end past the other is refused in the core's words, and what stands stands
+  assert.match(view.commitExtent('-20') ?? '', /the lesser ordinate/);
+  assert.ok(view.source.includes('to: 3 * 3)'), view.source);
+  view.endExtent();
+  view.undo();
+  assert.equal(view.source, before);
+  // and from the other cap, the other end
+  const block = view.doc.solids()[0].index;
+  view.sizeAgain({ name: 'block', index: block, face: 'block.far', at: [30, 8, 20] });
+  assert.deepEqual(view.liveExtent, { kind: 'end', solid: 'block', end: 'from', d: -8 });
+});
+
+test('a solid deleted takes the body word it is named by', () => {
+  const view = docView(EXTRUDING + 'use std.solids (union)\n'
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 0))\n'
+    + 'boss := solid(std.solids.Prism(face(pq, qr, rs, sp), from: -9, to: 0))\n'
+    + 'boss union block\n');
+  const before = view.source;
+  view.pickSolid({
+    name: 'boss', index: view.doc.solids().find((s) => s.name === 'boss')!.index, face: '',
+  });
+  view.deleteSelected();
+  assert.ok(!/boss/.test(view.source), view.source);
+  assert.ok(view.source.includes('block := solid('), view.source);
+  view.undo();
+  assert.equal(view.source, before);
 });
 
 test('with a body selected an extrusion joins it, cuts it with ⌥, and cuts through with ⌥⇧', () => {
