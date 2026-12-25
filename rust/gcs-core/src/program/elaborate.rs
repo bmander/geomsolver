@@ -1141,6 +1141,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
     super::set_uses::settle(&mut cx);
+    super::set_uses::start_contacts(&mut cx);
 
     // Roles follow creation provenance, including unnamed children. Referenced geometry
     // belongs to its own declaration, even when a construction component borrows it.

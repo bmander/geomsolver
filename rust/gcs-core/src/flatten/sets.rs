@@ -1405,7 +1405,8 @@ impl<'a> Walk<'a> {
         }
     }
 
-    /// `l tangent S`'s contact: a point standing in space, on the line, seeded at its middle —
+    /// `l tangent S`'s contact: a point standing in space, on the line, seeded at its middle
+    /// (`program::set_uses::start_contacts` starts it on the set, where the set runs along the line) —
     /// declared at the bound name under the use's prefix, so the body reads it as its point.
     fn contact(&mut self, app: &Application, st: &Stmt, bound: &str, at: Span, path: &[PathStep]) {
         let line = local(keys::LINE, at);
