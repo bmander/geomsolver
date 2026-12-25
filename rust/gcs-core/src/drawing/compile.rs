@@ -108,11 +108,13 @@ pub fn compile_objects<'a>(
             let (mut p, errs) = crate::syntax::parse(&text);
             if let Some(e) = errs.first() { return Err(fail(e.message.clone())) }
             // the first candidate that is there is the module: one that does not read resolves
-            // nothing, and why is said in place of the `use` it leaves unresolved
+            // nothing, and why is said in place of the `use` it leaves unresolved.  One the host
+            // identifies as the model itself, reached by another name, is not a candidate
             let mut unread = None;
             let errs = crate::modules::link(&mut p, &mut |name| {
                 match crate::modules::search_paths(name, &path).iter()
-                    .find_map(|candidate| Some((candidate, load(candidate, &path)?))) {
+                    .filter_map(|candidate| Some((candidate, load(candidate, &path)?)))
+                    .find(|(_, l)| !matches!(l, Ok((identity, _)) if *identity == path)) {
                     Some((at, Ok((_, t)))) => Some(crate::modules::Found::at(at, t)),
                     Some((_, Err(why))) => {
                         unread.get_or_insert(format!("module `{name}`: {why}"));

@@ -1080,7 +1080,7 @@ impl<'a> Walk<'a> {
             },
             anonymous: scope.stamps.anonymous || inst.name.text.starts_with('#'),
         };
-        if self.same_instance(comp, &key, scope, &sub_vals, &sides, &stamps) {
+        if self.same_instance(comp, &key, &sub_vals, &sides, &stamps) {
             return ControlFlow::Continue(());
         }
         // it stands in the frame its call stands in (#524): every `in` around the call, and
@@ -1095,6 +1095,7 @@ impl<'a> Walk<'a> {
         let sc = Scope {
             owner: key.clone(),
             access: scope.access.clone(),
+            found: false,
             typed: scope.typed.clone(),
             prefixes: vec![key],
             closed: true,
@@ -1993,7 +1994,7 @@ impl<'a> Walk<'a> {
                                                   to.clone(), hidden);
                             self.emit(StmtKind::Decl(line), st, sc, path);
                         }
-                        let root = Scope::absolute(sc.access.clone());
+                        let root = Scope::absolute();
                         self.aliases.push((key, Ref::dotted(run, var.span), root));
                     }
                 }
@@ -2001,6 +2002,7 @@ impl<'a> Walk<'a> {
             let sc = Scope {
                 owner: scope.owner.clone(),
                 access: scope.access.clone(),
+                found: scope.found,
                 typed: scope.typed.clone(),
                 prefixes: std::iter::once(format!("{block_prefix}{k}."))
                     .chain(scope.prefixes.iter().cloned())
