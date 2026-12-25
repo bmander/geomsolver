@@ -8,6 +8,35 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.43.0] - 2026-12-25
+
+- A STEP file's part carries curves beside its solid, a score or a bend
+  line: named, trimmed, and checked in the file as it is written.
+- The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
+  apart either side of a corner's fan: the volumes of turned bars, wheels and
+  cutters stand within 1e-6 of their closed forms at the default tolerance,
+  where they were 4e-6 to 1e-4 off (a drafted bar screwed across its crease
+  4.4e-6, where it was 1.7e-5).
+- A plane a hair off a cylinder's axis (1e-11 to 1e-9) meets it in two lines
+  leaning as it does: read as an ellipse thousands of kilometres long and more, the cut
+  was refused, or beside a touch a few millionths of its volume out.
+- A face family's flat wall that narrows to a point closes at that point,
+  with no edge of no length: a pyramid, a roof or a square blended into a
+  circle is cut, joined and met by other solids, where it was refused
+  ("a plane has a hole of no curve").
+- A face family whose section closes on a line (a roof, along its ridge)
+  ends in one edge there: it was given an end face of no area, and written
+  to STEP so. A section closed in a way that is no one edge is refused by
+  name.
+- Two walls that cross in two lines, an operand's own edge beside each,
+  meet on both edges: only the first was taken for their meeting, and "a
+  shell of the arrangement is kept on one side of a plane and dropped on
+  another".
+- An edge measured off its own faces and crossed steeply a micrometre
+  from its end is crossed there, as every edge beside it is, and not at
+  the end: "a plane's pieces do not close".
+- An edge bounding a face taken for one surface with its own says how far
+  off that face it stands: the solid failed its own check.
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.
@@ -279,9 +308,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- A B-rep read from JSON may carry a surface of revolution (`"revolution"`, its
+  `meridian` a curve) or of extrusion (`"extrusion"`, its `section`), and a
+  pole's degenerate edge handed over as a line in the face's parameters is
+  weighed in the face's measures: a ball read so measured nought.
 - Whether a surface's contact folds over a stretch of a motion can be
   proved: no fold, a contact past one, or undecided
   (`swept::envelope::unfolded::folds`).
+- How far a mesh stands from its solid is bounded by proof, beside the sag
+  measured, facet by facet (`facets::strays`, not yet on the public surface).
 - A point's foot on a spline curve beside a corner of it is on the arm it is
   nearest: it was read down one arm alone.
 - A meeting that turns a corner on a creased B-spline sheet, a plane cutting
@@ -303,6 +338,24 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tolerance or a few off the one through its edges' middles was refused.
 - An edge ending where another edge touches a surface has for its tolerance how far the touch stands off:
   a cube's sides cut by a torus touching its edges were built, and failed `Brep::check`.
+- A crease that closes on one face beside a tangent seam, a boss's foot or a
+  hole's mouth by a plate's rounded edge, is rounded where the ball reaches
+  over the seam and where the crease touches it: both were refused. So is a
+  drum's rim over a hole in its top, as if it were rounded and then bored.
+- A run most of the way round a closed crease, its two ends nearer one another
+  than a cut reaches, is cut between them: either end's cut took the other's.
+- A trace does not step over a place two surfaces touch along a curve: a step
+  past one knot of a sheet reads the sheet there, as one past two did.
+- The box of a wall swept by a moving contact is little larger than the
+  wall: over a long roll it stood metres past it, and a built sweep was
+  checked too coarsely by it.
+- `swept::shell::sweep` (hidden, not dispatched to by itself) gives the
+  boundary of a general solid under a tumble along a cubic Bézier as one
+  B-rep: its trims are traced on the source and its motion, and each
+  sheet between them is fitted once. It refuses where a trim is left open.
+- A ball rolls against a lip's line past the lip's end only from there to the
+  end of the run: elsewhere the line crossed a run far from the edge, and the
+  round there was built up to a quarter too small, in silence, or refused.
 
 ## [0.42.2] - 2026-12-22
 

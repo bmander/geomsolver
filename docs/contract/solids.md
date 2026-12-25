@@ -356,6 +356,16 @@ placement carries inside the blank; CLI test readers zero the offset.
   never refined and was dropped, the whole face with it.  `tests/seated_ball.rs` is the gate: a
   solved radius flipped builds the solid of the positive radius, and a ball seated in another
   frame (finding 19 of `shaft_drive`'s README, a bearing's balls) meshes whole.
+  **A profile's corners are the drawing's points** (`solid/cad.rs`'s `arc_through`, #63): an edge
+  and the next share a point, and the solve holds an arc to it within a tolerance the whole
+  drawing's size sets, where a kernel closes the corner to one the profile's sets, so a small part
+  of a large drawing was refused, "loop 0 does not close", for a miss of 1.1e-8 mm.  A line and a
+  fitted curve end at their points as drawn; an arc that misses one of its own by more than a
+  quarter of the kernel's tolerance is written as the circle through both, its centre the nearest
+  such to the solved one's.  One within that is written as solved, to the last digit, and one out
+  by more than a solved drawing's may be (`solve::SOLVED` of its extent) is written as solved too,
+  the kernel's to refuse.  Gates: `revolve::a_small_turned_part_of_a_large_drawing_closes_at_its_arcs`
+  and, slow, `benchy::the_chimney_is_built_alone_out_of_the_boat`.
   `tests/solid.rs` is the gate and checks against **arithmetic, not a second kernel**: a block is
   `w·h·d`, a bore takes exactly its faceted polygon, a flush bore and one drilled past are one
   solid, a boss's shared face counts once, a revolution is Pappus.  `tests/solid_lang.rs` holds
@@ -488,6 +498,25 @@ placement carries inside the blank; CLI test readers zero the offset.
   constraint: a reading of the *solved* drawing, not a statement in it.
   **The boundary is the feature.**  Which datum, which fit, what is reference or controlling is
   design, which the sheet states.  `tests/sheet.rs` asserts the three it makes and no fourth.
+- **A curve on a face is read on the exact face** (#1394, `solid/on_face.rs`): `model::OnFace`,
+  judged beside the solid claims (`ClaimJudge`, `Diagnosis::on_faces`) and unjudged with them.
+  **In the surface** is decided by counting: a curve of degree `d` meets a surface of order `n` in
+  `nd` points or lies in it, so `nd + 1` points of each rational piece on it settle it; a surface or
+  curve with no such count is undecided and said so.  **Within the edges** is a subdivision: a piece
+  whose middle is on the face, and shorter than the way to the nearest edge, is on it, and one along
+  an edge is known by the same count.  A face is closed.  Refuted, it says where the curve leaves,
+  over which face, and how far off it comes (`report::on_face_text`).  **A stated one refuted is a
+  drawing broken** (`FaceVerdict::broken`): `solventc` exits 1, where a claim refuted is a finding.
+- **A curve stated to lie on a face is a mark, and goes where its solid goes** (#1394).
+  `Sketch::marks_on(i)` is the one question every output asks: what is stated, never what is claimed
+  or only lies there, so no layout line reaches a file by accident.  `on_face::marks` judges each
+  again, `--no-check` or not, and refuses the file where one is off its face or undecided.  STEP
+  writes them as curves of the part (`step::Mark`), in its frame in an assembly; **objects of one
+  binding marked otherwise are parts apart**, and a mirrored one has its own marks, reflected.  glTF
+  writes each as a line strip under its solid's node, `extras.mark` its name.  An STL has no
+  curves.  A mark on what a part is made of (its stock) is in no file, and is said against it
+  (`export::unmarked`).  Where a mark runs is model; how one looks is the drawing's.
+  `tests/line_on_face.rs` is the gate.
 - **A claim about a solid is judged, and can never act** (Solvent §9.8, `clear.rs`; issue #48).
   `disc clear(2mm) cyl`, `head fits(0.15mm) trap`, `every q in piston: q in bore` ([0.206])
   compile **no row** —
@@ -674,6 +703,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   the outline's *not built*, the build bar's list, and Tools ▸ Diagnose, which lists each object
   the pool refused and how many are still being built.  Gate:
   `a_refused_solid_is_said_among_the_warnings_unless_the_host_says_it`.
+  **A refused solid keeps its place until every solid is built** (`program::solids::build_solids`):
+  a solid may name one declared below it, by the place that one will have, so nothing is moved up
+  while solids are built.  What was built over a refused one is refused with it, as it is when
+  written below it; then the solids that stand are renumbered once, in the solids, the names and the
+  sets that hold one.  Moved up at each refusal, a body already built was made of the next solid
+  without a word.  Gates: `a_body_is_made_of_the_solid_it_names_past_a_refused_one`,
+  `a_body_over_a_refused_solid_is_refused_with_it`.
 - **One builder serves every object, and the page draws only what it builds** (#670, #671):
   `brep::export::Builder` builds any object — a static body as `export::exact` builds it (one stage,
   then its mesh), a swept one by the generating class's stages — to a `Display`: its mesh, each face
