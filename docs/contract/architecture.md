@@ -266,6 +266,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   repeated block's key (`#53.0.c0.x`) by `public_path` (`c0[0].x`), keeping the key only where two
   copies come to one path, and a line or an arc adds its `length` in space; `--where c0` reaches
   `c0[0]` (`a_report_names_copies_by_their_index_and_lines_by_their_length`).
+  **A point asked about says where it stands** (#904 B9): one drawn in a plane or a spatial frame
+  other than the front at the origin adds `world.x`, `.y`, `.z` beside its own numbers
+  (`Sketch::world_point`) — a reading of the report and no name of the language, given where the
+  point is asked and never in the unasked table (`where_says_where_a_point_stands`).
   **A name that is another's is read through** (#904 B9): `SourceMap::called` keeps the flattener's
   aliases (a group's member naming geometry or a group, a formal and what it was given), and
   `SourceMap::read_through` says what a name asked is, so `--where arm.ends.foot` prints the point
