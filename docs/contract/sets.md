@@ -814,7 +814,7 @@ derivative rows found removable are `Diagnosis::expected`, out of `implied`/`ove
 painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
 (`Written::assemble`). `tests/plane_tangent.rs` is the gate.
 
-- **A curve on a bounded face** (#1394, [0.272]): `score in plate.body.far`, a drawn line, arc,
+- **A curve on a bounded face** (#1394, [0.302]): `score in plate.body.far`, a drawn line, arc,
   circle or spline and a face named bare.  The flattener reads it before the face's other uses
   (`flatten/faces.rs`, `curve_on_face`): **stated**, it makes the rows that lay the curve in the
   face's own carrier `{face}#surface`, beside the statement and worded as it was written

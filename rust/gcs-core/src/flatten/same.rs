@@ -57,7 +57,6 @@ impl Walk<'_> {
         &mut self,
         comp: &Component,
         key: &str,
-        scope: &Scope,
         given: &BTreeMap<String, Aff>,
         sides: &BTreeMap<String, String>,
         stamps: &Stamps,
@@ -79,7 +78,7 @@ impl Walk<'_> {
         // what each argument stands for: an entity, a set or a group by its absolute name, as a
         // `when` compares them; a number by its value
         let alias = super::resolve::Lazy::new(self);
-        let root = Scope::absolute(scope.access.clone());
+        let root = Scope::absolute();
         let mut ids = Vec::with_capacity(comp.formals.len());
         for f in &comp.formals {
             let id = match f.ty {
@@ -107,7 +106,7 @@ impl Walk<'_> {
         self.group_names.remove(&name);
         self.instances.pop();
         let span = comp.name.as_ref().map_or(Span::default(), |n| n.span);
-        let root = Scope::absolute(scope.access.clone());
+        let root = Scope::absolute();
         self.aliases.push((name.clone(), Ref::dotted(&first, span), root));
         self.same.sets.insert(name, first);
         true
@@ -128,7 +127,7 @@ impl Walk<'_> {
                 self.names.remove(abs);
                 let at = d.name.span();
                 self.aliases.push((abs.to_string(), Ref::dotted(&first, at),
-                                   Scope::absolute(sc.access.clone())));
+                                   Scope::absolute()));
                 true
             }
             Some(_) => false,

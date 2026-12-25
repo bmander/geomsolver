@@ -4,7 +4,7 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.272] A curve on a face** (#1394). `score in plate.body.far` puts a drawn line, arc, circle or
+**[0.302] A curve on a face** (#1394). `score in plate.body.far` puts a drawn line, arc, circle or
 spline on a face of a solid, bounded by the face's edges: a score, a bend line, the outline of a
 weld. It lays the curve in the face's plane, adding no row where the plane it is drawn in holds it
 there already, and whether it keeps within the edges and off the holes is read on the exact face once
@@ -12,9 +12,20 @@ the drawing is solved. One that does not is a drawing broken, said with where th
 face and over which. So stated, the curve is a mark on the part and goes with it into STEP and glTF;
 one that only happens to lie in a face goes nowhere. `claim every q in score: q in plate.body.far`,
 or `claim score in plate.body.far`, checks as much, states nothing and marks nothing, and reads a
-cylinder's side, a cone's, a sphere's and a torus's too. Through 0.271 each was E040, "a point is
+cylinder's side, a cone's, a sphere's and a torus's too. Before it each was E040, "a point is
 drawn on `boundary(plate.body.far.side)`", which is the surface the face lies on, run on for ever. A
 point in a bare face still is.
+
+**[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
+reads what it is given however that is written: a list, a record or a group in place
+(`private row := Row(q: [(0mm, 0mm), (3mm, 0mm)])`), where it was **E101** naming a key the source
+cannot write. A group whose member names private geometry hands it on, `Tip({o: o})`, as `Tip(o)`
+does; read through an untyped group it was **E101** in the body. A private `frame` may be stood in by
+an instance reading `std.front`, a private solid's faces walked and rounded
+(`repeat e in [box.near, box.far] { e round(r: 2mm) box.bc }`), and two private instances of a
+`symmetric` family be one set, each of which was **E101** inside `std` or at the family. And a private instance's arguments
+are reached by its name from inside its component alone: `t.row.q` read outside it is **E101**, where
+it was accepted if what `q` was given is public, or is geometry `q` names itself.
 
 **[0.271] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
 part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on

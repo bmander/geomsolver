@@ -1,4 +1,4 @@
-//! **A curve on a bounded face of a solid** (#1394, §6.9 [0.272]): `score in plate.body.far` lays
+//! **A curve on a bounded face of a solid** (#1394, §6.9 [0.302]): `score in plate.body.far` lays
 //! it in the face's plane and marks the part with it, `claim every q in score: q in F` checks it
 //! and does nothing more, and both are judged on the exact face, its edges and its holes counted.
 //! The marks go where their solid goes: into its STEP file, its part of an assembly's, and its

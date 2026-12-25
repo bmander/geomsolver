@@ -198,7 +198,7 @@ impl Walk<'_> {
         }
     }
 
-    /// **A curve in a face** (§6.9 [0.272], #1394): `score in plate.body.far`, statement `i`'s
+    /// **A curve in a face** (§6.9 [0.302], #1394): `score in plate.body.far`, statement `i`'s
     /// operand `k` the face `{abs}.{rest}` itself and its other a line, an arc, a circle or a
     /// spline — whether it is one, so nothing more is to be read of it here.
     ///

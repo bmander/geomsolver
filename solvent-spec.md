@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.272 — December 2026**
+**Specification, Draft 0.302 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2195,7 +2195,7 @@ and a set (`claim a inside b` between solids stays, §9.8), `coincident` against
 `std.sets.Offset`, `n := x in f` for a placement (`n := x at f`), and `when not w in A` (`when w
 not in A`).
 
-**[0.272] A curve on a face.** `c in F`, `c` a drawn line, arc, circle or spline and `F` a flat face
+**[0.302] A curve on a face.** `c in F`, `c` a drawn line, arc, circle or spline and `F` a flat face
 of a solid named bare, states that every point of `c` is a point of `F`. It is two things. The curve
 lies in the face's plane: that is equations, on a line's ends, a spline's control points, or the
 centre and the plane of a circle or an arc, and an implementation MUST leave out those the rest of
@@ -3156,7 +3156,7 @@ Three words relate two solids.  Each is an operator like any other (§9.2), and 
 
 Both operands MUST name solids (**E040** naming the kind that arrived).  `clear` and `fits` take a `Length` in their parentheses and one written without it is **E040**; containment takes none, and is read in a claim only (an `every` stated outside one is refused).
 
-**[0.272] And one relates a curve to a face.** `claim every q in c: q in F`, or `claim c in F`, holds where every point of the drawn line, arc, circle or spline `c` is on the face `F` of a solid (§6.21), bounded by its edges: on a plane, a cylinder, a cone, a sphere or a torus, and undecided on any other surface. Refuted, it MUST say where: the point at which the curve leaves the face, the face beyond the edge it leaves over, and how far off it comes; or, of a curve not in the face's surface, how far off that it lies. The same judgement is made of `c in F` stated, which refuted is a drawing broken and not a finding. A curve is judged at the drawing's one pose: in `claim over` it is **E040**.
+**[0.302] And one relates a curve to a face.** `claim every q in c: q in F`, or `claim c in F`, holds where every point of the drawn line, arc, circle or spline `c` is on the face `F` of a solid (§6.21), bounded by its edges: on a plane, a cylinder, a cone, a sphere or a torus, and undecided on any other surface. Refuted, it MUST say where: the point at which the curve leaves the face, the face beyond the edge it leaves over, and how far off it comes; or, of a curve not in the face's surface, how far off that it lies. The same judgement is made of `c in F` stated, which refuted is a drawing broken and not a finding. A curve is judged at the drawing's one pose: in `claim over` it is **E040**.
 
 **A verdict is a measurement, not a yes or no**, and it carries its own uncertainty.  An implementation MUST report, for each such claim: what was measured — a distance, negative where the two overlap — and how far the answer could be wrong.  A claim decided within that margin is reported **undecided**, which is a third answer and not a failure.  Where an implementation evaluates a solid by reducing its round surfaces to flats (§6.9), the margin is the sagitta of that reduction, and a faceted solid lies inside the true one; an implementation that computes exactly reports a margin of zero.  Two claims that fail, one by a hair and one by a hand's breadth, are different drawings, and a reader is owed the difference.  `d` in `clear(d)` and `fits(d)` is asked as *at least* `d`, and a gap drawn at exactly `d` meets it: a measurement is held to `d` less what the solve leaves between two faces it puts together, never more than a thousandth of `d`.  Contact is no clearance, whatever `d` is.
 
@@ -3621,6 +3621,10 @@ Explicitly passing private geometry to another component grants access through t
 it does not copy the geometry or change its original visibility. Passing an instance as a group
 grants its public interface, not access to private members inside it. Public geometry can expose
 its constituent entities (for example, `hole.center`) even when their declaration names are private.
+**[0.272]** A group whose member names private geometry, `{o: o}`, passes it explicitly, whether the
+group is written in place or defined first. An instance's own arguments are among the member paths a
+private instance hides: outside the component that declares `row`, `t.row.q` is **E101** whatever `q`
+was given. `private` never restricts what the instance itself reads of its arguments.
 Privacy restricts names, not geometric identity, solver participation, or editor inspection.
 
 `construction` designates supporting geometry; `centerline` designates an axis or center path.

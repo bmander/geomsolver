@@ -182,6 +182,17 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `foo.sv` saying `use foo` reads the `foo.step` beside it, and a `use` only the document would
   answer is E070, "no module `foo`" (`a_document_is_never_among_its_own_candidates`,
   `a_document_named_like_the_file_it_reads_reads_the_file`).
+  **Every spelling of one file finds the same modules** (#1391).  `search_paths` is a function of
+  text and tries a directory for each part of the path it is given, so a host gives it the
+  document's whole path, not what was typed: the CLI its canonical path (`main::whereabouts`), as
+  a drawing's loader does, the page its path in the project.  The ancestors are then all of them,
+  to the filesystem's root — nothing in Solvent marks where a project ends, and nearest first
+  means a stray file high in the tree answers only a `use` nothing nearer does, though before the
+  library.  A document opened through a symbolic link looks where the file is, and is not its own
+  module under the link's name either.  Paths are said as they were typed: a module's is joined to
+  the directory as typed, except through a link to the file
+  (`every_spelling_of_a_document_finds_the_same_modules`,
+  `a_document_opened_through_a_link_looks_where_it_is`).
   The CLI, a drawing's loader, the `fixtures` crate, the ABI and the examples' gates read a module
   file's bytes through `modules::decode`, given the path they found it at: UTF-8 as it stands, an
   exchange file lossily (its geometry is ASCII; real files carry Latin-1 in their strings),
@@ -263,7 +274,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   **A cut list is the core's** (#940): `--parts` prints `stock::text` of `stock::cut_list`, each
   part by binding (then alike by name, box and volume), its box `stock::oriented`'s — the
   smallest square to pairs of its largest flat faces' normals or its own axes — published as
-  `cutList` (`tests/stock.rs`).
+  `cutList` (`tests/stock.rs`).  `--flat DIR` writes the flat ones among those parts as DXF, what
+  is flat and what its outline is being `gcs_core::flat`'s ([solids.md](solids.md)).  The files are
+  staged and committed together, a part refused is said on stderr in the core's words and fails
+  the run, and the parts that are flat are written still
+  (`flat_parts_are_written_and_the_rest_refused`).
   Exit codes 0/1/2 are
   `Diag::severity` and `SolveResult::success`; 64 is the command line itself (`misuse`: the one
   line saying what was wrong, the synopsis and a pointer to `--help`, never the whole of it), and
@@ -278,7 +293,7 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   takes text and has no filesystem** (it runs in wasm).
   `--stl` writes binary STL through `gcs_core::mesh` (`--solid` says which).
   **A run's outputs are a list, and each solid is built once for all of them** (#592): every
-  `--stl`/`--step` pair, `--step-assembly`, `--gltf` and `--png` is an output of its own (`Writes`), and a
+  `--stl`/`--step` pair, `--step-assembly`, `--flat`, `--gltf` and `--png` is an output of its own (`Writes`), and a
   qualifier (`--solid`; `--view`, `--size`, `--hide`, `--zoom` for a picture) belongs to the last output
   before it that it qualifies, or, given before every output, to each output told none of its
   own (`Opts::qualified`).  A `--measure` reads the solid the run wrote its file from.  An option
@@ -321,7 +336,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   and each static body they are made of read for its emptiness alone, since a cutter with no
   material leaves its part uncut and says nothing.  The empty ones are named with the statement
   that emptied each, and an object with no exact build with why; the exit is 1 where there is
-  either (`building_every_body_names_the_empty_ones`).  An object drawn from its field or its facet
+  either (`building_every_body_names_the_empty_ones`).  The check says in one note that it built
+  none and that `--build` checks them (`report::none_built_text`; `notes` in `--json`), where the
+  document has a solid, it solved, and nothing the run was asked built one
+  (`a_check_that_builds_no_solid_says_so`).  An object drawn from its field or its facet
   term, not its exact build — a round its gate refuses, a shell whose cavity no construction
   builds — is in the picture and said against it as not built, in the core's words
   (`EvaluatedSolid::unbuilt`, `report::unbuilt_text`, solids.md; #762), the exit unchanged —
