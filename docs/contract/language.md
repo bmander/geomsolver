@@ -1288,7 +1288,8 @@ before ports 0.9 s to 0.4 s.
   omits it, `commit_seeds` leaves a thread-filled slot *empty* — forcing labels on kept children
   after a gap (`decl_args`) — and diagnostics spell the kind.
   `edit::reconcile` **mints on demand**: when an appended statement must reference an anonymous
-  element (a constraint, a gauge on a fixed point — `held_refs` is the one walk `gauges` shares), a
+  element (a constraint, a gauge on a fixed point — `held_refs` is the one walk `gauges` shares, and
+  passes by the hidden point a set is read at, `SourceMap::probes`, which no gauge says), a
   real name is spliced in at that empty span, **every entity the statement made** renamed with it (a
   child by the path `program::child_names` gives its *position*) and `bind`ed `Named::Written`.
   `SourceMap::ents_made_by` (build order) is shared by `commit_seeds` and `reconcile`.  The guards
