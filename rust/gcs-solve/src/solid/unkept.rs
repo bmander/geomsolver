@@ -268,3 +268,10 @@ pub fn unkept(sk: &Sketch, body: usize) -> Result<Vec<Unkept>, String> {
     }
     Ok(out)
 }
+
+/// Whether some body has both a union and a cut or a common: where none has, no union is said to be
+/// taken (`unkept`) or to fill a cut (`refilled`), and nobody need ask.
+pub fn joined_and_cut(sk: &Sketch) -> bool {
+    sk.solids.iter().any(|s| matches!(&s.def, SolidDef::Body { on, through, bound, .. }
+        if !on.is_empty() && !(through.is_empty() && bound.is_empty())))
+}

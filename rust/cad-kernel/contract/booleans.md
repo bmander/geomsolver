@@ -317,7 +317,8 @@ patch, which has no foot: the nearest point there is on the rim, not square unde
 
 ## Two exact faces no way apart round an edge are ordered by where they stand
 
-**Gate:** `raster_moves::two_passes_cut_move_by_move_are_the_path_cut_at_once`.
+**Gate:** `raster_moves::two_passes_cut_move_by_move_are_the_path_cut_at_once`,
+`raster_moves::a_pass_crossing_the_last_beside_a_joint_is_cut_move_by_move`.
 
 A run of tangent ways round an edge is ordered by each way a step in, read from its own face's foot at
 the edge, deeper until every two are told apart. **Where two still agree as deep as they are read, and
@@ -329,6 +330,21 @@ Their ways differ by rounding and by how far apart their feet are, and gave the 
 ball-end mill's second pass, where one slide meets the next, "kept on one side of a plane and dropped
 on another"). An approximate face's place is known no better than its fit, so a run with one in it
 keeps the order of its ways.
+
+**Two exact faces are one way where the edge's own place could part them so far**
+(`complex::off_edge`): an edge `off` a surface of radius `ρ` turns its normal by up to `√(2 off /
+ρ)`, and within that, and `TANGENT`, no angle at the edge orders two. Where a third surface crosses
+a ball and the cylinder it touches a hair from their circle, the two crossings are one edge, on the
+one and 2e-7 off the other, and the two left it 6e-6 apart in the wrong order (#931: moves 141, 143
+and 153 of a nine-pass raster cut one after another). Only where a touch beside the edge
+accounts for `off`, the two normals leaning `√(2 off / ρ)` from one another there: two walls running
+side by side a merging's reach apart touch nowhere near, and are ordered by their ways (#976's
+grazed corners, two arcs 1e-6 off and 8e-7 of a radian apart).
+
+**Where an exact surface stands a step in is where it crosses the circle of that radius about the
+edge**, in the plane across it (`complex::standing`), not where a step in its own parameters ends:
+that runs along the edge too, by the square of the step and by no two surfaces alike, and at a
+hundredth of the radius put the ball outside its cylinder.
 
 ## Two ways in that a step in turns the other way round are one way where they stood apart within the tolerance
 
@@ -797,6 +813,26 @@ and the search reads only the rest of the edge, from where it first stands off b
 transversal crossing at the end is no touch: its run is shorter than the step a touch is read
 across).
 
+## An edge's crossing beside its end is the end only where the meeting passes the end
+
+**Gate:** `raster_moves::a_slide_crossing_the_last_ones_wall_beside_its_corner_is_cut`.
+
+An edge lies in each of its own faces, so where it meets a surface it is on each one's meeting with
+it, and a meeting found in closed form takes a vertex only from within `ON_CURVE` tolerances.
+`at_its_ends` reads a root at the edge's end where the edge hugs the surface between the two: but
+**where the edge crosses the surface clear of its end (`Tol::clear`), at a point on every one of its
+faces' meetings, and the end is off one of them, the crossing is the vertex** (#711). Two half
+cylinders of one radius a degree apart cross 1e-3 from where the first leaves the stock's top, and the
+corner there stands 7e-7 off the second. Read at the corner, the crossing gave the edge a vertex the
+top's meeting took and the cylinder's own did not; that one ran on past the top and left a slit. A
+crossing within `clear` of the end is the end, as before: the two are one place to every phase after.
+
+**Two faces that cross beside such an edge are ordered by where they stand at it**
+(`complex::crossed_beside`): the short edge between the corner and the crossing is one with the top's
+meeting, 3e-7 off one of the two cylinders, which leave it 1.2e-4 apart and cross again 2.4e-3 in,
+along the edge of both that leaves its end. Which comes first round it is read before that crossing.
+Their ways alone give the order past it, and two cells were joined.
+
 ## A run of an edge along a known meeting is read there by construction
 
 **Gate:** `arrangement::an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends`.
@@ -1066,12 +1102,13 @@ seam's two uses in one loop too), are one edge, the vertex and the sliver beside
 
 ## A Boolean's traced meetings are read on every core before its face pairs are laid in order
 
-**Gate:** none yet.
+**Gate:** `brep_offset::a_solid_is_the_same_bits_on_one_core_as_on_many`.
 
 A Boolean's traced meetings (`ssi::Traced`) are read on every core before its face pairs are laid in
 order: each two surfaces' pairs traced in their order, each knowing what its predecessors traced,
 from no warm start — the same arrangement however they were shared out; a build under a budget
-traces them in order.
+traces them in order only where the budget stops it. One thread reads them ahead in the same way, so a
+machine of one core, the page and a build inside a parallel item give the bits every core gives.
 
 ## A Boolean's faces are split, and its pieces placed, on every core
 
@@ -1098,9 +1135,15 @@ next (`combined_known`): the box of each face it carried whole, and which were c
 result, which `Brep::check_settled` reads for their loops' ends and their edges' uses alone. A
 plane's `Surface::inverse` and `d1` are its frame's coordinates, read before any angle; a straight
 image in a face's parameters (`Pcurve::straight`) is its corners in `loop_area` and its ends in the
-check. So a shaper's run of 270 bites against a blank (`bench bites`, in `make bench`) builds in 3.3
-s where it took 21.8; what remains grows with the blank's two faces every bite meets (each of 744
-edges by the end, traced again at every bite).
+check. A point of a half on a plane, a cylinder, a cone, a sphere or a torus is inverted as it is
+asked, and only one on a surface searched is kept (`tolerant::Inverted`): a formula costs less than
+the look. A flat root's edge asks the surface of the faces its end is a corner of, not of every face
+of its solid (`Arrangement::flat_roots`). So a shaper's run of 270 bites against a blank (`bench
+bites`, in `make bench`) built in 3.3 s where it took 21.8, on the machine that was measured on; on
+four cores of a Xeon at 2.1 GHz that build takes 2.6 s and this one 3.3, or 6.0 with every inversion
+kept and every face asked.
+What remains grows with the blank's two faces every bite meets (each of 744 edges by the end, traced
+again at every bite).
 
 ## A face's pieces among thousands are read only against those near them
 

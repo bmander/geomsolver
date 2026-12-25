@@ -184,7 +184,8 @@ fn rope_touches_rail_drapes_it_on_the_rail() {
     let mut e = solved(&touched());
     let touch = e.sketch.constraints.iter().find(|c| c.kind == CKind::CurveTouchesLine).expect("a touch");
     assert_eq!(touch.rows_in(&e.sketch), 0);
-    assert_eq!(gcs_core::io::describe_with(touch, &|r| e.map.name_of(r).cloned()), "rope touches rail");
+    assert_eq!(gcs_core::io::describe_with(touch, e.map.word_of(touch.id),
+                                           &|r| e.map.name_of(r).cloned()), "rope touches rail");
     let (_, sh) = e.sketch.curve_shape(0).expect("a shape");
     assert!((sh.places[1] - 75.0).abs() < 1e-9, "the corner half way: {}", sh.places[1]);
     let low = samples(&e.sketch, 0).into_iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
