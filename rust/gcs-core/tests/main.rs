@@ -321,6 +321,7 @@ mod sector;
 mod seeds;
 mod set_picks;
 mod set_regions;
+mod set_sheets;
 mod set_traces;
 mod sets;
 mod shallow_ends;
