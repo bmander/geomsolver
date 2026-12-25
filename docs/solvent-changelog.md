@@ -54,6 +54,15 @@ still where it is seen from a frame that moves. A trace is held to over the rela
 stands on alone: through 0.334 a frame on the coupler, or a part drawn about the point, could make
 the relation E061 (#398).
 
+**[0.334] A point stated at a place on any path starts there.** A point nothing seeds, stated at a
+known place on a line, an arc or a spline (`m coincident(t == 0.3) g`), starts at that place, as one
+on a traced curve has since 0.278. So a station of `std.stations` starts standing on its guide. A
+sketch on the end of a loft along a spline stays where it was drawn, where the solve swung the
+station into place and carried the sketch with it; and `OnArc`'s plane has its `u` running out from
+the arc's centre, as it says, where through 0.333 it could come to run in, and a section on it half
+round. A place bounded, `t in (0.2, 0.4)`, is no one place, and such a point starts where it did.
+What a drawing states is unchanged, but where it has several solutions the one found may be another.
+
 **[0.333] A rounded corner turns the way its sides meet.** A round's corner turns the way its two
 sides meet there in the solved figure, and a hint chooses the turn only where the statements leave
 both open. Through 0.332 the turn was read where the drawing is seeded, so an outline whose
