@@ -215,7 +215,6 @@ impl Run<'_> {
         let sag = 0.5*acc*h*h;
         if d-0.5*distance(l.q,r.q)-sag >= target { return Ok(true) }
         if d-sag < target { return Ok(false) }
-        if self.tool.is_none() && self.disjoint(l,r,sag,target) { return Ok(true) }
         if let Some((faces,k)) = self.tool.and_then(|tool| tool.exact.as_ref()) {
             // Convex implicit faces admit an infinite-radius support.
             for (f,sign) in faces {
@@ -225,6 +224,19 @@ impl Run<'_> {
                 if v+(sign*dot(f.gradient(p),sub(r.q,l.q))).min(0.)-sag >= target { return Ok(true) }
             }
         }
+        // One ball settles nearly every stretch short enough for it. The faces
+        // one at a time are asked where another of them stands in its way.
+        Ok(match self.supported(l,r,sag,target)? {
+            Some(true) => true,
+            Some(false) => self.tool.is_none() && self.disjoint(l,r,sag,target),
+            None => false,
+        })
+    }
+
+    /// Whether a ball resting on the source at the nearer end is outside it
+    /// and holds the whole stretch. None where the stretch is too long for
+    /// any there, which halving it mends.
+    fn supported(&mut self,l: Read,r: Read,sag: f64,target: f64) -> Result<Option<bool>,Unsettled> {
         let near = if l.b.depth <= r.b.depth { l } else { r };
         let n = near.b.nearest;
         let (located,k) = self.source;
@@ -236,12 +248,12 @@ impl Run<'_> {
             _ if n.signed.abs() > self.tol => Some(scale(sub(near.q,scale(n.at,1./k)),1./n.signed)),
             _ => None,
         };
-        let Some(normal) = normal else { return Ok(false) };
+        let Some(normal) = normal else { return Ok(Some(false)) };
         let radius = self.size*0.02;
         let c = add(near.q,scale(normal,radius));
         let need = distance(c,l.q).max(distance(c,r.q))+sag+target;
-        if need > radius+n.signed { return Ok(false) }
-        Ok(self.exact(c,radius+n.signed.abs()+self.tol)?.signed >= need)
+        if need > radius+n.signed { return Ok(None) }
+        Ok(Some(self.exact(c,radius+n.signed.abs()+self.tol)?.signed >= need))
     }
 
     /// A helical section supplies a lower bound directly in the
