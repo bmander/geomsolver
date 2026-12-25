@@ -48,15 +48,22 @@ component BendStation(fold: line, out: line, left: line, right: line, upright: p
   }
 }
 
-// A line of the pattern where a bend has carried it: `Carried(ear_fold, one.pole, one.flange, by: one.by).it`.
-component Carried(l: line, pole: line, flange: plane, by: Angle) {
-  in flange {
+// The flange a bend has made: the pattern's own plane, turned `by` about `pole`.  A `Bend` is one.
+interface Flange {
+  pole: line
+  flange: plane
+  by: Angle
+}
+
+// A line of the pattern, on the flange `on` has carried it to.
+component Carried(l: line, on: Flange) {
+  in on.flange {
     a := point hint((l.p1.x, l.p1.y))
     b := point hint((l.p2.x, l.p2.y))
     it := line(a, b)
   }
-  a coincident l.p1 at(under: pole) by
-  b coincident l.p2 at(under: pole) by
+  a coincident l.p1 at(under: on.pole) on.by
+  b coincident l.p2 at(under: on.pole) on.by
 }
 
 // `blank` bent by `angle` about `fold`, a line on its upper face from its edge `left` to its edge
@@ -170,9 +177,10 @@ component Bend(blank: solid, fold: line, left: line, right: line, angle: Angle,
   flange := fold.p1.plane at(under: pole) by
   in flange { carried_corner := point hint((far_corner.x, far_corner.y)) }
   carried_corner coincident far_corner at(under: pole) by
-  carried_out := Carried(out, pole, flange, by: by)
-  carried_left := Carried(left, pole, flange, by: by)
-  carried_right := Carried(right, pole, flange, by: by)
+  here := {pole: pole, flange: flange, by: by}
+  carried_out := Carried(out, here)
+  carried_left := Carried(left, here)
+  carried_right := Carried(right, here)
   when bent == 1 {
     construction strip := solid({ p | some s: p in BendStation(fold, out, left, right, upright, axle,
       long: long, rise: rise, t: of.t, s: s).cut_across at s })
@@ -266,12 +274,12 @@ component Hook(bent: Int = 1) {
   blank := solid(std.solids.Prism(face(tip, rim, root, back), from: -steel.t, to: 0mm))
   up := Bend(blank, first, back, rim, angle: 90deg, r: 3mm, of: steel, bent: bent)
 
-  second_up := Carried(second, up.pole, up.flange, by: up.by)
+  second_up := Carried(second, up)
   over_top := Bend(up.body, second_up.it, up.carried_left.it, up.carried_right.it,
                    angle: 135deg, r: 3mm, of: steel, down: 1, bent: bent)
 
-  third_up := Carried(third, up.pole, up.flange, by: up.by)
-  third_over := Carried(third_up.it, over_top.pole, over_top.flange, by: over_top.by)
+  third_up := Carried(third, up)
+  third_over := Carried(third_up.it, over_top)
   under := Bend(over_top.body, third_over.it, over_top.carried_left.it, over_top.carried_right.it,
                 angle: 100deg, r: 3mm, of: steel, down: 1, bent: bent)
 }
