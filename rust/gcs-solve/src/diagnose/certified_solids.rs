@@ -44,9 +44,9 @@ use crate::brep::mesh::Mesh;
 use crate::brep::geom::Surface;
 use crate::brep::topo::EdgeCurve;
 use crate::interval::{Iv, Num};
-use crate::model::{EntKind, EntRef, RegionShape, SolidDef, SolidRequirement};
+use crate::model::{MotionDef, EntKind, EntRef, RegionShape, SolidDef, SolidRequirement};
 use crate::plane::Basis;
-use crate::solid::faces::{face_primitive, BodyFaces};
+use crate::solid::faces::{face_copies, BodyFaces};
 use crate::space::{distance, norm, sub};
 use std::rc::Rc;
 
@@ -180,8 +180,46 @@ struct Sheet {
     side: Option<Side>,
     axis: Option<Axis>,
     bound: Option<Bound>,
+    copy: Option<Rc<Copied>>,
     by: f64,
     reach: f64,
+}
+
+/// **Where a placed copy stands of its source**: the rigid map `x ↦ r x + t` as drawn, each
+/// placement on the way by its motion and how far along; and how far, at most, a point of the copy is
+/// moved by the axes it is placed by (`by`), and a direction turned (`turn`).
+struct Copied {
+    on: Vec<(u32, u64)>,
+    r: [V; 3],
+    t: V,
+    by: f64,
+    turn: f64,
+}
+
+impl Copied {
+    fn placed(&self, p: V) -> V {
+        std::array::from_fn(|k| crate::space::dot(self.r[k], p) + self.t[k])
+    }
+
+    fn home(&self, p: V) -> V {
+        self.back(p, 0.0)
+    }
+
+    /// Where of its source `p` is, the copy moved by no more than `by`.
+    fn back<T: Num>(&self, p: [T; 3], by: f64) -> [T; 3] {
+        let q = less(p, near3(self.t, by));
+        std::array::from_fn(|k| {
+            q[0] * T::of(self.r[0][k]) + q[1] * T::of(self.r[1][k]) + q[2] * T::of(self.r[2][k])
+        })
+    }
+
+    /// A direction of its source as the copy has it.
+    fn along<T: Num>(&self, n: [T; 3]) -> [T; 3] {
+        std::array::from_fn(|k| {
+            let r = self.r[k];
+            n[0] * T::of(r[0]) + n[1] * T::of(r[1]) + n[2] * T::of(r[2]) + near(0.0, self.turn)
+        })
+    }
 }
 
 /// `x`, or anything within `by` of it.
@@ -227,6 +265,16 @@ fn meridian<T: Num>(axis: &Axis, p: [T; 3]) -> (T, T, [T; 3]) {
 }
 
 impl Sheet {
+    /// Whether it is the one surface `o` is: of one bound of the drawing, in one copy.
+    fn same(&self, o: &Sheet) -> bool {
+        self.key == o.key && self.beside(o)
+    }
+
+    /// Whether both stand in one copy, or in none.
+    fn beside(&self, o: &Sheet) -> bool {
+        self.copy.as_ref().map(|c| &c.on) == o.copy.as_ref().map(|c| &c.on)
+    }
+
     /// The plane's axes and normal, wherever they are moved to.
     fn axes<T: Num>(&self) -> [[T; 3]; 3] {
         let p = &self.plane;
@@ -244,6 +292,13 @@ impl Sheet {
     /// **How far `p` stands off it, and its unit normal there**: over floats where it is drawn, over
     /// intervals wherever `p` is in the box and the sheet has been moved to.
     fn read<T: Num>(&self, p: [T; 3]) -> (T, [T; 3]) {
+        let Some(c) = &self.copy else { return self.source(p) };
+        let (off, n) = self.source(c.back(p, c.by));
+        (off, c.along(n))
+    }
+
+    /// `read`, of a copy's source where it stands.
+    fn source<T: Num>(&self, p: [T; 3]) -> (T, [T; 3]) {
         match &self.bound {
             Some(Bound::Flat { o, n, by }) => {
                 let n = near3(*n, by[1]);
@@ -299,17 +354,20 @@ impl Sheet {
     /// The way the edge through its corner `c` runs at `p`, and how far the corner's edge moves.
     fn corner(&self, c: &Corner, p: I3) -> ([Iv; 3], f64) {
         let by = self.plane.lifted(c.by, self.reach);
-        match &self.axis {
+        let p = self.copy.as_ref().map_or(p, |m| m.back(p, m.by));
+        let (along, by) = match &self.axis {
             None => (self.axes()[2], by),
             Some(a) => {
                 let (_, _, out) = meridian(a, p);
                 (cross3(near3(a.d, a.by[1]), out), a.carried(by, 2.0 * self.reach))
             }
-        }
+        };
+        self.copy.as_ref().map_or((along, by), |m| (m.along(along), up(by + m.by)))
     }
 
     /// How far `p` stands from the edge its corner `c` sweeps, where they are drawn.
     fn off_corner(&self, c: &Corner, p: V) -> f64 {
+        let p = self.copy.as_ref().map_or(p, |m| m.home(p));
         match &self.axis {
             None => {
                 let q = sub(p, self.plane.at.o);
@@ -487,7 +545,7 @@ impl Reader<'_, '_> {
                     let at = self.plane(plane)?;
                     let reach = far(at.at.o);
                     return Ok(Sheet { key: Key::Cap(plane, ends[k]), plane: at, side: None,
-                                      axis: None, bound: None, by: at.lifted(0.0, reach), reach });
+                                      axis: None, bound: None, copy: None, by: at.lifted(0.0, reach), reach });
                 }
                 (*f, None)
             }
@@ -512,7 +570,7 @@ impl Reader<'_, '_> {
         let by = axis.map_or(by, |a| a.carried(by, reach + distance(a.a, plane.at.o)));
         let reach = axis.map_or(reach, |a| reach + distance(a.a, plane.at.o));
         Ok(Sheet { key: Key::Side { plane: drawn, about, edge }, plane, side: Some(side), axis,
-                   bound: None, by, reach })
+                   bound: None, copy: None, by, reach })
     }
 
     /// Where point `q` of the drawing stands in space, and how far it moves.
@@ -541,11 +599,63 @@ impl Reader<'_, '_> {
         Ok(Axis { a, d: sub(b, a).map(|x| x / long), by: [ba, turned(ba + bb, long)] })
     }
 
+    /// **The placements `on`, the outermost first, as one map** (`Copied`), of a body no point of
+    /// which is farther than `far` from a place: none where there are none.
+    fn copied(&mut self, on: &[(u32, f64)], far: &dyn Fn(V) -> f64)
+        -> Result<Option<Rc<Copied>>, String>
+    {
+        if on.is_empty() {
+            return Ok(None);
+        }
+        let (mut r, mut t) = ([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.0; 3]);
+        let (mut by, mut turn) = (0.0f64, 0.0f64);
+        for &(m, at) in on {
+            let node = &self.sk.motions[m as usize];
+            if node.numbers.is_some() {
+                return Err("it is a placed copy on a joint whose numbers the solve finds".into());
+            }
+            let page = Plane { at: Basis::page(), o: 0.0, u: 0.0, v: 0.0 };
+            let axis = match node.def {
+                MotionDef::Rotation { axis, .. } | MotionDef::Translation { axis, .. } => {
+                    self.line(EntRef::line(axis as usize))?
+                }
+                MotionDef::Joint { axis, .. } => {
+                    self.axis(EntRef { kind: EntKind::Axis, idx: axis }, &page)?
+                }
+                MotionDef::Turn { centre, .. } => {
+                    let p = self.plane(self.sk.plane_of(centre as usize).map(|p| p as u32))?;
+                    let (a, b) = self.place(centre)?;
+                    Axis { a, d: p.at.normal(), by: [b, up(p.u + p.v)] }
+                }
+                _ => return Err("it is a placed copy on a motion that is no one joint's".into()),
+            };
+            let pose = crate::motion::Family::read(self.sk, m as usize)?.at(at)?;
+            // a turn by one angle about an axis moved: what the axis's place moves twice over, and
+            // what its direction does times how far off it the point is; and the slide's own
+            let slid = crate::space::dot(sub(pose.point(axis.a), axis.a), axis.d).abs();
+            let here: V = std::array::from_fn(|k| crate::space::dot(r[k], axis.a) + t[k]);
+            by += up(2.0 * axis.by[0] + 5.0 * axis.by[1] * (far(here) + slid));
+            turn += 5.0 * axis.by[1];
+            // this one is applied before those outside it
+            let (zero, cols) = (pose.point([0.0; 3]), [0, 1, 2].map(|k| {
+                pose.vector(std::array::from_fn(|i| if i == k { 1.0 } else { 0.0 }))
+            }));
+            let moved: V = std::array::from_fn(|k| crate::space::dot(r[k], zero) + t[k]);
+            let turned = std::array::from_fn(|i| std::array::from_fn(|k| crate::space::dot(r[i], cols[k])));
+            (r, t) = (turned, moved);
+        }
+        // the map's own rounding, a few in the last place of what it is made of
+        let size = far([0.0; 3]) + norm(t);
+        let ulps = 64.0 * f64::EPSILON * on.len() as f64;
+        let on = on.iter().map(|&(m, at)| (m, at.to_bits())).collect();
+        Ok(Some(Rc::new(Copied { on, r, t, by: up(by + ulps * size), turn: up(turn + ulps) })))
+    }
+
     /// **The surface face `f` of a body lies on, of those the bounds of set solid `p` give**: the one
     /// bound that is met all over the face's own surface.  Read by where it stands and never by the
     /// face's name, and refused where two are met there, for the two may move apart.
-    fn bound(&mut self, p: usize, faces: &BodyFaces, f: usize, far: &dyn Fn(V) -> f64)
-        -> Result<Sheet, String>
+    fn bound(&mut self, p: usize, faces: &BodyFaces, f: usize, copy: Option<&Copied>,
+             far: &dyn Fn(V) -> f64) -> Result<Sheet, String>
     {
         let SolidDef::Region { terms, .. } = &self.sk.solids[p].def else { unreachable!("a set's") };
         let (b, mm, o) = faces.brep();
@@ -566,7 +676,8 @@ impl Reader<'_, '_> {
             }).collect(),
             _ => return Err("it is no plane and no cylinder of a set".into()),
         };
-        let on: Vec<V> = on.into_iter().map(|q| std::array::from_fn(|k| q[k] / mm + o[k])).collect();
+        let on: Vec<V> = on.into_iter().map(|q| std::array::from_fn(|k| q[k] / mm + o[k]))
+            .map(|q| copy.map_or(q, |c| c.home(q))).collect();
         let mut met: Vec<Sheet> = Vec::new();
         for t in terms {
             if !matches!(t.shape, RegionShape::Plane { .. } | RegionShape::Cylinder { .. }) {
@@ -601,7 +712,7 @@ impl Reader<'_, '_> {
         let held = |s: &Sheet| on.iter().all(|&p| s.read::<f64>(p).0.abs() <= MARGIN * size);
         let page = Plane { at: Basis::page(), o: 0.0, u: 0.0, v: 0.0 };
         let sheet = |key, bound, by, reach| {
-            Sheet { key, plane: page, side: None, axis: None, bound: Some(bound), by, reach }
+            Sheet { key, plane: page, side: None, axis: None, bound: Some(bound), copy: None, by, reach }
         };
         // as drawn first, so that nothing is asked of a bound the face is not on
         let id = free.map(|(q, _)| q);
@@ -670,9 +781,16 @@ impl Reader<'_, '_> {
         };
         let sheets = (0..faces.paths().len()).map(|f| {
             let path = &faces.paths()[f];
-            face_primitive(self.sk, i, &path.route).and_then(|p| match self.sk.solids[p].def {
-                SolidDef::Region { .. } => self.bound(p, &faces, f, &far),
-                _ => self.sheet(p, &path.face, &far),
+            face_copies(self.sk, i, &path.route).and_then(|(p, on)| {
+                let copy = self.copied(&on, &far)?;
+                // the source's faces reach as far from a point as the copy's do from its image
+                let far = |q: V| far(copy.as_ref().map_or(q, |c| c.placed(q)));
+                let sheet = match self.sk.solids[p].def {
+                    SolidDef::Region { .. } => self.bound(p, &faces, f, copy.as_deref(), &far)?,
+                    _ => self.sheet(p, &path.face, &far)?,
+                };
+                let by = copy.as_ref().map_or(sheet.by, |c| up(sheet.by + c.by));
+                Ok(Sheet { copy, by, ..sheet })
             })
                 .map_err(|why| format!("the face {}: {why}", faces.said(f)))
         }).collect::<Result<Vec<_>, _>>()?;
@@ -717,7 +835,7 @@ impl Body {
         let (Key::Side { plane, about, .. }, Key::Side { plane: p, about: a, .. }) = (s.key, t.key) else {
             return None;
         };
-        if plane != p || about != a {
+        if plane != p || about != a || !s.beside(t) {
             return None;
         }
         let shared = t.side.as_ref()?.corners();
@@ -759,14 +877,14 @@ impl Body {
         for (e, edge) in b.edges().iter().enumerate() {
             let mut of: Vec<usize> = Vec::new();
             for &f in self.faces.faces_of(e as u32) {
-                if !of.iter().any(|&g| self.sheets[g].key == self.sheets[f].key) {
+                if !of.iter().any(|&g| self.sheets[g].same(&self.sheets[f])) {
                     of.push(f);
                 }
             }
             for v in edge.v {
                 let sheets = &mut at[v.index()].0;
                 for &f in &of {
-                    if !sheets.iter().any(|&g| self.sheets[g].key == self.sheets[f].key) {
+                    if !sheets.iter().any(|&g| self.sheets[g].same(&self.sheets[f])) {
                         sheets.push(f);
                     }
                 }
@@ -782,6 +900,7 @@ impl Body {
                 for v in edge.v {
                     let lines = &mut at[v.index()].1;
                     let same = |&(h, d): &(usize, Corner)| d.id == c.id
+                        && self.sheets[h].beside(&self.sheets[f])
                         && match (self.sheets[h].key, self.sheets[f].key) {
                             (Key::Side { plane, about, .. }, Key::Side { plane: p, about: a, .. }) => {
                                 (plane, about) == (p, a)
@@ -823,7 +942,7 @@ impl Body {
                     // moves along with it
                     let across: Vec<usize> = sheets.iter().copied().filter(|&g| {
                         let s = &self.sheets[g];
-                        match s.key {
+                        !s.beside(line) || match s.key {
                             Key::Cap(p, _) => about.is_some() || p != plane,
                             Key::Bound { .. } => true,
                             Key::Side { plane: p, about: a, .. } => (p, a) != (plane, about)
