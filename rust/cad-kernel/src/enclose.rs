@@ -48,12 +48,15 @@
 //! * **Traced curves** (`Traced`, #1034): a trace is the meeting of two surfaces, whose tangent
 //!   `∇a × ∇b` is a closed form of the point: over a piece of it, the ball its arc cannot leave
 //!   and the cone its tangent cannot leave, from how fast each surface's normal turns
-//!   (`ssi::curvature_bound`), proved by the arc's climb along its chord (`traced_piece`). Where no
-//!   bound is known (a sheet) or the two all but touch, its own error bound — its points over the
-//!   stretch, grown by the chords between them — measured, not proved, and said so
-//!   (`Patch::proved` false), so a reading through it is profiled as measured.
+//!   (`ssi::curvature_bound`), proved by the arc's climb along its chord (`traced_piece`); where one
+//!   is a sheet, whose turning has no such bound, from both surfaces' enclosures over a box of
+//!   their parameters shown to hold that one arc (`sheets`). Where the two all but touch, or a
+//!   sheet's own enclosure is not proved, its own error bound — its points over the stretch, grown
+//!   by the chords between them — measured, not proved, and said so (`Patch::proved` false), so a
+//!   reading through it is profiled as measured.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
+pub(crate) mod sheets;
 pub(crate) mod tiles;
 use crate::geom::{Carry,Curve,Frame,Surface,Traced,V};
 use crate::blend::{Blend,SheetCut};
@@ -184,21 +187,27 @@ fn spline<const K: usize>(p: usize,knots: &[f64],count: usize,coeff: &dyn Fn(usi
         }
     } else {
         for s in reach {
-            let c = &coeffs[s-s0..=s-s0+p];
-            let t = Iv::new(a.max(knots[s]),b.min(knots[s+1]));
-            let (v,hc) = (deboor(p,knots,s,c,t),hull_k(c));
-            value = hull(value,std::array::from_fn(|k| v[k].meet(hc[k])));
-            if !rate { continue }
-            let dc = differences(p,knots,s,c);
-            let d = if p == 1 { dc[0] } else { deboor(p-1,&knots[1..],s-1,&dc[..p],t) };
-            let hd = hull_k(&dc[..p]);
-            slope = hull(slope,std::array::from_fn(|k| d[k].meet(hd[k])));
+            let (v,d) = on_span(p,knots,s,&coeffs[s-s0..=s-s0+p],Iv::new(a.max(knots[s]),b.min(knots[s+1])),rate);
+            value = hull(value,v);
+            if let Some(d) = d { slope = hull(slope,d) }
         }
     }
     let rate = slope;
     let (v,mut d) = (value.unwrap_or([Iv::ANY;K]),rate.unwrap_or([Iv::ANY;K]));
     if past { d = d.map(|x| x.hull(Iv::point(0.))) }
     (v,d)
+}
+
+/// A spline's value over `t` within span `s`, `c` the coefficients reaching it, and its derivative
+/// where `rate` asks: by `deboor`, within their hulls.
+fn on_span<const K: usize>(p: usize,knots: &[f64],s: usize,c: &[[Iv;K]],t: Iv,rate: bool) -> ([Iv;K],Option<[Iv;K]>) {
+    let (v,hc) = (deboor(p,knots,s,c,t),hull_k(c));
+    let v = std::array::from_fn(|k| v[k].meet(hc[k]));
+    if !rate { return (v,None) }
+    let dc = differences(p,knots,s,c);
+    let d = if p == 1 { dc[0] } else { deboor(p-1,&knots[1..],s-1,&dc[..p],t) };
+    let hd = hull_k(&dc[..p]);
+    (v,Some(std::array::from_fn(|k| d[k].meet(hd[k]))))
 }
 
 /// A homogeneous point `[w x, w y, w z, w]` read from `about` (`lift`) and its derivative carried
@@ -265,7 +274,26 @@ impl BSpline {
         let poles = self.poles_over(t);
         let hull: I3 = std::array::from_fn(|k| Iv::of_all(poles.iter().map(|q| q[k])));
         let about = hull.map(Iv::mid);
-        let (a,d) = spline(self.degree,&self.knots,self.poles.len(),&|i| lift(c3(self.poles[i]),about,w(i)),[a,b],true);
+        let lifted = |i: usize| lift(c3(self.poles[i]),about,w(i));
+        // a rational one's stretch across a few spans: each span's own quotient, and then the hull.
+        // Where a knot is as many times over as the degree the homogeneous rates step, though the
+        // curve's own does not (an ellipse's four quarters): the hull of `A'` and of `W'` over both
+        // sides, divided after, held rates no point there has, however short the stretch
+        let (p,knots,n) = (self.degree,&self.knots,self.poles.len());
+        if self.weights.is_some() && p > 0 && a >= lo && b <= hi {
+            let (s0,s1) = (span(p,knots,n,a),span(p,knots,n,b));
+            let reach = (s0..=s1).filter(|&s| knots[s] < knots[s+1] && knots[s] <= b && knots[s+1] >= a);
+            if (2..=WIDE).contains(&reach.clone().count()) {
+                let each = reach.map(|s| {
+                    let c: Vec<[Iv;4]> = (s-p..=s).map(lifted).collect();
+                    let (v,d) = on_span(p,knots,s,&c,Iv::new(a.max(knots[s]),b.min(knots[s+1])),true);
+                    let (at,d) = quotient(v,d.unwrap_or([Iv::ANY;4]),about);
+                    Patch {at:meet3(at,hull),d:[d],proved:true}
+                });
+                if let Some(q) = each.reduce(Patch::hull) { return q }
+            }
+        }
+        let (a,d) = spline(p,knots,n,&lifted,[a,b],true);
         let (at,d) = quotient(a,d,about);
         Patch {at:meet3(at,hull),d:[d],proved:true}
     }
@@ -705,6 +733,16 @@ impl Net {
     fn restricted_rational<const M: usize>(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>,rates: bool) -> Option<Patch<2>> {
         let weights = self.weights.as_ref()?;
         let (du,dv) = (self.du,self.dv);
+        // (across a few spans, each one's own and then the hull: where a knot is as many times over
+        // as the degree the homogeneous partials step though the net's own do not, as a rational
+        // curve's rate does, `BSpline::enclosed_with`)
+        if piece.is_none() && rates {
+            let mut cells: Vec<[usize;2]> = Vec::new();
+            self.over_spans(u,v,None,|k,l,_,_| { cells.push([k,l]); Some(()) })?;
+            if (2..=WIDE).contains(&cells.len()) {
+                return cells.into_iter().map(|c| self.restricted_rational::<M>(u,v,Some(c),rates)).reduce(|x,y| Some(x?.hull(y?)))?
+            }
+        }
         let hull: I3 = {
             let mut h = EMPTY;
             for q in self.poles_over(u,v) { include(&mut h,q) }
@@ -908,14 +946,15 @@ impl Enclosed<1> for Traced {
     /// between points by its own certificate (`traced_piece`), one reaching across points the hull
     /// of its two end pieces and the whole stretches between (each certified once,
     /// `traced_wholes`); any piece no certificate holds read by the trace's own error bound
-    /// (`traced_measured`), and the whole then said measured (`proved` false).
+    /// (`traced_measured`), and the whole then said measured (`proved` false). On a sheet, proved
+    /// whole (`sheet_stretch`) or measured whole.
     fn enclose(&self,[t]: [[f64;2];1]) -> Patch<1> {
         let (a,b) = (t[0].min(t[1]),t[0].max(t[1]));
         let m = self.pts.len()-1;
-        // (a surface whose normal's turning has no bound in closed form, a sheet's, proves no piece:
-        // the whole stretch measured at once, not piece by piece)
-        let bounded = |s: &Surface| curvature_bounded(s);
-        if m == 0 || !(a.is_finite() && b.is_finite()) || !bounded(&self.a) || !bounded(&self.b) { return traced_measured(self,[a,b]) }
+        if m == 0 || !(a.is_finite() && b.is_finite()) { return traced_measured(self,[a,b]) }
+        // (on a sheet a stretch some piece of which is not proved is measured whole, not piece by
+        // piece: a sheet's point costs a foot searched)
+        if on_sheet(self) { return sheet_stretch(self,[a,b]).unwrap_or_else(|| traced_measured(self,[a,b])) }
         // a closed trace's stretch reaching once round or more is every stretch
         if self.closed && b-a >= m as f64 {
             return *self.read().whole.get_or_init(|| traced_wholes(self).iter().copied().reduce(Patch::hull).unwrap())
@@ -932,6 +971,29 @@ impl Enclosed<1> for Traced {
         let wholes = traced_wholes(self);
         points[..points.len()-1].iter().fold(ends,|out,&(_,j)| out.hull(wholes[j]))
     }
+}
+
+/// Whether a trace lies on a surface whose normals' turning has no bound in closed form
+/// (`curvature_bounded`): one certified in both surfaces' parameters (`sheets`).
+fn on_sheet(tr: &Traced) -> bool { !curvature_bounded(&tr.a) || !curvature_bounded(&tr.b) }
+
+/// **A stretch of a trace on a sheet, proved**: cut at the trace's points as any trace's is, each
+/// whole stretch between two certified once, when first reached, and an end piece in as many halves
+/// as a whole one where the stretch it lies in is proved, at once or not at all where it is not (a
+/// touch's, whose every piece would be halved to the last). `None` where some piece is not proved.
+fn sheet_stretch(tr: &Traced,[a,b]: [f64;2]) -> Option<Patch<1>> {
+    let r = tr.read();
+    let m = tr.pts.len()-1;
+    let proofs = r.proofs.get_or_init(|| (0..m).map(|_| std::sync::OnceLock::new()).collect());
+    let whole = |i: usize| *proofs[i].get_or_init(|| traced_piece(tr,[r.at[i],r.at[i+1]],Some((r.nodes[i],r.nodes[i+1])),4));
+    if tr.closed && b-a >= m as f64 { return (0..m).map(whole).reduce(|x,y| Some(x?.hull(y?)))? }
+    let mut points = tr.points_within([a,b]);
+    if !tr.closed { points.retain(|&(_,j)| j > 0 && j < m) }
+    let piece = |w: [f64;2]| traced_piece(tr,w,None,if whole(tr.locate(w[0]).0).is_some() { 4 } else { 0 });
+    let (Some(&(first,_)),Some(&(last,_))) = (points.first(),points.last()) else { return piece([a,b]) };
+    let mut out = piece([a,first])?.hull(piece([last,b])?);
+    for &(_,j) in &points[..points.len()-1] { out = out.hull(whole(j)?) }
+    Some(out)
 }
 
 /// Each whole stretch of a trace between two of its points, enclosed once (`traced_piece` from its
@@ -973,9 +1035,11 @@ fn turn_within(s: &Surface,p: V,r: f64) -> Option<(V,f64)> {
 /// its rate is `T` times the guess's speed along it, `T · g'`, `g'` the guess's rate enclosed over
 /// the piece (`traced::Read::rate_over`). Each is grown by what the two ends stand off the
 /// surfaces over the sine between them, and the rate by a part in 10⁸ for the projection's own turn
-/// off `T Tᵀ`. Halved, `depth` times at most, where `ℓ` is not shown; `None` where it is not shown
-/// then, where a surface's turning has no bound in closed form, or where the two stand within
-/// `traced::CLEAR` of tangent (its rate there is differenced: `Traced::d1`).
+/// off `T Tᵀ`. A piece whose chord is lost in rounding is no longer than its rate over it
+/// allows, and lies that near either end. On a sheet the arc and the two normals' spread are
+/// `sheets::arc`'s, over a box of both surfaces' parameters, and the rest is read alike. Halved,
+/// `depth` times at most, where `ℓ` is not shown; `None` where it is not shown then, or where the
+/// two stand within `traced::CLEAR` of tangent (its rate there is differenced: `Traced::d1`).
 fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> Option<Patch<1>> {
     use crate::util::space::{cross,distance,dot,norm,scale,sub};
     let (i,f0) = tr.locate(a);
@@ -983,7 +1047,6 @@ fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> 
     let (p0,p1) = ends.unwrap_or_else(|| (tr.at(a),tr.at(b)));
     let chord = distance(p0,p1);
     let scale_of = p0.iter().chain(p1.iter()).fold(0f64,|m,x| m.max(x.abs()));
-    let off = [p0,p1].iter().map(|&p| tr.a.implicit(p).abs().max(tr.b.implicit(p).abs())).fold(0.,f64::max);
     let round = 16.*f64::EPSILON*(1.+scale_of);
     let split = |depth: usize| -> Option<Patch<1>> {
         if depth == 0 || !(b > a) { return None }
@@ -991,37 +1054,70 @@ fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> 
         Some(traced_piece(tr,[a,m],Some((p0,pm)),depth-1)?.hull(traced_piece(tr,[m,b],Some((pm,p1)),depth-1)?))
     };
     let ball = |p: V,r: f64| grown((p,p),r);
-    // a point's piece: the box of its rounding
-    let (u,mut len) = if chord > round {
-        (scale(sub(p1,p0),1./chord),chord*(1.+1e-9)+round)
-    } else if b == a {
-        ([0.;3],round)
-    } else { return split(depth) };
-    for _ in 0..6 {
-        let (Some((na,da)),Some((nb,db))) = (turn_within(&tr.a,p0,len),turn_within(&tr.b,p0,len)) else { return None };
+    // the guess's rate over the piece, and the longest arc it can run along: what a piece too short
+    // for a chord of its own (a point, or a rounding or two of the parameter across a point of the
+    // trace) lies within of either end
+    let g = tr.read().rate_over(tr,i,[f0,f1]);
+    let run = 2.*norm(g.map(|y| y.mag()))*(b-a)+round;
+    // the piece's own arc from the two surfaces' normals `(n, δ)` over a set holding it: its point
+    // and rate, `along` its chord's direction where it has one, within `len` of either end, `off`
+    // what the ends stand off the surfaces and `margin` off the arc
+    let read = |[(na,da),(nb,db)]: [(V,f64);2],along: Option<V>,len: &dyn Fn(f64) -> Option<f64>,off: f64,margin: f64,within: Option<I3>| -> Option<Patch<1>> {
         let w0 = cross(na,nb);
         let sin0 = norm(w0);
         let eps = da+db+da*db+4.*f64::EPSILON;
-        // (the two surfaces clear of tangent all over the ball: the rate is read in closed form)
-        if !(sin0-eps >= crate::traced::CLEAR) { return split(depth) }
+        // (the two surfaces clear of tangent all over the set: the rate is read in closed form)
+        if !(sin0-eps >= crate::traced::CLEAR) { return None }
         let phi = (eps/sin0).asin()*(1.+1e-12);
-        let t0 = scale(w0,if b > a && dot(w0,u) < 0. { -1./sin0 } else { 1./sin0 });
-        let c = if b > a { (dot(u,t0).clamp(-1.,1.).acos()*(1.+1e-12)+phi).cos() } else { 1. };
-        if !(c > 0.) { return split(depth) }
-        let need = chord/c;
-        // (grown past what it needs by twice what `c` falls short of one: the ball grows with it,
-        // and `c` falls with the ball by about as much again)
-        if need > len { len = need*(1.+2.*(1.-c))+round; continue }
+        let t0 = scale(w0,if along.is_some_and(|u| dot(w0,u) < 0.) { -1./sin0 } else { 1./sin0 });
+        let c = along.map_or(1.,|u| (dot(u,t0).clamp(-1.,1.).acos()*(1.+1e-12)+phi).cos());
+        if !(c > 0.) { return None }
+        let len = len(c)?;
         let t = ball(t0,2.*(0.5*phi).sin()+4.*f64::EPSILON);
-        let margin = round+2.*off/(sin0-eps);
+        let margin = round+margin+2.*off/(sin0-eps);
         let reach = Iv::new(0.,len);
-        let at = meet3(meet3(ball(p0,len),ball(p1,len)),meet3(add3(c3(p0),scale3(t,reach)),sub3(c3(p1),scale3(t,reach))))
-            .map(|x| widened(x,margin));
+        let mut at = meet3(ball(p0,len),ball(p1,len));
+        if along.is_some() { at = meet3(at,meet3(add3(c3(p0),scale3(t,reach)),sub3(c3(p1),scale3(t,reach)))) }
+        if let Some(w) = within { at = meet3(at,w) }
+        let at = at.map(|x| widened(x,margin));
         // the rate: `T (T · g')`
-        let g = tr.read().rate_over(tr,i,[f0,f1]);
         let d = scale3(t,dot3(t,g)).map(|x| widened(x,1e-8*x.mag()+round*norm(g.map(|y| y.mag()))));
         let p = Patch {at,d:[d],proved:true};
-        return p.bounded().then_some(p).or_else(|| split(depth))
+        p.bounded().then_some(p)
+    };
+    if on_sheet(tr) {
+        let charts = tr.read().charts.get_or_init(|| sheets::charts(tr,&tr.read().nodes));
+        let near: [Option<_>;2] = { let [p,q] = if f0 <= 0.5 { [charts[i],charts[i+1]] } else { [charts[i+1],charts[i]] }; std::array::from_fn(|k| p[k].or(q[k])) };
+        let surfaces = [&tr.a,&tr.b];
+        let mut feet = [[[0.;2];2];2];
+        for k in 0..2 {
+            feet[0][k] = sheets::foot(surfaces[k],p0,Some(near[k]?))?;
+            feet[1][k] = sheets::foot(surfaces[k],p1,Some(feet[0][k]))?;
+        }
+        // (a sheet's point is known to its foot's rounding: a chord no longer than a few of them says
+        // nothing of the way the arc runs, and the meeting's own tangent does)
+        let off = (0..2).flat_map(|k| [distance(surfaces[k].point(feet[0][k]),p0),distance(surfaces[k].point(feet[1][k]),p1)]).fold(round,f64::max);
+        let short = chord <= 256.*off;
+        let u = if short {
+            let n = |k: usize| { let (_,u,v) = surfaces[k].d1(feet[0][k]); cross(u,v) };
+            crate::util::space::normalised(cross(n(0),n(1)))?
+        } else { scale(sub(p1,p0),1./chord) };
+        let run = run.max(chord)+2.*off;
+        let Some(arc) = sheets::arc(surfaces,[p0,p1],feet,u,if short { run } else { 0. }) else { return split(depth) };
+        // (climbing `u` at `c` at least, it is no longer than what it climbs over `c`)
+        let len = |c: f64| Some(if short { run } else { (chord+2.*arc.margin)/c*(1.+1e-12)+round });
+        return read(arc.normals,(!short).then_some(u),&len,off,arc.margin,(!short).then_some(arc.at)).or_else(|| split(depth))
+    }
+    let off = [p0,p1].iter().map(|&p| tr.a.implicit(p).abs().max(tr.b.implicit(p).abs())).fold(0.,f64::max);
+    let (along,mut len) = if chord > round { (Some(scale(sub(p1,p0),1./chord)),chord*(1.+1e-9)+round) } else { (None,run.max(chord)) };
+    for _ in 0..6 {
+        let (Some(na),Some(nb)) = (turn_within(&tr.a,p0,len),turn_within(&tr.b,p0,len)) else { return None };
+        // (grown past what it needs by twice what `c` falls short of one: the ball grows with it,
+        // and `c` falls with the ball by about as much again)
+        let grow = std::cell::Cell::new(None);
+        let held = |c: f64| if chord/c > len && along.is_some() { grow.set(Some(chord/c*(1.+2.*(1.-c))+round)); None } else { Some(len) };
+        if let Some(p) = read([na,nb],along,&held,off,0.,None) { return Some(p) }
+        match grow.get() { Some(l) => len = l,None => return split(depth) }
     }
     split(depth)
 }

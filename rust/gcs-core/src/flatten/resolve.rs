@@ -903,14 +903,6 @@ fn rewrite(
             fix(&mut r.what, bad);
             fix(&mut r.body, bad);
         }
-        // and a picture names the solid it is of and the view it is drawn in
-        StmtKind::Derived(d) => {
-            fix(&mut d.solid, bad);
-            fix(&mut d.plane, bad);
-            if let Some(at) = d.at.as_mut() {
-                fix(at, bad);
-            }
-        }
         StmtKind::Relation(rel) => {
             rewrite_relation(rel, sc, look, bad, &fix);
             // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)

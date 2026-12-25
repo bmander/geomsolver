@@ -189,6 +189,38 @@ wankel's chamber, meshed to 0.0006), and to one facet alone a piece across the s
 slides (`facets::a_wall_that_slides_past_its_facets_sides_is_bounded_by_its_sag`).
 
 Where the enclosure is not proved the facet has no bound, and says the surface's kind: a contact's
-wall and an extrusion or a revolution of a trace no curvature bounds (`Patch::proved`), and a pipe
-about a curve that is no conic. The stretch of a face between an edge and the chord it is sampled by
-is over no triangle, and is not said.
+wall and an extrusion or a revolution of a trace that comes to a touch (`Patch::proved`), and a pipe
+about a curve that is no conic.
+
+## The strip of a face between an edge and its chord is bounded as its facets are
+
+**Gate:** `facets::the_strip_between_an_edge_and_its_chord_is_held`,
+`facets::a_flat_faces_strip_is_its_edges_rise_over_the_chord`.
+
+**The strip of a face between an edge and the chord it is sampled by is over no triangle, and is
+bounded apart** (`facets::Rim`, `facets/rim.rs`): drawing the stretch of the loop to its chord
+crosses the strip, so any convex set of the parameters that holds both holds it. The one read is a
+parallelogram on the chord, its two triangles held to the mesh as a facet's is. Where the edge runs is
+proved: a line or a curve in the parameters by its own enclosure, an edge inverted onto its surface by
+the curve's rate over the surface's partials, about a foot, in a box it is shown not to leave. A piece
+with no enclosure is halved, five times at most, and then the strip has no bound and names the curve
+or the surface: an edge through a pole of its surface, where it has no rate, is one.
+`Strays::most` is the greatest over facets, dropped facets and strips: how far any point of the
+solid's faces stands from the mesh.
+
+What is taken and not proved: that the edge's curve is on its face's surface to the edge's own
+tolerance, or to what it is read to be off where that is more, and that the B-rep has the faces the
+solid has.
+
+## No two solids' faces are nearer than the gap proved between their meshes, less what each stands off its own
+
+**Gate:** `apart::a_proved_gap_is_under_its_closed_form_and_near_it`,
+`apart::a_meshes_gap_is_under_every_pair_and_reaches_the_nearest`,
+`apart::solids_that_meet_have_no_gap_proved`, `apart::a_face_with_no_bound_leaves_the_gap_unproved`.
+
+**The gap between two facets is read along a direction** (`apart::gap`): `min d·(b − a)/|d|` over
+their corners, in intervals, is under the distance of any two of their points whatever `d` is, and is
+the distance where `d` joins the nearest two. Those are read in floats, so a pair misread gives a gap
+too small and never too great; facets that meet have none. `apart::faces_gap` takes from it each
+solid's `Strays::most`, and names the kind of a face or an edge that has no bound. It says the faces
+are apart, not the solids: one inside the other has its faces clear of it too. Nothing calls it yet.

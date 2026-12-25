@@ -491,7 +491,8 @@ impl Meter {
                 let mut operands: Vec<Operand> = Vec::new();
                 let mut surfaces = Vec::new();
                 for (ids,role) in [(std::slice::from_ref(stock),Role::Stock),(&on[..],Role::On),(&through[..],Role::Cut),(&bound[..],Role::Bound)] {
-                    for &o in ids {
+                    // (a region that holds nowhere is no operand, as the body is built)
+                    for &o in ids.iter().filter(|&&o| !super::region::nowhere(sk,o as usize)) {
                         let meter = Meter::read(sk,o as usize,options)?;
                         let first = surfaces.len();
                         surfaces.extend(meter.surfaces.iter().cloned());
