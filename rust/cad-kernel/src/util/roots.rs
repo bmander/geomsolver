@@ -40,8 +40,10 @@ pub struct Least { pub at: f64,pub value: f64 }
 /// function is found in a few steps where golden section alone takes one per 0.62 of the bracket.
 ///
 /// How far below the best value the minimum may lie is read off the parabola through the three
-/// best points: its curvature times the bracket's width squared, over two — infinite until three
-/// points make a parabola that holds water. A reading, like golden section's, not a bound.
+/// best points: its slope at the best times the bracket's width, and its curvature times the width's
+/// square over two — infinite until three points make a parabola that holds water. (The slope is what
+/// tells a minimum that is a corner: three points down one side of it lie on a line, a parabola of
+/// hardly any curvature whose own least is far off.) A reading, like golden section's, not a bound.
 pub fn brent(f: &impl Fn(f64) -> f64,lo: f64,hi: f64,xtol: f64,steps: usize,stop: impl Fn(f64,f64) -> bool) -> Least {
     const GOLD: f64 = 0.381_966_011_250_105_1;
     let (mut a,mut b) = (lo,hi);
@@ -52,8 +54,10 @@ pub fn brent(f: &impl Fn(f64) -> f64,lo: f64,hi: f64,xtol: f64,steps: usize,stop
     let (mut d,mut e) = (0f64,0f64);
     let slack = |x: f64,fx: f64,w: f64,fw: f64,v: f64,fv: f64,width: f64| -> f64 {
         if x == w || x == v || w == v { return f64::INFINITY; }
-        let curvature = 2.*((fw-fx)/(w-x)-(fv-fx)/(v-x))/(w-v);
-        if curvature > 0. && curvature.is_finite() { 0.5*curvature*width*width } else { f64::INFINITY }
+        let chord = (fw-fx)/(w-x);
+        let curvature = 2.*(chord-(fv-fx)/(v-x))/(w-v);
+        let slope = chord-0.5*curvature*(w-x);
+        if curvature > 0. && curvature.is_finite() { (slope.abs()+0.5*curvature*width)*width } else { f64::INFINITY }
     };
     for _ in 0..steps {
         if stop(fx,slack(x,fx,w,fw,v,fv,b-a)) { break; }
