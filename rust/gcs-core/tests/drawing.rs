@@ -704,3 +704,86 @@ fn a_reserved_word_names_a_view_or_a_sheet_and_no_model() {
     }
     assert!(drawing::parse("sheet 2a { }").unwrap_err().message.contains("not a name"));
 }
+
+/// A disc of radius 10 about (0, -300), its prism, and the plane that halves it.
+const LOW: &str = "\
+unit mm
+use std
+use std.solids
+in std.front {
+  a := point hint((0, -300))
+  fix((0, -300)) a
+  c := circle(center: a) hint(r: 10)
+  radius(10) c
+}
+body := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))
+";
+
+/// What the views `sheet` lays on a 210 by 297 sheet of `LOW` are told, each its code and words.
+fn told(sheet: &str) -> Vec<(&'static str, String)> {
+    let text = format!("model m from \"low.sv\"\nsheet s {{\nsize (210mm, 297mm)\n{sheet}\n}}\n");
+    let c = drawing::compile_with(&text, "low.svd", None, &[],
+        &mut |path, _| (path == "low.sv").then(|| ("low.sv".into(), LOW.into())).map(Ok))
+        .unwrap_or_else(|e| panic!("{sheet}: {}", e.message));
+    // it is said at the view it names
+    for w in &c.warnings {
+        let at = &text[w.span.lo as usize..];
+        let name = w.message.split('`').nth(1).unwrap();
+        assert!(at.lines().next().unwrap().contains(name), "{name}: {at}");
+    }
+    c.warnings.into_iter().map(|w| (w.code, w.message)).collect()
+}
+
+/// **A view that does not lie within its sheet is told so** (#1373), by name and by how far over
+/// it is, whether it is a view, a section or a sketch; one inside it or up to its edge is not.
+#[test]
+fn a_view_running_off_its_sheet_is_told_how_far() {
+    let kinds = [("view", "view f(m.body) from front"),
+                 ("section", "section f(m.body) from front cut m.std.front"),
+                 ("sketch", "sketch f(m)")];
+    for (kind, view) in kinds {
+        // the issue's: the origin on the paper and the disc 163 mm under it
+        let off = told(&format!("{view} at (100mm, 150mm)"));
+        assert_eq!(off.len(), 1, "{off:?}");
+        assert_eq!(off[0].0, "D002");
+        assert!(off[0].1.starts_with(&format!("{kind} `f` lies wholly off sheet `s`, reaching \
+            163 mm past its bottom edge: ")), "{}", off[0].1);
+        assert!(off[0].1.contains("`at center (X, Y)`") && off[0].1.contains("`scale fit (W, H)`"));
+        // partly over, by one edge and by two
+        let partly = told(&format!("{view} at (100mm, -10mm)"));
+        assert!(partly.len() == 1 && partly[0].1.contains("runs off sheet `s`, reaching 3 mm past \
+            its bottom edge: "), "{partly:?}");
+        let corner = told(&format!("{view} at center (206mm, 4mm)"));
+        assert!(corner.len() == 1 && corner[0].1.contains("reaching 6 mm past its right edge and \
+            6 mm past its top edge: "), "{corner:?}");
+        // inside, and touching two edges
+        for at in ["center (100mm, 150mm)", "topleft (0mm, 0mm)", "bottomright (210mm, 297mm)"] {
+            assert!(told(&format!("{view} at {at}")).is_empty(), "{view} at {at}");
+        }
+        assert!(told(&format!("{view} at center (105mm, 148.5mm) scale fit (210mm, 297mm)"))
+            .is_empty(), "{view}");
+        // what is not shown is not off the paper
+        assert!(told(&format!("{view} at (100mm, 150mm)\nstyle m {{ display: none }}")).is_empty());
+    }
+    // each view is told for itself
+    let two = told("view a(m.body) from front at (100mm, 150mm)\nsketch b(m) at center (100mm, 90mm)\n\
+        sketch c(m) at (-50mm, 0mm)");
+    assert_eq!(two.len(), 2, "{two:?}");
+}
+
+/// A sketch is held to the paper by what it strokes: a quarter arc in a frame turned an eighth in
+/// the plane drawn reaches its radius up the page, and the corner of its own box 14.14.
+#[test]
+fn a_turned_arc_is_held_to_the_paper_by_its_own_extremes() {
+    let model = "unit mm\nuse std\nin std.front {\n  up := point hint((7, 7))\n  fix((7, 7)) up\n  \
+                 axes := std.Turned(std.origin, up)\n}\nin axes.axes {\n  c := point\n  \
+                 fix((0, 0)) c\n  s := point hint((10, 0))\n  e := point hint((0, 10))\n  \
+                 bend := arc(c, s, e)\n  radius(10) bend\n  fix(y == 0) s\n  fix(x == 0) e\n}\n";
+    let told = |y: f64| drawing::compile_with(&format!("model m from \"q.sv\"\nsheet s {{\n\
+        size (100mm, 100mm)\nsketch f(m.bend) at (50mm, {y}mm)\n}}\n"), "q.svd", None, &[],
+        &mut |path, _| (path == "q.sv").then(|| ("q.sv".into(), model.into())).map(Ok))
+        .unwrap_or_else(|e| panic!("{}", e.message)).warnings;
+    assert!(told(10.0).is_empty(), "{:?}", told(10.0));
+    let over = told(9.0);
+    assert!(over.len() == 1 && over[0].message.contains("reaching 1 mm past its top edge: "), "{over:?}");
+}

@@ -37,7 +37,9 @@ pub fn seed_param(sk: &Sketch, kind: CKind, args: &[Arg], i: usize) -> f64 {
     if let Some((tr, first)) = kind.contact_on(SpecKind::Traced) {
         let at = if kind == CKind::PointOnTraced { 0 } else { 2 };
         let (Some(Arg::Ent(e)), Some(Arg::Ent(p))) = (args.get(tr), args.get(at)) else { return 0.0 };
-        return crate::traced::place_of(sk, e.i(), sk.lifted(p.i())).map_or(0.0, |x| x[i - first]);
+                // a free curve in space has no place to start until its energy gives it a shape (#138)
+        let none = if sk.hung_curve(*e).is_some() { f64::NAN } else { 0.0 };
+        return crate::traced::place_of(sk, e.i(), sk.lifted(p.i())).map_or(none, |x| x[i - first]);
     }
     // a rate's slot is the contact's, which hands it its own (`Sketch::add`): until then it
     // starts where that contact's stands (#365)
@@ -364,10 +366,26 @@ pub(crate) fn contact_carrier(kind: CKind, args: &[Arg]) -> Option<EntRef> {
     Some(args[e].ent())
 }
 
+/// The spline `e` is, drawn in a plane or traced in space.
+fn spline_of(sk: &Sketch, e: EntRef) -> Option<usize> {
+    match e.kind {
+        EntKind::Spline => Some(e.i()),
+        EntKind::Traced => sk.spline_traced_as(e.i()),
+        _ => None,
+    }
+}
+
+/// Whether `a` and `b` are splines over one basis: as many control points over the same knots.
+fn one_basis(sk: &Sketch, a: EntRef, b: EntRef) -> bool {
+    let read = |e| spline_of(sk, e).map(|i| (sk.splines[i].ctrl.len(), &sk.splines[i].knots));
+    read(a).is_some_and(|x| Some(x) == read(b))
+}
+
 /// A shared parameter (`t == s`) is **one place along one curve**: every contact owning it
 /// stands on the same curve, so the unknown has one interval, one seam and one speed.  Two
 /// curves could not agree on any of the three, and a contact's own unknown that runs along no
-/// curve has nothing to share.
+/// curve has nothing to share — but two splines over one basis do: the rails of a sheet, whose
+/// curve at `s` (`side at s`) holds a point of each at the one place.
 fn shared_on_one_curve(
     sk: &Sketch,
     kind: CKind,
@@ -387,18 +405,20 @@ fn shared_on_one_curve(
         return Err(format!("`{name}` names a contact's place along a curve, and this \
             relation's unknown runs along none"));
     };
-    if sk.free_vars.get(name).is_some_and(|&p| !sk.params[p as usize].fixed) {
+    let along = sk.places().get(name.as_str()).copied();
+    if sk.free_number(name).is_some_and(|p| !sk.params[p as usize].fixed) {
         place_reads(sk, name, here)?;
     }
     // **a fraction is one place along any run** (#248): `[0, 1]` from one end to the other on
     // every line and arc alike, so two of them sharing it is similar figures — but not a place
     // along a curve's own parameter, whose interval is the curve's
     let fraction = |e: EntRef| matches!(e.kind, EntKind::Line | EntKind::Arc);
-    match sk.shared.get(name) {
-        Some(place) if fraction(place.along) && fraction(here) => Ok(()),
-        Some(place) if place.along != here => Err(format!(
+    match along {
+        Some(along) if fraction(along) && fraction(here) => Ok(()),
+        Some(along) if one_basis(sk, along, here) => Ok(()),
+        Some(along) if along != here => Err(format!(
             "`{name}` is a place along {}, and a contact on {} cannot share it",
-            named(place.along),
+            named(along),
             named(here)
         )),
         _ => Ok(()),

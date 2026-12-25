@@ -21,25 +21,51 @@ use crate::units::Dim;
 
 /// The integrand, at a unit tangent `t = (cos θ, sin θ)`, as three tapes over `(θ, x, y)` — the
 /// `k`th variable first in the `k`th, so a tape's series differentiates in it and the gradient of
-/// its first order is the Hessian's `k`th row (`tape::Series`).  Its terms are summed, each times
+/// its first order is the Hessian's `k`th row (`tape::Series`) — or, where it reads the curvature,
+/// four over `(κ, θ, x, y)` (`bend`), or, in space, six over the direction and the point (`space`).  Its terms are summed, each times
 /// its coefficient, and signed so that it is always the least that is sought: a `maximizes`
 /// negates it.
 #[derive(Clone, Debug)]
 pub struct Lagrangian {
-    pub tapes: [Vec<f64>; 3],
+    pub tapes: Vec<Vec<f64>>,
 }
 
-const ORDER: [[&str; 3]; 3] = [["th", "x", "y"], ["x", "th", "y"], ["y", "th", "x"]];
+const ORDER: [&[&str]; 3] = [&["th", "x", "y"], &["x", "th", "y"], &["y", "th", "x"]];
+/// The same for an integrand that reads the curvature.
+const BENDS: [&[&str]; 4] = [&["k", "th", "x", "y"], &["th", "k", "x", "y"], &["x", "k", "th", "y"],
+                             &["y", "k", "th", "x"]];
+
+/// What an integrand may not read of its curve: a height off its plane, a turn with no plane.
+pub(crate) const NO_Z: &str = "a curve drawn in a plane has that plane's two coordinates, and no `z`";
+pub(crate) const NO_KAPPA: &str = "a curve in space has no signed curvature to read";
+
+/// The same for a curve in space: over `(t, p)`, the direction three numbers of their own.
+const SPACE: [&[&str]; 6] = [
+    &["tx", "ty", "tz", "x", "y", "z"], &["ty", "tx", "tz", "x", "y", "z"],
+    &["tz", "tx", "ty", "x", "y", "z"], &["x", "tx", "ty", "tz", "y", "z"],
+    &["y", "tx", "ty", "tz", "x", "z"], &["z", "tx", "ty", "tz", "x", "y"],
+];
 
 impl Lagrangian {
     /// `Σ coef · text` over `p.x`, `p.y`, `t.x`, `t.y` (each `flatten::values::settle_integrand`
     /// settled), negated where `maximize`.
     pub fn compile(terms: &[(f64, &str)], maximize: bool, units: crate::units::Units) -> Result<Lagrangian, String> {
+        Lagrangian::over(terms, maximize, units, false)
+    }
+
+    /// `compile`, of a curve in space where `space`: over `p.z` and `t.z` besides.
+    pub fn over(terms: &[(f64, &str)], maximize: bool, units: crate::units::Units, space: bool)
+        -> Result<Lagrangian, String> {
         let deg = Ast::Num(180.0 / std::f64::consts::PI, Dim::SCALAR);
         let angle = Ast::Bin(Op::Mul, Box::new(Ast::Var("th".into())), Box::new(deg));
         let rewrite = |v: &str| match v {
+            "p.z" => Some(Ast::Var("z".into())),
+            "t.x" if space => Some(Ast::Var("tx".into())),
+            "t.y" if space => Some(Ast::Var("ty".into())),
+            "t.z" => Some(Ast::Var("tz".into())),
             "p.x" => Some(Ast::Var("x".into())),
             "p.y" => Some(Ast::Var("y".into())),
+            crate::variational::CURVATURE => Some(Ast::Var("k".into())),
             // the tapes' trigonometry is in degrees
             "t.x" => Some(Ast::Call("cos".into(), vec![angle.clone()])),
             "t.y" => Some(Ast::Call("sin".into(), vec![angle.clone()])),
@@ -56,15 +82,36 @@ impl Lagrangian {
             });
         }
         let f = sum.ok_or("an energy has a term")?;
-        let tape = |k: usize| -> Result<Vec<f64>, String> {
-            let vars: Vec<String> = ORDER[k].iter().map(|v| v.to_string()).collect();
+        let tape = |order: &&[&str]| -> Result<Vec<f64>, String> {
+            let vars: Vec<String> = order.iter().map(|v| v.to_string()).collect();
             Ok(Tape::compile(&f, &vars)?.flat)
         };
-        Ok(Lagrangian { tapes: [tape(0)?, tape(1)?, tape(2)?] })
+        let reads = f.deps();
+        let orders: &[&[&str]] = match (space, reads.contains("k")) {
+            (true, true) => return Err(NO_KAPPA.into()),
+            (true, false) => &SPACE,
+            (_, true) => &BENDS,
+            _ => &ORDER,
+        };
+        if !space && (reads.contains("z") || reads.contains("tz")) {
+            return Err(NO_Z.into());
+        }
+        Ok(Lagrangian { tapes: orders.iter().map(tape).collect::<Result<_, _>>()? })
     }
 
-    /// The flat encoding a kernel's constants carry: each tape's length, then the tapes.
+    /// Whether it reads the curvature, so its curve has a direction of its own at each end.
+    pub fn bends(&self) -> bool {
+        self.tapes.len() == BENDS.len()
+    }
+
+    /// Whether it is over a curve in space (`space`).
+    pub fn spatial(&self) -> bool {
+        self.tapes.len() == SPACE.len()
+    }
+
+    /// The flat encoding a kernel's constants carry: how many tapes, each one's length, then them.
     pub fn write(&self, out: &mut Vec<f64>) {
+        out.push(self.tapes.len() as f64);
         out.extend(self.tapes.iter().map(|t| t.len() as f64));
         for t in &self.tapes {
             out.extend_from_slice(t);
@@ -73,11 +120,12 @@ impl Lagrangian {
 
     /// What `write` wrote, and the rest of the constants after it.
     pub fn read(k: &[f64]) -> Option<(Lagrangian, &[f64])> {
-        let lens: Vec<usize> = k.get(..3)?.iter().map(|&n| n as usize).collect();
-        let mut at = 3;
-        let mut tapes: [Vec<f64>; 3] = Default::default();
-        for (t, &n) in tapes.iter_mut().zip(&lens) {
-            *t = k.get(at..at + n)?.to_vec();
+        let count = *k.first()? as usize;
+        let mut at = 1 + count;
+        let mut tapes = Vec::with_capacity(count);
+        for &n in k.get(1..at)? {
+            let n = n as usize;
+            tapes.push(k.get(at..at + n)?.to_vec());
             at += n;
         }
         Some((Lagrangian { tapes }, &k[at..]))

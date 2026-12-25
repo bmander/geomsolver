@@ -147,7 +147,7 @@ pub fn make_witness(sk: &mut Sketch, seed: u32, jitter: f64, tol: f64) -> Vec<f6
     }
     // nor a bound, which a witness's pose is free to break: it chooses the drawing's root, and a
     // witness solves for any (§9.6)
-    sk.constraints.retain(|c| !c.soft && c.bound.is_none());
+    sk.keep_rows(|c| !c.soft && c.bound.is_none());
     let mut sys = System::new(sk);
     let res = sys.solve(sk, SolveOpts { max_iter: 60, ..SolveOpts::default() });
     let z = sys.z0(sk);
@@ -161,7 +161,7 @@ pub fn make_witness(sk: &mut Sketch, seed: u32, jitter: f64, tol: f64) -> Vec<f6
     sk.set_x(&x0);
     // the free ones stay for the same reason, and because dropping them would leave the
     // unknowns they name in the parameter vector with no equation mentioning them
-    sk.constraints.retain(|c| c.dimensions().is_empty() || c.free.is_some());
+    sk.keep_rows(|c| c.dimensions().is_empty() || c.free.is_some());
     let sigma = 0.02 * sk.extent().max(1.0);
     sk.perturb(sigma, seed);
     let mut sys2 = System::new(sk);

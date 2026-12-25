@@ -1,0 +1,10 @@
+// Presentation of strip.sv. Model geometry is independent of this drawing.
+model m from "strip.sv"
+
+sheet drawing {
+  size A4
+  label "A BENT STRIP" at (14mm, 18mm)
+  label "A strip 100 long clamped at one end, its bending least: Euler's elastica" at (14mm, 28mm)
+  sketch strip(m) at (70mm, 90mm)
+  dimensions in strip
+}

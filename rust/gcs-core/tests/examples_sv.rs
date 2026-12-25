@@ -41,6 +41,8 @@ pub(crate) const DOCS: &[(&str, Shape, i64, State)] = &[
     ("nurbs", (17, 2, 0, 0), 2, State::Under),
     ("catenary", (7, 0, 0, 0), 2, State::Under),
     ("dido", (7, 1, 0, 0), 0, State::Well),
+    ("strip", (8, 1, 0, 0), 2, State::Under),
+    ("cable", (11, 3, 0, 0), 1, State::Under),
     ("sag", (8, 0, 0, 0), 0, State::Well),
     ("ring", (9, 1, 0, 0), 6, State::Under),
     ("fisheye", (7, 0, 0, 0), 2, State::Under),

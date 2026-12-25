@@ -147,6 +147,11 @@ pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
 }
 
+/// A point of the axis a partial turn's end is through: `{solid}#c`.
+pub(super) fn turn_centre(solid: &str) -> String {
+    format!("{solid}#c")
+}
+
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`
 /// names in a body standing in the frame, and no name the source can read the frame's by.
 pub(crate) fn frame_datums(frame: &str) -> String {

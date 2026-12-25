@@ -465,6 +465,15 @@ fn fixture(kind: CKind) -> (Sketch, Constraint) {
             sk.set_plane(x, Some(pb));
         }
     }
+    // a place bounded reads the place of the contact it is stated beside (#109)
+    if kind == CKind::CurvePlace {
+        let on = [Arg::Ent(EntRef::point(p)), Arg::Ent(EntRef::spline(sp))];
+        let seed = Arg::Seed { value: 0.5, pinned: false };
+        sk.add(Constraint::new(CKind::PointOnSpline, [&on[..], &[seed.clone()]].concat()));
+        let mut c = Constraint::new(kind, [&on[..], &[seed, Arg::Num(0.25)]].concat());
+        c.bound = Some(gcs_core::constraints::Bound { cmp: gcs_core::vocab::Cmp::Ge, hi: None });
+        return (sk, c);
+    }
     let arg = |k: SpecKind| -> Arg {
         match k {
             SpecKind::Point => Arg::Ent(EntRef::point(p)),

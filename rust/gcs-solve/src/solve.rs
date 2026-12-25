@@ -16,7 +16,8 @@ pub use bounds::cross_bounds;
 pub use bounds::{bound_reading, bound_tol, bounds_hold, BoundReading};
 pub use drag::{Drag, PullPolish, RadiusDrag, Triangle};
 pub use orientations::{
-    broken as orientations_broken, orientations_hold, triangle as orientation_triangle,
+    broken as orientations_broken, orientations_hold, plane as orientation_plane,
+    triangle as orientation_triangle, turn as orientation_turn,
 };
 pub use turn::{TurnDrag, Turning};
 
@@ -237,7 +238,9 @@ pub enum BlockMode {
     /// After a whole-system DogLeg that did not settle (`SolveResult::settled`) and before the LM
     /// retry, only with `retry`: kept only if it succeeds after a failure, and only if it settles
     /// after a stop on the iteration limit (`System::block_rescue`).  A document the whole-system
-    /// solve settles never sees it, so it solves to the same bits it always did.
+    /// solve settles never sees it.  A failure is tried a part at a time as well, whatever its
+    /// blocks, and so is a solve still going after `PATIENCE` iterations
+    /// (`System::whole_or_parts`).
     Rescue,
     /// Before the whole-system DogLeg — the block pass and its polish first, with the plain
     /// DogLeg and then LM as the retries.  For measuring; not the default.
@@ -328,6 +331,10 @@ enum Retry {
 /// The retries, in the order they are tried.
 const RETRIES: [Retry; 3] = [Retry::Rescue, Retry::DogLeg, Retry::Lm];
 
+/// How many iterations a document's whole-system DogLeg runs before its parts are tried apart
+/// (`System::whole_or_parts`): a drawing seeded near where it solves takes ten or twenty.
+const PATIENCE: i32 = 25;
+
 impl Default for SolveOpts {
     fn default() -> SolveOpts {
         SolveOpts {
@@ -378,6 +385,10 @@ impl System {
         let steers = opts.document()
             && (sk.constraints.iter().any(|c| c.bound.is_some()) || !sk.orientations.is_empty());
         let start = if opts.document() { sk.get_x() } else { Vec::new() };
+        // a surface refused where the drawing stood is asked again, not refused for good (#379)
+        if opts.document() && sk.unrefused() {
+            *self = System::new(sk);
+        }
         let mut res = self.solve_unsteered(sk, opts);
         if opts.document() {
             res = unless_collapsed(sk, res);
@@ -418,12 +429,30 @@ impl System {
                 break;
             }
         }
+        res = self.resampled(sk, opts, res);
         self.stopped_from = (opts.document() && !res.success).then(|| start.clone());
         // what the recoveries leave is judged already; a steer moves it again.  The lines are
         // named where it is reported (`Diagnosis::collapsed`), not here
         if steers && res.success {
             let steered = self.steer(sk, opts, start, res);
             res = unless_collapsed(sk, steered);
+            res = self.resampled(sk, opts, res);
+        }
+        res
+    }
+
+    /// **A marched surface is sampled finely enough where the solve holds** (#379): the count of
+    /// pieces is fixed while a solve runs, so what its rows read does not jump, and is checked
+    /// where a document solve ends (`Sketch::resample`, `lines::settle`).  Where a surface wants
+    /// more the drawing is compiled again and solved on from there, until the count stands.  One
+    /// the most pieces do not hold is read no more, so a drawing with a contact on it does not
+    /// solve: never put back on the coarse surface, which is no answer.
+    fn resampled(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult)
+        -> SolveResult {
+        while opts.document() && res.success && sk.resample() {
+            *self = System::new(sk);
+            let solved = self.solve_unsteered(sk, opts);
+            res = unless_collapsed(sk, solved);
         }
         res
     }
@@ -723,8 +752,14 @@ impl System {
         let z0 = self.z0(sk);
         let dogleg = opts.method == Method::DogLeg;
         let mut z = z0.clone();
+        // the drawing a part at a time, where that was tried and did not settle
+        let mut parted = None;
         let (mut res, mut rel) = if dogleg && opts.blocks == BlockMode::First {
             self.blocks_then_polish(sk, &mut z, &opts)
+        } else if dogleg && opts.blocks == BlockMode::Rescue && opts.retry
+            && opts.max_iter > PATIENCE
+        {
+            self.whole_or_parts(sk, &mut z, &opts, &mut parted)
         } else {
             self.minimise(&mut z, opts.method, &opts)
         };
@@ -746,7 +781,9 @@ impl System {
                     continue;
                 }
                 in_step = match retry {
-                    Retry::Rescue => self.block_rescue(sk, &z0, &mut z, &mut res, &mut rel, &opts),
+                    Retry::Rescue => {
+                        self.block_rescue(sk, &z0, &mut z, &mut res, &mut rel, &opts, parted.take())
+                    }
                     Retry::DogLeg | Retry::Lm => {
                         let method = if retry == Retry::Lm { Method::Lm } else { Method::DogLeg };
                         let mut z2 = z0.clone();
@@ -770,15 +807,37 @@ impl System {
         res
     }
 
+    /// The whole-system DogLeg from `z`, and where it has not come out in `PATIENCE` iterations the
+    /// drawing's parts first (`blocks::parts_then_polish`): a drawing of several, tied by no more
+    /// than what its seeds settle, is as quick to solve as its slowest part, and whole it goes at
+    /// the pace of all of them together.  Where it is one part, or its parts do not settle alone,
+    /// it is the whole-system DogLeg from the start, as it was, and what the parts came to is
+    /// left in `parted` for the rescue of a failure (`block_rescue`).
+    fn whole_or_parts(&mut self, sk: &Sketch, z: &mut Vec<f64>, opts: &SolveOpts,
+                      parted: &mut Option<blocks::Pose>) -> (SolveResult, f64) {
+        let z0 = z.clone();
+        let brief = SolveOpts { max_iter: PATIENCE, ..*opts };
+        let (res, rel) = self.minimise(z, Method::DogLeg, &brief);
+        if res.status != 4 {
+            return (res, rel);
+        }
+        let mut zp = z0.clone();
+        if let Some((mut apart, rel)) = self.parts_then_polish(sk, &mut zp, opts) {
+            if apart.settled() {
+                *z = zp;
+                (apart.nfev, apart.njev) = (apart.nfev + res.nfev, apart.njev + res.njev);
+                return (apart, rel);
+            }
+            *parted = Some((zp, apart, rel));
+        }
+        *z = z0;
+        self.minimise(z, Method::DogLeg, opts)
+    }
+
     /// Whether a DogLeg solve ending at `res` is tried again by `retry` (`RETRIES`).
     fn wants(&mut self, retry: Retry, res: &SolveResult, opts: &SolveOpts) -> bool {
         match retry {
-            // with fewer than two blocks the pass would be this DogLeg again, from the same start
-            Retry::Rescue => {
-                opts.blocks == BlockMode::Rescue
-                    && !res.settled()
-                    && self.block_order().blocks.len() >= 2
-            }
+            Retry::Rescue => opts.blocks == BlockMode::Rescue && !res.settled(),
             Retry::DogLeg => opts.blocks == BlockMode::First && !res.success,
             Retry::Lm => !res.success,
         }
