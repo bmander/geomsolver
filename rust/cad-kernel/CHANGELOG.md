@@ -80,6 +80,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   signed distance took points of the solid for points outside it, and a later
   Boolean could leave a pocket uncut or a union with material twice, with no
   error, or refuse the cut. So in every release before this one.
+- A sweep whose envelope passes the blank a second time in a thin patch is
+  refused, however fast the patch's contacts run through the roll: it was
+  built without what lies past the patch. Where those contacts are the first
+  patch's, run on past an edge of the sheet that dips into the blank, the
+  sheet is laid wider and holds them.
 
 ## [0.43.0] - 2026-12-25
 
