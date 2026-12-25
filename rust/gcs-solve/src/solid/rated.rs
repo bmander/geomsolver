@@ -20,12 +20,13 @@
 //! — and L2's check of a piece against a station between its nodes is a check against one more
 //! integration.  An integrated station has one value at each place: there is no branch to carry.
 
-use crate::constraints::{Arg, SpecKind};
+use crate::constraints::{Arg, Constraint, SpecKind};
 use crate::linalg::{min_norm_lstsq, Mat};
 use crate::model::{EntKind, EntRef, RateRow, RateWord, Sketch};
 use crate::ode;
 use crate::system::System;
 use crate::vocab::num;
+use std::collections::BTreeSet;
 
 type V = [f64; 3];
 
@@ -60,11 +61,15 @@ pub fn states_rates(sk: &Sketch, held: &str) -> bool {
 /// holds at every station as it does at the home, and says where they point, so nothing is left
 /// to integrate: the same station, stated without a rate (`rested`).  Read off the statements and
 /// never sampled; a station with anything else among them is marched.
-fn rests(sk: &Sketch, held: &str) -> bool {
+///
+/// `mine` says which rows are the station's, `still` which directions it does not move.
+fn rests(sk: &Sketch, held: &str, mine: impl Fn(&Constraint) -> bool,
+         still: impl Fn(EntRef) -> bool) -> bool {
     use crate::constraints::CKind;
     // the pairs of directions the station states one way about
     let pairs = |kind: CKind| -> Vec<(EntRef, EntRef)> {
-        sk.constraints.iter().filter(|c| c.kind == kind && !c.initially && c.states_rows())
+        sk.constraints.iter()
+            .filter(|c| c.kind == kind && !c.initially && c.states_rows() && mine(c))
             .filter_map(|c| match c.entities()[..] { [a, b] => Some((a, b)), _ => None })
             .collect()
     };
@@ -76,7 +81,7 @@ fn rests(sk: &Sketch, held: &str) -> bool {
         }).collect()
     };
     let steady = |d: EntRef| {
-        sk.direction_held(d) || beside(&along, d).into_iter().any(|e| sk.direction_held(e))
+        still(d) || beside(&along, d).into_iter().any(&still)
     };
     let mut fixed: Vec<EntRef> = Vec::new();
     for r in sk.rates.iter().filter(|r| r.over == held) {
@@ -89,7 +94,7 @@ fn rests(sk: &Sketch, held: &str) -> bool {
         }
         fixed.extend([u, v]);
     }
-    !fixed.is_empty() && sk.constraints.iter().filter(|c| c.initially && c.states_rows())
+    !fixed.is_empty() && sk.constraints.iter().filter(|c| c.initially && c.states_rows() && mine(c))
         .all(|c| matches!(c.kind, CKind::Perpendicular3 | CKind::Parallel3)
             && c.entities().iter().all(|e| fixed.contains(e) || steady(*e)))
 }
@@ -97,7 +102,7 @@ fn rests(sk: &Sketch, held: &str) -> bool {
 /// The station of `sk`, whose frame `rests`, stated without its rates: its rows of the home rows
 /// of every station.  Whether it was.
 pub(crate) fn rested(sk: &mut Sketch, held: &str) -> bool {
-    let rests = rests(sk, held);
+    let rests = rests(sk, held, |_| true, |d| sk.direction_held(d));
     if rests {
         sk.rates.retain(|r| r.over != held);
         for c in sk.constraints.iter_mut() {
@@ -105,6 +110,31 @@ pub(crate) fn rested(sk: &mut Sketch, held: &str) -> bool {
         }
     }
     rests
+}
+
+/// **One more station of a family drawn beside it** (#243, #367), its running number `over` the
+/// drawing's own unknown, `made` what the station made and `beside` what of the drawing it did not,
+/// each with a plane's axes beside the plane (`with_axes`): where its frame rests, its rows are
+/// the station wherever that number is, and the rates it states, which a drawing's one solve does
+/// not read, are dropped.  `Err`, the first of them, where they say how it turns.
+pub fn rest_beside(sk: &mut Sketch, over: &str, made: &BTreeSet<EntRef>,
+                   beside: &BTreeSet<EntRef>) -> Result<(), String> {
+    let Some(first) = sk.rates.iter().find(|r| r.over == over) else { return Ok(()) };
+    let text = first.text.clone();
+    let (made, beside) = (with_axes(sk, made), with_axes(sk, beside));
+    let rests = rests(sk, over, |c| c.entities().iter().any(|e| made.contains(e)),
+                      |d| beside.contains(&d) && !made.contains(&d));
+    sk.rates.retain(|r| r.over != over);
+    if rests { Ok(()) } else { Err(text) }
+}
+
+/// `of`, and the axes of each plane among them, which are filed under the plane's name alone.
+fn with_axes(sk: &Sketch, of: &BTreeSet<EntRef>) -> BTreeSet<EntRef> {
+    let axes = of.iter().filter(|e| e.kind == EntKind::Frame).flat_map(|e| {
+        let f = &sk.frames[e.i()];
+        [f.u, f.v].map(|a| EntRef { kind: EntKind::Axis, idx: a })
+    });
+    axes.chain(of.iter().copied()).collect()
 }
 
 /// A number of the station written over the running number: constraint `ci`'s argument `ai`, of

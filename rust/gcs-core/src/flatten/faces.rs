@@ -78,6 +78,18 @@ pub struct FaceAxis {
     pub plane: String,
 }
 
+/// A station of a face family drawn beside it, its running number the drawing's own unknown — see
+/// `Expansion::stations_beside`.
+#[derive(Clone, Debug)]
+pub struct StationBeside {
+    /// Its instance, absolute.
+    pub station: String,
+    /// The use it was drawn for, where a refusal is said.
+    pub span: Span,
+    /// The face that use names, for that refusal.
+    pub face: String,
+}
+
 /// Where a hidden axis starts out in its face's plane or off it, by absolute names.
 #[derive(Clone, Debug)]
 pub enum Toward {
@@ -681,8 +693,7 @@ impl Walk<'_> {
             "end" => Some(call.ends.1),
             _ => None,
         };
-        let refused = |m: String| format!("`{said}`: its station is not one the drawing can solve \
-            for beside it — {m}");
+        let refused = |m: String| not_beside(said, &m);
         if let Some(v) = cap {
             let name = format!("{}{}", f.instance.name.text, keys::station(path));
             let station = format!("{}{name}", sc.prefix());
@@ -710,6 +721,8 @@ impl Walk<'_> {
         }
         let name = format!("{}{}", f.instance.name.text, keys::use_of(self.instances.len()));
         let station = self.station(&call, &name, None).map_err(refused)?;
+        self.faces.stations.push(StationBeside { station: station.clone(), span: at,
+                                                 face: said.to_string() });
         let edge = beside(abs, &station);
         let within = reading(sc, &edge);
         let edge = Ref::dotted(&edge, at);
@@ -778,6 +791,11 @@ impl Walk<'_> {
         }
         out
     }
+}
+
+/// What a use of a face family's side is told where no station can be drawn beside the family.
+pub(crate) fn not_beside(said: &str, why: &str) -> String {
+    format!("`{said}`: its station is not one the drawing can solve for beside it — {why}")
 }
 
 /// What a face is written over: its outline (`slot` 0) or its holes (1).
