@@ -868,6 +868,18 @@ placement carries inside the blank; CLI test readers zero the offset.
   **Paired by name, then by place**: a place taken under a new name is a renaming only where
   neither name is in both models, so a row moved one pitch is moved and not renamed along
   (`a_row_moved_one_pitch_is_moved_under_its_names`).
+- **A bent part is its blank with bends in it, all in the library** (#1552, [0.357],
+  `rust/lib/std/sheet.sv`).  `std.sheet.Bend` is given the whole blank, a line and the two edges it
+  runs between, and its `body` is the whole blank bent, so the next bend is given that and nothing is
+  split by hand; with `bent: 0` it is the blank, and the flat pattern is one drawing with the part.
+  The core knows nothing of it: the strip is a face family whose corners ride the two edges, so a
+  strip whose ends slant is exact, and what lies past it is the blank within half-spaces, carried.
+  **What it cannot make right it claims, and the claim fails**: a strip that is not whole sheet (a
+  hole would be filled; an inner bend made first), and sheet running on beside the bend, a flange
+  wider than its bend with it, which is undecided where it widens by a slant.
+  **The outside corner** (`near_corner`, `far_corner`) is where the finished sizes are given from: to
+  90° where the outside faces meet, and past it the bend's farthest reach.  That is this library's
+  rule, stated and not cited.  `tests/bent_sheet.rs` is the gate.
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the

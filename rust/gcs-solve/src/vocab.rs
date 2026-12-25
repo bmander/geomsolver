@@ -463,8 +463,8 @@ pub fn given_face(path: &str) -> Option<&str> {
 /// (`taken[1].round`, `p.peg[1]`) — what a kernel names a face by, or a refusal a solid
 /// its name is shared by (`Sketch::solid_said`), shown where the document is read.  A key is `#`,
 /// digits and a dot, then more of a name; an issue's number (`#218`) is none and stays.  A number
-/// of a face family's station is said as its section writes it (`#f0.s` is `s`,
-/// `model::station_prefix`), and a set's surface as a reference does (`plate.far#surface` is
+/// of a face family's station is said as its section writes it (`#f0.s` is `s` and a component's
+/// `part.one.#f0.s` is `part.one.s`, `model::station_prefix`), and a set's surface as a reference does (`plate.far#surface` is
 /// `plate.far.surface`).  A set written in place has no name, and is called that (`` `#s382` ``).
 pub fn public_words(message: &str) -> String {
     if !message.contains('#') {
@@ -481,8 +481,18 @@ pub fn public_words(message: &str) -> String {
         }
         found
     };
-    let station = |token: &str| token.strip_prefix("#f").and_then(|t| t.split_once('.'))
-        .is_some_and(|(n, _)| is_number(n));
+    // `token` with no family's station in it, `#f0.` or a component's `part.one.#f0.`
+    let unstationed = |token: &str| {
+        let mut parts = token.split('.').peekable();
+        let mut kept = Vec::new();
+        while let Some(part) = parts.next() {
+            let station = part.strip_prefix("#f").is_some_and(is_number);
+            if !(station && parts.peek().is_some()) {
+                kept.push(part);
+            }
+        }
+        kept.join(".")
+    };
     let mut out = String::with_capacity(message.len());
     let mut rest = message;
     while let Some(at) = rest.find(word) {
@@ -490,7 +500,8 @@ pub fn public_words(message: &str) -> String {
         rest = &rest[at..];
         let len = rest.find(|c: char| !word(c)).unwrap_or(rest.len());
         let token = rest[..len].trim_end_matches('.');
-        let said = token.split_once('.').filter(|_| station(token)).map_or(token, |(_, t)| t);
+        let plain = unstationed(token);
+        let said = plain.as_str();
         let surface = said.strip_suffix("#surface").filter(|s| !s.is_empty())
             .map(|s| format!("{s}.surface"));
         let said = surface.as_deref().unwrap_or(said);
