@@ -309,8 +309,37 @@ that face's own surface, between the run, the contact and the edges up from the 
 cylinder whose side is the rational circle carried up in two faces is the analytic cylinder's
 rounded rim to 5e-11 (`sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_round_it`).
 
-A caller that names one of those faces alone asks first whether the run goes on past it
-(`fillet::sheet_past`: the face it is on and the one it runs on to), since what is built is along all of them.
+A caller that names one of those faces alone asks whether the run goes on past it, and where it ends
+(`fillet::sheet_run`), since what is built is along all of them, and has its stretch cut from the whole
+(`recipe::Whole`, a flat's as a ball's: of the parts left in its box, the one its own edge runs along).
+
+## A flat along a fitted sheet is fitted between the lines the sheet's curvature jumps along
+
+**Gate:** `rounds_on_swept::a_chamfer_along_one_face_of_a_sheet_ends_square_at_its_seams`,
+`rounds_on_swept::a_tooth_space_chamfered_all_round_is_one_flat` (the core's).
+
+**A chamfer's flat between a B-spline sheet and a face of closed form** (`fillet::flat_on_sheet`, #904)
+is fitted over the sheet's own parameter along the run: the flat's point over a point of the sheet is
+that point moved along the sheet's normal until the two distances sum to one, so no foot is sought. A
+fitted sheet's curvature jumps at its knots (`Net::curvature_seams`), and the flat's with it, along a
+line that leans across the sections where the sheet's lines lean across the run; a cubic across such a
+line follows it only by halving without end, so the net is fitted between each two lines and joined at
+them. A helical tooth space's flat is 209 by 5 poles in 0.05 s within the solid's tolerance, where the
+fit across the lines took minutes and missed it. Any other pair of faces, or a sheet whose lines run
+along the run, is fitted as before. The run is
+cut on past its end until no such line leans across its last section, where there is room, and what the
+end's section stands aside of the sheet's own stations is carried out over the piece there: an end's
+section that crossed a line, or left the next piece's edge askew, was followed only by halving too.
+
+**A flat is cut on past a sheet's edge as a ball rolls past it**: on the sheet run on as far as the run's
+end needs (`fillet::run_on_past`), a spur gear's sheet ending a hair past its rim — along its own
+polynomials for its last span's length (`Net::lengthened`, no knot left at the old edge for the
+curvature to be read as jumping at) and its tangents from there.
+
+**Nets joined need their `v` knots alike only as far as the joint's tolerance tells** (`Net::joined_u`):
+faces of one sheet each fitted on its own have them apart by a part in 10¹², and what is asked is how far
+the difference moves the surface, by its derivative's hull. Gate:
+`sheet_rounds::nets_whose_knots_differ_by_less_than_the_joint_reads_are_joined`.
 
 ## A ball whose radius varies along the edge has its centre in the plane square to the edge there
 

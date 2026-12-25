@@ -337,8 +337,8 @@ fn a_rim_on_a_side_cut_from_one_sheet_rolls_round_it() {
         cylinder.edges()[e.index()].v.iter().all(|v| cylinder.vertices()[v.index()].p[2] > h/2.))).unwrap();
     let rim = |f: usize| of(f).into_iter().filter(|e| of(top).contains(e)).map(|e| e.index()).collect::<Vec<_>>();
     let tol = tolerance(cylinder.size());
-    assert_eq!(cad_kernel::fillet::sheet_past(&cylinder,&rim(east),[&[east],&[top]],tol),Some([east,west]));
-    assert_eq!(cad_kernel::fillet::sheet_past(&cylinder,&[rim(east),rim(west)].concat(),[&[east,west],&[top]],tol),None);
+    assert_eq!(cad_kernel::fillet::sheet_run(&cylinder,&rim(east),[&[east],&[top]],tol),Some(Vec::new()),"round a loop, it ends nowhere");
+    assert_eq!(cad_kernel::fillet::sheet_run(&cylinder,&[rim(east),rim(west)].concat(),[&[east,west],&[top]],tol),None);
     let round = roll(&cylinder,[0.,big,h],r,tolerance(cylinder.size())).unwrap();
     assert!(!round.concave);
     let out = combined(&cylinder,&round.piece,Op::Cut,0.).unwrap();
@@ -349,4 +349,27 @@ fn a_rim_on_a_side_cut_from_one_sheet_rolls_round_it() {
     let area: f64 = out.faces().iter().map(|f| cad_kernel::props::area(&out,f)).sum();
     let want = 150.*PI-19.*PI+2.*PI*(4.+2./PI)*PI/2.;
     assert!((area-want).abs() <= 1e-9*want,"the area: {area} against {want}");
+}
+
+/// **Two nets whose `v` knots differ by rounding are one sheet's** (#904): faces cut from one swept
+/// sheet are fitted each on its own, their ends apart by a part in 10¹². Joined where that moves the
+/// surface by less than the joint's tolerance, the joined net each half's own to it; refused where it
+/// moves it by more.
+#[test]
+fn nets_whose_knots_differ_by_less_than_the_joint_reads_are_joined() {
+    let pole = |i: usize,j: usize| [i as f64,j as f64,0.1*((i*i) as f64)-0.2*((j*j) as f64)];
+    let half = |from: usize,end: f64| Net::of(3,3,vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![-end,-end,-end,-end,end,end,end,end],
+        (from..from+4).map(|i| (0..4).map(|j| pole(i,j)).collect()).collect(),None);
+    let first = half(0,2.04);
+    for (off,joins) in [(0.,true),(4e-12,true),(1e-9,true),(1e-5,false)] {
+        let next = half(3,2.04+off);
+        let Some(net) = first.joined_u(&next,1e-8) else { assert!(!joins,"knots {off:e} apart are joined"); continue };
+        assert!(joins,"knots {off:e} apart are not one sheet's to 1e-8");
+        for k in 0..=8 {
+            let (u,v) = (k as f64/8.,-2.+0.5*k as f64);
+            for (p,q) in [(net.point(u,v),first.point(u,v)),(net.point(1.+u,v),next.point(u,v))] {
+                assert!(norm(sub(p,q)) <= 1e-8,"at ({u}, {v}): {p:?} against {q:?}");
+            }
+        }
+    }
 }
