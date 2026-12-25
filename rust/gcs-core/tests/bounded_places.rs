@@ -6,6 +6,7 @@ use gcs_core::constraints::CKind;
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
 use gcs_core::program::{to_program, Elaborated};
 use gcs_core::solve::{solve, SolveOpts};
+use gcs_core::system::System;
 
 use crate::common::{build, refused};
 
@@ -473,4 +474,42 @@ Q coincident({how}) contact
         let (a, b) = (q(within), q(at));
         assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-6), "{within}: {a:?} {b:?}");
     }
+}
+
+/// **A start that came to no root is not tried again** (#109): a bound no root beside an envelope
+/// meets is refused once each start of the search has been tried, and not once for every place the
+/// steering stands the point.  Two in three of the starts here were repeats, to the bit.
+#[test]
+fn a_bound_no_contact_meets_is_refused_without_trying_a_start_twice() {
+    let mut e = build("unit mm
+use std
+use std.sets
+use std.motion (spins, turns)
+o := point
+z := point hint((0, 0, 10))
+fix((0, 0, 0)) o
+fix((0, 0, 10)) z
+ax := line(o, z)
+q := point hint((10, 0, 0))
+fix((10, 0, 0)) q
+a := point hint((0, 30, 0))
+b := point hint((10, 30, 0))
+fix((0, 30, 0)) a
+fix((10, 30, 0)) b
+gear_ax := line(a, b)
+cone := std.sets.ConeThrough(ax, q, lean: 20deg)
+spin := frame
+spin turns(1) ax
+gear_turn := frame
+gear_turn turns(-0.5) gear_ax
+flank := envelope(boundary(cone) over t in (-30deg, 30deg), under: spin, seen_from: gear_turn)
+in std.top { p := point hint((9, 3)) }
+fix(x == 9) p
+p coincident flank
+o distance(<= 3mm) p
+");
+    let mut sys = System::new(&e.sketch);
+    let r = sys.solve(&mut e.sketch, SolveOpts::default());
+    assert_eq!(r.status, gcs_core::solve::BOUND_BROKEN);
+    assert!(sys.searched > 0 && sys.searched <= 100, "{} starts", sys.searched);
 }

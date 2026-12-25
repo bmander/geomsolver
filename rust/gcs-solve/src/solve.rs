@@ -382,6 +382,8 @@ impl System {
     fn solve_steered(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
         // a document solve over bounds starts where it may be steered back to (§9.6), and one
         // that fails is tried again from there (`RECOVERIES`)
+        self.rootless.clear();
+        self.searched = 0;
         let steers = opts.document()
             && (sk.constraints.iter().any(|c| c.bound.is_some()) || !sk.orientations.is_empty());
         let start = if opts.document() { sk.get_x() } else { Vec::new() };

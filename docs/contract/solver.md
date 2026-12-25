@@ -544,7 +544,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   starts with its points scattered about what the blocks before it placed, at their size, and its
   axes turned (a fixed `rng::Rng` stream per start) — each a DogLeg, else followed along the
   Newton homotopy `r(z) = (1 − t) r(start)` (`follow_block`, `HOMOTOPY_STEPS`); a drawing stating
-  no bound and no orientation has no root to search for. Constants read off the pose
+  no bound and no orientation has no root to search for. **A start that came to no root is not
+  tried again** (`System::rootless`): a steered solve searches a block once for each place it stands
+  a point, from the same scattered starts, and `start_key` is everything such a try depends on, to
+  the bit; a block with a row that keeps something between readings (`System::plain`) is tried
+  afresh (`a_bound_no_contact_meets_is_refused_without_trying_a_start_twice`). An envelope contact is
+  differentiated in the columns that move alone (`held::moved_jac`). Constants read off the pose
   (`CKind::reads_pose`) are refreshed before each block (`refresh_consts`) and put back for the
   polish. A steered solve whose crossings leave a bound or a stated orientation broken runs the
   pass from its start (not under `BlockMode::Off`). **A drawing is judged at its own size**: a failed document solve ending more
