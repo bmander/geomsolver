@@ -459,14 +459,11 @@ impl Pass<'_> {
     /// Every number written in `x`, with its calls written out.
     fn rewrite(&mut self, x: &mut (impl Wire + 'static), span: Span, place: &Place) {
         let mut at = span;
-        let mut presentation = false;
         x.each(&mut |any: &mut dyn Any| {
             if let Some(body) = any.downcast_mut::<Vec<Stmt>>() {
                 self.drop_held(body);
             } else if let Some(st) = any.downcast_mut::<Stmt>() {
                 at = st.span;
-                // a style's words are its own
-                presentation = matches!(st.kind, StmtKind::Style(_));
                 self.named(st, place);
             } else if let Some(v) = any.downcast_mut::<InstVal>() {
                 if let InstVal::Ref(r) = v {
@@ -495,10 +492,8 @@ impl Pass<'_> {
                     }
                 }
             } else if let Some(text) = any.downcast_mut::<String>() {
-                if !presentation {
-                    if let Some(t) = self.text(text, at, place) {
-                        self.quotes.insert(t.clone(), std::mem::replace(text, t));
-                    }
+                if let Some(t) = self.text(text, at, place) {
+                    self.quotes.insert(t.clone(), std::mem::replace(text, t));
                 }
             }
         });

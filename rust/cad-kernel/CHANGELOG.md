@@ -8,6 +8,73 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point's foot on a face family's wall is walked on with the wall's
+  curvature where sixty steps do not settle it: near the wall's centre of
+  curvature the walk stopped 5e-4 of the radius short, nine tenths of the
+  way there.
+- Two parallel edges a hair apart that leave one merged vertex are ordered
+  round it by the side each stands on: read each from its own end they tied,
+  and "a plane's pieces do not close".
+- A vertex cuts an edge standing as near it as the vertex's own edges were
+  measured off their faces: a pocket's corner a micrometre and a half off a
+  groove's line was passed by, and their cut refused.
+- A traced meeting with a sheet on either side (an extrusion, a
+  revolution, a blend, a family's wall, a net, an offset) is enclosed with
+  a proof, as one of two analytic surfaces is: a search through it was
+  read by the trace's own error bound, measured. So is a piece of any
+  trace a rounding or two long.
+- A rational spline, curve or net, is enclosed as closely across a knot
+  as many times over as its degree as beside it, where it is smooth there
+  (an ellipse's quarters): its rate held values no point near it has.
+- The proved bound on how far a mesh stands from its solid covers the
+  strips between a face's edges and the chords they are sampled by, and a
+  gap no two solids' faces are nearer than is proved from it
+  (`apart::faces_gap`, not yet on the public surface).
+- A STEP file's edge along a closed spline whose vertices stand either side
+  of the point the spline closes at, or both a hair before it, is read as
+  the stretch through that point: it was refused as running against its
+  curve.
+- A chamfer along a fitted sheet's edge, a helical tooth's end, is made in
+  seconds where it took minutes, and ends where its face does: it ran on
+  over the faces cut from the same sheet.
+- A face gear hobbed by a tapered worm is cut where one point of a contact
+  curve was lost between two instants tracked: a worm offset 29 mm was
+  refused ("a contact curve's points lost between two stations").
+- A tool swept in its own plane cuts the same region wherever it stands: a
+  gear with slight undercut, 40 mm from the world's origin, was refused as
+  folding back on itself, where at the origin it was built.
+- Exact faces tangent beside an edge that lies off one of them by the
+  tolerance are ordered round it by where they stand: a ball-end mill's
+  pass crossing the last one beside a joint of its moves was refused.
+- An edge crossing a surface a hair from its own end, where the end is not
+  on both of its faces' meetings with it, is cut at the crossing: a ball-end
+  mill's slide refused where it crossed the last one's wall beside a corner.
+- A Boolean of many small cuts takes about half the time: 270 poses of one
+  tool cut from a blank in 3.3 s, where it took 6.0.
+- A point on a B-spline sheet beside a corner it all but folds at is read
+  there: Newton's method came to it and never settled, and a foot elsewhere
+  on the sheet was given, one 10.7 mm off. A face gear hobbed by a worm of
+  25° flanks is cut, where it was refused.
+- The meter counts a curve's crossings of a surface as measured where the
+  surface's enclosure was measured (the wall a tool leaves where it touches
+  its own motion): they were counted proved, by the curve's alone.
+- A Boolean whose faces' meetings are traced gives the same bits on one core,
+  and in WebAssembly, as on several.
+- A rack's sheet is laid as far up its flank as the blank reaches, however thin
+  the blank is there: a flange between the heights the blank was asked at was
+  refused, and a hoop standing off a gear's rim was left whole where the rack
+  should have cut it, with nothing said.
+- A tool slid, turned or screwed through a blank is cut wherever the blank
+  reaches it, however thin the blank is along the tool's path: a wall thinner
+  than a 360th of a slide, or a degree of a turn, was left whole.
+- A point near an edge that bends one way and then the other is placed on
+  its right side: a bar sawn aslant read points up to 0.03 of its radius
+  inside it as outside, and a ball smaller than that, standing there, was
+  left out of a cut or counted over in a union, with no refusal. So in every
+  release before this one.
+- `Brep::placed` moves a solid by a rigid motion, or reflects it where the
+  motion does; `Rigid::reflects` says which.
+
 ## [0.43.0] - 2026-12-25
 
 - A STEP file's part carries curves beside its solid, a score or a bend
@@ -356,11 +423,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A ball rolls against a lip's line past the lip's end only from there to the
   end of the run: elsewhere the line crossed a run far from the edge, and the
   round there was built up to a quarter too small, in silence, or refused.
-- A point near an edge that bends one way and then the other is placed on
-  its right side: a bar sawn aslant read points up to 0.03 of its radius
-  inside it as outside, and a ball smaller than that, standing there, was
-  left out of a cut or counted over in a union, with no refusal. So in every
-  release before this one.
 
 ## [0.42.2] - 2026-12-22
 

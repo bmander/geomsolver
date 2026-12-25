@@ -25,6 +25,19 @@ The analytic snapshots are made of parts too (`GeneratedEnvelope::new`, `Trimmed
 `BoundaryVertex::new`, `JunctionVertex::new`, `SpatialEdge::new`, `SpatialFaceBoundary::new`).
 `tests/swept_faces.rs` is the gate.
 
+A prism's sheet under a motion in its section's plane (`swept::extruded`, a rack's) is cut and
+named the same way, by the side of the prism each stretch is a section of (`cutter::side_tag`; the
+prism read off a B-rep names each side by its face, `Cutter::sided`) (#904 C9): it was one face with
+no name, so `body.indexed[0].left` answered to nothing. A body built as **one sector turned round** is
+named as one built whole: each copy's cut faces under the placement that stands there
+(`Sector::keys`, `pattern::Built::rename`), where every copy had carried the sector's own
+placement, one tooth space's name on all of them. A copy's spline edges are cut
+to their stretch as its sheets are (`pattern::pattern`), an edge between two of a sheet's faces
+being drawn along the whole of the cutter's. A planar sweep's envelope and a planar
+subtraction's region are one surface over every side of the cutter: their faces are named by the
+cut alone, and what names one of the cutter's faces there is told which cannot be read
+(`BodyFaces::unnamed_over`). Gate: `rounds_on_swept.rs`, and the kernel's `swept_named.rs`.
+
 **A frame's joint is its motion** (#383 stage 3, [frames plan](../frames-plan.md)): a frame's
 `axis`, `ratio` and `advance` are minted where a reference names them (`Expansion::joints`, read in
 `program::entities` by `Sketch::mint_joint`: an `AxisE`, its direction seeded along z then by
@@ -131,7 +144,7 @@ old outputs; renames are atomic per file, not across files. Native-path tests mu
 mesh defects.
 
 **Planar generation (§6.15.1, #61):** `envelope(tool over t in (a, b), under: m, side:)` over a tool
-of the sheet (point/line/circle/arc/spline/formula curve) and a planar motion (`spins`, a turn about a
+of the sheet (point/line/circle/arc/spline/formula curve/traced curve) and a planar motion (`spins`, a turn about a
 point of a view, is `MotionDef::Turn`, a rotation square to its view in space) is a **curve**
 (`CurveBody::Envelope`, `program/generated.rs`, built with motions after the primitives, before
 constraints): `F = X_s × X_t = 0` in the tool parameter, `C`..`C''` exact by `taylor::Jet`s, `C'''`
@@ -158,7 +171,30 @@ built over the control points its spline had: a paste that loses one leaves the 
 `generation::a_spline_cam_cuts_its_conjugate` (a closed cam of 36 spans, 78 coordinates, against the
 formula it follows), `…::a_straight_spline_cuts_as_its_line`,
 `…::a_contact_on_a_spline_cams_cut_solves_its_control_point`, `…::a_spline_that_cannot_cut_is_refused`.
-A traced curve is still no tool.
+
+**A traced tool (#70):** `generate::Tool::Traced` reads a traced curve by solving its block at the place
+its root stands (`locus::tool`), its point and three derivatives exact by the implicit function; nothing
+is fitted or sampled. It is read on the branch it is drawn on: marched from its home, never solved from
+its seeds at the place. Where it is anchored — its home, and its pose, or for a body that states a rate
+the interval its march reaches over (`Sketch::trace_anchor`, one reading for a contact on the curve and
+for a profile it cuts) — is the drawing's, so the definition leaves it blank and `generate::posed` writes
+it wherever a profile is read (`Sketch::generated_flat`, `Generated::contact_consts`), and a cache of the
+profile is keyed by it. Its poses are carried from one place asked to the next under the contact's own
+key; a drawing's reading starts from none (`Work::drawn`), so what is drawn does not depend on what was
+asked before. A tool whose columns are known only once the drawing's rows are stated — a point followed
+along a parameter, a curve over a number left unknown — leaves its profile **waiting**: a curve of its
+own name, with an empty encoding (`Sketch::curve_ungenerated`), generated with the followed points'
+lowering (`generated::late`), before any relation held to it is stated; a face takes it for a whole loop
+meanwhile, and asks again of the solved curve. A relation held to a profile a followed point cuts is no
+row of that point's march (`Sketch::curve_through_followed`). Pasted, such a profile stays behind with
+the lowering. A profile drawn is one march: each sample's root is carried from the last's, in steps no
+longer than the march from the anchor takes (`generate::onward`), and only where that fails is it sought
+afresh. Gates: `generation::a_traced_coupler_curve_cuts_its_conjugate` (against the linkage solved by
+hand), `…::a_followed_coupler_curve_cuts_its_conjugate`, `…::a_traced_line_cuts_as_its_line`,
+`…::a_curve_traced_from_a_rate_cuts_as_what_it_is`,
+`…::a_contact_on_a_coupler_curves_cut_solves_its_link`,
+`…::a_coupler_curves_cut_is_one_wherever_its_linkage_stands`,
+`…::a_coupler_curves_cut_bounds_a_solid`, `…::a_followed_point_that_does_not_move_cuts_nothing`.
 
 **One engine for a prism's side (#70):** `side := surface(prism, edge: e)` names a prism's side
 too; its `envelope` under a motion keeping the prism's view is built with the drawing
@@ -172,6 +208,17 @@ rounding by `generation::the_kernels_planar_cut_is_the_generated_profiles`; edge
 joint (a round's end) as a convex corner with no fan, `swept_dispatch::a_smooth_joint_of_a_profile_is_a_convex_corner_with_no_fan`; convex corners as
 points over their fans, `generate::cut_at`, Hermite spans, extruded; `Family::in_frame`), else
 traced (`sweep::traced` kept to compare). `tests/extruded_envelope.rs`, `rack_cut.rs`.
+
+**A piece of a profile's cut is left off its sheet by proof, not by samples (#699):** the sheet runs
+over the pieces that reach the blank, and one is left out only where the blank's field proves its
+whole stretch clear (`swept::extruded::reaches`): the field is one-Lipschitz, so a patch of the
+sheet whose middle reads more than the patch reaches from it holds no point of the blank, and one
+not so proven is halved, to the fit's bar. The sheet's ends, and a helical one's rims, are held out
+of the blank the same way. (Asked at nine heights, a hoop standing between two of them kept its
+whole ring where the rack should have cut it, written with nothing said.)
+`swept_rack::a_rack_cuts_a_hoop_thinner_than_any_spacing_of_its_heights`,
+`rack_cut::a_flange_thinner_than_the_heights_a_flank_was_asked_at_is_cut`,
+`…::a_hoop_thinner_than_the_heights_a_flank_was_asked_at_is_not_left_whole`.
 
 **A helical rack's flank is its transverse envelope carried up a helix (#826):** an undrafted prism
 of lines and arcs whose extrusion leans along the rack's slide, under a slide seen from a turn (a
@@ -458,6 +505,18 @@ walk by walk, as F3 was: every walk and every screw's sheet the suite makes writ
 precision before and after, the same to the bit.  (Read through `Twist::body` and `Sinusoid::roots`
 instead, the walk moves by an ulp, and that alone turns three triangles of the whole turn's mesh over
 (`the_wheel_turned_once_leaves_its_shadow_all_round`): the mesher's, F4's to mend.)
+
+**A path through the blank is read by how far off the blank stands (#699):** whether a point of the
+characteristic reaches the blank is asked along its path (`constant_twist::reach`), and between two
+reads the path is proven clear: `dispatch::Blank::clear` says how far about a point none of the
+blank stands (the drawing's, its one-Lipschitz field), and the next read is that far on, the least
+step a 64th of the old one (a degree of turn, or a 360th of a slide). Read at those steps alone, a
+wall thinner than one was passed, the characteristic stopped short of what only that wall reached,
+and it was left whole. What a placement's checks took to be clear a later one must be clear within
+too, to be read alike (`admission::Reads::clear`). A blank that does not say is read by steps. The
+characteristic itself is still read at its rings: a wall thinner than their spacing along the tool
+is passed by. `swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
+`solid_sweeps_examples::a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it`.
 
 **The tool read from its B-rep (#721 F1, #828 F1a; `brep::swept::read`, `Tool::read(&Brep, scale)`):**
 the kernel reads a sweep's tool off the boundary it builds, by its faces' surfaces and the edges
@@ -3403,8 +3462,13 @@ apart and join the other way, so a piece stands in other company at one turn tha
 piece whose life ends beyond the reach has no wall there (`Folding::Gone`), one whose life ends within
 it is refused. **A piece is near the reach where any point of it is** (`Smooth::reaching`), read no
 farther apart than half the margin read past the reach: a corner of a stretch within the ring
-between two points read ended its walls open in the blank. Gates:
-`swept_smooth::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
+between two points read ended its walls open in the blank. **A curve's point lost from where it
+stood is sought from its neighbour** (`Smooth::threaded`): the seven points a contact curve is held
+by are each sought from where the station had them, then by a walk from the curve's end, then from
+the nearest of them found; only a curve no way runs along is refused (a worm offset 29 mm, one
+point of seven lost at an instant between two stations). Gates:
+`swept_smooth::a_contact_curve_is_followed_at_any_instant_between_two_stations`,
+`…::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
 `…::a_piece_is_followed_through_the_instant_its_root_is_on_a_vertex`,
 `…::a_piece_with_any_point_within_the_reach_is_read_as_reaching_it`, and whole, against the
 definition, `…::spiroids_off_the_nominal_are_hobbed_as_they_are_defined` (slow tier).
@@ -5999,7 +6063,10 @@ B-rep** (`Subtraction::read`, `Prismatic::along`): the plane is square to the fi
 faces' normals the motion keeps at five rolls (P1), and every face is a cap (a plane square to it),
 a side (a plane or a cylinder along it) or a leaning side (a plane, or a cone about a line along
 it), the sides across any one height leaning alike — by one draft, or none (Q1, refused naming the
-face and a point of it: a slanted cut, a side of a prism lying across the plane, a torus).  Its
+face and a point of it: a slanted cut, a side of a prism lying across the plane, a torus).  The
+plane is read about the tool's own middle, never the world's origin (#668): the region's tolerances
+are taken from how far the section reaches from it, so a cut is one cut wherever it stands
+(`swept_dispatch::a_racks_region_is_the_same_wherever_the_gear_stands`).  Its
 section at a height is the face the B-rep, cut there by a half-space (`build::kept`), leaves on the
 plane, read from the slab's side of a cap at a cap's own height; each loop's lines and arcs walked
 with the material on the left from the step on the tool's first face (each face told apart by its
@@ -6102,7 +6169,9 @@ of one placement about one axis (`solid::sector::indexing`), from a blank alike 
 built as one sector (`brep::sweep::sector`): its side runs midway across the gaps
 between neighbours' contacts (`sector::Boundary`, sliced by spheres about the blank's centres or
 planes square to the axis — a spiral tooth space turns most of a pitch, so no flat half-plane
-clears it), is read back against gaps and field, and with its pitch turn splits the blank (remade
+clears it; a contact on the border of two slices is read in both, so that a body gives the same side
+wherever it stands, #668: the kernel's `swept_sector::contacts_on_the_borders_of_slices_are_read_wherever_the_body_stands`),
+is read back against gaps and field, and with its pitch turn splits the blank (remade
 about the axis). Its material is turned and sewn (`brep::pattern`, no
 face intersected); a ring's pieces are moved into one period and split at the seam so rings close
 on an iso line. A failed premise builds whole and says why. Faces and volume are the whole

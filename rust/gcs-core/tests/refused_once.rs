@@ -107,8 +107,8 @@ keeper.base.bc round(r: 1mm) keeper.base.cd
     assert_eq!(lines, [20, 24, 25], "{diags:#?}");
     let root = &diags[0];
     assert_eq!(root.code, Code::E080, "{root:?}");
-    assert!(root.message.starts_with("`taken[0]` (where `cradle.ear.ab` and `cradle.ear.far` meet): its \
-        ball, of radius 8mm, is larger than "), "{root:?}");
+    assert!(root.message.starts_with("`taken[0][0]` (where `cradle.ear.ab` and `cradle.ear.far` meet): \
+        its ball, of radius 8mm, is larger than "), "{root:?}");
     for d in &diags[1..] {
         assert_eq!((d.code, d.cause), (Code::N080, Some(root.span)), "{d:?}");
         assert!(d.message.starts_with("not built: it is built on ") && d.message.contains("(20:1)"), "{d:?}");
@@ -142,7 +142,7 @@ fn no_piece_of_a_region_is_a_diagnostic() {
 }
 
 /// **A refusal names what the document reads, where the document made it** (#948): a key a
-/// block made is said by its path (`#71.0.#7.1.taken.round` is `taken[1].round`), an issue's
+/// block made is said by its path (`#71.u0.#7.1.taken.round` is `taken[1].round`), an issue's
 /// number is left alone; a name two rounds' pieces both go by places neither, so a refusal of one
 /// of them names it by its key (`Sketch::solid_said`), which places it; and the bullnose's root
 /// chamfered, its boss stood over the bullnose off the seam and the flat crossing the seam off its
@@ -151,10 +151,21 @@ fn no_piece_of_a_region_is_a_diagnostic() {
 #[test]
 fn a_refusal_is_said_at_its_round_by_the_names_the_document_reads() {
     use gcs_core::vocab::public_words;
-    assert_eq!(public_words("`#71.0.#7.1.taken.round` with `b1.post.rim` (#218): #3.0.cut"),
+    assert_eq!(public_words("`#71.u0.#7.1.taken.round` with `b1.post.rim` (#218): #3.0.cut"),
                "`taken[1].round` with `b1.post.rim` (#218): cut[0]");
     // a key inside a path is a copy's too, and a message is published through the same words
     assert_eq!(public_words("`p.#7.1.peg` and `#7.1.peg.far`"), "`p.peg[1]` and `peg[1].far`");
+    // a named round's piece goes by the round's name, a family's number and a set's surface by the
+    // words that wrote them
+    assert_eq!(public_words("`v.rim#17.0.#7.0.#9.1.taken` rim#17.0.filled.round rim#17.1.taken"),
+               "`v.rim.taken[0][1]` rim.filled.round rim[1].taken");
+    assert_eq!(public_words("(1 - #f0.s) * 2mm in plate.far#surface"), "(1 - s) * 2mm in plate.far.surface");
+    assert_eq!(public_words("`#s382` states 2 numbers"), "the set written here states 2 numbers");
+    assert_eq!(public_words("`#s166[0]` states 2 numbers"), "the set written here states 2 numbers");
+    // faces a file gives, which no path reaches, are counted by the body they are of
+    let faces = ["part.b.#given10", "part.b.#given6", "part.a.near", "part.b.#given6", "c.#given0"];
+    assert_eq!(gcs_core::vocab::faces_quoted(&faces),
+               ["2 faces of `part.b`", "`part.a.near`", "a face of `c`"]);
     let no_key = "a key `#12` is none, nor is #4's";
     assert_eq!(public_words(no_key), no_key);
     let src = include_str!("../../examples/rounds/bullnose.sv")

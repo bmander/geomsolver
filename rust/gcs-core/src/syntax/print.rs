@@ -8,7 +8,6 @@ use super::{
 use std::collections::{BTreeMap, BTreeSet};
 use crate::constraints::{CKind, Fixity, SpecKind};
 use crate::model::{EntKind, Field};
-use crate::style::Style;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PrintError {
@@ -220,6 +219,7 @@ pub fn render_flat(p: &mut Program) -> Result<&str, PrintError> {
     p.modules.clear();
     p.text = out;
     p.in_blocks.clear();
+    p.frames.clear();
     Ok(&p.text)
 }
 
@@ -300,30 +300,6 @@ fn write_stmt(out: &mut String, k: &StmtKind) {
         StmtKind::Decl(d) => write_decl(out, d),
         StmtKind::Relation(r) => write_relation(out, r),
         StmtKind::Branch(b) => out.push_str(&format!("branch({}, {})", b.key, b.value)),
-        StmtKind::Derived(d) => {
-            if let Some(n) = d.name.written() {
-                out.push_str(&n.text);
-                out.push_str(" := ");
-            }
-            out.push_str(if d.dims {
-                "dimensions"
-            } else if d.at.is_some() {
-                "section"
-            } else {
-                "view"
-            });
-            out.push('(');
-            write_ref(out, &d.solid);
-            if let Some(at) = &d.at {
-                out.push_str(", at: ");
-                write_ref(out, at);
-            }
-            out.push_str(") in ");
-            write_ref(out, &d.plane);
-            if !d.class.is_empty() {
-                out.push_str(&format!(" class {}", d.class.0.join(" ")));
-            }
-        }
         // the primitive, as only it is written (#783 P3): a body word is a relation
         StmtKind::SolidRel(r) => {
             let (or, not) = r.word.joined();
@@ -385,16 +361,6 @@ fn write_stmt(out: &mut String, k: &StmtKind) {
             }
         }
         StmtKind::Unit(n) => out.push_str(&format!("unit {}", n.text)),
-        StmtKind::Style(r) => {
-            out.push_str(&format!("style .{} {{ ", r.name.text));
-            let parts: Vec<String> = r
-                .props
-                .iter()
-                .filter_map(|k| style_prop_text(&r.style, k).map(|v| format!("{k}: {v}")))
-                .collect();
-            out.push_str(&parts.join("; "));
-            out.push_str(" }");
-        }
         StmtKind::Measured(m) => {
             if m.claim {
                 out.push_str("claim ");
@@ -855,16 +821,6 @@ fn sweep_parts(s: &Sweep) -> Vec<String> {
 }
 
 /// One property of a style, as a `style` block writes it.
-fn style_prop_text(s: &Style, prop: &str) -> Option<String> {
-    match prop {
-        "dash" => s.dash.as_ref().map(|d| d.iter().map(|&v| num(v)).collect::<Vec<_>>().join(" ")),
-        "width" => s.width.map(num),
-        "color" => s.color.clone(),
-        "display" => s.display.map(|d| d.as_str().to_string()),
-        _ => None,
-    }
-}
-
 /// `(center: p2)` — what a declaration says the thing is *made of*, or nothing when it names
 /// none of it. A slot holds a name, a `hint(…)` seed, or a solid's inline face.
 pub(crate) fn decl_args(d: &Decl) -> String {
@@ -1532,7 +1488,7 @@ fn rate_text(kind: CKind, args: &[Option<Arg>]) -> Option<String> {
 /// direction in the word that named it or as the reference it is, a plane's own word against the
 /// plane its first point is the origin of (`q distance(d, along: u) P`), and a level in its
 /// own word (`a level(up) b`) — the standard library's `a horizontal b` is a word a file must
-/// import, and a constraint written with it says so itself (`Constraint::word`).  The form is
+/// import, and a constraint written with it is described by it (`SourceMap::word_of`).  The form is
 /// the core's and is never written.  `None` for every other kind.
 fn ordinate_text(kind: CKind, args: &[Option<Arg>]) -> Option<String> {
     use crate::constraints::Toward;

@@ -86,7 +86,7 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                 return v;
             }
             // a body a file gives (#993): each of its faces, by the key no path writes
-            SolidDef::Given(g) => {
+            SolidDef::Given(g, _) => {
                 return (0..g.brep().faces().len()).map(crate::model::Given::face_name).collect();
             }
             // a face family's walls by its station face's edges (`family::wall_names`), as its
@@ -125,15 +125,23 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                 }
                 // a drawn face's prism (#1056): a side by each edge it is swept from, as a
                 // prism's; an edge no name was given goes by its set, as the kernel builds it
+                // a region over the faces of another body than the one listed (an edit's filling, a
+                // block raised on a given face) has faces of its own where it is built, each by
+                // the face it lies on (`term_face`)
+                let made = !super::reads_faces_of(sk, p, i);
                 let of = |t: &crate::model::RegionTerm| match t.shape {
                     crate::model::RegionShape::Section { face } => sk.faces.get(face as usize)
                         .map_or(Vec::new(), |f| f.boundaries().flat_map(|(_, n)| n.iter()
                             .map(|n| if n.is_empty() { t.name.clone() } else { n.clone() })).collect()),
+                    _ if made => vec![super::term_face(t)],
                     _ => vec![t.name.clone()],
                 };
-                let mut v: Vec<String> = terms.iter().flat_map(of)
-                    .filter(|n| !(reads && n.is_empty())).collect();
-                v.dedup();
+                let mut v: Vec<String> = Vec::new();
+                for n in terms.iter().flat_map(of) {
+                    if !(reads && n.is_empty()) && !v.contains(&n) {
+                        v.push(n);
+                    }
+                }
                 return v;
             }
             _ => {}
@@ -211,11 +219,13 @@ pub fn one_body_of(sk: &Sketch, a: (usize, &str), b: (usize, &str))
 }
 
 /// Whether segment `written` of a face path names segment `mine` of a face's name: the same, or
-/// `mine` a copy of it (`drill` names `drill[1]`; `drill[1]` names only itself).
+/// `mine` a copy of it (`drill` names `drill[1]` and `drill[0][1]`; `drill[1]` names only itself,
+/// never a nested copy's `drill[1][0]`, [0.322]).
 pub fn same_step(written: &str, mine: &str) -> bool {
     let copy = |k: &str| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit());
-    written == mine || mine.strip_prefix(written).and_then(|r| r.strip_prefix('['))
-        .and_then(|r| r.strip_suffix(']')).is_some_and(copy)
+    written == mine || (!written.ends_with(']') && mine.strip_prefix(written)
+        .and_then(|r| r.strip_prefix('[')).and_then(|r| r.strip_suffix(']'))
+        .is_some_and(|r| r.split("][").all(copy)))
 }
 
 /// The solids that read body `i`'s faces, and those of each layer it stands on (a stock of its

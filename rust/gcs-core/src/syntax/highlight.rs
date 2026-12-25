@@ -33,8 +33,8 @@ pub enum Tint {
     Seed,
     /// The `==` constraint operator.
     Claim,
-    /// `class centerline`, and the `.centerline` a `style` block names — presentation, which is
-    /// a different statement from what the drawing is and reads as one
+    /// `class centerline`, and the `.centerline` a drawing's `style` names — presentation, which
+    /// is a different statement from what the drawing is and reads as one
     Class,
     /// `sqrt`, `pi`, `length(…)` — what an expression knows before the document says anything:
     /// `expr`'s functions, constants and measurements
@@ -69,7 +69,7 @@ impl Tint {
 enum Next {
     /// begins a statement, so it is the word that says what the statement *is*
     Start,
-    /// names a class: every plain word after `class`, and the one a `style` block declares
+    /// names a class: every plain word after `class`
     Class,
     /// names the document's unit: the one word after `unit`
     Unit,
@@ -115,9 +115,6 @@ pub(super) fn tints(toks: &[(Tok, Span)]) -> Vec<Option<Tint>> {
     // seed and every other number is not — the whole of §4.3's lexical rule, and the reason the
     // colouring can say which numbers a solve may rewrite without elaborating anything.
     let mut hint = 0i32;
-    // and how deep inside a `style .name { … }` block, whose body is `property: value` pairs
-    // rather than statements
-    let mut style = 0i32;
     // how deep inside an `integral(…)`, and whether its `over` has been passed: the names after
     // it are the binders the integrand reads (`over (p, t)`)
     let mut integral = 0i32;
@@ -173,11 +170,6 @@ pub(super) fn tints(toks: &[(Tok, Span)]) -> Vec<Option<Tint>> {
             Tok::P(')') | Tok::P(']') if hint > 0 => hint -= 1,
             Tok::Nl => hint = 0,
             _ => {}
-        }
-        if matches!(t, Tok::Ident(w) if w == "style") && at == Next::Start {
-            style = 1;
-        } else if matches!(t, Tok::P('}')) && style > 0 {
-            style = 0;
         }
         // a scenario's body holds no braces of its own, so its `}` is the one that ends it
         if matches!(t, Tok::Ident(w) if w == "scenario") && at == Next::Start {
@@ -247,13 +239,8 @@ pub(super) fn tints(toks: &[(Tok, Span)]) -> Vec<Option<Tint>> {
         if at == Next::Start && !matches!(t, Tok::P('{') | Tok::P('}')) && !modifier {
             at = Next::Word;
         }
-        // a `style` block's body is `property: value` pairs, not statements: the brace above
-        // reset the state to `Start`, where `dash:` would read as an instance
-        if matches!(t, Tok::P('{')) && style > 0 {
-            at = Next::Word;
-        }
-        // nor is a group's (`dims := {width: 20mm}`): its members are labelled values, as a
-        // group's written in place as a member is (`{cyl: {bore: 16mm}}`)
+        // a group's body is no statements (`dims := {width: 20mm}`): its members are labelled
+        // values, as a group's written in place as a member is (`{cyl: {bore: 16mm}}`)
         if matches!(t, Tok::P('{')) && matches!(prev, Some(Tok::Define) | Some(Tok::P(':'))) {
             at = Next::Word;
         }
@@ -377,10 +364,6 @@ fn tint_start(
     }
     if w == "use" {
         return (Some(Tint::Word), Next::Module);
-    }
-    // `style .construction { … }` — the class it names is the thing it declares
-    if w == "style" {
-        return (Some(Tint::Word), Next::Class);
     }
     // `unit mm` — the word, and the unit it names (spec §3.3)
     if w == "unit" {
@@ -532,13 +515,11 @@ fn tint_inner(
             None => (Some(Tint::Relation), Next::Word),
         };
     }
-    let at_marker = matches!(toks.get(j).map(|(t, _)| t), Some(Tok::Arrow));
     // `p distance(5) level`, `level` a name the file declares: the operand, as the parser reads it
     if named_at_line_end(toks, i) {
         return (None, Next::Word);
     }
-    if (next_word.is_some() || at_line_end || at_marker) && joint_word(w) {
-        // `at_marker` is the far-side marker: `A -> equal -> B`
+    if (next_word.is_some() || at_line_end) && joint_word(w) {
         return (Some(Tint::Relation), Next::Word);
     }
     // `centre right_of(d: 5) o` — a word this file defines or imports, between operands

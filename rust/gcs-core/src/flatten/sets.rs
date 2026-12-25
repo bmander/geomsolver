@@ -55,6 +55,9 @@ struct BodyShape {
     numbers: Vec<usize>,
     /// The statements using another set (`may_use`), by index.
     uses: Vec<usize>,
+    /// Whether a block of the body (`repeat a in kept { p in a.side }`) bounds a number or says its
+    /// point is inside or outside something: conditions of the set beside its own statements'.
+    blocks: bool,
     /// Whether the body says which way its point turns about two others (`ccw`, `cw`): a condition
     /// of its own beside whatever number it states (#109).
     turns: bool,
@@ -79,8 +82,8 @@ impl BodyShape {
         // number of this one's; a distance from one is (`std.sets.Offset`'s body)
         let side_of_another = |w: &Written| reaches(w) && w.bound().is_some();
         BodyShape {
-            region: body.iter().filter_map(written_of).any(|w| w.states_bound())
-                || body.iter().any(measured),
+            region: body.iter().any(bounds),
+            blocks: body.iter().any(|st| matches!(st.kind, StmtKind::Block(_)) && bounds(st)),
             relations: indices(&|st| matches!(st.kind, StmtKind::Relation(_)) || measured(st)),
             // a bound on measurements is a number of this one's, a bound already (#183 F3)
             numbers: indices(&|st| measured(st)
@@ -92,6 +95,16 @@ impl BodyShape {
             beside: None,
             side_of: side_of(lit),
         }
+    }
+}
+
+/// Whether a statement of a set's body bounds a number, or says its point is inside or outside
+/// something: itself, or, a block, by one it repeats.
+fn bounds(st: &Stmt) -> bool {
+    match &st.kind {
+        StmtKind::Block(b) => b.stmts().any(bounds),
+        StmtKind::Measured(_) => true,
+        _ => written_of(st).is_some_and(|w| w.states_bound()),
     }
 }
 
@@ -258,6 +271,21 @@ struct Reached {
     depth: usize,
     worded: Worded,
     set: String,
+}
+
+impl SetState<'_> {
+    /// The solid `by`, or a point of it, is made with the set `set`: every instance making the set
+    /// and not `by`, however deep each stands, is noted by what its names start with
+    /// (`SourceMap::made_of`).  An instance that is itself a set is one.
+    pub(super) fn made_with(&mut self, set: &str, by: &str) {
+        let own = format!("{set}.");
+        for (k, _) in own.match_indices('.') {
+            let instance = &own[..=k];
+            if !by.starts_with(instance) && !self.made_of.contains(instance) {
+                self.made_of.insert(instance.to_string());
+            }
+        }
+    }
 }
 
 impl<'a> Walk<'a> {
@@ -496,6 +524,7 @@ impl<'a> Walk<'a> {
                 }
                 self.aside.held = next.len() + rest.len();
                 let su = self.set_use_of(st, rel, path, sc, found);
+                self.note_made_of(&su, &alias);
                 // one set touched at a point: by a plane, the one thing that can be
                 let touch = !pair && su.w.word.text == "tangent" && !su.w.args.is_empty();
                 if pair {
@@ -648,6 +677,9 @@ impl<'a> Walk<'a> {
                     Some((abs, rest)) if rest.is_empty() => {
                         if !self.sets.binders.contains_key(&abs) {
                             self.sets.probes.push(abs.clone());
+                            if self.sets.of_solids.contains(&owner) {
+                                self.sets.of_solids.insert(abs.clone());
+                            }
                             self.sets.binders.insert(abs, (group.clone(), owner.clone()));
                         }
                     }
@@ -716,11 +748,9 @@ impl<'a> Walk<'a> {
         let [p, s] = w.ops.as_slice() else { return None };
         // the point a region solid reads (its probe, or one a complement made): a drawn point
         // outside such a set is refused as ever, since no one root of it is outside
-        let read = self.look(alias).raw(p, sc)
-            .is_some_and(|(p, rest)| rest.is_empty() && self.sets.probes.contains(&p));
-        if !read {
-            return None;
-        }
+        let point = self.look(alias).raw(p, sc)
+            .filter(|(p, rest)| rest.is_empty() && self.sets.probes.contains(p))
+            .map(|(p, _)| p)?;
         let (abs, rest) = self.look(alias).raw(s, sc)?;
         if !rest.is_empty() {
             return None;
@@ -737,6 +767,9 @@ impl<'a> Walk<'a> {
         let key = format!("{}{local}", sc.prefix());
         self.names.insert(key.clone());
         self.sets.probes.push(key.clone());
+        if self.sets.of_solids.contains(&point) {
+            self.sets.of_solids.insert(key.clone());
+        }
         let at = st.span;
         let mut out = Vec::new();
         let point = probe(key, Span::at(at.lo as usize));
@@ -947,6 +980,17 @@ impl<'a> Walk<'a> {
             span: w.word.span,
         };
         SetUse { u: Use { st, rel, path, scope: sc, at: w.word.span }, w, found, worded }
+    }
+
+    /// A use of a set at a solid's point, noted as what the solid is made of
+    /// (`SetState::made_with`).
+    fn note_made_of(&mut self, su: &SetUse, alias: &BTreeMap<String, String>) {
+        let [(k, set)] = su.found.as_slice() else { return };
+        let Some(point) = su.w.ops.get(1 - *k).filter(|_| set.contains('.')) else { return };
+        let Some((point, rest)) = self.look(alias).raw(point, su.u.scope) else { return };
+        if rest.is_empty() && self.sets.of_solids.contains(&point) {
+            self.sets.made_with(set, &point);
+        }
     }
 
     /// Whether a use cannot place the point it reads its sets' bodies at (`placed`) — a claim,
@@ -1655,8 +1699,15 @@ fn region_body(
         "`{name}` is where several things hold, and what is outside it is where any one fails: a \
          choice of root, not a region `outside` can say"
     );
-    // a bound and a turn are two conditions, and outside them either fails (#109)
-    if shape.turns && side == Cmp::Ge && shape.relations.len() > 1 {
+    // a bound and a turn are two conditions, and outside them either fails (#109); so are a bound
+    // of its own and a side of another set, `{ q | q in U; q distance(<= 5mm) b }`, where turning
+    // the bound alone would keep `q in U`
+    let sided = shape.uses.iter().filter_map(|&i| written_of(&body[i])).any(|w| w.bound().is_some());
+    if side == Cmp::Ge && shape.relations.len() > 1 && (shape.turns || sided && dims.len() == 1) {
+        return Err(several());
+    }
+    // and what a block bounds is as many as it runs over
+    if shape.blocks && side == Cmp::Ge {
         return Err(several());
     }
     // every number a bound already: `inside` is where all of them hold, as written
@@ -1677,7 +1728,7 @@ fn region_body(
         }
     }
     let [i] = dims[..] else {
-        let uses = !shape.uses.is_empty();
+        let uses = !shape.uses.is_empty() || shape.blocks;
         return match (dims.len(), uses, side) {
             (0, true, Cmp::Le) => Ok(()),
             (0, true, _) => Err(several()),

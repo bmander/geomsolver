@@ -115,35 +115,48 @@ fn plate(of: &str,d: &Drawn,off: f64,g: [P;2]) -> Result<f64,String> {
 /// **The drawings of `c5.py`** (#976's generator): the groove's end on the pocket's end's own circle and
 /// the clip tangent to both (`coax`), the groove's end tangent to the pocket's (`tan`) or to its side
 /// (`tan2`), its side tangent to the pocket's end where the clip cuts it off (`side`).
-/// Every turn is cut right but those `refused`, where the rounding leaves the drawing itself a
-/// feature some tens of tolerances wide at the tangency (a strip of a wall 1.9 micrometres wide, two
-/// walls crossing four micrometres deep): those are refused, or cut right.
-fn every_turn(decimals: i32,solved: bool,refused: &[(&str,i32)]) {
+/// Each of `turns` is cut right but those `refused`, where the rounding leaves the drawing itself a
+/// feature some tens of tolerances wide at the tangency (two edges some micrometres apart, one at
+/// one end and two at the other). **The list only shrinks**: a turn not on it is refused no more,
+/// and one on it that is cut is taken off.
+fn turned(turns: impl Iterator<Item=i32>+Clone,decimals: i32,solved: bool,refused: &[(&str,&[i32])]) {
     let half = 18.*PI;
     let pocket = |cut: f64| 120000.-10.*(360.+half+cut);
     let docs = [("coax",-6.,[[30.,30.],[30.,-20.]],pocket(half)-4.*(360.+half-half-36.-0.5*half)),
         ("tan",-6.,[[18.,30.],[-20.,30.]],pocket(half)-4.*(216.+half)),
         ("side",0.,[[24.,80.],[24.,-20.]],pocket(0.)-4.*720.),
         ("tan2",0.,[[30.,42.],[30.,90.]],pocket(0.)-4.*(216.+half))];
-    for (name,off,g,want) in docs { for turn in (3..45).step_by(3) {
+    let listed = |name: &str,turn: i32| refused.iter().any(|&(n,t)| n == name && t.contains(&turn));
+    let mut wrong: Vec<String> = Vec::new();
+    for (name,off,g,want) in docs { for turn in turns.clone() {
         let v = match plate(name,&Drawn {turn:(turn as f64).to_radians(),decimals,solved},off,g) {
             Ok(v) => v,
-            Err(why) => { assert!(refused.contains(&(name,turn)),"{why}"); continue }
+            Err(why) => { if !listed(name,turn) { wrong.push(why) } continue }
         };
+        if listed(name,turn) { wrong.push(format!("{name} at {turn} degrees to {decimals} decimals is cut: take it off the list")) }
         // (every wall moved by half the last decimal in each coordinate: about 8000 mm² of them)
         let within = 8e3*0.5f64.sqrt()*10f64.powi(-decimals)+1e-6;
         assert!((v-want).abs() < within,"{name} at {turn} degrees to {decimals} decimals: {v}, not {want}");
     } }
+    assert!(wrong.is_empty(),"{}",wrong.join("\n"));
 }
 
+/// Every third turn of an eighth.
+fn every_turn(decimals: i32,solved: bool) { turned((3..45).step_by(3),decimals,solved,&[]) }
+
 #[test]
-fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4,false,&[]); every_turn(4,true,&[]) }
+fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4,false); every_turn(4,true) }
+/// **At five decimals, every whole degree** (a corner is some micrometres off its tangency there, about
+/// as far as a vertex reaches): the turns still refused, by name.
 #[test]
-fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() { every_turn(5,false,&[("coax",9)]); every_turn(5,true,&[]) }
+fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() {
+    turned(1..90,5,false,&[("coax",&[9,38,52]),("side",&[5,19,22,68,71,85]),("tan2",&[5,57,61,71,77])]);
+    turned(1..90,5,true,&[("coax",&[31,38,52]),("side",&[7,31,32,58,59,83]),("tan2",&[19,32,58])]);
+}
 #[test]
-fn a_wall_grazed_as_a_drawing_to_six_decimals_leaves_it_is_cut() { every_turn(6,false,&[]); every_turn(6,true,&[]) }
+fn a_wall_grazed_as_a_drawing_to_six_decimals_leaves_it_is_cut() { every_turn(6,false); every_turn(6,true) }
 #[test]
-fn a_wall_grazed_as_a_drawing_to_seven_decimals_leaves_it_is_cut() { every_turn(7,false,&[]); every_turn(7,true,&[]) }
+fn a_wall_grazed_as_a_drawing_to_seven_decimals_leaves_it_is_cut() { every_turn(7,false); every_turn(7,true) }
 
 /// **The issue's own four documents**, at their turns and to five decimals.
 #[test]
@@ -165,4 +178,35 @@ fn two_walls_crossing_at_two_corners_meet_at_both() {
         let within = 8e3*0.5f64.sqrt()*10f64.powi(-decimals);
         assert!((v-want).abs() < within,"{turn} degrees to {decimals} decimals: {v}, not {want}");
     } } }
+}
+
+/// **Two corners farther apart than a vertex reaches stay two, whatever one was measured off**: two
+/// wedges side by side whose feet meet in one corner, there merged from a hair farther apart than the
+/// next step reaches, and whose backs stand a hair farther apart still (what two runs of a rim's
+/// chamfer leave either side of a flat, their inner corners on one meridian, geomsolver's
+/// `curved_ends::a_keyed_bore_and_flats_are_rimmed_together`). Joined to a body far off, the backs'
+/// corners end edges measured as far off as the feet were merged from, farther than they stand apart:
+/// taken for one by that, the wedges' ends closed up and the solid lost their sliver.
+#[test]
+fn two_corners_a_merged_ones_gap_apart_stay_two() {
+    let q = [[-100.,-60.],[-90.,-60.],[-90.,60.],[-100.,60.]];
+    let far = lifted((0..4).map(|i| line(q[i],q[(i+1)%4])).collect(),[0.,10.]);
+    let tol = tolerance(200.);
+    let (foot,back) = (0.5*1.03*8.*tol,0.5*1.07*8.*tol);
+    let wedge = |s: f64| {
+        let q = [[74.,s*foot],[75.,s*back],[75.,s*8.],[74.,s*8.]];
+        let n = if s > 0. { [0,1,2,3] } else { [0,3,2,1] };
+        let block = lifted((0..4).map(|i| line(q[n[i]],q[n[(i+1)%4]])).collect(),[0.,1.]);
+        // under the plane rising from the foot to the back's top
+        let c = [[74.,-9.,0.],[76.,-9.,0.],[76.,-9.,2.]];
+        let edges = (0..3).map(|i| ProfileEdge::Line {a:c[i],b:c[(i+1)%3]}).collect();
+        let under = prism(&Profile {names:vec![],origin:c[0],normal:[0.,1.,0.],loops:vec![edges]},0.,18.).unwrap();
+        combined_written(&block,None,&under,Op::Common,0.).unwrap().0
+    };
+    let (a,b) = (wedge(-1.),wedge(1.));
+    let two = combined_written(&a,None,&b,Op::Union,1.05*tol).unwrap().0;
+    let all = combined_written(&two,None,&far,Op::Union,tol).unwrap_or_else(|e| panic!("{e}")).0;
+    let want = volume(&a)+volume(&b)+volume(&far);
+    assert!((volume(&all)-want).abs() < 1e-9*want,"{} of {want}",volume(&all));
+    assert_eq!(all.vertices().len(),two.vertices().len()+far.vertices().len());
 }

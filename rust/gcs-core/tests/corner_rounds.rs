@@ -487,7 +487,7 @@ fn the_shipped_handle_is_dimensioned_over_its_rounds() {
     assert!(gestures::volume(&g, "handle") > 0.0);
 }
 
-/// **A round beside an arc declared elsewhere** (#948): `re -> round(r: 18mm) -> tl`, `re` an
+/// **A round beside an arc declared elsewhere** (#948): `re -> round(r: 18mm) tl`, `re` an
 /// arc declared before it.  The parser cannot know `re`'s kind, so it writes the round's arc from
 /// `re.p2`, which an arc has none of: said at line 1, column 1, then each row of the round over
 /// an arc never built, by its key.  Now said once, at the round, by the name written there, and
@@ -498,7 +498,7 @@ fn a_round_from_an_arc_declared_elsewhere_is_said_once_at_the_round() {
         p1 := point hint((80, -60))\n  p2 := point hint((80, 60))\n  fix(y == -60mm) p1\n\
         fix(y == 60mm) p2\n  p3 := point\n  fix((-80, 60)) p3\n\
         re := arc(center: o, start: p1, end: p2) hint(r: 100)\n  radius(100mm) re\n\
-        tl := line(p2, p3)\n  re -> round(r: 18mm) -> tl\n}\n";
+        tl := line(p2, p3)\n  re -> round(r: 18mm) tl\n}\n";
     let (prog, errs) = crate::common::parse(src);
     assert!(errs.is_empty(), "{errs:?}");
     let e = gcs_core::program::elaborate(&prog);
@@ -955,4 +955,193 @@ fn the_shipped_arched_window_rounds_its_jambs_into_its_arch() {
     let g = gestures::build(&src);
     let (v, want) = (gestures::volume(&g, "panel"), 20.0 * (300.0 * 300.0 - area));
     assert!((v - want).abs() <= 1e-9 * want, "{v} against {want}");
+}
+
+/// A rack's tooth of `shaft_drive/gears.sv` in the front plane, its corners placed by relations
+/// alone — ordinates, the flanks' angles and the points they cross the pitch line at — and `HINTS`
+/// or nothing where each is declared, `PAD` before it all, its loop `WALK`ed either way round.
+const RACK: &str = "use std
+use std.solids
+in std.front {
+PAD
+o := point
+fix((0, 0)) o
+i1 := point
+fix((10, 0)) i1
+construction radial := line(o, i1)
+pr := point
+pl := point
+fix((15, 1.2)) pr
+fix((15, -1.2)) pl
+t0 := point H0
+t1 := point H1
+t2 := point H2
+t3 := point H3
+o distance(13, along: u) t0
+o distance(13, along: u) t1
+o distance(18, along: u) t2
+o distance(18, along: u) t3
+WALK
+pr coincident right
+pl coincident left
+outline := face(tip, k1, right, back, left, k0)
+}
+tooth := solid(std.solids.Prism(outline, from: 0, to: 5))
+";
+
+/// `RACK` walked round one way or the other, seeded or not, after `pad` points of no matter to it:
+/// each moves every point that follows to another start of `program::scatter`.
+fn rack(ccw: bool, seeded: bool, pad: usize) -> String {
+    let walk = if ccw {
+        "(back := line(t3, t2)) -> (right := line(t2, t1)) -> (k1 := round(r: 0.4))
+  (tip := line(t1, t0)) -> (k0 := round(r: 0.4)) (left := line(t0, t3)) -> close
+radial angle(200deg) right
+radial angle(-20deg) left"
+    } else {
+        "(tip := line(t0, t1)) -> (k1 := round(r: 0.4)) (right := line(t1, t2)) ->
+  (back := line(t2, t3)) -> (left := line(t3, t0)) -> (k0 := round(r: 0.4)) close
+radial angle(20deg) right
+radial angle(160deg) left"
+    };
+    let hints = ["(13, -0.5)", "(13, 0.5)", "(18, 2.3)", "(18, -2.3)"];
+    let mut text = RACK.replace("WALK", walk).replace("PAD", &(0..pad)
+        .map(|i| format!("pad{i} := point\nfix(({i}, -50)) pad{i}\n")).collect::<String>());
+    for (i, h) in hints.iter().enumerate() {
+        let hint = if seeded { format!("hint({h})") } else { String::new() };
+        text = text.replace(&format!(" H{i}"), &if seeded { format!(" {hint}") } else { hint });
+    }
+    text
+}
+
+/// **A corner nothing seeded turns as the statements put it** (#904 B14).  A round read its turn
+/// off where its corner was scattered, so a figure whose relations place every corner broke the
+/// orientation the round then stated.  From many starts, walked either way, it is the drawing
+/// its hints gave.
+#[test]
+fn a_rounded_corner_its_relations_place_needs_no_seed() {
+    for ccw in [true, false] {
+        let hinted = solved(&build(&rack(ccw, true, 0)));
+        for pad in 0..24 {
+            let e = build(&rack(ccw, false, pad));
+            assert!(e.ok(), "{:?}", e.diags);
+            let mut sk = solved(&e);
+            assert_eq!(dof(&mut sk), 0);
+            for (got, want) in arcs(&sk).iter().zip(arcs(&hinted)) {
+                assert!(near(got.0, want.0) && near(got.1, want.1) && near(got.2, want.2),
+                        "ccw {ccw}, {pad} before it: {got:?} against {want:?}");
+            }
+        }
+    }
+}
+
+/// A corner whose turn its statements leave open takes the one its seed says, either way; with no
+/// seed it is one of the two, the round inside it, from any start.
+#[test]
+fn a_hint_chooses_a_turn_the_statements_leave_open() {
+    let bent = |pad: usize, hint: &str| format!("use std
+in std.front {{
+{}a := point
+c := point
+fix((0, 0)) a
+fix((40, 0)) c
+b := point{hint}
+a distance(25) b
+b distance(25) c
+(up := line(a, b)) -> (k := round(r: 3)) (down := line(b, c))
+}}
+", (0..pad).map(|i| format!("pad{i} := point\nfix(({i}, -50)) pad{i}\n")).collect::<String>());
+    // the corner's height, its round's centre 5/4 of a radius toward the line through a and c
+    let height = |src: &str| {
+        let e = build(src);
+        let sk = solved(&e);
+        let b = at(&sk, ent(&e, "b").i() as u32);
+        let k = arcs(&sk)[0];
+        assert!((b.1.abs() - 15.0).abs() < 1e-9, "{b:?}");
+        assert!((k.0.1 - 11.25 * b.1.signum()).abs() < 1e-9, "{b:?}: {k:?}");
+        b.1
+    };
+    assert!(height(&bent(0, " hint((20, 10))")) > 0.0);
+    assert!(height(&bent(0, " hint((20, -10))")) < 0.0);
+    for pad in 0..12 {
+        height(&bent(pad, ""));
+    }
+}
+
+/// **The shaft drive's gears need no seeds** (#904 B14): `gears.sv`, whose rack's corners its
+/// ordinates and flanks place, and `planetary.sv` over it, solved with their corners' hints taken
+/// out, stand where they do with them — the gears from several starts.
+#[test]
+fn the_shaft_drives_gears_solve_with_no_hint_at_their_corners() {
+    let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples/shaft_drive");
+    let bare = |text: String| {
+        let mut hints = 0;
+        let out: String = text.lines().map(|l| match l.split_once(" := point hint(") {
+            Some((name, _)) if ["t0", "t1", "t2", "t3"].contains(&name.trim()) => {
+                hints += 1;
+                format!("{name} := point\n")
+            }
+            _ => format!("{l}\n"),
+        }).collect();
+        assert_eq!(hints, 4);
+        out
+    };
+    let stood = |source: &str, seeded: bool| {
+        let mut e = fixtures::read_beside(source, &base, &mut |name, text| match name {
+            "gears" if !seeded => bare(text),
+            _ => text,
+        });
+        assert!(e.ok(), "{:?}", e.diags);
+        let r = gcs_core::solve::solve(&mut e.sketch, Default::default());
+        assert!(r.success, "{r:?}");
+        e
+    };
+    let same = |a: &gcs_core::program::Elaborated, b: &gcs_core::program::Elaborated| {
+        assert_eq!(a.sketch.arcs.len(), b.sketch.arcs.len());
+        for (i, (p, q)) in arcs(&a.sketch).into_iter().zip(arcs(&b.sketch)).enumerate() {
+            assert!(near(p.0, q.0) && near(p.1, q.1) && near(p.2, q.2), "arc {i}: {p:?}, {q:?}");
+        }
+    };
+    let text = |name: &str| std::fs::read_to_string(base.join(name)).unwrap();
+    let gears = text("gears.sv");
+    let hinted = stood(&gears, true);
+    assert!(!hinted.sketch.rounds.is_empty());
+    for pad in 0..5 {
+        // points before the gear's own, each moving where every later one starts
+        let pads: String = (0..pad)
+            .map(|i| format!("  pad{i} := point\n  fix(({i}mm, -50mm)) pad{i}\n")).collect();
+        let at = "use std.motion (spins, slides)\n";
+        assert!(gears.contains(at));
+        let padded = gears.replace(at, &format!("{at}in std.front {{\n{pads}}}\n"));
+        same(&stood(&bare(padded), true), &hinted);
+    }
+    let planetary = text("planetary.sv");
+    same(&stood(&planetary, false), &stood(&planetary, true));
+}
+
+/// A side whose angle is read in space, against an axis of the frame, reads its own ends' points
+/// there: with its corner unseeded, the figure without the round is solved over the same points
+/// (`benchy/hull.sv`'s gunwale, its corners' hints taken out, ended the program).
+#[test]
+fn a_round_beside_a_side_read_in_space_needs_no_seed() {
+    for pad in 0..12 {
+        let pads: String =
+            (0..pad).map(|i| format!("pad{i} := point\nfix(({i}, -50)) pad{i}\n")).collect();
+        let e = build(&format!("use std
+in std.front {{
+{pads}a := point
+c := point
+fix((0, 0)) a
+fix((40, 0)) c
+b := point
+a distance(20, along: u) b
+(up := line(a, b)) -> (k := round(r: 3)) (down := line(b, c))
+std.x angle(45deg) up
+}}
+"));
+        let sk = solved(&e);
+        let (b, k) = (at(&sk, ent(&e, "b").i() as u32), arcs(&sk)[0]);
+        assert!(near((b.0, b.1.abs()), (20.0, 20.0)), "{pad}: {b:?}");
+        let want = (20.0 - 3.0 * 2f64.sqrt()) * b.1.signum();
+        assert!(near(k.0, (20.0, want)), "{pad}: {k:?}");
+    }
 }

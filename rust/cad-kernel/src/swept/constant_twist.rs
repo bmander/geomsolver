@@ -109,6 +109,9 @@ const LEAST_SPREAD: f64 = 1e-3;
 /// How far apart, in turns of the screw, a point's path through the blank is read: a slide's, in
 /// the same number of steps across the stretch of the roll that passes the blank's heights.
 const PATH_STEP: f64 = 1./360.;
+/// How many times finer than `PATH_STEP` a path is read where the blank says how far off it stands
+/// (`Ask::clear`) and stands nearer than that.
+const FINER: usize = 64;
 /// How far apart, in radians, two faces' normals turn where they meet for the join to be a corner,
 /// with a fan between them: below it the profile is smooth there (a circle's own ends, a tangent
 /// drawn to within the solve's tolerance).
@@ -261,6 +264,9 @@ pub struct Ask<'a> {
     /// How far from the screw's axis the blank reaches, where known: a point farther never enters.
     pub radius: Option<f64>,
     pub inside: &'a (dyn Fn(V) -> bool+Sync),
+    /// How far about a point none of the blank stands, proven (`dispatch::Blank::clear`), where the
+    /// blank says.
+    pub clear: &'a (dyn Fn(V) -> Option<f64>+Sync),
     /// Whether the tool's caps are walked: a prism standing alone or placed, its profile one loop,
     /// whose cap may reach the blank (#684 AE; the solver's admission reads which).
     pub caps: bool,
@@ -1312,6 +1318,11 @@ pub fn outward(tool: &dyn Material,p: V,n: V) -> V {
 /// degree of turn apart (a slide's, `1/PATH_STEP` steps along) over the stretch of the roll that
 /// passes the blank's heights (`Screw::passing`). A turn keeps a point at its height and its
 /// radius, so one that stands beyond the blank in either never enters it.
+///
+/// **Between its reads the path is proven clear, not taken to be** (#699): where the blank says how far off it
+/// stands, the next read is that far on, and the least step is `FINER` times finer than those. A
+/// path read by steps alone passed a wall thinner than one of them (a slide's, of a 360th of the
+/// blank's length), and the characteristic stopped short of what only that wall reached.
 fn reach(family: &Trajectory,screw: &Screw,p: V,ask: &Ask) -> Option<f64> {
     if ask.radius.is_some_and(|r| screw.radius(p) > r) { return None }
     let [lo,hi] = match ask.heights {
@@ -1321,8 +1332,21 @@ fn reach(family: &Trajectory,screw: &Screw,p: V,ask: &Ask) -> Option<f64> {
     if !(lo <= hi) { return None }
     let count = if screw.is_slide() { (1./PATH_STEP).round() as usize }
         else { ((hi-lo)*screw.ratio.abs()/(std::f64::consts::TAU*PATH_STEP)).ceil().max(1.) as usize };
-    (0..=count).map(|k| lo+(hi-lo)*k as f64/count as f64)
-        .find(|&t| family.at(t).is_ok_and(|pose| (ask.inside)(pose.point(p))))
+    let (last,speed) = (count*FINER,norm(screw.velocity(p)));
+    let step = speed*(hi-lo)/last as f64;
+    let mut k = 0;
+    loop {
+        let t = lo+(hi-lo)*k as f64/last as f64;
+        let mut on = FINER;
+        if let Ok(pose) = family.at(t) {
+            let q = pose.point(p);
+            if (ask.inside)(q) { return Some(t) }
+            // (a point that does not move, or a roll of nothing, is read once)
+            if let Some(clear) = (ask.clear)(q) { on = if step > 0. { ((clear/step) as usize).clamp(1,last) } else { last }; }
+        }
+        if k == last { return None }
+        k = (k+on).min(last);
+    }
 }
 
 /// When the path of `p` first enters the blank (`reach`), where `p` is a point of the tool: none

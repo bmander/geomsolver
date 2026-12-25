@@ -8,7 +8,8 @@
 //! Beside them, by what they read a document as: `text` (`read` and solved), `parsed`
 //! (`common::parse`, a link diagnostic left to the elaboration), `linked` (a host's parse, the
 //! elaboration unchecked), `lenient` (every diagnostic returned rather than asserted) and
-//! `gestures` (the edit tests' harness); `rounds`, the closed forms rounds are held to;
+//! `gestures` (the edit tests' harness); `pictures`, a view, a section or dimensions asked of
+//! a solid; `rounds`, the closed forms rounds are held to;
 //! `bench`, brep-bench's swept cases the swept tests read; and `step`, a STEP file written by hand.
 #![allow(dead_code)]
 
@@ -16,6 +17,7 @@ pub mod gestures;
 pub mod lenient;
 pub mod linked;
 pub mod parsed;
+pub mod pictures;
 pub mod rounds;
 pub mod text;
 
@@ -238,7 +240,7 @@ pub fn said(e: &Elaborated) -> Vec<String> {
     e.sketch
         .user_constraints()
         .iter()
-        .map(|c| io::describe_with(c, &|r| e.map.name_of(r).cloned()))
+        .map(|c| io::describe_with(c, e.map.word_of(c.id), &|r| e.map.name_of(r).cloned()))
         .collect()
 }
 
@@ -452,11 +454,14 @@ pub fn parse(src: &str) -> (gcs_core::syntax::Program, Vec<gcs_core::syntax::Syn
     (p, errs)
 }
 
-/// `syntax::parse_legacy`, linked against the library.
-pub fn parse_legacy(src: &str) -> (gcs_core::syntax::Program, Vec<gcs_core::syntax::SynErr>) {
-    let (mut p, errs) = gcs_core::syntax::parse_legacy(src);
-    let _ = gcs_core::modules::link(&mut p, &mut gcs_core::library::resolve);
-    (p, errs)
+/// `src` parsed with its `class` and `at (t, r)` clauses, which a model is refused and the tree
+/// still carries: every error is that refusal, or the test fails saying what else is wrong.
+pub fn presented(src: &str) -> gcs_core::syntax::Program {
+    let (p, errs) = parse(src);
+    let other: Vec<_> = errs.iter()
+        .filter(|e| !e.message.starts_with("presentation belongs in a Solvent Drawing")).collect();
+    assert!(other.is_empty(), "{src}: {other:?}");
+    p
 }
 
 /// The points `use std` adds to a document: the four standard planes' origins and `std.origin`,

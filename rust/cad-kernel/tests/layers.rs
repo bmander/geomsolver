@@ -19,7 +19,7 @@ pub(crate) const LAYERS: &[(&str,&[&str])] = &[
     ("geometry",&["geom","blend","nurbs","affine","enclose","plane2","planar","cubic","jets","turned","slid",
         "traced","parallel","chained","family","trajectory"]),
     // the B-rep, and what is read of it alone: its measures and its mesh
-    ("topology",&["topo","props","mesh","facets"]),
+    ("topology",&["topo","props","mesh","facets","apart"]),
     // where surfaces, curves and points meet, and the Booleans over them
     ("operations",&["ssi","creased","query","meeting","tolerant","boolean","complex","sew","flush","sliver","fit"]),
     // solids built from profiles, and the edits of a solid: rounds, offsets, drafts, patterns; a

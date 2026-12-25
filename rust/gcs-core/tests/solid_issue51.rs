@@ -2,17 +2,18 @@
 use gcs_core::{
     clear, constraints::SolidWord, diagnose, gltf, hidden, json::Json, mesh, program, solid, solve,
 };
+use crate::common::pictures::{dimensions, section, view};
 
 fn source(name: &str) -> String {
     std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/solid_issue51")
-            .join(if matches!(name, "view_layout_0" | "view_layout_100000000.0" | "ghost_dimension_none" | "ghost_dimension_through" | "hidden_thin_1" | "hidden_thin_0.1" | "section_3" | "section_0.5") { format!("{name}.legacy") } else { format!("{name}.sv") }),
+            .join(format!("{name}.sv")),
     )
     .unwrap()
 }
 fn read(src: &str) -> program::Elaborated {
-    let (p, errors) = crate::common::parse_legacy(src);
+    let (p, errors) = crate::common::parse(src);
     assert!(errors.is_empty(), "{errors:?}");
     let mut e = program::elaborate(&p);
     assert!(e.ok(), "{:?}", e.diags);
@@ -101,14 +102,14 @@ fn a_negative_gap_overrides_no_containment_and_is_the_depth_a_clearance_allows()
 #[test]
 fn solid_claim_arguments_are_checked_instead_of_discarded() {
     // `inside` is retired, and refused once, its parentheses with it (#266, #783)
-    let (_, errors) = crate::common::parse_legacy(&source("arguments_inside(1mm)"));
+    let (_, errors) = crate::common::parse(&source("arguments_inside(1mm)"));
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(errors[0].message.contains("`claim every q in a: q in b`"), "{errors:?}");
     for src in [
         source("arguments_clear(1mm,2mm)"),
         source("arguments_clear(1mm,2mm)").replace("clear(1mm,2mm)", "fits(1mm,2mm)"),
     ] {
-        let (p, errors) = crate::common::parse_legacy(&src);
+        let (p, errors) = crate::common::parse(&src);
         assert!(errors.is_empty());
         let e = program::elaborate(&p);
         assert!(e.errors().any(|d| d.code == program::Code::E040));
@@ -137,7 +138,7 @@ fn failed_sweep_poses_are_disclosed_and_cannot_certify_clearance() {
 
 #[test]
 fn sweep_bounds_use_the_inferred_variable_dimension_and_user_units() {
-    let (p, _) = crate::common::parse_legacy(&source("sweep_dimensional_error"));
+    let (p, _) = crate::common::parse(&source("sweep_dimensional_error"));
     assert!(program::elaborate(&p).errors().any(|d| d.code == program::Code::E103));
     let src = source("sweep_possible")
         .replace("c := circle(center:o)", "q := point\nfix((1, 0)) q\nc := circle(center:o)")
@@ -198,7 +199,8 @@ fn tiny_revolutions_keep_relative_angular_accuracy() {
 #[test]
 fn a_thin_occluder_hides_the_same_edges_as_a_thick_one() {
     for name in ["hidden_thin_0.1", "hidden_thin_1"] {
-        let e = case(name);
+        let mut e = case(name);
+        view(&mut e, "result", "back");
         let strokes = hidden::layout(&e.sketch, solid::REPORT_UNIT);
         let boss: Vec<_> = strokes.iter().filter(|s| s.path.starts_with("boss.")).collect();
         assert_eq!(boss.len(), 4);
@@ -209,7 +211,8 @@ fn a_thin_occluder_hides_the_same_edges_as_a_thick_one() {
 #[test]
 fn a_section_removes_geometry_in_front_and_keeps_geometry_behind() {
     for (name, expected) in [("section_0.5", 0), ("section_3", 4)] {
-        let e = case(name);
+        let mut e = case(name);
+        section(&mut e, "result", "slice", "std.front");
         let strokes = hidden::layout(&e.sketch, solid::REPORT_UNIT);
         assert_eq!(strokes.iter().filter(|s| s.path.starts_with("boss.")).count(), expected);
         assert_eq!(strokes.iter().filter(|s| s.path.starts_with("stock.")).count(), 4);
@@ -218,8 +221,10 @@ fn a_section_removes_geometry_in_front_and_keeps_geometry_behind() {
 
 #[test]
 fn derived_strokes_are_invariant_under_sheet_translation() {
-    let a = case("view_layout_0");
-    let b = case("view_layout_100000000.0");
+    let mut a = case("view_layout_0");
+    let mut b = case("view_layout_100000000.0");
+    view(&mut a, "result", "front");
+    view(&mut b, "result", "front");
     let a = hidden::layout(&a.sketch, solid::REPORT_UNIT);
     let b = hidden::layout(&b.sketch, solid::REPORT_UNIT);
     assert_eq!(a.len(), 4);
@@ -238,14 +243,16 @@ fn derived_strokes_are_invariant_under_sheet_translation() {
 #[test]
 fn dimensions_only_describe_surviving_round_features() {
     for name in ["ghost_dimension_through", "ghost_dimension_none"] {
-        let e = case(name);
+        let mut e = case(name);
+        dimensions(&mut e, "result", "std.front");
         let dims = hidden::generated(&e.sketch, solid::REPORT_UNIT);
         assert_eq!(dims.len(), 2);
         assert!(dims.iter().all(|(_, d)| !d.round));
     }
     let src = source("ghost_dimension_through")
         .replace("fix((20, 20)) fp", "fix((5, 5)) fp");
-    let e = read(&src);
+    let mut e = read(&src);
+    dimensions(&mut e, "result", "std.front");
     let dims = hidden::generated(&e.sketch, solid::REPORT_UNIT);
     assert_eq!(dims.iter().filter(|(_, d)| d.round && d.value == 4.0).count(), 1);
 }
@@ -333,7 +340,8 @@ fn a_section_clips_crossing_edges_and_removes_occlusion_by_discarded_material() 
     // occlude any retained edge, and a cut behind the whole part is empty.
     for (cut, count) in [(-0.5, 4), (-2.0, 0)] {
         // the cut stands `cut` along the front's normal, which is -y
-        let e = read(&source("section_0.5").replace("-0.5mm", &format!("{}mm", -cut)));
+        let mut e = read(&source("section_0.5").replace("-0.5mm", &format!("{}mm", -cut)));
+        section(&mut e, "result", "slice", "std.front");
         let strokes = hidden::layout(&e.sketch, solid::REPORT_UNIT);
         assert_eq!(strokes.len(), count, "cut {cut}: {strokes:?}");
         assert!(strokes.iter().all(|s| !s.hidden));

@@ -742,6 +742,7 @@ pub(super) fn traced_spline(sk: &mut Sketch, i: usize, name: String) -> Option<E
         values: Vec::new(),
         over: vec![crate::model::Running::new("t", crate::units::Dim::SCALAR, lo, hi)],
         home: [0.5 * (lo + hi), 0.0],
+        pose: Vec::new(),
         name, class: s.class.clone(),
     };
     let traced = EntRef::new(EntKind::Traced, sk.traced.len());
@@ -797,7 +798,7 @@ pub(super) fn ropes_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut supe
         sk.traced.push(crate::model::TracedE {
             body: crate::traced::Body::hung(None), args: vec![e], values: Vec::new(),
             over: vec![crate::model::Running::new("u", crate::units::Dim::SCALAR, 0.0, 1.0)],
-            home: [0.0; 2], name, class: sk.curves[i].class.clone(),
+            home: [0.0; 2], pose: Vec::new(), name, class: sk.curves[i].class.clone(),
         });
         for x in res.of.values_mut().filter(|x| **x == e) {
             *x = traced;
@@ -1456,13 +1457,13 @@ impl<'h> Seeds<'h> {
 /// its corner left where it was minted.
 /// It goes on through an arc touching the runs either side of it, a corner round's (`rounds`)
 /// among them (`super::bends`, #338).
-pub(super) fn walk_seeds(sk: &mut Sketch, res: &Resolver, deferred: &[Deferred],
-                         held: &BTreeSet<u32>, rounds: &BTreeSet<usize>) {
+pub(super) fn walk_seeds(sk: &mut Sketch, map: &super::SourceMap, res: &Resolver,
+                         deferred: &[Deferred], held: &BTreeSet<u32>, rounds: &BTreeSet<usize>) {
     use crate::constraints::{step_word, Arg};
     let steps: Vec<usize> = (0..sk.constraints.len())
         .filter(|&i| {
             let c = &sk.constraints[i];
-            !c.claim && c.word.as_ref().is_some_and(|w| step_word(&w.word))
+            !c.claim && map.word_of(c.id).is_some_and(|w| step_word(&w.word))
         })
         .collect();
     if steps.is_empty() {

@@ -1119,7 +1119,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     let d = (!opts.no_diagnose)
         .then(|| progress::during(diagnosing, || {
             diagnose(&mut sk, DiagnoseOptions {
-                settled: solved, solid_claims: !opts.no_check, ..DiagnoseOptions::default()
+                settled: solved, solid_claims: !opts.no_check, certify: true,
+                ..DiagnoseOptions::default()
             })
         }));
     // the claims about solids, and the curves said to lie on one's face, a quick run leaves
@@ -1183,7 +1184,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 }
             }
             // each set a point is put on, as the curve it is (#106)
-            for s in gcs_core::report::set_texts(&sk, &|r| e.map.name_of(r).cloned()) {
+            for s in gcs_core::report::set_texts(&sk, &|r| e.map.said(r)) {
                 println!("  {s}");
             }
             // each declared parameter: what reads it, and how far the drawing runs over it (#391)
@@ -1198,7 +1199,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             }
             for (id, why) in &d.out_of_reach {
                 if let Some(c) = sk.constraint(*id) {
-                    println!("  {}: {why}", io::describe_with(c, &|r| e.map.name_of(r).cloned()));
+                    println!("  {}: {why}",
+                             io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
                 }
             }
             report_set(&sk, &e.map, "over", &d.over);
@@ -1208,13 +1210,16 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // a row said twice across statements none of which can go whole (#850)
             report_set(&sk, &e.map, "said twice among", &d.said_twice);
             // every claim is answered, the one that holds too (#904 B10)
-            report_set(&sk, &e.map, "claim theorem", &d.claims_theorem);
+            report_with(&sk, &e.map, "claim theorem", &d.claims_theorem, |id| {
+                let proved = d.claims_certified.iter().find(|c| c.0 == id)?;
+                Some(gcs_core::report::certified_text(proved.1))
+            });
             report_set(&sk, &e.map, "claim refuted", &d.claims_violated);
             report_set(&sk, &e.map, "claim independent", &d.claims_consuming);
             report_set(&sk, &e.map, "bound broken", &d.bounds_violated);
             // each orientation the document states that the solution breaks (#157)
             for k in &d.orientations_violated {
-                let name = |r| e.map.name_of(r).cloned();
+                let name = |r| e.map.said(r);
                 if let Some(text) = gcs_core::report::orientation_text(&sk, k, &name) {
                     println!("  orientation broken: {text}");
                 }
@@ -1227,7 +1232,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // what each energy came to, in its statement's words (#121)
             for &(id, v) in &d.extrema {
                 if let Some(c) = sk.constraint(id) {
-                    println!("  {}: {}", v.name(), io::describe_with(c, &|r| e.map.name_of(r).cloned()));
+                    println!("  {}: {}", v.name(),
+                             io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
                 }
             }
             // the claims about solids, in the core's own words: what was asked, what was
@@ -1248,14 +1254,17 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("  {}", gcs_core::report::meshing_text(&sk, i));
             }
             // each body traced in space, and whether it is regular over its domain (#326)
-            for i in 0..sk.traced.len() {
+            let owned = sk.carried_owned();
+            for i in (0..sk.traced.len()).filter(|&i| {
+                !owned.contains(&gcs_core::model::EntRef::new(gcs_core::model::EntKind::Traced, i))
+            }) {
                 println!("  {}", gcs_core::report::traced_text(&sk, i));
             }
             // each curve whose body states a rate: how far it is integrated (#339 D2)
             for i in 0..sk.curves.len() {
                 if let Some(text) = gcs_core::report::rates_text(&sk, i) {
                     let r = gcs_core::model::EntRef::new(gcs_core::model::EntKind::Curve, i);
-                    let name = e.map.name_of(r).cloned().unwrap_or_else(|| format!("curve {i}"));
+                    let name = e.map.said(r).unwrap_or_else(|| format!("curve {i}"));
                     println!("  {name}: {text}");
                 }
             }
@@ -1278,7 +1287,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let unanswered = rows.is_empty() && values.is_empty();
             let refused = refused_where(&sk, &e, q, unanswered);
             if unanswered && refused.is_empty() {
-                println!("  where {q}: the source names nothing there");
+                println!("  where {q}: {}", report::nothing_named(&e.map, q));
             }
             unmeasured |= !refused.is_empty();
             for why in refused {
@@ -1796,10 +1805,22 @@ const SHOW: usize = 8;
 /// The constraints in one of the diagnosis's sets, worded by the core and named as the source
 /// names them — `over: corner distance(60) along`, so the reader can find the statement.
 fn report_set(sk: &Sketch, map: &gcs_core::program::SourceMap, what: &str, ids: &[u32]) {
+    report_with(sk, map, what, ids, |_| None);
+}
+
+/// `report_set`, with what `more` says of each statement after it.
+fn report_with(
+    sk: &Sketch,
+    map: &gcs_core::program::SourceMap,
+    what: &str,
+    ids: &[u32],
+    more: impl Fn(u32) -> Option<String>,
+) {
     for id in ids.iter().take(SHOW) {
         if let Some(c) = sk.constraint(*id) {
-            let name = |e| map.name_of(e).cloned();
-            println!("  {what}: {}", io::describe_among(sk, c, ids, &name));
+            let name = |e| map.said(e);
+            let more = more(*id).map(|m| format!(" — {m}")).unwrap_or_default();
+            println!("  {what}: {}{more}", io::describe_among(sk, map, c, ids, &name));
         }
     }
     if ids.len() > SHOW {
@@ -1884,7 +1905,7 @@ fn values_wanted<'e>(e: &'e Elaborated, names: &[String])
 /// Whether `name` is `asked` or something under it: `cyl` reaches `cyl.pivot.x`, and `head`
 /// reaches `head.casting`.
 fn under(name: &str, asked: &str) -> bool {
-    name == asked || name.strip_prefix(asked).is_some_and(|r| r.starts_with(['.', '[']))
+    gcs_core::vocab::reaches(name, asked)
 }
 
 /// Whether solid `i` is `asked` or something under it (`under`), by its key or by the name the
@@ -2171,6 +2192,9 @@ fn flat(sk: &Sketch, opts: &Opts, dir: &str, solid: Option<&str>, solved: bool)
     let cut = gcs_core::flat::read(sk, &objects)?;
     for r in &cut.refused {
         eprintln!("solventc: {dir}: {}", r.said());
+    }
+    for unwritten in &cut.unwritten {
+        eprintln!("solventc: {dir}: {unwritten}");
     }
     if !cut.parts.is_empty() {
         std::fs::create_dir_all(dir).map_err(|err| format!("{dir}: {err}"))?;

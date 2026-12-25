@@ -245,6 +245,30 @@ fn ring(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],other: &[usize
     (faces.len() > side.len()).then(|| (faces,Surface::BSpline(*frame,Arc::new(sheet))))
 }
 
+/// **Where the run a ball or a flat makes along a fitted sheet ends**, of which the edges `run` are a
+/// stretch: `sides` the faces either side a statement names. A ball or a flat runs along a sheet cut
+/// into faces as along one face (`ring`), so where a face the sheet goes on into, no face of `sides`,
+/// meets the other side too, what is built reaches past what was asked, to these vertices (none, round
+/// a loop): `run` is cut from it at its own ends that are none of them (`recipe::Whole`). `None`
+/// where the run stays on the faces asked.
+pub fn sheet_run(b: &Brep,run: &[usize],sides: [&[usize];2],tol: f64) -> Option<Vec<u32>> {
+    let mut uses: Vec<Vec<(usize,usize,usize)>> = vec![Vec::new();b.edges().len()];
+    for (fi,f) in b.faces().iter().enumerate() {
+        for (li,l) in f.loops.iter().enumerate() { for (ci,c) in l.iter().enumerate() { uses[c.edge.index()].push((fi,li,ci)); } }
+    }
+    let past = (0..2).any(|k| {
+        let mut own: Vec<usize> = run.iter().flat_map(|&e| uses[e].iter().map(|u| u.0)).filter(|f| sides[k].contains(f)).collect();
+        own.sort();
+        own.dedup();
+        if own.is_empty() { return false }
+        let Some((faces,_)) = ring(b,&uses,&own,sides[1-k],tol) else { return false };
+        let meets = |f: usize| b.faces()[f].loops.iter().flatten().any(|c| uses[c.edge.index()].iter().any(|u| sides[1-k].contains(&u.0)));
+        faces.into_iter().any(|f| !sides[k].contains(&f) && meets(f))
+    });
+    let e = &b.edges()[*run.first().filter(|_| past)?];
+    Some(meeting(b,e.point(0.5*(e.t[0]+e.t[1]),b.vertices()),tol).ok()?.stops)
+}
+
 /// **Whether faces meeting nearly flat are creased enough for a ball of radius `r`**: the ball's
 /// centre is where the faces' offsets meet, and two offsets turning through `τ = π − θ` from one
 /// another meet where each is read to `tol` only within `tol / sin τ` across; the round stands off
@@ -640,7 +664,7 @@ fn mitre_at(b: &Brep,uses: &[Vec<(usize,usize,usize)>],sides_faces: &[Vec<usize>
     // along the run, read on it)
     let on = |s: &Surface,side: f64| {
         let touches: Vec<V> = [-r,0.,r].iter().map(|&w| { let q = add(c,scale(leaving,w)); sub(q,scale(foot_toward(s,side,q).1,r)) }).collect();
-        run_on_past(s,&touches).unwrap_or_else(|| s.clone())
+        run_on_past(s,&touches,false).unwrap_or_else(|| s.clone())
     };
     let three = [on(&surfaces[k],sides[k]),on(beyond,side_g),on(&surfaces[1-k],sides[1-k])];
     let x = ball_among([&three[0],&three[1],&three[2]],[sides[k],side_g,sides[1-k]],c,r).ok_or_else(|| KernelError::failed(
@@ -1134,7 +1158,7 @@ fn roll_part_on(b: &Brep,at: V,r: f64,tol: f64,wedge: &[(V,V)],beside: bool,turn
             let out = if dot(along,sub(*c,seed)) < 0. { -far } else { far };
             add(add(*c,scale(along,out)),scale(toward(k,*c),r))
         }).collect() };
-        let on = [0,1].map(|k| run_on_past(&surfaces[k],&reached(k)));
+        let on = [0,1].map(|k| run_on_past(&surfaces[k],&reached(k),false));
         if on.iter().any(Option::is_some) {
             let [s0,s1] = on;
             let sheets = [s0.unwrap_or_else(|| surfaces[0].clone()),s1.unwrap_or_else(|| surfaces[1].clone())];
@@ -1512,8 +1536,11 @@ const AT_EDGE: f64 = 1e-9;
 /// **A sheet run on along its tangents as far as the points `pts` reach past its edges**
 /// (`Net::run_on`): each edge a point's foot on the sheet falls on, run on by the point's distance
 /// from there at the sheet's rate across it, and a twentieth of the domain more. None for any
-/// other surface, a rational sheet, and one every point's foot lies inside of.
-pub(super) fn run_on_past(s: &Surface,pts: &[V]) -> Option<Surface> {
+/// other surface, a rational sheet, and one every point's foot lies inside of. A `smooth` one is
+/// carried on by its own polynomials (`Net::lengthened`) as far as its last span there is long, before
+/// they turn away, and along its tangents from there: its curvature jumps along no line at the old
+/// edge, as a flat's fit wants (`flat_on_sheet`).
+pub(super) fn run_on_past(s: &Surface,pts: &[V],smooth: bool) -> Option<Surface> {
     let Surface::BSpline(f,n) = s else { return None };
     let mut net: Option<Net> = None;
     for k in 0..2 {
@@ -1528,7 +1555,16 @@ pub(super) fn run_on_past(s: &Surface,pts: &[V]) -> Option<Surface> {
         }
         for (high,by) in [(false,by[0]),(true,by[1])] {
             if by <= 0. { continue }
-            net = Some(net.as_ref().unwrap_or(n).run_on(k,high,by+margin)?);
+            let (now,by) = (net.as_ref().unwrap_or(n),by+margin);
+            let knots = if k == 0 { &n.uknots } else { &n.vknots };
+            let span = if high { knots.iter().rev().map(|t| hi-t).find(|&x| x > 0.) } else { knots.iter().map(|t| t-lo).find(|&x| x > 0.) };
+            let first = if smooth { span.map_or(0.,|x| x.min(by)) } else { 0. };
+            let carried = if first > 0. { now.lengthened(k,high,first) } else { None };
+            net = Some(match carried {
+                Some(net) if first < by => net.run_on(k,high,by-first)?,
+                Some(net) => net,
+                None => now.run_on(k,high,by)?,
+            });
         }
     }
     net.map(|net| Surface::BSpline(*f,Arc::new(net)))
@@ -2887,8 +2923,32 @@ impl<'a> Band<'a> {
 /// the face inside the loop. Between two planes the flat is a plane, and about one axis
 /// (`coaxial`) it is the section's triangle turned: both exact, no net fitted.
 pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Result<Brep,KernelError> {
+    flat_run(b,at,legs,on_a,tol,None).map(|(piece,_)| piece)
+}
+
+/// A piece along a run with what its stretches are cut by (`recipe`'s `stretch`): the `spine` it runs
+/// along (a ball's centre's, a flat's the faces' meeting), how far it stands from that at most, and
+/// where it is cut off at each end.
+pub(crate) struct Spined { pub piece: Brep,pub spine: BSpline,pub reach: f64,pub trims: Vec<Trim> }
+
+/// `flat_along` along the whole of a fitted sheet cut into faces (`sheet_run`), with its spine: the
+/// run of one of those faces is a stretch of it.
+pub(crate) fn flat_whole(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Result<Spined,KernelError> {
+    let (piece,along) = flat_run(b,at,legs,on_a,tol,None)?;
+    let (spine,reach,trims) = along.ok_or_else(|| KernelError::failed("a flat of closed form runs along no fitted sheet"))?;
+    Ok(Spined {piece,spine,reach,trims})
+}
+
+/// `flat_along`'s piece, and where its flat is fitted the spine it runs along, how far its legs
+/// stand from that at most and its trims; the faces' surfaces `sheets` where given, each sheet run on
+/// past its edges as far as the flat is cut past the run's ends (`run_on_past`), as a ball's.
+#[allow(clippy::type_complexity)]
+fn flat_run(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64,sheets: Option<[Surface;2]>)
+    -> Result<(Brep,Option<(BSpline,f64,Vec<Trim>)>),KernelError> {
     let b = &*crate::fit::on_nets(b);
-    let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,theta,parting,sides,surfaces,concave,names,..} = meeting(b,at,tol)?;
+    let Meeting {uses,by,faces:[face_a,face_b],sides_faces,chain,stops,p,theta,parting,sides,surfaces:own,concave,names,..} = meeting(b,at,tol)?;
+    let (run_on,from) = (sheets.is_some(),at);
+    let surfaces = sheets.unwrap_or(own);
     // (a flat between faces turning less than `MIN_TURN` is not built: its legs' offsets meet no
     // better than a ball's centre does, `flat_enough`, and none is asked for)
     if std::f64::consts::PI-theta < MIN_TURN { return Err(KernelError::failed(format!("{names} meet too nearly flat to round"))) }
@@ -2983,7 +3043,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
     // leg shrunk to a point is the triangle's corner on the axis, the cone's apex. (Any section
     // will do: the turn is whole.)
     if let Some((o,z)) = coaxial(&surfaces,tol).filter(|_| stops.is_empty()) {
-        return super::build::revolve(&triangle(edge.inverse(seed)),o,z,TAU)
+        return Ok((super::build::revolve(&triangle(edge.inverse(seed)),o,z,TAU)?,None))
     }
     // **a run that ends**: cut off at each end by the plane of the faces there, the flat carried on
     // past it until its whole section has crossed that plane
@@ -2999,6 +3059,27 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
         };
         let (trim,faces) = end_at(b,&by,&sides_faces,&chain,v,m,tol,&names,legs[0].max(legs[1]),concave,&section,None)?;
         ends.push(Stop {trim,t:edge.inverse(q),faces});
+    }
+    // **a run along a sheet that ends** at an end of the run (a spur gear's, a hair past its rim): the
+    // flat is cut on the sheet run on along its tangents there, as a ball rolls on it (`roll_part_on`)
+    if !run_on {
+        let wide = legs[0].max(legs[1]);
+        let mut reached: [Vec<V>;2] = Default::default();
+        for end in &ends {
+            let (e,way) = way_at(end.t);
+            let far = end.trim.cuts.iter().map(|cut| cut.beyond(end.trim.o,way,wide)).fold(f64::INFINITY,f64::min)+0.1*wide;
+            if !far.is_finite() { continue }
+            let past = scale(way,if dot(way,sub(e,seed)) < 0. { -far } else { far });
+            for (pts,q) in reached.iter_mut().zip(legs_at(e,way)) { pts.extend([add(e,past),add(q,past)]); }
+        }
+        let on = [0,1].map(|k| run_on_past(&surfaces[k],&reached[k],true));
+        if on.iter().any(Option::is_some) {
+            let [s0,s1] = on;
+            let sheets = [s0.unwrap_or_else(|| surfaces[0].clone()),s1.unwrap_or_else(|| surfaces[1].clone())];
+            // (the legs in the order they were given)
+            let legs = if swap { [legs[1],legs[0]] } else { legs };
+            return flat_run(b,from,legs,on_a,tol,Some(sheets))
+        }
     }
     let winding = [0,1].map(|k| ends.is_empty() && winds(&strips[k],&loop_pts));
     let (t0,span) = if ends.is_empty() {
@@ -3032,6 +3113,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
         if flip { ends.swap(0,1); }
         let (floor,ceiling) = match &edge {
             Curve::Traced(c) if !c.closed => (0.,c.pts.len() as f64-1.),
+            Curve::BSpline(c) if !c.periodic => { let [a,z] = c.domain(); (a,z) }
             _ => (f64::NEG_INFINITY,f64::INFINITY),
         };
         let length = edge.period().unwrap_or(ceiling-floor);
@@ -3048,6 +3130,26 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
             return Err(KernelError::failed(format!("the flat of {names} cannot be cut on past where `{}` and `{}` cut it off",
                 b.faces()[ends[0].faces[0]].name,b.faces()[ends[1].faces[0]].name)));
         }
+        // (and on a little, where there is room, until no line a sheet's curvature jumps along leans
+        // across the last section: the flat's own jumps there, and is fitted between such lines,
+        // `flat_on_sheet`)
+        let seams: Vec<(usize,usize,f64)> = (0..2).flat_map(|k| match &surfaces[k] {
+            Surface::BSpline(_,n) => (0..2).flat_map(|w| n.curvature_seams(w).into_iter().map(move |x| (k,w,x))).collect(),
+            _ => Vec::new(),
+        }).collect();
+        if !seams.is_empty() {
+            let feet = |t: f64| { let (q,d) = way_at(t); let on = legs_at(q,d);
+                [0,1].map(|k| if matches!(surfaces[k],Surface::BSpline(..)) { on.map(|x| surfaces[k].inverse(x)) } else { [[0.;2];2] }) };
+            let (first,last) = (feet(lo),feet(hi));
+            let leans = |t: f64| { let at = feet(t); seams.iter().any(|&(k,w,x)| {
+                let clear = 2.*SEAM_CLEAR*(last[k][0][w]-first[k][0][w]).abs();
+                let [a,z] = at[k].map(|uv| uv[w]);
+                x > a.min(z)-clear && x < a.max(z)+clear
+            }) };
+            let steps = (4.*wide/distance(edge.point(lo),edge.point(lo+step)).max(1e-3*wide)).ceil() as usize;
+            if let Some(t) = (0..=steps).map(|i| lo-step*i as f64).take_while(|&t| room(t,hi)).find(|&t| !leans(t)) { lo = t; }
+            if let Some(t) = (0..=steps).map(|i| hi+step*i as f64).take_while(|&t| room(lo,t)).find(|&t| !leans(t)) { hi = t; }
+        }
         (lo,hi-lo)
     };
     // **between two planes the flat is a plane**: the prism on the section's triangle — a fitted
@@ -3055,7 +3157,7 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
     if prismatic(&surfaces,&ends) {
         let section = triangle(t0);
         let length = dot(sub(edge.point(t0+span),section.origin),section.normal);
-        return carried(&section,length,&ends.into_iter().map(|x| x.trim).collect::<Vec<_>>())
+        return Ok((carried(&section,length,&ends.into_iter().map(|x| x.trim).collect::<Vec<_>>())?,None))
     }
     // the meeting read along a smooth guide, as `roll` reads its spine
     let guide = smooth_guide(&edge,t0,span).ok_or_else(|| KernelError::failed("the meeting could not be read smoothly"))?;
@@ -3089,15 +3191,21 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
         q
     };
     // the flat no wider than each face: its leg on each face stays off the face's other edges
+    let mut stands: f64 = 0.;
     for k in 0..2 {
         for i in 0..=64 {
-            let (_,_,ps) = frame_at(i as f64/64.);
+            let (e,_,ps) = frame_at(i as f64/64.);
             let q = ps[k];
+            stands = stands.max(distance(e,q));
             if (sum(q)).abs() > 1e-6*(1.+norm(q)) { return Err(KernelError::failed(format!("the flat of {names} leaves its face"))) }
         }
     }
     let bar = tol.max(1e-7*b.size());
-    let (net,net_err) = fit_net_refined(&flat,3,3,64,4,CANAL_MOST,tol).ok_or_else(|| KernelError::failed("the flat could not be fitted"))?;
+    let fitted = flat_on_sheet(&surfaces,sides,legs,&flat,&sum,tol);
+    let (net,net_err) = match fitted {
+        Some(fit) => fit,
+        None => fit_net_refined(&flat,3,3,64,4,CANAL_MOST,tol).ok_or_else(|| KernelError::failed("the flat could not be fitted"))?,
+    };
     if net_err > bar { return Err(KernelError::failed(format!("the flat between {names} misses its fit by {net_err:e}"))); }
     let middle = frame_at(0.5).0;
     let reversed = [face_a.reversed,face_b.reversed];
@@ -3110,14 +3218,174 @@ pub fn flat_along(b: &Brep,at: V,legs: [f64;2],on_a: Option<V>,tol: f64) -> Resu
                 .ok_or_else(|| KernelError::failed(format!("the flat of {names}: its second leg never crosses its strip's seam")))?)
                 .filter(|&u| u > 1e-9 && u < 1.-1e-9)
         } else { None };
-        return build_with(b,&chain,&net,&strips,reversed,concave,tol,net_err,Some(middle),split,point)
+        let piece = build_with(b,&chain,&net,&strips,reversed,concave,tol,net_err,Some(middle),split,point)?;
+        return Ok((piece,Some((guide.clone(),stands,Vec::new()))))
     }
     let trims: Vec<Trim> = ends.iter().map(|e| e.trim.clone()).collect();
     let section = |u: f64| { let (e,t,_) = frame_at(u); (e,t) };
     let corner = |u: f64| frame_at(u).0;
     let run = build_open(b,&chain,&net,&strips,&meet,&section,&corner,[ends[0].trim.vertex,ends[1].trim.vertex],reversed,concave,
         tol,net_err,Some(middle),&[])?;
-    trimmed(run,&trims)
+    Ok((trimmed(run,&trims)?,Some((guide.clone(),stands,trims))))
+}
+
+/// How far, a fraction of the run's length in a sheet's parameter, a line the sheet's curvature jumps
+/// along stands from an end's section for a flat to be fitted up to it (`flat_on_sheet`).
+const SEAM_CLEAR: f64 = 1e-3;
+
+/// **A flat against a sheet, fitted on the sheet's own parameters** (#904): `f(u, v)` is the flat
+/// between `surfaces` along a run (`flat_run`), `u` along it and `v` from its leg on the first face to
+/// its leg on the second, and `sum` its two distances' sum less one, nothing on it. A point of the flat
+/// `d` from a face is a point of the face moved `d` along its normal: with a B-spline sheet on one side
+/// and a face of closed form on the other, the flat's point over each of the sheet's is where the
+/// other's distance says, no foot sought on the sheet. Where the sheet's curvature jumps, across a knot
+/// line (`Net::curvature_seams`: a swept cut's sheet has one at every span), the flat's jumps over that
+/// line, which leans across the sections where the sheet's lines lean across the run: a cubic across it
+/// follows it only by halving without end. So the net is fitted piece by piece between the lines, its
+/// stations the sheet's own parameter along the run, and joined at them. The end rows are `f`'s, in the
+/// planes of their sections (what stands between them across the sheet carried out over the end's
+/// piece). The net and how far it misses; none where the faces are not so, no line is crossed, lines of
+/// both parameters are, the run turns back over the sheet, or the fit does not reach `tol`.
+fn flat_on_sheet(surfaces: &[Surface;2],sides: [f64;2],legs: [f64;2],f: &dyn Fn(f64,f64) -> V,sum: &dyn Fn(V) -> f64,tol: f64)
+    -> Option<(Net,f64)> {
+    use std::{cell::RefCell,collections::BTreeMap};
+    let sheet = |k: usize| match &surfaces[k] { Surface::BSpline(_,n) => Some(n),_ => None };
+    let (k,net) = match [sheet(0),sheet(1)] { [Some(n),None] => (0,n),[None,Some(n)] => (1,n),_ => return None };
+    let other = &surfaces[1-k];
+    if !analytic(other) { return None }
+    // the run's way over the sheet: its foot at both legs at stations along it
+    const STEPS: usize = 256;
+    let foot = |u: f64,v: f64| surfaces[k].inverse(f(u,v));
+    let feet: Vec<[Uv;2]> = (0..=STEPS).map(|i| { let u = i as f64/STEPS as f64; [foot(u,0.),foot(u,1.)] }).collect();
+    let crossed = |w: usize| -> Vec<f64> {
+        let (lo,hi) = feet.iter().flatten().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),p| (l.min(p[w]),h.max(p[w])));
+        net.curvature_seams(w).into_iter().filter(|&x| x > lo && x < hi).collect()
+    };
+    // (the lines all of one parameter, `w`, which rises or falls along the run)
+    let (w,mut lines) = match [crossed(0),crossed(1)] {
+        [a,b] if b.is_empty() && !a.is_empty() => (0,a),
+        [a,b] if a.is_empty() && !b.is_empty() => (1,b),
+        _ => return None,
+    };
+    let rises = feet[STEPS][0][w] > feet[0][0][w];
+    let way = if rises { 1. } else { -1. };
+    if feet.windows(2).any(|p| (0..2).any(|v| !(way*(p[1][v][w]-p[0][v][w]) > 0.))) { return None }
+    if !rises { lines.reverse(); }
+    // (a line an end's section leans across, where the run had no room to go on past it, is left to the
+    // piece there, whose fit then says whether it holds)
+    let ends = [&feet[0],&feet[STEPS]].map(|p| { let (a,b) = (way*p[0][w],way*p[1][w]); [a.min(b),a.max(b)] });
+    let gap = SEAM_CLEAR*(ends[1][0]-ends[0][1]);
+    lines.retain(|&x| way*x > ends[0][1]+gap && way*x < ends[1][0]-gap);
+    if lines.is_empty() { return None }
+    // the sheet's point at `(s, c)`, `s` along the run and `c` across it, and its unit normal
+    let at = |s: f64,c: f64| -> (V,V) {
+        let uv = if w == 0 { [s,c] } else { [c,s] };
+        let [x,xu,xv,..] = net.d2_continued(uv[0],uv[1]);
+        (x,unit(cross(xu,xv)))
+    };
+    let (q,_) = at(lines[0],feet[STEPS/2][0][1-w]);
+    // (which way of that normal the region lies)
+    let turn = {
+        let (_,xu,xv) = surfaces[k].d1(surfaces[k].inverse(q));
+        if dot(surfaces[k].gradient(q),cross(xu,xv))*sides[k] > 0. { 1. } else { -1. }
+    };
+    // the point `d` over the sheet's, and its distances' sum less one: nothing on the flat
+    let (reach,rise) = (legs[1-k],legs[k]);
+    let over = |s: f64,c: f64,d: f64| -> (V,f64) {
+        let (x,n) = at(s,c);
+        let p = add(x,scale(n,turn*d));
+        (p,sides[1-k]*other.implicit(p)/rise+d/reach-1.)
+    };
+    // a root of `g` by the secant method from `x`, to rounding
+    let secant = |g: &dyn Fn(f64) -> f64,x: f64,h: f64| -> Option<f64> {
+        let (mut a,mut z) = (x,x+h);
+        let (mut ga,mut gz) = (g(a),g(z));
+        for _ in 0..64 {
+            if gz == 0. || gz == ga { break }
+            (a,ga,z) = (z,gz,z-gz*(z-a)/(gz-ga));
+            gz = g(z);
+            if (z-a).abs() <= 1e-15*(1.+z.abs()) { break }
+        }
+        (gz.abs() <= 1e-12).then_some(z)
+    };
+    // where across the sheet each leg stands at `s`: on the sheet (`d` nothing) and on the other face
+    let leg = |s: f64| -> Option<[f64;2]> {
+        let i = feet.partition_point(|p| way*(p[0][w]-s) < 0.).clamp(1,STEPS);
+        let mut out = [0.;2];
+        for v in 0..2 {
+            let guess = feet[i][v][1-w];
+            let d = if v == k { 0. } else { reach };
+            let h = 1e-3*(feet[i][0][1-w]-feet[i][1][1-w]);
+            out[v] = secant(&|c| over(s,c,d).1,guess,h)?;
+        }
+        Some(out)
+    };
+    let legs_at: RefCell<BTreeMap<u64,Option<[f64;2]>>> = RefCell::default();
+    let across_at = |s: f64,v: f64| -> Option<f64> {
+        let [a,b] = (*legs_at.borrow_mut().entry(s.to_bits()).or_insert_with(|| leg(s)))?;
+        Some(a+(b-a)*v)
+    };
+    let point = |s: f64,v: f64,aside: f64| -> Option<V> {
+        let c = across_at(s,v)?+aside;
+        let share = if k == 0 { v } else { 1.-v };
+        let d = if share == 0. { 0. } else if share == 1. { reach } else { secant(&|d| over(s,c,d).1,share*reach,1e-3*reach)? };
+        Some(over(s,c,d).0)
+    };
+    // a point's foot on the sheet to rounding: `inverse`'s is as near as its distance can tell, which
+    // moves by the square of the foot's own error, and a row's stations are to be smooth
+    let settled = |q: V| -> Uv {
+        let mut uv = surfaces[k].inverse(q);
+        for _ in 0..64 {
+            let [x,xu,xv,..] = net.d2_continued(uv[0],uv[1]);
+            let (off,uu,uv_,vv) = (sub(q,x),dot(xu,xu),dot(xu,xv),dot(xv,xv));
+            let (a,b,det) = (dot(off,xu),dot(off,xv),uu*vv-uv_*uv_);
+            if !(det > 0.) { break }
+            let step = [(vv*a-uv_*b)/det,(uu*b-uv_*a)/det];
+            uv = [uv[0]+step[0],uv[1]+step[1]];
+            if step[0].abs().max(step[1].abs()) <= 1e-15*(1.+uv[0].abs().max(uv[1].abs())) { break }
+        }
+        uv
+    };
+    let count = lines.len()+1;
+    const MOST_ACROSS: usize = 64;
+    let mut across = 4;
+    'finer: while across <= MOST_ACROSS {
+        let tv: Vec<f64> = (0..=across).map(|j| j as f64/across as f64).collect();
+        // an end's row: the parameter of the sheet its section stands over at each `v`, how far aside of
+        // the row's own station across the sheet it stands there, and the point
+        let end: [RefCell<BTreeMap<u64,(f64,f64,V)>>;2] = Default::default();
+        let row = |j: usize,v: f64| *end[j].borrow_mut().entry(v.to_bits()).or_insert_with(|| {
+            let q = f(j as f64,v);
+            let uv = settled(q);
+            (uv[w],across_at(uv[w],v).map_or(0.,|c| uv[1-w]-c),q)
+        });
+        let (mut out,mut worst,mut along): (Option<Net>,f64,f64) = (None,0.,0.);
+        for i in 0..count {
+            let failed = std::cell::Cell::new(false);
+            let g = |t: f64,v: f64| -> V {
+                if i == 0 && t <= 0. { return row(0,v).2 }
+                if i+1 == count && t >= 1. { return row(1,v).2 }
+                let (a,first) = if i == 0 { let x = row(0,v); (x.0,x.1) } else { (lines[i-1],0.) };
+                let (z,last) = if i+1 == count { let x = row(1,v); (x.0,x.1) } else { (lines[i],0.) };
+                point(if t >= 1. { z } else { a+(z-a)*t },v,first*(1.-t)+last*t).unwrap_or_else(|| { failed.set(true); [0.;3] })
+            };
+            let fit = |ts: &[f64]| super::nurbs::net_through(&g,3,3,ts,&tv).map(|(n,e,ev)| ((n,ev),e));
+            let ((piece,ev),_,eu) = super::nurbs::fit_refined(3,64,tol,fit)?;
+            if failed.get() || eu > tol { return None }
+            (worst,along) = (worst.max(eu),along.max(ev));
+            if along > tol { across *= 2; continue 'finer }
+            let us = piece.uknots.iter().map(|&t| if t >= 1. { (i+1) as f64/count as f64 } else { (i as f64+t)/count as f64 }).collect();
+            let vs = piece.vknots.clone();
+            let piece = piece.with_knots(us,vs);
+            out = Some(match out { None => piece,Some(o) => { let near = 1e-9*(1.+norm(piece.poles[0][0])); o.joined_u(&piece,near)? } });
+        }
+        let net = out?;
+        // held to the flat as its two faces' distances give it, apart from the sheet's parameters
+        let off = (0..=64).flat_map(|i| (0..=4).map(move |j| (i as f64/64.,j as f64/4.)))
+            .map(|(u,v)| sum(net.point(u,v)).abs()*legs[0].max(legs[1])).fold(0.,f64::max);
+        return (off <= 10.*tol).then_some((net,worst.max(along)))
+    }
+    None
 }
 
 /// **A chamfer's leg** on a face: where the face's surface meets the other face's surface offset

@@ -83,17 +83,26 @@ fn reads_pose(sk: &Sketch) -> bool {
 /// A tangency at a cusp is the same hole on the curve's side (#70, `at_cusps`), and is listed.
 pub fn collapsed(sk: &Sketch) -> Vec<u32> {
     let floor = COLLAPSE_TOL * sk.extent();
-    let short = |l: usize| {
-        let ln = &sk.lines[l];
-        !(crate::space::distance(sk.world_point(ln.p1 as usize), sk.world_point(ln.p2 as usize))
-            > floor)
-    };
     let cusps = at_cusps(sk);
     sk.constraints.iter().filter(|c| c.acts())
-        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(short)
+        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(|l| short(sk, l, floor))
             || cusps.contains(&c.id))
         .map(|c| c.id)
         .collect()
+}
+
+/// Whether line `l` is no longer, in space, than `floor`.
+fn short(sk: &Sketch, l: usize, floor: f64) -> bool {
+    let ln = &sk.lines[l];
+    !(crate::space::distance(sk.world_point(ln.p1 as usize), sk.world_point(ln.p2 as usize))
+        > floor)
+}
+
+/// Whether any of `lines` has no length, by `collapsed`'s measure: what a block's root is judged
+/// by (`blocks::Search::holds`).
+fn any_short(sk: &Sketch, lines: &[usize]) -> bool {
+    let floor = COLLAPSE_TOL * sk.extent();
+    lines.iter().any(|&l| short(sk, l, floor))
 }
 
 /// **A tangency at a cusp is no tangency** (#70): every acting tangency of a curve and a line, by
@@ -387,6 +396,8 @@ impl System {
     fn solve_steered(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
         // a document solve over bounds starts where it may be steered back to (§9.6), and one
         // that fails is tried again from there (`RECOVERIES`)
+        self.rootless.clear();
+        self.searched = 0;
         let steers = opts.document()
             && (sk.constraints.iter().any(|c| c.bound.is_some()) || !sk.orientations.is_empty());
         let start = if opts.document() { sk.get_x() } else { Vec::new() };

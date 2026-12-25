@@ -218,6 +218,6 @@ fn regular_prints_back_and_refuses_what_it_cannot_read() {
     refused(&said.replace(") pinion_blank.material", ") pinion.body"), "is no region");
     // the spelling through 0.244 is refused in the words of this one (#367)
     let old = pair(12.5, &said.replace(") pinion_blank", ") within pinion_blank"), false);
-    let (_, errs) = crate::common::parse_legacy(&old);
+    let (_, errs) = crate::common::parse(&old);
     assert!(errs.iter().any(|e| e.message.contains("`flank regular(…) blank`")), "{errs:?}");
 }

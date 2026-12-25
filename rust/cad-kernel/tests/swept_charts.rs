@@ -112,7 +112,7 @@ fn a_walk_is_the_same_curve_wherever_its_charts_start() {
     let walk = |tool: &Tool| {
         let sweep = Generating {tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
         let extent = Some(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:0.,advance:16.}.extent([-10.,-5.,0.],[10.,5.,4.],Motion::identity()));
-        check_screw(&sweep,&|p| Plate.inside(p),extent,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
+        check_screw(&sweep,&|p| Plate.inside(p),&|_| None,extent,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
     };
     alike("read again",&base,&walk(&tool));
     for phase in [0.7,2.9] {
@@ -122,4 +122,29 @@ fn a_walk_is_the_same_curve_wherever_its_charts_start() {
         }
         alike(&format!("started {phase} round"),&base,&walk(&turned));
     }
+}
+
+/// **A path is proven clear of the blank between its reads** (#699): the drum slid across itself
+/// over a block 200 long that it dips into, a wall standing over the block higher up the drum. The
+/// drum's characteristic reaches as far through a wall 0.2 thick as through one 5 thick, wherever
+/// it stands. A path read at 360 steps alone, 0.56 apart here, passed the thin one, and the walk
+/// was of the block's stretch only.
+#[test]
+fn a_wall_thinner_than_a_paths_steps_is_reached() {
+    let tool = Tool::read(&drum(0.),1.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,1.,0.],ratio:0.,advance:400.});
+    // the slide begins clear of the block, which runs from 100 to 300 along it
+    let boxed = |p: V,lo: V,hi: V| (0..3).map(|k| (lo[k]-p[k]).max(p[k]-hi[k])).fold(f64::NEG_INFINITY,f64::max);
+    let walked = |wall: [f64;2]| {
+        let field = move |p: V| boxed(p,[-10.,100.,-20.],[10.,300.,-7.6]).min(boxed(p,[-10.,wall[0],-7.],[10.,wall[1],-5.]));
+        let sweep = Generating {tool:&tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
+        let extent = Some(([100.,300.],25.));
+        check_screw(&sweep,&move |p| field(p) < 0.,&move |p| Some(field(p).max(0.)),extent,&Sampling::default(),None).map(|(found,..)| {
+            let [a,b] = found.reach;
+            found.nodes[a..=b].iter().map(|n| n.position[2]).fold(f64::NEG_INFINITY,f64::max)
+        }).map_err(|(row,why,_)| format!("{row:?}: {why}"))
+    };
+    let (block,thick) = (walked([190.,190.]),walked([190.,195.]));
+    assert_ne!(block,thick,"the thick wall is reached above the block");
+    for at in [190.1,190.33,190.7] { assert_eq!(walked([at,at+0.2]),thick,"a wall at {at}") }
 }
