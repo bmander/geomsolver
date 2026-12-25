@@ -249,6 +249,41 @@ fn a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines() {
     assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["ellipse"]);
 }
 
+/// **A plane touching a cylinder touches it along one ruling though it leans a hair off the axis**
+/// (`ssi`'s `plane_cylinder`): leaning 1e-12 to 1e-10, over the bar for parallel, their ellipse is
+/// 1e10 to 1e12 long, and over any part it is that ruling to within the reach they touch at.
+#[test]
+fn a_plane_touching_a_cylinder_a_hair_off_its_axis_touches_it_in_one_line() {
+    use cad_kernel::ssi::{intersect,Ssi};
+    let cylinder = Surface::Cylinder(Frame::about([0.;3],[0.,0.,1.]),0.4);
+    for off in [0.4,0.4+5e-8,0.4-5e-8] { for lean in [0.,2.7e-12,-2.7e-12,3e-11,-1e-10] {
+        let plane = Surface::Plane(Frame::about([off,0.,0.],unit([1.,0.,lean])));
+        let Ssi::Curves(curves) = intersect(&plane,&cylinder,3e-8) else { panic!("{off}, leaning {lean:e}: no closed form") };
+        assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["line"],"{off}, leaning {lean:e}");
+        for k in -10..=10 {
+            let x = curves[0].point(3.*k as f64);
+            assert!(cylinder.implicit(x).abs() <= 2.4e-7 && plane.implicit(x).abs() <= 2.4e-7,"{off}, leaning {lean:e}: {x:?}");
+        }
+    } }
+}
+
+/// **A slab's rim is cut to its round though its side leans a hair off the round's axis**: the roof
+/// of #3DBenchy, its drawing's numbers moved by 1e-11 of their size, and the cut its rim's round
+/// makes of it (`refused_booleans/roof_rim`, the operands as the lowering gave them, written whole).
+/// The long side stands 3e-12 off the axis; their ellipse, 1e11 long, was a cut edge of both beside
+/// the slab's own, and the cut refused, "a shell of the arrangement is kept on one side of a plane
+/// and dropped on another". The cutter lies in the slab, so what is left is the one's volume less
+/// the other's.
+#[test]
+fn a_slabs_rim_is_cut_to_its_round_though_its_side_leans_a_hair() {
+    use cad_kernel::{props::volume,swept::dump::load_boolean};
+    let r = load_boolean(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/refused_booleans/roof_rim")).unwrap();
+    let cut = r.replay().unwrap();
+    cut.check(r.tol).unwrap();
+    let want = volume(&r.operands[0])-volume(&r.operands[1]);
+    assert!((volume(&cut)-want).abs() <= 1e-11*want,"{} for {want}",volume(&cut));
+}
+
 /// **A cylinder cut by a plane however little off its axis is the leaning segment's volume** (#948): from
 /// 3e-12 to 1e-9 off, the ellipse they were met in was read to no nearer than thousandths, and the cut
 /// was refused, or beside a touch taken 2e-5 out and not said. Held to its closed form, the segment's

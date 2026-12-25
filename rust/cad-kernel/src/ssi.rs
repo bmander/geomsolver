@@ -3380,7 +3380,13 @@ fn plane_cylinder(n: V,h: f64,c: &Frame,r: f64,tol: Tol) -> Vec<Curve> {
         // (touching: by the gap, as for two cylinders)
         match plane2::chord(dist,r,plane2::Touch::Gap(tol.on_curve())) {
             plane2::Chord::Miss if along => return vec![],
-            plane2::Chord::Touch if along => return vec![Curve::Line {p:foot,d:c.z}],
+            // (a plane leaning a hair touches along the ruling as one along the axis does, where
+            // with its lean over the part it stands within that gap of it from end to end: the
+            // ellipse, a tight turn some 1e11 off, is nothing of the part's. Kept, it was a cut
+            // edge of both faces beside the one they do share, and #3DBenchy's roof, its side 3e-12
+            // off its rim's round's axis, was refused)
+            plane2::Chord::Touch if along || (dist.abs()-r).abs()+cos.abs()/across*tol.length()/part::PART <= tol.on_curve() =>
+                return vec![Curve::Line {p:foot,d:c.z}],
             // each line leaning as the plane does and round the cylinder as the chord's end goes:
             // the ellipse's tangent, off it by the square of what the plane leans over the part,
             // which `tol` says the size of (`geom::tolerance`)
