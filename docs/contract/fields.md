@@ -109,7 +109,13 @@ builds it (`blank_features::KernelBlank`, over `brep::query::Located`: the edges
 along, each face by its trimmed parameters), by OCCT only where the build has it and it is asked
 for by name, or traced from the field alone (`SOLVENT_FEATURES=field`)
 (`kernel_blank::a_blanks_features_are_read_by_the_core_kernel`,
-`cli::a_refined_mesh_is_written_without_occt`).
+`cli::a_refined_mesh_is_written_without_occt`). Whether a sweep took a point of a sharp edge is asked
+of the field a little way in between the edge's two faces, and near a corner no deeper than the
+corner's other faces leave room for: out through a third face, the end of an edge no sweep touched
+was read as taken, and its curve stopped short of the corner the others run to. An edge ends at its
+vertices, not at its curve's own ends, which stand off them by what the drawing was solved to
+(`kernel_blank::a_sharp_plates_features_end_at_its_corners`,
+`cli::a_plate_with_an_arc_for_an_edge_is_refined`).
 
 **A convex meridian's arc ending on the axis about a centre off it is bounded by its tangent there**
 (`solid/field/profile.rs`'s `convex`, #721 G5): the convex construction bounds an arc's disk only
