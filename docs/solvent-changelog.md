@@ -8,6 +8,18 @@ keep the spellings of their day.
 rows, `key14x9` to `key100x50`, for shafts past 44 mm and up to 500. They are read from ISO/R 773,
 whose table two published tables of DIN 6885-1 agree with in every row, [0.293]'s included.
 
+**[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
+edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
+bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
+`hex.p.e[i]`, which `--lint` reported as W204, is `hex.v[i]` and `hex.e[i]`, and `hex.p` is E101. A
+`Polygon`'s outline is the `face` of its edges, `face(poly.e)`, whatever its count.
+
+**[0.300] A part stood by two of its axes.** `std.place` gains `g stands(z, y) p`: `g`'s origin on
+`p`, its z along `z` and its y along `y`, so a crank whose bore is its own y is `shaft stands(z:
+throw, y: std.y) centre`. Through 0.299 it was `seats` with `turn: -90deg`, a number no design has,
+and `0deg` there solved a quarter turn round (#1370). By z and x it is `seats(turn: 0deg, up: …,
+east: …)`, as it was. The language gains no form, and every solved position is unchanged.
+
 **[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
 `clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
 deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,

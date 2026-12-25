@@ -1266,7 +1266,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | module | holds |
 |---|---|
 | `std` | the datums `std.front`, `std.top`, `std.side`, `std.up`, `std.x`/`y`/`z`/`back`, `std.origin` (1.12), and `std.Turned` |
-| `std.place` | words: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces`, `seats`, `raised` |
+| `std.place` | words: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces`, `seats`, `stands`, `raised` |
 | `std.shapes` | `CenteredRectangle`, `Ellipse`, `Polygon`, `Hex`; the word `hangs` (1.10) |
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
@@ -1282,6 +1282,28 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.splines` | ISO 4156 involute splines (side fit, 30° flat root) with their ports: `Spline`, `Toothed` |
 | `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, `m3` to `m30`, `bsa`, `pedal` |
 | `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 50 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
+
+**The figures of `std.shapes` name their outlines.** A `CenteredRectangle` (corners `a` … `d`, edges
+`ab` … `da`) and a `Hex` (corners `v[i]`, edges `e[i]`; 0.301) each give the closed chain `loop`, a
+section by itself or in a `face` with holes. A `Polygon` has `v[i]` and `e[i]` too, and its outline,
+whatever `n` is, is `face(poly.e)`:
+
+```
+unit mm
+use std
+use std.shapes
+use std.solids
+in std.top {
+  o := point
+  fix((0, 0)) o
+  x := point
+  fix((10, 0)) x
+  ref := line(o, x)
+  bore := radius(3.2mm) circle(center: o)
+  hex := std.shapes.Hex(o, ref, af: 11.1mm, phase: 0deg)
+}
+nut := solid(std.solids.Prism(face(hex.loop, holes: bore), from: 0mm, to: 5.6mm))
+```
 
 **Ports: parts that say how they are joined** (0.217, `docs/ports-plan.md`). A word's operand
 may be typed by an interface, `s: Seated seats_in h: Seat := { … }`: a use handing it a group
@@ -1373,6 +1395,7 @@ n aligned m                      // plane n's axes along plane m's: a level, a w
 n leans(by: 4.5deg) m            // m turned about its own u, right handed: a raked window
 n faces(turn: 30deg, lean: 4.5deg) m   // m turned about its v, then leaned about its own u
 g seats(turn: 15deg, up: std.z, east: std.x) p   // instance g mated on p (1.12)
+g stands(z: throw, y: std.y) p   // the same, by where its z and its y lie (1.12)
 q raised(d: 12mm, along: std.z) p                // q 12 up from p, on the axis through it
 hangs(L: 150mm) rope             // a hanging rope's length and energy (1.10)
 ```
@@ -1993,6 +2016,12 @@ g seats(turn: 15deg, up: std.z, east: std.x) st   // origin on st, z up, x 15° 
 parallel(sense: same) up`, `east angle(turn, about: up) g.std.x` — and a word of the document's
 own may say any other mate the same way. A word over an instance whose body reads no datum is
 E111 at the use; a culprit reads as the word (`g seats(turn: 15deg, …) st`).
+
+**A part known by where two of its axes lie** is `stands`: a crank whose length runs along a line
+of the drawing and whose bore, its own `y`, runs along the shaft is `crank stands(z: throw, y:
+std.y) centre`, not a `seats` with a `turn: -90deg` that is no number of the design. Its x follows,
+right handed. By its z and its x it is `seats(turn: 0deg, up: …, east: …)`. The two directions
+are to be square: where they are not, `z` is kept and the part's y is `y`'s part square to it.
 
 **A part at a point and a heading in another frame** is `seats` with that frame's datums: its
 origin on a point drawn in the frame, its `up` and `east` the frame's. Within a part, those are the
