@@ -242,7 +242,9 @@ pub fn sweep(s: &Sweep,blank: &dyn Blank,ask: &Ask) -> Result<Admitted,Refused> 
 /// (`Unbuilt::Curved`), or whose sheet folds (`Unbuilt::Folded`), is admitted too where `first`,
 /// the refusal of the class asked first, is one the contact's road answers (`road_answers`): its
 /// build takes the road (`closed::closed`, #880 Q1b, T1), and where the road refuses it as well, the
-/// class's refusal is said there.
+/// class's refusal is said there. Along a path, a prism or an upright tool of revolution standing up
+/// from a plane the frame keeps is the build's by that plane (`planar_solid::admits`,
+/// `upright::admits`), asked before any contact is read.
 fn closed(s: &Sweep,b: &Brep,poses: usize,first: &Refused) -> Option<Admitted> {
     // a sweep is its path's, not its pace's (#684 L)
     let (path,roll) = s.path.unpaced(s.roll).ok()?;
@@ -252,6 +254,8 @@ fn closed(s: &Sweep,b: &Brep,poses: usize,first: &Refused) -> Option<Admitted> {
             Err(super::closed::Unbuilt::Curved {..} | super::closed::Unbuilt::Folded {..}) if road_answers(first.row) => Ok(true),
             read => read.map(|_| false),
         },
+        None if matches!(path,Trajectory::General(_)) && keeps_a_plane(first.row)
+            && (super::planar_solid::admits(b,&path,roll) || super::upright::admits(b,&path,roll)) => Ok(false),
         None => match super::closed::reads_general(b,&path,roll) {
             // The ruled builder reads planes and lines directly, uses
             // the moving twist without a generating chart, and includes
@@ -267,6 +271,12 @@ fn closed(s: &Sweep,b: &Brep,poses: usize,first: &Refused) -> Option<Admitted> {
     let first = road.then(|| Box::new(first.clone()));
     Some(Admitted::whole(Class::Closed(Box::new(Closed {tool:b.clone(),path,roll,first})),poses))
 }
+
+/// **Whether the roads of a motion keeping a plane answer a refusal by `row`** (#880 T6), under a
+/// frame along a path: a tool the generating class does not read (T1), a motion it has no chart of
+/// (M1), and an end of the roll in the blank (E1, Q3), which those roads bound by the tool posed
+/// there. A generating roll's refusals stand: one short of a period is told the period (Q3).
+fn keeps_a_plane(row: Row) -> bool { matches!(row,Row::Tool | Row::Motion | Row::Clearance | Row::Closes) }
 
 /// **Whether the contact's road answers a refusal by `row`** (#880 Q1b, T1c): a tool the walk does
 /// not read (T1, T2), a contact that is no regular curve on it — a pole, a branch, a ring in contact
