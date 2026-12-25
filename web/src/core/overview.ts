@@ -58,6 +58,8 @@ export function overview(
  *  `pts` are: the normal at each, three numbers a corner, and three corners a triangle. */
 export interface Item3 extends Omit<Item, 'pts' | 'shade'> {
   pts: [number, number, number][];
+  /** Of a set, which use of one it is drawn from: an index into `Document.sets`. */
+  set?: number;
   normals?: number[];
   tris?: number[];
 }
