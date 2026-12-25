@@ -272,19 +272,19 @@ fn a_frame_along_a_path_refuses_what_it_cannot_mean() {
 /// about an axis a bare number is degrees as it was.
 #[test]
 fn a_bare_number_of_a_paths_roll_is_refused() {
-    let said = |below: &str| crate::common::lenient::read(&format!("{PATHS}use std.motion (turns)
+    let said = |below: &str| crate::common::lenient::read(&format!("{PATHS}use std.solids
+use std.motion (turns)
 al := std.stations.Along(cubic, up: std.z)
-o := point hint((0, 0, 0))
-o coincident ka
-rim := circle(center: o) hint(r: 1)
-rim in std.top
-radius(1mm) rim
+in std.top {{
+  o := point
+  fix((0mm, 0mm)) o
+  rim := circle(center: o) hint(r: 1)
+  radius(1mm) rim
+}}
 pin := solid(std.solids.Prism(face(rim), from: 0mm, to: 1mm))
-ax := axis hint(dir: (0, 0, 1))
-ax parallel std.z
-ax.origin coincident ka
+spindle := line(ka, kd)
 swing := frame
-swing turns(1) ax
+swing turns(1) spindle
 {below}")).1;
     let roll = |bounds: &str, under: &str| said(&format!(
         "moved := solid({{ p | some t in {bounds}: p in pin at(under: {under}) t }})\n"));
