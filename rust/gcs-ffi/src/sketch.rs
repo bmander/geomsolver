@@ -57,6 +57,9 @@ pub unsafe extern "C" fn gcs_sketch_from_json(ptr: *const u8, len: usize) -> *mu
     })
 }
 
+/// The sketch as JSON, for the tests of a binding to compare two by: the core's own writer, which is
+/// independent of the printer a document is saved through.  No front end saves with it — a
+/// document's file is its source (#6).
 #[no_mangle]
 pub unsafe extern "C" fn gcs_sketch_to_json(h: *mut Sketch, indent: i32) -> *mut u8 {
     guard(std::ptr::null_mut(), move || {
