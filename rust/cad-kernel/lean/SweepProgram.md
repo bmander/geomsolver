@@ -1568,6 +1568,14 @@ boundary back through the motion and measure how far outside the boat they
 stay ([`swept_check`](../examples/swept_check.rs)). Now the ridges are
 there, and the worst sample of that face is off by 0.017 µm.
 
+Nor does a face that reads well once. Each net was run on past its trims, by
+up to 0.05 mm, so that they lie inside its domain. Where a sheet folds at a
+trim, that strip ran back over itself half a micrometre from the edge, and a
+reader looking for the edge's place on the sheet could find it there. On one
+face the bench's own measurer did, in 4 of 5 copies of the file that differ
+in the last digit. A sheet that folds at an end is now run on by 0.1 µm there
+(`widen::folds`), and ten such copies all read.
+
 **What closing hung on.** For a long time a change in the last digit of the
 boat could open the trims, and `main`'s rebuilt boat did. The contact solve
 asked for a normal speed under 3.8e-11 mm, where the speeds it is the
