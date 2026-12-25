@@ -48,17 +48,20 @@
 //! * **Traced curves** (`Traced`, #1034): a trace is the meeting of two surfaces, whose tangent
 //!   `∇a × ∇b` is a closed form of the point: over a piece of it, the ball its arc cannot leave
 //!   and the cone its tangent cannot leave, from how fast each surface's normal turns
-//!   (`ssi::curvature_bound`), proved by the arc's climb along its chord (`traced_piece`). Where no
-//!   bound is known (a sheet) or the two all but touch, its own error bound — its points over the
-//!   stretch, grown by the chords between them — measured, not proved, and said so
-//!   (`Patch::proved` false), so a reading through it is profiled as measured.
+//!   (`ssi::curvature_bound`), proved by the arc's climb along its chord (`traced_piece`); where one
+//!   is a sheet, whose turning has no such bound, from both surfaces' enclosures over a box of
+//!   their parameters shown to hold that one arc (`sheets`). Where the two all but touch, or a
+//!   sheet's own enclosure is not proved, its own error bound — its points over the stretch, grown
+//!   by the chords between them — measured, not proved, and said so (`Patch::proved` false), so a
+//!   reading through it is profiled as measured.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
+pub(crate) mod sheets;
 pub(crate) mod tiles;
 use crate::geom::{Carry,Curve,Frame,Surface,Traced,V};
 use crate::blend::{Blend,SheetCut};
 use crate::geom::{include,widen,Box3,EMPTY};
-use crate::nurbs::{blossoms,span,BSpline,Net,MAX_DEGREE};
+use crate::nurbs::{blossoms,span,Ratios,BSpline,Net,MAX_DEGREE};
 use crate::util::interval::{Iv,Jet,Num};
 
 /// Three intervals: a point or a vector enclosed.
@@ -85,6 +88,9 @@ impl<const P: usize> Patch<P> {
 /// over any box of them.
 pub trait Enclosed<const P: usize> {
     fn enclose(&self,over: [[f64;2];P]) -> Patch<P>;
+    /// **Its point alone over the box**, `enclose`'s to the bit: what a reader of the value asks,
+    /// a kind whose partials cost it more than its point reading none.
+    fn place(&self,over: [[f64;2];P]) -> I3 { self.enclose(over).at }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -181,21 +187,27 @@ fn spline<const K: usize>(p: usize,knots: &[f64],count: usize,coeff: &dyn Fn(usi
         }
     } else {
         for s in reach {
-            let c = &coeffs[s-s0..=s-s0+p];
-            let t = Iv::new(a.max(knots[s]),b.min(knots[s+1]));
-            let (v,hc) = (deboor(p,knots,s,c,t),hull_k(c));
-            value = hull(value,std::array::from_fn(|k| v[k].meet(hc[k])));
-            if !rate { continue }
-            let dc = differences(p,knots,s,c);
-            let d = if p == 1 { dc[0] } else { deboor(p-1,&knots[1..],s-1,&dc[..p],t) };
-            let hd = hull_k(&dc[..p]);
-            slope = hull(slope,std::array::from_fn(|k| d[k].meet(hd[k])));
+            let (v,d) = on_span(p,knots,s,&coeffs[s-s0..=s-s0+p],Iv::new(a.max(knots[s]),b.min(knots[s+1])),rate);
+            value = hull(value,v);
+            if let Some(d) = d { slope = hull(slope,d) }
         }
     }
     let rate = slope;
     let (v,mut d) = (value.unwrap_or([Iv::ANY;K]),rate.unwrap_or([Iv::ANY;K]));
     if past { d = d.map(|x| x.hull(Iv::point(0.))) }
     (v,d)
+}
+
+/// A spline's value over `t` within span `s`, `c` the coefficients reaching it, and its derivative
+/// where `rate` asks: by `deboor`, within their hulls.
+fn on_span<const K: usize>(p: usize,knots: &[f64],s: usize,c: &[[Iv;K]],t: Iv,rate: bool) -> ([Iv;K],Option<[Iv;K]>) {
+    let (v,hc) = (deboor(p,knots,s,c,t),hull_k(c));
+    let v = std::array::from_fn(|k| v[k].meet(hc[k]));
+    if !rate { return (v,None) }
+    let dc = differences(p,knots,s,c);
+    let d = if p == 1 { dc[0] } else { deboor(p-1,&knots[1..],s-1,&dc[..p],t) };
+    let hd = hull_k(&dc[..p]);
+    (v,Some(std::array::from_fn(|k| d[k].meet(hd[k]))))
 }
 
 /// A homogeneous point `[w x, w y, w z, w]` read from `about` (`lift`) and its derivative carried
@@ -262,7 +274,26 @@ impl BSpline {
         let poles = self.poles_over(t);
         let hull: I3 = std::array::from_fn(|k| Iv::of_all(poles.iter().map(|q| q[k])));
         let about = hull.map(Iv::mid);
-        let (a,d) = spline(self.degree,&self.knots,self.poles.len(),&|i| lift(c3(self.poles[i]),about,w(i)),[a,b],true);
+        let lifted = |i: usize| lift(c3(self.poles[i]),about,w(i));
+        // a rational one's stretch across a few spans: each span's own quotient, and then the hull.
+        // Where a knot is as many times over as the degree the homogeneous rates step, though the
+        // curve's own does not (an ellipse's four quarters): the hull of `A'` and of `W'` over both
+        // sides, divided after, held rates no point there has, however short the stretch
+        let (p,knots,n) = (self.degree,&self.knots,self.poles.len());
+        if self.weights.is_some() && p > 0 && a >= lo && b <= hi {
+            let (s0,s1) = (span(p,knots,n,a),span(p,knots,n,b));
+            let reach = (s0..=s1).filter(|&s| knots[s] < knots[s+1] && knots[s] <= b && knots[s+1] >= a);
+            if (2..=WIDE).contains(&reach.clone().count()) {
+                let each = reach.map(|s| {
+                    let c: Vec<[Iv;4]> = (s-p..=s).map(lifted).collect();
+                    let (v,d) = on_span(p,knots,s,&c,Iv::new(a.max(knots[s]),b.min(knots[s+1])),true);
+                    let (at,d) = quotient(v,d.unwrap_or([Iv::ANY;4]),about);
+                    Patch {at:meet3(at,hull),d:[d],proved:true}
+                });
+                if let Some(q) = each.reduce(Patch::hull) { return q }
+            }
+        }
+        let (a,d) = spline(p,knots,n,&lifted,[a,b],true);
         let (at,d) = quotient(a,d,about);
         Patch {at:meet3(at,hull),d:[d],proved:true}
     }
@@ -274,7 +305,14 @@ impl BSpline {
 pub(crate) type Hulls = crate::util::kept::Held<([[usize;2];2],(bool,bool)),Patch<2>,32>;
 
 impl Enclosed<2> for Net {
-    fn enclose(&self,[u,v]: [[f64;2];2]) -> Patch<2> {
+    fn enclose(&self,over: [[f64;2];2]) -> Patch<2> { self.enclosed(over,true) }
+    fn place(&self,over: [[f64;2];2]) -> I3 { self.enclosed(over,false).at }
+}
+
+impl Net {
+    /// `enclose`, its partials read only where `rates` asks for them (`Iv::ANY` otherwise, where
+    /// they are not read on the way to the point).
+    fn enclosed(&self,[u,v]: [[f64;2];2],rates: bool) -> Patch<2> {
         let (u,v) = ([u[0].min(u[1]),u[0].max(u[1])],[v[0].min(v[1]),v[0].max(v[1])]);
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         let w = |i: usize,j: usize| self.weights.as_ref().map_or(1.,|w| w[i][j]);
@@ -307,7 +345,7 @@ impl Enclosed<2> for Net {
         let ([u0,u1],[v0,v1]) = ([self.uknots[self.du],self.uknots[nu]],[self.vknots[self.dv],self.vknots[nv]]);
         if self.du < BEZIER && self.dv < BEZIER && u[1] >= u0 && u[0] <= u1 && v[1] >= v0 && v[0] <= v1 {
             let (u,v) = ([u[0].max(u0),u[1].min(u1)],[v[0].max(v0),v[1].min(v1)]);
-            let restricted = if self.weights.is_none() { self.restricted(u,v,None) } else { self.restricted_rational(u,v,None) };
+            let restricted = self.restricted_either(u,v,None,rates);
             if let Some(mut p) = restricted {
                 for (k,past) in [past.0,past.1].into_iter().enumerate() {
                     if past { p.d[k] = p.d[k].map(|x| x.hull(Iv::point(0.))) }
@@ -369,27 +407,66 @@ fn grown(b: Box3,w: f64) -> I3 {
 /// `deg` the sum of its degrees. Generous, and far below any tolerance read through it.
 fn rounding(deg: usize,m: f64) -> f64 { 64.*(deg+1) as f64*f64::EPSILON*m+f64::MIN_POSITIVE }
 
-/// **A tensor spline's span restricted to the box `a × b`, its control points held by `hull`**: the
-/// span of degrees `du`, `dv` over knot spans `k`, `l` of `uk`, `vk` whose poles reaching it are
-/// `pole(i, j)` (`i ≤ du`, `j ≤ dv`), each row carried to its Bézier points over `b` (`blossom`),
-/// then each column of those over `a` — the patch over the box lies in their hull.
+/// One way of a tensor spline's span: its knots, its degree, the span, and the stretch it is
+/// restricted to.
 type Way<'a> = (&'a [f64],usize,usize,[f64;2]);
-fn tensor(hull: &mut Box3,pole: &dyn Fn(usize,usize) -> V,u: Way,v: Way) { tensor_each(&mut |q| include(hull,q),pole,u,v) }
+/// A span's poles, or a difference net's, each of `L` coordinates, by row and place along it.
+type Grid<const L: usize,const M: usize> = [[[f64;L];M];M];
+/// De Boor's ratios one way of a span, and how many control points of its stretch differ.
+type Across<'a,const M: usize> = (&'a Ratios<M>,usize);
 
-/// `tensor`'s control points over the box, each handed to `each` in one order whatever the poles.
+/// **A tensor spline's span restricted to a box, its control points each handed to `each`** in one
+/// order whatever the poles: `poles[i][j]` (`i ≤ du`, `j ≤ dv`) those reaching it, each row carried
+/// to its Bézier points over the box's second side, then each column of those over its first — the
+/// patch over the box lies in their hull.
+#[inline(always)]
+fn tensor<const L: usize,const M: usize>(poles: &Grid<L,M>,du: usize,(ru,nu): Across<M>,(rv,nv): Across<M>,mut each: impl FnMut([f64;L])) {
+    let mut rows = [[[0.;L];M];M];
+    for i in 0..=du { rv.blossoms(&poles[i],&mut rows[i][..nv]) }
+    let mut out = [[0.;L];M];
+    for j in 0..nv {
+        let col: [[f64;L];M] = std::array::from_fn(|i| rows[i][j]);
+        ru.blossoms(&col,&mut out[..nu]);
+        for &q in &out[..nu] { each(q) }
+    }
+}
+
+/// `tensor` of the poles `pole(i, j)`, the ratios each way read for it.
 fn tensor_each(each: &mut dyn FnMut(V),pole: &dyn Fn(usize,usize) -> V,(uk,du,k,a): Way,(vk,dv,l,b): Way) {
-    let mut rows = [[[0.;3];BEZIER];BEZIER];
-    for (i,row) in rows.iter_mut().enumerate().take(du+1) {
-        let poles: [V;BEZIER] = std::array::from_fn(|j| if j <= dv { pole(i,j) } else { [0.;3] });
-        blossoms(vk,&poles,l,dv,b,&mut row[..points(b,dv)]);
+    let poles: Grid<3,BEZIER> = std::array::from_fn(|i| std::array::from_fn(|j| if i <= du && j <= dv { pole(i,j) } else { [0.;3] }));
+    let (ru,rv) = (Ratios::new(uk,k,du,a),Ratios::new(vk,l,dv,b));
+    tensor(&poles,du,(&ru,points(a,du)),(&rv,points(b,dv)),each)
+}
+
+/// The largest coordinate of `poles[i][j]` over `i ≤ di`, `j ≤ dj`.
+fn most<const L: usize,const M: usize>(poles: &Grid<L,M>,di: usize,dj: usize) -> f64 {
+    let mut x = 0f64;
+    for row in &poles[..=di] { for q in &row[..=dj] { for y in q { x = x.max(y.abs()) } } }
+    x
+}
+
+/// The knot gaps a difference of degree `deg` on `knots` at span `at` divides by, one past the
+/// last of them; `None` where one is empty.
+fn gaps<const M: usize>(knots: &[f64],at: usize,deg: usize) -> Option<[f64;M]> {
+    let g: [f64;M] = std::array::from_fn(|i| if i < deg { knots[at+i+1]-knots[at-deg+i+1] } else { 1. });
+    g.iter().all(|x| *x > 0.).then_some(g)
+}
+
+/// The least of the gaps a difference of degree `deg` divides by.
+fn narrowest(gaps: &[f64],deg: usize) -> f64 { gaps[..deg].iter().fold(f64::INFINITY,|x,&y| x.min(y)) }
+
+/// **The difference net along `u` (`way` 0) or `v`** of a span's poles, `deg` its degree that way
+/// and `gap` the knot gaps there: its poles `deg (P' − P) / gap`, those past `[di, dj]` nought.
+#[inline(always)]
+fn net_differences<const L: usize,const M: usize>(poles: &Grid<L,M>,way: usize,deg: usize,gap: &[f64;M],[di,dj]: [usize;2]) -> Grid<L,M> {
+    let mut out = [[[0.;L];M];M];
+    for i in 0..=di {
+        for j in 0..=dj {
+            let (x,y,g) = if way == 0 { (poles[i+1][j],poles[i][j],gap[i]) } else { (poles[i][j+1],poles[i][j],gap[j]) };
+            out[i][j] = std::array::from_fn(|c| deg as f64*(x[c]-y[c])/g);
+        }
     }
-    let mut out = [[0.;3];BEZIER];
-    for j in 0..points(b,dv) {
-        let col: [V;BEZIER] = std::array::from_fn(|i| rows[i][j]);
-        let out = &mut out[..points(a,du)];
-        blossoms(uk,&col,k,du,a,out);
-        for &q in out.iter() { each(q) }
-    }
+    out
 }
 
 impl BSpline {
@@ -469,7 +546,7 @@ impl Net {
         let (l,lv) = piece(self.dv,&self.vknots,self.poles[0].len(),chart[1],v)?;
         if !(ku || lv) { return None }
         let at = Some([k,l]);
-        let q = if self.weights.is_none() { self.restricted(u,v,at) } else { self.restricted_rational(u,v,at) }?;
+        let q = self.restricted_either(u,v,at,true)?;
         Some((q,[k,l]))
     }
 
@@ -567,27 +644,27 @@ impl Net {
         out.iter().flatten().all(|x| x.0.is_some()).then_some(out)
     }
 
-    /// **A non-rational net's point and partials over a box within its domain, by its spans'
-    /// Bézier patches restricted to it**: over each span pair the box reaches, the patch's control
-    /// points over the box (`tensor`) and `S_u`'s, `S_v`'s alike over the difference nets each way,
-    /// splines a degree less; each hull widened by its rounding (`rounding`). Tighter than de Boor
-    /// read in intervals, which loses the blending's dependence on the one parameter, and read in
-    /// floats. `None` where a difference's knot gap is empty.
-    fn restricted(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>) -> Option<Patch<2>> {
-        let (du,dv) = (self.du,self.dv);
+    /// `restricted`, or a rational net's `restricted_rational`, in tables the size of its degrees.
+    fn restricted_either(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>,rates: bool) -> Option<Patch<2>> {
+        match (self.weights.is_none(),self.du < 4 && self.dv < 4) {
+            (true,true) => self.restricted::<4>(u,v,piece,rates),
+            (true,false) => self.restricted::<BEZIER>(u,v,piece,rates),
+            (false,true) => self.restricted_rational::<4>(u,v,piece,rates),
+            (false,false) => self.restricted_rational::<BEZIER>(u,v,piece,rates),
+        }
+    }
+
+    /// **The span pairs a box within its domain reaches** — `piece` alone where it is given — each
+    /// handed to `each` with the box's part in it, an empty one passed over, until one answers
+    /// `None`.
+    #[inline(always)]
+    fn over_spans(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>,mut each: impl FnMut(usize,usize,[f64;2],[f64;2]) -> Option<()>) -> Option<()> {
         let (nu,nv) = (self.poles.len(),self.poles[0].len());
         let (uk,vk) = (&self.uknots,&self.vknots);
         let ((k0,k1),(l0,l1)) = match piece {
             Some([k,l]) => ((k,k),(l,l)),
-            None => ((span(du,uk,nu,u[0]),span(du,uk,nu,u[1])),(span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]))),
+            None => ((span(self.du,uk,nu,u[0]),span(self.du,uk,nu,u[1])),(span(self.dv,vk,nv,v[0]),span(self.dv,vk,nv,v[1]))),
         };
-        let (mut at,mut su,mut sv) = (EMPTY,EMPTY,EMPTY);
-        let (mut m,mut mu,mut mv) = (0f64,0f64,0f64);
-        // what rounding moved the difference nets' poles by (a subtraction and a division each)
-        let (mut eu,mut ev) = (0f64,0f64);
-        // the largest coordinate of `q(i, j)` over `i ≤ di`, `j ≤ dj`
-        let most = |q: &dyn Fn(usize,usize) -> V,di: usize,dj: usize| (0..=di).flat_map(|i| (0..=dj).map(move |j| (i,j)))
-            .fold(0f64,|x,(i,j)| q(i,j).iter().fold(x,|x,y| x.max(y.abs())));
         for k in k0..=k1 {
             if !(uk[k] < uk[k+1]) { continue }
             let a = [u[0].max(uk[k]),u[1].min(uk[k+1])];
@@ -596,121 +673,135 @@ impl Net {
                 if !(vk[l] < vk[l+1]) { continue }
                 let b = [v[0].max(vk[l]),v[1].min(vk[l+1])];
                 if !(b[0] <= b[1]) { continue }
-                let pole = |i: usize,j: usize| self.poles[k-du+i][l-dv+j];
-                m = m.max(most(&pole,du,dv));
-                tensor(&mut at,&pole,(uk,du,k,a),(vk,dv,l,b));
-                // `S_u`, `S_v`: the difference nets along `u` and along `v` (a degree less, on the
-                // knots but the first)
-                if du == 0 { include(&mut su,[0.;3]) } else {
-                    let gap: [f64;BEZIER] = std::array::from_fn(|i| if i < du { uk[k+i+1]-uk[k-du+i+1] } else { 1. });
-                    if gap.iter().any(|g| !(*g > 0.)) { return None }
-                    let q = |i: usize,j: usize| -> V { std::array::from_fn(|c| du as f64*(pole(i+1,j)[c]-pole(i,j)[c])/gap[i]) };
-                    mu = mu.max(most(&q,du-1,dv));
-                    eu = eu.max(4.*du as f64*f64::EPSILON*m/gap[..du].iter().fold(f64::INFINITY,|x,&y| x.min(y)));
-                    tensor(&mut su,&q,(&uk[1..],du-1,k-1,a),(vk,dv,l,b));
-                }
-                if dv == 0 { include(&mut sv,[0.;3]) } else {
-                    let gap: [f64;BEZIER] = std::array::from_fn(|j| if j < dv { vk[l+j+1]-vk[l-dv+j+1] } else { 1. });
-                    if gap.iter().any(|g| !(*g > 0.)) { return None }
-                    let q = |i: usize,j: usize| -> V { std::array::from_fn(|c| dv as f64*(pole(i,j+1)[c]-pole(i,j)[c])/gap[j]) };
-                    mv = mv.max(most(&q,du,dv-1));
-                    ev = ev.max(4.*dv as f64*f64::EPSILON*m/gap[..dv].iter().fold(f64::INFINITY,|x,&y| x.min(y)));
-                    tensor(&mut sv,&q,(uk,du,k,a),(&vk[1..],dv-1,l-1,b));
-                }
+                each(k,l,a,b)?;
             }
         }
+        Some(())
+    }
+
+    /// **A non-rational net's point and partials over a box within its domain, by its spans'
+    /// Bézier patches restricted to it**: over each span pair the box reaches, the patch's control
+    /// points over the box (`tensor`) and `S_u`'s, `S_v`'s alike over the difference nets each way,
+    /// splines a degree less; each hull widened by its rounding (`rounding`). Tighter than de Boor
+    /// read in intervals, which loses the blending's dependence on the one parameter, and read in
+    /// floats. `None` where a difference's knot gap is empty. Its partials `Iv::ANY`, unread, where
+    /// `rates` does not ask for them; `M` past both its degrees.
+    fn restricted<const M: usize>(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>,rates: bool) -> Option<Patch<2>> {
+        let (du,dv) = (self.du,self.dv);
+        let mut at = EMPTY;
+        let mut d = [EMPTY;2];
+        // the largest coordinate of its poles, and of its difference nets', and what rounding moved
+        // those by (a subtraction and a division each)
+        let (mut m,mut md,mut e) = (0f64,[0f64;2],[0f64;2]);
+        self.over_spans(u,v,piece,|k,l,a,b| {
+            let mut poles = [[[0.;3];M];M];
+            for i in 0..=du { poles[i][..=dv].copy_from_slice(&self.poles[k-du+i][l-dv..=l]) }
+            m = m.max(most(&poles,du,dv));
+            let (ru,rv) = (Ratios::<M>::new(&self.uknots,k,du,a),Ratios::<M>::new(&self.vknots,l,dv,b));
+            let (nu,nv) = (points(a,du),points(b,dv));
+            tensor(&poles,du,(&ru,nu),(&rv,nv),|q| include(&mut at,q));
+            // `S_u`, `S_v`: the difference nets along `u` and along `v` (a degree less, on the
+            // knots but the first)
+            for (way,deg,knots,s) in [(0,du,&self.uknots,k),(1,dv,&self.vknots,l)] {
+                if deg == 0 { include(&mut d[way],[0.;3]); continue }
+                let gap = gaps::<M>(knots,s,deg)?;
+                if !rates { continue }
+                let [di,dj] = if way == 0 { [du-1,dv] } else { [du,dv-1] };
+                let q = net_differences(&poles,way,deg,&gap,[di,dj]);
+                md[way] = md[way].max(most(&q,di,dj));
+                e[way] = e[way].max(4.*deg as f64*f64::EPSILON*m/narrowest(&gap,deg));
+                let each = |q| include(&mut d[way],q);
+                if way == 0 { tensor(&q,di,(&ru.rate(),points(a,di)),(&rv,nv),each) } else { tensor(&q,di,(&ru,nu),(&rv.rate(),points(b,dj)),each) }
+            }
+            Some(())
+        })?;
         let deg = du+dv;
-        Some(Patch {at:grown(at,rounding(deg,m)),d:[grown(su,rounding(deg,mu)+eu),grown(sv,rounding(deg,mv)+ev)],proved:true})
+        let d = std::array::from_fn(|k| if rates { grown(d[k],rounding(deg,md[k])+e[k]) } else { [Iv::ANY;3] });
+        Some(Patch {at:grown(at,rounding(deg,m)),d,proved:true})
     }
 
     /// **A rational net's point and partials over a box within its domain, by its spans' Bézier
     /// patches restricted to it, in homogeneous coordinates** (`restricted`'s, for a canal whose
     /// every section is its arc exactly, `fillet::canal_fitted`): each pole read from `about`, a
     /// point among the poles over the box (`lift`), times its weight, and the weight fourth; the
-    /// patch's control points over the box blossomed so (`tensor_each`), and those of the difference
+    /// patch's control points over the box blossomed so (`tensor`), and those of the difference
     /// nets each way. With every weight positive the patch lies in the hull of its control points
     /// carried to their points (each over its own weight); its partials are `(A' − P W') / W`, each
     /// term the hull of its control points, which close about the patch as the box narrows where
     /// de Boor's algorithm read in intervals does not. `None` where a weight over the box is not
-    /// positive or a difference's knot gap is empty.
-    fn restricted_rational(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>) -> Option<Patch<2>> {
+    /// positive or a difference's knot gap is empty. `rates` and `M` are `restricted`'s.
+    fn restricted_rational<const M: usize>(&self,u: [f64;2],v: [f64;2],piece: Option<[usize;2]>,rates: bool) -> Option<Patch<2>> {
         let weights = self.weights.as_ref()?;
         let (du,dv) = (self.du,self.dv);
-        let (nu,nv) = (self.poles.len(),self.poles[0].len());
-        let (uk,vk) = (&self.uknots,&self.vknots);
-        let ((k0,k1),(l0,l1)) = match piece {
-            Some([k,l]) => ((k,k),(l,l)),
-            None => ((span(du,uk,nu,u[0]),span(du,uk,nu,u[1])),(span(dv,vk,nv,v[0]),span(dv,vk,nv,v[1]))),
-        };
-        let hull: I3 = std::array::from_fn(|k| Iv::of_all(self.poles_over(u,v).map(|q| q[k])));
-        let about = hull.map(Iv::mid);
-        // the point's control points carried over their weights, the homogeneous ones' hull and the
-        // weights', and the difference nets' each way (the weight's as the first coordinate)
-        let (mut at,mut a,mut w) = (EMPTY,EMPTY,EMPTY);
-        let (mut au,mut wu,mut av,mut wv) = (EMPTY,EMPTY,EMPTY,EMPTY);
-        let (mut m,mut md,mut e) = (0f64,0f64,0f64);
-        let most = |q: &dyn Fn(usize,usize) -> V,di: usize,dj: usize| (0..=di).flat_map(|i| (0..=dj).map(move |j| (i,j)))
-            .fold(0f64,|x,(i,j)| q(i,j).iter().fold(x,|x,y| x.max(y.abs())));
-        for k in k0..=k1 {
-            if !(uk[k] < uk[k+1]) { continue }
-            let ua = [u[0].max(uk[k]),u[1].min(uk[k+1])];
-            if !(ua[0] <= ua[1]) { continue }
-            for l in l0..=l1 {
-                if !(vk[l] < vk[l+1]) { continue }
-                let vb = [v[0].max(vk[l]),v[1].min(vk[l+1])];
-                if !(vb[0] <= vb[1]) { continue }
-                let weight = |i: usize,j: usize| weights[k-du+i][l-dv+j];
-                let lifted = |i: usize,j: usize| -> V { let (p,x) = (self.poles[k-du+i][l-dv+j],weight(i,j));
-                    std::array::from_fn(|c| x*(p[c]-about[c])) };
-                let lone = |i: usize,j: usize| -> V { [weight(i,j),0.,0.] };
-                m = m.max(most(&lifted,du,dv)).max(most(&lone,du,dv));
-                let (uw,vw) = ((uk.as_slice(),du,k,ua),(vk.as_slice(),dv,l,vb));
-                // (the control points and their weights in one order, each pair carried to its point)
-                let (mut pa,mut pw) = ([[0.;3];BEZIER*BEZIER],[0.;BEZIER*BEZIER]);
-                let (mut na,mut nw) = (0,0);
-                tensor_each(&mut |q| { pa[na] = q; na += 1 },&lifted,uw,vw);
-                tensor_each(&mut |q| { pw[nw] = q[0]; nw += 1 },&lone,uw,vw);
-                for (p,&x) in pa[..na].iter().zip(&pw[..nw]) {
-                    if !(x > 0.) { return None }
-                    include(&mut a,*p);
-                    include(&mut w,[x,0.,0.]);
-                    include(&mut at,p.map(|c| c/x));
-                }
-                for (deg,way) in [(du,0),(dv,1)] {
-                    if deg == 0 {
-                        let (h,hw) = if way == 0 { (&mut au,&mut wu) } else { (&mut av,&mut wv) };
-                        include(h,[0.;3]);
-                        include(hw,[0.;3]);
-                        continue
-                    }
-                    let (kn,at_k) = if way == 0 { (uk,k) } else { (vk,l) };
-                    let gap: [f64;BEZIER] = std::array::from_fn(|i| if i < deg { kn[at_k+i+1]-kn[at_k-deg+i+1] } else { 1. });
-                    if gap.iter().any(|g| !(*g > 0.)) { return None }
-                    let step = |q: &dyn Fn(usize,usize) -> V,i: usize,j: usize| -> V {
-                        let (x,y,g) = if way == 0 { (q(i+1,j),q(i,j),gap[i]) } else { (q(i,j+1),q(i,j),gap[j]) };
-                        std::array::from_fn(|c| deg as f64*(x[c]-y[c])/g)
-                    };
-                    let (qa,qw) = (|i: usize,j: usize| step(&lifted,i,j),|i: usize,j: usize| step(&lone,i,j));
-                    let (di,dj) = if way == 0 { (du-1,dv) } else { (du,dv-1) };
-                    md = md.max(most(&qa,di,dj)).max(most(&qw,di,dj));
-                    e = e.max(4.*deg as f64*f64::EPSILON*m/gap[..deg].iter().fold(f64::INFINITY,|x,&y| x.min(y)));
-                    let (h,hw) = if way == 0 { (&mut au,&mut wu) } else { (&mut av,&mut wv) };
-                    let (ways_u,ways_v) = if way == 0 { ((&uk[1..],du-1,k-1,ua),vw) } else { (uw,(&vk[1..],dv-1,l-1,vb)) };
-                    tensor(h,&qa,ways_u,ways_v);
-                    tensor(hw,&qw,ways_u,ways_v);
-                }
+        // (across a few spans, each one's own and then the hull: where a knot is as many times over
+        // as the degree the homogeneous partials step though the net's own do not, as a rational
+        // curve's rate does, `BSpline::enclosed_with`)
+        if piece.is_none() && rates {
+            let mut cells: Vec<[usize;2]> = Vec::new();
+            self.over_spans(u,v,None,|k,l,_,_| { cells.push([k,l]); Some(()) })?;
+            if (2..=WIDE).contains(&cells.len()) {
+                return cells.into_iter().map(|c| self.restricted_rational::<M>(u,v,Some(c),rates)).reduce(|x,y| Some(x?.hull(y?)))?
             }
         }
+        let hull: I3 = {
+            let mut h = EMPTY;
+            for q in self.poles_over(u,v) { include(&mut h,q) }
+            std::array::from_fn(|k| Iv::new(h.0[k],h.1[k]))
+        };
+        let about = hull.map(Iv::mid);
+        // the point's control points carried over their weights, the homogeneous ones' hull and the
+        // weights', and the difference nets' each way
+        let (mut at,mut a) = (EMPTY,([f64::INFINITY;4],[f64::NEG_INFINITY;4]));
+        let mut d = [a;2];
+        let take = |h: &mut ([f64;4],[f64;4]),q: [f64;4]| for c in 0..4 { h.0[c] = h.0[c].min(q[c]); h.1[c] = h.1[c].max(q[c]); };
+        let (mut m,mut md,mut e) = (0f64,0f64,0f64);
+        self.over_spans(u,v,piece,|k,l,ua,vb| {
+            let mut poles = [[[0.;4];M];M];
+            for i in 0..=du {
+                let (row,ws) = (&self.poles[k-du+i][l-dv..=l],&weights[k-du+i][l-dv..=l]);
+                for j in 0..=dv {
+                    let (p,x) = (row[j],ws[j]);
+                    poles[i][j] = [x*(p[0]-about[0]),x*(p[1]-about[1]),x*(p[2]-about[2]),x];
+                }
+            }
+            m = m.max(most(&poles,du,dv));
+            let (ru,rv) = (Ratios::<M>::new(&self.uknots,k,du,ua),Ratios::<M>::new(&self.vknots,l,dv,vb));
+            let (nu,nv) = (points(ua,du),points(vb,dv));
+            let mut positive = true;
+            tensor(&poles,du,(&ru,nu),(&rv,nv),|q| {
+                positive &= q[3] > 0.;
+                take(&mut a,q);
+                include(&mut at,[q[0]/q[3],q[1]/q[3],q[2]/q[3]]);
+            });
+            if !positive { return None }
+            for (way,deg,knots,s) in [(0,du,&self.uknots,k),(1,dv,&self.vknots,l)] {
+                if deg == 0 { take(&mut d[way],[0.;4]); continue }
+                let gap = gaps::<M>(knots,s,deg)?;
+                if !rates { continue }
+                let [di,dj] = if way == 0 { [du-1,dv] } else { [du,dv-1] };
+                let q = net_differences(&poles,way,deg,&gap,[di,dj]);
+                md = md.max(most(&q,di,dj));
+                e = e.max(4.*deg as f64*f64::EPSILON*m/narrowest(&gap,deg));
+                let each = |q| take(&mut d[way],q);
+                if way == 0 { tensor(&q,di,(&ru.rate(),points(ua,di)),(&rv,nv),each) } else { tensor(&q,di,(&ru,nu),(&rv.rate(),points(vb,dj)),each) }
+            }
+            Some(())
+        })?;
+        // a hull's point and its weight, grown
+        let parted = |h: ([f64;4],[f64;4]),by: f64| -> (I3,Iv) {
+            let xyz = |x: [f64;4]| [x[0],x[1],x[2]];
+            let w = |x: [f64;4]| [x[3],0.,0.];
+            (grown((xyz(h.0),xyz(h.1)),by),grown((w(h.0),w(h.1)),by)[0])
+        };
         let deg = du+dv;
         let (r,rd) = (rounding(deg,m),rounding(deg,md)+e);
-        let (a,wt) = (grown(a,r),grown(w,r)[0]);
+        let (a,wt) = parted(a,r);
         if !(wt.lo() > 0.) { return None }
         // (each carried control point moved by its terms' rounding over the least weight)
         let moved = r/wt.lo()*(1.+a.iter().fold(0f64,|x,c| x.max(c.lo().abs()).max(c.hi().abs()))/wt.lo());
         let p: I3 = meet3(grown(at,moved),std::array::from_fn(|c| a[c]/wt));
-        let rate = |da: Box3,dw: Box3| -> I3 { let (da,dw) = (grown(da,rd),grown(dw,rd)[0]); std::array::from_fn(|c| (da[c]-p[c]*dw)/wt) };
-        let (su,sv) = (rate(au,wu),rate(av,wv));
-        Some(Patch {at:meet3(add3(p,c3(about)),hull),d:[su,sv],proved:true})
+        let d = d.map(|h| if rates { let (da,dw) = parted(h,rd); std::array::from_fn(|c| (da[c]-p[c]*dw)/wt) } else { [Iv::ANY;3] });
+        Some(Patch {at:meet3(add3(p,c3(about)),hull),d,proved:true})
     }
 
     /// **A net's point and partials over the poles `rows × cols` reach, by hulls** (not rational):
@@ -855,14 +946,15 @@ impl Enclosed<1> for Traced {
     /// between points by its own certificate (`traced_piece`), one reaching across points the hull
     /// of its two end pieces and the whole stretches between (each certified once,
     /// `traced_wholes`); any piece no certificate holds read by the trace's own error bound
-    /// (`traced_measured`), and the whole then said measured (`proved` false).
+    /// (`traced_measured`), and the whole then said measured (`proved` false). On a sheet, proved
+    /// whole (`sheet_stretch`) or measured whole.
     fn enclose(&self,[t]: [[f64;2];1]) -> Patch<1> {
         let (a,b) = (t[0].min(t[1]),t[0].max(t[1]));
         let m = self.pts.len()-1;
-        // (a surface whose normal's turning has no bound in closed form, a sheet's, proves no piece:
-        // the whole stretch measured at once, not piece by piece)
-        let bounded = |s: &Surface| curvature_bounded(s);
-        if m == 0 || !(a.is_finite() && b.is_finite()) || !bounded(&self.a) || !bounded(&self.b) { return traced_measured(self,[a,b]) }
+        if m == 0 || !(a.is_finite() && b.is_finite()) { return traced_measured(self,[a,b]) }
+        // (on a sheet a stretch some piece of which is not proved is measured whole, not piece by
+        // piece: a sheet's point costs a foot searched)
+        if on_sheet(self) { return sheet_stretch(self,[a,b]).unwrap_or_else(|| traced_measured(self,[a,b])) }
         // a closed trace's stretch reaching once round or more is every stretch
         if self.closed && b-a >= m as f64 {
             return *self.read().whole.get_or_init(|| traced_wholes(self).iter().copied().reduce(Patch::hull).unwrap())
@@ -879,6 +971,29 @@ impl Enclosed<1> for Traced {
         let wholes = traced_wholes(self);
         points[..points.len()-1].iter().fold(ends,|out,&(_,j)| out.hull(wholes[j]))
     }
+}
+
+/// Whether a trace lies on a surface whose normals' turning has no bound in closed form
+/// (`curvature_bounded`): one certified in both surfaces' parameters (`sheets`).
+fn on_sheet(tr: &Traced) -> bool { !curvature_bounded(&tr.a) || !curvature_bounded(&tr.b) }
+
+/// **A stretch of a trace on a sheet, proved**: cut at the trace's points as any trace's is, each
+/// whole stretch between two certified once, when first reached, and an end piece in as many halves
+/// as a whole one where the stretch it lies in is proved, at once or not at all where it is not (a
+/// touch's, whose every piece would be halved to the last). `None` where some piece is not proved.
+fn sheet_stretch(tr: &Traced,[a,b]: [f64;2]) -> Option<Patch<1>> {
+    let r = tr.read();
+    let m = tr.pts.len()-1;
+    let proofs = r.proofs.get_or_init(|| (0..m).map(|_| std::sync::OnceLock::new()).collect());
+    let whole = |i: usize| *proofs[i].get_or_init(|| traced_piece(tr,[r.at[i],r.at[i+1]],Some((r.nodes[i],r.nodes[i+1])),4));
+    if tr.closed && b-a >= m as f64 { return (0..m).map(whole).reduce(|x,y| Some(x?.hull(y?)))? }
+    let mut points = tr.points_within([a,b]);
+    if !tr.closed { points.retain(|&(_,j)| j > 0 && j < m) }
+    let piece = |w: [f64;2]| traced_piece(tr,w,None,if whole(tr.locate(w[0]).0).is_some() { 4 } else { 0 });
+    let (Some(&(first,_)),Some(&(last,_))) = (points.first(),points.last()) else { return piece([a,b]) };
+    let mut out = piece([a,first])?.hull(piece([last,b])?);
+    for &(_,j) in &points[..points.len()-1] { out = out.hull(whole(j)?) }
+    Some(out)
 }
 
 /// Each whole stretch of a trace between two of its points, enclosed once (`traced_piece` from its
@@ -920,9 +1035,11 @@ fn turn_within(s: &Surface,p: V,r: f64) -> Option<(V,f64)> {
 /// its rate is `T` times the guess's speed along it, `T · g'`, `g'` the guess's rate enclosed over
 /// the piece (`traced::Read::rate_over`). Each is grown by what the two ends stand off the
 /// surfaces over the sine between them, and the rate by a part in 10⁸ for the projection's own turn
-/// off `T Tᵀ`. Halved, `depth` times at most, where `ℓ` is not shown; `None` where it is not shown
-/// then, where a surface's turning has no bound in closed form, or where the two stand within
-/// `traced::CLEAR` of tangent (its rate there is differenced: `Traced::d1`).
+/// off `T Tᵀ`. A piece whose chord is lost in rounding is no longer than its rate over it
+/// allows, and lies that near either end. On a sheet the arc and the two normals' spread are
+/// `sheets::arc`'s, over a box of both surfaces' parameters, and the rest is read alike. Halved,
+/// `depth` times at most, where `ℓ` is not shown; `None` where it is not shown then, or where the
+/// two stand within `traced::CLEAR` of tangent (its rate there is differenced: `Traced::d1`).
 fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> Option<Patch<1>> {
     use crate::util::space::{cross,distance,dot,norm,scale,sub};
     let (i,f0) = tr.locate(a);
@@ -930,7 +1047,6 @@ fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> 
     let (p0,p1) = ends.unwrap_or_else(|| (tr.at(a),tr.at(b)));
     let chord = distance(p0,p1);
     let scale_of = p0.iter().chain(p1.iter()).fold(0f64,|m,x| m.max(x.abs()));
-    let off = [p0,p1].iter().map(|&p| tr.a.implicit(p).abs().max(tr.b.implicit(p).abs())).fold(0.,f64::max);
     let round = 16.*f64::EPSILON*(1.+scale_of);
     let split = |depth: usize| -> Option<Patch<1>> {
         if depth == 0 || !(b > a) { return None }
@@ -938,37 +1054,70 @@ fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> 
         Some(traced_piece(tr,[a,m],Some((p0,pm)),depth-1)?.hull(traced_piece(tr,[m,b],Some((pm,p1)),depth-1)?))
     };
     let ball = |p: V,r: f64| grown((p,p),r);
-    // a point's piece: the box of its rounding
-    let (u,mut len) = if chord > round {
-        (scale(sub(p1,p0),1./chord),chord*(1.+1e-9)+round)
-    } else if b == a {
-        ([0.;3],round)
-    } else { return split(depth) };
-    for _ in 0..6 {
-        let (Some((na,da)),Some((nb,db))) = (turn_within(&tr.a,p0,len),turn_within(&tr.b,p0,len)) else { return None };
+    // the guess's rate over the piece, and the longest arc it can run along: what a piece too short
+    // for a chord of its own (a point, or a rounding or two of the parameter across a point of the
+    // trace) lies within of either end
+    let g = tr.read().rate_over(tr,i,[f0,f1]);
+    let run = 2.*norm(g.map(|y| y.mag()))*(b-a)+round;
+    // the piece's own arc from the two surfaces' normals `(n, δ)` over a set holding it: its point
+    // and rate, `along` its chord's direction where it has one, within `len` of either end, `off`
+    // what the ends stand off the surfaces and `margin` off the arc
+    let read = |[(na,da),(nb,db)]: [(V,f64);2],along: Option<V>,len: &dyn Fn(f64) -> Option<f64>,off: f64,margin: f64,within: Option<I3>| -> Option<Patch<1>> {
         let w0 = cross(na,nb);
         let sin0 = norm(w0);
         let eps = da+db+da*db+4.*f64::EPSILON;
-        // (the two surfaces clear of tangent all over the ball: the rate is read in closed form)
-        if !(sin0-eps >= crate::traced::CLEAR) { return split(depth) }
+        // (the two surfaces clear of tangent all over the set: the rate is read in closed form)
+        if !(sin0-eps >= crate::traced::CLEAR) { return None }
         let phi = (eps/sin0).asin()*(1.+1e-12);
-        let t0 = scale(w0,if b > a && dot(w0,u) < 0. { -1./sin0 } else { 1./sin0 });
-        let c = if b > a { (dot(u,t0).clamp(-1.,1.).acos()*(1.+1e-12)+phi).cos() } else { 1. };
-        if !(c > 0.) { return split(depth) }
-        let need = chord/c;
-        // (grown past what it needs by twice what `c` falls short of one: the ball grows with it,
-        // and `c` falls with the ball by about as much again)
-        if need > len { len = need*(1.+2.*(1.-c))+round; continue }
+        let t0 = scale(w0,if along.is_some_and(|u| dot(w0,u) < 0.) { -1./sin0 } else { 1./sin0 });
+        let c = along.map_or(1.,|u| (dot(u,t0).clamp(-1.,1.).acos()*(1.+1e-12)+phi).cos());
+        if !(c > 0.) { return None }
+        let len = len(c)?;
         let t = ball(t0,2.*(0.5*phi).sin()+4.*f64::EPSILON);
-        let margin = round+2.*off/(sin0-eps);
+        let margin = round+margin+2.*off/(sin0-eps);
         let reach = Iv::new(0.,len);
-        let at = meet3(meet3(ball(p0,len),ball(p1,len)),meet3(add3(c3(p0),scale3(t,reach)),sub3(c3(p1),scale3(t,reach))))
-            .map(|x| widened(x,margin));
+        let mut at = meet3(ball(p0,len),ball(p1,len));
+        if along.is_some() { at = meet3(at,meet3(add3(c3(p0),scale3(t,reach)),sub3(c3(p1),scale3(t,reach)))) }
+        if let Some(w) = within { at = meet3(at,w) }
+        let at = at.map(|x| widened(x,margin));
         // the rate: `T (T · g')`
-        let g = tr.read().rate_over(tr,i,[f0,f1]);
         let d = scale3(t,dot3(t,g)).map(|x| widened(x,1e-8*x.mag()+round*norm(g.map(|y| y.mag()))));
         let p = Patch {at,d:[d],proved:true};
-        return p.bounded().then_some(p).or_else(|| split(depth))
+        p.bounded().then_some(p)
+    };
+    if on_sheet(tr) {
+        let charts = tr.read().charts.get_or_init(|| sheets::charts(tr,&tr.read().nodes));
+        let near: [Option<_>;2] = { let [p,q] = if f0 <= 0.5 { [charts[i],charts[i+1]] } else { [charts[i+1],charts[i]] }; std::array::from_fn(|k| p[k].or(q[k])) };
+        let surfaces = [&tr.a,&tr.b];
+        let mut feet = [[[0.;2];2];2];
+        for k in 0..2 {
+            feet[0][k] = sheets::foot(surfaces[k],p0,Some(near[k]?))?;
+            feet[1][k] = sheets::foot(surfaces[k],p1,Some(feet[0][k]))?;
+        }
+        // (a sheet's point is known to its foot's rounding: a chord no longer than a few of them says
+        // nothing of the way the arc runs, and the meeting's own tangent does)
+        let off = (0..2).flat_map(|k| [distance(surfaces[k].point(feet[0][k]),p0),distance(surfaces[k].point(feet[1][k]),p1)]).fold(round,f64::max);
+        let short = chord <= 256.*off;
+        let u = if short {
+            let n = |k: usize| { let (_,u,v) = surfaces[k].d1(feet[0][k]); cross(u,v) };
+            crate::util::space::normalised(cross(n(0),n(1)))?
+        } else { scale(sub(p1,p0),1./chord) };
+        let run = run.max(chord)+2.*off;
+        let Some(arc) = sheets::arc(surfaces,[p0,p1],feet,u,if short { run } else { 0. }) else { return split(depth) };
+        // (climbing `u` at `c` at least, it is no longer than what it climbs over `c`)
+        let len = |c: f64| Some(if short { run } else { (chord+2.*arc.margin)/c*(1.+1e-12)+round });
+        return read(arc.normals,(!short).then_some(u),&len,off,arc.margin,(!short).then_some(arc.at)).or_else(|| split(depth))
+    }
+    let off = [p0,p1].iter().map(|&p| tr.a.implicit(p).abs().max(tr.b.implicit(p).abs())).fold(0.,f64::max);
+    let (along,mut len) = if chord > round { (Some(scale(sub(p1,p0),1./chord)),chord*(1.+1e-9)+round) } else { (None,run.max(chord)) };
+    for _ in 0..6 {
+        let (Some(na),Some(nb)) = (turn_within(&tr.a,p0,len),turn_within(&tr.b,p0,len)) else { return None };
+        // (grown past what it needs by twice what `c` falls short of one: the ball grows with it,
+        // and `c` falls with the ball by about as much again)
+        let grow = std::cell::Cell::new(None);
+        let held = |c: f64| if chord/c > len && along.is_some() { grow.set(Some(chord/c*(1.+2.*(1.-c))+round)); None } else { Some(len) };
+        if let Some(p) = read([na,nb],along,&held,off,0.,None) { return Some(p) }
+        match grow.get() { Some(l) => len = l,None => return split(depth) }
     }
     split(depth)
 }
@@ -1150,6 +1299,13 @@ impl SheetCut {
 // Surfaces
 
 impl Enclosed<2> for Surface {
+    fn place(&self,over: [[f64;2];2]) -> I3 {
+        match self {
+            Surface::BSpline(_,n) => n.place(over),
+            Surface::Affine(m) => affine_point(&m.map,m.of.place(over)),
+            _ => self.enclose(over).at,
+        }
+    }
     fn enclose(&self,[u,v]: [[f64;2];2]) -> Patch<2> {
         let (uv,vv) = (iv(u),iv(v));
         let zero = Iv::point(0.);
@@ -1650,3 +1806,6 @@ pub(crate) fn curvature_bound(s: &Surface,p: V,r: f64) -> Option<f64> {
             | Surface::Offset(..) | Surface::Tube(..) => None,
     }
 }
+
+#[path = "enclose/span_jet.rs"]
+mod span_jet;

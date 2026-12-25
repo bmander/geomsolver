@@ -266,6 +266,7 @@ pub(super) fn in_space(
         CKind::Coincident => CKind::Coincident3,
         CKind::Distance => CKind::Distance3,
         CKind::PointOnLine => CKind::PointOnLine3,
+        CKind::LineOnLine => CKind::LineOnLine3,
         CKind::PointOnCircle => CKind::PointOnCircle3,
         // a point at a fraction of the way along, its place carried over (#248)
         CKind::PointAlongLine => CKind::PointAlongLine3,

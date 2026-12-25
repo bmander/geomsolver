@@ -42,6 +42,11 @@ pub const ORIENTATION_BROKEN: i32 = 7;
 /// a line (`collapsed`): the solve's own relative tolerance, as a bound's.
 const COLLAPSE_TOL: f64 = 1e-6;
 
+/// **The residual of a row, over its own units, within which a drawing is solved**
+/// (`SolveOpts::acceptance_tol`): so a point stands off a circle it is held on by as much as this of
+/// the drawing's extent.
+pub const SOLVED: f64 = 1e-6;
+
 /// The step, relative to the size of the unknowns, below which a document's minimisation stops
 /// (`System::tolerances`): two poses nearer than that are one to the solve, which takes no step
 /// between them — what an evaluated solid's shape is compared to (`solid::ShapeKey`, #498).
@@ -340,7 +345,7 @@ impl Default for SolveOpts {
         SolveOpts {
             method: Method::DogLeg,
             tol: 1e-14,
-            acceptance_tol: 1e-6,
+            acceptance_tol: SOLVED,
             max_nfev: 0,
             writeback: true,
             max_iter: 100,

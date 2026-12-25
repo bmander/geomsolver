@@ -51,8 +51,8 @@ k on_sphere(view) s := {
   q in s
 }
 
-// A cylinder of radius `r` about the line `about`: the points within `r` of it (§6.21), a set and
-// nothing drawn.  A point on it is `p in boundary(shaft)`, a line touching it `l tangent
+// A cylinder of radius `r` about the line or the axis `about` (`std.sets.Cylinder(std.y, r: 5mm)`):
+// the points within `r` of it (§6.21), a set and nothing drawn.  A point on it is `p in boundary(shaft)`, a line touching it `l tangent
 // boundary(shaft)`.  Leave `r` unbound and it is an unknown of the drawing.  (The line is not
 // called `axis`: that is an element's word, and a body could not name it bare.)
 //

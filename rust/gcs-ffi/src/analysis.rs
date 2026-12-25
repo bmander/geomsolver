@@ -55,7 +55,10 @@ pub unsafe extern "C" fn gcs_sketch_solid_claims_json(h: *mut Sketch) -> *mut u8
         Json::Arr(s.solid_claims.iter().map(|c| json::object([
             ("stmt", Json::Int(c.stmt() as i64)),
             ("text", Json::Str(gcs_core::diagnose::describe_solid_claim(s, c))),
-        ])).collect())
+        ])).chain(s.on_faces.iter().map(|m| json::object([
+            ("stmt", Json::Int(m.stmt as i64)),
+            ("text", Json::Str(m.text(s))),
+        ]))).collect())
     })
 }
 
@@ -108,7 +111,8 @@ pub unsafe extern "C" fn gcs_claim_judge_verdicts_json(j: *mut ClaimJudge) -> *m
             o.set("stmt", Json::Int(v.stmt() as i64));
             o.set("line", Json::Str(gcs_core::report::solid_claim_text(v)));
             o
-        }).collect())
+        }).chain(j.judge.on_faces().iter()
+            .map(|v| gcs_core::report::on_face_json(j.sketch.units, v))).collect())
     })
 }
 

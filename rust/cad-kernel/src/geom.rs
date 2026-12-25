@@ -254,6 +254,9 @@ impl Rigid {
     }
     pub fn vector(&self,v: V) -> V { [dot(self.r[0],v),dot(self.r[1],v),dot(self.r[2],v)] }
     pub fn point(&self,p: V) -> V { add(self.vector(p),self.t) }
+    /// Whether it reflects: an improper motion, which turns a right-handed frame left-handed and
+    /// moves a B-rep by `Brep::reflected`.
+    pub fn reflects(&self) -> bool { dot(self.r[0],cross(self.r[1],self.r[2])) < 0. }
     /// The motion undone.
     pub fn inverse(&self) -> Rigid {
         let r: [[f64;3];3] = std::array::from_fn(|i| std::array::from_fn(|j| self.r[j][i]));
@@ -401,18 +404,20 @@ fn nearest_held(b: &Arc<BSpline>,p: V) -> f64 {
 /// method held 1e-14 inside the edge of a round's canal gave a point a step past the edge its
 /// distance to the foot, and a march off the canal projected back onto its start and took the
 /// same point twice more (benchy's rim round, its cap's curve fitted through them 4e-5 off).
-fn patch_side(p: V,uv: Uv,[[u0,u1],[v0,v1]]: [[f64;2];2],d1: &dyn Fn(Uv) -> (V,V,V)) -> (f64,V) {
-    let x = d1(uv).0;
+fn patch_side(p: V,uv: Uv,domain: [[f64;2];2],d1: &dyn Fn(Uv) -> (V,V,V)) -> (f64,V) { patch_side_at(p,uv,d1(uv),domain,d1) }
+
+/// `patch_side`, the patch's point and rates at the foot (`at`) read already.
+fn patch_side_at(p: V,uv: Uv,at: (V,V,V),[[u0,u1],[v0,v1]]: [[f64;2];2],d1: &dyn Fn(Uv) -> (V,V,V)) -> (f64,V) {
+    let x = at.0;
     let middle = [(u0+u1)/2.,(v0+v1)/2.];
     // (a rate's rounding where it comes to nothing is no normal: as `offset_d1` reads it)
-    let normal = |uv: Uv| {
-        let (_,su,sv) = d1(uv);
+    let normal = |(_,su,sv): (V,V,V)| {
         let (n,reach) = (cross(su,sv),norm(su)+norm(sv));
         if norm(n) > 1e-12*reach*reach { crate::util::space::normalised(n) } else { None }
     };
     let inward = [uv[0]+(middle[0]-uv[0])*1e-6,uv[1]+(middle[1]-uv[1])*1e-6];
     let d = sub(p,x);
-    let n = normal(uv).or_else(|| normal(inward)).unwrap_or_else(|| crate::util::space::normalised(d).unwrap_or([0.,0.,1.]));
+    let n = normal(at).or_else(|| normal(d1(inward))).unwrap_or_else(|| crate::util::space::normalised(d).unwrap_or([0.,0.,1.]));
     let (along,off) = (dot(d,n),norm(d));
     let inside = |x: f64,a: f64,b: f64| { let edge = BESIDE*(b-a).abs(); x > a.min(b)+edge && x < a.max(b)-edge };
     let within = inside(uv[0],u0,u1) && inside(uv[1],v0,v1);
@@ -445,7 +450,11 @@ fn foot_model(e: V,[xu,xv,xuu,xuv,xvv]: [V;5]) -> ([f64;3],[f64;2]) {
 /// sheet closed along `u` (`Net::closes_u`) no foot is past it that way**: each step is taken round
 /// by the domain's width, so a foot near the closing line is read on the sheet beyond it — a warm
 /// start carried once round the sheet is not carried off it onto its end spans' polynomials.
-fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
+fn continued_foot(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> { continued_jet(n,p,uv).map(|f| f.0) }
+
+/// `continued_foot`, with the continuation read there (`Net::d2_continued`), as its last step read
+/// it.
+fn continued_jet(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<(Uv,[V;6])> {
     let [[u0,u1],[v0,v1]] = n.domain();
     let size = (u1-u0).abs().max((v1-v0).abs());
     let on = 1e-12*(1.+dot(p,p).sqrt());
@@ -459,9 +468,11 @@ fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
     // back on itself there)
     let within = |uv: Uv| uv[0] >= u0 && uv[0] <= u1 && uv[1] >= v0 && uv[1] <= v1;
     let beside = |uv: Uv| if within(uv) { nearer_beside(n,p,uv) } else { None };
-    let mut settled = false;
+    let (mut read,mut settled) = (None,false);
     for _ in 0..40 {
-        let [x,xu,xv,xuu,xuv,xvv] = n.d2_continued(uv[0],uv[1]);
+        let jet = n.d2_continued(uv[0],uv[1]);
+        read = Some((uv,jet));
+        let [x,xu,xv,xuu,xuv,xvv] = jet;
         let e = sub(x,p);
         let gap = dot(e,e).sqrt();
         let square = |d: V| dot(e,d).abs() <= 1e-12*gap*dot(d,d).sqrt();
@@ -490,7 +501,10 @@ fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
     }
     let past = |k: usize,[lo,hi]: [f64;2]| if straight(n,k) { 0. } else { (lo-uv[k]).max(uv[k]-hi) };
     let past = past(0,[u0,u1]).max(past(1,[v0,v1]));
-    (uv[0].is_finite() && uv[1].is_finite() && past <= size).then_some(uv)
+    (uv[0].is_finite() && uv[1].is_finite() && past <= size).then(|| match read {
+        Some((at,jet)) if at == uv => (uv,jet),
+        _ => (uv,n.d2_continued(uv[0],uv[1])),
+    })
 }
 
 /// Whether the net is one straight span along its `k`th parameter (0 `u`, 1 `v`): of degree 1, two
@@ -514,26 +528,27 @@ fn straight(n: &super::nurbs::Net,k: usize) -> bool {
 /// its own offset. #3DBenchy's well walls' offsets, each wall run on past the stem round under
 /// the other, were read 1.2 off on their own meeting from a foot along the run-on, and the march
 /// of their meeting stepped onto a second branch, #1161.)
-fn offset_foot(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> Uv {
+fn offset_foot(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> Uv { offset_jet(n,p,d).0 }
+
+/// `offset_foot`, with the sheet's continuation read there.
+fn offset_jet(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> (Uv,[V;6]) {
     use crate::util::warm::{get,put,Kind};
     let key = crate::util::warm::key(&n.kept().own);
     let near = NEAR*net_size(n);
-    // (how far `p` stands off the sheet at `uv`, and along its normal there)
-    let off = |uv: Uv| {
-        let [x,xu,xv,..] = n.d2_continued(uv[0],uv[1]);
-        (crate::util::space::distance(x,p),crate::util::space::normalised(cross(xu,xv)).map(|m| dot(sub(p,x),m)))
-    };
-    let stands = |uv: Uv| { let (l,a) = off(uv); (l-d.abs()).abs() <= near && a.is_some_and(|a| (a-d).abs() <= near) };
-    let beyond = |uv: Uv| d != 0. && off(uv).1.is_some_and(|a| (a+d).abs() <= near);
-    let on = |uv: Uv| continued_foot(n,p,uv).unwrap_or(uv);
-    let warm = get(Kind::Net,key).and_then(|s| continued_foot(n,p,s)).filter(|&uv| stands(uv));
-    let uv = warm.unwrap_or_else(|| {
-        let uv = on(net_inverse(n,p));
-        if beyond(uv) { on(net_search(n,p,false)) } else { uv }
+    // (how far `p` stands off the sheet at a foot, and along its normal there)
+    let off = |&(_,[x,xu,xv,..]): &(Uv,[V;6])|
+        (crate::util::space::distance(x,p),crate::util::space::normalised(cross(xu,xv)).map(|m| dot(sub(p,x),m)));
+    let stands = |f: &(Uv,[V;6])| { let (l,a) = off(f); (l-d.abs()).abs() <= near && a.is_some_and(|a| (a-d).abs() <= near) };
+    let beyond = |f: &(Uv,[V;6])| d != 0. && off(f).1.is_some_and(|a| (a+d).abs() <= near);
+    let on = |uv: Uv| continued_jet(n,p,uv).unwrap_or_else(|| (uv,n.d2_continued(uv[0],uv[1])));
+    let warm = get(Kind::Net,key).and_then(|s| continued_jet(n,p,s)).filter(stands);
+    let foot = warm.unwrap_or_else(|| {
+        let f = on(net_inverse(n,p));
+        if beyond(&f) { on(net_search(n,p,false)) } else { f }
     });
     // (a start for the next search, and no answer to one of the sheet's own: the foot of no point)
-    put(Kind::Net,key,uv,[f64::NAN;3]);
-    uv
+    put(Kind::Net,key,foot.0,[f64::NAN;3]);
+    foot
 }
 
 /// **A sheet's point and rates to the second order, each held to rounding of its own size**
@@ -702,13 +717,18 @@ fn held_step([a11,a12,a22]: [f64;3],[b1,b2]: [f64;2],held: [bool;2]) -> Option<[
 /// the domain: where it reaches a foot — on the sheet, off it along its normal (to a millionth of a
 /// radian), or held at the domain's edge with the point beyond it — or `None` where it does not
 /// settle.
-fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
+fn net_newton(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> { net_foot(n,p,uv).map(|f| f.0) }
+
+/// `net_newton`, with the sheet's jet there (`Net::d2`): each step's point is read with its rates,
+/// which the next step begins from, and the foot's are the caller's.
+fn net_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<(Uv,[V;6])> {
     let [[u0,u1],[v0,v1]] = n.domain();
     let size = 1.+(u1-u0).abs().max((v1-v0).abs());
     let on = 1e-12*(1.+dot(p,p).sqrt());
     uv = [uv[0].clamp(u0,u1),uv[1].clamp(v0,v1)];
+    let mut jet = n.d2(uv[0],uv[1]);
     for _ in 0..30 {
-        let [x,xu,xv,xuu,xuv,xvv] = n.d2(uv[0],uv[1]);
+        let [x,xu,xv,xuu,xuv,xvv] = jet;
         let e = sub(x,p);
         let gap = dot(e,e).sqrt();
         let square = |d: V| dot(e,d).abs() <= 1e-6*gap*dot(d,d).sqrt();
@@ -716,21 +736,23 @@ fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
         // no foot where the other side comes nearer, `crease_ways`)
         let ways = crease_ways(n,uv,e);
         let leaves = ways.iter().any(|w| matches!(w,Some(Way::Toward(_))));
-        if gap <= on || (square(xu) && square(xv) && !leaves) { return Some(uv) }
+        if gap <= on || (square(xu) && square(xv) && !leaves) { return Some((uv,jet)) }
         let (a,[b1,b2]) = foot_model(e,[xu,xv,xuu,xuv,xvv]);
         // a parameter at the domain's edge with the descent pushing it out is held there, and the
         // other found alone (the joint step would keep moving it along the edge), and one on a
         // crease neither side of which comes nearer
         let held_u = (uv[0] <= u0 && b1 > 0.) || (uv[0] >= u1 && b1 < 0.) || ways[0] == Some(Way::Held);
         let held_v = (uv[1] <= v0 && b2 > 0.) || (uv[1] >= v1 && b2 < 0.) || ways[1] == Some(Way::Held);
-        if held_u && held_v { return Some(uv) }
+        if held_u && held_v { return Some((uv,jet)) }
         let next = held_step(a,[b1,b2],[held_u,held_v]).map(|s| [(uv[0]-s[0]).clamp(u0,u1),(uv[1]-s[1]).clamp(v0,v1)]);
         // a step that moves farther off is halved back toward where it began
         let mut next = crease_step(n,uv,ways,next)?;
+        jet = n.d2(next[0],next[1]);
         for _ in 0..8 {
-            let f = sub(n.point(next[0],next[1]),p);
+            let f = sub(jet[0],p);
             if dot(f,f) <= dot(e,e) { break }
             next = [(uv[0]+next[0])/2.,(uv[1]+next[1])/2.];
+            jet = n.d2(next[0],next[1]);
         }
         let moved = (next[0]-uv[0]).abs().max((next[1]-uv[1]).abs());
         uv = next;
@@ -742,7 +764,7 @@ fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
         // row again: a point 0.024 off the wall given the joint as its foot, a meeting's point
         // pulled along to it, and the curve fitted through it folded back on itself)
         if moved <= 1e-14*size {
-            match nearer_beside(n,p,uv) { Some(w) => uv = w,None => return Some(uv) }
+            match nearer_beside(n,p,uv) { Some(w) => (uv,jet) = (w,n.d2(w[0],w[1])),None => return Some((uv,jet)) }
         }
         // settled along the edge: the free parameter's gap square to the surface, and the descent
         // still pushing the held one out. Where it no longer does, the edge is let go and the next
@@ -750,12 +772,12 @@ fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
         // back in (a point inside a bilinear wall, held at its rim while its height was wrong,
         // returned on the rim a long way off, and the point read outside the face, #796)
         if held_u || held_v {
-            let (x,xu,xv) = n.d1(uv[0],uv[1]);
+            let [x,xu,xv,..] = jet;
             let e = sub(x,p);
             let gap = dot(e,e).sqrt();
             let (d,out) = if held_u { (xv,(uv[0] <= u0 && dot(xu,e) > 0.) || (uv[0] >= u1 && dot(xu,e) < 0.)) }
                 else { (xu,(uv[1] <= v0 && dot(xv,e) > 0.) || (uv[1] >= v1 && dot(xv,e) < 0.)) };
-            if out && dot(e,d).abs() <= 1e-9*gap*dot(d,d).sqrt() { return Some(uv) }
+            if out && dot(e,d).abs() <= 1e-9*gap*dot(d,d).sqrt() { return Some((uv,jet)) }
         }
     }
     None
@@ -766,15 +788,26 @@ fn net_newton(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
 /// of the domain's width, within it): where Gauss–Newton stood still short of a foot. None where
 /// every such step leads off by more than the coordinates' rounding — at a foot, or at the domain's
 /// edge with the point beyond it.
+///
+/// A step the sheet's rate takes farther than twice the gap is not read: from a point a gap off
+/// `p`, one more than two gaps on is more than a gap off it. The rate is the sheet's at `uv`, held
+/// over the step to within its second derivative's bound (`Net::bend_bound`) where no knot the rate
+/// may jump at (`crease_knots`) lies on the step or at its start — most steps from a foot on the
+/// sheet, a point within rounding of it, five readings of the sheet for one.
 fn nearer_beside(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> {
     let d = n.domain();
     let gap = |w: Uv| crate::util::space::distance(n.point(w[0],w[1]),p);
-    let mut best = (gap(uv)-1e-12*(1.+dot(p,p).sqrt()),None);
+    let (x,xu,xv) = n.d1(uv[0],uv[1]);
+    let (here,rounding) = (crate::util::space::distance(x,p),1e-12*(1.+dot(p,p).sqrt()));
+    let mut best = (here-rounding,None);
     for k in 0..2 {
+        let (rate,bend) = (norm([xu,xv][k]),n.bend_bound(k));
         for s in [-1.,1.] {
             let mut w = uv;
             w[k] = (uv[k]+s*BESIDE*(d[k][1]-d[k][0])).clamp(d[k][0],d[k][1]);
             if w[k] == uv[k] { continue }
+            let (h,[lo,hi]) = ((w[k]-uv[k]).abs(),[uv[k].min(w[k]),uv[k].max(w[k])]);
+            if (rate-bend*h)*h > 2.*here+rounding && !crease_knots(n,k).iter().any(|&c| c >= lo && c <= hi) { continue }
             let g = gap(w);
             if g < best.0 { best = (g,Some(w)) }
         }
@@ -845,9 +878,9 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     // fitted sheet, 1.4 off a point on it), read again by the search below
     // (a rational sheet's Newton not stopped by its seam or its poles, `net_settle`: a turned net's
     // rows collapse to its poles, and its seam joins it to itself)
-    let newton = |uv: Uv| if n.weights.is_some() { net_settle(n,p,uv).map(|(_,uv)| uv) } else { net_newton(n,p,uv) };
+    let newton = |uv: Uv| if n.weights.is_some() { net_settle(n,p,uv) }
+        else { net_foot(n,p,uv).map(|(uv,jet)| (crate::util::space::distance(jet[0],p),uv)) };
     let indexed = || -> Option<Uv> {
-        let foot = |uv: Uv| (crate::util::space::distance(n.point(uv[0],uv[1]),p),uv);
         // (a warm foot within `near` of the point is kept whatever the nearest box: no box is nearer
         // than nought — so the boxes are not searched for it, most asks of a march along the sheet)
         // **A warm foot held on a crease is weighed against the search** (`crease_ways`): Newton's
@@ -856,7 +889,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         // knots, gave a point on its edge a foot held on the first 1.07e-6 off, the true one
         // 6.5e-7 on past it, and its contact edge was read as not lying in the canal
         let creased = |uv: Uv| (0..2).any(|k| crease_knots(n,k).contains(&uv[k]));
-        let warm = start.and_then(newton).map(|uv| (foot(uv).0,uv,creased(uv)));
+        let warm = start.and_then(newton).map(|(d,uv)| (d,uv,creased(uv)));
         if let Some((d,uv,false)) = warm { if d <= near { return Some(uv) } }
         let index = crate::nurbs::net_index(net);
         let gap = |b: crate::util::bvh::Bounds<3>| {
@@ -878,7 +911,7 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         for &(g,i) in nearest.iter().filter(|c| c.1 != usize::MAX) {
             if best.is_some_and(|(d,_)| d <= g) { break }
             let [su,sv] = index.spans[i];
-            let Some(found) = newton([0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]).map(foot) else { continue };
+            let Some(found) = newton([0.5*(su[0]+su[1]),0.5*(sv[0]+sv[1])]) else { continue };
             if best.is_none_or(|b| found.0 < b.0) { best = Some(found) }
         }
         best.filter(|&(d,_)| d <= least+near).map(|(_,uv)| uv)
@@ -953,8 +986,8 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
 /// side Newton's method found it on.)
 fn net_settle(n: &super::nurbs::Net,p: V,start: Uv) -> Option<(f64,Uv)> {
     let gap = |uv: Uv| crate::util::space::distance(n.point(uv[0],uv[1]),p);
-    let uv = net_newton(n,p,start)?;
-    let d = gap(uv);
+    let (uv,[foot,..]) = net_foot(n,p,start)?;
+    let d = crate::util::space::distance(foot,p);
     let scale = 1.+dot(p,p).sqrt();
     if d <= 1e-12*scale { return Some((d,uv)) }
     let [[u0,u1],[v0,v1]] = n.domain();
@@ -968,27 +1001,24 @@ fn net_settle(n: &super::nurbs::Net,p: V,start: Uv) -> Option<(f64,Uv)> {
         let with = |x: f64,y: f64| if k == 0 { [x,y] } else { [y,x] };
         let along = uv[1-k];
         // the seam: the edge `other` stands where this one does
-        if same(n.point(with(at,along)[0],with(at,along)[1]),n.point(with(other,along)[0],with(other,along)[1])) {
+        if same(foot,n.point(with(other,along)[0],with(other,along)[1])) {
             starts.push(with(other,along));
         }
     }
-    let foot = n.point(uv[0],uv[1]);
     for (k,[a,z]) in [[u0,u1],[v0,v1]].into_iter().enumerate() {
         // a row along the other parameter at this one's edge, collapsed to a point, the foot by it
         // (on it, or stuck beside it: the rate along the row vanishing there)
         let (o0,o1) = if k == 0 { (v0,v1) } else { (u0,u1) };
         let with = |x: f64,y: f64| if k == 0 { [x,y] } else { [y,x] };
-        for at in [a,z] {
-            let q = |y: f64| { let w = with(at,y); n.point(w[0],w[1]) };
-            let pole = q(o0);
-            if !(same(pole,q(o1)) && same(pole,q(0.5*(o0+o1)))) { continue }
+        for (end,at) in [a,z].into_iter().enumerate() {
+            let Some(pole) = n.collapsed()[k][end] else { continue };
             if !(crate::util::space::distance(foot,pole) <= 1e3*d) { continue }
             let inward = if at == a { 1e-3*(z-a) } else { -1e-3*(z-a) };
             for j in 0..4 { poles.push((k,at,with(at+inward,o0+(o1-o0)*(j as f64+0.5)/4.))); }
         }
     }
     let mut best = (d,uv);
-    for s in starts { if let Some(w) = net_newton(n,p,s) { let e = gap(w); if e < best.0 { best = (e,w); } } }
+    for s in starts { if let Some((w,[x,..])) = net_foot(n,p,s) { let e = crate::util::space::distance(x,p); if e < best.0 { best = (e,w); } } }
     for (k,at,s) in poles { let w = pole_newton(n,p,s,k,at); let e = gap(w); if e < best.0 { best = (e,w); } }
     Some(best)
 }
@@ -1735,7 +1765,8 @@ impl Surface {
             // the sheet's distance on its continuation (`offset_foot`) less `d`, its gradient the
             // sheet's normal there
             Surface::Offset(_,n,d) => {
-                let (x,g) = patch_side(p,offset_foot(n,p,*d),n.domain(),&|[u,v]| { let [x,xu,xv,..] = n.d2_continued(u,v); (x,xu,xv) });
+                let (uv,[x,xu,xv,..]) = offset_jet(n,p,*d);
+                let (x,g) = patch_side_at(p,uv,(x,xu,xv),n.domain(),&|[u,v]| { let [x,xu,xv,..] = n.d2_continued(u,v); (x,xu,xv) });
                 Some((x-d,g))
             }
             // the distance from its spine less its radius, exactly (`tube_foot`)
@@ -1752,7 +1783,7 @@ impl Surface {
     /// or where Newton's method does not settle, `side`.
     pub(crate) fn side_from(&self,p: V,hint: Option<Uv>) -> (f64,V) {
         if let (Surface::BSpline(_,n),Some(h)) = (self,hint) {
-            if let Some(uv) = net_newton(n,p,h) { return patch_side(p,uv,n.domain(),&|[u,v]| n.d1(u,v)) }
+            if let Some((uv,[x,xu,xv,..])) = net_foot(n,p,h) { return patch_side_at(p,uv,(x,xu,xv),n.domain(),&|[u,v]| n.d1(u,v)) }
         }
         self.side(p)
     }
@@ -2545,7 +2576,8 @@ impl Curve {
     /// its parameter its own — a circle's or an ellipse's frame made right-handed by its normal,
     /// which its points do not read, and a traced intersection between its two surfaces
     /// reflected.  Refused for a loft's or a family's rail and rim, as their surfaces are.
-    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
+    #[doc(hidden)]
+    pub fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
         Ok(match *self {
             Curve::Line {..} | Curve::BSpline(_) => self.moved(m),
             Curve::Circle(f,r) => Curve::Circle(f.moved(m).rehanded(false).0,r),

@@ -526,6 +526,15 @@ apart (`delaunay::refine::protect`), so **an operand built exactly is read by it
 the plate's rim round, meshes (`tests/composed_rounds.rs`, the user's part at boss radii 21 to
 21.7, all but one in the slow tier).
 
+**On a body built on swept material** (#904 C9): a body whose stock is a gear is the kernel's
+Booleans over that stock (`export::combine`), and its rounds are taken as a static body's are: a
+region that holds nowhere is no operand (`region::nowhere`: the fill beside a convex edge, which
+every chamfer states with its cut and which was built, and refused), and what reads the body's faces acts after the
+rest (`faces::stratum`). **An edge along one face of a sheet cut into several** (a tooth's end: its
+flank goes on into the root's round as one fitted sheet) is refused, naming both faces
+(`fillet::sheet_past`): the kernel's run is along the whole sheet (`fillet::ring`), which is not the
+edge stated. Gate: `rounds_on_swept.rs`.
+
 **Rounds built exactly: the lowering table** (#194, #183 L7, `solid::lowering`): a region over a
 body's faces is recognised by its terms' shapes (`recognised`: two or three `FaceSide`s alike, an
 `Angle` gate per pair at a half turn, the common-part-against-meeting sum (the meeting cut or not
@@ -637,7 +646,10 @@ a smooth crease's ball rolls on against the faces its contacts go on into"): Ben
 cut off by a carrier's cylinder at 2–4° a millimetre short of its knuckle into the bow, the field
 reading the knuckle past the cut and the ramp's plane run on reading 0.1 off it.  So too a run a face
 cuts off at both its ends, going on across no seam (the kernel's `fillet::rolls_cut`): a wall meeting
-it at a few degrees, the run is the whole of its canal, carried on past each end.  **Asked for
+it at a few degrees, the run is the whole of its canal, carried on past each end.  And so one that
+ends nowhere and crosses no seam, whose ball runs off its face across one (the kernel's
+`fillet::rolls_over`): a boss's foot beside a plate's rounded edge, or touching its seam
+(`round_lowering::a_root_beside_a_tangent_seam_is_rolled_over_it`, to 1e-5 of the root).  **Asked for
 whole, a run whose own piece is refused is the kernel's rolled ball** where a face of it goes on
 tangent into another nearer the edge than the ball touches it (a roof's underside between its rim
 and the eaves' round: the ball goes on over the round, `brep::fillet::overrun`), or where a

@@ -266,6 +266,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   repeated block's key (`#53.0.c0.x`) by `public_path` (`c0[0].x`), keeping the key only where two
   copies come to one path, and a line or an arc adds its `length` in space; `--where c0` reaches
   `c0[0]` (`a_report_names_copies_by_their_index_and_lines_by_their_length`).
+  **A point asked about says where it stands** (#904 B9): one drawn in a plane or a spatial frame
+  other than the front at the origin adds `world.x`, `.y`, `.z` beside its own numbers
+  (`Sketch::world_point`) — a reading of the report and no name of the language, given where the
+  point is asked and never in the unasked table (`where_says_where_a_point_stands`).
   **A name that is another's is read through** (#904 B9): `SourceMap::called` keeps the flattener's
   aliases (a group's member naming geometry or a group, a formal and what it was given), and
   `SourceMap::read_through` says what a name asked is, so `--where arm.ends.foot` prints the point
@@ -450,7 +454,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   verdict — `claim theorem`, `claim refuted`, `claim independent` — the one that holds as well as
   the one that does not (#904 B10, `a_claim_that_holds_is_said`), as one over values, over
   measurements or about solids is said either way.
-  **`--no-check` judges no claim about solids** (`DiagnoseOptions::solid_claims` false, as the
+  **`--no-check` judges no claim about solids**, a curve said to lie on a face (#1394) counted with
+  them (`DiagnoseOptions::solid_claims` false, as the
   page's diagnosis leaves them to its worker): no solid is built for one, and where their
   verdicts would be the report says how many were left, in the core's words
   (`report::solid_claims_unjudged_text`; `solidClaimsUnjudged` in `--json`), so a run that judged

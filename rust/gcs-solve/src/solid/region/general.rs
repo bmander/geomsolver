@@ -4,7 +4,7 @@
 //! the same kind.
 #[allow(unused_imports)]
 use crate::fmath::Det;
-use crate::model::{RegionShape, RegionTerm, Sketch, SolidDef};
+use crate::model::{EntKind, EntRef, RegionShape, RegionTerm, Sketch, SolidDef};
 use crate::space::{across, dot, normalised, scale, sub};
 use crate::vocab::Cmp;
 use std::f64::consts::FRAC_PI_2;
@@ -385,13 +385,13 @@ pub(crate) fn measure_of(sk: &Sketch, shape: &RegionShape)
     -> Result<Option<crate::solid::field::region::Measure>, String> {
     use crate::solid::field::region::Measure;
     let point = |i: u32| sk.world_point(i as usize);
-    let line = |l: u32, what: &str| -> Result<(V, V), String> {
-        line_of(sk, l as usize).ok_or(format!("a {what} about no line"))
+    let line = |l: EntRef, what: &str| -> Result<(V, V), String> {
+        line_of(sk, l).ok_or(format!("a {what} about no line"))
     };
     Ok(Some(match *shape {
         RegionShape::Ball { center } => Measure::Point(point(center)),
-        RegionShape::Cylinder { line: l } => { let (a, d) = line(l, "cylinder")?; Measure::Line { a, d } }
-        RegionShape::Cone { axis } => { let (a, d) = line(axis, "cone")?; Measure::Cone { a, d } }
+        RegionShape::Cylinder { about } => { let (a, d) = line(about, "cylinder")?; Measure::Line { a, d } }
+        RegionShape::Cone { axis } => { let (a, d) = line(EntRef::line(axis as usize), "cone")?; Measure::Cone { a, d } }
         RegionShape::Plane { from, sign, .. } => Measure::Ordinate {
             o: point(from),
             n: scale(shape.normal(sk).ok_or("a half-space along a line of no length")?, sign),
@@ -400,10 +400,16 @@ pub(crate) fn measure_of(sk: &Sketch, shape: &RegionShape)
     }))
 }
 
-/// Line `l` from its first end along its unit direction, `None` where it has no length: what a
-/// cylinder or a cone turns about and a distance from a line is measured from.
-fn line_of(sk: &Sketch, l: usize) -> Option<(V, V)> {
-    let l = &sk.lines[l];
+/// Line `l` from its first end along its unit direction, or axis `l` from where it stands, `None`
+/// where it has no length: what a cylinder or a cone turns about and a distance from a line or an
+/// axis is measured from.
+pub(crate) fn line_of(sk: &Sketch, l: EntRef) -> Option<(V, V)> {
+    if l.kind == EntKind::Axis {
+        let x = sk.axes.get(l.i())?;
+        let read = |k: [u32; 3]| k.map(|p| sk.params[p as usize].value);
+        return Some((read(x.a), normalised(read(x.d))?));
+    }
+    let l = sk.lines.get(l.i())?;
     let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
     Some((a, normalised(sub(b, a))?))
 }
@@ -411,19 +417,16 @@ fn line_of(sk: &Sketch, l: usize) -> Option<(V, V)> {
 /// What a distance from an entity measures: from a point, a line produced or an axis, or a
 /// plane.
 fn ent_measure(sk: &Sketch, e: crate::model::EntRef) -> Result<crate::solid::field::region::Measure, String> {
-    use crate::model::EntKind;
     use crate::solid::field::region::Measure;
     Ok(match e.kind {
         EntKind::Point => Measure::Point(sk.world_point(e.i())),
         EntKind::Line => {
-            let (a, d) = line_of(sk, e.i()).ok_or("a distance from a line of no length")?;
+            let (a, d) = line_of(sk, e).ok_or("a distance from a line of no length")?;
             Measure::Line { a, d }
         }
         EntKind::Axis => {
-            let x = &sk.axes[e.i()];
-            let read = |k: [u32; 3]| k.map(|p| sk.params[p as usize].value);
-            let d = normalised(read(x.d)).ok_or("a distance from an axis of no direction")?;
-            Measure::Line { a: read(x.a), d }
+            let (a, d) = line_of(sk, e).ok_or("a distance from an axis of no direction")?;
+            Measure::Line { a, d }
         }
         EntKind::Frame => {
             let b = sk.basis(e.i());

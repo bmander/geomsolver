@@ -17,9 +17,9 @@
 //! negated, and a curve traced over points in space runs over their images.  In a frame of its own
 //! those numbers are the world's still, so there they are refused.
 //!
-//! And **a named thing's image** ([0.238]), `starboard := port mirrored(front)`: the points the
-//! flattener made for it (`flatten::reflected`) given their representatives' numbers (`reflected`),
-//! both drawn.
+//! And **a named thing's image** ([0.238]), `starboard := left mirrored(side)`: the points the
+//! flattener made for it (`flatten::reflected`), and the circles and arcs over them, given their
+//! representatives' numbers (`reflected`), both drawn.
 
 use super::resolve::Resolver;
 use super::rings::called;
@@ -88,13 +88,18 @@ impl World {
             return p;
         }
         let c = &sk.frames[of];
-        let (u, v, o) = (c.u as usize, c.v as usize, c.o[self.m]);
+        let (u, v, o, planar) = (c.u as usize, c.v as usize, c.o[self.m], c.planar);
         let uv = [self.axis(sk, u), self.axis(sk, v)];
         let p = match uv == [u, v] && Self::nothing(sk, o) {
             true => of,
             false => {
                 let name = format!("plane{of}#image");
-                sk.reflected_plane(uv, of, 1 << self.m, self.beside, &name)
+                let image = sk.reflected_plane(uv, of, 1 << self.m, self.beside, &name);
+                // a frame's image is a frame, what is drawn in it having three numbers
+                if let (Some(c), false) = (sk.frames[image].chart.as_mut(), planar) {
+                    c.planar = false;
+                }
+                image
             }
         };
         self.planes.insert(of, p);
@@ -141,8 +146,12 @@ pub(super) fn drawn_as(sk: &mut Sketch, res: &Resolver, images: &[Reflected]) {
 /// **Each image point `b := a mirrored(D)` made** ([0.238]), once the holds are in and before a
 /// curve asks which plane it is drawn in: its representative's numbers, the mirrored one negated —
 /// three in space, two in a plane, in that plane where it is its own image and in its image else.
+/// A circle's radius is its representative's, and an arc's.  What is returned is the arcs that run
+/// the other way about from their representatives: an image drawn in the plane it is of is seen
+/// from the same side, and one in that plane's image from the reflected one.
 pub(super) fn reflected(sk: &mut Sketch, res: &Resolver, images: &[Reflected],
-                        diags: &mut Vec<Diag>) {
+                        diags: &mut Vec<Diag>) -> std::collections::BTreeSet<usize> {
+    let mut turned = std::collections::BTreeSet::new();
     let mut worlds: BTreeMap<u8, World> = BTreeMap::new();
     for m in images {
         let (Some(&copy), Some(&rep)) = (res.of.get(&m.copy), res.of.get(&m.rep)) else { continue };
@@ -162,6 +171,13 @@ pub(super) fn reflected(sk: &mut Sketch, res: &Resolver, images: &[Reflected],
                 }
             },
             (None, None, Some(_)) => 1 << axis,
+            // in a frame's own coordinates: the same numbers in the frame's image, whose normal,
+            // its `u × v`, runs the other way from the normal's image
+            (None, Some(f), Some(_)) => {
+                let image = world.plane(sk, f as usize);
+                sk.draw_in_chart(copy.i(), image);
+                1 << 2
+            }
             _ => {
                 refuse(diags, m.span, format!("`{}` is drawn in a frame, whose numbers are not the \
                     world's: mirror what draws it, `C(…) mirrored(front)`", public_path(&m.rep)));
@@ -170,8 +186,53 @@ pub(super) fn reflected(sk: &mut Sketch, res: &Resolver, images: &[Reflected],
         };
         sk.mirror(Mirror { copy, rep, negated, datum: false, beside: true });
     }
+    for m in images {
+        let (Some(&copy), Some(&rep)) = (res.of.get(&m.copy), res.of.get(&m.rep)) else { continue };
+        if copy.kind != rep.kind || !matches!(copy.kind, EntKind::Circle | EntKind::Arc) {
+            continue;
+        }
+        sk.mirror(Mirror { copy, rep, negated: 0, datum: false, beside: true });
+        if copy.kind == EntKind::Arc {
+            let plane = |sk: &Sketch, a: usize| sk.plane_of(sk.arcs[a].center as usize);
+            let kept = plane(sk, copy.i()).filter(|&p| Some(p) == plane(sk, rep.i()));
+            let across = kept.and_then(|p| worlds.get(&m.axis)
+                .map_or_else(|| World::new(m.axis as usize, true).within(sk, p),
+                             |w| w.within(sk, p)));
+            if matches!(across, Some(Some(_))) {
+                turned.insert(copy.i());
+            }
+        }
+    }
     if !images.is_empty() {
         sk.settle_turns();
+    }
+    turned
+}
+
+/// **What an instance's image is drawn as is what the instance is** (#1056), whichever statement of
+/// it said so: scaffolding is scaffolding there too.  And an image of a solid is a part where that
+/// solid is one — `left`'s cutters are imaged with its body, and an image of a feature is no part
+/// of the drawing beside the image it was made for.  An image comes after what it is of, so one of
+/// an image reads what was decided of that.
+pub(super) fn roles(sk: &mut Sketch, res: &Resolver, images: &[Reflected]) {
+    if !images.iter().any(|m| m.within) {
+        return;
+    }
+    let within: Vec<(EntRef, EntRef)> = images.iter().filter(|m| m.within)
+        .filter_map(|m| Some((*res.of.get(&m.copy)?, *res.of.get(&m.rep)?))).collect();
+    for &(copy, rep) in &within {
+        match sk.roles.get(&rep).copied() {
+            Some(roles) => sk.roles.insert(copy, roles),
+            None => sk.roles.remove(&copy),
+        };
+    }
+    let mut part = vec![false; sk.solids.len()];
+    crate::model::objects(sk).into_iter().for_each(|i| part[i] = true);
+    for (copy, rep) in within.into_iter().filter(|(c, _)| c.kind == EntKind::Solid) {
+        part[copy.i()] &= part[rep.i()];
+        if !part[copy.i()] {
+            sk.roles.entry(copy).or_default().construction = true;
+        }
     }
 }
 
@@ -318,7 +379,7 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
     // every key under the instance, by the entity it names
     let mut made: BTreeMap<EntRef, Vec<String>> = BTreeMap::new();
     for (key, e) in map.keys() {
-        if key.starts_with(at.prefix) {
+        if key.starts_with(at.prefix) && !crate::flatten::is_of_a_set(key) {
             made.entry(e).or_default().push(key.clone());
         }
     }

@@ -15,25 +15,13 @@ use std.motion (screws, spins, turns)
 // run a twist or a scale):
 //
 //   component Reducer(g: line, inlet: Length, outlet: Length, s: Scalar) {
-//     st := std.stations.OnLine(g, up: std.z, s: s)
+//     st := std.stations.On(g, up: std.z, s: s)
 //     sec := Section(st.n.origin, size: inlet + (outlet - inlet) * s) in st.n
 //   }
 //   param s: Scalar over (0, 1)
 //   body := solid({ p | some s: p in Reducer(guide, inlet: 24mm, outlet: 12mm).sec.profile at s })
 //
 // The edge `ab` at one station is `ab` at every other, so two sections correspond by being one.
-
-// The plane square to the line `g` at the fraction `s` of the way from its start to its end: its
-// origin there, its normal along `g`, and its `v` held along `up` (any direction square to `g`).
-// Along a straight guide every station is the first one moved, so nothing turns.  It starts as it
-// ends, read off the guide and `up`: `v` along `up`, and `u` that turned back a quarter about `g`.
-component OnLine(g: line, up: axis, s: Scalar) {
-  m := point
-  m coincident(t == s) g
-  n := plane(u: hint(dir: up, turn: -90deg, about: g), v: hint(dir: up))
-  n.origin coincident m
-  n square(up: up) g
-}
 
 // The plane square to the arc `g` at the fraction `s` of its turn: through the arc's axis, its `u`
 // running out from the centre to the arc, its `v` along `up`, the normal of the plane the arc is
@@ -75,9 +63,9 @@ component OnSpline(g: spline, up: axis, s: Scalar) {
 // running number from where its family stands drawn, its home, where `n.v` leans toward `up` and
 // `n.u` is square to it; from there its axes turn only as the guide makes them (`n.u`'s rate has
 // no part along `n.v`).  Over a guide in one plane with `up` its normal that is the frame holding
-// `v` along `up`; along a twisted guide `up` is read at the home alone, so the plane stays square
-// to the guide where an `up` held everywhere would lean it.  Give it the family's running number
-// as `s`.
+// `v` along `up`, and along a straight one, where nothing turns, nothing is integrated; along a
+// twisted guide `up` is read at the home alone, so the plane stays square to the guide where an
+// `up` held everywhere would lean it.  Give it the family's running number as `s`.
 component On(g: path, up: axis, s: Scalar) {
   m := point
   m coincident(t == s) g
