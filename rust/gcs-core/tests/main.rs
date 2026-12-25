@@ -310,6 +310,7 @@ mod roll_through;
 mod rolled_on_seams;
 mod round_lowering;
 mod round_onto_round;
+mod rounds_on_swept;
 mod rounds;
 mod rounds_examples;
 mod row_scale;

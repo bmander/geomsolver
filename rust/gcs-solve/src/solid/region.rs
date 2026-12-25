@@ -169,6 +169,13 @@ impl Route {
     }
 }
 
+/// Whether solid `solid` is a region lowered to nothing, a term of no body: a round over faces that
+/// never meet, or the fill of an edge that is convex.
+pub(crate) fn nowhere(sk: &Sketch, solid: usize) -> bool {
+    matches!(sk.solids[solid].def, SolidDef::Region { .. })
+        && route(sk, solid).ok().is_some_and(|r| r.pieces().is_some_and(|p| p.is_empty()))
+}
+
 /// Region solid `solid`'s `Route`; refused where it is not read at all (`readable`'s refusal), or
 /// is no region.  Each construction is remembered where it is built (`Caches::meridian`,
 /// `Caches::general`, `Caches::lowering`, `Caches::bounded`).
