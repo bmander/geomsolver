@@ -4,7 +4,7 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.304] Shaft seals up to 400 mm, and their bore's chamfer** (#904 C10). `std.seals` holds the
+**[0.306] Shaft seals up to 400 mm, and their bore's chamfer** (#904 C10). `std.seals` holds the
 rest of ISO 6194-1's sizes, `seal55x72x8` to `seal400x440x20`. The bore a `LipSeal` cuts is 1.2 mm
 deeper than a seal wider than 10 mm, and its mouth is opened by the lead-in chamfer the standard
 asks for, at the middle of each of its ranges: 0.85 mm long, or 1.35 for the wider, at 20 degrees. A
