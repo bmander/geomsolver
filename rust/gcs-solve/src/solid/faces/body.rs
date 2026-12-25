@@ -107,6 +107,8 @@ pub struct BodyFaces {
     surfaces: std::sync::OnceLock<Vec<usize>>,
     /// Each face's area (`patch_area`), read once each.
     areas: Vec<std::sync::OnceLock<f64>>,
+    /// Each patch's radius, once it is asked (`patch_radius`).
+    radii: Vec<std::sync::OnceLock<Option<f64>>>,
     /// Each face's surface's pieces and the edges round them all (`patch_rim`), read once each.
     rims: Vec<std::sync::OnceLock<(Vec<usize>, Vec<u32>)>>,
     /// The faces each path read so far names, caps taken in (`faces`): a face's reading is
@@ -230,10 +232,11 @@ impl BodyFaces {
         let caps = vec![false; loc.b.faces().len()];
         let mut faces = BodyFaces { loc, mm, origin, paths, caps, convex: Vec::new(), size, edges, bounding,
             reach, shells, seams: Vec::new(), chains: Vec::new(), surfaces: Default::default(),
-            areas: Vec::new(), rims: Vec::new(),
+            areas: Vec::new(), radii: Vec::new(), rims: Vec::new(),
             named: Default::default(), stratum: None, id: next_id() };
         faces.seamed();
         faces.areas = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
+        faces.radii = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
         faces.rims = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
         faces.convex = vec![std::sync::OnceLock::new(); faces.loc.b.edges().len()];
         faces
@@ -1322,6 +1325,10 @@ impl BodyFaces {
     /// however the surface is made: a circle swept along its axis and a line turned about one it
     /// runs along are cylinders, a circle turned about its own diameter a sphere.
     pub fn patch_radius(&self, fi: usize) -> Option<f64> {
+        *self.radii[fi].get_or_init(|| self.radius_of(fi))
+    }
+
+    fn radius_of(&self, fi: usize) -> Option<f64> {
         use crate::brep::geom::{Curve, Surface};
         let near = 1e-9 * self.loc.b.size();
         let r = match &self.loc.b.faces()[fi].surface {
