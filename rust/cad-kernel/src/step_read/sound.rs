@@ -156,7 +156,13 @@ fn edges(b: &Brep,context: &Context,size: f64) -> Result<(),Unsound> {
     let loose = LOOSE*size;
     let found = crate::util::par::indices(b.edges().len(),|ei| -> Result<(),Unsound> {
         let e = &b.edges()[ei];
-        if matches!(e.curve,EdgeCurve::Degenerate) { return Ok(()) }
+        // (a pole stands where its vertex does as well as the file says its points stand, or as near
+        // as the reader takes a point for one)
+        if matches!(e.curve,EdgeCurve::Degenerate) {
+            let held = context.uncertainty.unwrap_or(0.).max(1e-7*(1.+size));
+            if e.tol() <= held { return Ok(()) }
+            return Err(Unsound::edge(ei,format!("edge {ei}'s pole stands off its vertex by {}: more than {held:e} mm",stated(e.tol(),context))))
+        }
         if e.tol() > loose {
             return Err(Unsound::edge(ei,format!("edge {ei} stands off its faces by {}: more than {LOOSE:e} of the solid's size {size:e} mm",stated(e.tol(),context))))
         }

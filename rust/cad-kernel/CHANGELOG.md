@@ -97,6 +97,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   off level, was refused ten metres off.
 - A file's sliver of a face, two loose edges between the same two vertices, keeps its two sides
   through a cut of the body: they were merged as one edge, and every cut refused.
+- A STEP file whose spline sheet collapses to a pole only within its own
+  tolerance (1e-5) can be cut, joined and written again: it was read, then
+  refused as soon as a body was made of it ("off it, at 1/8 of its
+  degenerate"). One standing farther off than the file's stated uncertainty
+  is refused as it is read.
 
 ## [0.43.0] - 2026-12-25
 
