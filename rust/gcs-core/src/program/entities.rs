@@ -837,7 +837,7 @@ pub(super) fn ropes_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut supe
 /// drawn from there: its start and end swapped, so the plane through its points faces the other
 /// way — the same arc, entered at its start.
 pub(super) fn arcs_in_space(sk: &mut Sketch, map: &super::SourceMap, deferred: &[Deferred],
-                            back: &BTreeSet<usize>, diags: &mut Vec<Diag>) {
+                            [back, turned]: [&BTreeSet<usize>; 2], diags: &mut Vec<Diag>) {
     use crate::model::{Owner, RoundIn};
     use crate::space::{cross, dot, norm, sub};
     let clockwise: BTreeMap<usize, (Span, StmtId)> = deferred.iter().filter_map(|d| match d {
@@ -856,7 +856,8 @@ pub(super) fn arcs_in_space(sk: &mut Sketch, map: &super::SourceMap, deferred: &
         // clockwise in a plane: the counter-clockwise arc from its end, drawn where it is (#573,
         // #952).  A chain that walks it, from either end, reads which way it runs
         // (`Sketch::arc_runs_back`)
-        let reversed = planar && cw.is_some();
+        // — and an image drawn in the plane of what it is of runs the other way about from that
+        let reversed = planar && (cw.is_some() != turned.contains(&i));
         if reversed || walked && !planar {
             let a = &mut sk.arcs[i];
             std::mem::swap(&mut a.start, &mut a.end);

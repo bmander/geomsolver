@@ -31,6 +31,7 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+pub use at_solve::{judge_faces, FacesJudged};
 mod counted;
 mod mated;
 mod beams;
@@ -224,6 +225,30 @@ fn shadowing(p: &Program, diags: &mut Vec<Diag>) {
     // and a document is read down the page
     said.sort_by_key(|d| d.span.lo);
     diags.append(&mut said);
+}
+
+/// **A set of points asked how its point lies** (#993), `{ a | a in flats; a perpendicular std.z }`:
+/// what is asked of a face, whose set is of `flats.faces`.  A set's body is read where the set is
+/// used, so one nothing used said nothing; no use of it could be right, and it is said once here,
+/// the statement left out of the set (`SetLit::lies`).
+fn lying_points(doc: &Program, diags: &mut Vec<Diag>) {
+    let named = doc.stmts().filter_map(|st| match &st.kind {
+        StmtKind::Set(d) => Some(&d.lit),
+        _ => None,
+    });
+    for lit in doc.components.iter().filter_map(|c| c.set.as_ref()).chain(named) {
+        for (st, w) in lit.body.iter().filter_map(|st| Some((st, lit.lies(st)?))) {
+            let p = &lit.bound.text;
+            let of = lit.body.iter().find_map(|st| match &st.kind {
+                StmtKind::Relation(r) => r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Set
+                    && w.ops.len() == 2 && crate::syntax::ref_text(&w.ops[0]) == *p),
+                _ => None,
+            }).map_or("X".to_string(), |w| crate::syntax::ref_text(&w.ops[1]));
+            diags.push(Diag::within(Code::E040, w.word.span, st.id, format!(
+                "`{p}` is a point of the set, and `{}` asks how a face lies: a set of faces is of \
+                 `.faces`, `{{ {p} | {p} in {of}.faces; … }}`", w.word.text)));
+        }
+    }
 }
 
 /// **A component defined twice in the document is E071**, as one defined twice in a module is

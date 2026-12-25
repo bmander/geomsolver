@@ -177,6 +177,7 @@ pub(super) fn elaborate_in(
     let extruded = prism_sides(&mut cx, &flat);
     let (generated, held_in_space) = held_envelopes(&mut cx, &flat, &planar, &extruded);
     let (after_solids, on_followed) = constraints(&mut cx, &flat, &drawn, &kept_off);
+    stations_beside(&mut cx, &expansion.stations_beside);
     // a plane whose axes the relations just stated hold through one point stands there (#850)
     entities::stood_on_points(&mut cx.sk);
     walked(&mut cx, &flat.body, &deferred, &held);
@@ -277,6 +278,7 @@ fn check_text(cx: &mut Elab<'_>) {
     defined_twice(cx.doc, &mut cx.diags);
     words::check(cx.doc, &mut cx.diags);
     crate::flatten::interface_faults(cx.doc, &mut cx.diags);
+    super::lying_points(cx.doc, &mut cx.diags);
 }
 
 /// **Phase 1a: the flattener's expansion**, its diagnostics said and the unknowns the source
@@ -298,6 +300,7 @@ fn expand(
     cx.map.pruned = std::mem::take(&mut expansion.pruned);
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
+    cx.map.every = std::mem::take(&mut expansion.every);
     cx.map.unread = std::mem::take(&mut expansion.unread);
     cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
@@ -692,11 +695,12 @@ fn holds(
     cx.diags.extend(views::origins_on_axes(&mut cx.sk, &cx.map));
     views::stand_axes(&mut cx.sk);
     // the images of what is mirrored by name, before a curve over them is asked where it is drawn
-    super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected, &mut cx.diags);
+    let turned = super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected,
+                                           &mut cx.diags);
     entities::splines_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
-    entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, &back, &mut cx.diags);
+    entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, [&back, &turned], &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
     entities::drawn_in_planes(&cx.sk, &cx.map, &mut cx.diags);
     entities::axes_along(&mut cx.sk, deferred);
@@ -739,6 +743,7 @@ fn prism_sides(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     planes::face_planes(sk, res, &flat.expansion.face_planes, &flat.expansion.face_axes, diags);
     planes::curve_places(sk, res, &flat.expansion.curve_places);
+    planes::round_sides(sk, res, &flat.expansion.round_sides);
     generated::extruded_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
@@ -799,6 +804,31 @@ fn constraints(
         state(cx, r, st, &mut arrays);
     }
     (later, on_followed)
+}
+
+/// The stations of face families drawn beside them for a use of a side (#243): one whose frame
+/// cannot turn stands by its rows, and one that states how it turns is refused at the use — what
+/// it is at a station is integrated from the family's home, which the drawing's one solve does not.
+fn stations_beside(cx: &mut Elab<'_>, stations: &[crate::flatten::StationBeside]) {
+    for s in stations {
+        let own = format!("{}.", s.station);
+        let (made, beside): (Vec<_>, Vec<_>) =
+            cx.res.of.iter().partition(|(name, _)| name.starts_with(&own));
+        let ents = |of: Vec<(&String, &EntRef)>| of.into_iter().map(|(_, &e)| e).collect();
+        let (made, beside): (BTreeSet<EntRef>, BTreeSet<EntRef>) = (ents(made), ents(beside));
+        let overs: BTreeSet<String> = cx.sk.rates.iter()
+            .filter(|r| r.over.starts_with(&own)).map(|r| r.over.clone()).collect();
+        for over in overs {
+            if let Err(rate) = crate::solid::rated::rest_beside(&mut cx.sk, &over, &made,
+                                                                &beside) {
+                cx.diags.push(Diag::new(Code::E040, s.span, None, crate::flatten::not_beside(
+                    &s.face, &format!("`{}`: its frame turns along its path, and how far it \
+                                       has turned is integrated from where the family stands",
+                                      rate.replace(&own, "")))));
+                break;
+            }
+        }
+    }
 }
 
 /// The points followed along a parameter (`trace(m over t)`) a relation names among its operands.
@@ -1197,6 +1227,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         roles.witness = roles.witness.map(|k| cx.witness_block(StmtId(k), &path));
         cx.sk.roles.insert(entity, roles);
     }
+    super::mirrors::roles(&mut cx.sk, &cx.res, &flat.expansion.reflected);
     // a claim's witnesses (#460), held while the drawing solves: no row of it reads one
     super::witnessed::hold(&mut cx.sk, &cx.map, &mut cx.diags);
     // a dimension a part's own file draws (`Constraint::elsewhere`): its statement, or an
@@ -1261,6 +1292,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         values: flat.expansion.values.clone(),
         value_claims: flat.expansion.value_claims.clone(),
         measured_claims,
+        face_claims: flat.expansion.face_claims.clone(),
         program: p.clone(), taken: false,
     }
 }

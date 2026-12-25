@@ -66,6 +66,17 @@ pub fn parse_linked(src: &str) -> (crate::syntax::Program, Vec<crate::syntax::Sy
     (prog, errs, diags)
 }
 
+/// What is written instead of `path.name`, a name the library retired — what a document that still
+/// writes it is told.
+pub fn retired(path: &str, name: &str) -> Option<&'static str> {
+    match (path, name) {
+        // #367, 0.314: `On` stands on a line as on any path, and integrates nothing there
+        ("std.stations", "OnLine") => Some("`std.stations.On(g, up: …, s: s)`, which stands on a \
+                                            line as on any path"),
+        _ => None,
+    }
+}
+
 /// **The module of the library under `under` that defines `name`** — a component, an interface,
 /// a relation word, a value or a group, what a `use` may import (`program::defines`) — for a
 /// message that says which `use` reaches a name the file has not brought in: `Sphere` under `std`

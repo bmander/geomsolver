@@ -290,6 +290,11 @@ fn decide_with(
                 "`{a} meets {b}` asks whether two faces share a point, which is no number"
             )))
         }
+        Cond::Every { text, .. } => {
+            return Err(ExprError::from(format!(
+                "`{text}` asks of every face of a set, which is no number"
+            )))
+        }
         Cond::Along(w, a, b) => {
             return Err(ExprError::from(format!(
                 "`{a} {} {b}` asks how a face lies along a direction, which is no number",

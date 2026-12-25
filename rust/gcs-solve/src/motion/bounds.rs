@@ -111,6 +111,15 @@ impl MotionBounds {
         Self::new(r,[I::ZERO;3])
     }
 
+    /// The reflection in the world's plane through its origin square to its axis `axis`, exactly:
+    /// improper, and as orthogonal as a turn is, so everything read through a pose is read
+    /// through it.
+    pub(crate) fn reflection(axis: u8) -> Self {
+        let mut m = Self::identity();
+        m.r[axis as usize][axis as usize] = I::ONE.neg();
+        Self::new(m.r,m.p)
+    }
+
     fn relative(source: Self,observer: Self) -> Result<Self,Error> {
         let inverse_rotation = transpose(observer.r);
         Ok(Self::new(mm(inverse_rotation,source.r)?,mv(inverse_rotation,sub(source.p,observer.p)?)?))

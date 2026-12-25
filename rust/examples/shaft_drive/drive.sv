@@ -369,15 +369,11 @@ component Crank(throw: Length, boss: Length, eye: Length, bore: Length) {
     big := arc(center: std.origin, start: a, end: b)
     radius(boss) big
     radius(eye) small
-    // the outer tangents: each tangent point on its own side of the line of centres
-    ccw(std.origin, c, a)
-    ccw(std.origin, c, d)
-    cw(std.origin, c, b)
-    cw(std.origin, c, e)
-    lower tangent(at: p1) big
-    lower tangent(at: p2) small
-    upper tangent(at: p1) small
-    upper tangent(at: p2) big
+    // the outer tangents, both rounds on the left of each as the outline runs
+    lower tangent(at: p1, side: left) big
+    lower tangent(at: p2, side: left) small
+    upper tangent(at: p1, side: left) small
+    upper tangent(at: p2, side: left) big
     spindle_hole := circle(center: std.origin)
     radius(bore / 2) spindle_hole
     pedal_hole := circle(center: c)
