@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An arc starting a hair before its circle's own start is written with its
+  curves in the faces' parameters over the span a reader reads the arc by:
+  they were a whole turn on, and other CAD read the faces invalid.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
