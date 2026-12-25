@@ -1457,13 +1457,13 @@ impl<'h> Seeds<'h> {
 /// its corner left where it was minted.
 /// It goes on through an arc touching the runs either side of it, a corner round's (`rounds`)
 /// among them (`super::bends`, #338).
-pub(super) fn walk_seeds(sk: &mut Sketch, res: &Resolver, deferred: &[Deferred],
-                         held: &BTreeSet<u32>, rounds: &BTreeSet<usize>) {
+pub(super) fn walk_seeds(sk: &mut Sketch, map: &super::SourceMap, res: &Resolver,
+                         deferred: &[Deferred], held: &BTreeSet<u32>, rounds: &BTreeSet<usize>) {
     use crate::constraints::{step_word, Arg};
     let steps: Vec<usize> = (0..sk.constraints.len())
         .filter(|&i| {
             let c = &sk.constraints[i];
-            !c.claim && c.word.as_ref().is_some_and(|w| step_word(&w.word))
+            !c.claim && map.word_of(c.id).is_some_and(|w| step_word(&w.word))
         })
         .collect();
     if steps.is_empty() {

@@ -34,6 +34,8 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+mod judging;
+pub use judging::{stated_json, ClaimsJudge};
 pub use at_solve::{judge_faces, FacesJudged};
 mod laid;
 mod counted;
@@ -73,6 +75,45 @@ pub const NOT_BUILT: &str = "not built: the drawing did not solve";
 /// it made.  `p` is the program `map`'s spans index: what a word of a module made is said at the
 /// document's statement that used it.
 pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    solids_said(sk, map, p, true)
+}
+
+/// The errors of `solid_diagnostics`, for a caller that says no warning: what only a warning would
+/// come of — a Boolean of a body's members, or of a union and a cut (W119, W124) — is not asked.
+pub fn solid_errors(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    let mut said = solids_said(sk, map, p, false);
+    said.retain(|d| d.severity() == Severity::Error);
+    said
+}
+
+/// **The warnings of `solid_diagnostics` alone** (W113, W118, W119, W124): what is said of a drawing
+/// that solved and builds, and is seldom the one meant.  A page's worker asks them once the drawing
+/// has settled: a Boolean may have to be made (`unkept`).  None where `may_warn` is false.
+pub fn solved_warnings(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    let _holding = sk.caches.held.open();
+    let mut diags = warnings(sk, map, &refused::Placing::new(p));
+    crate::modules::localize(p, &mut diags);
+    diags
+}
+
+/// Whether `solved_warnings` could say anything, read off the drawing without a solid made: an arc a
+/// face may turn into, two planes one relation reads that lie on one another, or a body with both a
+/// union and a cut.
+pub fn may_warn(sk: &crate::model::Sketch) -> bool {
+    !sk.arcs.is_empty() || crate::solid::joined_and_cut(sk) || !views::lying(sk).is_empty()
+}
+
+fn warnings(sk: &crate::model::Sketch, map: &SourceMap, place: &refused::Placing) -> Vec<Diag> {
+    let mut diags = views::coplanar(sk, map, place);
+    diags.extend(solids::arcs_turned_in(sk, map, place));
+    // a union a body keeps none of, its cuts taking all it would add (#961)
+    diags.extend(unkept::unions(sk, map, place));
+    // one joined after the cuts, filling one (#993)
+    diags.extend(unkept::refilled(sk, map, place));
+    diags
+}
+
+fn solids_said(sk: &crate::model::Sketch, map: &SourceMap, p: &Program, warned: bool) -> Vec<Diag> {
     // every solid's refusal read over one reading held still (#994): each body's stratum and each
     // solid's key worked out once, not once for each region of a body rounded all over
     let _holding = sk.caches.held.open();
@@ -144,10 +185,7 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     }
     diags.extend(traced::homeless(sk, map, &place));
     diags.extend(views::degenerate(sk, map));
-    diags.extend(views::coplanar(sk, map, &place));
-    diags.extend(solids::arcs_turned_in(sk, map, &place));
-    // a union a body keeps none of, its cuts taking all it would add (#961)
-    diags.extend(unkept::unions(sk, map, &place));
+    if warned { diags.extend(warnings(sk, map, &place)); }
     for i in 0..sk.envelopes.len() {
         // a set's envelope has no side to read after the solve: its contacts are its rows (#283)
         if sk.envelopes[i].surface.is_none() { continue; }
@@ -169,7 +207,8 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     diags
 }
 pub use lift::{dumps, to_program};
-pub use source_map::{public_path, Elaborated, InstPath, Instanced, Made, Site, SourceMap};
+pub use source_map::{public_path, Elaborated, InstPath, Instanced, Made, Site, SourceMap,
+                     WordUse};
 
 use crate::expr;
 use crate::model::{EntRef, Sketch};
