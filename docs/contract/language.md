@@ -276,14 +276,17 @@ arguments to be parted from, no binding and no witness, and is refused of nothin
 call is refused for being given; what has no image by name (a face, a plane, a value) is left out,
 and a reference to it is E101; one that draws a curve with a rule of its own, a surface or an
 envelope is refused whole, a figure less one of its curves being another figure.  It is written once everything under the prefix is (`sheets::waits`),
-an image of an image after the image, and one of a member of an image after that.  What an image
+an image of an image after the image, and one of a member of an image after that.  An image of a
+reading at an instant waits for the reading to be settled, and a reading of an image not made yet is
+settled as what the image is of (`Walk::imaged_by`).  What an image
 within is drawn as is what its source is (`mirrors::roles`): scaffolding is scaffolding, and a
 feature's image is construction, no object.  The name in E112 of a mirrored call not closed is this
 form's (`flatten::bound`).  E112 for any other kind, for an instance that is or holds a mirrored
 placement, in a plane's block, and in a body whose datums are not the world's. Gates:
 `mirrored::a_point_and_a_line_are_mirrored_by_name`, `mirrored::an_instance_is_mirrored_by_name`,
 `mirrored::an_arc_mirrored_by_name_runs_over_its_reflection`,
-`mirrored::a_solid_is_mirrored_by_name`, `mirrored::what_stands_in_a_frame_is_mirrored_by_name`,
+`mirrored::a_solid_is_mirrored_by_name`,
+`mirrored::an_image_is_of_a_reading_and_a_reading_of_an_image`, `mirrored::what_stands_in_a_frame_is_mirrored_by_name`,
 `mirrored::a_mirrored_call_given_a_point_names_the_form_that_works`,
 `mirrored::an_image_takes_no_freedom_and_adds_none`,
 `mirrored::what_is_not_mirrored_by_name_is_refused`,

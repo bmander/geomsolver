@@ -868,3 +868,29 @@ fn a_swept_bodys_image_is_its_build_reflected() {
     };
     assert_eq!(at(&a.solid, -1.0), at(&b.solid, 1.0));
 }
+
+/// **An image and a reading at an instant are each of the other, however deep**: a point and a
+/// solid read at a roll, mirrored, and read again, by name and as members of an instance's image.
+#[test]
+fn an_image_is_of_a_reading_and_a_reading_of_an_image() {
+    let (e, sk) = solved("unit mm\nuse std\nuse std.solids (Prism)\n\
+        component C(x: Point, b: Solid) {\n  y := x at(under: std.z) 90deg\n  \
+        t := b at(under: std.z) 90deg\n}\nx := fix((4mm, 5mm, 6mm)) point\n\
+        in std.top {\n  c := fix((4mm, 5mm)) point\n  disc := radius(2mm) circle(center: c)\n}\n\
+        brick := solid(Prism(face(disc), from: 0mm, to: 2mm))\n\
+        y := x at(under: std.z) 90deg\nz := y mirrored(side)\nw := z at(under: std.z) 90deg\n\
+        v := w mirrored(side)\nturned := brick at(under: std.z) 90deg\n\
+        other := turned mirrored(side)\nagain := other at(under: std.z) 90deg\n\
+        l := C(x, brick)\nr := l mirrored(side)\nq := r.y at(under: std.z) 90deg\n\
+        s := r.t at(under: std.z) 90deg\n");
+    for (name, want) in [("z", [5.0, 4.0, 6.0]), ("w", [-4.0, 5.0, 6.0]), ("v", [4.0, 5.0, 6.0]),
+                         ("q", [-4.0, 5.0, 6.0])] {
+        let p = sk.world_point(e.map.ent_named(name).expect(name).i());
+        assert!((0..3).all(|k| (p[k] - want[k]).abs() < 1e-8), "{name}: {p:?} for {want:?}");
+    }
+    for name in ["again", "s"] {
+        let b = sk.evaluated_solid(solid(&e, name), Policy::Report).unwrap().world_bounds();
+        let (want, got) = ([-6.0, 3.0, 0.0, -2.0, 7.0, 2.0], b.lo.into_iter().chain(b.hi));
+        assert!(got.zip(want).all(|(a, w)| (a - w).abs() < 1e-8), "{name}: {:?} {:?}", b.lo, b.hi);
+    }
+}
