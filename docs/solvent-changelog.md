@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.354] The modifier `centerline` is retired** (#76). An axis or a centre path is supporting
+geometry, `construction ax := line(a, b)`, and how it is drawn is its drawing's: `style m.ax {
+display: inline; dash: 12 3 2 3 }`. The word written before a declaration is refused with that, and
+so is a drawing's `.centerline`, whose built-in dash goes with it; `centerline` alone is a name now.
+Through 0.353 it was a second role beside `construction`, which nothing in the model read.
+
 **[0.353] A turn runs from the lesser roll to the greater.** `Revolution(f, about: ax, from: 30deg,
 to: 10deg)`, and the set it is, `some t in (30deg, 10deg): p in f at(under: ax) t`, are E040, as a
 turn with one end at the face was already. Through 0.352 one with both ends off its face was built
