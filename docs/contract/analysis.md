@@ -1148,7 +1148,7 @@ unless a rule names another.
   filling took minutes. **A file's
   gaps** (#993): a body a STEP file gives closes only to the file's tolerance, so its moments are
   read with the gaps closed, and beside them stands what the gaps can hide (`props::moments_within`,
-  `Answer::hidden`): `volume(<= 4600mm^3) part: 4559.25 mm^3 ± 0.38 mm^3`. **A claim whose sides stand
+  `Answer::hidden`): `volume(<= 4600mm^3) part: 4559.25 mm^3 ± 0.39 mm^3`. **A claim whose sides stand
   nearer than that is undecided**, neither kept nor refuted, its `holds` none (`measured::told`):
   `claimed, undecided within what the gaps between its faces can hide`
   (`given_bodies::a_claim_nearer_than_a_files_gaps_hide_is_undecided`). A stated equation is read as its row reads it, meshed. Held to by the
