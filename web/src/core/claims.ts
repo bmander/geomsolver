@@ -10,7 +10,8 @@
 import { core, lastError, takeJson } from './wasm.js';
 
 /** A claim about solids or over a set of faces as the drawing states it: its statement and its
- *  words. */
+ *  words.  A curve said to lie on a face (`score in body.far`), stated or claimed, is among them,
+ *  after those about solids: it is read off the solid as they are. */
 export interface SolidClaim {
   stmt: number;
   text: string;

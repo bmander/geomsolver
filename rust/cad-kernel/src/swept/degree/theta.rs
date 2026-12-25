@@ -3,7 +3,7 @@
 //! The invariant proposes a time, never a visibility verdict.
 
 use super::*;
-use crate::query::{Located, Place};
+use crate::query::Place;
 
 /// At contact w = α a + β b. We differentiate the unnormalized
 /// normal speed, so the result is θ times the positive area density.
@@ -18,7 +18,7 @@ pub(super) fn scaled_theta(a: V, b: V, n: V, w: V, grad: V, out: f64) -> f64 {
 impl Envelope<'_> {
     // In model units per squared unit of trajectory time. A coedge
     // gives only a one-sided jet. Its extension may leave the tool.
-    fn contact_theta(&self, h: Hit) -> Option<f64> {
+    pub(super) fn contact_theta(&self, h: Hit) -> Option<f64> {
         let Generator::Face(i) = h.generator else {
             return None;
         };
@@ -72,9 +72,7 @@ impl Envelope<'_> {
         let h = (-16. * eps / q)
             .sqrt()
             .min(0.001 * (self.span[1] - self.span[0]));
-        let source = self
-            .theta_source
-            .get_or_init(|| Located::new(self.tool, eps * 0.001));
+        let source = self.located();
         [t + h, t - h].into_iter().any(|at| {
             if at == t || !(self.span[0]..=self.span[1]).contains(&at) {
                 return false;

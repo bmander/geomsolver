@@ -325,3 +325,112 @@ fn a_place_nothing_says_is_no_seed() {
     let text = gcs_core::edit::commit_seeds(&e, &sk, &e.program).text;
     assert!(text.contains("t := axis hint(dir: (0, 0, 1))\n"), "{text}");
 }
+
+/// **A point a distance from an axis** (#904 B1): what `distance` says of a line in space, a
+/// magnitude measured square to the axis's line, of a point drawn in a view or in space, a frame's
+/// axis as the world's.  Its number may be the drawing's to find, and may be bounded.
+#[test]
+fn a_point_stands_a_distance_from_an_axis() {
+    let e = read("unit mm\nuse std\nin std.front {\n  p := point hint((4, 3))\n  \
+                  p distance(5mm) std.y\n  p distance(-3mm, along: std.z) std.origin\n}\n\
+                  q := point hint((1, 2, 3))\nq distance(5mm) std.y\n\
+                  w := point hint((3, 4, 1))\nfix((3, 4, 1)) w\n\
+                  param r: Length hint(4mm)\nw distance(r) std.z\n\
+                  f := plane(u: std.y, v: std.z)\n\
+                  g := point hint((9, 1, 1))\ng distance(2mm) f.normal\n");
+    let said_so = kinds(&e).into_iter().filter(|&k| k == CKind::PointAxisDistance).count();
+    assert_eq!(said_so, 4, "{:?}", kinds(&e));
+    let sk = solved(&e);
+    let at = |n: &str| sk.world_point(ent(&e, n).i());
+    assert!(norm(sub(at("p"), [4.0, 0.0, 3.0])) < 1e-9, "3-4-5 in the front view: {:?}", at("p"));
+    let (q, g) = (at("q"), at("g"));
+    assert!((q[0].hypot(q[2]) - 5.0).abs() < 1e-9 && (q[1] - 2.0).abs() < 1e-9, "{q:?}");
+    assert!((g[1].hypot(g[2]) - 2.0).abs() < 1e-9 && (g[0] - 9.0).abs() < 1e-9, "{g:?}");
+    let r = sk.declared.iter().find(|(n, _)| n.as_str() == "r");
+    assert!(r.is_some(), "the number is an unknown the point's place finds");
+    // a bound picks the root it holds at: of two points as far from `o`, the one off the axis
+    let bounded = |bound: &str| {
+        let e = read(&format!("unit mm\nuse std\nin std.front {{\n  o := point hint((3, 0))\n  \
+                      fix((3, 0)) o\n  a := point hint((3.5, 1))\n  a distance(2mm) o\n  \
+                      a distance(0mm, along: std.z) o\n  a distance({bound}) std.z\n}}\n"));
+        let sk = solved(&e);
+        sk.world_point(ent(&e, "a").i())[0]
+    };
+    assert!((bounded(">= 4mm") - 5.0).abs() < 1e-9 && (bounded("<= 2mm") - 1.0).abs() < 1e-9);
+}
+
+/// It reads where the axis is, so it places it, as a point on the axis does; it is written back as
+/// it was said, and kept by JSON and a copy.
+#[test]
+fn a_distance_from_an_axis_places_it() {
+    let e = read("use std\nt := axis hint(dir: (0, 0, 1), origin: (1, 0, 0))\n\
+                  p := point hint((3, 0, 3))\nfix((3, 0, 3)) p\np distance(4) t\n");
+    let t = ent(&e, "t");
+    assert!(e.sketch.axis_placed(t.i()), "a distance from the axis says where it is");
+    let mut sk = solved(&e);
+    let (d, a) = axis(&sk, t);
+    assert!((off_line([3.0, 0.0, 3.0], a, d) - 4.0).abs() < 1e-9, "{a:?} {d:?}");
+    assert_eq!(dof(&mut sk), 3, "an axis's four, and one relation");
+    assert_eq!(said(&e), ["p distance(4) t"], "it reads back as written");
+    let json = io::from_json(&io::to_json(&sk)).expect("reads back");
+    for back in [json, graft::copy(&sk, &sk.primitives())] {
+        let kinds: Vec<CKind> = back.user_constraints().iter().map(|c| c.kind).collect();
+        assert_eq!(kinds, [CKind::PointAxisDistance]);
+        assert!(back.axis_placed(t.i()), "and still places the axis");
+    }
+}
+
+/// As a claim it is judged where the drawing stands, the relation and the measurement alike; an
+/// axis has no side, a distance no sign, and the point is written first, as of a line.
+#[test]
+fn a_distance_from_an_axis_is_claimed_and_refused_as_a_lines() {
+    let src = |s: &str| format!("unit mm\nuse std\nw := point hint((3, 4, 1))\n\
+                                 fix((3, 4, 1)) w\n{s}\n");
+    let mut e = read(&src("claim distance(w, std.z) == 5mm\nclaim distance(std.x, w) > 5mm"));
+    e.sketch = solved(&e);
+    let judged: Vec<String> = e.measured_claims.iter().map(|c| {
+        let j = gcs_core::program::judge_measured(&e.sketch, &e.map, c);
+        gcs_core::report::measured_claim_text(e.sketch.units, &j)
+    }).collect();
+    assert_eq!(judged, ["claim distance(w, std.z) == 5mm — holds: distance(w, std.z) = 5 mm",
+                        "claim distance(std.x, w) > 5mm — refuted: distance(std.x, w) = \
+                         4.12311 mm"]);
+    for (s, why, at) in [("w distance(-5mm) std.z", "cannot be negative", "-5mm"),
+                         ("w distance(5mm, side: left) std.z", "takes no `side`", "side"),
+                         ("std.z distance(5mm) w", "does not relate an axis to a point",
+                          "distance(5mm)")] {
+        refused(&src(s), "E040", why, at);
+    }
+}
+
+/// **A cylinder about an axis** is `std.sets.Cylinder` of it: a point on it, a line touching it, and
+/// the solid within it, exactly its closed form's, about the world's axis or one drawn, alone or
+/// across another.
+#[test]
+fn a_cylinder_stands_about_an_axis() {
+    use crate::common::gestures::{build, volume};
+    let e = build("unit mm\nuse std\nuse std.sets\n\
+        rod := { p | p in std.sets.Cylinder(std.y, r: 5mm); \
+        std.origin distance(in: (0mm, 10mm), along: std.y) p }\nbar := solid(rod)\n\
+        o := point hint((20, 0, 0))\nfix((20, 0, 0)) o\nc := point hint((20, 6, 8))\n\
+        fix((20, 6, 8)) c\nt := axis hint(dir: (0, 0.6, 0.8))\no coincident t\nc coincident t\n\
+        slant := { p | p distance(<= 2mm) t; o distance(in: (0mm, 10mm), along: t) p }\n\
+        pin := solid(slant)\n\
+        both := { p | p distance(<= 3mm) std.y; p distance(<= 3mm) std.x }\ntee := solid(both)\n\
+        s := point hint((4, 2, 1))\ns in boundary(std.sets.Cylinder(std.y, r: 5mm))\n\
+        a := point hint((5, 0, 6))\nb := point hint((7, 9, -6))\nl := line(a, b)\n\
+        l tangent boundary(std.sets.Cylinder(std.y, r: 4mm))\n");
+    let pi = std::f64::consts::PI;
+    // two equal round bars crossing square share 16 r^3 / 3 (Steinmetz)
+    for (name, want) in [("bar", 250.0 * pi), ("pin", 40.0 * pi), ("tee", 144.0)] {
+        let v = volume(&e, name);
+        assert!((v - want).abs() < 1e-6 * want, "`{name}` holds {v}, not {want}");
+    }
+    let at = |n: &str| e.sketch.world_point(ent(&e, n).i());
+    let s = at("s");
+    assert!((s[0].hypot(s[2]) - 5.0).abs() < 1e-9, "{s:?}");
+    // the line's nearest approach to the axis of y, read in the plane square to it
+    let (a, b) = (at("a"), at("b"));
+    let (d, off) = ([b[0] - a[0], b[2] - a[2]], a[0] * (b[2] - a[2]) - a[2] * (b[0] - a[0]));
+    assert!((off.abs() / d[0].hypot(d[1]) - 4.0).abs() < 1e-8, "{a:?} {b:?}");
+}

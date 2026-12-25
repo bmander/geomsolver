@@ -58,13 +58,14 @@ mod given;
 pub(crate) mod said;
 
 pub(crate) use faces::REACH;
-pub use faces::{CurvePlace, FaceAxis, FacePlane, Toward as AxisToward};
+pub(crate) use faces::not_beside;
+pub use faces::{CurvePlace, FaceAxis, FacePlane, RoundSide, StationBeside, Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
 pub(crate) use words::{among, faults as word_faults, file_number_names};
 pub(crate) use interfaces::check as interface_faults;
-pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
+pub(crate) use keys::{control_of, is_of_a_set, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
 use crate::lowering::Lowered;
 
@@ -477,8 +478,13 @@ pub struct Expansion {
     pub face_planes: Vec<FacePlane>,
     /// The hidden axis each side used as a set is level along, for the elaborator to seed.
     pub face_axes: Vec<FaceAxis>,
+    /// Each station of a face family drawn beside it for a use of one of its sides (#243), for the
+    /// elaborator to judge the rates it states (`rated::rest_beside`).
+    pub stations_beside: Vec<StationBeside>,
     /// The hidden place each point put on a curved side is read at, for the elaborator to seed.
     pub curve_places: Vec<CurvePlace>,
+    /// Where a prism's round sides' hidden parts start out (#162), by the names they have here.
+    pub round_sides: Vec<RoundSide>,
     /// Every `path` formal bound (#251) and every member an interface asks to be an entity of a
     /// kind (§8.1 [0.84]), as given: for the elaborator to judge once it knows what each name is
     /// (E103).
@@ -880,6 +886,9 @@ struct Held {
     /// The leg whose link the relation being settled names, where it names it: a pin to `s`
     /// there is the leg's running number (`settle_relation`).
     on_leg: Option<(String, f64)>,
+    /// The running number of the station being drawn beside its family, where one is: the
+    /// drawing's own unknown, which the rates it states are along (`rate_over`).
+    beside: Option<String>,
     /// How many families have been read off their sets: the next one's station is keyed by it
     /// (`Walk::family_said`).
     families: u32,
@@ -1117,6 +1126,8 @@ struct Walk<'a> {
     /// See `Expansion::reflected`, and each image point made by what it is the image of and the
     /// axis it is reflected along.
     reflected: Vec<Reflected>,
+    /// The prefix of each image an instance has by name (`reflected`), as `instances` has its own.
+    reflected_groups: BTreeSet<String>,
     reflected_points: BTreeMap<(String, u8), String>,
     /// See `Expansion::carried_planes`.
     carried_planes: BTreeMap<String, String>,
@@ -1396,8 +1407,12 @@ struct FaceState {
     /// See `Expansion::face_planes` and `face_axes`.
     planes: Vec<FacePlane>,
     axes: Vec<FaceAxis>,
+    /// See `Expansion::stations_beside`.
+    stations: Vec<StationBeside>,
     /// See `Expansion::curve_places`.
     places: Vec<CurvePlace>,
+    /// See `Expansion::round_sides`.
+    rounds: Vec<RoundSide>,
 }
 
 /// Expand a program's root component into a flat list of declarations, constraints, gauges and
@@ -1597,6 +1612,7 @@ impl<'a> Walk<'a> {
             twins: Vec::new(),
             carried_planes: BTreeMap::new(),
             reflected: Vec::new(),
+            reflected_groups: BTreeSet::new(),
             reflected_points: BTreeMap::new(),
             normals: BTreeSet::new(),
             charts: BTreeSet::new(),
@@ -1791,7 +1807,9 @@ impl<'a> Walk<'a> {
             face_sets: self.faces.waiting,
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
+            stations_beside: self.faces.stations,
             curve_places: self.faces.places,
+            round_sides: self.faces.rounds,
             kinds: self.checks.kinds,
             held: self.held.names,
             reads: self.held.reads,

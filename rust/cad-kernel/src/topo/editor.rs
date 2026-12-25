@@ -634,6 +634,23 @@ impl Editor {
         if gap > floor { self.b.edges[e.index()].tol = self.b.edges[e.index()].tol.max(gap); }
     }
 
+    /// Each edge of `known` measured on the faces laid since against its uses' own pcurves (`standing`),
+    /// what `check` reads: how far it was known to stand off what was merged into it is read against
+    /// that curve, and a pcurve ends at the vertex's foot, off that by up to the vertex's tolerance.
+    /// Taken only past `floor` and up to the bar given with the edge: a pcurve farther off is wrong,
+    /// and is left to `check`.
+    pub(crate) fn measure_merged(&mut self,known: &std::collections::BTreeMap<EdgeId,f64>,floor: f64) {
+        if known.is_empty() { return }
+        for fi in 0..self.b.faces.len() {
+            for (li,k) in (0..self.b.faces[fi].loops.len()).flat_map(|li| (0..self.b.faces[fi].loops[li].len()).map(move |k| (li,k))).collect::<Vec<_>>() {
+                let c = &self.b.faces[fi].loops[li][k];
+                let (e,Some(&bar)) = (c.edge,known.get(&c.edge)) else { continue };
+                let d = self.b.standing(FaceId::new(fi),c);
+                if d > floor && d <= bar { let ed = &mut self.b.edges[e.index()]; ed.tol = ed.tol.max(d); }
+            }
+        }
+    }
+
     /// Measure how far edge `e` stands from point `p` at parameter `t`, recording it if above
     /// `floor`.
     pub(crate) fn measure_edge_against_point(&mut self,e: EdgeId,t: f64,p: V,floor: f64) {
@@ -679,7 +696,7 @@ impl Editor {
     /// boundaries. A solid is finished by `finish_checked`, or certified on the counts kept here
     /// (`certify_single_shell`, the kernel's `query::certify_shells`), which leave an open or
     /// non-manifold boundary uncertified.
-    pub fn finish(mut self) -> Brep { self.b.unshare(); self.b }
+    pub fn finish(mut self) -> Brep { self.b.settle(); self.b }
 
     /// Validate all topological and geometric invariants at `tol` and return the finished solid
     /// [`Brep`]: the use counts kept here first (`check_topology`), then the geometry (`check`).
@@ -693,6 +710,6 @@ impl Editor {
     pub(crate) fn from_dump(vertices: Vec<(V,f64)>,edges: Vec<(EdgeCurve,[f64;2],[u32;2],f64)>,faces: Vec<Face>) -> Brep {
         let vertices = vertices.into_iter().map(|(p,tol)| Vertex {p,tol}).collect();
         let edges = edges.into_iter().map(|(curve,t,v,tol)| Edge {curve,t,v:v.map(VertexId),tol}).collect();
-        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Default::default()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Default::default(),boxed:Some(Default::default())}
     }
 }

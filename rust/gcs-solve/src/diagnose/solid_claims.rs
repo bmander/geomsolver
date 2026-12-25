@@ -1,4 +1,5 @@
 //! Sample coverage and geometric evidence are retained; outcomes are always derived.
+use crate::solid::on_face::FaceVerdict;
 use crate::{
     clear,
     constraints::SpecKind,
@@ -349,6 +350,8 @@ pub struct ClaimJudge {
     /// Its poses judged so far.
     poses: Vec<SolidPose>,
     verdicts: Vec<SolidVerdict>,
+    /// The curves said to lie on a face (`Sketch::on_faces`), read after the claims about solids.
+    on_faces: Vec<FaceVerdict>,
 }
 
 impl ClaimJudge {
@@ -359,18 +362,24 @@ impl ClaimJudge {
             else { Ok(()) };
         ClaimJudge {
             current_pose, claim: 0, reading: None, poses: Vec::new(), verdicts: Vec::new(),
+            on_faces: Vec::new(),
         }
     }
 
     /// Whether every claim of `sk` is judged.
     pub fn done(&self, sk: &Sketch) -> bool {
-        self.claim >= sk.solid_claims.len()
+        self.claim >= sk.solid_claims.len() && self.on_faces.len() >= sk.on_faces.len()
     }
 
     /// Judge the next pose of `sk`, the drawing the judge was made for: whether every claim is now
     /// judged.
     pub fn step(&mut self, sk: &Sketch) -> bool {
-        let Some(c) = sk.solid_claims.get(self.claim) else { return true };
+        let Some(c) = sk.solid_claims.get(self.claim) else {
+            if let Some(m) = sk.on_faces.get(self.on_faces.len()) {
+                self.on_faces.push(crate::solid::on_face::verdict(sk, m));
+            }
+            return self.done(sk);
+        };
         let pose = self.pose(sk, c);
         self.poses.push(pose);
         if self.poses.len() >= pose_count(c) {
@@ -449,19 +458,25 @@ impl ClaimJudge {
     /// judged of how many — `claim` equal to `claims` once every one is.
     pub fn progress(&self, sk: &Sketch) -> ClaimProgress {
         let c = sk.solid_claims.get(self.claim);
+        let on = sk.on_faces.get(self.on_faces.len()).filter(|_| c.is_none());
         ClaimProgress {
-            claim: self.claim,
-            claims: sk.solid_claims.len(),
+            claim: self.claim + self.on_faces.len(),
+            claims: sk.solid_claims.len() + sk.on_faces.len(),
             pose: self.poses.len(),
-            poses: c.map_or(0, pose_count),
-            text: c.map(|c| describe_solid_claim(sk, c)),
-            stmt: c.map(|c| c.stmt),
+            poses: c.map_or(on.is_some() as usize, pose_count),
+            text: c.map(|c| describe_solid_claim(sk, c)).or_else(|| on.map(|m| m.text(sk))),
+            stmt: c.map(|c| c.stmt).or_else(|| on.map(|m| m.stmt)),
         }
     }
 
     /// The verdicts so far, in the drawing's order.
     pub fn verdicts(&self) -> &[SolidVerdict] {
         &self.verdicts
+    }
+
+    /// The curves on faces read so far, in the drawing's order.
+    pub fn on_faces(&self) -> &[FaceVerdict] {
+        &self.on_faces
     }
 
     pub fn into_verdicts(self) -> Vec<SolidVerdict> {
@@ -508,7 +523,7 @@ impl ClaimProgress {
 /// Every claim of the drawing judged, each said to whoever listens (`progress::during`).
 pub fn judge_solids(sk: &Sketch) -> Vec<SolidVerdict> {
     let mut judge = ClaimJudge::new(sk);
-    while !judge.done(sk) {
+    while judge.claim < sk.solid_claims.len() {
         let c = &sk.solid_claims[judge.claim];
         let judged =
             || crate::progress::Work::claim(describe_solid_claim(sk, c), c.stmt);

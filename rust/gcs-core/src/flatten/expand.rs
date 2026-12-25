@@ -338,7 +338,15 @@ impl<'a> Walk<'a> {
                 }
                 let (source, sc) = &self.readings[k];
                 read[k] = match self.look(&alias).raw(source, sc) {
-                    Some((abs, rest)) if rest.is_empty() => self.read_of(&abs, &read),
+                    Some((abs, rest)) if rest.is_empty() => self.read_of(&abs, &read, &alias),
+                    // a member of an instance's image not made yet, what its original is
+                    Some((abs, rest)) => {
+                        let full = std::iter::once(abs).chain(rest).collect::<Vec<_>>().join(".");
+                        match self.imaged_by(&full, &alias) {
+                            Some(of) => self.read_of(&of, &read, &alias),
+                            None => Some(Read::Frame),
+                        }
+                    }
                     _ => Some(Read::Frame),
                 };
                 settled |= read[k].is_some();
@@ -354,6 +362,13 @@ impl<'a> Walk<'a> {
         for source in cyclic {
             self.err(Code::E041, source.span, format!("`{}` is read at an instant of itself",
                                                        ref_text(&source)));
+        }
+        // what a way not kept was declared as names no solid
+        for (st, _, sc) in self.out.iter() {
+            let (StmtKind::Decl(d), Some((k, way))) = (&st.kind, sc.reading) else { continue };
+            if way == Read::Solid && read[k] != Some(way) {
+                self.solid_names.remove(&d.name.key().text);
+            }
         }
         self.out.retain(|(_, _, sc)| match sc.reading {
             Some((k, way)) => read[k] == Some(way),
@@ -383,8 +398,8 @@ impl<'a> Walk<'a> {
     /// declaration is one way of writing out a reading, what that reading turned out to be —
     /// `None` while it is not yet known.  A name nothing in the walk declares is a frame's, but a
     /// given body's.
-    fn read_of(&self, abs: &str, read: &[Option<super::carried::Read>])
-        -> Option<super::carried::Read> {
+    fn read_of(&self, abs: &str, read: &[Option<super::carried::Read>],
+               alias: &BTreeMap<String, String>) -> Option<super::carried::Read> {
         if self.sheets.contains_key(abs) {
             return Some(super::carried::Read::Sheet);
         }
@@ -405,6 +420,11 @@ impl<'a> Walk<'a> {
         // a given body (#993 stage 2), declared only once the walk is done, is a solid
         if self.standard.given.gives(abs) {
             return Some(super::carried::Read::Solid);
+        }
+        // an image waiting on a reading it is of ([0.310]), or a member of one, is what its
+        // original is
+        if let Some(of) = self.imaged_by(abs, alias) {
+            return self.read_of(&of, read, alias);
         }
         Some(super::carried::Read::Frame)
     }
@@ -795,7 +815,8 @@ impl<'a> Walk<'a> {
     /// `None` left free — the drawing's own unknown, begun at the middle of the interval.  An
     /// ordinary instance, so its rows are the component's; its absolute name, or the first thing
     /// refused in it, since what a family solves station by station — a law not linear in its
-    /// number, a rate along it — a drawing's one solve does not read.
+    /// number — a drawing's one solve does not read.  A rate it states along its number is kept,
+    /// for the elaborator to say whether anything turns by it (`Expansion::stations_beside`).
     pub(super) fn station(&mut self, call: &FamilyCall, name: &str, at: Option<f64>)
         -> Result<String, String> {
         use crate::syntax::{InstArg, InstVal};
@@ -811,7 +832,10 @@ impl<'a> Walk<'a> {
         let label = Some(Name { text: call.swept.clone(), span });
         inst.args.push(InstArg { label, value, span });
         let (said, made) = (self.diagnostics.len(), self.out.len());
+        let outer = std::mem::replace(&mut self.held.beside,
+            at.is_none().then(|| format!("{}{name}.{}", scope.prefix(), call.swept)));
         let _ = self.walk_instance(&inst, st, scope, vals, path, call.depth);
+        self.held.beside = outer;
         match self.diagnostics.iter().skip(said).position(|d| d.severity() == crate::program::Severity::Error) {
             Some(k) => {
                 let m = self.diagnostics[said + k].message.clone();
@@ -1429,6 +1453,8 @@ impl<'a> Walk<'a> {
             }
             bounded
         });
+        // which side a line touches a round on at its own end (#904 B6), stated after the tangency
+        let turned = self.turned(&mut r2);
         if let Some(twin) = scope.twin() {
             // a claim, a gauge and a bound state no row, so they have no
             // derivative
@@ -1443,10 +1469,50 @@ impl<'a> Walk<'a> {
             }
             r2.along = Some(twin.clone());
         }
+        let turned = turned.filter(|_| scope.twin().is_none());
         self.emit(StmtKind::Relation(r2), st, scope, path);
-        if let Some(bounded) = bounded {
-            self.emit(StmtKind::Relation(bounded), st, scope, path);
+        for more in bounded.into_iter().chain(turned) {
+            self.emit(StmtKind::Relation(more), st, scope, path);
         }
+    }
+
+    /// **Which side a line touches a round on, at its own end** (#904 B6): `l tangent(at: p1,
+    /// side: left) c` is `l tangent(at: p1) c`, the one row, and `ccw(l.p1, l.p2, c.center)`
+    /// (`cw` for the right), the orientation it leaves open — so `side:` is taken out of the
+    /// relation and stated so.  Beside no end of the line's own it is the row's, as it was.  A
+    /// claim states no orientation, and is refused one.
+    fn turned(&mut self, r2: &mut crate::syntax::Relation) -> Option<crate::syntax::Relation> {
+        use crate::syntax::{Arg, OpArg, Seg};
+        let claim = r2.claim;
+        let w = r2.form.written_mut().filter(|w| w.word.text == "tangent" && w.ops.len() == 2)?;
+        let word = |a: &OpArg, key: &str| match a {
+            OpArg::Named(n, Arg::Word(x)) if n.text == key => Some(x.clone()),
+            _ => None,
+        };
+        w.args.iter().find_map(|a| word(a, "at")).filter(|e| e == "p1" || e == "p2")?;
+        let (k, sense) = w.args.iter().enumerate().find_map(|(k, a)| {
+            match word(a, "side")?.as_str() {
+                "left" => Some((k, "ccw")),
+                "right" => Some((k, "cw")),
+                _ => None,
+            }
+        })?;
+        let OpArg::Named(key, _) = w.args.remove(k) else { unreachable!("`side:` is named") };
+        if claim {
+            self.err(Code::E040, key.span, "a claim is of a relation, and beside `at:` `side:` \
+                chooses a root: claim `tangent(side: …)`, the side with no end named".to_string());
+            return None;
+        }
+        let part = |r: &Ref, f: &str| {
+            let mut r = r.clone();
+            r.path.push(Seg::Field(Name { text: f.to_string(), span: r.span }));
+            OpArg::Ent(r)
+        };
+        let points = vec![part(&w.ops[0], "p1"), part(&w.ops[0], "p2"), part(&w.ops[1], "center")];
+        let mut out = super::sets::relation((sense, key.span), crate::constraints::Fixity::Call,
+                                            Vec::new(), points, w.span);
+        out.class = r2.class.clone();
+        Some(out)
     }
 
     /// A contact over an interval's interval taken out of the relation (#645), leaving its
@@ -1673,6 +1739,7 @@ impl<'a> Walk<'a> {
             Some(u) if self.sym.is_some() => Err((Code::E103, format!("`{s}` is given an \
                 expression in `{u}`, and a rate is read along a formal handed on as itself: give \
                 the component `{s}: {u}`"))),
+            Some(u) if self.held.beside.as_ref() == Some(u) && a.m != 0.0 => Ok(Some(u.clone())),
             Some(_) => Err((Code::E040, format!("`{s}` is an unknown of the drawing: a rate runs \
                 along a face family's running number, `sweep(I(…).f over s)`, or a \
                 traced body's formal"))),

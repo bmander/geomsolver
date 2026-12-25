@@ -126,6 +126,42 @@ claim every b in wall.faces: area(b) > 13mm^2`);
   doc.dispose();
 });
 
+test('a curve said to lie on a face is judged with them, stated or claimed', () => {
+  modules.forget();
+  const doc = solved(`unit mm
+use std
+use std.solids
+in std.top {
+  o := point
+  fix((0, 0)) o
+  rim := circle(o)
+  radius(20mm) rim
+  disc := solid(std.solids.Prism(face(rim), from: 0mm, to: 3mm))
+  p := point
+  q := point
+  r := point
+  fix((-5, 0)) p
+  fix((5, 0)) q
+  fix((30, 0)) r
+  score := line(p, q)
+  long := line(p, r)
+}
+score in disc.far
+claim every k in long: k in disc.far
+`);
+  const claims = doc.claims();
+  assert.deepEqual(claims.map((c) => c.text), ['score in disc.far', 'claim long in disc.far']);
+  const judge = doc.judgeClaims();
+  while (!judge.step());
+  assert.equal(judge.progress().doing, 'judged 2 claims');
+  const verdicts = judge.verdicts();
+  assert.deepEqual(verdicts.map((v) => v.stmt), claims.map((c) => c.stmt));
+  assert.deepEqual(verdicts.map((v) => v.verdict), ['holds', 'refuted']);
+  assert.match(verdicts[1].line, /it leaves the face at \(20, 0, 0\), over its edge with disc\.rim/);
+  judge.dispose();
+  doc.dispose();
+});
+
 class Stub implements JudgeWorker {
   posted: ClaimJob[] = [];
   onmessage: ((ev: MessageEvent<ClaimFrame>) => void) | null = null;
