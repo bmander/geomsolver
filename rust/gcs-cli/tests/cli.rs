@@ -2721,6 +2721,91 @@ fn a_document_named_like_the_file_it_reads_reads_the_file() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **Every spelling of one file finds the same modules** (#1391): how a document's path is typed
+/// — bare, `./`, by way of its parent, absolute — says nothing of which of its ancestors are
+/// looked in, for a model, for one built, and for the model of a drawing.  A path is said back as
+/// it was typed, the module's as the document's.
+#[test]
+fn every_spelling_of_a_document_finds_the_same_modules() {
+    let dir = std::env::temp_dir().join(format!("solventc-spelling-{}", std::process::id()));
+    let deep = dir.join("sub/deep");
+    std::fs::create_dir_all(&deep).unwrap();
+    let within = |at: &std::path::Path, args: &[&str]| Command::new(env!("CARGO_BIN_EXE_solventc"))
+        .current_dir(at).args(args).output().expect("solventc runs");
+    std::fs::write(dir.join("far.sv"), "unit mm\nw := 40mm\n").unwrap();
+    std::fs::write(dir.join("sub/near.sv"), "unit mm\nh := 30mm\n").unwrap();
+    std::fs::write(deep.join("child.sv"), "unit mm\nuse std\nuse far (w)\nuse near (h)\n\
+        in std.top {\n  a := point\n  fix((0, 0)) a\n  b := point\n  fix((w, h)) b\n  \
+        l := line(a, b)\n}\n").unwrap();
+    std::fs::write(deep.join("child.svd"),
+        "model m from \"child.sv\"\nsheet s { sketch top(m) at (40mm, 110mm) }\n").unwrap();
+    let absolute = deep.join("child.sv").to_string_lossy().into_owned();
+    let spellings = [(&deep, "child.sv"), (&deep, "./child.sv"), (&deep, "../deep/child.sv"),
+        (&deep, "../../sub/./deep/child.sv"), (&dir, "sub/deep/child.sv"), (&deep, &absolute)];
+    for (at, typed) in spellings {
+        for command in [&[][..], &["build", "--clean"]] {
+            let result = within(at, &[command, &[typed, "--where", "b"]].concat());
+            let (out, err) = (String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+            assert!(result.status.success(), "{command:?} {typed}: {out}{err}");
+            assert!(out.starts_with(&format!("{typed}: ")), "said as typed: {out}");
+            assert!(out.contains("b.x = 40") && out.contains("b.y = 30"), "{command:?} {typed}: {out}");
+        }
+        let drawing = format!("{typed}d");
+        let result = within(at, &[&drawing, "--output", "child.svg"]);
+        assert!(result.status.success(), "{drawing}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+
+    // a module that does not read is said where it was found from the path as typed
+    std::fs::write(dir.join("sub/near.sv"), b"h := 30mm // M\xfcller\n").unwrap();
+    for (typed, said) in [("child.sv", "solventc: ../near.sv: "),
+                          ("../deep/child.sv", "solventc: ../deep/../near.sv: ")] {
+        let result = within(&deep, &[typed]);
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && err.contains(said), "{typed}: {err}");
+        assert!(err.contains(&format!("{typed}:4:1: error[E070]: no module `near`")), "{err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A symbolic link is one more spelling (#1391): a document opened through a link to it, or to a
+/// directory above it, looks where the file is, as a drawing's model does; and it is never its own
+/// module under the link's name.
+#[cfg(unix)]
+#[test]
+fn a_document_opened_through_a_link_looks_where_it_is() {
+    use std::os::unix::fs::symlink;
+    let dir = std::env::temp_dir().join(format!("solventc-linked-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("project/parts")).unwrap();
+    std::fs::create_dir_all(dir.join("desk")).unwrap();
+    std::fs::write(dir.join("project/dims.sv"), "w := 40mm\n").unwrap();
+    std::fs::write(dir.join("desk/dims.sv"), "w := 7mm\n").unwrap();
+    std::fs::write(dir.join("dims.sv"), "w := 9mm\n").unwrap();
+    let child = dir.join("project/parts/child.sv");
+    std::fs::write(&child, "unit mm\nuse dims\nx := dims.w\n").unwrap();
+    symlink(&child, dir.join("desk/child.sv")).unwrap();
+    symlink(dir.join("project/parts"), dir.join("parts")).unwrap();
+    for (at, typed) in [("project/parts", "child.sv"), ("desk", "child.sv"), ("desk", "./child.sv"),
+                        ("", "desk/child.sv"), ("", "parts/child.sv"), ("parts", "child.sv")] {
+        let result = Command::new(env!("CARGO_BIN_EXE_solventc")).current_dir(dir.join(at))
+            .args([typed, "--where", "x"]).output().unwrap();
+        let out = String::from_utf8_lossy(&result.stdout);
+        assert!(out.contains("x = 40 mm"), "{at}: {typed}: {out}{}", String::from_utf8_lossy(&result.stderr));
+    }
+
+    // `alias.sv` is `me.sv`: neither name of it is a module of its own, for a drawing's model too
+    let me = dir.join("project/me.sv");
+    std::fs::write(&me, "unit mm\nuse alias\n").unwrap();
+    symlink(&me, dir.join("project/alias.sv")).unwrap();
+    std::fs::write(dir.join("project/me.svd"),
+        "model m from \"alias.sv\"\nsheet s { sketch top(m) at (40mm, 110mm) }\n").unwrap();
+    for typed in ["me.sv", "alias.sv", "me.svd"] {
+        let out = run(&[dir.join("project").join(typed).to_str().unwrap()]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains("no module `alias`"), "{typed}: {err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A file found as `NAME.step` that is no exchange file** — empty, or text that does not start
 /// `ISO-10303-21;` — is refused at the `use` in the kernel's words (E072), once: never linked as
 /// an empty Solvent module, never parsed as Solvent.

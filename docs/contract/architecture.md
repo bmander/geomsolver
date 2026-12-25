@@ -182,6 +182,17 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `foo.sv` saying `use foo` reads the `foo.step` beside it, and a `use` only the document would
   answer is E070, "no module `foo`" (`a_document_is_never_among_its_own_candidates`,
   `a_document_named_like_the_file_it_reads_reads_the_file`).
+  **Every spelling of one file finds the same modules** (#1391).  `search_paths` is a function of
+  text and tries a directory for each part of the path it is given, so a host gives it the
+  document's whole path, not what was typed: the CLI its canonical path (`main::whereabouts`), as
+  a drawing's loader does, the page its path in the project.  The ancestors are then all of them,
+  to the filesystem's root — nothing in Solvent marks where a project ends, and nearest first
+  means a stray file high in the tree answers only a `use` nothing nearer does, though before the
+  library.  A document opened through a symbolic link looks where the file is, and is not its own
+  module under the link's name either.  Paths are said as they were typed: a module's is joined to
+  the directory as typed, except through a link to the file
+  (`every_spelling_of_a_document_finds_the_same_modules`,
+  `a_document_opened_through_a_link_looks_where_it_is`).
   The CLI, a drawing's loader, the `fixtures` crate, the ABI and the examples' gates read a module
   file's bytes through `modules::decode`, given the path they found it at: UTF-8 as it stands, an
   exchange file lossily (its geometry is ASCII; real files carry Latin-1 in their strings),
