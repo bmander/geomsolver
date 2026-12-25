@@ -54,11 +54,12 @@ mod lists;
 mod given;
 pub(crate) mod said;
 
-pub use faces::{FaceAxis, FacePlane};
+pub(crate) use faces::REACH;
+pub use faces::{CurvePlace, FaceAxis, FacePlane, Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
-pub(crate) use words::{faults as word_faults, file_number_names};
+pub(crate) use words::{among, faults as word_faults, file_number_names};
 pub(crate) use interfaces::check as interface_faults;
 pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
@@ -406,6 +407,8 @@ pub struct Expansion {
     /// Every claim over measurements of the solved drawing, to be judged after the solve (#940)
     /// — see `MeasuredClaim`.
     pub measured_claims: Vec<MeasuredClaim>,
+    /// Every block whose count measures the solved drawing (#1056) — see `Counted`.
+    pub counted: Vec<Counted>,
     /// Every `ring` expanded, its centre resolved — what the elaborator turns copies about.
     pub rings: Vec<RingInfo>,
     /// Every set drawn as an element, for the elaborator to judge (`lowering`, #105).
@@ -416,6 +419,8 @@ pub struct Expansion {
     /// Each closed shell's inside at a region solid's probe (#953), the shell's members recorded
     /// and its body never applied: what `program::developed` makes the probe's term.
     pub shells: Vec<developable::EnclosedInfo>,
+    /// See `SourceMap::sets`.
+    pub sets: BTreeMap<String, crate::syntax::StmtId>,
     /// Every recognised development (#645): its laid rails made by the elaborator
     /// (`model::Developed`).
     pub developed: Vec<developable::DevelopedInfo>,
@@ -464,6 +469,8 @@ pub struct Expansion {
     pub face_planes: Vec<FacePlane>,
     /// The hidden axis each side used as a set is level along, for the elaborator to seed.
     pub face_axes: Vec<FaceAxis>,
+    /// The hidden place each point put on a curved side is read at, for the elaborator to seed.
+    pub curve_places: Vec<CurvePlace>,
     /// Every `path` formal bound (#251) and every member an interface asks to be an entity of a
     /// kind (§8.1 [0.84]), as given: for the elaborator to judge once it knows what each name is
     /// (E103).
@@ -619,14 +626,28 @@ pub struct AlongRead {
     pub held: bool,
 }
 
+/// **A point a `when … in …` read against a face** (#993): the solid by its absolute name, the
+/// face by its name from it, the point by the absolute name it stands for, and whether it was on
+/// the face where the drawing is seeded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThroughRead {
+    pub solid: String,
+    pub face: String,
+    pub layer: usize,
+    pub point: String,
+    pub held: bool,
+}
+
 /// **What a `when` read of a solid's faces** (#625, #763), as it read it where the drawing is
 /// seeded: two faces of one solid meeting or not (the solid by its absolute name, the faces by
-/// theirs from it), a face along a direction, or an answer no pose changes — faces of two solids,
+/// theirs from it), a face along a direction, a point on a
+/// face, or an answer no pose changes — faces of two solids,
 /// or of a body whose boundary does not say, taken to meet.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FaceRead {
     Meets { solid: String, faces: [String; 2], layer: usize, held: bool },
     Along(AlongRead),
+    Through(ThroughRead),
     Fixed(bool),
 }
 
@@ -635,7 +656,7 @@ impl FaceRead {
     pub fn held(&self) -> bool {
         match self {
             FaceRead::Meets { held, .. } | FaceRead::Along(AlongRead { held, .. }) => *held,
-            FaceRead::Fixed(held) => *held,
+            FaceRead::Through(ThroughRead { held, .. }) | FaceRead::Fixed(held) => *held,
         }
     }
 }
@@ -713,19 +734,51 @@ pub struct ValueClaimed {
 /// `claim distance(a, b) <= 8ft`, `claim angle(rafter, joist) >= 20deg`.  Its numbers are worked
 /// out where it stands, as a claim over values' are; its measurements are of where the solve puts
 /// the geometry, so it is judged after it (`program::judge_measured`): holds or refuted, at the
-/// pose the drawing solved to.  `prefix` is the scope it was walked under, which its measurements'
-/// names are read in.
+/// pose the drawing solved to.  `prefix` is the scope it was walked under, and `prefixes` that and
+/// each around it, the innermost first: what its measurements' names are read in.
 #[derive(Clone, Debug)]
 pub struct MeasuredClaim {
     pub text: String,
     pub span: Span,
     pub prefix: String,
+    pub prefixes: Vec<String>,
     pub cond: crate::expr::Cond,
     /// The numbers it reads by the names it reads them by, worked out where it stands.
     pub env: BTreeMap<String, crate::expr::Aff>,
     /// The sweep it is judged over, where it stands in a `claim over` (#74): the elaborator's.
     pub over: Option<crate::model::Sweep>,
 }
+
+/// **A block whose head measures the solved drawing** (#1056): `repeat ceil(length(rafter) /
+/// 7in) as i { … }`, or a `cycle` or a `ring` headed so, and `when length(wall) > 96in { … }`,
+/// whose count is one or none.  What it measures is where the solve puts
+/// the geometry, so the elaborator solves the drawing, reads the count and expands the document
+/// again with it (`Named::counts`), until which it makes no copy.
+#[derive(Clone, Debug)]
+pub struct Counted {
+    /// The block in its copy: the scope it stands in, and where it is written.
+    pub key: String,
+    /// The count as written, and the block's head.
+    pub text: String,
+    pub span: Span,
+    /// The scopes its measurements' names are read in, the innermost first.
+    pub prefixes: Vec<String>,
+    pub head: Head,
+    /// The numbers it reads by the names it reads them by, worked out where it stands.
+    pub env: BTreeMap<String, crate::expr::Aff>,
+    /// How many copies were made, where the elaborator had read it.
+    pub made: Option<usize>,
+}
+
+/// What a block that measures is headed by.
+#[derive(Clone, Debug)]
+pub enum Head {
+    Count(crate::expr::Ast),
+    When(crate::expr::Cond),
+}
+
+/// What a count that measures came to: how many copies, or why it comes to no count.
+pub type Count = Result<usize, (Code, String)>;
 
 /// **A face family's running number** (#243 L1), as the walk carries it: a free value named
 /// after the formal (`#f12.s`, the unbound formal `bind` makes), which a text affine in it
@@ -756,6 +809,9 @@ struct Held {
     /// The leg whose link the relation being settled names, where it names it: a pin to `s`
     /// there is the leg's running number (`settle_relation`).
     on_leg: Option<(String, f64)>,
+    /// How many families have been read off their sets: the next one's station is keyed by it
+    /// (`Walk::family_said`).
+    families: u32,
 }
 
 /// A face family's call as `walk_family` read it (#243): the instance with the running formal
@@ -958,6 +1014,9 @@ struct Walk<'a> {
     values: BTreeMap<String, Valued>,
     value_claims: Vec<ValueClaimed>,
     measured_claims: Vec<MeasuredClaim>,
+    /// See `Expansion::counted`, and each count the elaborator has read (`Named::counts`).
+    counted: Vec<Counted>,
+    counts: BTreeMap<String, Count>,
     claims_judged: BTreeSet<(Span, String)>,
     /// Every reading at an instant walked and not yet settled (#391 S2): what it reads, and the
     /// scope that names it in — see `carried`.
@@ -1119,6 +1178,8 @@ struct SetState<'a> {
     /// Each band of a recognised sheet at a probe (#645) — see `Expansion::sheets`.
     sheets: Vec<developable::SheetInfo>,
     shells: Vec<developable::EnclosedInfo>,
+    /// See `SourceMap::sets`.
+    by: BTreeMap<String, crate::syntax::StmtId>,
 }
 
 /// A document statement whose `when a meets b` read a solid not built where the drawing stands
@@ -1153,10 +1214,14 @@ pub struct Named {
     pub faces: BTreeMap<String, Listed>,
     pub directions: Directions,
     pub asked: BTreeSet<String>,
+    /// How many copies each block whose count measures the solved drawing makes (#1056), by its
+    /// `Counted::key`: read where a pass before solved.
+    pub counts: BTreeMap<String, Count>,
 }
 
 impl Named {
-    /// Nothing named, to be named again at another pose: the directions asked of kept by name.
+    /// Nothing named, to be named again at another pose: the directions asked of kept by name,
+    /// and the counts read.
     pub fn clear(&mut self) {
         self.faces.clear();
         self.directions.clear();
@@ -1167,14 +1232,24 @@ impl Named {
         self.faces.extend(more.faces);
         self.asked.extend(more.directions.keys().cloned());
         self.directions.extend(more.directions);
+        self.counts.extend(more.counts);
     }
 }
 
 /// **The directions a `when` holds faces against, where the drawing is seeded** (#763): an
 /// axis's, a line's from its first point to its second, a frame's `u`, `v` and `normal`, by the
 /// absolute name a `when` reads it by — what `a parallel std.z` holds a face against.  Given with
-/// the faces, each once a walk has wanted it (`Expansion::directions_wanted`).
-pub type Directions = BTreeMap<String, [f64; 3]>;
+/// the faces, each once a walk has wanted it (`Expansion::directions_wanted`); and with them each
+/// point a `when p in a` asks a face of (#993).
+pub type Directions = BTreeMap<String, Drawn>;
+
+/// What a name a `when` holds a face against stands for, where the drawing stands: the way it
+/// runs, or the world point it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drawn {
+    Direction([f64; 3]),
+    Point([f64; 3]),
+}
 
 /// **What a document statement's blocks over a solid's faces run over** (#994): what is said of
 /// it (`Walk::tally`) — how many faces, and how many of them meet — as the first is expanded,
@@ -1232,6 +1307,8 @@ struct FaceState {
     /// See `Expansion::face_planes` and `face_axes`.
     planes: Vec<FacePlane>,
     axes: Vec<FaceAxis>,
+    /// See `Expansion::curve_places`.
+    places: Vec<CurvePlace>,
 }
 
 /// Expand a program's root component into a flat list of declarations, constraints, gauges and
@@ -1284,6 +1361,7 @@ fn expand_root<'a>(
         (solid.clone(), listed.paths.iter().enumerate().map(|(k, f)| (f.text(), k)).collect())
     }).collect();
     w.faces.directions = named.directions.clone();
+    w.counts = named.counts.clone();
     let root = prog.root();
     // A definitions-only file has nothing to expand. In particular, imported parameters must
     // not be evaluated in a unit system that only an eventual instantiating model will supply.
@@ -1401,6 +1479,8 @@ impl<'a> Walk<'a> {
             values: BTreeMap::new(),
             value_claims: Vec::new(),
             measured_claims: Vec::new(),
+            counted: Vec::new(),
+            counts: BTreeMap::new(),
             claims_judged: BTreeSet::new(),
             readings: Vec::new(),
             sheets: BTreeMap::new(),
@@ -1418,6 +1498,7 @@ impl<'a> Walk<'a> {
                 binders: BTreeMap::new(),
                 sheets: Vec::new(),
                 shells: Vec::new(),
+                by: BTreeMap::new(),
             },
             developing: Vec::new(),
             developed: Vec::new(),
@@ -1597,6 +1678,7 @@ impl<'a> Walk<'a> {
             values: self.values,
             value_claims: self.value_claims,
             measured_claims: self.measured_claims,
+            counted: self.counted,
             rings: self.rings.infos,
             lowered,
             twins: self.twins,
@@ -1611,11 +1693,13 @@ impl<'a> Walk<'a> {
             binders: self.sets.binders,
             sheets: self.sets.sheets,
             shells: self.sets.shells,
+            sets: self.sets.by,
             developed: self.developed,
             panels: self.panels,
             face_repeats: self.faces.repeats,
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
+            curve_places: self.faces.places,
             kinds: self.checks.kinds,
             held: self.held.names,
             reads: self.held.reads,
@@ -1635,8 +1719,9 @@ impl<'a> Walk<'a> {
 // Object file schema.
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
-crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Fixed(a0) });
-crate::record!(MeasuredClaim { text, span, prefix, cond, env, over });
+crate::record!(ThroughRead { solid, face, layer, point, held });
+crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Through(a0), Fixed(a0) });
+crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });
 crate::record!(Unbuilt { at, solid, why });

@@ -87,21 +87,16 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
             comp.formals.iter().map(|f| format!("{}{}", inst.prefix, f.name.text)).collect();
         let mut own = s.own;
         let mut unbound = BTreeSet::new();
-        for (k, &p) in sk.free_vars.range(inst.prefix.clone()..)
-            .take_while(|(k, _)| k.starts_with(&inst.prefix)) {
-            match formals.contains(k) {
-                true => unbound.insert(p),
-                false => own.insert(p),
-            };
-        }
         // a place its contact shares with others by a name (`t == s`) is the name's: a formal the
         // call left unbound, or a number it was given, and no more its own for a contact owning it
-        for (k, s) in &sk.shared {
+        for (k, &p) in &sk.free_vars {
             if formals.contains(k) {
-                own.remove(&s.param);
-                unbound.insert(s.param);
-            } else if !k.starts_with(&inst.prefix) {
-                own.remove(&s.param);
+                own.remove(&p);
+                unbound.insert(p);
+            } else if k.starts_with(&inst.prefix) {
+                own.insert(p);
+            } else {
+                own.remove(&p);
             }
         }
         let inputs = rows.iter().filter_map(|id| by_id.get(id))
@@ -162,8 +157,7 @@ fn owner_name(e: &Elaborated, sk: &Sketch, world: &World, p: u32) -> Option<Stri
     if let Some(&r) = world.owner.get(&p) {
         return Some(ent_name(e, r));
     }
-    sk.free_vars.iter().find(|(_, &q)| q == p).map(|(k, _)| k.clone())
-        .or_else(|| sk.shared_name(p).map(str::to_string))
+    sk.unknown_name(p).map(str::to_string)
 }
 
 /// `items` as a list, the first `NAMED` of them and how many more.

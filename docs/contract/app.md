@@ -247,7 +247,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   **What a word takes is the core's** (`lexicon::lexicon`), read off the tables the elaborator
   settles statements by and never kept as a list beside them: an entity's slots are its kind's
   `fields()`; a built-in relation word's operands are every pair of kinds `infix_op`/`prefix_op`
-  settles it over — each pair with the selectors it is settled by only when given (`tangent`
+  settles it over — a set beside them where the flattener reads one, `p in S` and `l tangent S`,
+  which no table settles — each pair with the selectors it is settled by only when given (`tangent`
   between two lines needs `at:`) — and its parentheses the specs those settle to, read as
   `operator_text` prints them; a component's slots are its formals as typed; a relation word's are
   what its body hands each operand and parameter to (`b right_of(d) a` makes `a` and `b` points and
@@ -473,7 +474,20 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   draws what `scene3d` says stands in space — panes, axes, the axes and the curves traced in space (`IN_SPACE`: `axis`,
   `traced`; a spline over points in space is one, #363 S3) — and every object in its own
   coordinates, placed by the matrix the core gives (`core/mesh.ts::drawn`, `placement`; #412),
-  computing no coordinate.  **A curve traced in space is a figure**: stroked as the canvas strokes
+  computing no coordinate.  A set drawn from a point on it (part `set`, #106) is stroked as the core
+  gives it, in a view or in space, and one that is a surface (part `surface`) is filled, seen through and
+  lit from both sides.  **A set is picked where it is drawn, by the name the document has for it**
+  (`workspace::pick_set`, `SketchView.setAt`), though no entity owns it: its curve beneath every
+  figure and above the axes, its surface where the eye's ray meets it with no object in front, of what
+  a section keeps (`tests/set_picks.rs`).  `SketchView.hitAt` is the one statement of the order, for
+  the press, the hover and the right-click.  What is selected is `SketchView.selectedSets`, held
+  beside points and lines and never beside objects, since a statement joins them: a point and a set
+  picked fill `in` (`p in S`), a line and a set `tangent` (`l tangent S`).  The name is the one the
+  use reads (`SetUse::set`): `u.ball` in an instance, `boundary(k)` where that is what the point is on;
+  every piece of the set is lit.  A set written where it is used has no name (`SetUse::unnamed`):
+  picking it marks the statement using it, no word takes it, and an edit lets it go.  It is taken away
+  where it is written and never by Delete (`web/src/test/sets.test.ts`).
+  **A curve traced in space is a figure**: stroked as the canvas strokes
   one (`paint::strokeOf` — the style's ink, width and dash, the selection's and the hover's
   weight, colour by state, a traced curve as bad as the worst of what it is traced over,
   `diagnose::entity_states`), dimmed as one is (`alphaOf`), over the solids; picked where it is
@@ -692,14 +706,15 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   press on it keeps the focus where it was.  `CodeMenu` knows nothing of Solvent; it is handed
   its rows when it opens.  `web/src/test/occurrences.test.ts` gates `definitionOf`.
 - **The text and the drawing are one thing, read two ways** (`app/names.ts`): what is selected in
-  the workspace — an entity, a body, by a press, a band or the outline — is lit wherever the text
+  the workspace — an entity, a set, a body, by a press, a band or the outline — is lit wherever the text
   names it, in the occurrences' inks and a layer of its own (`selected`, which an edit lets go
   of); and the caret *put* on a name — a click, an arrow, F7, never typing (`Occurrences.onName`)
   — selects what it names, as a press there would (`onSelect`, `onChanged`), a hidden row shown
   first.  One join of two core answers, the outline's rows and the text's names: a row is the
   symbol its statement gives under the last part of its path (a module's datum, written nowhere
   here, the member its whole path reads, `std.front`), named where it is written as a part of
-  that path — `t0.mid` and the bare `mid` inside `Rung` are `t0`'s, `t1.mid` is not, and the
+  that path (a set a point is put on is a row beside the outline's: `Document.sets`,
+  `report::sets_json`) — `t0.mid` and the bare `mid` inside `Rung` are `t0`'s, `t1.mid` is not, and the
   `mid` `Rung` declares is every instance's.  An instance named selects every member it made; a
   name that makes nothing (a number, a formal, a module's datums whole) leaves the selection
   where it was.  Only while the box holds the document's own text (`names`): a draft's offsets

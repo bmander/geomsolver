@@ -44,7 +44,8 @@ pub const MAX_OPS: usize = 4096;
 /// pays whatever it reads — raising it taxes a four-variable family to make room for a wide one.
 /// A family that will not fit wants fewer arguments rather than a bigger number here: the widest
 /// shipped one is peaucellier's cell, and it came down from 20 to 12 by being written over the
-/// frame it was already passing a point, a pivot and a datum alongside.
+/// frame it was already passing a point, a pivot and a datum alongside.  A tool that reads more, a
+/// spline cutting a profile, is evaluated as its own basis and never as a tape (`generate::WIDE`).
 pub const MAX_VARS: usize = 16;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -234,6 +235,7 @@ impl Tape {
                     None => return Err(format!("`{name}` is not something this curve can read")),
                 },
             },
+            Ast::As(_, _, a) => self.walk(a, index)?,
             Ast::Neg(a) => {
                 let x = self.walk(a, index)?;
                 self.push(Op::Neg(x))?
