@@ -177,6 +177,7 @@ fn reference(sk: &Sketch, si: usize) -> Basis {
             terms.iter().flat_map(|t| t.shape.entities()).find_map(|e| drawn_on(sk, e))
                 .map(|b| moved(&b, by))
         }
+        SolidDef::Given(_, at) if !at.world() => sk.stand_pose(at).map(|b| moved(&b, by)),
         _ => None,
     })).unwrap_or_else(|| moved(&Basis::page(), placing(sk, si)))
 }
@@ -437,11 +438,20 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
             // document's unit — every other solid's numbers are the document's own, so a
             // drawing in other units reads other numbers, but the file's are millimetres
             // whatever the document's unit, and its display is in the document's
-            SolidDef::Given(g) => {
-                poses.world();
+            // — and where it stands (stage 5): in a frame, read as that plane, so one stood
+            // elsewhere is moved and not built again; as the file has it, in the world
+            SolidDef::Given(g, at) => {
                 v.push(16.0);
                 v.extend(halves(g.digest()));
                 v.push(sk.units.mm_per());
+                match sk.stand_pose(at) {
+                    _ if at.world() => poses.world(),
+                    Some(b) => poses.plane(&b, &mut v),
+                    None => {
+                        poses.world();
+                        v.push(UNREAD);
+                    }
+                }
             }
             SolidDef::Prism { face, from, to, draft } => {
                 v.push(0.0);

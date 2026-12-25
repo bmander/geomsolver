@@ -129,12 +129,18 @@ pub(super) fn build_solid(
         }
         Sweep::Body => body(&ops, kids, sk.solids.len(), st, &mut say)?,
         Sweep::Family(f) => family(sk, res, f, &ops, st, &mut say)?,
-        // the body a file gives (#993 stage 2), as the kernel read it: the flattener declares
-        // one only where the file gave one (`flatten::given`)
-        Sweep::Given(file) => match &file.body {
-            Ok(body) => SolidDef::Given(body.clone()),
-            Err(_) => return None,
-        },
+        // the body a file gives (#993 stage 2), as the kernel read it, and where it is read: the
+        // flattener declares one only where the file gave one (`flatten::given`)
+        Sweep::Given(at) => {
+            let body = at.file.body.as_ref().ok()?;
+            let frame = match &at.frame {
+                Some(f) => Some(res.entity(sk, f).filter(|e| e.kind == EntKind::Frame)?.idx),
+                None => None,
+            };
+            let turns = at.turns.iter().map(|(about, k, n)| Some((res.entity(sk, about)?, *k, *n)))
+                .collect::<Option<_>>()?;
+            SolidDef::Given(body.clone(), crate::model::Stand { frame, turns })
+        }
     };
     let i = sk.solid(def, &d.name.key().text);
     sk.solids[i].class = d.class.clone();

@@ -187,6 +187,13 @@ pub(super) fn turn_centre(solid: &str) -> String {
     format!("{solid}#c")
 }
 
+/// A given body `path` read under an `in` of frame `frame`, in the body or the ring's copy named
+/// under `place` (`flatten::given`): `{place}#in[{frame}].{path}`, which no reader is shown past
+/// `{place}{path}` (`vocab::public_path`).
+pub(super) fn stood(place: &str, frame: &str, path: &str) -> String {
+    format!("{place}{}{}].{path}", crate::vocab::STOOD, frame.replace('.', "/"))
+}
+
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`
 /// names in a body standing in the frame, and no name the source can read the frame's by.
 pub(crate) fn frame_datums(frame: &str) -> String {

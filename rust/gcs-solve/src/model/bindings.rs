@@ -166,7 +166,36 @@ impl Sketch {
             Some(_) => return None,
             None => Basis::world(),
         };
-        let Some((about, k, n)) = b.turn else { return Some(at) };
+        match b.turn {
+            Some(turn) => self.turned(at, turn),
+            None => Some(at),
+        }
+    }
+
+    /// **The motion standing a given body where it is read** (#993 stage 5), millimetres: the
+    /// world's axes, which the file's are, onto its frame's, then each ring's turn, outermost first
+    /// (`Stand`).  `None` where its frame or a ring's centre is not there.
+    pub fn stood(&self, at: &Stand) -> Option<crate::brep::geom::Rigid> {
+        if at.world() {
+            return Some(crate::brep::geom::Rigid::identity());
+        }
+        let m = Rigid::between(&Basis::world(), &self.stand_pose(at)?);
+        let mm = self.units.mm_per();
+        Some(crate::brep::geom::Rigid { r: m.r, t: m.t.map(|x| x * mm) })
+    }
+
+    /// Where `at` stands, as a plane in the world: what the file's axes are read as.
+    pub fn stand_pose(&self, at: &Stand) -> Option<Basis> {
+        let home = match at.frame {
+            Some(f) if (f as usize) < self.frames.len() => self.basis(f as usize),
+            Some(_) => return None,
+            None => Basis::world(),
+        };
+        at.turns.iter().try_fold(home, |b, &turn| self.turned(b, turn))
+    }
+
+    /// Plane `at` turned as a ring's copy `(about, k, n)` is.
+    fn turned(&self, at: Basis, (about, k, n): (EntRef, u32, u32)) -> Option<Basis> {
         // the copy's own turn (`Turn`): about a point, counter-clockwise in its view, which is
         // right-handed about the view's normal; about an axis, right-handed about it
         let (o, d) = match about.kind {

@@ -3944,7 +3944,7 @@ use bracket                 // bracket.step beside the document, or an ancestor
 part := solid(bracket)      // the points of the body the file gives
 ```
 
-- **It is a solid and a set.** The name is read in the root of a file that `use`s the module,
+- **It is a solid and a set.** The name is read anywhere in a file that `use`s the module,
   wherever a solid's name is read: `solid(bracket)` (§6.9), `p in bracket` in a set's body
   (§6.21), the tool of a body word (`bracket cut pin`), a claim (`every q in part: q in bracket`,
   §9.8). Its faces are the file's, each on its own surface; no name a document can write reaches
@@ -3960,16 +3960,16 @@ part := solid(bracket)      // the points of the body the file gives
   **E080** at that statement, once, naming the body to make and the author's own statement over it
   (`part := solid(bracket)`, then `drill cut part`; through a definition's formal, `…, and give
   `part` where it is given`).
-- **It stands in the document's own space.** The file's origin and axes are the world's
-  (`std.origin`, `std.x`, `std.y`, `std.z`), whatever plane of the world a statement is written in
-  (`in std.top { … }`). Its lengths are read in the file's own units and carried to the document's
-  `unit`. It stands elsewhere read at an instant, as any solid does. A read a frame would have to
-  place — in a definition's body (an instance's, mirrored or not, said once for all instances of
-  one binding), in a `ring`, or under `in` of a frame that is not one of `std`'s (a joint's frame,
-  a claim under it, a formal given the body in an instance posed so) — is **E106** at the read,
-  never left at the world. A `repeat` turns nothing: each copy is the body where it stands. A set
-  or a body made of it at the root stands in the world wherever it is read later, as every root
-  solid does.
+- **It stands where it is read** **[0.339]**, as a point's coordinates do. The file's origin and axes
+  are those of the innermost frame around the read: the frame of an `in f { … }` (or of a datum of
+  `f`'s, `in f.top`), else the one the enclosing instance stands in, whose `std.origin`, `std.x`,
+  `std.y`, `std.z` they are there, else the world's. A plane of `std`'s (`in std.top { … }`) moves
+  nothing. In a `ring` each copy's is the representative's, turned as the copy is; a mirrored
+  instance's is reflected with it; and it moves with its frame. Its lengths are read in the file's own
+  units and carried to the document's `unit`. Only its own name is so placed: a formal given it reads
+  the one the call names, and a set or a body made of it stands where it was made, as every solid
+  does. A read under `in` of a drawn plane, which has no origin and axes to stand it by, is **E106** at
+  the read. *From 0.230 through 0.338 any read but one at the world was E106.*
 - **A file that gives no one solid** — one the implementation cannot read, or one giving several
   solids — is **E072** at the `use`, once: the reader's reason with the module's name in front, or
   how many solids the file gives. Nothing is said of what is made of it — a statement whose
@@ -4156,7 +4156,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E102 | **[0.48]** a relation word nothing defines where it is written (§9.9), naming the import that would where a module defines it |
 | E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1) |
 | E105 | a `fix` of a number the entity does not have (§13) **[0.34]** |
-| E106 | a construct the language has and elaboration does not yet: a driving row in a second load scenario (§9.11) **[0.164]**; **[0.230]** a given body read where a frame would have to place it — in a definition's body (a mirrored instance's too), a `ring`, or under `in` of a frame that is not the world's (a joint's, a claim's, a posed instance's formal) (§14.4) |
+| E106 | a construct the language has and elaboration does not yet: a driving row in a second load scenario (§9.11) **[0.164]**; **[0.339]** a given body read under `in` of a drawn plane, which is no frame (§14.4) |
 | E107 | a measurement of the solved drawing where a number is needed before the solve (§6.14) **[0.27]** |
 | E108 | a part whose rows leave one of its own unknowns free, so that a parent would have to place it from outside (§8.2) **[0.162]** |
 | E109 | a part stating a fact about what it is given rather than about what it makes: a row of none of its own unknowns, or past what they take (§8.2) **[0.162]** |

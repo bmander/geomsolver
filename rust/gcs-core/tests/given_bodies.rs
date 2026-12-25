@@ -169,7 +169,7 @@ fn the_body_is_read_by_the_modules_path_and_only_where_read() {
     let e = solved("unit mm\nuse bracket\npart := solid(bracket)\n");
     assert_eq!(e.sketch.solids.len(), 2, "{:?}", e.sketch.solids);
     assert!(matches!(e.sketch.solids[solid_named(&e, "bracket")].def,
-                     gcs_core::model::SolidDef::Given(_)));
+                     gcs_core::model::SolidDef::Given(..)));
     let part = solid_named(&e, "part");
     assert_eq!(gcs_core::model::objects(&e.sketch), vec![part]);
     assert!(close(volume(&e, "part"), drilled_volume()), "{}", volume(&e, "part"));
@@ -269,9 +269,8 @@ fn a_given_module_defines_nothing_but_its_body() {
     assert!(diags.iter().any(|d| d.code == Code::E071), "{diags:?}");
 }
 
-/// **Where it stands**: the document's own space, whatever plane of the world a statement is
-/// written in; refused where it would have to be placed — a definition's body, a frame not the
-/// world's — at the read.
+/// **Where it stands** at the root: the document's own space, whatever plane of the world a
+/// statement is written in (in a frame: `a_given_body_stands_in_the_frame_it_is_read_in`).
 #[test]
 fn a_given_body_stands_in_the_documents_space() {
     let e = solved("unit mm\nuse bracket\nuse std\nin std.top {\n  part := solid(bracket)\n}\n");
@@ -287,23 +286,6 @@ fn a_given_body_stands_in_the_documents_space() {
     }
     let near = |a: [f64; 3], b: [f64; 3]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
     assert!(near(lo, [0.0; 3]) && near(hi, [40.0, 30.0, 20.0]), "{lo:?} {hi:?}");
-    // in a definition's body
-    let src = "unit mm\nuse bracket\nuse std\ncomponent Holder() {\n  part := solid(bracket)\n}\n\
-               h := Holder()\n";
-    let (e, diags) = read(src);
-    let at = src.find("solid(bracket)").unwrap() as u32 + 6;
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    assert_eq!((diags[0].code, diags[0].span.lo), (Code::E106, at), "{diags:?}");
-    assert!(diags[0].message.contains("a definition's body"), "{}", diags[0].message);
-    assert!(!e.ok());
-    // and in a module's, the module `use`ing it in turn
-    let (_, diags) = read("unit mm\nuse lib.holder\nh := lib.holder.Holder()\n");
-    assert!(diags.iter().any(|d| d.code == Code::E106), "{diags:?}");
-    // under a frame that is not the world's
-    let src = "unit mm\nuse bracket\nuse std\nf := frame\nin f {\n  part := solid(bracket)\n}\n";
-    let (_, diags) = read(src);
-    assert!(diags.iter().any(|d| d.code == Code::E106 && d.message.contains("`in f`")),
-            "{diags:?}");
 }
 
 /// **Units**: the file's lengths are the file's, carried to the document's unit.  A `unit in`
@@ -412,49 +394,149 @@ const POSED: &str = "unit mm\nuse bracket\nuse std\nuse std.solids\nin std.top {
     in (f := frame) {\n}\nf.origin coincident c\nf.u parallel std.x\nf.v parallel std.y\n\
     f.u perpendicular f.v\n";
 
-/// **Wherever a read would have to place the given body it is refused, never left at the
-/// world** (E106), and wherever the language reads it in place it is right.  Refused: a `ring`'s
-/// copies, a mirrored instance, two closed instances of one binding (said once), a frame with a
-/// joint, a claim under a posed frame, a component's formal given it in a posed instance.  Right:
-/// a body over a body made of it, written under a posed frame, stands where a body over any root
-/// solid does (no root solid's body rides a frame); a body made of it turned at an instant of a
-/// line; and a `repeat`'s copies, each where the file put it.  (The solid it sweeps about a line:
-/// `the_solid_a_given_body_sweeps_is_swept`, in the slow tier.)
+/// `POSED`, and a frame `g` at (0, 50, 0) turned a quarter about the world's `z`: its `u` the
+/// world's `y`.  What stands in it stands from x −30 to 0 and from y 50 to 90.
+const TURNED: &str = "in (g := frame) {\n}\nin std.top {\n  gc := point\n  fix((0, 50)) gc\n}\n\
+    g.origin coincident gc\ng.u parallel(sense: same) std.y\ng.v parallel(sense: opposite) std.x\n\
+    g.u perpendicular g.v\n";
+
+/// Every solid `name` of `src` is the drilled block, whole, in the box from `lo` to `hi`.
+#[track_caller]
+fn stands(e: &Elaborated, name: &str, lo: [f64; 3], hi: [f64; 3]) {
+    let (v, l, h) = measure(e, name);
+    assert!(close(v, drilled_volume()), "{name}: {v}");
+    assert!(boxed((l, h), lo, hi, 1e-6), "{name}: {l:?} {h:?}");
+}
+
+/// **A given body stands where it is read** (#993 stage 5): its file's origin and axes are those of
+/// the frame around the read — an `in` block's, or the one a definition's instance stands in, a
+/// mirrored one's reflected — and a definition given it reads the one its call names.
 #[test]
-fn a_given_body_is_refused_wherever_it_would_have_to_be_placed() {
-    let e106 = |src: &str, at: &str, words: &str| {
-        let (e, diags) = read(src);
-        assert!(!e.ok(), "{src}");
-        let lo = src.find(at).unwrap_or_else(|| panic!("no `{at}`")) as u32;
-        assert!(diags.iter().any(|d| d.code == Code::E106 && d.span.lo == lo
-                                     && d.message.contains(words)), "{at}: {diags:?}");
-        diags
-    };
-    let holder = "unit mm\nuse bracket\nuse std\ncomponent Holder() {\n  \
-                  part := solid(bracket)\n}\n";
-    // a ring turns each copy (the ring's own E021 beside it is the ring's)
-    e106("unit mm\nuse bracket\nuse std\nin std.top {\n  hub := point\n  fix((0, 0)) hub\n}\n\
-          ring 3 about hub {\n  part := solid(bracket)\n}\n", "bracket)\n}", "a `ring`");
-    // a mirrored instance, and two instances of one binding: the read in the definition's body,
-    // said once
-    for calls in ["left := Holder() mirrored(front)\n", "a := Holder()\nb := Holder()\n"] {
-        let src = format!("{holder}{calls}");
-        let diags = e106(&src, "bracket)\n}", "a definition's body");
-        assert_eq!(diags.len(), 1, "{calls}: {diags:?}");
+fn a_given_body_stands_in_the_frame_it_is_read_in() {
+    let holder = "component Holder() {\n  part := solid(bracket)\n}\n";
+    let e = solved(&format!("{POSED}{TURNED}{holder}in f {{\n  a := solid(bracket)\n}}\n\
+        in g {{\n  b := solid(bracket)\n}}\nin g.top {{\n  b1 := solid(bracket)\n}}\nin g {{\n  in std.top {{\n    b2 := solid(bracket)\n  }}\n}}\n\
+        here := Holder()\nthere := Holder() in g\nleft := Holder() mirrored(side)\n\
+        across := Holder() in f mirrored(front)\n"));
+    let (home, top) = ([0.0; 3], [40.0, 30.0, 20.0]);
+    let quarter = ([-30.0, 50.0, 0.0], [0.0, 90.0, 20.0]);
+    stands(&e, "part", home, top);
+    stands(&e, "a", [100.0, 0.0, 0.0], [140.0, 30.0, 20.0]);
+    for name in ["b", "b1", "b2", "there.part"] {
+        stands(&e, name, quarter.0, quarter.1);
     }
-    // a frame with a joint
-    let src = "unit mm\nuse bracket\nuse std\nuse std.motion (spins)\nin std.top {\n  o := point\n\
-               fix((0, 0)) o\n}\nin (arm := frame) {\n  part := solid(bracket)\n}\n\
-               arm spins(1) o\n";
-    let diags = e106(src, "bracket)\n}", "`in arm`");
+    stands(&e, "here.part", home, top);
+    stands(&e, "left.part", [-40.0, 0.0, 0.0], [0.0, 30.0, 20.0]);
+    stands(&e, "across.part", [100.0, -30.0, 0.0], [140.0, 0.0, 20.0]);
+
+    // the bore is where the frame puts it too, and what is drawn in the frame meets it there: a
+    // pin of its radius fills it
+    let e = solved(&format!("{POSED}{TURNED}use std.solids (union)\n\
+        component Plugged() {{\n  in std.top {{\n    o := point\n    fix((20, 15)) o\n    \
+        rim := circle(center: o) hint(r: 6)\n    radius(6) rim\n  }}\n  \
+        pin := solid(std.solids.Prism(face(rim), from: 0mm, to: 20mm))\n  \
+        block := solid(bracket)\n  pin union block\n}}\nplugged := Plugged() in g\n"));
+    assert!(close(volume(&e, "plugged.block"), 24000.0), "{}", volume(&e, "plugged.block"));
+
+    // given to a definition, it is the one its call names, wherever the instance stands
+    let copy = "component Copy(b: solid) {\n  o := solid(b)\n}\n";
+    let e = solved(&format!("{POSED}{TURNED}{copy}p := Copy(b: bracket) in g\n\
+        in g {{\n  q := Copy(b: bracket)\n}}\n"));
+    stands(&e, "p.o", home, top);
+    stands(&e, "q.o", quarter.0, quarter.1);
+}
+
+/// **A given body in a `ring` turns with its copies**, about a point and about an axis, in a
+/// definition's instance as in the document.
+#[test]
+fn a_given_body_in_a_ring_turns_with_its_copies() {
+    let boxes = [([0.0, 0.0, 0.0], [40.0, 30.0, 20.0]), ([-30.0, 0.0, 0.0], [0.0, 40.0, 20.0]),
+                 ([-40.0, -30.0, 0.0], [0.0, 0.0, 20.0]), ([0.0, -40.0, 0.0], [30.0, 0.0, 20.0])];
+    let hub = "in std.top {\n  hub := point\n  fix((0, 0)) hub\n}\n";
+    let ring = |about: &str, body: &str| format!(
+        "unit mm\nuse bracket\nuse std\n{hub}component Holder() {{\n  part := solid(bracket)\n}}\n\
+         ring 4 about {about} {{\n  {body}\n}}\n");
+    for (about, body, name) in [("hub", "part := solid(bracket)", "part"),
+                                ("std.z", "part := solid(bracket)", "part"),
+                                ("hub", "h := Holder()", "h.part")] {
+        let e = solved(&ring(about, body));
+        for (k, (lo, hi)) in boxes.iter().enumerate() {
+            let at = (0..e.sketch.solids.len()).find(|&i| {
+                let n = &e.sketch.solids[i].name;
+                n.ends_with(&format!(".{k}.{name}"))
+            }).unwrap_or_else(|| panic!("no copy {k} of `{name}`"));
+            stands(&e, &e.sketch.solids[at].name.clone(), *lo, *hi);
+        }
+    }
+    // a ring inside a definition, its instance standing in a turned frame
+    let e = solved(&format!("{POSED}{TURNED}component Two() {{\n  in std.top {{\n    \
+        hub := point\n    fix((0, 0)) hub\n  }}\n  ring 2 about hub {{\n    part := solid(bracket)\n  }}\n}}\nt := Two() in g\n"));
+    let at: Vec<String> = e.sketch.solids.iter().map(|s| s.name.clone())
+        .filter(|n| n.starts_with("t.") && n.ends_with(".part")).collect();
+    assert_eq!(at.len(), 2, "{at:?}");
+    stands(&e, &at[0], [-30.0, 50.0, 0.0], [0.0, 90.0, 20.0]);
+    stands(&e, &at[1], [0.0, 10.0, 0.0], [30.0, 50.0, 20.0]);
+}
+
+/// **It rides on the frame it stands in**, and is judged there: a frame with a joint carries it, a
+/// claim under a frame reads it in that frame, and a module's definition reading it is placed as
+/// the document's own.
+#[test]
+fn a_given_body_rides_its_frame_and_is_judged_there() {
+    let e = solved("unit mm\nuse bracket\nuse std\nuse std.motion (spins)\nin std.top {\n  \
+        o := point\n  fix((0, 0)) o\n}\nin (arm := frame) {\n  part := solid(bracket)\n}\n\
+        arm.origin coincident o\narm.u parallel std.x\narm.v parallel std.y\n\
+        arm.u perpendicular arm.v\narm spins(1) o\nturned := part at 90deg\n");
+    stands(&e, "turned", [-30.0, 0.0, 0.0], [0.0, 40.0, 20.0]);
+    // `a` is the body in `f`, and is no part of the one at the world
+    let e = solved(&format!("{POSED}in f {{\n  a := solid(bracket)\n  claim every q in a: q in bracket\n}}\n\
+                             claim every q in a: q in bracket\n"));
+    let v = gcs_core::diagnose::judge_solids(&e.sketch);
+    assert_eq!(v.iter().map(|v| v.holds()).collect::<Vec<_>>(), [Some(true), Some(false)], "{v:?}");
+    let e = solved(&format!("{POSED}{TURNED}use lib.holder\nh := lib.holder.Holder() in g\n"));
+    stands(&e, "h.part", [-30.0, 50.0, 0.0], [0.0, 90.0, 20.0]);
+}
+
+/// **A body placed is the file's, moved**: its export reads back the same faces, a round of one of
+/// its edges in an instance is the root's, two instances are one evaluation, and nothing said names
+/// a key of the drawing's own.
+#[test]
+fn a_placed_given_body_is_the_files_moved() {
+    let round = |tail: &str| format!("{POSED}{TURNED}use std.rounds (round)\n\
+        component Holder() {{\n  part := solid(bracket)\n  round(r: 1mm) part\n}}\n{tail}");
+    let e = solved(&round("a := Holder() in f\nb := Holder() in g\n"));
+    let (va, vb) = (volume(&e, "a.part"), volume(&e, "b.part"));
+    assert!(va < drilled_volume() - 10.0 && (va - vb).abs() < 1e-6 * va, "{va} {vb}");
+    let given: Vec<usize> = (0..e.sketch.solids.len())
+        .filter(|&i| matches!(e.sketch.solids[i].def, gcs_core::model::SolidDef::Given(..)))
+        .collect();
+    assert_eq!(given.len(), 3, "the root's, and each instance's");
+    assert!(given.iter().any(|&i| e.sketch.bound(i).is_some()), "one is the other placed");
+    assert_eq!(gcs_core::vocab::public_path("#in[f].bracket"), "bracket");
+    assert_eq!(gcs_core::vocab::public_path("h.#in[g/k].vendor.bracket"), "h.vendor.bracket");
+    // written, and read back
+    let e = solved(&format!("{POSED}{TURNED}in g {{\n  b := solid(bracket)\n}}\n"));
+    let say = gcs_core::brep::sweep::Say { stage: &|_: &str| {}, mark: &|_| {} };
+    let i = solid_named(&e, "b");
+    let x = gcs_core::brep::export::exact(&e.sketch, i, None, None, &say)
+        .unwrap_or_else(|m| panic!("{m:?}"));
+    assert_eq!(x.solid.faces().len(), 7);
+    let text = gcs_core::brep::export::step(&x, "b", None, &say).unwrap_or_else(|m| panic!("{m:?}"));
+    let back = crate::step_roundtrip::stages(&text).unwrap_or_else(|(by, r, _)| panic!("{by:?}: {r}"));
+    let (lo, hi) = back[0].brep.bounds();
+    assert!(boxed((lo, hi), [-30.0, 50.0, 0.0], [0.0, 90.0, 20.0], 1e-6), "{lo:?} {hi:?}");
+}
+
+/// **What has no origin and axes places no body** (E106): under a drawn plane, which is no frame,
+/// the read is refused where it is written, once.  And what is made of a body at the root, or in a
+/// `repeat`, which turns nothing, stands where it was made.
+#[test]
+fn a_given_body_under_a_drawn_plane_is_refused() {
+    let plane = "lean := plane(u: std.x, v: std.z)\n";
+    let (e, diags) = read(&format!("{POSED}{plane}in lean {{\n  a := solid(bracket)\n}}\n"));
+    assert!(!e.ok());
     assert_eq!(diags.len(), 1, "{diags:?}");
-    // a claim under a posed frame
-    e106(&format!("{POSED}in f {{\n  claim every q in part: q in bracket\n}}\n"), "bracket\n}",
-         "`in f`");
-    // a component's formal given it, the instance posed: the body reads it in place of the formal
-    let (e, diags) = read(&format!("{POSED}component Copy(b: solid) {{\n  o := solid(b)\n}}\n\
-                                    hg := Copy(b: bracket) in f\n"));
-    assert!(!e.ok() && diags.iter().any(|d| d.code == Code::E106), "{diags:?}");
+    assert!(diags[0].code == Code::E106 && diags[0].message.contains("`in lean`"), "{diags:?}");
 
     // a body over a body made of it, under the posed frame: where `solid(box)` there stands
     let e = solved(&format!("{POSED}in f {{\n  obox := solid(box)\n  opart := solid(part)\n}}\n"));
@@ -489,7 +571,7 @@ fn one_body_per_module_however_many_files_use_it() {
     assert!(diags.is_empty() && e.ok(), "{diags:?}");
     assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
     let given: Vec<usize> = (0..e.sketch.solids.len())
-        .filter(|&i| matches!(e.sketch.solids[i].def, gcs_core::model::SolidDef::Given(_)))
+        .filter(|&i| matches!(e.sketch.solids[i].def, gcs_core::model::SolidDef::Given(..)))
         .collect();
     assert_eq!(given, vec![solid_named(&e, "bracket")]);
     for name in ["a", "b"] {
@@ -497,10 +579,14 @@ fn one_body_per_module_however_many_files_use_it() {
                          gcs_core::model::SolidDef::Body { stock, .. }
                              if stock as usize == given[0]));
     }
-    // the module's file `use`s it too, and its component reading it is refused where it reads
-    let (_, diags) = read("unit mm\nuse bracket\nuse lib.holder\na := solid(bracket)\n\
-                           h := lib.holder.Holder()\n");
-    assert_eq!(diags.iter().filter(|d| d.code == Code::E106).count(), 1, "{diags:?}");
+    // the module's file `use`s it too, and its component's stands with the instance: one file read
+    let e = solved("unit mm\nuse bracket\nuse lib.holder\na := solid(bracket)\n\
+                    h := lib.holder.Holder()\n");
+    let files: Vec<_> = e.sketch.solids.iter().filter_map(|s| match &s.def {
+        gcs_core::model::SolidDef::Given(g, _) => Some(g.clone()),
+        _ => None,
+    }).collect();
+    assert!(files.len() == 2 && Arc::ptr_eq(&files[0], &files[1]), "{files:?}");
 }
 
 /// **A body with a void, through the language**: its volume `20³ − 4/3·π·4³`; a cube standing in
@@ -922,16 +1008,16 @@ fn a_given_body_is_read_at_an_instant() {
     assert_eq!(gcs_core::model::objects(&e.sketch).len(), 3);
 }
 
-/// **One cause, one diagnostic, the fix in the author's words** (#993's review, R8): a given body
-/// read in a `ring` is refused as one (E106), not also as a name outside the ring (E021); a body
-/// word extending it through a definition's formal is refused as extended (E080), not also as
-/// read in a definition's body; and the fix an E080 names is the author's own statement, its word
+/// **One cause, one diagnostic, the fix in the author's words** (#993's review, R8): a body made of
+/// a given one and read in a `ring` is a name outside it (E021), said once; a body word extending
+/// a given one through a definition's formal is refused as extended (E080) and nothing more; and the
+/// fix an E080 names is the author's own statement, its word
 /// as written (`drill bore part`).
 #[test]
 fn a_given_body_refused_is_said_once_in_the_authors_words() {
-    let (_, diags) = read("unit mm\nuse bracket\nuse std\nring 3 about std.origin {\n  \
-                           part := solid(bracket)\n}\n");
-    assert_eq!(diags.iter().map(|d| d.code).collect::<Vec<_>>(), vec![Code::E106], "{diags:?}");
+    let (_, diags) = read("unit mm\nuse bracket\nuse std\nwhole := solid(bracket)\n\
+                           ring 3 about std.z {\n  part := solid(whole)\n}\n");
+    assert_eq!(diags.iter().map(|d| d.code).collect::<Vec<_>>(), vec![Code::E021], "{diags:?}");
     let src = format!("{DRILL}component Adds(B: solid, T: solid) {{\n  T cut B\n}}\n\
                        a := Adds(bracket, drill)\n");
     let (_, diags) = read(&src);

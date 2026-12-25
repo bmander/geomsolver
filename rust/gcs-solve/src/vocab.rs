@@ -244,6 +244,11 @@ pub fn num(v: f64) -> String {
     format!("{v}")
 }
 
+/// How the segment opens that says which `in` a given body is read under (#993, `{place}#in[f].
+/// bracket`, the flattener's `keys::stood`): the drawing's own bookkeeping, which `public_path`
+/// leaves out.
+pub const STOOD: &str = "#in[";
+
 /// The number of an application in the key a word's use makes (`#17.u0.`, `flatten::keys`): told
 /// from a block's copy (`#17.0.`), which is an index a reader writes.
 pub fn application_of(part: &str) -> Option<&str> {
@@ -321,6 +326,9 @@ fn path_of(name: &str, labels: bool) -> String {
                 },
                 None => {}
             }
+            continue;
+        }
+        if part.starts_with(STOOD) {
             continue;
         }
         if copies.is_empty() {

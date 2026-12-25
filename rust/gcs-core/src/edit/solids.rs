@@ -552,7 +552,7 @@ fn rounds_edit(
     let body = object.name.clone();
     // a body a file gives is the file's, never extended (#993 stage 2): a round is written on a
     // body made of it, as a body word is
-    if matches!(object.def, crate::model::SolidDef::Given(_)) {
+    if matches!(object.def, crate::model::SolidDef::Given(..)) {
         return Err(crate::program::never_extended(&body, &format!(
             "to {} — `part := solid({body})` — and pick its edges", word.as_str())));
     }

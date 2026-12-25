@@ -2826,8 +2826,7 @@ part := solid(bracket)      // the points of the body the file gives
 A `use` whose file is a STEP file (its text starts `ISO-10303-21;`, whatever the file is called)
 is a **given module**: never read as Solvent, it gives one name, the solid in the file, named by
 the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
-`vendor/bracket.step`). That name is a solid, and a set, wherever a solid's name is read, at the
-document's root:
+`vendor/bracket.step`). That name is a solid, and a set, wherever a solid's name is read:
 
 | written | what it is |
 |---|---|
@@ -2848,13 +2847,25 @@ document's root:
   document has no solid to write"); `part := solid(bracket)` makes one object, `part`, in the
   report, the cut list and an assembly's export. However you read it, the objects are what you
   make of it, never the given body beside them.
-- **It stands where the file puts it**: the file's origin and axes are the world's, and an `in
-  std.top { … }` around the statement moves nothing. Read it in a component's body, a `ring`, or
-  an `in f { … }` of a frame of your own (a joint's frame, a claim under it, a mirrored instance's
-  body) and it is E106 — "placing a given body is not built yet (#993 stage 5), so read it at the
-  document's root". To stand it elsewhere, read it at an instant at the root (`bracket at(under:
-  std.z) 90deg`); a `repeat` copies it where it stands. Draw what you add in the world's planes, at
-  the file's coordinates.
+- **It stands where you read it** (0.339), as a point's coordinates do: the file's origin and axes
+  are the world's at the document's root, and the frame's in `in f { … }` or in a component's
+  instance standing in one. An `in std.top { … }` moves nothing.
+
+  ```
+  component Holder() {
+    part := solid(bracket)                  // on the axes of whatever frame an instance is given
+  }
+  a := Holder()                             // where the file has it
+  b := Holder() in f                        // on f's origin and axes, moving as f does
+  left := Holder() mirrored(side)           // the mirror image of a
+  in f { c := solid(bracket) }              // as b's
+  ring 4 about std.z { d := solid(bracket) }    // four, each turned a quarter more
+  ```
+
+  Only its own name is placed so. Given to a component as an argument it stays where the call reads
+  it, and a set or a body made of it stays where it was made: `in f { solid(part) }` is `part` where
+  it is. Under a drawn plane (`lean := plane(…)`, `in lean { … }`), which has no origin and axes of its
+  own, it is E106: read it in a frame. Draw what you add in the same frame, at the file's coordinates.
 - **Units are the file's, carried to the document's.** A `unit in` document reading a millimetre
   file gets the same body in inches (`part.volume = 1.32654`, for 21738.05 mm³); a file written in
   inches, metres or feet reads to its size.

@@ -19,6 +19,13 @@ set's faces, whatever surface each lies on, and refuted says how far off the nea
 come is now the most it comes and not the most at the places looked at: a score 60 mm long over a
 hole of 3 mm radius is 3 mm off, wherever along it the hole is.
 
+**[0.339] A file's body stands where it is read.** `in f { part := solid(bracket) }`, `bracket` a
+STEP file's, stands the body on `f`'s origin and axes, as `fix((1, 2)) p` there is read in them; so a
+component's body reads it in the frame each instance stands in (`Holder() in f`, `Holder()
+mirrored(front)`), and a `ring` turns its copies. Through 0.338 every read but one at the world was
+E106. A body given to a component as an argument, and a set or a body made of it, stand where they
+were made, as they did. A read under a drawn plane, which is no frame, stays E106 (#993).
+
 **[0.337] `-> tangent` between two arcs.** An S-bend is a chain: `line(a, b) -> tangent arc ->
 tangent arc(sense: cw) -> tangent line(c, d)`. Between two arcs the word is the tangency at the
 point they share, what `a tangent(at: p) b` has said since 0.224 — their centres and the corner on
