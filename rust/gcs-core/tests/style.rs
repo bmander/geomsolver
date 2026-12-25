@@ -101,18 +101,18 @@ fn the_sheet_rides_the_rebuild_and_a_copy_keeps_its_own() {
 #[test]
 fn a_later_class_wins_only_what_it_says() {
     let rules = "\
-style .centerline { dash: 12 3 2 3; width: 0.5; color: #888888 }
+style .ghost { dash: 12 3 2 3; width: 0.5; color: #888888 }
 style .heavy      { width: 2.5 }
 ";
     let src = "\
 a := point hint((0, 0))
 b := point hint((60, 0))
-ab := line(a, b) class centerline heavy
+ab := line(a, b) class ghost heavy
 ";
     let sk = styled(rules, src);
     let s = sk.style_of(EntRef::new(EntKind::Line, 0));
-    assert_eq!(s.width, Some(2.5), "a centreline drawn thick");
-    assert_eq!(s.dash, Some(vec![12.0, 3.0, 2.0, 3.0]), "and still a centreline");
+    assert_eq!(s.width, Some(2.5), "a ghost drawn thick");
+    assert_eq!(s.dash, Some(vec![12.0, 3.0, 2.0, 3.0]), "and still a ghost");
     assert_eq!(s.color.as_deref(), Some("#888888"));
 }
 
@@ -154,7 +154,7 @@ fn an_old_export_still_loads() {
 /// once — a rule's own lines not said again — and the model beside it still read.
 #[test]
 fn a_drawings_statement_is_refused_in_a_model() {
-    for stmt in ["style .centerline { dash: 12 3 2 3; width: 0.5; color: #888888 }",
+    for stmt in ["style .ghost { dash: 12 3 2 3; width: 0.5; color: #888888 }",
                  "style .heavy {\n  width: 2.5\n  dash: ;\n}",
                  "view(body) in std.front", "section(body, at: std.front) in std.front",
                  "sheet := dimensions(body) in std.front"] {

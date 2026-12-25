@@ -4064,6 +4064,18 @@ p in tool at(under: al.f) t })` runs a line's, an arc's or a spline's whole leng
 there is refused (E103). Its pose is read off the path after the solve, so a relation the solve
 holds reads none (E080).
 
+The path may be a line, or a named open chain of lines and arcs joined along one tangent, its number
+running from 0 to how many links it has, and a solid is swept under the frame over the same number:
+
+```sv
+route := bend -> tangent line(k1, k2)             // `bend` an arc ending at `k1`
+along := std.stations.Along(route, up: std.z)
+param s: Scalar over (0, 2)                       // link `k` while `s` is in `(k, k + 1)`
+groove := solid({ p | some s: p in cutter at(under: along.f) s })
+```
+
+Two links that meet at an angle are E080 with the place: the frame would stand two ways there.
+
 **A value over a parameter is a drive**: any expression of it, a cam's law, and the frame
 stands at the law's value for every `t`. A reading of its motion over the roll reads the roll as
 `t`, so a follower's groove in its cam is the follower's roller swept as the cam sees it:

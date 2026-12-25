@@ -1857,6 +1857,7 @@ impl<'a> Walk<'a> {
         self.threads(&alias);
         self.drawn_incidences(&alias);
         self.names_as_values(&alias);
+        let given: BTreeSet<String> = self.checks.paths.iter().map(|p| p.0.clone()).collect();
         let failed = self.check_aliases(&alias);
         self.check_bindings(&alias, &failed);
         // what each instance was given, now that the aliases its arguments made are absolute
@@ -1901,6 +1902,15 @@ impl<'a> Walk<'a> {
                 && refused.iter().any(|r| st.span.lo <= r.lo && r.hi <= st.span.hi)
             {
                 continue;
+            }
+            if let StmtKind::Relation(r) = &st.kind {
+                // what a `path` formal was given, named by the formal in its component's body
+                let on = |r: &Ref| r.path.is_empty()
+                    && given.contains(&format!("{}{}", sc.prefix(), r.root.text));
+                if r.form.written().is_some_and(|w| w.word.text == "coincident"
+                    && w.ops.iter().any(on)) {
+                    self.on_paths.insert((st.id, path.clone()));
+                }
             }
             let mut bad: Vec<(Code, Span, String)> = Vec::new();
             let seen = std::cell::RefCell::new(Vec::new());
@@ -2035,6 +2045,7 @@ impl<'a> Walk<'a> {
         self.joints = joints.into_inner();
         self.quiet = quiet.into_inner();
         self.judge_rings(&about, judged, &centres);
+        self.on_chains(&mut flat);
         (flat, alias)
     }
 
