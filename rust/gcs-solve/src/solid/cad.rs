@@ -494,7 +494,7 @@ impl<'a> Walk<'a> {
                 }
                 // in general position: the common of its terms' primitives, where they are ones that
                 // construction makes (#238)
-                super::region::Route::Bounded(b) => b.map_err(|e| said(sk,i,e))?.node(w)?,
+                super::region::Route::Bounded(b) => b.map_err(|e| said(sk,i,e))?.node(sk,w)?,
                 // within reach of a body: the body and what lies within reach of each face, edge
                 // and corner, glued to it
                 super::region::Route::Grown(g) => g.map_err(|e| said(sk,i,e))?.node(w),

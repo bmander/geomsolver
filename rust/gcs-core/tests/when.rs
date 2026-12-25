@@ -275,6 +275,39 @@ fn a_when_over_faces_keeps_copies_by_what_they_stand_for() {
     assert_eq!(count(off, "n"), 0);
 }
 
+/// **A path past a face is no face** (#993): `a.side`, a step no face has, on either side of `in`,
+/// is E103 naming the face, where it was among none — `in` never held and `not in` always did, and
+/// neither said so.  The faces a path does name are still asked of.
+#[test]
+fn a_path_past_a_face_is_refused() {
+    let q = "q := point\nfix((1mm, 1mm, 0mm)) q\n";
+    let block = |cond: &str| {
+        format!("{BLOCK}{q}repeat a in block {{\nwhen {cond} {{\nn := point\n}}\n}}\n")
+    };
+    for (cond, path, face) in [
+        ("q in a.side", "a.side", "a"),
+        ("q not in a.side", "a.side", "a"),
+        ("q in a.nonsense", "a.nonsense", "a"),
+        ("a in a.side", "a.side", "a"),
+        ("a not in a.side", "a.side", "a"),
+        ("a in block.near.side", "block.near.side", "block.near"),
+        ("a.side in block", "a.side", "a"),
+        ("a in a.body", "a.body", "a"),
+    ] {
+        let (e, d) = read(&block(cond));
+        let want = format!("`{path}` names no face: it is a path past the face `{face}`, and `in` \
+                            asks of the face itself, `{face}`");
+        assert!(d.iter().any(|d| d.contains("E103") && d.contains(&want)),
+                "{cond}: {d:?}");
+        assert_eq!(made(&e, "n"), 0, "{cond}");
+    }
+    for (cond, n) in [("a in block.near", 1), ("a in block", 6), ("q in a", 1)] {
+        let (e, d) = read(&block(cond));
+        assert!(d.is_empty(), "{cond}: {d:?}");
+        assert_eq!(made(&e, "n"), n, "{cond}");
+    }
+}
+
 /// **Points by identity**: a component's formals stand for what its call gave them, so a `when`
 /// over them asks of the arguments — `Pair(a, b)` draws its link, `Pair(a, a)` does not — and
 /// what it makes keeps the instance's name (`s.link`).
