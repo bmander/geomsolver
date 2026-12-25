@@ -2719,12 +2719,13 @@ fn within(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol,bx: ([f64;3]
 }
 
 /// A face's loops drawn in its parameters as closed polygons: each edge's run along a loop cut in
-/// chords until every chord's middle, carried onto the surface, lies within a bar of the edge in
-/// space (at least four chords an edge, at most 2²⁰). **The one drawing of a boundary a point is
-/// read against** (`Located`, and `boolean`'s pieces and holes): it carries `sag`, how far its
-/// chords' middles stray from the edges at most, so that whatever reads its winding knows how
-/// near the edges it may not be trusted (sampled at the middles, as `ssi`'s traces are: the
-/// chords are short enough that a middle's is a chord's).
+/// chords until every chord's middle and its quarter, carried onto the surface, lie within a bar of
+/// the edge in space (at least four chords an edge, at most 2²⁰): the quarter, since a chord across
+/// a stretch that bends one way and then the other has its middle on the edge however far the rest
+/// of it strays (#699 E: a bar sawn aslant, its wall drawn 0.03 of its radius off the cut). **The
+/// one drawing of a boundary a point is read against** (`Located`, and `boolean`'s pieces and
+/// holes): it carries `sag`, how far its chords stray from the edges at most where they are read,
+/// so that whatever reads its winding knows how near the edges it may not be trusted.
 #[derive(Clone,Debug)]
 pub(crate) struct Outline { loops: Vec<Vec<Uv>>,sag: f64,bins: std::sync::OnceLock<Bins> }
 
@@ -2778,7 +2779,12 @@ impl Outline {
                 while let Some((a,ua,z,uz,depth,before)) = stack.pop() {
                     let m = (a+z)/2.;
                     let (um,pm) = run(m,[(ua[0]+uz[0])/2.,(ua[1]+uz[1])/2.]);
-                    let off = distance(surface.point([(ua[0]+uz[0])/2.,(ua[1]+uz[1])/2.]),pm);
+                    let mut off = distance(surface.point([(ua[0]+uz[0])/2.,(ua[1]+uz[1])/2.]),pm);
+                    // (one to be taken by its middle, asked at its quarter too)
+                    if depth >= 2 && off <= bar {
+                        let quarter = std::array::from_fn(|k| 0.75*ua[k]+0.25*uz[k]);
+                        off = off.max(distance(surface.point(quarter),run(0.75*a+0.25*z,quarter).1));
+                    }
                     // each chord cut counted (#777 V3): a stopped build draws no finer
                     let going = crate::util::meter::charge(crate::util::meter::Stage::Outline,1,|| (pm,surface.kind().to_string()));
                     // (and past eight halvings, only while a halving at least halves what its chord
@@ -2806,7 +2812,7 @@ impl Outline {
     /// The loops, each a closed polygon (its last point joined to its first).
     pub(crate) fn loops(&self) -> &[Vec<Uv>] { &self.loops }
 
-    /// How far a chord's middle strays from its edge in space, at most.
+    /// How far a chord strays from its edge in space, at most, where it is read (its middle and its quarter).
     pub(crate) fn sag(&self) -> f64 { self.sag }
 
     /// The loops' signed area in the parameters, counter-clockwise positive.
