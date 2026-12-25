@@ -477,3 +477,17 @@ marked with `syntax::WITHIN` (a selector no source can spell, so a bound written
 `coincident(in: (a, b))` is never read as one), which `settle` reads as `LineFraction`: a bound, so a branch choice outside a
 set's body and never a row; inside one the interval is dropped from the row and read by the
 recogniser. Both kinds are undrawn (`callout::undrawn!`); `LineFraction` has its free twin.
+
+**A contact's place bounded on an arc, a spline or a curve, and one-sided** (#109, [0.286];
+`CKind::places`). `OpArg::Within`'s `cmp` is `In`, or `Ge`/`Le` with no `hi` (`t >= 0`). The bound is
+emitted **after** its contact. Of an arc it is `ArcFraction`, geometry as `LineFraction` is: the
+bearing about the centre over the turn, cut opposite the arc's middle so a point past an end reads
+past it; an arc drawn from its end swaps its ends and its plane's axes in the columns, never a
+constant. Of a spline or a curve it is `CurvePlace`, whose slot is the **contact's own unknown**, shared
+as a rate's is (`Constraint::tangent_at`) but of the *last* contact holding the point there
+(`Sketch::places_holding`), so a point where a curve crosses itself has two places bounded apart. It is
+steered by moving that place and its point with it (`bounds::along`), never the point alone, which the
+reading does not see. Its ends are numbers in the curve's parameter, read as a pin is
+(`place_number`). Printed `t in (a, b)`; lifted as the one statement, contact and bound
+(`lift::to_program`). A number in `coincident`'s parentheses no slot reads is E040
+(`Written::assemble`), never dropped. `tests/bounded_places.rs`.

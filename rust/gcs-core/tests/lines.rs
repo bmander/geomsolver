@@ -43,10 +43,10 @@ fn surface(e: &gcs_core::program::Elaborated) -> usize {
     r.i()
 }
 
-/// **An offset front is marched to its closed form.**  On the 32 pieces a surface is sampled on
-/// by default, the front stands at `E(u) + d·n(u)` at every place read — between nodes too, where
-/// it is the quintic through a piece's — and its derivatives are the closed form's: `x_d` the unit
-/// inward normal (the law and the gauge), `x_u` the ellipse's tangent stretched as it focuses.
+/// **An offset front is marched to its closed form.**  On the 64 pieces that hold it to its end,
+/// close on its fold, the front stands at `E(u) + d·n(u)` at every place read — between nodes too,
+/// where it is the quintic through a piece's — and its derivatives are the closed form's: `x_d` the
+/// unit inward normal (the law and the gauge), `x_u` the ellipse's tangent stretched as it focuses.
 #[test]
 fn an_offset_front_is_marched_to_its_closed_form() {
     let e = build(FRONT);
@@ -72,7 +72,8 @@ fn an_offset_front_is_marched_to_its_closed_form() {
                 "at d = {d}: the point {at:.1e}, x_d {along:.1e}, x_u {across:.1e}");
     }
     assert_eq!(gcs_core::report::traced_text(&sk, i),
-               "front: a surface traced in space, marched from its home at 0 across (0, 15)");
+               "front: a surface traced in space, marched on 64 pieces \
+                from its home at 0 across (0, 15)");
 }
 
 /// **The march converges in its pieces, and is held to the march on twice them** (D0's
@@ -135,8 +136,9 @@ fn the_front_folds_where_its_least_radius_runs_out() {
     assert!(coarse > 14.5 && coarse < fine && fine > 15.0 && fine < fold,
             "refused at {coarse} on 16 pieces, {fine} on 32; the closed form's {fold}");
     let said = gcs_core::report::traced_text(&sk, i);
-    assert!(said.starts_with("front: a surface traced in space, marched from its home at 0, \
-        refused at 15.1") && said.ends_with(": it folds there, near 0 along its second formal"),
+    assert!(said.starts_with("front: a surface traced in space, marched on 32 pieces from its \
+        home at 0, refused at 15.1")
+            && said.ends_with(": it folds there, near 0 along its second formal"),
             "{said}");
     // short of the fold the surface is read; past where it was refused, not
     assert!(gcs_core::traced::reading(&sk, i, [15.0, 0.0], Need::Point).is_some());
@@ -159,8 +161,9 @@ fn the_document_holds_its_point_and_reports_its_fold() {
             && d.claims_theorem.len() == 1, "{d:?}");
     let folded = e.map.ent_named("folded").unwrap().i();
     let said = gcs_core::report::traced_text(&e.sketch, folded);
-    assert!(said.starts_with("folded: a surface traced in space, marched from its home at 0, \
-        refused at 15.1") && said.ends_with(": it folds there, near 0 along its second formal"),
+    assert!(said.starts_with("folded: a surface traced in space, marched on 32 pieces from its \
+        home at 0, refused at 15.1")
+            && said.ends_with(": it folds there, near 0 along its second formal"),
             "{said}");
 }
 
@@ -295,8 +298,8 @@ front curvature(at: h) k
 
 /// **A whole turn of an angle closes.**  The front over the whole ellipse, `u` in (0°, 360°): its
 /// last node is its first, so no end stands where the front has none, and the surface reads the
-/// same a turn on.  On the whole turn its 32 pieces are three times the arc's length, and the error
-/// is theirs.
+/// same a turn on.  On the whole turn 32 pieces are three times the arc's length, and hold it as
+/// far as 6.
 #[test]
 fn a_whole_turn_closes() {
     let src = FRONT.replace("u in (-60deg, 60deg)", "u in (0deg, 360deg)")
@@ -418,7 +421,7 @@ y1 := point hint((0, 10, 0))
 fix((0, 10, 0)) y1
 z1 := point hint((0, 0, 10))
 fix((0, 0, 10)) z1
-bore := trace(Bore(c, x1, y1, z1, R: R, e: e).p over (d in (0mm, s), u in (0deg, 180deg)))
+bore := trace(Bore(c, x1, y1, z1, R: R, e: e).p over (d in (0mm, s), u in (0deg, 360deg)))
 ";
 
 /// The greatest distance between two surfaces, `name` in each document, at `d` over `u` every
@@ -459,7 +462,7 @@ fn cauchy_data_a_motion_carries_is_the_data_written_out() {
     let (ea, eb) = (build(HOUSING), build(HOUSING_WRITTEN));
     let (a, b) = (solved(&ea), solved(&eb));
     for (d, tol) in [(0.0, 1e-11), (3.0, 1e-10)] {
-        let got = apart(&a, &ea, &b, &eb, "bore", d, 0.0, 180.0);
+        let got = apart(&a, &ea, &b, &eb, "bore", d, 0.0, 360.0);
         assert!(got.iter().all(|&x| x < tol), "the bore at {d}: {got:?}");
     }
 }
@@ -522,4 +525,66 @@ h coincident bore
         // the carried data moves the surface: each of these columns moves the point held on it
         assert!((0..rows).any(|r| got[r * v.len() + k].abs() > 1e-3), "column {k} moves nothing");
     }
+}
+
+/// **The pieces are those that hold the march where the drawing stands** (#379).  The front run to
+/// 15, close on its fold, wants twice the 32 it starts on, and the solve that holds `held` on it
+/// is solved on from them: the drawing keeps the count, and a fresh sketch stood at its pose is
+/// sampled on the same (`Sketch::mesh_at`) and holds there.  `folded`, which no row reads, is no
+/// solve's to sample, and is settled where it is read.
+#[test]
+fn a_solve_samples_the_surface_its_rows_read() {
+    let e = build(FRONT);
+    let sk = solved(&e);
+    let (i, folded) = (surface(&e), e.map.ent_named("folded").unwrap().i());
+    let pieces = |s: &gcs_core::model::Sketch, i: usize| gcs_core::traced::lines_pieces(s, i);
+    assert_eq!((pieces(&sk, i), pieces(&sk, folded)), (Some(Ok(64)), Some(Ok(32))));
+    assert!(sk.traced[i].body != e.sketch.traced[i].body);
+    assert!(sk.traced[folded].body == e.sketch.traced[folded].body);
+    let mut fresh = e.sketch.clone();
+    let at = sk.meshed_at.clone().expect("sampled again");
+    assert!(fresh.mesh_at(&at) && fresh.set_x(&sk.get_x()));
+    assert!(fresh.traced[i].body == sk.traced[i].body);
+    let mut r = gcs_core::system::System::new(&fresh);
+    let z = r.z0(&fresh);
+    assert!(r.max_relative_residual(&z) < 1e-9);
+}
+
+/// **A march the most pieces do not hold is refused, its count named, never returned coarse**
+/// (#379): a circle rippled 96 times round, more than 128 pieces of a turn resolve.  Its surface is
+/// read nowhere, and a drawing that holds a point on it does not solve; the same circle rippled
+/// three times is held on the pieces it starts on.
+#[test]
+fn a_march_too_fine_for_its_pieces_is_refused() {
+    let src = |ripples: usize, size: f64| {
+        let r = format!("(30 + {size} * cos({ripples} * u))");
+        FRONT.replace("a * cos(u), along", &format!("{r} * cos(u), along"))
+            .replace("b * sin(u), along", &format!("{r} * sin(u), along"))
+            .replace("(0.75 * a * cos(u), 0.6 * b * sin(u), 0mm)", "(10mm * cos(u), 10mm * sin(u), 0mm)")
+            .replace("u in (-60deg, 60deg)", "u in (0deg, 360deg)")
+            .replace("d in (0mm, 15mm)", "d in (0mm, 1mm)")
+            .split("folded :=").next().unwrap().to_string()
+    };
+    let e = build(&src(96, 0.02));
+    let sk = solved(&e);
+    let i = surface(&e);
+    assert_eq!(gcs_core::traced::lines_pieces(&sk, i), Some(Err(gcs_core::lines::PIECES_MAX)));
+    assert_eq!(gcs_core::report::traced_text(&sk, i),
+               "front: a surface traced in space, refused: 128 pieces of its second formal, the \
+                most it is marched on, do not hold it to the march on 256");
+    assert!(gcs_core::traced::reading(&sk, i, [0.5, 10.0], Need::Point).is_none());
+    let held = "p := point hint((29.5, 0, 0))\np coincident front\n";
+    let e = build(&format!("{}{held}", src(96, 0.02)));
+    let mut sk = e.sketch.clone();
+    assert!(!gcs_core::solve::solve(&mut sk, Default::default()).success);
+
+    // refused where the drawing stood, not for good
+    let e = build(&format!("{}{held}", src(3, 0.5)));
+    let mut sk = solved(&e);
+    let i = surface(&e);
+    assert_eq!(gcs_core::traced::lines_pieces(&sk, i), Some(Ok(32)));
+    sk.traced[i].body.flat[15] = -(gcs_core::lines::PIECES_MAX as f64);
+    assert!(gcs_core::traced::reading(&sk, i, [0.5, 10.0], Need::Point).is_some());
+    assert!(gcs_core::solve::solve(&mut sk, Default::default()).success);
+    assert_eq!(sk.traced[i].body.flat[15], 32.0);
 }

@@ -3485,20 +3485,24 @@ impl<'a> Located<'a> {
         (uses == 2 && lean.abs() > SQUARE*norm(off)*norm(sum)).then_some(lean > 0.)
     }
 
-    /// Where a point of space stands against the solid: `On` within `tol` of a face, otherwise by
-    /// the parity of the faces a ray from it crosses (a ray grazing an edge or touching a face, or
-    /// one whose reading against a face was refused, is abandoned for another direction).
-    pub fn solid_place(&self,p: V) -> Place {
-        for fi in self.faces_near(p) {
+    /// The faces a point of space is on, within `tol` of each, in their order.
+    fn faces_at(&self,p: V) -> impl Iterator<Item = usize> + '_ {
+        self.faces_near(p).into_iter().filter(move |&fi| {
             let f = &self.b.faces()[fi];
             // (a face whose box stands farther than the tolerance holds no point on it: its
             // surface's distance not asked, which a fitted sheet reads by searching its poles)
             let (lo,hi) = self.face_box(fi);
-            if (0..3).any(|k| p[k] < lo[k]-self.tol.length() || p[k] > hi[k]+self.tol.length()) { continue }
+            if (0..3).any(|k| p[k] < lo[k]-self.tol.length() || p[k] > hi[k]+self.tol.length()) { return false }
             // a net's: where no span's box (its Bézier points', `net_index`) stands within it
-            if !near_net(&f.surface,p,self.tol) { continue }
-            if f.surface.implicit(p).abs() <= self.tol.length() && self.face_place(fi,p) != Place::Out { return Place::On }
-        }
+            near_net(&f.surface,p,self.tol) && f.surface.implicit(p).abs() <= self.tol.length() && self.face_place(fi,p) != Place::Out
+        })
+    }
+
+    /// Where a point of space stands against the solid: `On` within `tol` of a face, otherwise by
+    /// the parity of the faces a ray from it crosses (a ray grazing an edge or touching a face, or
+    /// one whose reading against a face was refused, is abandoned for another direction).
+    pub fn solid_place(&self,p: V) -> Place {
+        if self.faces_at(p).next().is_some() { return Place::On }
         // past the box the faces fill no face stands: a point off it is outside, and a ray from a
         // point within it need reach only out of it. The ways out tried shortest first: from a hub
         // inside a gear's ring, a ray along the axis leaves by its own faces, where one across it
@@ -3515,6 +3519,22 @@ impl<'a> Located<'a> {
             }
         }
         Place::On
+    }
+
+    /// **The side of the solid's boundary a point within the tolerance of it truly stands**, and how
+    /// far off: behind the faces it is `On` (`In`) or before them (`Out`), by the nearest, and none
+    /// where another of them says otherwise.  `solid_place` reads such a point as `On`, which is
+    /// what it is to every rule that joins; this says of a piece already cut apart from those faces
+    /// which side of them it is the piece of.
+    pub(crate) fn side_of_boundary(&self,p: V) -> Option<(Place,f64)> {
+        let mut read: Vec<(Place,f64)> = Vec::new();
+        for fi in self.faces_at(p) {
+            let s = &self.b.faces()[fi].surface;
+            let off = dot(sub(p,s.point(s.inverse(p))),self.outward(fi,p)?);
+            read.push((if off < 0. { Place::In } else { Place::Out },off.abs()));
+        }
+        let &(place,off) = read.iter().min_by(|a,b| a.1.total_cmp(&b.1))?;
+        read.iter().all(|r| r.0 == place).then_some((place,off))
     }
 
     /// **How far along `d` (a unit direction) from `p` the solid's boundary is last crossed**,

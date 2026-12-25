@@ -220,6 +220,14 @@ about a line drawn in a view is both generators; a region term's cone apex is co
 `Sketch::twinned`; `lift::in_plane_angle` writes such an `Angle3` as the plane's `angle` with the
 pose's `sense:`, so a lifted program keeps the root.
 
+**A bounded set** (#109, 0.285): a `ccw`/`cw` in a body bounds where on the set its point is — an
+arc, `{ p | p coincident c; ccw(b, a, p) }` — applied with the body to a point put in the set and to a
+tangency's contact, held as any stated orientation is ([solver.md](solver.md)) and stated of no derivative.  It
+makes the set no region (`BodyShape::region`), so an arc may be touched; beside a number it is a
+condition of its own (`BodyShape::turns`), so `not in` the two is E040.  `tests/bounded_sets.rs`.
+A contact's place bounded in a body, `p coincident(t in (0, 1)) k`, is one too, its bound the
+contact's (relations.md).
+
 **A region is a solid (§6.9, 0.62, #145 F2/F3):** `blank := solid(R)`, R a set, is `SolidDef::Region
 { probe, terms }`. The flattener (`Walk::region_of`) rewrites `solid(R)`'s `Sweep::Body` over a set
 to `Sweep::Region { probe }`, declares the probe `{solid}#probe` (in space, held at a fixed
@@ -374,9 +382,9 @@ constant twist (several steps, a law) is refused by the field.  It names no runn
 component's body writes it as the document's does, where a face family cannot stand.  Its faces are
 named off the definition alone (`carried::face_names`, read by `face_paths`): the section's sides
 by their edges, then `start` and `end` (none for a turn through a whole one), as the kernel names
-the build.  `tests/screwed_sets.rs` is the gate.  Where such a set is written in place in `solid(…)` and its body is one
-statement saying a sweep, the parser reads it as the sweep of the same points
-(`syntax/parser/statements.rs::swept_ahead`/`swept_set`): `solid({ p | p inside(under: m,
+the build.  `tests/screwed_sets.rs` is the gate.  Where a solid's set has a body of one
+statement saying a sweep, the flattener reads it as the sweep of the same points (`flatten/said.rs`,
+off its parsed statements, in place or under a name; the parser reads none, #744): `solid({ p | p inside(under: m,
 seen_from: g, over t in (a, b)) tool })` the motion sweep (`SolidDef::Swept`, a stated roll), `over
 t` a declared parameter's, and no `over` at all the whole roll, `Sweep::Rolled`, naming no body
 (#746) — bounded by every body the solid, or a copy of it placed at a roll (`tool at(under: m)
@@ -765,7 +773,11 @@ region exactly, a route of its own (`region::Route::Grown`, after the lowering t
 `bounded`): one term, the distance at most a stated number from a set whose one term is the inside
 of every face of a body none of whose terms reads its faces (`faces::stratum_is_whole`), recognised
 by what its terms say and never by the word that wrote them; the recipe walk asks the route which
-node it is built on (`Route::built_on`).  **The construction is the kernel's own offset**
+node it is built on (`Route::built_on`).  **A body shrunk names its faces by the ones they line** ([0.271],
+`shelled::face_names`), as a cavity does: `inner.body.south`, `inner.body.form.port` the inside of a
+hull's port flank, `round` within a concave edge, so the rounds of a well sunk in a hull are written
+between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`).
+**The construction is the kernel's own offset**
 (`brep::offset::grown`, rust/cad-kernel/contract/offsets.md): the recipe's `offset` node
 (`Node::Offset`, `Offset::Grown`, its body a `placed` node of the body's own, unmoved), every face
 of it called what the term's set is — each face's normal sweep `d` out, a tube about each convex
@@ -861,8 +873,22 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   the point's distance from the profile read in the half plane through it and the axis, so it is
   a relation a person may write with no solid.  An edge's ends stand out along one direction, so a
   cone's tip on the axis moves as any point does.  A plane touches one by the body's derivative, as
-  it touches any set.  Refused at the use (E040): a prism's curved side, a through prism's caps, a
-  partial turn's ends, a spline's sweep, the edge turned about, a motion's sweep.
+  it touches any set. **A partial turn's ends** (#373, [0.272], `Walk::turn_end`): `start` is the
+  face's own plane, `p coincident f0#plane`, where a turn either way begins, and `end` is `{ p | p
+  level(M) C }`, `C` a point of the axis, a drawn line's end or a hidden point level with the
+  profile, and `M` a hidden axis square to the axis, at the turn's signed angle about it from the
+  profile's normal; a whole turn has none, and is refused. `M` starts out turned by the angle
+  (`planes::face_planes`, `flatten::Toward`). **A drafted prism's flat side** (#737, [0.272],
+  `Walk::lean`) is a side's, its axis `M` not parallel to the plane but at `90deg ± θ` from its
+  normal, `+` over ordinates above the face's plane; which way along the plane it leans is the
+  material's side of the edge, where `M` starts out (`solid::material_side`). Either side of the
+  plane it is two planes, refused. **What a curve sweeps square to its plane, or a spline about an
+  axis** (#373, #737, [0.272], `Walk::along_curve`) is read at a place of the use's own, a hidden
+  point `C` on the curve and a line `L` from it along the direction swept: `p coincident L`, or
+  turned, `p level(L) C` and `p coincident(about: ax) L`. So it too is one use's
+  (`Carrier::Station`), and a tangency or a claim is refused as a family's side's is, below.
+  Refused at the use (E040): a through prism's caps, a curved side drafted, the edge turned about,
+  a motion's sweep.
   **A face family's side** (#243, #737, [0.270]) is `{ p | p coincident e }`, `e` the edge at *a
   station of the use's own*: the family's call walked once more beside the drawn station
   (`Walk::station`, from `Held::calls`) as an ordinary instance, its running formal left unbound and
@@ -883,6 +909,11 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `a_side_through_a_loop_and_a_holes_is_a_set`.
   `face_sets.rs`'s `a_point_on_a_rings_torus_follows_the_ring_and_its_tube`,
   `a_straight_edge_turned_is_a_cylinder_a_plane_or_a_cone`,
+  `a_point_on_an_end_of_a_turn_stands_where_the_face_stops`,
+  `a_plane_lies_on_the_end_of_a_turn`, `a_point_on_a_drafted_side_leans_with_it`,
+  `a_drafted_side_that_is_no_one_plane_is_refused`,
+  `a_point_on_what_a_spline_sweeps_stands_out_as_the_spline_does`,
+  `a_point_on_a_curved_side_is_on_the_curve_carried`, `what_a_curved_side_cannot_say_is_refused`,
   `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
   v1.origin) b0.near.surface` (`at:` takes a path), written by `edit::sketch_on_face` seeded on the numeric twin

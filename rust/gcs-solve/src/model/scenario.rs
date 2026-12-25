@@ -146,15 +146,19 @@ pub enum Output {
     Buckling,
     /// `compliance(b)`: the work the loads do on the body, an energy.
     Compliance,
+    /// `stress(p, along: d)`: the normal stress at a point in the direction `d`, `d·σ·d`, a
+    /// tension positive — a pressure.
+    Stress,
 }
 
 impl Output {
-    pub const ALL: [Output; 5] = [
+    pub const ALL: [Output; 6] = [
         Output::Deflection,
         Output::Safety,
         Output::Mode,
         Output::Buckling,
         Output::Compliance,
+        Output::Stress,
     ];
 
     pub fn word(self) -> &'static str {
@@ -164,6 +168,7 @@ impl Output {
             Output::Mode => "mode",
             Output::Buckling => "buckling",
             Output::Compliance => "compliance",
+            Output::Stress => "stress",
         }
     }
 
@@ -180,6 +185,7 @@ impl Output {
             Output::Compliance => {
                 Dim::LENGTH.mul(Dim::LENGTH).mul(Dim::MASS).div(Dim::TIME).div(Dim::TIME)
             }
+            Output::Stress => LoadKind::Pressure.dim(),
         }
     }
 
@@ -190,7 +196,13 @@ impl Output {
 
     /// Whether it may be read along a direction: `deflection(p, along: d)`.
     pub fn directed(self) -> bool {
-        self == Output::Deflection
+        matches!(self, Output::Deflection | Output::Stress)
+    }
+
+    /// Whether it is read at a point and along a direction, both always given: `stress(p, along:
+    /// d)`, one component of what a point bears.
+    pub fn component(self) -> bool {
+        self == Output::Stress
     }
 }
 
@@ -211,7 +223,7 @@ pub enum Grade {
 pub struct Requirement {
     pub output: Output,
     pub of: Applied,
-    /// `deflection(p, along: d)`'s direction.
+    /// `deflection(p, along: d)`'s or `stress(p, along: d)`'s direction.
     pub along: Option<EntRef>,
     /// `mode(b, n)`'s `n`, counted from 1.
     pub count: Option<u32>,
@@ -313,7 +325,7 @@ crate::choice!(InPlane { Stress, Strain });
 crate::record!(Load { kind, at, value });
 crate::choice!(LoadKind { Force, Pressure, Acceleration });
 crate::choice!(LoadValue { Vector(a0), Along { magnitude, along }, Scalar(a0) });
-crate::choice!(Output { Deflection, Safety, Mode, Buckling, Compliance });
+crate::choice!(Output { Deflection, Safety, Mode, Buckling, Compliance, Stress });
 crate::record!(PlaneReading { plane, of });
 crate::record!(Requirement { output, of, along, count, compare, value, claim });
 crate::record!(Scenario { name, extends, supports, loads, requirements, readings });

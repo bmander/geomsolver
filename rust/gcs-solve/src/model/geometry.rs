@@ -20,6 +20,17 @@ impl Sketch {
         self.points[point].plane.map(|p| p as usize)
     }
 
+    /// The frame a point is drawn in: the plane it is an image on, or the frame in space whose
+    /// chart it stands in (a placed instance's, #383), which `plane_of` does not say.
+    pub fn frame_drawn_in(&self, point: usize) -> Option<usize> {
+        self.plane_of(point).or(self.points[point].chart.map(|f| f as usize))
+    }
+
+    /// The spline drawn over points in space that traced curve `t` is, if it is one.
+    pub fn spline_traced_as(&self, t: usize) -> Option<usize> {
+        self.spline_traced.iter().find(|(_, &c)| c as usize == t).map(|(&s, _)| s as usize)
+    }
+
     /// Point `p` as drawn in `plane`: itself where it is drawn there, else its twin there, or
     /// the point a twin is of and its other twins (`Sketch::twins`, §6.7).
     pub fn twin_in(&self, p: usize, plane: usize) -> Option<usize> {
@@ -213,6 +224,12 @@ impl Sketch {
     /// The points that bound the drawn sweep: its two ends, plus every quarter-turn direction the
     /// sweep passes through.
     pub fn arc_extremes(&self, i: usize) -> Vec<(f64, f64)> {
+        self.arc_extremes_turned(i, 0.0)
+    }
+
+    /// The points that bound the drawn sweep once its plane is turned by `turn`: its ends and the
+    /// quarter turns of the frame it is turned into, each in the arc's own coordinates.
+    pub fn arc_extremes_turned(&self, i: usize, turn: f64) -> Vec<(f64, f64)> {
         let a = &self.arcs[i];
         let (cx, cy) = self.point_xy(a.center as usize);
         let r = self.params[a.radius as usize].value.abs();
@@ -220,9 +237,9 @@ impl Sketch {
         let at = |th: f64| (cx + r * th.dcos(), cy + r * th.dsin());
         let mut out = vec![at(a0), at(a1)];
         let quarter = std::f64::consts::FRAC_PI_2;
-        let mut k = (a0 / quarter).ceil();
-        while k * quarter < a1 {
-            out.push(at(k * quarter));
+        let mut k = ((a0 + turn) / quarter).ceil();
+        while k * quarter - turn < a1 {
+            out.push(at(k * quarter - turn));
             k += 1.0;
         }
         out

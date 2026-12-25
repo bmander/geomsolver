@@ -80,6 +80,10 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
             SolidDef::Region { .. } if let Some(v) = crate::solid::carried::face_names(sk, p) => {
                 return v;
             }
+            // a body a file gives (#993): each of its faces, by the key no path writes
+            SolidDef::Given(g) => {
+                return (0..g.brep().faces().len()).map(crate::model::Given::face_name).collect();
+            }
             // a face family's walls by its station face's edges (`family::wall_names`), as its
             // exact boundary names them, then its caps
             SolidDef::Family { .. } => {
@@ -95,6 +99,10 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                         v.push(n.to_string());
                     }
                 }
+                return v;
+            }
+            // a body shrunk: each face by the one of the body it lines, as its boundary names it
+            SolidDef::Region { .. } if let Some(v) = crate::solid::shelled::face_names(sk, p) => {
                 return v;
             }
             SolidDef::Region { terms, .. } => {
