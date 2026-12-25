@@ -1283,6 +1283,28 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, `m3` to `m30`, `bsa`, `pedal` |
 | `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 50 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
 
+**The figures of `std.shapes` name their outlines.** A `CenteredRectangle` (corners `a` … `d`, edges
+`ab` … `da`) and a `Hex` (corners `v[i]`, edges `e[i]`; 0.301) each give the closed chain `loop`, a
+section by itself or in a `face` with holes. A `Polygon` has `v[i]` and `e[i]` too, and its outline,
+whatever `n` is, is `face(poly.e)`:
+
+```
+unit mm
+use std
+use std.shapes
+use std.solids
+in std.top {
+  o := point
+  fix((0, 0)) o
+  x := point
+  fix((10, 0)) x
+  ref := line(o, x)
+  bore := radius(3.2mm) circle(center: o)
+  hex := std.shapes.Hex(o, ref, af: 11.1mm, phase: 0deg)
+}
+nut := solid(std.solids.Prism(face(hex.loop, holes: bore), from: 0mm, to: 5.6mm))
+```
+
 **Ports: parts that say how they are joined** (0.217, `docs/ports-plan.md`). A word's operand
 may be typed by an interface, `s: Seated seats_in h: Seat := { … }`: a use handing it a group
 without a member the interface asks is **E103** at the operand, naming the member, and the body

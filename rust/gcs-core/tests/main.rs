@@ -349,6 +349,7 @@ mod spatial_surfaces;
 mod sphere_rounds;
 mod spline_length;
 mod standing_ends;
+mod std_shapes;
 mod step;
 mod step_assembly;
 mod step_curves;
