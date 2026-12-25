@@ -1548,12 +1548,13 @@ STEP written:
 
 | | Asked | Got |
 |---|---:|---:|
-| Whole run, boat and STEP included | 120 s | 92 to 107 s |
+| Whole run, boat and STEP included | 120 s | 95 to 102 s |
 | STEP | 100 MB | 31.1 MB |
 | Stated uncertainty | 1 µm | 1 µm |
 
 That is four runs of one build on one machine, whose speed drifts. The boat
-takes 13 to 18 s of it, the trims 60 to 72 and the sheets about 20. The
+takes 14 to 17 s of it. Given the boat, the program alone took 51 and 58 s
+over the trims and 16 and 17 over the sheets in two runs. The
 bench has to be run with `--timeout 120`, as its own limit is 60 s. The
 result is one solid of 1,839 faces, 5,234 edges and six shells, with every
 edge used once each way.
