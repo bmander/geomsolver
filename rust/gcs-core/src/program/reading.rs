@@ -219,9 +219,14 @@ pub(super) fn in_space(
     if matches!(kind, CKind::AngleAbout | CKind::PerpendicularAbout) {
         return about_axis(sk, kind, args, reader);
     }
-    // a place along a curve in space is the contact's own number: nothing is read in a plane
-    let traced = |a: &Arg| matches!(a, Arg::Ent(e) if e.kind == EntKind::Traced);
-    if kind == CKind::CurvePlace && args.get(1).is_some_and(traced) {
+    // a place on what stands in space is the contact's own number: nothing is read in a plane
+    let in_space = |a: &Arg| matches!(a, Arg::Ent(e) if match e.kind {
+        EntKind::Traced | EntKind::Envelope | EntKind::Meshing => true,
+        // a prism's side generating, met from any view
+        EntKind::Curve => sk.curves[e.i()].extrusion,
+        _ => false,
+    });
+    if kind == CKind::CurvePlace && args.get(1).is_some_and(in_space) {
         return Ok(None);
     }
     let Some(pts) = view_points(sk, kind, args) else { return Ok(None) };

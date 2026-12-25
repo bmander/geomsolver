@@ -890,6 +890,30 @@ impl<T: Copy> Recent<T> {
     }
 }
 
+/// The place on envelope or meshing `on` nearest `p` at the contact's own roll `t`, in degrees, and
+/// the point there: where a bound of that roll carries its contact (#109, `solve::bounds::along`).
+/// A meshing's is walked to along its path of contact from `from`, where the contact stands, a
+/// degree or less a step, and sought at the roll where that walk is lost.  `None` where it has
+/// none there.
+pub fn place_at_roll(sk: &Sketch, on: EntRef, from: &[f64], p: [f64; 3], t: f64)
+    -> Option<(Vec<f64>, [f64; 3])> {
+    if on.kind == EntKind::Meshing {
+        use crate::envelope::meshing::{Meshing, Place};
+        let m = Meshing::named(sk, on.i()).ok()?;
+        let start = Place::of(from);
+        let n = (t - start.phase).abs().ceil().clamp(1.0, 720.0) as usize;
+        let phases: Vec<f64> =
+            (1..=n).map(|i| start.phase + (t - start.phase) * i as f64 / n as f64).collect();
+        let walked = m.trace(&start, &phases).pop().flatten();
+        let s = walked.or_else(|| m.at(t, &Place::of(&meshing_place(sk, on.i(), p, t)?)))?;
+        return Some((s.place.values().to_vec(), s.position));
+    }
+    use crate::envelope::held::{at_roll, Contact, Parts};
+    let parts = Parts::of(sk, on.i()).ok()?;
+    let (place, x) = at_roll(&parts.consts(Contact::Point), &parts.values(sk), p, t.to_radians())?;
+    Some((vec![place[0], place[1], t], x))
+}
+
 /// Where on envelope `e` a solve holding point `p` to it starts (#283): `envelope::held::seed`
 /// over the envelope's parts as the drawing stands, remembered (`Recent`).
 fn envelope_place(sk: &Sketch, e: usize, p: usize) -> Option<[f64; 3]> {
@@ -907,7 +931,8 @@ fn envelope_place(sk: &Sketch, e: usize, p: usize) -> Option<[f64; 3]> {
     if let Some(x) = SEEDS.with(|s| s.borrow().get(&key)) {
         return Some(x);
     }
-    let x = seed(&k, &values, at, roll)?;
+    let [u, v, t] = seed(&k, &values, at, roll)?;
+    let x = [u, v, t.to_degrees()];
     SEEDS.with(|s| s.borrow_mut().put(key, x));
     Some(x)
 }

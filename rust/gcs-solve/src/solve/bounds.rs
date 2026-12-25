@@ -225,6 +225,8 @@ fn along(
     let (a, b) = match on.kind {
         EntKind::Spline => crate::curve::domain(sk, on.i()),
         EntKind::Traced => sk.traced[on.i()].domain()[0].into(),
+        // a contact's roll runs on past the interval an envelope or a meshing is read over
+        EntKind::Envelope | EntKind::Meshing => (f64::NEG_INFINITY, f64::INFINITY),
         _ => sk.curve_domain(on.i()),
     };
     let aim = aim.clamp(a.min(b), a.max(b));
@@ -233,25 +235,29 @@ fn along(
     if !free.contains(&of) || m == 0.0 {
         return None;
     }
+    let from: Vec<f64> = sk.places_holding(at, on).find(|h| h.contains(&t)).unwrap_or_default()
+        .into_iter().map(|q| sk.params[q as usize].value).collect();
     sk.params[of as usize].value = (aim - plus) / m;
     sk.params[t as usize].value = aim;
     sk.settle_turns();
+    // what stands in space is met on the point's own axes
+    let world = match on.kind {
+        EntKind::Traced => crate::traced::reading(sk, on.i(), [aim, 0.0], crate::traced::Need::Point)
+            .map(|r| r.position),
+        EntKind::Envelope | EntKind::Meshing => meet_at_roll(sk, c, &from, aim, free),
+        // the surface a curve is extruded into: moved across it, as far along it as it stands
+        EntKind::Curve if sk.curves[on.i()].extrusion => {
+            let b = sk.curve_view(on.i()).map_or(crate::plane::Basis::page(), |v| sk.basis(v));
+            let (x, y) = sk.curve_point(on.i(), aim);
+            let far = crate::space::dot(crate::space::sub(sk.world_point(at), b.o), b.normal());
+            Some(std::array::from_fn(|k| b.o[k] + x * b.u[k] + y * b.v[k] + far * b.normal()[k]))
+        }
+        _ => None,
+    };
     let p = &sk.points[at];
     let to: Option<Vec<f64>> = match on.kind {
-        // a curve in space: where it is, on the point's own axes
-        EntKind::Traced => crate::traced::reading(sk, on.i(), [aim, 0.0], crate::traced::Need::Point)
-            .map(|r| match (p.z, p.chart) {
-                (None, _) => {
-                    let (x, y) = sk.on_view_sheet(r.position, sk.plane_of(at));
-                    vec![x, y]
-                }
-                (Some(_), None) => r.position.to_vec(),
-                (Some(_), Some(f)) => {
-                    let b = sk.basis(f as usize);
-                    let d = crate::space::sub(r.position, b.o);
-                    [b.u, b.v, b.normal()].map(|a| crate::space::dot(d, a)).to_vec()
-                }
-            }),
+        _ if world.is_some() => world.map(|x| own_coords(sk, at, x)),
+        EntKind::Traced | EntKind::Envelope | EntKind::Meshing => None,
         _ if p.z.is_some() => None,
         EntKind::Spline => Some(crate::curve::point_at(sk, on.i(), aim)).map(|(x, y)| vec![x, y]),
         _ => Some(sk.curve_point(on.i(), aim)).map(|(x, y)| vec![x, y]),
@@ -265,6 +271,36 @@ fn along(
         stand(sk, at, &group);
     }
     Some(at)
+}
+
+/// The rest of the place of the contact bound `c` is of, on an envelope or a meshing, put where
+/// the roll `aim` has it, reached from the place `from` it stood at, and the point there.
+fn meet_at_roll(sk: &mut Sketch, c: &Constraint, from: &[f64], aim: f64,
+                free: &std::collections::BTreeSet<u32>) -> Option<[f64; 3]> {
+    let (at, on) = (c.args[0].ent().i(), c.args[1].ent());
+    let place = sk.places_holding(at, on).find(|h| h.contains(&c.args[2].param()))?;
+    let (to, x) = crate::constraints::place_at_roll(sk, on, from, sk.world_point(at), aim)?;
+    for (q, v) in place.into_iter().zip(to).filter(|(q, _)| free.contains(q)) {
+        sk.params[q as usize].value = v;
+    }
+    Some(x)
+}
+
+/// The world point `x` in the coordinates point `at` has: its view's, its chart's or its own.
+fn own_coords(sk: &Sketch, at: usize, x: [f64; 3]) -> Vec<f64> {
+    let p = &sk.points[at];
+    match (p.z, p.chart) {
+        (None, _) => {
+            let (u, v) = sk.on_view_sheet(x, sk.plane_of(at));
+            vec![u, v]
+        }
+        (Some(_), None) => x.to_vec(),
+        (Some(_), Some(f)) => {
+            let b = sk.basis(f as usize);
+            let d = crate::space::sub(x, b.o);
+            [b.u, b.v, b.normal()].map(|a| crate::space::dot(d, a)).to_vec()
+        }
+    }
 }
 
 /// Point `q`'s twins (§6.7), each brought to where it is seen in the twin's plane, and every lift

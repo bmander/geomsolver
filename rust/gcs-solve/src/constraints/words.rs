@@ -261,7 +261,7 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             (Point, Line) if sel("fraction").is_some() => CKind::LineFraction,
             // and round an arc, or along a curve (#109)
             (Point, Arc) if sel("fraction").is_some() => CKind::ArcFraction,
-            (Point, Spline | Curve | Traced) if sel("fraction").is_some() => CKind::CurvePlace,
+            (Point, Spline | Curve | Traced | Envelope | Meshing) if sel("fraction").is_some() => CKind::CurvePlace,
             // on the surface an edge makes turned about an axis (#373)
             (Point, Line) if sel("about").is_some() => CKind::PointOnTurnedLine,
             (Point, k) if round(k) && sel("about").is_some() => CKind::PointOnTurnedRound,

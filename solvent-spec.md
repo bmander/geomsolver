@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.325 — December 2026**
+**Specification, Draft 0.326 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2028,7 +2028,7 @@ from what the envelope is held to: a cutter's lean from a contact a designer sta
 
 - `p coincident flank`: a point in space, drawn in any view. The relation owns a **place** `[u,
   v, t]` — along the source's meridian, round its axis (on a plane, two lengths along two
-  directions in it), and the motion's roll — where the moving
+  directions in it), and the motion's roll, in degrees **[0.326]** — where the moving
   source is at `p` and `F = 0` (§6.15): four rows against three unknowns, the one equation a point
   on a surface is worth. It starts where the envelope passes nearest `p`.
 - `flank tangent(at: p) l`, `l` a line or an axis: `l` runs in the envelope's tangent plane at
@@ -2051,7 +2051,8 @@ the statement it wants. `at:` names a point after `perpendicular` and `curvature
 
 A root is local, as a planar contact's is: the place starts where the envelope passes nearest
 the point and follows the solve; the roll is not held within the interval `over` states, which bounds the
-after-the-solve evaluation; and a place where the source's normal has no direction (a cone's
+after-the-solve evaluation, and `p coincident(t in (a, b)) flank` holds it within one (§6.21,
+**[0.326]**); and a place where the source's normal has no direction (a cone's
 apex) is degenerate, as a cone whose spine has no length is. A source the solve cannot read — a
 sphere, a region, an offset, a lean or a radius that is no number times one unknown plus a
 number (`std.sets.ConeThrough`'s `abs(lean)` over an unknown lean) — leaves the envelope evaluated
@@ -2678,9 +2679,10 @@ an angle in degrees; its interval lies between numbers, and a point held on a cu
 crosses itself, has each place bounded by its own statement. The bound may have one side, `t >= 0` or
 `t <= 0.5`: on a line, a ray. **[0.325]** A curve traced in
 space (§9.3), a spline through points in space with it, has its place bounded as a curve of a view
-has, `t` its formal. A circle has no start, a traced surface's place is two numbers, and an
-envelope's and a meshing's places are not bounded yet (**E040**). A number `coincident` has no slot
-for is **E040**.
+has, `t` its formal. **[0.326]** So have an envelope's contact, its `t` the roll it is met at, and
+a meshing's, its `t` the phase, both in degrees: a contact is not held to the interval `over`
+states (§6.15.3), and this is what holds it to one. A circle has no start and a traced surface's place
+is two numbers (**E040**). A number `coincident` has no slot for is **E040**.
 
 **Sheets: developable panels** **[0.192]**. A set whose body draws its point on the ruling between
 a point `m` of a path `a` and a point `n` of a path `b`, where one plane `T` touches `a` at `m` and
