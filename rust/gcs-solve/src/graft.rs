@@ -493,8 +493,7 @@ impl<'a> Walk<'a> {
             let value = |q: u32| src.params[q as usize].value;
             let ni = dst.axis_restored(a.d.map(value), a.d.map(|q| src.params[q as usize].fixed),
                                        a.class.clone());
-            // a place held while nothing reads it is no `fix`'s (`Sketch::place_axis`)
-            let held = a.a.map(|q| a.placed && src.params[q as usize].fixed);
+            let held = a.a.map(|q| src.params[q as usize].fixed);
             places.push((ni, a.a.map(value), held));
             r.made(EntRef::axis(i), ni);
         }
@@ -1073,6 +1072,7 @@ impl Part {
             turned.entry(m.copy).or_default().push(m.rep);
             turned.entry(m.rep).or_default().push(m.copy);
         }
+        let idle = sk.idle_places();
         // a plane is a wall when it cannot move: its axes held as well as where it stands
         let wall = |e: EntRef| match e.kind {
             EntKind::Frame => sk.plane_fixed(e.i()),
@@ -1081,7 +1081,8 @@ impl Part {
             EntKind::Point if let Some(pl) = sk.plane_of_origin(e.i()) => sk.plane_fixed(pl),
             // a motion owns no number, and moves with what it is written over: its axes (#366)
             EntKind::Motion => false,
-            _ => sk.entity_params(e).iter().all(|&p| sk.params[p as usize].fixed),
+            _ => sk.entity_params(e).iter()
+                .all(|p| sk.params[*p as usize].fixed || idle.contains(p)),
         };
         let mut keep: BTreeSet<EntRef> = BTreeSet::new();
         let mut followed: BTreeSet<u32> = BTreeSet::new();

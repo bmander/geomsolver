@@ -1002,7 +1002,8 @@ t0 := Rung(l0, r0, len: 50)
   `trace` runs.
 - **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless
   declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
-  sheets unless styled. A private entity may still be passed explicitly to another component.
+  sheets unless styled. A private entity may still be passed explicitly to another component,
+  itself or as a group's member (`Tip({o: o})`).
 
 - **A component may call itself**, directly or through others, when a `when` over the numbers it
   is given ends it (1.7): each level is an instance named under the last (`d.s.s.m`). A call given
@@ -1604,12 +1605,13 @@ unknown. A precondition is a `when` over the drawing's numbers, `when rb != ra {
 where it is false the claim is not made at all.
 
 Three claims apply only to solids: `claim every q in bore: q in stock` (every point of `bore` in
-`stock`; `claim bore inside stock` through 0.205), `claim disc clear(2mm) cyl`,
-`claim head fits(0.15mm) trap`. The report gives the measurement, and one within the faceting of a
-round face is **undecided**. A `clear` that is, is first read again finer where the two come
-nearest, and one still undecided says how near the surfaces it was read. One that does not hold says where to look: the face of each solid by
-its path, and the point where they come nearest — or, overlapping, the deepest of their common
-material:
+`stock`; `claim bore inside stock` through 0.205), `claim disc clear(2mm) cyl`, `claim head
+fits(0.15mm) trap`. `clear(d)` is at least `d`, so a gap between parallel planes or coaxial
+cylinders may be claimed at the very figure drawn. The report gives the measurement, and one within
+the faceting of any other round face is **undecided**. A `clear` that is, is first read again finer
+where the two come nearest, and one still undecided says how near the surfaces it was read. One that
+does not hold says where to look: the face of each solid by its path, and the point where they come
+nearest — or, overlapping, the deepest of their common material:
 
 ```
   claim every q in bore: q in stock — undecided, measured 0 (interval [-0.0006000000000000001, 0.0006000000000000001])
@@ -1792,7 +1794,8 @@ n coincident b.origin                // DOF 0
 ```
 
 Stacked parts are drawn so. Two planes lying on one another are warned
-(W113). `solventc --where P` lists `P.x`, `P.y`, `P.z` (where it stands) and `P.u`, `P.v`, `P.n`
+(W113) where a relation reads points drawn in each; a mate on a part's `std` is not one.
+`solventc --where P` lists `P.x`, `P.y`, `P.z` (where it stands) and `P.u`, `P.v`, `P.n`
 (and `P.normal`, where the document reads it).
 
 **A plane is also a view.** A point drawn `in P` has `P`'s own coordinates, so a dimension within

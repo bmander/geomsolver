@@ -1048,7 +1048,7 @@ pub fn minimal_conflict_set(
     let solve_with = |sk: &mut Sketch, ids: &[u32], x_start: &[f64]| -> (bool, Vec<f64>) {
         sk.set_x(x_start);
         let keep: BTreeSet<u32> = ids.iter().copied().collect();
-        sk.constraints.retain(|c| keep.contains(&c.id));
+        sk.keep_rows(|c| keep.contains(&c.id));
         let mut sys = System::new(sk);
         sys.solve(sk, SolveOpts { method, max_iter, ..SolveOpts::default() });
         let z = sys.z0(sk);

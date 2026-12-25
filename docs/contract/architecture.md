@@ -182,6 +182,17 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `foo.sv` saying `use foo` reads the `foo.step` beside it, and a `use` only the document would
   answer is E070, "no module `foo`" (`a_document_is_never_among_its_own_candidates`,
   `a_document_named_like_the_file_it_reads_reads_the_file`).
+  **Every spelling of one file finds the same modules** (#1391).  `search_paths` is a function of
+  text and tries a directory for each part of the path it is given, so a host gives it the
+  document's whole path, not what was typed: the CLI its canonical path (`main::whereabouts`), as
+  a drawing's loader does, the page its path in the project.  The ancestors are then all of them,
+  to the filesystem's root — nothing in Solvent marks where a project ends, and nearest first
+  means a stray file high in the tree answers only a `use` nothing nearer does, though before the
+  library.  A document opened through a symbolic link looks where the file is, and is not its own
+  module under the link's name either.  Paths are said as they were typed: a module's is joined to
+  the directory as typed, except through a link to the file
+  (`every_spelling_of_a_document_finds_the_same_modules`,
+  `a_document_opened_through_a_link_looks_where_it_is`).
   The CLI, a drawing's loader, the `fixtures` crate, the ABI and the examples' gates read a module
   file's bytes through `modules::decode`, given the path they found it at: UTF-8 as it stands, an
   exchange file lossily (its geometry is ASCII; real files carry Latin-1 in their strings),
@@ -244,6 +255,13 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   (`edit::binds` says which; a name none binds is refused), the import's own over
   the run's, a model given values being a snapshot of its own; `Compiled::rebound` is said under
   `drawing compiled` per alias and published as `set` (`a_drawing_gives_its_models_values`).
+  **A drawing that compiles may still be told something** (#1373): `Compiled::warnings`, each a
+  code, a span and the core's words, said on stderr and published in the JSON's `diagnostics`,
+  by the ABI as `warnings` and by the page under the sheet; the SVG and the exit are unchanged.
+  The one there is, D002, is a view whose shown geometry reaches past its paper
+  (`drawing/render.rs`'s `off_sheet`, over the points it strokes and not `sketch_bounds`' box, which
+  is loose in a turned plane), said for a view, a section and a sketch and not of a dimension
+  (`a_view_running_off_its_sheet_is_told_how_far`).  D001 is a drawing refused.
   **A report names a copy as a reference writes it** (#940): `report::positions` publishes a
   repeated block's key (`#53.0.c0.x`) by `public_path` (`c0[0].x`), keeping the key only where two
   copies come to one path, and a line or an arc adds its `length` in space; `--where c0` reaches
@@ -256,7 +274,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   **A cut list is the core's** (#940): `--parts` prints `stock::text` of `stock::cut_list`, each
   part by binding (then alike by name, box and volume), its box `stock::oriented`'s — the
   smallest square to pairs of its largest flat faces' normals or its own axes — published as
-  `cutList` (`tests/stock.rs`).
+  `cutList` (`tests/stock.rs`).  `--flat DIR` writes the flat ones among those parts as DXF, what
+  is flat and what its outline is being `gcs_core::flat`'s ([solids.md](solids.md)).  The files are
+  staged and committed together, a part refused is said on stderr in the core's words and fails
+  the run, and the parts that are flat are written still
+  (`flat_parts_are_written_and_the_rest_refused`).
   Exit codes 0/1/2 are
   `Diag::severity` and `SolveResult::success`; 64 is the command line itself (`misuse`: the one
   line saying what was wrong, the synopsis and a pointer to `--help`, never the whole of it), and
@@ -271,7 +293,7 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   takes text and has no filesystem** (it runs in wasm).
   `--stl` writes binary STL through `gcs_core::mesh` (`--solid` says which).
   **A run's outputs are a list, and each solid is built once for all of them** (#592): every
-  `--stl`/`--step` pair, `--step-assembly`, `--gltf` and `--png` is an output of its own (`Writes`), and a
+  `--stl`/`--step` pair, `--step-assembly`, `--flat`, `--gltf` and `--png` is an output of its own (`Writes`), and a
   qualifier (`--solid`; `--view`, `--size`, `--hide`, `--zoom` for a picture) belongs to the last output
   before it that it qualifies, or, given before every output, to each output told none of its
   own (`Opts::qualified`).  A `--measure` reads the solid the run wrote its file from.  An option
