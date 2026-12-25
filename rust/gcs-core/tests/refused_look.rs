@@ -354,3 +354,32 @@ fn a_crease_that_comes_to_nothing_is_not_walked_back() {
     }
     assert!(reached >= 1, "no crease followed to its end");
 }
+
+/// **A part is drawn without the round that is refused** (#961): the slotted bracket's fill, which the
+/// kernel cannot finish, and a pocket's floor rounded wider than its corners, which cannot exist, each
+/// left out and everything else built exactly — the volume that of the same document without the
+/// round.  The drawing's own solid is refused as before, so nothing that measures or exports it reads
+/// the part drawn; and a part whose rounds are all built has nothing to leave out.
+#[test]
+fn a_part_is_drawn_without_the_round_that_is_refused() {
+    let volume = |sk: &gcs_core::model::Sketch, i: usize| {
+        let say = gcs_core::brep::sweep::Say { stage: &|_: &str| {}, mark: &|_| {} };
+        gcs_core::brep::props::volume(&gcs_core::brep::export::exact(sk, i, None, None, &say).expect("built").solid)
+    };
+    let corner = include_str!("../../examples/rounds/corner.sv");
+    let over = corner.replace("\nr := 5mm", "\nr := 6mm");
+    let square = corner.replace("plate.pocket.far round(r: r) plate.pocket", "");
+    assert!(square.len() < corner.len() && over != corner);
+    for (src, bare, name) in [(slotted_bracket(true), slotted_bracket(false), "bracket.body"), (over, square, "plate")] {
+        let (e, bare) = (solved(&src), solved(&bare));
+        let i = ent(&e, name).i();
+        let (without, left) = gcs_core::solid::without::refused(&e.sketch, i).unwrap_or_else(|| panic!("{name}"));
+        assert!(!left.is_empty());
+        let (v, plain) = (volume(&without, i), volume(&bare.sketch, ent(&bare, name).i()));
+        assert!((v - plain).abs() < 1e-9 * plain, "{name}: {v} against {plain}");
+        let say = gcs_core::brep::sweep::Say { stage: &|_: &str| {}, mark: &|_| {} };
+        assert!(gcs_core::brep::export::exact(&e.sketch, i, None, None, &say).is_err(), "{name}");
+    }
+    let e = solved(corner);
+    assert!(gcs_core::solid::without::refused(&e.sketch, ent(&e, "plate").i()).is_none());
+}

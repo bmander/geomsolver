@@ -47,6 +47,7 @@ pub mod shelled;
 pub mod canal;
 pub mod distributed;
 pub mod paced;
+pub mod without;
 
 /// **`sk` as the body `body` is built from** (#684 C, L): a copy of the drawing that writes each
 /// sweep it reaches under a driven joint as its joint's over the law's reach (`paced`), then each
