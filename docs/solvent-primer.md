@@ -830,6 +830,23 @@ from inside to anything the turn would move — outside geometry but the centre,
 place — or to a copy by index rather than `next`/`prev` (E021); a ring in a ring (E022); a plane,
 axis or motion declared in it, a point outside its view, or a hold on a copy (E023).
 
+**A copy in a copy has an index of each block** (0.322), the outer one first, whether the blocks are
+`repeat`, `cycle` or `ring`; a `when` adds none. One index alone is refused (E101), listing the names:
+
+```
+unit mm
+use std
+in std.front {
+  repeat 2 as i {
+    repeat 3 as j {
+      p := point
+      fix((20 * i, 10 * j)) p
+    }
+  }
+  diagonal := line(p[0][0], p[1][2])
+}
+```
+
 **A ring places instances** (0.177). An instance declared in a ring stands in its copy's frame —
 the representative's turned `k · 360°/N` about `C` — so its body's relations may read its own
 `std.*` (`c right_of(d: 20mm) std.origin`), which the turn carries with each copy; a declaration
@@ -3105,7 +3122,8 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
 - **One copy of a pattern** (0.157): an operand written in a `repeat` or a `ring` is named with
   its copy's index, as `--where` reports it — the hole the second drill cut is
   `flange.drill[1].hole`. `flange.cd chamfer(d: 1mm) flange.drill[1]` chamfers that one hole
-  (`drill[i]` in a `repeat`); `flange.drill` is every copy's.
+  (`drill[i]` in a `repeat`); `flange.drill` is every copy's.  In a `repeat` within a `repeat` a
+  copy has an index of each, the outer first (0.322): `flange.drill[i][j]`.
 - **An operand is its whole path** (0.203): `hub.body union part` puts the hub's faces under
   `part.hub.body` (`part.hub.body.ab`, …), apart from `spine.body`'s, so `part.spine round(r: 3mm)
   part.hub` rounds where the two meet — no wrapper solid each. An instance a `repeat` makes carries

@@ -147,8 +147,8 @@ impl Sketch {
 
     /// **The solid a name picks** (#904): the one the document calls `name` (`solid_name`), or
     /// whose key it is.  A body and the stock split off it (`as_body`) are one name, the body
-    /// picked.  Refused, with the cause: a name two solids go by (a copy of a block within a
-    /// block's copy, whose index is written once), each said by its key; a name a block's copies
+    /// picked.  Refused, with the cause: a name two solids go by, each said by its key; a nested
+    /// copy's with an index short (`peg[1]` of `peg[0][1]`), each said in full; a name a block's copies
     /// go by without their index (`box.pin`), each copy said; and a name nothing goes by, the
     /// objects there are said, so the name a solid is picked by can be learnt from the refusal.
     pub fn solid_called(&self, name: &str) -> Result<usize, String> {
@@ -165,8 +165,8 @@ impl Sketch {
             picked.iter().map(|&i| self.solids[i].name.as_str()).collect();
         match (picked.first(), keys.len()) {
             (Some(&i), 1) => return Ok(i),
-            (Some(_), _) => return Err(format!("`{name}` names {} solids, each a copy of a block \
-                within a block's copy: say which by its key, {}", keys.len(),
+            (Some(_), _) => return Err(format!("`{name}` names {} solids: say which by its key, {}",
+                keys.len(),
                 said(&mut keys.iter().map(|k| k.to_string())))),
             (None, _) => {}
         }
@@ -182,6 +182,9 @@ impl Sketch {
         if !copies.is_empty() {
             return Err(format!("`{name}` is a solid of each copy of a block: say which, {}",
                 said(&mut copies.into_iter().cloned())));
+        }
+        if let Some(m) = crate::vocab::misindexed(name, called.iter().map(String::as_str)) {
+            return Err(format!("no solid called `{name}`: {m}"));
         }
         let objects = super::objects(self);
         Err(match objects.is_empty() {

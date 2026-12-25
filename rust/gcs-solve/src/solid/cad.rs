@@ -477,7 +477,7 @@ impl<'a> Walk<'a> {
                     // the body it rounds: the one whose late sets take it, read before this
                     let late = |sets: &[Vec<u32>;4]| sets[2..].iter().any(|s| s.contains(&(i as u32)));
                     let body = self.bodies.iter().find(|(_,(sets,_))| late(sets));
-                    // its solid is named by the use of the word that made it (`#17.0.….taken`),
+                    // its solid is named by the use of the word that made it (`#17.u0.….taken`),
                     // which no document wrote: a failure to build it says the body it rounds and
                     // the step its faces are named by there (#879)
                     // and where it ends on a face flush with another only to the drawing's numbers,

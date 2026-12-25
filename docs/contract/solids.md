@@ -924,8 +924,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   handed — and a refusal is placed by the solid it so names (`program::refusal_site` reads the
   name or the key).  **A name picks a solid by one rule** (`Sketch::solid_called`, `solventc --solid`):
   the name a solid is called, or its key; a name a block's copies go by without their index
-  (`box.pin`) is refused saying each copy, one two solids go by (a copy of a block within a
-  block's copy, its index written once) saying their keys, and one nothing goes by saying the
+  (`box.pin`) is refused saying each copy, one with an index short of a nested copy's
+  (`peg[1]` of `peg[0][1]`, [0.322]) saying the full names, one two solids go by saying their keys, and one nothing goes by saying the
   objects there are, so the name to write is learnt from the refusal.
   `a_solid_a_blocks_copy_makes_is_called_by_its_index` (`tests/face_names.rs`).
 - **One cause is said once** (#572, `program::refused`).  After the solve a solid is refused
