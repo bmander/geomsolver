@@ -187,6 +187,15 @@ const projects: Example[] = [{
     + 'the README says what each shows.',
   target: { kind: 'directory', path: 'developable', entry: 'frustum.sv' },
 }, {
+  label: 'Bent sheet · one outline, folded', key: 'sheet',
+  description: 'Parts cut flat and bent along lines: the outline is drawn once and each '
+    + '`std.sheet.Bend` is given it and a line across it, so the flat pattern is the same drawing '
+    + 'with `bent: 0`. A bracket given by its finished 60 and 25, the length it is cut to solved; a '
+    + 'hook that curls under itself; a step and a hemmed flange, one bend on another; a tongue between two reliefs and one that '
+    + 'tapers; and half a plate with a flange, an ear and a tab in a window, mirrored. Each volume is '
+    + 'a closed form its file gives. The README says what each shows.',
+  target: { kind: 'directory', path: 'sheet', entry: 'bracket.sv' },
+}, {
   label: 'Hydrostatics · where a body is made', key: 'hydrostatics',
   description: 'Bodies kept within the water, each the hull in common with a half-space and built '
     + 'exactly, its waterplane a face of it: a log floating at a draft its displacement finds, '

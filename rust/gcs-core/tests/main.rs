@@ -28,6 +28,7 @@ mod bare_plane;
 mod beams;
 mod benchy;
 mod bench_documents;
+mod bent_sheet;
 mod bindings;
 mod blanket;
 mod bodies;
