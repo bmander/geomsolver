@@ -291,6 +291,26 @@ fn a_closed_crease_beside_a_seam_it_does_not_cross_is_rounded_on_the_faces_its_b
     }
 }
 
+/// **A round no ball stands in is refused as that** (#948): a hole's mouth 3 from the slab's side, and
+/// 2, the edge between rounded, asked for a ball 4 across. Said as "rolls off its offsets' meeting", it
+/// read as a round the kernel had yet to build. Told of the wall, where it is thinnest and how thick.
+#[test]
+fn a_mouth_whose_wall_is_thinner_than_the_ball_is_refused_by_the_wall() {
+    for (x,thick) in [(19.,3.),(20.,2.)] {
+        // (the hole's circle started by the wall, and away from it, where the ball stands at first)
+        for turn in [0.,1.,PI] {
+            let (sin,cos) = f64::sin_cos(turn);
+            let mut plan = disc([x,0.,5.],[0.,0.,1.],8.);
+            plan.loops = vec![vec![ProfileEdge::Arc {frame:Frame {o:[x,0.,5.],x:[cos,sin,0.],y:[-sin,cos,0.],z:[0.,0.,1.]},r:8.,span:None}]];
+            let whole = named(combined(&beside_a_round(false),&prism(&plan,0.,35.).unwrap(),Op::Cut,0.).unwrap());
+            let e = roll(&whole,[x-8.,0.,20.],2.,tolerance(whole.size())).err().unwrap_or_else(|| panic!("at {x}: built"));
+            assert!(e.msg.contains(&format!("it is {thick} thick at the most, and the ball is 4 across")),"at {x}, turned {turn}: {e}");
+            let Some(cad_kernel::error::Witness::Point(p)) = e.witness else { panic!("at {x}: no place: {e}") };
+            assert!((p[0]-x-8.).abs() < 1e-3 && p[1].abs() < 0.1,"at {x}, turned {turn}: {p:?}");
+        }
+    }
+}
+
 /// The area the ball leaves between the boss and what it rests on, `q` (off the boss's axis, along
 /// the wall), its centre at `c`: about the centre, from the crease round to `q`.
 fn section(c: [f64;2],q: f64) -> f64 {

@@ -1824,3 +1824,7 @@ projection flips between pieces at the crease. The lowering table's run ends on 
 parting plane (two pieces each side, `brep::fillet::roll`) is refused, naming the turn (rung 3).
 Refused besides: a drafted side as a set or a carrier, an extruded surface or a tool. `rod.sv` is
 drafted 3°; `tests/draft.rs` is the gate.
+
+A place a kernel refusal names is said where the drawing has it: a round against a body is written
+about the body's own origin, and `Making::placed` carries the refusal's witness back, in millimetres
+as the lengths beside it are (`round_lowering::a_round_wider_than_its_wall_is_refused_by_the_wall`).
