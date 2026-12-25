@@ -3358,6 +3358,10 @@ fn plane_quadric(pl: &Frame,rf: &Frame,c: &Curve,tol: Tol) -> Option<Vec<Curve>>
     Some(out)
 }
 
+/// **How far a line may stand off the long ellipse it is read for, as a part of the tolerance**
+/// (`plane_cylinder`): a thousandth, nothing beside what an edge is read on its faces to.
+const LINED: f64 = 1e-3;
+
 /// A plane `n·x = h` and a cylinder: lines where the plane runs along the axis (one where it
 /// touches), else an ellipse about where the axis pierces it, its minor axis the radius square to
 /// both.
@@ -3384,7 +3388,7 @@ fn plane_cylinder(n: V,h: f64,c: &Frame,r: f64,tol: Tol) -> Vec<Curve> {
             plane2::Chord::Cross(half) => {
                 let slope = cos/across;
                 let over = slope*tol.length()/part::PART;
-                if along || over*over*r*r/(2.*half.powi(3)) <= 1e-3*tol.length() {
+                if along || over*over*r*r/(2.*half.powi(3)) <= LINED*tol.length() {
                     let line = |s: f64| Curve::Line {p:add(foot,scale(w,s*half)),
                         d:unit(add(c.z,add(scale(e,-slope),scale(w,s*slope*dist/half))))};
                     return vec![line(1.),line(-1.)]
