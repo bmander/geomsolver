@@ -284,7 +284,7 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         let mut b = n.node.built_among(&built, &names, floor, &mut strata)?;
         let sol = &sk.solids[id as usize];
         match &sol.def {
-            SolidDef::Placed { source, .. } => {
+            SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. } => {
                 let paths = operand_paths(sk, *source as usize);
                 b.rename_faces(|_, name| {
                     let (of, face) = name.parts();

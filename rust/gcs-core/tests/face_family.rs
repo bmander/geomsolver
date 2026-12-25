@@ -8,7 +8,7 @@
 //! sweeps where the whole section moves rigidly (L6).
 //!
 //! The fixtures are the L0 target programs (`docs/lofts/l0/`), over the station words they were
-//! written with (`std.stations.OnLine` and its kin since L3, drafted in L0's `lofts.sv`), and the
+//! written with (`std.stations.On` and its kin since L3, drafted in L0's `lofts.sv`), and the
 //! gates are their closed forms: a reduced section is its prismatoid, a twisted prism A·L at any
 //! twist and under any law (Cavalieri), a scaled one a frustum and a pyramid, a bend and a thread
 //! Pappus, a wire square to its helix A × the helix's length, a smooth loft π∫r² by a quadrature
@@ -464,7 +464,7 @@ use std.shapes
 use std.stations
 
 component Disc(g: line, up: axis, rim: circle, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
     radius(rim.r * (1 - s / 2)) k
@@ -610,7 +610,7 @@ fn diamond(law: &str, b: &str) -> String {
         c level(v) n\n    n.origin distance(r) c\n    d level(u) n\n    n.origin distance(r) d\n  }}\n  \
         f := face(a, b, c, d, -> close)\n}}\n\
         component Station(g: line, up: axis, s: Scalar) {{\n  \
-        st := std.stations.OnLine(g, up: up, s: s)\n  sec := Diamond(st.n, r: {law})\n}}\n\
+        st := std.stations.On(g, up: up, s: s)\n  sec := Diamond(st.n, r: {law})\n}}\n\
         p0 := point\np1 := point\nfix((0mm, 0mm, 0mm)) p0\nfix((0mm, 0mm, 30mm)) p1\n\
         guide := line(p0, p1)\nparam s: Scalar over (0, 1)\n\
         body := solid({{ p | some s: p in Station(guide, std.y, s: s).sec.f at s }})\n")

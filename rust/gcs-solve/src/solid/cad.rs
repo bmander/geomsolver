@@ -133,7 +133,7 @@ pub(crate) fn contains_sweep(sk: &Sketch,i: usize) -> bool {
 pub(crate) fn swept_body(sk: &Sketch,i: usize) -> bool {
     match &sk.solids[i].def {
         SolidDef::Body {..} => contains_sweep(sk,i),
-        SolidDef::Placed {source,..} => swept_body(sk,*source as usize),
+        SolidDef::Placed {source,..} | SolidDef::Mirrored {source,..} => swept_body(sk,*source as usize),
         _ => false,
     }
 }
@@ -154,18 +154,26 @@ pub(crate) fn swept_operands(sk: &Sketch,i: usize) -> Vec<usize> {
 /// chain stands it at; none where solid `i` is no placement.  A rigid motion moves a solid and makes
 /// nothing of it, so what it places is the same body, built once and moved.
 pub(crate) fn placed(sk: &Sketch,i: usize) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
-    let SolidDef::Placed {source,motion,at} = &sk.solids[i].def else { return Ok(None) };
-    let outer = crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
-    Ok(Some(match placed(sk,*source as usize)? {
+    chained(sk,i,false)
+}
+
+/// `placed`, and through a mirror image (`x mirrored(front)`), whose pose reflects, where `images`.
+fn chained(sk: &Sketch,i: usize,images: bool) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
+    let (source,outer) = match &sk.solids[i].def {
+        SolidDef::Placed {source,motion,at} => (*source,crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?),
+        SolidDef::Mirrored {source,axis} if images => (*source,super::document::reflection(*axis)),
+        _ => return Ok(None),
+    };
+    Ok(Some(match chained(sk,source as usize,images)? {
         Some((inner,pose)) => (inner,pose.then(outer)),
-        None => (*source as usize,outer),
+        None => (source as usize,outer),
     }))
 }
 
-/// `placed` where the solid the chain ends in holds a continuous sweep: the body built is the solid
-/// it places, moved, its boundary not built again (#619).
+/// `placed`, an image a placement too, where the solid the chain ends in holds a continuous sweep: the
+/// body built is the solid it places, moved or reflected, its boundary not built again (#619).
 pub(crate) fn placed_swept(sk: &Sketch,i: usize) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
-    Ok(placed(sk,i)?.filter(|&(inner,_)| contains_sweep(sk,inner)))
+    Ok(chained(sk,i,true)?.filter(|&(inner,_)| contains_sweep(sk,inner)))
 }
 
 /// A cut operand that is a sweep or a chain of placements ending in one.
@@ -185,6 +193,8 @@ pub(crate) fn swept_cut(sk: &Sketch,i: usize) -> Result<Option<SweptCut>,String>
             }
             None => Ok(None),
         },
+        SolidDef::Mirrored {source,..} if contains_sweep(sk,*source as usize) && !swept_body(sk,i) => Err(format!(
+            "`{}` is the mirror image of a sweep, which cuts nothing yet: mirror the body it is cut from",sk.solid_name(i))),
         // a body built of sweeps is built by its own road and subtracted (`swept_operands`), which
         // only the core's kernel does: a recipe, the native path's, holds none
         _ if swept_body(sk,i) => Err(format!("`{}` is a body built of sweeps, which only the core's kernel cuts from \
@@ -439,6 +449,8 @@ impl<'a> Walk<'a> {
                 let pose = crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
                 Node::Placed {source:*source as i64,matrix:w.matrix(placement_matrix(pose,scale))}
             }
+            SolidDef::Mirrored { source, axis } => Node::Placed {source:*source as i64,
+                matrix:w.matrix(placement_matrix(super::document::reflection(*axis),scale))},
             SolidDef::Body {stock,bound,..} => {
                 let ([on,cut,on_late,cut_late],swept) = self.bodies.remove(&i).expect("a body's sets, read on its first visit");
                 // (each sweep listed once, on the emitting visit, and its chain left to the graph)
