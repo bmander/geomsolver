@@ -34,6 +34,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   of the point the spline closes at, or both a hair before it, is read as
   the stretch through that point: it was refused as running against its
   curve.
+- A chamfer along a fitted sheet's edge, a helical tooth's end, is made in
+  seconds where it took minutes, and ends where its face does: it ran on
+  over the faces cut from the same sheet.
 
 ## [0.43.0] - 2026-12-25
 
