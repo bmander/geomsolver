@@ -345,6 +345,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The box of a wall swept by a moving contact is little larger than the
   wall: over a long roll it stood metres past it, and a built sweep was
   checked too coarsely by it.
+- A point near an edge that bends one way and then the other is placed on
+  its right side: a bar sawn aslant read points up to 0.03 of its radius
+  inside it as outside, and a ball smaller than that, standing there, was
+  left out of a cut or counted over in a union, with no refusal. So in every
+  release before this one.
 
 ## [0.42.2] - 2026-12-22
 
