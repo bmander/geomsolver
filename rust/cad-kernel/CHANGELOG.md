@@ -49,6 +49,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - An edge crossing a surface a hair from its own end, where the end is not
   on both of its faces' meetings with it, is cut at the crossing: a ball-end
   mill's slide refused where it crossed the last one's wall beside a corner.
+- A Boolean of many small cuts takes about half the time: 270 poses of one
+  tool cut from a blank in 3.3 s, where it took 6.0.
 
 ## [0.43.0] - 2026-12-25
 

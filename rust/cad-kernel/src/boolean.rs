@@ -2403,11 +2403,12 @@ impl<'a> Arrangement<'a> {
                 _ => Vec::new(),
             };
             // (and an end of its own, where a face of its own solid on that very surface has it for a
-            // corner: the edge meets the surface there, whatever root the search read beside it)
+            // corner: the edge meets the surface there, whatever root the search read beside it;
+            // the few faces there asked their surface, not every face of the solid, #589)
             let own_ends: Vec<(f64,u32)> = e.v.iter().zip(e.t).filter_map(|(v,t)| {
                 let v = *v;
                 let holds = |f: &Face| f.loops.iter().flatten().any(|u| solids[l.side].edges()[u.edge.index()].v.contains(&v));
-                solids[l.side].faces().iter().enumerate().any(|(g,f)| self.surface_index(l.side,g) == j && holds(f))
+                solids[l.side].faces().iter().enumerate().any(|(g,f)| holds(f) && self.surface_index(l.side,g) == j)
                     .then(|| (t,self.pool.at(solids[l.side].vertices()[v.index()].p)))
             }).collect();
             let found_beside = beside.iter().chain(&on_both).filter(|&&w| !self.cuts[l.edge].iter().any(|&(_,u)| u == w))
@@ -5321,25 +5322,28 @@ fn uv_seeded(h: &Half,f: &Face,e: &WEdge,pool: &Pool,t: f64,p: impl FnOnce() -> 
         Pcurve::Line {..} => near,
         Pcurve::Curve(ref c) => { let p = c.point(t); [p[0],p[1]] }
         Pcurve::Inverse {..} => {
-            // (read once a point: an outline drawn finer halves the same fractions again, and a
-            // piece's outline is drawn for each of its readings — the tumbling torus's tubes, each
-            // point inverted onto a quintic net by Newton's method, #880 T1d)
             let p = p();
+            let invert = || {
+                let mut uv = unwrap(f.surface.inverse_near(p,near),near,f.surface.periods());
+                // (at a pole the chart collapses along one parameter, which the surface's inverse
+                // leaves to its own choice — a sphere's `u` read there as 0 or 2π, whatever the half
+                // arriving runs along: the half's own value there, as its ends record it, #962's 7. A
+                // meridian through the pole along the seam's half-plane was drawn from 2π back to π
+                // across the piece, and the piece read as a hole; at it within the edge's gap or its
+                // ends' vertices' tolerance, `topo::near_pole`)
+                let reach = e.gap.max(pool.tols[e.v[0] as usize]).max(pool.tols[e.v[1] as usize]);
+                if let Some(k) = super::topo::near_pole(&f.surface,uv,reach) { uv[k] = near[k]; }
+                uv
+            };
+            // (a closed form's parameters are read afresh, for less than a look among those kept)
+            if matches!(f.surface,Surface::Plane(..) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) { return invert() }
+            // (any other read once a point: an outline drawn finer halves the same fractions again,
+            // and a piece's outline is drawn for each of its readings — the tumbling torus's tubes,
+            // each point inverted onto a quintic net by Newton's method, #880 T1d)
             // (kept by the arrangement's pool, `tolerant::Inverted`: its faces stand where they
             // stand for as long as it lasts)
             let key = [f as *const Face as u64,p[0].to_bits(),p[1].to_bits(),p[2].to_bits(),near[0].to_bits(),near[1].to_bits()];
-            pool.inverted.get(key,|| {
-            let mut uv = unwrap(f.surface.inverse_near(p,near),near,f.surface.periods());
-            // (at a pole the chart collapses along one parameter, which the surface's inverse
-            // leaves to its own choice — a sphere's `u` read there as 0 or 2π, whatever the half
-            // arriving runs along: the half's own value there, as its ends record it, #962's 7. A
-            // meridian through the pole along the seam's half-plane was drawn from 2π back to π
-            // across the piece, and the piece read as a hole; at it within the edge's gap or its
-            // ends' vertices' tolerance, `topo::near_pole`)
-            let reach = e.gap.max(pool.tols[e.v[0] as usize]).max(pool.tols[e.v[1] as usize]);
-            if let Some(k) = super::topo::near_pole(&f.surface,uv,reach) { uv[k] = near[k]; }
-            uv
-            })
+            pool.inverted.get(key,invert)
         }
     }
 }
