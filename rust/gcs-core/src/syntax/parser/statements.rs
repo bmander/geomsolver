@@ -96,7 +96,11 @@ fn stamp_frame(stmts: &mut [Stmt], plane: &Ref, errs: &mut Vec<SynErr>) {
         match &mut st.kind {
             StmtKind::Decl(d) => {
                 // Faces and solids use the planes of their constituent geometry, and a free curve
-                // the view of the points it runs between.
+                // the view of the points it runs between; a reading keeps the frames it stands in,
+                // the innermost that moves the one it is seen from (#398 E).
+                if d.reads_motion() {
+                    d.membership.stands_mut().insert(0, plane.clone());
+                }
                 if d.kind.spatial() || (d.kind == EntKind::Curve && d.curve.is_none()) {
                 } else if !d.kind.bears_points() && d.kind != EntKind::Frame {
                     errs.push(SynErr {

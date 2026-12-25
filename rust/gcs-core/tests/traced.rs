@@ -171,7 +171,7 @@ T curvature(at: p) osc
         let got = r.normal.unwrap();
         assert!((dot(got, n).abs() - 1.0).abs() < 1e-10, "({phi}, {s}): {got:?} against {n:?}");
         let t = &sk.traced[i];
-        assert!(traced::regularity(&traced::consts_of(t), &traced::theta(sk, t), [phi, s]).unwrap()
+        assert!(traced::regularity(&traced::consts_of(sk, t), &traced::theta(sk, t), [phi, s]).unwrap()
                 > 0.5);
     }
     let (x, n, centre) = torus(20.0, 50.0);

@@ -7,11 +7,11 @@
 import type { Constraint } from '../core/constraints.js';
 import { fmt } from '../core/io.js';
 import { Plane } from '../core/model.js';
-import type { PrismEnd, Way } from '../core/model.js';
+import type { SweepEnd, Way } from '../core/model.js';
 import { Document } from '../core/program.js';
 import type { Edit } from '../core/program.js';
 import {
-  extentAt, extrudeHandle, offsetAt, offsetHandle, prismEndAt, turnAt, turnHandle,
+  extentAt, extrudeHandle, offsetAt, offsetHandle, prismEndAt, turnAt, turnEndAt, turnHandle,
 } from '../core/workspace.js';
 import type { ExtrudeHandle, TurnHandle } from '../core/workspace.js';
 import { readWhole } from './dimension.js';
@@ -22,13 +22,15 @@ import type { SolidPick, SketchView } from './view.js';
  *  one end of an extrusion whose ends no one thickness says (F6: `from: -5, to: 2`), and where
  *  along the normal it is, signed, the other end kept —
  *  a revolution (F3), which solid and how far it turns, in degrees, negative clockwise about its
- *  axis — or an offset plane (F5), by the plane's name, and how far it is set off.  Open from the
+ *  axis — one end of a revolution that starts off its face (`from: 10deg, to: 60deg`), in the same
+ *  degrees from the face — or an offset plane (F5), by the plane's name, and how far it is set off.  Open from the
  *  gesture that made it, or a double-click on it since, until the tool is put down or the next
  *  click; carried across an edit by name. */
 export type LiveExtent =
   | { kind: 'extrusion'; solid: string; way: Way; d: number }
-  | { kind: 'end'; solid: string; end: PrismEnd; d: number }
+  | { kind: 'end'; solid: string; end: SweepEnd; d: number }
   | { kind: 'turn'; solid: string; d: number }
+  | { kind: 'turn-end'; solid: string; end: SweepEnd; d: number }
   | { kind: 'offset'; plane: string; d: number };
 
 /** A sizing handle on the eye's picture plane or on screen: where it starts, the tip a press takes
@@ -126,7 +128,44 @@ const SIZERS: { [K in LiveExtent['kind']]: Sizer<Of<K>> } = {
       const i = solidIndex(v, live.solid);
       if (i === undefined) return 'nothing is being revolved';
       return resized(v, v.doc.setTurn(i, text ?? String(live.d)),
-        () => turnHandleOf(v, live.solid)?.turn);
+        () => turnHandleOf(v, live.solid)?.turn ?? undefined);
+    },
+  },
+  'turn-end': {
+    // the arc from its other end to it
+    handle(v, live) {
+      const h = turnHandleOf(v, live.solid);
+      if (!h) return null;
+      const arc = live.end === 'to' ? h.arc : [...h.arc].reverse();
+      return { base: arc[0]!, arc, tip: h[live.end].tip };
+    },
+    // in whole degrees, never onto its other end or past it, which stays, nor round to its face,
+    // where one number says the turn (`setTurnEnd`)
+    size(v, live, sx, sy) {
+      const i = solidIndex(v, live.solid);
+      if (i === undefined) return;
+      const { az, el } = v.orbit;
+      const t = Math.round(turnAt(v.sketch, az, el, i, ...v.eye(sx, sy), live.d));
+      if (!Number.isFinite(t) || t === 0 || t === live.d) return;
+      if (!v.sketch.setTurnEnd(i, live.end, t)) return;
+      v.liveExtent = { ...live, d: t };
+      tellExtent(v);
+      v.draw();
+    },
+    // that end's text, the other's as it is written; one typed to start at its face is sized from
+    // there by the one number it then has
+    commit(v, live, text) {
+      const i = solidIndex(v, live.solid);
+      if (i === undefined) return 'nothing is being revolved';
+      const refused = resized(v, v.doc.setTurnEnd(i, live.end, text ?? String(live.d)),
+        () => turnHandleOf(v, live.solid)?.[live.end].at);
+      const turn = turnHandleOf(v, live.solid)?.turn;
+      if (refused === null && typeof turn === 'number') {
+        v.liveExtent = { kind: 'turn', solid: live.solid, d: turn };
+        tellExtent(v);
+        v.draw();
+      }
+      return refused;
     },
   },
   offset: {
@@ -270,9 +309,9 @@ export function commitExtent(v: SketchView, text?: string): string | null {
 
 /** **Size a solid again** (#162 F6): the extrusion or the revolution the face under a double-click
  *  is of — the solid itself, or the operand of a body its face is named by — opened as it was when
- *  it was made, by its arrow and its number; an extrusion of uneven ends, the end the click is
- *  nearer.  What the core would not rewrite is said at once: one a component made, one made of
- *  others, one running through everything. */
+ *  it was made, by its arrow and its number; an extrusion of uneven ends or a turn that starts off
+ *  its face, the end the click is nearer.  What the core would not rewrite is said at once: one a
+ *  component made, one made of others, one running through everything. */
 export function sizeAgain(v: SketchView, pick: SolidPick): void {
   const solid = sweptBy(v, pick);
   const live = solid === null ? null : sizeOf(v, solid, pick.at);
@@ -284,7 +323,8 @@ export function sizeAgain(v: SketchView, pick: SolidPick): void {
   const d = String(live.d);
   const e = live.kind === 'extrusion' ? v.doc.setSweep(i, { way: live.way, thick: d })
     : live.kind === 'end' ? v.doc.setSweep(i, { [live.end]: d })
-      : v.doc.setTurn(i, d);
+      : live.kind === 'turn-end' ? v.doc.setTurnEnd(i, live.end, d)
+        : v.doc.setTurn(i, d);
   if (e.refused) {
     v.onStatus(e.refused);
     return;
@@ -300,7 +340,7 @@ export function sizeAgain(v: SketchView, pick: SolidPick): void {
  *  or evenly both, else where its end nearer `at` is, a press on it in space; null for one with no
  *  size of its own: neither an extrusion nor a revolution. */
 function sizeOf(v: SketchView, solid: string, at: SolidPick['at']):
-    Of<'extrusion'> | Of<'end'> | Of<'turn'> | null {
+    Of<'extrusion'> | Of<'end'> | Of<'turn'> | Of<'turn-end'> | null {
   const h = extrudeHandleOf(v, solid);
   if (h?.way) return { kind: 'extrusion', solid, way: h.way, d: h.thick };
   if (h) {
@@ -309,7 +349,11 @@ function sizeOf(v: SketchView, solid: string, at: SolidPick['at']):
     return { kind: 'end', solid, end, d: h[end].at };
   }
   const t = turnHandleOf(v, solid);
-  return t ? { kind: 'turn', solid, d: t.turn } : null;
+  if (!t) return null;
+  if (t.turn !== null) return { kind: 'turn', solid, d: t.turn };
+  const i = solidIndex(v, solid);
+  const end = (at && i !== undefined && turnEndAt(v.sketch, i, at)) || 'to';
+  return { kind: 'turn-end', solid, end, d: t[end].at };
 }
 
 /** The swept solid a pick's face is of: the object itself where it is one, else the operand its

@@ -6,11 +6,12 @@
 //! The octree is refined only where the surface may pass: a cell whose corners all read farther
 //! than its diagonal from zero, with one sign, holds no boundary (the field is one-Lipschitz), and
 //! is read as it is. Any other is split while it is wider than `Resolution::coarsest`, and then
-//! while the exact value at its centre is off the interpolated one by more than the tolerance,
-//! down to cells `finest` across (Frisken's adaptive distance fields): a smooth stretch of surface
+//! while the exact value at its centre, or at the centre of one of its faces, is off the
+//! interpolated one by more than the tolerance, down to cells `finest` across (Frisken's adaptive distance fields): a smooth stretch of surface
 //! is read from cells as wide as its curvature allows, a crease from the finest. What comes back
-//! is a reading, never an interval claim: the centre test samples the interpolation's error, it
-//! does not bound it.
+//! is a reading, never an interval claim: the test samples the interpolation's error, it does not
+//! bound it.  The centre alone let through a cell a round's edge crosses with as much read too high
+//! as too low, its neighbour split: the reading jumped between the two, 0.17 off (#961).
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use super::memo::{Map,Mix};
@@ -23,8 +24,8 @@ type P = [f64;3];
 struct Cell { v: [f64;8], leaf: bool }
 
 /// How finely an adaptive distance field is refined near the surface: never coarser than
-/// `coarsest` there, finer while a cell's centre reads more than `tolerance` off its
-/// interpolation, and never finer than `finest`.
+/// `coarsest` there, finer while a cell's centre or a face's reads more than `tolerance`
+/// off its interpolation, and never finer than `finest`.
 #[derive(Debug,Clone,Copy,PartialEq)]
 pub struct Resolution { pub finest: f64, pub coarsest: f64, pub tolerance: f64 }
 
@@ -90,13 +91,20 @@ impl Adf {
                     // no boundary can cross a cell whose corners all read beyond its diagonal, one way
                     let reach = size*3f64.sqrt();
                     let clear = v.iter().all(|&x| x > reach) || v.iter().all(|&x| x < -reach);
-                    // the centre, a corner of the cells it would split into, against the mean of
-                    // the corners, which is what the interpolation reads there
+                    // the centre and each face's, corners of the cells it would split into, against
+                    // the mean of the corners round them, which is what the interpolation reads there
                     let leaf = clear || level == self.levels || (level >= self.coarse && {
                         let half = span/2;
                         let key = cell.map(|c| c*span+half);
-                        let centre = *self.corners.entry(key).or_insert_with(|| exact(key.map(|c| c as f64*unit)));
-                        (centre-v.iter().sum::<f64>()/8.).abs() <= self.tolerance
+                        let mut near = |key: [i64;3],mean: f64| {
+                            let x = *self.corners.entry(key).or_insert_with(|| exact(key.map(|c| c as f64*unit)));
+                            (x-mean).abs() <= self.tolerance
+                        };
+                        near(key,v.iter().sum::<f64>()/8.) && (0..3).all(|axis| (0..2).all(|side| {
+                            let mut face = key;
+                            face[axis] += if side == 0 { -half } else { half };
+                            near(face,(0..8).filter(|k| (k >> axis) & 1 == side).map(|k| v[k]).sum::<f64>()/4.)
+                        }))
                     });
                     let c = Cell {v,leaf};
                     self.cells.insert((level,cell),c);

@@ -651,6 +651,11 @@ pub struct TracedE {
     pub over: Vec<super::Running>,
     /// Where a march to a place starts, the formals' anchor.
     pub home: [f64; 2],
+    /// The unknowns of the drawing the body places, in its order, where it is the drawing's own
+    /// moving part (#398 F, `followed::lower`): a point followed along a parameter in space, its
+    /// one argument the followed curve, its home and its pose read off the sheet
+    /// (`traced::consts_of`).  Empty for a component's body.
+    pub pose: Vec<u32>,
     pub name: String,
     pub class: Classes,
 }
@@ -659,6 +664,17 @@ impl TracedE {
     /// How many formals run: one for a curve, two for a surface.
     pub fn formals(&self) -> usize {
         self.body.n_formals()
+    }
+
+    /// The followed curve the body stands for (#398 F), where it is one's.
+    pub fn followed(&self) -> Option<usize> {
+        (!self.pose.is_empty()).then(|| self.args[0].i())
+    }
+
+    /// The point a frame the drawing moves holds and the body traces (`Sketch::draw_held`), where
+    /// it traces one: its three numbers along the frame's axes are columns after the curve's.
+    pub fn held(&self) -> Option<usize> {
+        self.followed().and(self.args.get(1)).map(|p| p.i())
     }
 
     /// Each formal's interval as written, in order; a curve's second none (`[0, 0]`): what a
@@ -1228,13 +1244,19 @@ impl MeshingE {
 impl TracedE {
     /// A traced body goes where everything its component was given came along (#326).
     pub fn remapped(&self, map: &Remap) -> Option<TracedE> {
-        let TracedE { body, args, values, over, home, name, class } = self;
+        let TracedE { body, args, values, over, home, pose, name, class } = self;
+        // a followed point's body is the whole drawing's, and travels unlowered as its curve does
+        let body = match pose.is_empty() {
+            true => body.clone(),
+            false => crate::traced::Body { flat: Vec::new() },
+        };
         Some(TracedE {
-            body: body.clone(),
+            body,
             args: renumbered_all(map, args)?,
             values: values.clone(),
             over: over.clone(),
             home: *home,
+            pose: Vec::new(),
             name: name.clone(),
             class: class.clone(),
         })
@@ -1286,4 +1308,4 @@ crate::record!(SolidE { def, name, class, written, material, binding });
 crate::choice!(SolidRequirement { Inside, Fits { gap }, Clear { gap } });
 crate::record!(SurfaceE { solid, edge, span, name, class });
 crate::record!(Sweep { over, motion, declared });
-crate::record!(TracedE { body, args, values, over, home, name, class });
+crate::record!(TracedE { body, args, values, over, home, pose, name, class });

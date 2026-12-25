@@ -30,8 +30,8 @@ pub(in crate::program) fn solid_claims(
                     diags.push(Diag::within(Code::E040, c.formal.span, st.id, format!(
                         "a claim over the roll of `{n}` reads the solids placed under it, and \
                          turns no geometry a claim measures: write the frame's value over a \
-                         declared parameter (`param t: Angle over (a, b)`, `fix(value == t) {n}`) \
-                         and claim over `t`", n = over.name())));
+                         declared parameter (`param t: Angle over (a, b)`, `{}`) and claim \
+                         over `t`", tied(sk, over.motion(), over.name()), n = over.name())));
                 } else {
                     swept.extend(c.measured.iter().map(|&k| (k, over.clone())));
                 }
@@ -213,15 +213,34 @@ fn solid_claim(
             diags.push(Diag::within(Code::W117, o.span, st.id, format!(
                 "`{}` stands still through this claim: it is read at an instant of `{frame}`, and \
                  a claim over `{f}` turns only what is placed under `{f}`.  To run frames \
-                 together, write each one's value over one declared parameter (`param t: Angle \
-                 over (a, b)`, then `fix(value == t) {frame}`), draw each solid at its frame \
+                 together, state each one's value over one declared parameter in place of its \
+                 ratio (`param t: Angle over (a, b)`, then `{}`), draw each solid at its frame \
                  (`s := x at {frame}`) and claim over `t`",
-                s.name, f = sweep.name())));
+                s.name, tied(sk, Some(motion), frame), f = sweep.name())));
         }
     }
     sk.solid_claims.push(crate::model::SolidClaim::new(requirement, ends[0], ends[1],
         over.cloned(), st.id.0));
     map.record(st, Made::Gauge);
+}
+
+/// The statement tying joint node `m`, of the frame `name`, to a declared `t` as the roll turns
+/// it: its value where it has moved at `t` (#398 D).
+fn tied(sk: &Sketch, m: Option<u32>, name: &str) -> String {
+    use crate::model::MotionDef;
+    let value = match m.map(|m| &sk.motions[m as usize].def) {
+        Some(MotionDef::Rotation { ratio, .. } | MotionDef::Turn { ratio, .. }
+             | MotionDef::Joint { ratio, .. }) if *ratio != 0.0 => match *ratio {
+            1.0 => "t".to_string(),
+            -1.0 => "-t".to_string(),
+            r => format!("{} * t", crate::syntax::num(r)),
+        },
+        Some(MotionDef::Translation { advance, .. } | MotionDef::Joint { advance, .. }) => {
+            format!("{}{} * t / 360deg", crate::syntax::num(*advance), sk.units.name())
+        }
+        _ => "t".to_string(),
+    };
+    format!("fix(value == {value}) {name}")
 }
 
 /// **A curve said to lie on a face** (#1394): `score in plate.body.far`, stated or claimed, put
@@ -304,7 +323,8 @@ fn sweep_of_claim(
     let framed = res.lookup(&c.formal).is_some_and(|e| e.kind == crate::model::EntKind::Frame);
     let motion = match framed {
         false => None,
-        true => match crate::program::motions::reading(sk, res, &c.formal, c.seen_from.as_ref(), None) {
+        true => match crate::program::motions::reading(sk, res, &c.formal,
+            crate::program::motions::Seen::from(c.seen_from.as_ref()), None) {
             Ok(m) => Some(EntRef::new(crate::model::EntKind::Motion, m)),
             Err(message) => {
                 say(Code::E040, c.formal.span, message);
