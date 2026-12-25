@@ -1336,6 +1336,15 @@ pub fn operator_text(kind: CKind, args: &[Option<Arg>]) -> String {
     if let Some(text) = rate_text(kind, args) {
         return text;
     }
+    // two links a chain runs on through are written as the joint, in the order the walk takes
+    // them: an infix says a tangency that may double back (0.273)
+    if let (CKind::TangentArcsAt | CKind::RunsOn | CKind::RunsOn3,
+            [Some(Arg::Ref(a)), Some(Arg::Ref(b)), at]) = (kind, args) {
+        let (a, b) = (super::ref_text(a), super::ref_text(b));
+        let entered = matches!(at, Some(Arg::Word(w)) if w == "start" || w == "p1");
+        let (from, into) = if entered { (b, a) } else { (a, b) };
+        return format!("{from} -> tangent {into}");
+    }
     let spec = kind.spec();
     let mut ents: Vec<String> = Vec::new();
     let mut parens: Vec<String> = Vec::new();
