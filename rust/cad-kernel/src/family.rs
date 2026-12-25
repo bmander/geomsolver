@@ -928,6 +928,14 @@ impl Sheet {
                     let again = self.searched(p,within.min(found.1),HELD_STARTS);
                     if again.1 < found.1 { found = again }
                 }
+                // (a layered wall's foot off `p` sought from every place its grid comes near: the
+                // four nearest may all lie on the layer `p` is not on. #1121: 5.5e-2 off a point
+                // lying on the tapered thread's wall, its normal turned about, and the judge of the
+                // thread's whole turn read a face facing in that faces out)
+                if self.layered && found.1 > on {
+                    let again = self.searched_layers(p,found.1);
+                    if again.1 < found.1 { found = again }
+                }
                 match warm { Some(w) if w.1 < found.1 => w,_ => found }
             }
         };
@@ -939,6 +947,28 @@ impl Sheet {
     fn inside(&self,[u,s]: Uv) -> bool {
         let [a,b] = self.span();
         (self.closed || (u > 0. && u < 1.)) && (self.ring || (s > a && s < b))
+    }
+    /// `searched` from each place the wall comes near `p`, for a wall that passes beside itself: of
+    /// every piece whose box is within `within` of it, each grid point nearer `p` than its
+    /// neighbours in the piece, settled, and the nearest kept.
+    fn searched_layers(&self,p: V,within: f64) -> (Uv,f64) {
+        let mut best = ([0.;2],f64::INFINITY);
+        for (b,sp) in self.boxes.iter().zip(&self.stations.spans) {
+            let gap: V = std::array::from_fn(|i| (b.0[i]-p[i]).max(p[i]-b.1[i]).max(0.));
+            if norm(gap)*(1.-1e-12) > within { continue }
+            let station = |k: usize| sp[0]+(sp[1]-sp[0])*k as f64/4.;
+            let off: [[f64;17];5] = std::array::from_fn(|k| {
+                let n = self.numbers(station(k));
+                std::array::from_fn(|i| distance(self.at(&n,i as f64/16.).0,p))
+            });
+            for k in 0..5usize { for i in 0..17usize {
+                let beside = |a: usize| off[a][i.saturating_sub(1)..=(i+1).min(16)].iter().all(|&d| d >= off[k][i]);
+                if !(k.saturating_sub(1)..=(k+1).min(4)).all(beside) { continue }
+                let foot = self.settled(p,[i as f64/16.,station(k)]);
+                if foot.1 < best.1 { best = foot }
+            } }
+        }
+        best
     }
     /// `inverse`'s search: the nearest `starts` of the grid, read no farther than `within` (where
     /// a foot that near is in hand), each settled and the nearest kept. (A wall passing within a

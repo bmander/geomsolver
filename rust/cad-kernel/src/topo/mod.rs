@@ -915,11 +915,22 @@ impl Brep {
             let co = &mut self.faces[fi].loops[li][at];
             co.reversed = false;
             co.pcurve = Pcurve::Line {a,b};
+            self.measure_pole(fi,li,at);
         } else if apart {
             self.edges.push(Edge {curve:EdgeCurve::Degenerate,t:[0.,gap],v:[v,v],tol:0.});
             let e = EdgeId::new(self.edges.len()-1);
             self.faces[fi].loops[li].insert(k+1,Coedge {edge:e,reversed:false,pcurve:Pcurve::Line {a,b}});
+            self.measure_pole(fi,li,k+1);
         }
+    }
+
+    /// The pole edge at `at` of face `fi`'s loop `li`, laid or moved along its pole, off its vertex as
+    /// measured (`standing`): a file's sheet collapses there only to its own tolerance (#993).
+    fn measure_pole(&mut self,fi: usize,li: usize,at: usize) {
+        let use_ = self.faces[fi].loops[li][at].clone();
+        let gap = self.standing(FaceId::new(fi),&use_);
+        let e = &mut self.edges[use_.edge.index()];
+        e.tol = e.tol.max(gap);
     }
     /// Where a placement by `m` puts it: moved, or reflected where `m` reflects (`Rigid::reflects`).
     pub fn placed(&self,m: &Rigid) -> Result<Brep,KernelError> {
@@ -1463,9 +1474,9 @@ impl Brep {
     /// operation). What `step::write` states and `tests/step_roundtrip.rs` holds a file to.
     pub fn standing(&self,fi: FaceId,u: &Coedge) -> f64 {
         let (f,e) = (&self.faces[fi.index()],&self.edges[u.edge.index()]);
-        let EdgeCurve::Curve(c) = &e.curve else { return 0. };
         let mut ts: Vec<f64> = (0..=64).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/64.).collect();
-        ts.extend(c.breaks(e.t));
+        // (a pole's edge read against its vertex: a file's sheet may collapse there only to 1e-5)
+        if let EdgeCurve::Curve(c) = &e.curve { ts.extend(c.breaks(e.t)); }
         if let Pcurve::Curve(pc) = &u.pcurve { ts.extend(pc.breaks(e.t)); }
         // (and halfway between each two: an edge may stand off its face at a spike between its
         // knots, `creased.sv`'s 2e-5 where its knots read 4e-6)

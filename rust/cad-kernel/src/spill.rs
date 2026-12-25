@@ -458,7 +458,7 @@ pub(crate) fn flat_beyond(b: &Beyond, tol: f64) -> Result<Brep,KernelError> {
         let (t, [pa, pb]) = frame_at(u);
         if along { pulled(t, pa, cut_cached(u), v) } else { pulled(t, pa, pb, v) }
     };
-    let bar = tol.max(1e-7 * (size + norm(q[0])));
+    let bar = tol.max(1e-7 * size);
     let (net, net_err) = fit_net(&flat, 3, 3, 64, 4, tol).ok_or_else(|| KernelError::failed("the flat beyond the seam could not be fitted"))?;
     if net_err > bar {
         return Err(KernelError::failed(format!("the flat beyond the seam misses its fit by {net_err:e}")));
@@ -616,10 +616,10 @@ pub(crate) fn round_beyond(b: &Beyond, tol: f64) -> Result<(Brep, Vec<(V, V)>),K
             }
         }
     }
-    let bar = tol.max(1e-7 * (size + norm(q[0])));
+    let bar = tol.max(1e-7 * size);
     let canal = |u: f64, v: f64| { let (c, e) = frame_at(u); add(c, scale(crate::util::space::slerp(e[0], e[1], v), r)) };
     let super::fillet::Canal { net, err: net_err, .. } =
-        super::fillet::canal_fitted(&|u| { let (c, e) = frame_at(u); (c, e, r) }, tol, size + norm(q[0]), &[])
+        super::fillet::canal_fitted(&|u| { let (c, e) = frame_at(u); (c, e, r) }, tol, size, &[])
             .ok_or_else(|| KernelError::failed("the canal beyond the seam could not be fitted"))?;
     if net_err > bar {
         return Err(KernelError::failed(format!("the canal beyond the seam misses its fit by {net_err:e}")));
