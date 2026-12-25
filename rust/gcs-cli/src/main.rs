@@ -1122,6 +1122,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 settled: solved, solid_claims: !opts.no_check, ..DiagnoseOptions::default()
             })
         }));
+    // the claims about solids, and the curves said to lie on one's face, a quick run leaves
+    let unjudged = sk.solid_claims.len() + sk.on_faces.len();
     // read at the solved pose, before anything below builds or exports
     let components = opts.components.then(|| gcs_core::boundary::classify(&e, &sk));
 
@@ -1228,8 +1230,13 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             for v in &d.solid_claims {
                 println!("  {}", gcs_core::report::solid_claim_text(v));
             }
-            if opts.no_check && !sk.solid_claims.is_empty() {
-                println!("  {}", gcs_core::report::solid_claims_unjudged_text(sk.solid_claims.len()));
+            // each curve said to lie on a face (#1394): a claim answered, a statement said where
+            // it does not hold
+            for v in d.on_faces.iter().filter(|v| v.on.claim || v.holds() != Some(true)) {
+                println!("  {}", gcs_core::report::on_face_text(sk.units, v));
+            }
+            if opts.no_check && unjudged > 0 {
+                println!("  {}", gcs_core::report::solid_claims_unjudged_text(unjudged));
             }
             // each meshing's contact over its phase, in the core's words (#283)
             for i in 0..sk.meshings.len() {
@@ -1296,6 +1303,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     }
     // the cut list (#940), read where the solve landed
     let mut code = if solved || (opts.allow_unsolved && opts.solve_to.is_none()) { 0 } else { 2 };
+    // a curve stated on a face it is off is a drawing that is not what it says (#1394)
+    if solved && d.as_ref().is_some_and(|d| d.on_faces.iter().any(|v| v.broken())) {
+        code = 1;
+    }
     let cut = opts.parts.then(|| gcs_core::stock::cut_list(&sk));
     match &cut {
         Some(Ok(parts)) if !opts.json => {
@@ -1436,6 +1447,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                     match gcs_core::gltf::checked_glb(&sk, &which, gcs_core::solid::ApproximationPolicy::Mesh) {
                         Ok(bytes) => {
                             for &i in &which { say_unbuilt(&sk, i, path, &said); }
+                            // a mark the file does not carry (#1394)
+                            for unmarked in gcs_core::brep::export::unmarked(&sk, &which) {
+                                eprintln!("solventc: {path}: {unmarked}");
+                            }
                             if let Err(err) = cad::output::write(path, &bytes) {
                                 eprintln!("solventc: {err}"); code = 1;
                             }
@@ -1562,8 +1577,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 doc.set("notes", Json::Arr(vec![Json::Str(note.clone())]));
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
-            if opts.no_check && d.is_some() && !sk.solid_claims.is_empty() {
-                doc.set("solidClaimsUnjudged", Json::Int(sk.solid_claims.len() as i64));
+            if opts.no_check && d.is_some() && unjudged > 0 {
+                doc.set("solidClaimsUnjudged", Json::Int(unjudged as i64));
             }
             doc
         }),

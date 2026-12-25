@@ -4,14 +4,6 @@ use super::*;
 use Generator::*;
 use SeamKind::*;
 
-fn open(net: &Network) -> Vec<EndUse> {
-    net.ends
-        .iter()
-        .flatten()
-        .enumerate()
-        .filter_map(|(k, e)| e.is_none().then_some(EndUse::at(k, 0)))
-        .collect()
-}
 fn reverse(p: &mut [Seam]) {
     p.reverse();
     for s in p {
@@ -74,7 +66,8 @@ impl Envelope<'_> {
     // A duplicate may have one sewn end if it is a standalone pinch.
     fn unify(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network) -> Result<Network, KernelError> {
         let mut remove = Vec::new();
-        let half: Vec<_> = open(&net)
+        let half: Vec<_> = net
+            .open_ends()
             .into_iter()
             .filter(|u| net.ends[u.arc][!u.last as usize].is_some())
             .collect();
@@ -148,15 +141,7 @@ impl Envelope<'_> {
         remove.dedup();
         net.vertices
             .retain(|(_, fan)| !fan.iter().any(|u| remove.binary_search(&u.arc).is_ok()));
-        for (_, fan) in &mut net.vertices {
-            for u in fan {
-                u.arc -= remove.partition_point(|&i| i < u.arc);
-            }
-        }
-        for i in remove.into_iter().rev() {
-            paths.remove(i);
-        }
-        Network::assemble(paths, net.vertices)
+        Network::without(paths, net.vertices, &remove)
     }
 }
 
@@ -177,7 +162,7 @@ impl Envelope<'_> {
         paths: &[Vec<Seam>],
         net: &Network,
     ) -> Option<(Vec<Vec<Seam>>, Vec<Star>)> {
-        let tips = open(net);
+        let tips = net.open_ends();
         for &u in &tips {
             let a = end_seam(paths, u);
             if a.kind != Smooth {
@@ -219,7 +204,7 @@ impl Envelope<'_> {
             *paths = net.clipped(paths)?;
         }
         loop {
-            let tips = open(&net);
+            let tips = net.open_ends();
             let Some((more, stars)) = tips.iter().find_map(|&u| {
                 self.cap_loop(paths, &tips, u)
                     .or_else(|| self.cap_loop(paths, &tips, u.other()))
@@ -232,7 +217,7 @@ impl Envelope<'_> {
             *paths = net.clipped(paths)?;
         }
         let reach = self.size * 5e-5;
-        let tips = open(&net);
+        let tips = net.open_ends();
         let mut stars = vec![];
         let aligned = |s: Seam, p: V| {
             let d = sub(p, s.point);
@@ -269,13 +254,23 @@ impl Envelope<'_> {
                         {
                             continue;
                         }
-                        if !matches!(
-                            [a.kind, b.kind, c.kind],
-                            [Boundary, Boundary, Crossing]
-                                | [Boundary, Crossing, Boundary]
-                                | [Boundary, Tangent, Cap]
-                                | [Boundary, Cap, Tangent]
-                        ) {
+                        // One cap and two edge sweeps may meet at the
+                        // common material vertex. Use only the cap-first
+                        // ordering. The edge/edge tie requires a shared
+                        // source vertex, even across a periodic cut.
+                        let corner = matches!([l, r, b.sides[1].generator],
+                            [Start(_) | End(_), Edge(i), Edge(j)] if i != j)
+                            && b.kind == Boundary
+                            && c.kind == Boundary;
+                        if !corner
+                            && !matches!(
+                                [a.kind, b.kind, c.kind],
+                                [Boundary, Boundary, Crossing]
+                                    | [Boundary, Crossing, Boundary]
+                                    | [Boundary, Tangent, Cap]
+                                    | [Boundary, Cap, Tangent]
+                            )
+                        {
                             continue;
                         }
                         let Some(j) = self.junction(&[a, b, c], reach) else {
@@ -344,7 +339,7 @@ impl Envelope<'_> {
         }
         net = Network::assemble(paths, net.vertices)?;
         *paths = net.clipped(paths)?;
-        for u in open(&net) {
+        for u in net.open_ends() {
             if end_seam(paths, u).kind != Boundary {
                 continue;
             }
@@ -408,7 +403,8 @@ impl Envelope<'_> {
         let [Edge(_), Edge(_)] = s.sides.map(|h| h.generator) else {
             return None;
         };
-        let near: Vec<_> = open(net)
+        let near: Vec<_> = net
+            .open_ends()
             .into_iter()
             .filter(|&v| v.arc != u.arc && norm(sub(s.point, get(v).point)) < reach)
             .collect();
@@ -531,7 +527,7 @@ impl Envelope<'_> {
         mut net: Network,
     ) -> Result<Network, KernelError> {
         let mut groups = std::collections::BTreeMap::new();
-        for mut u in open(&net) {
+        for mut u in net.open_ends() {
             let s = end_seam(paths, u);
             if s.kind != Tangent {
                 continue;
@@ -609,14 +605,7 @@ impl Envelope<'_> {
                     &mut paths[v.arc],
                     path[n..].iter().rev().copied().collect(),
                 );
-                net.vertices.push((
-                    Junction {
-                        sectors: s.sides.to_vec(),
-                        gap: norm(sub(s.sides[0].point, s.sides[1].point)),
-                        point: s.point,
-                    },
-                    vec![u, v.other()],
-                ));
+                net.vertices.push((Junction::at(s), vec![u, v.other()]));
             } else if l * r < 0. {
                 let mut candidates = net.vertices.iter().enumerate().filter_map(|(k, (p, fan))| {
                     let &[x] = fan.as_slice() else {
