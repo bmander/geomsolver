@@ -146,7 +146,7 @@ points; then those points are ordinary.
 one built from the solved `att` later. The field is private to the model, so the compiler finds
 any reader that does not. The memo keys (`solid/document.rs`'s solid reads,
 `renderer::document::inputs`) key on the accessor's value. The elaboration-time parallelism
-checks — `against` in `program/solids/claims.rs`, E084 in `program/solids.rs`, E061 in
+checks — `against` in `program/solids/claims.rs`, E061 in
 `constraints.rs` — stay as they are for fixed attitudes and become post-solve (E065) for solved
 ones.
 

@@ -74,7 +74,7 @@ fn a_rounded_racks_envelope_takes_no_span_at_its_rounds_ends() {
             let read = Screwed::read(&[walk], normal.z, [-15., 15.], world, &program).expect("a rack's screw");
             let tip = rack.pitch() + rack.ha;
             let near = |p: V| (p[0].hypot(p[1]) - tip).max(p[2].abs() - 5.);
-            match screwed("space", &read, [-60., 60.], &near, None, &say) {
+            match screwed("space", &read, [-60., 60.], &near, None, &|_| String::new(), &say) {
                 Ok(fitted) => { assert!(fitted.error < 1.125e-4); most = most.max(fitted.sheet.rows) }
                 Err(why) => refused.push(format!("{teeth} teeth, {hf} deep, {off:e} off: {}", why.message)),
             }
@@ -111,7 +111,7 @@ fn a_rack_cuts_a_hoop_thinner_than_any_spacing_of_its_heights() {
     // how far from the axis the sheet runs, its profile's prism over heights -8 to 2
     let laid = |near: &(dyn Fn(V) -> f64 + Sync)| -> f64 {
         let fitted = sheet("space", std::slice::from_ref(&walk), std::slice::from_ref(&convex), [-8., 2.], world, &program,
-            [-60., 60.], near, None, &say).unwrap_or_else(|why| panic!("{}", why.message));
+            [-60., 60.], near, None, &|_| String::new(), &say).unwrap_or_else(|why| panic!("{}", why.message));
         fitted.sheet.points.iter().map(|p| p[0].hypot(p[1])).fold(0., f64::max)
     };
     let disc = |p: V| (p[0].hypot(p[1]) - 20.).max((p[2] + 3.).abs() - 3.);

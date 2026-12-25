@@ -60,7 +60,8 @@ pub enum RowKind {
     Kernel(usize),
     /// A point a motion carries (`screw::Reading::Carried`, its constants the motion's steps).
     Carried,
-    /// A point on a spline over points in space (#363 S3): `X − Σ Rᵢ(u)·Pᵢ`, its columns
+    /// A point on a spline over points in space (#363 S3), or in the plane it is drawn in, two
+    /// coordinates a point (#339 D6): `X − Σ Rᵢ(u)·Pᵢ`, its columns
     /// `[u, P₀ … Pₙ₋₁, X]`, its constants the knot vector and the weights (`spline_res`,
     /// `spline_jets`).
     Spline,
@@ -96,7 +97,8 @@ impl RowKind {
         match self {
             RowKind::Kernel(k) => KERNELS[k],
             RowKind::Carried => screw::kernel(screw::Reading::Carried, n_par, n_const),
-            RowKind::Spline => Kernel { name: "spline_point3", n_res: 3, n_par, n_const,
+            RowKind::Spline => Kernel { name: "spline_point", n_res: spline_dim(n_par, n_const),
+                n_par, n_const,
                 degree: 1, res: spline_res, jac: spline_jac, const_jac: None, form: None },
             RowKind::Number => number_kernel(n_par, n_const),
             RowKind::Curve => Kernel { name: "point_on_drawn", n_res: 3, n_par, n_const,
@@ -139,7 +141,7 @@ impl RowKind {
     /// How it is written in the encoding: a kernel's id, `-1` a carried point, `-2` a point on a
     /// spline, `-3` a placed number, `-4` a point on a curve drawn in a plane, `-5` on a curve
     /// traced in space.
-    fn code(self) -> f64 {
+    pub(crate) fn code(self) -> f64 {
         match self {
             RowKind::Kernel(k) => k as f64,
             RowKind::Carried => -1.0,
@@ -167,24 +169,37 @@ impl Row {
     pub fn n_res(&self) -> usize {
         match self.kind {
             RowKind::Kernel(k) => KERNELS.get(k).map_or(0, |kn| kn.n_res),
-            RowKind::Carried | RowKind::Spline | RowKind::Curve | RowKind::Traced => 3,
+            RowKind::Spline => spline_dim(self.cols.len(), self.consts.len()),
+            RowKind::Carried | RowKind::Curve | RowKind::Traced => 3,
             RowKind::Number => 1,
         }
     }
 }
 
-/* -- a spline over points in space -------------------------------------------------------- */
+/* -- a spline over points in space, or in a plane ----------------------------------------- */
 
-/// A spline row's widths read back: its control points' count, or `None` where the columns and
-/// constants describe no spline (`[u, P×n, X]` and `knots(n + DEGREE + 1) ++ weights(n)`).
-fn spline_shape(n_par: usize, n_const: usize, k: &[f64]) -> Option<usize> {
+/// A spline row's widths read back: how many coordinates its points have, three in space and two
+/// in a plane, or none where the widths are no spline's (`[u, P×n, X]` and
+/// `knots(n + DEGREE + 1) ++ weights(n)`).
+fn spline_dim(n_par: usize, n_const: usize) -> usize {
+    let n = n_const.saturating_sub(crate::curve::DEGREE + 1) / 2;
+    if n_const != 2 * n + crate::curve::DEGREE + 1 {
+        return 0;
+    }
+    [2, 3].into_iter().find(|d| d * (n + 1) + 1 == n_par).unwrap_or(0)
+}
+
+/// A spline row read back: its control points' count and their coordinates', or `None` where the
+/// columns and constants describe no spline.
+pub(crate) fn spline_shape(n_par: usize, n_const: usize, k: &[f64]) -> Option<(usize, usize)> {
     use crate::curve::{knots_valid, weights_valid, DEGREE};
-    let n = n_par.checked_sub(4)? / 3;
-    if 3 * n + 4 != n_par || n_const != 2 * n + DEGREE + 1 {
+    let dim = spline_dim(n_par, n_const);
+    if dim == 0 || k.len() != n_const {
         return None;
     }
+    let n = (n_const - DEGREE - 1) / 2;
     let (knots, weights) = k.split_at(n + DEGREE + 1);
-    (knots_valid(knots, n) && weights_valid(weights, n)).then_some(n)
+    (knots_valid(knots, n) && weights_valid(weights, n)).then_some((n, dim))
 }
 
 /// The rational basis at `u`, on the span `u` falls in: the first control point it reads and
@@ -204,13 +219,15 @@ fn spline_basis(n: usize, k: &[f64], u: f64) -> (usize, [[f64; 4]; crate::curve:
 fn spline_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
     let (n_par, n_const) = crate::kernels::curve_widths(n, v, k);
     for i in 0..n {
-        let (v, k, r) = (&v[i * n_par..(i + 1) * n_par], &k[i * n_const..(i + 1) * n_const],
-                         &mut r[3 * i..3 * i + 3]);
-        let Some(m) = spline_shape(n_par, n_const, k) else { r.fill(f64::NAN); continue };
+        let (v, k) = (&v[i * n_par..(i + 1) * n_par], &k[i * n_const..(i + 1) * n_const]);
+        let d = spline_dim(n_par, n_const);
+        let r = &mut r[d * i..d * (i + 1)];
+        let Some((m, _)) = spline_shape(n_par, n_const, k) else { r.fill(f64::NAN); continue };
         let (first, rb) = spline_basis(m, k, v[0]);
-        for t in 0..3 {
-            let on: f64 = rb.iter().enumerate().map(|(a, w)| w[0] * v[1 + 3 * (first + a) + t]).sum();
-            r[t] = v[1 + 3 * m + t] - on;
+        for t in 0..d {
+            let on: f64 = rb.iter().enumerate()
+                .map(|(a, w)| w[0] * v[1 + d * (first + a) + t]).sum();
+            r[t] = v[1 + d * m + t] - on;
         }
     }
 }
@@ -219,17 +236,18 @@ fn spline_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let (n_par, n_const) = crate::kernels::curve_widths(n, v, k);
     for i in 0..n {
         let (v, k) = (&v[i * n_par..(i + 1) * n_par], &k[i * n_const..(i + 1) * n_const]);
-        let j = &mut j[3 * n_par * i..3 * n_par * (i + 1)];
+        let d = spline_dim(n_par, n_const);
+        let j = &mut j[d * n_par * i..d * n_par * (i + 1)];
         j.fill(0.0);
-        let Some(m) = spline_shape(n_par, n_const, k) else { j.fill(f64::NAN); continue };
+        let Some((m, _)) = spline_shape(n_par, n_const, k) else { j.fill(f64::NAN); continue };
         let (first, rb) = spline_basis(m, k, v[0]);
-        for t in 0..3 {
+        for t in 0..d {
             let row = &mut j[t * n_par..(t + 1) * n_par];
             for (a, w) in rb.iter().enumerate() {
-                row[0] -= w[1] * v[1 + 3 * (first + a) + t];
-                row[1 + 3 * (first + a) + t] = -w[0];
+                row[0] -= w[1] * v[1 + d * (first + a) + t];
+                row[1 + d * (first + a) + t] = -w[0];
             }
-            row[1 + 3 * m + t] = 1.0;
+            row[1 + d * m + t] = 1.0;
         }
     }
 }
@@ -238,16 +256,16 @@ fn spline_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
 /// jet's offset — exact to the third order the basis carries, all the orders a polynomial span
 /// has.
 fn spline_jets(v: &[Jet], k: &[f64], r: &mut [Jet]) -> Option<()> {
-    let m = spline_shape(v.len(), k.len(), k)?;
+    let (m, d) = spline_shape(v.len(), k.len(), k)?;
     let u0 = v[0].0[0];
     let (first, rb) = spline_basis(m, k, u0);
     let du = v[0] - Jet::constant(u0);
-    for (t, out) in r.iter_mut().enumerate().take(3) {
-        let mut acc = v[1 + 3 * m + t];
+    for (t, out) in r.iter_mut().enumerate().take(d) {
+        let mut acc = v[1 + d * m + t];
         for (a, w) in rb.iter().enumerate() {
             let basis = ((Jet::constant(w[3] / 6.0) * du + Jet::constant(w[2] / 2.0)) * du
                 + Jet::constant(w[1])) * du + Jet::constant(w[0]);
-            acc = acc - basis * v[1 + 3 * (first + a) + t];
+            acc = acc - basis * v[1 + d * (first + a) + t];
         }
         *out = acc;
     }
@@ -637,7 +655,8 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
                 }
             }
             RowKind::Spline => {
-                spline_shape(n_cols, n_consts, consts)?;
+                // over points in space, where the body is traced
+                spline_shape(n_cols, n_consts, consts).filter(|&(_, d)| d == 3)?;
             }
             RowKind::Number => {
                 if !number_shape(n_cols, consts) {

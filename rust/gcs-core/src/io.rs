@@ -1216,7 +1216,13 @@ pub fn describe(c: &Constraint) -> String {
 /// culprit reads `corner distance(60) along` and a reader can find the statement (#43.16).
 /// The wording is still this function's: a front end supplies names and never composes the
 /// line, which is what keeps the app and the CLI describing one constraint one way.
+/// No key the elaborator made is in it (`vocab::public_words`): a called part's name and a
+/// dimension's text are held as they resolve.
 pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String {
+    crate::vocab::public_words(&described(c, name))
+}
+
+fn described(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) -> String {
     let claim = if c.claim { "claim " } else { "" };
     // **a defined word is read as it was written** (§9.9): `a horizontal b`, not the level its
     // body states — the statement a reader can find is the one in the word

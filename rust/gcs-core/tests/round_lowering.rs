@@ -602,7 +602,7 @@ fn bracket_cut_by(cut: &str) -> String {
 
 /// A refusal deep in an export (#881) is said at the document's statement that made the solid it
 /// names: a round's piece, at its round (`program::refusal_site`), not by its path through
-/// `std.rounds`' words (`b.#26.0.#….filled`).  A short slot across the crease, along it, ends
+/// `std.rounds`' words (`b.#26.u0.#….filled`).  A short slot across the crease, along it, ends
 /// each run on one of its round ends, which its section reaches past — into the slot between
 /// them, where neither run's end is the other's — which no construction builds yet.
 #[test]

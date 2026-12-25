@@ -618,12 +618,12 @@ pub unsafe extern "C" fn gcs_solid_exact(h: *mut Sketch, idx: i32, kind: i32, to
                     gcs_core::brep::export::step_marked(&exact, &marks, &s.solid_name(i), None, tolerance, &say)).map(String::into_bytes),
                 _ => gcs_core::brep::export::stl(s, i, &exact, tolerance, &say),
             }?;
-            // a sliver the solid holds, to be said beside the file (#836)
-            // and a mark its STEP does not carry (#1394)
+            // a sliver the solid holds (#836), a piece of it that holds no point (#993) and a mark
+            // its STEP does not carry (#1394), to be said beside the file
             let mut notes: Vec<String> = gcs_core::brep::export::slivers(s, i, &exact, tolerance)
-                .map(|x| x.message).into_iter().collect();
+                .map(|x| x.message).into_iter().chain(gcs_core::brep::export::empty_pieces_said(s, i)).collect();
             if kind == 0 { notes.extend(gcs_core::brep::export::unmarked(s, &[i])); }
-            Ok((bytes, notes.join("; ")))
+            Ok((bytes, notes.join(". ")))
         });
         let (made, note) = match made { Ok((bytes, note)) => (Ok(bytes), note), Err(e) => (Err(e), String::new()) };
         EXACT_NOTE.with(|n| *n.borrow_mut() = note);
@@ -639,7 +639,8 @@ thread_local! {
 }
 
 /// **What the last exact export on this thread says beside its file** (#836): a sliver its solid
-/// holds, in the core's words (`brep::export::slivers`), or empty where it holds none, the export
+/// holds, in the core's words (`brep::export::slivers`), and each piece of it that holds no point
+/// (`empty_pieces_said`, #993), or empty where it holds none, the export
 /// was refused or the note was read already. The file is written all the same; the page says this
 /// beside it.
 #[no_mangle]

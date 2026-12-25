@@ -107,6 +107,14 @@ impl Row<'_> {
                     return Err("rate row shape mismatch".into());
                 }
             }
+            // a spline's row has a form of its own, read at every place where it fits the buffers
+            // (#339 D6)
+            RowKind::Spline if self.cols.len() <= COLS => {
+                if crate::traced::spline_shape(self.cols.len(), self.consts.len(), self.consts)
+                    .is_none() {
+                    return Err("rate row shape mismatch".into());
+                }
+            }
             k if !cauchy => return Err(format!("a body that states a rate reads a point on {} \
                 in `initially {{ … }}` of a body marched over two formals alone",
                 if k == RowKind::Spline { "a spline" } else { "a curve the drawing has" })),

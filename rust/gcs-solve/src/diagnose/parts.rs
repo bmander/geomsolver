@@ -179,11 +179,38 @@ fn null_by_parts<'p>(
     if touch.is_empty() {
         return kept.collect();
     }
-    let (vs, on): (Vec<Vec<f64>>, Vec<Vec<f64>>) = touch.into_iter().unzip();
-    let m = Mat::from_vec(vs.len(), short.len(), on.concat()).transpose();
-    let combos = Mat::from_vec(vs.len(), n, vs.concat());
-    let found = Factored::of(&m, false).null;
-    kept.chain(found.iter().map(|c| normalized(combos.mul_t_vec(c)))).collect()
+    kept.chain(combined(touch, short.len(), n)).collect()
+}
+
+/// The combinations of `touch` — each a candidate and what it puts on the short rows — that put
+/// nothing on any of them.  **Cut into the pieces the candidates fall into over those rows**, as a
+/// part is (`pieces`): candidates reaching no row in common are never combined, and a drawing of
+/// many unrelated pieces each short of a row (every plane touching a cylinder where it stands
+/// square to one of its rows) was one matrix of all of them, the cube of the drawing.
+fn combined(touch: Vec<(Vec<f64>, Vec<f64>)>, short: usize, n: usize) -> Vec<Vec<f64>> {
+    let reaches: Vec<Vec<usize>> = touch.iter()
+        .map(|(_, on)| (0..short).filter(|&r| on[r] != 0.0).collect()).collect();
+    let comps = crate::graph::bipartite_components(&reaches, short);
+    let mut pieces: Vec<(Vec<usize>, Vec<usize>)> = vec![(Vec::new(), Vec::new()); comps.count];
+    for k in 0..touch.len() {
+        pieces[comps.comp_row[k]].0.push(k);
+    }
+    for r in 0..short {
+        pieces[comps.comp_col[r]].1.push(r);
+    }
+    let mut out = Vec::new();
+    for (vs, rows) in pieces.into_iter().filter(|(vs, _)| !vs.is_empty()) {
+        let on: Vec<f64> = rows.iter().flat_map(|&r| vs.iter().map(move |&k| (k, r)))
+            .map(|(k, r)| touch[k].1[r]).collect();
+        let found = Factored::of(&Mat::from_vec(rows.len(), vs.len(), on), false).null;
+        if found.is_empty() {
+            continue;
+        }
+        let all: Vec<f64> = vs.iter().flat_map(|&k| &touch[k].0).copied().collect();
+        let combos = Mat::from_vec(vs.len(), n, all);
+        out.extend(found.iter().map(|c| normalized(combos.mul_t_vec(c))));
+    }
+    out
 }
 
 /// The whole Jacobian's null space over its free columns, part by part: each vector `n_cols` long.

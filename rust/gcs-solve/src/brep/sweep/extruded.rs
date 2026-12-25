@@ -26,7 +26,8 @@ pub fn planar_sheet(cut: &SweptCut,near: Near,tolerance: Option<Tolerance>,say: 
         Err(e) => return Some(Err(ExportRefusal::at(Stage::Reach,e))),
     };
     let roll = cut.limits.map(f64::to_degrees);
-    Some(say.kernel(|say| crate::brep::swept::extruded::sheet(&cut.name,walks,&convex,extent,frame,&program,roll,near,tolerance,say))
+    Some(say.kernel(|say| crate::brep::swept::extruded::sheet(&cut.name,walks,&convex,extent,frame,&program,roll,near,tolerance,
+        &|tag| cut.face_name(cutter,tag),say))
         .map_err(ExportRefusal::from))
 }
 
@@ -46,5 +47,6 @@ pub fn screwed_sheet(cut: &SweptCut,near: Near,tolerance: Option<Tolerance>,say:
     let program = cut.family.in_frame(&frame,cut.scale)?;
     let screwed = crate::brep::swept::extruded::Screwed::read(walks,cutter.axis,extent,frame,&program)?;
     let roll = cut.limits.map(f64::to_degrees);
-    Some(say.kernel(|say| crate::brep::swept::extruded::screwed(&cut.name,&screwed,roll,near,tolerance,say)).map_err(ExportRefusal::from))
+    Some(say.kernel(|say| crate::brep::swept::extruded::screwed(&cut.name,&screwed,roll,near,tolerance,
+        &|tag| cut.face_name(cutter,tag),say)).map_err(ExportRefusal::from))
 }

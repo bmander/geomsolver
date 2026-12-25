@@ -341,9 +341,13 @@ pub enum Cut { Sector(sector::Sector),Whole(crate::brep::topo::Brep) }
 pub fn finish(cut: Cut,say: &Say) -> Result<Built,ExportRefusal> {
     let sector = match cut { Cut::Sector(sector) => sector,Cut::Whole(solid) => return Ok(Built::Whole(solid)) };
     let started = crate::clock::Instant::now();
-    let pattern = pattern::pattern(&sector.piece,sector.origin,sector.axis,sector.count,PATTERN_MATCH).at(Stage::Fuse)?;
+    let mut pattern = pattern::pattern(&sector.piece,sector.origin,sector.axis,sector.count,PATTERN_MATCH).at(Stage::Fuse)?;
     (say.stage)(&format!("turned the sector into {} copies: its sides faces {} and {}, their vertices matched within {:.1e} mm ({:?})",
         sector.count,pattern.sides[0],pattern.sides[1],pattern.matched,started.elapsed()));
+    // each copy's cut faces under the placement that stands there, as the body built whole names
+    // them (#212): turned with the sector they would all be the one placement's
+    let step = pattern.step;
+    pattern.rename(|k,name| if let Some(key) = sector.key_of(&name.solid,k,step) { name.place_under(key); });
     (say.mark)(Stage::Fuse);
     Ok(Built::Sector {sector,pattern})
 }
