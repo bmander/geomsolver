@@ -4,10 +4,10 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.319] A set whose body makes an arc or an axis is drawn.** `S := { p | t := point in std.front;
+**[0.324] A set whose body makes an arc or an axis is drawn.** `S := { p | t := point in std.front;
 k := arc(p, t, f); t coincident l; l tangent(at: t) k }`, the centres of the arcs that touch a line
 and end at a point, is drawn as its curve from a point on it, and so is a set placed by an `axis` its
-body makes. Through 0.318 the report said the body made one of its own, and nothing was drawn (#106).
+body makes. Through 0.323 the report said the body made one of its own, and nothing was drawn (#106).
 
 **[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
 seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve

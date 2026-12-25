@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.319 — December 2026**
+**Specification, Draft 0.324 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2337,7 +2337,7 @@ that is a curve it is drawn, by following it from `q`; where it is a surface in 
   order written; and for a body that makes geometry of its own, the way the same determinant gives
   over all it makes. Both move continuously with the drawing's numbers.
 - **What the body makes goes with it** **[0.292]**: points of its own, an arc or an axis
-  **[0.319]**, places on a drawn spline or curve, the foot a distance from another set is measured by. A place on a curve goes no further than
+  **[0.324]**, places on a drawn spline or curve, the foot a distance from another set is measured by. A place on a curve goes no further than
   the curve does: its ends are ends of the set.
 - **It is closed** where following it comes back to `q`. Otherwise it is open, and each end is where
   a bound or a turn (`ccw`) of the body stops it, or it runs on and is drawn as far as the drawing
