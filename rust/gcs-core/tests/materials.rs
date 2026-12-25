@@ -151,10 +151,10 @@ fn of_names_a_material() {
     let d = said(&disc("mm", "20mm", "5mm", " of nothing", STEEL));
     assert_eq!(d.iter().filter(|s| s.contains("nothing")).count(), 1, "{d:?}");
     assert!(d.iter().any(|s| s.starts_with("E101")), "{d:?}");
-    // `of` closes a class list as `in` does, where a class list is still read
-    let (e, d) = crate::common::lenient::read_legacy(&disc("mm", "20mm", "5mm",
-                                                           " class heavy of steel", STEEL));
-    assert!(e.ok() && d.is_empty(), "{d:?}");
+    // `of` closes a class list as `in` does, a class refused in a model or not
+    let e = gcs_core::program::elaborate(&crate::common::presented(&disc("mm", "20mm", "5mm",
+                                                      " class heavy of steel", STEEL)));
+    assert!(e.ok(), "{:?}", e.diags);
     let sk = &e.sketch;
     let i = solid(sk, "disc");
     assert_eq!(sk.solids[i].material.as_deref(), Some("steel"));

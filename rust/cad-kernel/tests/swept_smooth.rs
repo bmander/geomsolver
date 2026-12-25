@@ -384,6 +384,40 @@ fn a_piece_is_followed_through_the_instant_its_root_is_on_a_vertex() {
     assert!(passed >= 4,"{passed} roots over a vertex");
 }
 
+/// **A contact curve is followed at any instant between two stations** (`Smooth::threaded`, #1104):
+/// on the worm offset 29 mm, each curve alive at the stations either side of an instant read there
+/// from the nearer, an eighth, a quarter, near two fifths and half of the way along, its points
+/// evenly along it. One point of seven was lost at some of them, its search from where it stood
+/// creeping until its steps ran out, and the cut refused by the first sheet read at one.
+#[test]
+fn a_contact_curve_is_followed_at_any_instant_between_two_stations() {
+    use cad_kernel::swept::smooth::Followed;
+    let case = Spiroid {taper:5.,alpha:20.,off:29.,h:6.,ring:[40.,52.],phase:0.,teeth:30.};
+    let ([_,worm],path) = (case.solids(),case.path());
+    let read = Smooth::read(&worm,TOL).unwrap();
+    let lives = Lives::read(&read,&path,1.,TAU,24).unwrap();
+    let mut lost = Vec::new();
+    let mut followed = 0;
+    for period in [&lives.ahead,&lives.behind] {
+        for j in 1..period.states.len() {
+            let (a,b) = (&period.states[j-1],&period.states[j]);
+            for f in [0.125,0.145898033750315,0.25,0.381966011250105,0.5,0.618033988749895,0.75,0.875] {
+                let s = period.at[j-1]+f*(period.at[j]-period.at[j-1]);
+                let w = Twist::body(path.at(s).unwrap());
+                let near = if f <= 0.5 { a } else { b };
+                for (q,piece) in near.pieces.iter().enumerate().filter(|x| a.alive[x.0] && b.alive[x.0]) {
+                    let Held::Curve {..} = piece else { continue };
+                    match read.followed(near,q,&w) {
+                        Ok(Followed::Curve {..}) => followed += 1,
+                        other => lost.push(format!("piece {q} at {s}: {other:?}")),
+                    }
+                }
+            }
+        }
+    }
+    assert!(lost.is_empty(),"{} lost, {followed} followed: {:#?}",lost.len(),&lost[..lost.len().min(6)]);
+}
+
 /// **A piece with any point within the reach is read as reaching it** (`Smooth::reaching`, #1104):
 /// at every other station of a period, each piece read against the ring between radii 42 and 50 at
 /// a thousand points of it, one of them within: the piece is near the ring. A stretch was read at

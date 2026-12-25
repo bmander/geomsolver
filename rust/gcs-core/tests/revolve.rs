@@ -6,7 +6,8 @@
 //! the eye sees on the arc the profile's middle turns through (`turn_handle`, `turn_at`).
 
 use gcs_core::edit::{self, Kind};
-use gcs_core::overview::workspace::{turn_at, turn_handle, Projection};
+use gcs_core::model::End;
+use gcs_core::overview::workspace::{turn_at, turn_end_at, turn_handle, Projection};
 use gcs_core::program;
 use gcs_core::solid::ApproximationPolicy::Report;
 use gcs_core::syntax::BodyWord;
@@ -201,7 +202,7 @@ fn the_handle_runs_round_the_arc_and_reads_a_drag_back() {
     assert!(close(h.base, seen([12.0, 0.0, 4.0], az, el)), "{h:?}");
     assert!(close(h.tip.unwrap(), seen([0.0, 12.0, 4.0], az, el)), "{h:?}");
     assert!(close(*h.arc.first().unwrap(), h.base) && close(*h.arc.last().unwrap(), h.tip.unwrap()));
-    assert!((h.turn - 90.0).abs() < 1e-9);
+    assert!((h.turn.unwrap() - 90.0).abs() < 1e-9);
     // read back: the whole turns round nearest where the drag was, so carried back past the
     // start it turns the other way, and past a whole turn it stops
     let at = |p: [f64; 3], near: f64| turn_at(&e.sketch, &proj, ring, seen(p, az, el), near).unwrap();
@@ -213,7 +214,7 @@ fn the_handle_runs_round_the_arc_and_reads_a_drag_back() {
     // says so
     assert!(e.sketch.set_turn(ring, -90.0));
     let h = turn_handle(&e.sketch, &proj, ring).unwrap();
-    assert!(close(h.tip.unwrap(), seen([0.0, -12.0, 4.0], az, el)) && (h.turn + 90.0).abs() < 1e-9);
+    assert!(close(h.tip.unwrap(), seen([0.0, -12.0, 4.0], az, el)) && (h.turn.unwrap() + 90.0).abs() < 1e-9);
     // square on to the front the turn is seen edge on: nothing to drag
     let front = Projection::new(&e.sketch, -std::f64::consts::FRAC_PI_2, 0.0);
     assert!(turn_handle(&e.sketch, &front, ring).unwrap().tip.is_none());
@@ -294,6 +295,64 @@ ring := solid(std.solids.Revolution(\
     let got = refusals(&format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), \
         about: std.z, to: 0rad))\n"));
     assert!(got.iter().any(|(c, m)| c == "E080" && m.contains("turned nowhere")), "{got:?}");
+}
+
+/// **A turn that starts off its face is sized one end at a time** (#162 F6): no one number says
+/// `from: 30deg, to: 90deg`, so its handle gives both ends and the arc between them, a press
+/// chooses the nearer, the preview turns that end alone and the edit writes its text alone.
+#[test]
+fn a_turn_off_its_face_moves_one_end_and_keeps_the_other() {
+    let src = format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, da), \
+        about: std.z, from: 10deg * 3, to: 90deg))\n");
+    let mut e = build(&src);
+    let ring = e.map.ent_named("ring").unwrap().i();
+    let (az, el) = (0.6, 0.5);
+    let proj = Projection::new(&e.sketch, az, el);
+    let h = turn_handle(&e.sketch, &proj, ring).expect("seen from three quarters");
+    assert_eq!(h.turn, None);
+    assert!((h.ends[0].0 - 30.0).abs() < 1e-9 && (h.ends[1].0 - 90.0).abs() < 1e-9, "{h:?}");
+    // the middle (12, 0, 4) turned: its arc runs from the one end to the other
+    let at = |deg: f64| {
+        let a = deg.to_radians();
+        [12.0 * a.cos(), 12.0 * a.sin(), 4.0]
+    };
+    let close = |p: (f64, f64), q: (f64, f64)| (p.0 - q.0).hypot(p.1 - q.1) < 1e-9;
+    assert!(close(h.base, seen(at(30.0), az, el)) && close(h.tip.unwrap(), seen(at(90.0), az, el)));
+    assert!(close(h.ends[0].1.unwrap(), seen(at(30.0), az, el)), "{h:?}");
+    let read = |deg: f64| turn_at(&e.sketch, &proj, ring, seen(at(deg), az, el), 90.0).unwrap();
+    assert!((read(120.0) - 120.0).abs() < 1e-9 && (read(200.0) - 200.0).abs() < 1e-9);
+    for (deg, end) in [(30.0, End::From), (50.0, End::From), (70.0, End::To), (90.0, End::To),
+                       (-20.0, End::From), (150.0, End::To)] {
+        assert_eq!(turn_end_at(&e.sketch, ring, at(deg)), Some(end), "{deg}");
+    }
+    assert_eq!(turn_end_at(&e.sketch, ring, [0.0, 0.0, 9.0]), None, "on the axis");
+    // the preview: one end moved, never past the other nor more than round
+    assert!(e.sketch.set_turn_end(ring, End::To, 120.0));
+    assert!(near(volume(&e, "ring"), pappus(12.0, PI / 2.0), 2e-3), "{}", volume(&e, "ring"));
+    for (end, deg) in [(End::To, 30.0), (End::To, 10.0), (End::From, 121.0), (End::To, 391.0)] {
+        assert!(!e.sketch.set_turn_end(ring, end, deg), "{end:?} {deg}");
+    }
+    assert!(e.sketch.set_turn_end(ring, End::To, 390.0), "a whole turn");
+    // the edit: that end's text alone
+    let e = build(&src);
+    for (end, angle, wrote, turn) in [
+        (End::To, "120", "from: 10deg * 3, to: 120)", PI / 2.0),
+        (End::From, "-45deg", "from: -45deg, to: 90deg)", 0.75 * PI),
+        (End::From, "0deg", "from: 0deg, to: 90deg)", PI / 2.0),
+    ] {
+        let out = edit::set_turn_end(&e, &e.program, ring, end, angle);
+        assert_eq!(out.refused, None, "{angle}");
+        assert!(out.text.contains(wrote), "{angle}: {}", out.text);
+        assert!(near(volume(&build(&out.text), "ring"), pappus(12.0, turn), 2e-3), "{angle}");
+    }
+    let out = edit::set_turn_end(&e, &e.program, ring, End::To, "10deg");
+    assert!(out.refused.as_deref().is_some_and(|m| m.contains("the lesser roll")), "{out:?}");
+    // a turn from its face has the ends it says, and is previewed by its one number
+    let mut whole = build(&src.replace("from: 10deg * 3", "from: -90deg").replace("to: 90deg", "to: 0deg"));
+    let h = turn_handle(&whole.sketch, &proj, ring).unwrap();
+    assert!((h.turn.unwrap() + 90.0).abs() < 1e-9 && (h.ends[0].0 + 90.0).abs() < 1e-9
+        && h.ends[1].0 == 0.0, "{h:?}");
+    assert!(!whole.sketch.set_turn_end(ring, End::From, -45.0));
 }
 
 /// **A turned profile closes at its arcs' ends however small a part it is of its drawing** (#63): a
