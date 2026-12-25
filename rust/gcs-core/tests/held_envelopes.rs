@@ -146,7 +146,8 @@ r coincident f2
     for (point, name, want) in [("p", "f1", x1), ("r", "f2", x2)] {
         let i = envelope(&sk, name);
         let c = sk.constraints.iter().find(|c| c.kind == CKind::PointOnEnvelope && c.args[1].ent().i() == i).unwrap();
-        let place: Vec<f64> = (2..5).map(|s| sk.params[c.args[s].param() as usize].value).collect();
+        let mut place: Vec<f64> = (2..5).map(|s| sk.params[c.args[s].param() as usize].value).collect();
+        place[2] = place[2].to_radians(); // a contact's roll is in degrees
         let p = sk.world_point(c.args[0].ent().i());
         assert!(near(p, want, 1e-9), "{point}: {p:?} {want:?}");
         let parts = Parts::of(&sk, i).unwrap();
@@ -173,6 +174,7 @@ fn a_point_held_to_a_cone_sets_envelope_is_on_it() {
     let i = envelope(sk, "flank");
     let c = sk.constraints.iter().find(|c| c.kind == CKind::PointOnEnvelope).unwrap();
     let [u, v, t] = [2, 3, 4].map(|s| sk.params[c.args[s].param() as usize].value);
+    let t = t.to_radians();
     // the cone as the drawing has it: its apex, its spine, the lean
     let apex = sk.world_point(e.map.ent_named("cone.apex").unwrap().i());
     let ax = sk.world_point(e.map.ent_named("z").unwrap().i());
@@ -597,6 +599,6 @@ fn an_envelope_contact_starts_where_the_relations_place_its_source() {
         assert!(near(p, want, 1e-12), "{hint}: {p:?}");
         let c = sk.constraints.iter().find(|c| c.kind == CKind::PointOnEnvelope).unwrap();
         let roll = sk.params[c.args[4].param() as usize].value;
-        assert!(roll.abs() <= 30f64.to_radians(), "{hint}: {roll}");
+        assert!(roll.abs() <= 30.0, "{hint}: {roll}");
     }
 }

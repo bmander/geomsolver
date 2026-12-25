@@ -98,7 +98,8 @@ where a rule came from.
     otherwise (a datum the library draws after the document, anything not found) the frame's; a
     source that is itself a reading waits for that one. The gate is `tests/carried_frame.rs` and
     `tests/frames.rs`, their spellings changed and nothing else, and `tests/parameters.rs`
-    (`a_point_read_at_an_instant_is_held_where_its_frame_carries_it`).
+    (`a_point_read_at_an_instant_is_held_where_its_frame_carries_it`).  `x at(along: l) d` ([0.313])
+    is the same reading, its instant a length along a line ([frames.md](frames.md)).
   - **`over t in (a, b)`** after the operand that runs (`P::runs_over`, `syntax::RunsOver`):
     `envelope(tool over …)` and `meshing(f1, f2 over …)` an `AngularSpan` with `over` set
     (`AngularSpan::running`, the name the model's `Running` takes).  **[0.199]** (#737) a solid

@@ -24,10 +24,17 @@ For each file it gives:
   `tol_length`, the sum over edges of length times tolerance (mm², the area the edges' slack can
   sweep); the bounding box (exact geometry, no triangles, no tolerance added); and the volume,
   area and centre of mass;
-* `volume`/`area` at each integration precision: OCCT's fixed Gauss rule (`gauss`, what a call
-  with no tolerance gives) and its adaptive rule at relative tolerances 1e-6, 1e-8 and 1e-10;
-  the value reported is the finest's, `spread` the largest relative difference of the adaptive
-  ones from it, `gauss_err` the fixed rule's;
+* `volume` by OCCT's Gauss–Kronrod rule at relative tolerances 1e-7, 1e-9 and 1e-11
+  (`VolumePropertiesGK`), the finest that ends within `VOLUME_LIMIT` seconds, `spread_volume` how
+  far the one before it stands from it (the error OCCT says it reached, where the first alone
+  ended in time). OCCT's other adaptive rule (`VolumeProperties(shape, props,
+  eps)`, `adaptive_volume` at 1e-10) judges nothing: its steps can agree far from the volume (#63: 5e-8
+  off a turned part's closed form, saying 1e-15; 4.4e-5 off cadgenbench/204, its steps agreeing to
+  2.9e-7);
+* `area` by that other rule, OCCT having no Gauss–Kronrod one for areas, at 1e-6, 1e-8 and 1e-10:
+  the finest's, `spread_area` the largest relative difference of the others from it; and the centre
+  of mass by it. `gauss_err` is how far the fixed Gauss rule (`gauss`, a call with no tolerance)
+  stands from each;
 * the same file read **with healing on** (OCCT's default, `FromSTEP`), and `healed`, what healing
   changed: counts, validity, tolerances, measures (empty where nothing did), and its edges'
   `tol_length` (healing measures an edge's tolerance where it fixes its parameters);
@@ -37,6 +44,8 @@ For each file it gives:
 """
 import json
 import os
+import select
+import signal
 import subprocess
 import sys
 import time
@@ -47,6 +56,8 @@ sys.path.insert(0, HERE)
 import stepscan  # noqa: E402
 
 EPS = (1e-6, 1e-8, 1e-10)
+VOLUME_EPS = (1e-7, 1e-9, 1e-11)
+VOLUME_LIMIT = 900.0  # seconds a precision after the first may take
 NO_HEALING = "NoHealing"  # a sequence the STEP resource does not name: no operation runs
 KINDS = {"GeomAbs_Plane": "plane", "GeomAbs_Cylinder": "cylinder", "GeomAbs_Cone": "cone",
          "GeomAbs_Sphere": "sphere", "GeomAbs_Torus": "torus",
@@ -200,6 +211,39 @@ def measure(shape, adaptive=True):
     return out, centre
 
 
+def volumes(shape):
+    """`{eps: (volume, the relative error OCCT says it reached)}` by OCCT's Gauss–Kronrod rule, the coarsest first, up to the first precision
+    not done in `VOLUME_LIMIT` seconds. Each is measured in a child process, the shape its copy of
+    this one's: a call into OCCT cannot be stopped from Python."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    out = {}
+    for eps in VOLUME_EPS:
+        r, w = os.pipe()
+        child = os.fork()
+        if child == 0:
+            try:
+                g = GProp_GProps()
+                said = BRepGProp.VolumePropertiesGK_s(shape, g, eps, False, False, False, False,
+                                                      False)
+                os.write(w, f"{g.Mass()!r} {said!r}".encode())
+            finally:
+                os._exit(0)
+        os.close(w)
+        ready = select.select([r], [], [], VOLUME_LIMIT if out else None)[0]
+        got = os.read(r, 128) if ready else b""
+        os.close(r)
+        if not ready:
+            os.kill(child, signal.SIGKILL)
+        os.waitpid(child, 0)
+        if not ready:
+            break
+        if not got:
+            raise RuntimeError(f"OCCT cannot measure the volume at {eps}")
+        out[eps] = tuple(map(float, got.split()))
+    return out
+
+
 def rel(a, b):
     return abs(a - b) / abs(b) if b else abs(a - b)
 
@@ -295,13 +339,17 @@ def oracle(path, faces=False):
     t, rows = topology(shape, faces)
     out.update(t)
     m, centre = measure(shape)
-    v, a = m[EPS[-1]]
+    adaptive, a = m[EPS[-1]]
+    vs = volumes(shape)
+    (v, said), before = list(vs.values())[-1], [x for x, _ in vs.values()][:-1]
     out["volume"], out["area"], out["centre"] = v, a, list(centre)
-    out["spread_volume"] = max(rel(m[e][0], v) for e in EPS)
+    out["adaptive_volume"] = adaptive
+    out["spread_volume"] = rel(before[-1], v) if before else said
     out["spread_area"] = max(rel(m[e][1], a) for e in EPS)
     out["gauss_err_volume"] = rel(m["gauss"][0], v)
     out["gauss_err_area"] = rel(m["gauss"][1], a)
     out["precisions"] = {str(k): list(x) for k, x in m.items()}
+    out["volumes"] = {str(k): x for k, (x, _) in vs.items()}
     out["read_seconds"] = round(time.time() - clock, 2)
     # healing on: what it changes
     healed = read(path, healing=True)
@@ -315,8 +363,8 @@ def oracle(path, faces=False):
     for k in ("tol_edge", "tol_vertex"):
         if rel(h[k], t[k]) > 1e-9:
             changed[k] = [t[k], h[k]]
-    if rel(hv, v) > 1e-12:
-        changed["volume"] = rel(hv, v)
+    if rel(hv, adaptive) > 1e-12:  # (one rule's against the same rule's)
+        changed["volume"] = rel(hv, adaptive)
     if rel(ha, a) > 1e-12:
         changed["area"] = rel(ha, a)
     out["healed"] = changed
@@ -433,7 +481,7 @@ def run_corpus(root, jobs, timeout, only, files=None):
             p, _, start, _ = item
             killed = p.poll() is None and time.time() - start > timeout
             if killed:
-                p.kill()
+                os.killpg(p.pid, signal.SIGKILL)  # (and what it measures in)
                 p.wait()
             if p.poll() is not None:
                 running.remove(item)
@@ -446,7 +494,7 @@ def run_corpus(root, jobs, timeout, only, files=None):
         log = open(os.path.join(root, "oracle", f + ".log"), "w")
         p = subprocess.Popen([sys.executable, "-I", os.path.abspath(__file__), "--into",
                               os.path.join(root, "oracle", f), os.path.join(root, f)],
-                             stdout=log, stderr=subprocess.STDOUT)
+                             stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         running.append((p, f, time.time(), log))
     while running:
         reap()
@@ -475,7 +523,7 @@ def main():
         remap(corpus())
         return
     if args[:1] == ["--corpus"]:
-        jobs, timeout, only = 2, 1800.0, []
+        jobs, timeout, only = 2, 1800.0 + 2 * VOLUME_LIMIT, []
         rest = args[1:]
         while rest:
             a = rest.pop(0)

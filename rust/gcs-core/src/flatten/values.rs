@@ -115,6 +115,22 @@ pub(super) trait Names {
     /// measure, each as it is written and by what its name stands for (#993): `None` where one is
     /// no single face a solid lists, and why not where it cannot be decided.
     fn measured(&self, cond: &Cond, of: &[(String, String)]) -> Option<Result<bool, (Code, String)>>;
+    /// The faces `every b in of` runs over, by place among the lists kept (#993,
+    /// `every::List`), or why it is no set of them.
+    fn over(&self, of: &str) -> Result<usize, (Code, String)>;
+    /// `ask` with `name` standing for the face at place `k` of the list `over` — for the face the
+    /// set asks of, of a list that holds none — and nothing it reads kept.
+    fn bound_to(&self, name: &str, over: usize, k: usize, ask: &mut dyn FnMut());
+    /// Whether `name` is a face's already: the set's own, or an `every`'s this one stands in.
+    fn is_bound(&self, name: &str) -> bool;
+    /// Whether the condition `cond`, its numbers written in it, holds of every face of `over`
+    /// under the name `bound`, `text` as it is written: `None` where a solid it reads is not
+    /// built, or a face cannot be read.
+    fn every(&self, text: &str, bound: &str, over: usize, cond: &Cond) -> Option<bool>;
+    /// `every` where it cannot be read: how many faces `over` holds, and its answer kept, one no
+    /// pose changes.
+    fn count(&self, over: usize) -> usize;
+    fn fixed(&self, held: bool);
     /// The face a path runs on past (`a.side`, `pad.near.nonsense`), as it is written: a name that
     /// names no face, where what it begins with is one (#993).  `None` of any other name.
     fn past(&self, name: &str) -> Option<String>;
@@ -166,7 +182,7 @@ fn decide(
     use super::Truth;
     // a path past a face is no face: read as one it was among none, so `in` never held and
     // `not in` always did, in silence (#993)
-    if !matches!(c, Cond::And(..) | Cond::Or(..) | Cond::Not(_)) {
+    if !matches!(c, Cond::And(..) | Cond::Or(..) | Cond::Not(_) | Cond::Every { .. }) {
         let word = match c {
             Cond::Cmp(op, ..) => op.text(),
             Cond::Meets(..) => "meets",
@@ -189,6 +205,11 @@ fn decide(
             if matches!(c, Cond::And(..)) { Truth::And(p, q) } else { Truth::Or(p, q) }
         }
         Cond::Not(a) => Truth::Not(Box::new(decide(a, env, scope, names, next)?)),
+        Cond::Every { name, of, cond, text } => {
+            let held = every(text, name, of, cond, env, scope, names)?;
+            *next += 1;
+            Truth::Read(*next - 1, held)
+        }
         Cond::Meets(..) | Cond::Along(..) => {
             let held = holds(c, env, scope, names)?;
             *next += 1;
@@ -219,6 +240,49 @@ fn decide(
         }
         _ => Truth::Is(holds(c, env, scope, names)?),
     })
+}
+
+/// `every bound in of: cond` (#993): asked first of one face as any condition is, for what is
+/// wrong with it to be said, and then of them all at once (`Names::every`).
+fn every(text: &str, bound: &str, of: &str, cond: &Cond, env: &Vals, scope: &Scope,
+    names: &dyn Names) -> Result<bool, (Code, String)> {
+    if names.is_bound(bound) {
+        return Err((Code::E103, format!(
+            "`every {bound} in {of}`: `{bound}` is already the name of a face this condition is \
+             asked of, so what it reads would be ambiguous: name the other apart")));
+    }
+    if env.contains_key(bound) {
+        return Err((Code::E103, format!(
+            "`every {bound} in {of}`: `{bound}` is a number here, and each face in turn takes the \
+             name: call it something else")));
+    }
+    let over = names.over(of)?;
+    // one spelling, the set's own first statement's (`a in S.faces`): `S` alone is points, the
+    // solid's or those on its faces, wherever a name is bound over it
+    if !of.ends_with(".faces") {
+        return Err((Code::E103, format!(
+            "`every {bound} in {of}` asks of faces, and `{of}` alone is points: the faces are \
+             `{of}.faces`")));
+    }
+    let one = |k: usize| {
+        let mut held = Ok(false);
+        names.bound_to(bound, over, k, &mut || {
+            held = decide(cond, env, scope, names, &mut 0).map(|t| t.value());
+        });
+        held
+    };
+    one(0)?;
+    let closed = cond.map_vars(&|n| env.get(n).map(|a| Ast::Num(a.c, a.dim)));
+    if let Some(held) = names.every(text, bound, over, &closed) {
+        return Ok(held);
+    }
+    // of a solid not built, or whose boundary does not say: what each comes to, as it is taken
+    let mut all = true;
+    for k in 0..names.count(over) {
+        all &= one(k)?;
+    }
+    names.fixed(all);
+    Ok(all)
 }
 
 /// A comparison of what faces measure (#993), `radius(a) == 3mm`, with the numbers it names.
@@ -263,7 +327,9 @@ fn holds(
     let nothing = |name: &str| no_number(name, env, scope);
     let stands = |name: &str| names.stands(name).ok_or_else(|| nothing(name));
     Ok(match c {
-        Cond::And(..) | Cond::Or(..) | Cond::Not(..) => unreachable!("`decide` takes a connective"),
+        Cond::And(..) | Cond::Or(..) | Cond::Not(..) | Cond::Every { .. } => {
+            unreachable!("`decide` takes a connective")
+        }
         Cond::In(x, y) => {
             let me = stands(x)?;
             let Some(among) = names.among(&me, y) else {
@@ -2037,6 +2103,11 @@ impl<'a> Walk<'a> {
         if self.sym.is_some() || !self.claims_judged.insert((c.span, prefix.clone())) {
             return None;
         }
+        if c.over_faces() {
+            self.err(Code::E103, c.span, "a claim over a set of faces is judged once, where the \
+                drawing solves; it stands outside a swept claim".to_string());
+            return None;
+        }
         let cond = match expr::parse_condition_in(&c.text, self.units) {
             Ok(cond) => cond,
             Err(e) => {
@@ -2086,6 +2157,16 @@ impl<'a> Walk<'a> {
             return;
         }
         let said = |e: String| format!("`{}`: {e}", c.text);
+        // one over a set of faces (#993), asked once the sets are made
+        if c.over_faces() {
+            if let Err(e) = expr::parse_face_condition_in(&c.text, self.units) {
+                return self.err(Code::E103, c.span, said(e));
+            }
+            let scope = Scope { vals: std::rc::Rc::new(vals.clone()), ..scope.clone() };
+            let (text, span, at) = (c.text.clone(), c.span, self.faces.at);
+            self.aside.claims.push(super::queries::Claim { text, span, scope, at });
+            return;
+        }
         let cond = match expr::parse_condition_in(&c.text, self.units) {
             Ok(cond) => cond,
             Err(e) => return self.err(Code::E103, c.span, said(e)),

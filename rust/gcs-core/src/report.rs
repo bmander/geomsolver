@@ -849,6 +849,53 @@ pub fn measured_claim_text(units: crate::units::Units, c: &crate::program::Measu
     }
 }
 
+/// **A claim over a set of faces, judged after the solve** (#993): `claim every b in bores.faces:
+/// radius(b) >= 3mm — refuted by `part.drill.hole` (and 2 faces more), of 4 faces: radius(b) =
+/// 2.5 mm`, each face that breaks it counted and the first said with what it measures.
+pub fn face_claim_text(units: crate::units::Units, c: &crate::program::FacesJudged) -> String {
+    let faces = |n: usize| if n == 1 { "one face".to_string() } else { format!("{n} faces") };
+    match &c.holds {
+        Err(why) => format!("claim {} — no answer: {why}", c.text),
+        Ok(true) if c.of == 0 => format!("claim {} — holds: there is no face to ask it of", c.text),
+        Ok(true) => format!("claim {} — holds of {}", c.text, faces(c.of)),
+        Ok(false) => {
+            let more = match c.broken.len() - 1 {
+                0 => String::new(),
+                n => format!(" (and {} more)", faces(n)),
+            };
+            let reads: Vec<String> = c.reads.iter().map(|(text, v)| match v {
+                Some(v) => value_text(units, text, v),
+                None => format!("it has no {text}"),
+            }).collect();
+            format!("claim {} — refuted by {}{more}, of {}{}{}", c.text,
+                    crate::vocab::face_quoted(&c.broken[0]), faces(c.of),
+                    if reads.is_empty() { "" } else { ": " }, reads.join(", "))
+        }
+    }
+}
+
+/// **`face_claim_text` as JSON** (#993): per claim over a set of faces, in the order walked, its
+/// `claim` as written, `holds` (`null` where it has no answer, said in `why`), how many faces it
+/// was asked `of`, those `broken` by name, what it `reads` of the first of them and its `text`.
+pub fn face_claims_json(units: crate::units::Units, claims: &[crate::program::FacesJudged])
+    -> Json
+{
+    Json::Arr(claims.iter().map(|c| {
+        let mut o = object([
+            ("claim", c.text.as_str().into()),
+            ("holds", c.holds.as_ref().map_or(Json::Null, |h| Json::Bool(*h))),
+            ("of", c.of.into()),
+            ("broken", Json::Arr(c.broken.iter()
+                .map(|f| crate::program::public_path(f).as_str().into()).collect())),
+            ("reads", values_json(units, c.reads.iter()
+                .filter_map(|(n, v)| Some((n, v.as_ref()?))))),
+            ("text", face_claim_text(units, c).into()),
+        ]);
+        if let Err(why) = &c.holds { o.set("why", why.as_str().into()); }
+        o
+    }).collect())
+}
+
 /// **`measured_claim_text` as JSON** (#940): per claim over measurements, in the order walked,
 /// its `claim` as written, `holds` (`null` where it has no answer, said in `why`), what it
 /// `reads` (`values_json`'s fields) and its `text`.
