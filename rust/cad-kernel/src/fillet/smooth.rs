@@ -24,6 +24,7 @@ use super::*;
 use crate::util::space::polyline_length;
 
 mod apart;
+mod thin;
 
 /// A link of the smooth crease: an edge of the body, its face on each side, and whether it is
 /// walked from its second vertex to its first.
@@ -562,11 +563,23 @@ fn over_no_edge(b: &Brep,m: &Meeting,chain: &[usize],ends: &[u32],x: Rolled,tol:
     Ok(x)
 }
 
+/// `rolled_or_apart`, and what neither builds said of the wall where that is thinner than the ball
+/// (`thin::wall`): the walks' own words, that the ball rolls off its offsets' meeting, name no cause.
+pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
+    let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
+    rolled_or_apart(b,m,crease,r,tol).map_err(|e| match thin::wall(b,m,&chain,r,tol) {
+        Some(thin::Thin {at,face,thick}) => e.saying(|_| format!("the ball of {}, of radius {r}, is larger than the wall at {at:.4?} can \
+            hold: behind `{}` it is {} thick at the most, and the ball is {} across",m.names,b.faces()[face].name.joined(),
+            (1e3*thick).round()/1e3,2.*r)).at(Witness::Point(at)).of(About::Face(face)),
+        None => e,
+    })
+}
+
 /// `roll` along a smooth crease (`rolled_along`), and one a face cuts off at both its ends, or that
 /// closes round a loop, with each
 /// side's contact and crease walked over their faces apart (`apart`): first where the ball stands on
 /// another face than the crease's own over an end, and where `rolled_along` refuses it.
-pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
+fn rolled_or_apart(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
     let ends = if crease.closed { Vec::new() } else { crease.ends.to_vec() };
     let clear = |x: Rolled| over_no_edge(b,m,&chain,&ends,x,tol);

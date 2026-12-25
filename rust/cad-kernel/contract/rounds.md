@@ -489,6 +489,19 @@ its crease turned back into the cut's side 5 into the bow — the ball stops 23 
 knuckle, and of the bow's run nothing is taken (109 of 1733 points read otherwise before, the canal
 rolled 57 on to a cap 20 into the bow).
 
+## A convex round whose wall is thinner than its ball is refused by the wall
+
+**Gate:** `seams_apart::a_mouth_whose_wall_is_thinner_than_the_ball_is_refused_by_the_wall`.
+
+A ball rounding a convex edge lies in the material against both faces, so square to either where it
+touches it the wall is at least its diameter thick. Where a whole smooth crease's round is refused,
+the walls behind the crease's two faces are read down to each face's far edge, at sixteen stations an
+edge and between the thinnest's neighbours, and a wall nowhere the ball's diameter thick is what the
+refusal names: the crease's point there, the face, the thickness and the ball (`fillet::smooth::thin`).
+It is read only of a round refused already, so it refuses nothing itself; a face that goes on tangent
+past its edge is not read, its wall going on with it; and a wall exactly as thick as the ball is not
+said to be thinner.
+
 ## A contact and its crease over different faces of a side are walked apart
 
 **Gate:** `seams_apart::a_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,

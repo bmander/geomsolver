@@ -88,6 +88,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A ball rolled along a whole crease reads a side in pieces of one plane as one
   face: a boss's foot, or a hole's mouth, over the line between two flush blocks
   beside a rounded edge is built, where it was refused.
+- A convex round whose ball is wider than the wall behind its edge is refused
+  by that wall, with its place and thickness, where it was said to "roll off
+  its offsets' meeting".
 
 ## [0.43.0] - 2026-12-25
 

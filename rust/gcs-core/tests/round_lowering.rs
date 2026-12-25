@@ -1641,3 +1641,48 @@ fn two_rounds_meeting_beside_a_touch_are_searched_for_once() {
     // (393 points; 1582 searches where each was sought both ways, and all of it for the common too)
     assert!(sought > 0 && sought < 500, "{asked} asked, {sought} sought");
 }
+
+/// **A round wider than the wall it stands in is refused by the wall** (#948): a hole's mouth 2 from the
+/// plate's rounded edge, asked for a ball 4 across. The place is the drawing's own, off to one side of
+/// the origin a round is built about, and the wall's thickness is said: "rolls off its offsets' meeting"
+/// gave neither.
+#[test]
+fn a_round_wider_than_its_wall_is_refused_by_the_wall() {
+    let e = solved("unit mm\n\
+        use std\n\
+        use std.solids\n\
+        use std.solids (cut, union)\n\
+        use std.rounds (round)\n\
+        in std.top {\n\
+          b0 := point\n\
+          fix((-30, -30)) b0\n\
+          b1 := point\n\
+          fix((30, -30)) b1\n\
+          b2 := point\n\
+          fix((30, 30)) b2\n\
+          b3 := point\n\
+          fix((-30, 30)) b3\n\
+          bs0 := line(b0, b1)\n\
+          bs1 := line(b1, b2)\n\
+          bs2 := line(b2, b3)\n\
+          bs3 := line(b3, b0)\n\
+          bf := face(bs0, bs1, bs2, bs3)\n\
+          kc := point\n\
+          fix((20, 0)) kc\n\
+          kk := circle(center: kc) hint(r: 8)\n\
+          radius(8mm) kk\n\
+          kf := face(kk)\n\
+        }\n\
+        ba := solid(std.solids.Prism(bf, from: 0mm, to: 20mm))\n\
+        bo := solid(std.solids.Prism(kf, from: 10mm, to: 35mm))\n\
+        p0 := solid(ba)\n\
+        ra := p0.ba.near round(r: 5mm) p0.ba.bs1\n\
+        part := solid(p0)\n\
+        bo cut part\n\
+        part.bo round(r: 2mm) part.p0\n");
+    let why = e.sketch.field_meshed_ahead(ent(&e, "part").i()).expect("no ball of 2 stands in a wall of 2").why;
+    assert!(why.contains("it is 2 thick at the most, and the ball is 4 across"), "{why}");
+    let at = why.split("larger than the wall at [").nth(1).and_then(|x| x.split(']').next()).unwrap_or_else(|| panic!("{why}"));
+    let p: Vec<f64> = at.split(", ").map(|x| x.parse().unwrap()).collect();
+    assert!((p[0] - 28.0).abs() < 1e-3 && p[1].abs() < 0.1 && (p[2] - 19.0).abs() < 1e-3, "{why}");
+}
