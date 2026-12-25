@@ -112,6 +112,9 @@ const PATH_STEP: f64 = 1./360.;
 /// How many times finer than `PATH_STEP` a path is read where the blank says how far off it stands
 /// (`Ask::clear`) and stands nearer than that.
 const FINER: usize = 64;
+/// How many times the blank is read, at most, in proving a pass's rings clear between them
+/// (`Walker::met_between`).
+const MOST_READS: usize = 1<<20;
 /// How far apart, in radians, two faces' normals turn where they meet for the join to be a corner,
 /// with a fan between them: below it the profile is smooth there (a circle's own ends, a tangent
 /// drawn to within the solve's tolerance).
@@ -431,6 +434,122 @@ impl Walker<'_> {
         Ok(())
     }
 
+    /// The stations and their rings, with one more wherever the characteristic enters the blank between
+    /// two whose roots both miss it (#699): the walk goes on `MARGIN` rings past the last that
+    /// reaches, so a part of the blank thinner than the rings' spacing and clear of the rest was
+    /// passed by. The ring found is put among the stations, for the walk to go on through or refuse.
+    /// (Where one root reaches, the walk's sheet covers the curve between the two.)
+    ///
+    /// **What stands between is proven clear.** A stretch of the curve carried over a stretch of the
+    /// roll is a patch of the sweep, and the motion is rigid: where its middle stands farther off
+    /// the blank than the patch reaches from it (`Blank::clear`), none of the patch enters. One not
+    /// proven is halved the way it reaches farther. Every patch left is halved once before any is
+    /// twice, so that all are read as finely, down to a `FINER`th of the rings' spacing or until
+    /// the next halving would take more than `MOST_READS` reads in all.
+    /// A tool that runs along a wall already there spends them on it, and is then known clear of what
+    /// is thicker than the patches it came to. A patch reaches from its middle as far as its ends do
+    /// and half as far again, which holds the curve between them but where it bows out by more. A
+    /// blank that does not say how far off it stands is read at the rings alone.
+    fn met_between(&self,mut stations: Vec<Vec<f64>>,mut rings: Vec<Vec<Ring>>) -> (Vec<Vec<f64>>,Vec<Vec<Ring>>) {
+        let mut left: Vec<Between> = Vec::new();
+        for (k,at) in stations.iter().enumerate() { for i in 1..at.len() {
+            let (Ring::Roots(a),Ring::Roots(b)) = (&rings[k][i-1],&rings[k][i]) else { continue };
+            for a in a {
+                let Some(b) = nearest(b,a.position) else { continue };
+                let apart = distance(a.position,b.position);
+                // (rings that stand at one point: a fan's, on the path of its edge)
+                if a.reach.is_some() || b.reach.is_some() || apart <= 1e-7*self.scale { continue }
+                let Some(times) = self.near_blank(a.position,apart) else { continue };
+                left.push(Between {place:(k,i),us:[at[i-1],at[i]],ends:[a.position,b.position],times:vec![times],parts:1});
+            }
+        } }
+        let mut found: std::collections::BTreeMap<(usize,usize),(f64,V,f64)> = Default::default();
+        let mut reads = 0;
+        while !left.is_empty() {
+            reads += left.iter().map(|b| b.times.len()).sum::<usize>();
+            if reads > MOST_READS { break }
+            let read = crate::util::par::indices(left.len(),|m| self.halved(&left[m]));
+            let mut next = Vec::new();
+            for (between,read) in left.iter().zip(read) {
+                match read {
+                    Read::Met(u,p,t) => { found.entry(between.place).or_insert((u,p,t)); }
+                    Read::Left(halves) => next.extend(halves),
+                }
+            }
+            next.retain(|b| !found.contains_key(&b.place));
+            left = next;
+        }
+        // (from the last, so that the places before it stand)
+        for (&(k,i),&(u,p,t)) in found.iter().rev() {
+            let mut ring = self.ring_at(k,u);
+            if let Ring::Roots(roots) = &mut ring {
+                if let Some(root) = roots.iter_mut().min_by(|a,b| distance(a.position,p).total_cmp(&distance(b.position,p))) {
+                    root.reach.get_or_insert(t);
+                }
+            }
+            stations[k].insert(i,u);
+            rings[k].insert(i,ring);
+        }
+        (stations,rings)
+    }
+
+    /// The stretch of the roll in which a point within `by` of `p` can be in the blank, by how far
+    /// the blank reaches along the screw's axis and from it: none where it never can.
+    fn near_blank(&self,p: V,by: f64) -> Option<[f64;2]> {
+        let (ask,screw) = (self.ask,&self.screw);
+        if ask.radius.is_some_and(|r| screw.radius(p)-by > r) { return None }
+        let [lo,hi] = match ask.heights {
+            Some([x,y]) => {
+                let [t0,t1] = screw.passing(p,[x.min(y)-by,x.max(y)+by])?;
+                [t0.max(ask.roll[0]),t1.min(ask.roll[1])]
+            }
+            None => ask.roll,
+        };
+        (lo <= hi).then_some([lo,hi])
+    }
+
+    /// Piece `k`'s ring at `u`, and when each of its roots' paths enters the blank.
+    fn ring_at(&self,k: usize,u: f64) -> Ring {
+        ring(&self.pieces[k],u,self.motion,self.tolerance,&|p,n| outward(self.tool,p,n),
+            &|p| entering(self.tool,self.contacts.motion(),&self.screw,self.ask,p))
+    }
+
+    /// One stretch of the curve read at its middle, at the middle of each of the times left of it:
+    /// where it enters the blank, or what is not proven clear, halved: the times, where the tool
+    /// carries it farther over one than the stretch is long, else the stretch.
+    fn halved(&self,b: &Between) -> Read {
+        let (ask,family) = (self.ask,self.contacts.motion());
+        let ([u0,u1],[p0,p1]) = (b.us,b.ends);
+        let u = 0.5*(u0+u1);
+        let clear = Read::Left(Vec::new());
+        // (a curve that has no root there turns back between the rings, which S1 asks of them)
+        let Ring::Roots(roots) = ring(&self.pieces[b.place.0],u,self.motion,self.tolerance,&|_,n| n,&|_| None) else { return clear };
+        let Some(p) = nearest(&roots,crate::util::space::lerp(p0,p1,0.5)).map(|r| r.position) else { return clear };
+        let along = 1.5*distance(p,p0).max(distance(p,p1));
+        // (a point of a face's chart off the tool, past a trim or hidden by another operand)
+        let off = self.tool.value(p).abs();
+        if off-1e-6 > along { return clear }
+        let half = 0.5*norm(self.screw.velocity(p));
+        let mut times = Vec::new();
+        for &[t0,t1] in &b.times {
+            let t = 0.5*(t0+t1);
+            let Ok(pose) = family.at(t) else { continue };
+            let q = pose.point(p);
+            let Some(far) = (ask.clear)(q) else { return clear };
+            if far > along+half*(t1-t0) { continue }
+            if off < 1e-6 && far <= 0. && (ask.inside)(q) { return Read::Met(u,p,t) }
+            times.push([t0,t1]);
+        }
+        // (the times of one stretch are all as long)
+        let Some(&[t0,t1]) = times.first() else { return clear };
+        Read::Left(if half*(t1-t0) > along {
+            let times = times.iter().flat_map(|&[t0,t1]| { let t = 0.5*(t0+t1); [[t0,t],[t,t1]] }).collect();
+            vec![Between {times,..*b}]
+        } else if 2*b.parts < FINER {
+            vec![Between {us:[u0,u],ends:[p0,p],times:times.clone(),parts:2*b.parts,..*b},Between {us:[u,u1],ends:[p,p1],times,parts:2*b.parts,..*b}]
+        } else { Vec::new() })
+    }
+
     /// Sample each face's rings at its stations, and walk the stretch that reaches the blank from
     /// its first point to `MARGIN` rings past its last each way: S2 asked of every ring and of the
     /// stretch, and the walk's own end (a double point, a jump at a corner) refused as S1.
@@ -440,7 +559,7 @@ impl Walker<'_> {
         let outward = |p: V,n: V| outward(self.tool,p,n);
         // where each ring's roots are, and whether each one's path enters the blank: on every core
         let rings: Vec<Vec<Ring>> = crate::util::par::indices(pieces.len(),|k| stations[k].iter().map(|&u|
-            ring(&pieces[k],u,self.motion,self.tolerance,&outward,&|p| entering(self.tool,family,screw,ask,p))).collect());
+            self.ring_at(k,u)).collect());
         // a revolution's face joined smoothly to a flat disc the motion keeps in its own plane (a
         // bull-nose's round to its flat end): its ring at the join is in contact all round, its
         // normals the flat's, and the characteristic runs on from the flat's line across it at the
@@ -465,6 +584,7 @@ impl Walker<'_> {
                 _ => {}
             }
         } }
+        let (stations,rings) = self.met_between(stations,rings);
         // S2, ring by ring: two roots of one ring in the blank are two sheets over one station, but
         // where the walk runs from the one across a flat face to the other (asked once it is walked)
         let mut doubled: Vec<(usize,usize,[usize;2])> = Vec::new();
@@ -1347,6 +1467,18 @@ fn reach(family: &Trajectory,screw: &Screw,p: V,ask: &Ask) -> Option<f64> {
         if k == last { return None }
         k = (k+on).min(last);
     }
+}
+
+/// A stretch of a piece's characteristic between two of its rings, before station `place` (the piece,
+/// the station): its ends' stations and points, the times at which it is not known clear, and how
+/// many parts of the stretch between the two rings it is one of.
+struct Between { place: (usize,usize),us: [f64;2],ends: [V;2],times: Vec<[f64;2]>,parts: usize }
+/// What reading one gave: where it enters the blank (its station, point and time), or what is left.
+enum Read { Met(f64,V,f64),Left(Vec<Between>) }
+
+/// The root of `roots` nearest `p`.
+fn nearest(roots: &[Root],p: V) -> Option<&Root> {
+    roots.iter().min_by(|a,b| distance(a.position,p).total_cmp(&distance(b.position,p)))
 }
 
 /// When the path of `p` first enters the blank (`reach`), where `p` is a point of the tool: none

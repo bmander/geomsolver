@@ -484,6 +484,18 @@ characteristic itself is still read at its rings: a wall thinner than their spac
 is passed by. `swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
 `solid_sweeps_examples::a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it`.
 
+**The characteristic is proven clear between its rings (#699):** a pass reads each face at rings and
+walks three past the last that reaches the blank, so a lid thinner than the rings' spacing, clear of
+the rest, was passed by and left whole. Between two rings that both miss the blank,
+`Walker::met_between` halves the stretch of curve and the stretch of the roll until the blank's
+`clear` holds each patch off it, and puts a ring where one enters, which the walk goes on through or
+refuses (`Once`, the closed class's). Every patch is halved once before any is twice, to a 64th of
+the spacing or `MOST_READS` reads a pass: a tool that runs along a wall already there spends them,
+and is then known clear only of what is thicker than the patches it came to. A curve that bows out
+from its chord by more than half its length between two reads, and a blank that gives no `clear`, are
+not proven. Gates: `swept_charts::a_lid_thinner_than_the_rings_spacing_is_met` (kernel),
+`solid_sweeps_examples::a_lintel_thinner_than_the_rings_spacing_is_cut`.
+
 **The tool read from its B-rep (#721 F1, #828 F1a; `brep::swept::read`, `Tool::read(&Brep, scale)`):**
 the kernel reads a sweep's tool off the boundary it builds, by its faces' surfaces and the edges
 they share, never by how it was drawn.  A face of revolution spanning a whole turn is read about

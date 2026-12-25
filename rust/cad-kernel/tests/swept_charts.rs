@@ -148,3 +148,25 @@ fn a_wall_thinner_than_a_paths_steps_is_reached() {
     assert_ne!(block,thick,"the thick wall is reached above the block");
     for at in [190.1,190.33,190.7] { assert_eq!(walked([at,at+0.2]),thick,"a wall at {at}") }
 }
+
+/// **The characteristic is proven clear of the blank between its rings** (#699): the drum of the
+/// test above, slid over the block and under a lid that stands over it higher up the drum. Each
+/// face is read at 101 rings first, and a lid thinner than their spacing that stood clear of the
+/// block's stretch by the walk's margin was passed by, the walk of the block's stretch alone. Every
+/// lid is met now, however thin, and so refused as the thick one is: a second stretch.
+#[test]
+fn a_lid_thinner_than_the_rings_spacing_is_met() {
+    let tool = Tool::read(&drum(0.),1.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,1.,0.],ratio:0.,advance:400.});
+    let boxed = |p: V,lo: V,hi: V| (0..3).map(|k| (lo[k]-p[k]).max(p[k]-hi[k])).fold(f64::NEG_INFINITY,f64::max);
+    let walked = |lid: [f64;2]| {
+        let field = move |p: V| boxed(p,[-10.,100.,-20.],[10.,300.,-7.6]).min(boxed(p,[-10.,190.,lid[0]],[10.,195.,lid[1]]));
+        let sweep = Generating {tool:&tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
+        check_screw(&sweep,&move |p| field(p) < 0.,&move |p| Some(field(p).max(0.)),Some(([100.,300.],25.)),&Sampling::default(),None)
+            .map(|_| ()).map_err(|(row,why,_)| format!("{row:?}: {why}"))
+    };
+    let thick = walked([-6.,-5.]);
+    assert!(thick.as_ref().is_err_and(|e| e.contains("more than one stretch")),"{thick:?}");
+    let passed: Vec<f64> = (0..40).map(|k| -6.+0.0237*k as f64).filter(|&z| walked([z,z+0.005]).is_ok()).collect();
+    assert!(passed.is_empty(),"lids passed by at {passed:?}");
+}
