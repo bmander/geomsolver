@@ -3959,12 +3959,14 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
         // there the march ended as at the fold, up to a step short of it and of the vertex beyond.
         // So where the normal turns about, the step is projected again from the feet of the point
         // it leaves, and that taken where it lands and its normal does not
+        // (the surfaces' searches left with their warm starts as the projection leaves them)
         let on_its_layer = |p: V,x: V,h: f64| {
             let q = probe.project(x);
-            if !turned_about(p,q) { return q }
-            let feet = crate::util::warm::kept(|| [a,b].map(|s| s.sheet().then(|| s.inverse(p))));
-            let on = probe.projected(x,feet).0;
-            if lands(on) && distance(p,on) <= 1.5*h+tol.flat() && !turned_about(p,on) { on } else { q }
+            crate::util::warm::kept(|| {
+                if !turned_about(p,q) { return q }
+                let on = probe.projected(x,[a,b].map(|s| s.sheet().then(|| s.inverse(p)))).0;
+                if lands(on) && distance(p,on) <= 1.5*h+tol.flat() && !turned_about(p,on) { on } else { q }
+            })
         };
         for sense in [1.,-1.] {
             // from a touch, one way only: out along its half-branch
