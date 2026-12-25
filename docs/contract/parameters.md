@@ -812,7 +812,9 @@ where a rule came from.
   - **Held to in space** ([0.329]): a relation naming one lowers it to a **traced body**
     (`followed::lower`'s `space`), the same block a planar one's locus is made of — the rows that
     move with `t`, the free values their columns — over whatever unknowns move, a point's lift
-    among them.  The body is a `TracedE` whose one argument is the followed curve and whose `pose`
+    among them.  A row reading a round no plane holds, refused where it is drawn (E060), is
+    read for no columns (`Constraint::round_unplaced`,
+    `a_circle_no_plane_holds_is_read_by_no_march`).  The body is a `TracedE` whose one argument is the followed curve and whose `pose`
     is those unknowns; the name reads it, so its contacts are a curve in space's (a point, in space
     or in a plane, a line tangent, a rate) and it is drawn once, by the march's points
     (`overview::traced_polyline`).  **It is carried from where the drawing stands**
