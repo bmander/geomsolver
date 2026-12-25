@@ -59,3 +59,30 @@ fn two_passes_cut_move_by_move_are_the_path_cut_at_once() {
     let (v,want) = (volume(&left),volume(&whole));
     assert!((v-want).abs() <= 1e-9*want,"{v} move by move, {want} at once");
 }
+
+/// **And so where a pass crosses the last one's within the tolerance of the circle two of its own
+/// moves touch along** (#931). The ball a move ends in and the next one's half cylinder touch in a
+/// circle; the ball the pass beside left crosses both a hair from it, less than the tolerance apart,
+/// and the two crossings are one edge, on the one surface and 2e-7 off the other. The two leave it
+/// 6e-6 of a radian apart by that offset alone, and in the wrong order: refused, "two of its cells
+/// joined round an edge" (moves 141, 143 and 153 of a raster of nine passes), and the two passes as
+/// one path with them.
+#[test]
+fn a_pass_crossing_the_last_beside_a_joint_is_cut_move_by_move() {
+    let z = |x: f64,y: f64| -5.+4.*(PI*x/50.).sin()*(PI*y/40.).sin();
+    for (x,y) in [([65.,70.,75.],10.),([75.,80.,85.],10.),([80.,75.,70.],12.)] {
+        let at = |x: f64,y: f64| [x,y,z(x,y)];
+        let mut tips = vec![[x[2],y,5.]];
+        tips.extend([2,1,0].map(|k| at(x[k],y)));
+        tips.extend([0,1,2].map(|k| at(x[k],y+2.)));
+        tips.push([x[2],y+2.,5.]);
+        let blank = stock();
+        let tol = tolerance(blank.size());
+        let whole = run(&blank,&tips,tol);
+        let mut left = blank;
+        for w in tips.windows(2) { left = run(&left,w,tol); }
+        left.check(tol).unwrap();
+        let (v,want) = (volume(&left),volume(&whole));
+        assert!((v-want).abs() <= 1e-9*want,"{x:?}, {y}: {v} move by move, {want} at once");
+    }
+}
