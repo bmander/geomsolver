@@ -595,11 +595,17 @@ where a rule came from.
     a chain its links' slides and turns as one path of pieces** (#880 K1, `guide::carried`): a
     sweep under it over a roll within the path is carried along that, over the roll read from the
     frame's home, or a chain's own number (`Family::swept_over`), so its tool cuts by every road
-    a slide's, a turn's or a toolpath's does.  A roll past the path's ends is left as it was, the frame standing nowhere
-    there.  Gate: `guided_frames::a_pin_carried_along_an_arc_cuts_exactly`; `tests/chain_frames.rs`,
-    grooves along a line, an arc and a line against the strip and its two half discs to 1e-9, homed
+    a slide's, a turn's or a toolpath's does.  A roll past the path's ends is left as it
+    was, the frame standing nowhere there.  Gate:
+    `guided_frames::a_pin_carried_along_an_arc_cuts_exactly`; `tests/chain_frames.rs`, grooves along a line, an arc and a line against the strip and its two half discs to 1e-9, homed
     on every link and at the ends, over parts of it, from its other end, and where the solver finds
     the tangencies; the pieces against the motion's poses and rates; the refusals.
+  - **A solid's roll under one says its unit** ([0.342], #880, `solids::build::said_in_an_angle`):
+    a bound or a pose written as a bare number other than 0 is E103, naming the radian to write,
+    where the motion is a frame along a path, its inverse, or a relative motion of one
+    (`follows_path`); a declared `Scalar` is the path's own number, and says so (above).
+    Read in degrees, as a turn's is, it stopped a 57th of the way along.  Gate:
+    `guided_frames::a_bare_number_of_a_paths_roll_is_refused`.
   - **Enclosed over a stretch** (`Along::stretch`): samples a step `w` apart, every point within
     `|C′|·w/2` of one and every turn within `|ω|·w/2`, `|C′|` and `|C″|` bounded over the whole
     path for certain — a line's and an arc's exactly, a polynomial spline's off its hodographs'

@@ -273,7 +273,7 @@ impl Lookup<'_> {
             let mut replaced = false;
             for take in (1..=segs.len()).rev() {
                 let key = segs[..take].join(".");
-                if names.contains(&key) {
+                if names.contains(&key) || self.standard.given.known(&key) {
                     return Some((key, segs[take..].to_vec()));
                 }
                 if let Some(next) = alias.alias(&key) {
@@ -296,11 +296,27 @@ impl Lookup<'_> {
     /// the spelling, only from what exists — so the longest match that names something wins.
     /// An instance's datums read from outside are its own frame's (`instance_datum`).
     pub(super) fn raw(&self, r: &Ref, sc: &Scope) -> Option<(String, Vec<String>)> {
-        // a given body (#993 stage 2) is read by name where it stands, and found where it would
-        // have to be placed only to be refused there (`flatten::given`)
-        let (abs, rest) = self.named(r, sc)
-            .or_else(|| self.standard.given.unplaced(&read_segments(r), sc))?;
-        self.standard.given.note(&abs, r, sc);
+        // a given body (#993) read by name stands where it is read, and is named there
+        // (`flatten::given`); so named already, it is itself
+        let given = &self.standard.given;
+        if r.root.text.contains('.') && given.known(&r.root.text) {
+            return Some((r.root.text.clone(), read_segments(r).split_off(1)));
+        }
+        let (abs, rest) = match self.named(r, sc) {
+            // by its own name, in a file that `use`s it — never what a formal was given
+            Some((abs, rest)) if !sc.found && given.written(&abs, r, sc) => {
+                (self.stands(abs, r, sc), rest)
+            }
+            // (one a formal was given at the root is read there)
+            Some(found) => {
+                given.at_home(&found.0);
+                found
+            }
+            None => {
+                let (path, rest) = given.used(&read_segments(r), sc)?;
+                (self.stands(path, r, sc), rest)
+            }
+        };
         match rest.first().map(String::as_str) {
             Some("std") => self.instance_datum(abs, rest),
             _ => Some((abs, rest)),
@@ -448,7 +464,7 @@ impl Lookup<'_> {
     }
 
     /// Whether `abs` names a frame (`Datums::frames`): declared bare, or a reading of one.
-    fn frame(&self, abs: &str) -> bool {
+    pub(super) fn frame(&self, abs: &str) -> bool {
         let mut at = abs.to_string();
         for _ in 0..MAX_DEPTH {
             match self.standard.frames.get(&at).map(|f| &f.reads) {
@@ -557,7 +573,8 @@ impl Lookup<'_> {
             f.text = format!("{}[{k}]", f.text);
         }
         let named = Ref { root: r.root.clone(), path, span: r.span };
-        self.raw(&named, sc).filter(|(abs, rest)| !rest.is_empty() && self.solids.contains(abs))
+        self.raw(&named, sc).filter(|(abs, rest)| !rest.is_empty() && (self.solids.contains(abs)
+            || self.standard.given.gives(abs)))
     }
 
     /// **The private member `r` names and may not** (§13.3), where it names one: `private` says who
@@ -757,10 +774,11 @@ fn rewrite(
         && sc.block.ring.as_ref().is_some_and(|r| sc.in_instance_of(r));
     // a member read already (a set's `ends`, `sets::measured_sets`) is kept; `surface` and
     // `body` past a solid are read here, where no name declared under it is written so (#188)
+    let solid = |abs: &str| solids.contains(abs) || look.standard.given.gives(abs);
     let member = |r: &Ref, abs: &str, rest: &mut Vec<String>| -> Option<Seg> {
         let read = r.member().or_else(|| {
             let m = rest.last().and_then(|f| Member::of(f))
-                .filter(|m| *m != Member::Ends && solids.contains(abs))?;
+                .filter(|m| *m != Member::Ends && solid(abs))?;
             rest.pop();
             Some(m)
         });
@@ -841,7 +859,7 @@ fn rewrite(
                 .find(|p| abs.starts_with(p.as_str())
                     && !sc.prefixes.iter().any(|q| q.starts_with(p.as_str())))
             {
-                Some(p) if !solids.contains(&abs)
+                Some(p) if !solid(&abs)
                     && !abs.starts_with(&super::keys::image_datum(p, "")) => {
                     super::keys::image(&abs)
                 }
@@ -1855,11 +1873,12 @@ impl<'a> Walk<'a> {
         let sets: BTreeSet<String> =
             self.sets.made.keys().filter(|k| !self.sets.lowered.contains_key(*k)).cloned()
                 .collect();
-        // a given body (#993 stage 2) among them, declared only once the walk is done
+        // (a given body, #993, is one too, declared only once the walk is done: `Given::gives`)
         let solids: BTreeSet<String> = out.iter().filter_map(|(st, ..)| match &st.kind {
             StmtKind::Decl(d) if d.kind == EntKind::Solid => Some(d.name.key().text.clone()),
             _ => None,
-        }).chain(self.standard.given.paths()).collect();
+        }).collect();
+        self.standard.given.settled();
         let mut flat = Vec::with_capacity(out.len());
         let normals = std::cell::RefCell::new(std::mem::take(&mut self.normals));
         let charts = std::cell::RefCell::new(std::mem::take(&mut self.charts));
@@ -2458,11 +2477,7 @@ impl<'a> Walk<'a> {
                 let invariant = s.abs == *centre
                     || centres.get(&s.abs).is_some_and(|c| c.as_ref() == Some(centre))
                     || centres.contains_key(&s.abs) && *centre == format!("{}.center", s.abs);
-                // a given body read in a ring is refused as one, where it is read (E106,
-                // `Walk::given_bodies`): one cause, said once, and passing it as part of the ring
-                // is no fix for it
-                let given = self.standard.given.gives(&s.abs);
-                if !invariant && !given {
+                if !invariant {
                     self.once(Code::E021, s.span, format!("`{}` is outside the `ring` and does not \
                         turn with it: from inside, only its centre `{centre}`, a circle about it and \
                         values may be read — pass what turns as part of the ring", s.written));
@@ -2498,7 +2513,7 @@ impl<'a> Walk<'a> {
 /// step the document writes otherwise (`joint[0].pad` for `pad`) is shown.  `None` where it names
 /// one: a block that lists none of those (a round over its own faces).  A step an index short of a
 /// nested copy's is refused (E101).
-pub(super) fn names_no_face(abs: &str, rest: &[String], paths: &[crate::solid::faces::FacePath])
+pub(crate) fn names_no_face(abs: &str, rest: &[String], paths: &[crate::solid::faces::FacePath])
     -> Option<(Code, String)> {
     if paths.is_empty() || paths.iter().any(|f| f.matches(rest)) {
         return None;

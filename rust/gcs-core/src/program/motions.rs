@@ -808,7 +808,8 @@ fn settled(sk: &mut Sketch, res: &Resolver, map: &SourceMap, body: &[&Statement]
     // a profile in the plane, cut again under what its motion now is
     for (&i, &(tool, m)) in &res.profiles {
         let e = EntRef::new(EntKind::Curve, i);
-        if sk.curves[i].extrusion || !reads(sk, m) {
+        // (one that waited for the rows and was refused has said why, #70)
+        if sk.curves[i].extrusion || sk.curve_ungenerated(i) || !reads(sk, m) {
             continue;
         }
         let Some(site) = map.site_of(e) else { continue };

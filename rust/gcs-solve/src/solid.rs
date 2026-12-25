@@ -32,7 +32,9 @@ pub(crate) mod exact;
 pub use exact::Exact;
 pub(crate) use exact::build as build_exact;
 pub mod unkept;
-pub use unkept::{unkept, Unkept};
+pub use unkept::{joined_and_cut, unkept, Unkept};
+pub mod refilled;
+pub use refilled::{refilled, Refilled};
 pub(crate) mod field_mesh;
 pub use field_mesh::{FieldMesher, FieldMeshing, FieldProgress, FieldSurface, ExactFaces, ExactEdge, FieldJob, ObjectJob, ObjectState, Supplied, Supplies, field_key, reads_key, FINENESS as FIELD_FINENESS};
 pub use field_mesh::{first_pass as field_first_pass, creases as field_creases};
@@ -659,7 +661,13 @@ fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
         }
         SolidDef::Body { .. } => return Ok(s.operands()),
         // a body a file gives was held sound as it was read (`brep::step_read`)
-        SolidDef::Given(_) => return Ok(on),
+        SolidDef::Given(_, at) => {
+            return match sk.stood(at) {
+                Some(_) => Ok(on),
+                None => Err(fail("the frame it stands in, or the centre of the ring turning it, is \
+                                  not there")),
+            };
+        }
         // its terms on one axis, bounded all round: what its meridian says; else in general
         // position, bounded all round
         SolidDef::Region { .. } => {

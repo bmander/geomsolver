@@ -144,7 +144,7 @@ old outputs; renames are atomic per file, not across files. Native-path tests mu
 mesh defects.
 
 **Planar generation (§6.15.1, #61):** `envelope(tool over t in (a, b), under: m, side:)` over a tool
-of the sheet (point/line/circle/arc/spline/formula curve) and a planar motion (`spins`, a turn about a
+of the sheet (point/line/circle/arc/spline/formula curve/traced curve) and a planar motion (`spins`, a turn about a
 point of a view, is `MotionDef::Turn`, a rotation square to its view in space) is a **curve**
 (`CurveBody::Envelope`, `program/generated.rs`, built with motions after the primitives, before
 constraints): `F = X_s × X_t = 0` in the tool parameter, `C`..`C''` exact by `taylor::Jet`s, `C'''`
@@ -171,7 +171,30 @@ built over the control points its spline had: a paste that loses one leaves the 
 `generation::a_spline_cam_cuts_its_conjugate` (a closed cam of 36 spans, 78 coordinates, against the
 formula it follows), `…::a_straight_spline_cuts_as_its_line`,
 `…::a_contact_on_a_spline_cams_cut_solves_its_control_point`, `…::a_spline_that_cannot_cut_is_refused`.
-A traced curve is still no tool.
+
+**A traced tool (#70):** `generate::Tool::Traced` reads a traced curve by solving its block at the place
+its root stands (`locus::tool`), its point and three derivatives exact by the implicit function; nothing
+is fitted or sampled. It is read on the branch it is drawn on: marched from its home, never solved from
+its seeds at the place. Where it is anchored — its home, and its pose, or for a body that states a rate
+the interval its march reaches over (`Sketch::trace_anchor`, one reading for a contact on the curve and
+for a profile it cuts) — is the drawing's, so the definition leaves it blank and `generate::posed` writes
+it wherever a profile is read (`Sketch::generated_flat`, `Generated::contact_consts`), and a cache of the
+profile is keyed by it. Its poses are carried from one place asked to the next under the contact's own
+key; a drawing's reading starts from none (`Work::drawn`), so what is drawn does not depend on what was
+asked before. A tool whose columns are known only once the drawing's rows are stated — a point followed
+along a parameter, a curve over a number left unknown — leaves its profile **waiting**: a curve of its
+own name, with an empty encoding (`Sketch::curve_ungenerated`), generated with the followed points'
+lowering (`generated::late`), before any relation held to it is stated; a face takes it for a whole loop
+meanwhile, and asks again of the solved curve. A relation held to a profile a followed point cuts is no
+row of that point's march (`Sketch::curve_through_followed`). Pasted, such a profile stays behind with
+the lowering. A profile drawn is one march: each sample's root is carried from the last's, in steps no
+longer than the march from the anchor takes (`generate::onward`), and only where that fails is it sought
+afresh. Gates: `generation::a_traced_coupler_curve_cuts_its_conjugate` (against the linkage solved by
+hand), `…::a_followed_coupler_curve_cuts_its_conjugate`, `…::a_traced_line_cuts_as_its_line`,
+`…::a_curve_traced_from_a_rate_cuts_as_what_it_is`,
+`…::a_contact_on_a_coupler_curves_cut_solves_its_link`,
+`…::a_coupler_curves_cut_is_one_wherever_its_linkage_stands`,
+`…::a_coupler_curves_cut_bounds_a_solid`, `…::a_followed_point_that_does_not_move_cuts_nothing`.
 
 **One engine for a prism's side (#70):** `side := surface(prism, edge: e)` names a prism's side
 too; its `envelope` under a motion keeping the prism's view is built with the drawing
