@@ -1459,8 +1459,7 @@ fn region_or_row(
             && c.bound.is_none();
         let term = match on_line && cx.probes.binders.contains_key(&probe) {
             true => {
-                let line = c.args[1].ent().i() as u32;
-                let shape = crate::model::RegionShape::Cylinder { line };
+                let shape = crate::model::RegionShape::Cylinder { about: c.args[1].ent() };
                 let at = crate::model::TermNumber::stated(0.0);
                 Ok(crate::model::RegionTerm { name: term_name,
                     ..crate::model::RegionTerm::new(shape, crate::vocab::Cmp::Le, at) })

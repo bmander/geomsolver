@@ -225,7 +225,9 @@ impl Constraint {
                     .expect("a projection between parallel planes is refused at the add");
                 vec![da[0], da[1], db[0], db[1], crate::plane::fold_offset(&a, &b)]
             }
-            CKind::Distance3 | CKind::PointLine3 => vec![self.args[2].num()],
+            CKind::Distance3 | CKind::PointLine3 | CKind::PointAxisDistance => {
+                vec![self.args[2].num()]
+            }
             // the magnitude turned to the side the lines stood on when it was stated
             CKind::LineLine3 => {
                 let (s, pinned) = self.skew_pin();
@@ -623,6 +625,7 @@ impl Constraint {
             | CKind::AxisFoot
             | CKind::PlaneAxis
             | CKind::PointOnAxis
+            | CKind::PointAxisDistance
             | CKind::LineOnAxis
             | CKind::SymmetricAxis
             | CKind::Mapped
@@ -1136,7 +1139,8 @@ impl Constraint {
             }
             // the point, both points or the line's ends lifted, then the place and direction of
             // the axis in the one slot whose place it reads
-            CKind::PointOnAxis | CKind::SymmetricAxis | CKind::LineOnAxis => {
+            CKind::PointOnAxis | CKind::PointAxisDistance | CKind::SymmetricAxis
+            | CKind::LineOnAxis => {
                 let r = &sk.axes[e(self.kind.place_slots()[0]).i()];
                 [self.lifted_columns(sk), r.a.to_vec(), r.d.to_vec()].concat()
             }
@@ -1268,7 +1272,9 @@ impl Constraint {
                 let axis = if e(2).kind == EntKind::Line { ends(2).to_vec() } else { vec![] };
                 [vec![e(0).i()], edge, axis].concat()
             }
-            CKind::PointOnExtrusion | CKind::PointOnAxis => vec![e(0).i()],
+            CKind::PointOnExtrusion | CKind::PointOnAxis | CKind::PointAxisDistance => {
+                vec![e(0).i()]
+            }
             // what it states about, then every point its envelope's source and motion read (#283)
             // the point, then every point its envelope's source and motion read (#283)
             CKind::PointOnEnvelope => {

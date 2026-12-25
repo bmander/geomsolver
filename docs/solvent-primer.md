@@ -363,6 +363,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `length(40) a` | 40 along arc `a`, counter-clockwise from `start` to `end` |
 | `l tangent(side: left) c` | the circle's centre is left of `l` |
 | `p distance(5, along: n) P` | `p` is 5 along plane `P`'s normal, in space |
+| `p distance(5) std.y` | 5 from the axis's line, square to it, in space whatever view `p` is in; an axis has no `side:` |
 
 - **A distance from a line is a magnitude**: a negative value is refused and the side is `side:`. A
   component that must work either way takes a `Side` formal (`s: Side`, called `Part(…, s: right)`)
@@ -426,7 +427,7 @@ their places in space; no selector is needed:
 |---|---|
 | `a coincident b` | the same point in space |
 | `a distance(30) b` | the true length |
-| `a distance(5) l`, `l1 distance(17.5) l2` | to the infinite line; along the common perpendicular |
+| `a distance(5) l`, `a distance(5) std.y`, `l1 distance(17.5) l2` | to the infinite line, or the axis; along the common perpendicular |
 | `a coincident l`, `a coincident c` | on the line's extension; on the circle in its own view |
 | `l1 angle(90deg) l2` | the **unsigned** angle, strictly between 0° and 180° (say `parallel` for 0°); `angle(90deg, about: a)` the turn about `a` |
 | `parallel`, `perpendicular`, `equal` | directions, and true lengths |
@@ -1655,7 +1656,7 @@ read an unknown, nor a value written over one (E040: a relation claims what the 
 
 **A claim over measurements** (#940). A comparison may measure the solved drawing —
 `length(l)` (a line's, an arc's, a circle's or a curve's), `radius(c)`, `distance(a, b)` (two
-points, or a point from a line produced) and `angle(l1, l2)` (two lines' directions, 0° to 180°),
+points, or a point from a line produced or an axis) and `angle(l1, l2)` (two lines' directions, 0° to 180°),
 in space — beside the document's numbers: `claim length(post_line) <= 96"` (a post cut from an 8'
 board), `claim distance(a, b) <= 8ft and angle(rafter, joist) >= 20deg`. What it measures is where
 the solve put the geometry, so it is judged after the solve, at the pose the drawing solved to:
@@ -2024,6 +2025,11 @@ std.y) centre`, not a `seats` with a `turn: -90deg` that is no number of the des
 right handed. By its z and its x it is `seats(turn: 0deg, up: …, east: …)`. The two directions
 are to be square: where they are not, `z` is kept and the part's y is `y`'s part square to it.
 
+**A frame from two lines** that meet is `P := plane(u: a, v: b)`: its origin where they cross, its
+right along `a`. **A part stood on a line with a heading** is either word above with the line for a
+direction: `part seats(turn: 0deg, up: l, east: std.x) p` stands its z along `l`, with its x where
+`std.x` falls square to it, and `part stands(z: l, y: b) p` names its y instead.
+
 **A part at a point and a heading in another frame** is `seats` with that frame's datums: its
 origin on a point drawn in the frame, its `up` and `east` the frame's. Within a part, those are the
 body's own `std`, so a part seated in a part composes the two placements, with no `cos`, no `sin`
@@ -2129,7 +2135,7 @@ back):
 - `ball := std.sets.Ball(c, r: 12mm)`, within `r` of `c`; its surface `std.sets.Sphere(c, r: 12mm)`,
   the one surface of the library, `boundary(ball)` by another name: `k on_sphere(view: v) s` puts
   circle `k` drawn in `v` on a sphere (a relation word, `use std.sets (on_sphere)`).
-- `shaft := std.sets.Cylinder(ax, r: 8mm)`, within `r` of the line; `shaft.about distance(shaft.r)
+- `shaft := std.sets.Cylinder(ax, r: 8mm)`, within `r` of the line or axis (`std.y`); `shaft.about distance(shaft.r)
   l` states a touch directly (the line is `.about`, since `axis` is an element's word).
 - `rod := std.sets.Rod(ax, r: 5mm)`: a cylinder cut square at the ends of its axis's segment.
 - `gc := std.sets.Cone(gax, half: 60deg)`: apex at the line's start, opening toward its end, the

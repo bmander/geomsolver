@@ -380,6 +380,9 @@ pub enum CKind {
     /// the axis's direction, over the point's lift and the axis's place and direction.  What
     /// gives an axis its place.
     PointOnAxis,
+    /// `p distance(r) t`: a point's distance from an axis's line in space, a magnitude, as
+    /// `PointLine3` is from a line drawn.  Reads where the axis is, so it places it.
+    PointAxisDistance,
     /// `l coincident t`: a line lying on an axis, either way round — both its ends on the axis's
     /// line in space (`kernels::line_on_axis_rows`), so it runs along it too.  Reads where the
     /// axis is, so it places it.
@@ -527,7 +530,7 @@ impl FamilyKernel {
 }
 
 /// Every concrete constraint type, in the order the registry lists them.
-pub const ALL_KINDS: [CKind; 101] = [
+pub const ALL_KINDS: [CKind; 102] = [
     CKind::Coincident,
     CKind::Distance,
     CKind::Midpoint,
@@ -592,6 +595,7 @@ pub const ALL_KINDS: [CKind; 101] = [
     CKind::AxisFoot,
     CKind::PlaneAxis,
     CKind::PointOnAxis,
+    CKind::PointAxisDistance,
     CKind::LineOnAxis,
     CKind::AxisOnPlane,
     CKind::AxisCoincident,
@@ -908,6 +912,7 @@ impl CKind {
             CKind::AxisFoot => "AxisFoot",
             CKind::PlaneAxis => "PlaneAxis",
             CKind::PointOnAxis => "PointOnAxis",
+            CKind::PointAxisDistance => "PointAxisDistance",
             CKind::LineOnAxis => "LineOnAxis",
             CKind::SymmetricAxis => "SymmetricAxis",
             CKind::Mapped => "Mapped",
@@ -1198,6 +1203,9 @@ impl CKind {
             CKind::AxisUnit | CKind::AxisFoot => &[("axis", S::Axis)],
             CKind::PlaneAxis => &[("plane", S::Plane), ("axis", S::Axis)],
             CKind::PointOnAxis => &[("p", S::Point), ("axis", S::Axis)],
+            CKind::PointAxisDistance => {
+                &[("p", S::Point), ("axis", S::Axis), ("d", S::Length)]
+            }
             CKind::LineOnAxis => &[("line", S::Line), ("axis", S::Axis), ("sense", S::Str)],
             CKind::SymmetricAxis => &[("p", S::Point), ("q", S::Point), ("axis", S::Axis)],
             CKind::AxisOnPlane | CKind::AxisParallelPlane | CKind::AxisPerpendicularPlane => {
@@ -1417,7 +1425,9 @@ impl CKind {
             // operands' views, read where the statement is settled (`program::reading`), so
             // a lifted or described statement spells the word and the reading comes back
             CKind::Coincident3 => ("coincident", Infix),
-            CKind::Distance3 | CKind::PointLine3 | CKind::LineLine3 => ("distance", Infix),
+            CKind::Distance3 | CKind::PointLine3 | CKind::PointAxisDistance | CKind::LineLine3 => {
+                ("distance", Infix)
+            }
             CKind::Angle3 | CKind::AngleAbout => ("angle", Infix),
             CKind::Perpendicular3 | CKind::PerpendicularAbout => ("perpendicular", Infix),
             CKind::Parallel3 => ("parallel", Infix),
@@ -1524,7 +1534,9 @@ impl CKind {
     /// has a place only while something reads it (`Sketch::placed_axes`).
     pub fn place_slots(self) -> &'static [usize] {
         match self {
-            CKind::PointOnAxis | CKind::LineOnAxis | CKind::PlaneAxis => &[1],
+            CKind::PointOnAxis | CKind::PointAxisDistance | CKind::LineOnAxis | CKind::PlaneAxis => {
+                &[1]
+            }
             CKind::SymmetricAxis | CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => &[2],
             CKind::AxisOnPlane => &[0],
             CKind::AxisCoincident => &[0, 1],
@@ -1645,6 +1657,7 @@ impl CKind {
                 | CKind::ParallelDistance
                 | CKind::Distance3
                 | CKind::PointLine3
+                | CKind::PointAxisDistance
                 | CKind::LineLine3
                 | CKind::ArcLength
                 | CKind::SplineLength
@@ -1676,6 +1689,7 @@ impl CKind {
                 | CKind::Distance3
                 | CKind::PointLineDistance
                 | CKind::PointLine3
+                | CKind::PointAxisDistance
                 | CKind::ParallelDistance
                 | CKind::Angle3
                 // a flank's least area factor (#345): at least a margin, read as found
@@ -1935,6 +1949,7 @@ impl CKind {
             | CKind::Coincident3
             | CKind::Distance3
             | CKind::PointLine3
+            | CKind::PointAxisDistance
             | CKind::LineLine3
             | CKind::Angle3
             | CKind::Perpendicular3
@@ -2117,6 +2132,7 @@ impl CKind {
             CKind::AxisFoot => K::AxisFoot,
             CKind::PlaneAxis => K::PointOnAxis,
             CKind::PointOnAxis => K::PointOnAxis,
+            CKind::PointAxisDistance => K::PointAxisDistance,
             CKind::LineOnAxis => K::LineOnAxis,
             CKind::SymmetricAxis => K::SymmetricAxis,
             CKind::AxisOnPlane => K::AxisOnPlane,
@@ -2183,6 +2199,7 @@ impl CKind {
             CKind::PlaneDistance => K::PlaneDistanceFree,
             CKind::Distance3 => K::Distance3Free,
             CKind::PointLine3 => K::PointLine3Free,
+            CKind::PointAxisDistance => K::PointAxisDistanceFree,
             CKind::LineLine3 => K::LineLine3Free,
             CKind::Angle3 => K::Angle3Free,
             CKind::AngleAbout => K::AngleAboutFree,
@@ -2325,6 +2342,7 @@ impl CKind {
                 | CKind::PointOnTurnedLine
                 | CKind::PointOnTurnedRound
                 | CKind::PointOnAxis
+                | CKind::PointAxisDistance
                 | CKind::LineOnAxis
                 | CKind::SymmetricAxis
                 | CKind::AxisOnPlane
@@ -2370,4 +2388,5 @@ crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Hor
     EqualLength3, PointAlongLine3, PointAlongArc3, TangentCircleAt3, TangentLineCircle3, LineOnPlane,
     Midpoint3, Symmetric3, ProjectSolved, AxisOnPlane, AxisCoincident, AxisParallelPlane, AxisPerpendicularPlane,
     LinePerpendicularPlane, PlaneParallel, PlaneDistance, AxisUnit, AxisFoot, PlaneAxis, PointOnAxis,
+    PointAxisDistance,
     LineOnAxis, SymmetricAxis, Mapped, MappedSimilar, MappedCircle, Fix, Ccw, Cw });

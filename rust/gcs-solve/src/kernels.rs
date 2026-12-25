@@ -169,9 +169,12 @@ pub enum K {
     // a point on the surface a straight or a round edge makes turned about an axis (#373)
     PointOnTurnedLine,
     PointOnTurnedRound,
+    // a point's distance from an axis's line in space (#904 B1), and free
+    PointAxisDistance,
+    PointAxisDistanceFree,
 }
 
-pub const N_KERNELS: usize = 114;
+pub const N_KERNELS: usize = 116;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -3729,6 +3732,22 @@ fn across<T: Num>(w: V3<T>, e: V3<T>, k: &[f64]) -> [T; 2] {
     [vdot(c, cst3(k, 0)) / le, vdot(c, cst3(k, 3)) / le]
 }
 
+/// Columns of `point_axis_distance`: (X, a, d), K = (r): `point_line3` over an axis, whose direction
+/// is `d` itself and not `B − A`: `|(X − a) × d| / |d| − r`, a length, degree 1.
+fn point_axis_distance_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    [point_axis_gap(v) - T::cst(k[0])]
+}
+
+/// (X, a, d, b), K = (m, c): the same, r = m·b + c.
+fn point_axis_distance_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    [point_axis_gap(v) - free_num(v[9], k)]
+}
+
+fn point_axis_gap<T: Num>(v: &[T]) -> T {
+    let (w, e) = (vsub(vec3(v, 0), vec3(v, 3)), vec3(v, 6));
+    vlen(vcross(w, e), 0.0) / vlen(e, MIN_LINE_LEN)
+}
+
 fn point_on_axis_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
     across(vsub(vec3(v, 0), vec3(v, 3)), vec3(v, 6), k)
 }
@@ -4105,6 +4124,8 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("tangent_line_circle3", tangent_line_circle3_rows, n_res: 3, n_par: 16, degree: 1, n_const: 1),
     num_kernel!("point_on_turned_line", point_on_turned_line_rows, n_res: 1, n_par: 18, degree: 1, n_const: 0),
     num_kernel!("point_on_turned_round", point_on_turned_round_rows, n_res: 1, n_par: 16, degree: 1, n_const: 0),
+    num_kernel!("point_axis_distance", point_axis_distance_rows, n_res: 1, n_par: 9, degree: 1, n_const: 1),
+    num_kernel!("point_axis_distance_free", point_axis_distance_free_rows, n_res: 1, n_par: 10, degree: 1, n_const: 2),
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

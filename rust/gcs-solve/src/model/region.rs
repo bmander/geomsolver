@@ -9,8 +9,8 @@ use super::*;
 pub enum RegionShape {
     /// A distance from a point: a ball about it.
     Ball { center: u32 },
-    /// A distance from a line: a cylinder about it.
-    Cylinder { line: u32 },
+    /// A distance from a line or an axis: a cylinder about it.
+    Cylinder { about: EntRef },
     /// An angle from a line's direction, seen from its start: a cone, apex the line's `p1`.
     Cone { axis: u32 },
     /// An ordinate from a point along a plane's normal or a line's direction (`along`, a plane,
@@ -109,9 +109,8 @@ impl RegionShape {
     pub fn entities(&self) -> Vec<EntRef> {
         match *self {
             RegionShape::Ball { center } => vec![EntRef::point(center as usize)],
-            RegionShape::Cylinder { line } | RegionShape::Cone { axis: line } => {
-                vec![EntRef::line(line as usize)]
-            }
+            RegionShape::Cylinder { about } => vec![about],
+            RegionShape::Cone { axis } => vec![EntRef::line(axis as usize)],
             RegionShape::Plane { along, from, .. } => vec![along, EntRef::point(from as usize)],
             RegionShape::Measured { ref of } => of.iter().flat_map(|(t, _)| t.entities()).collect(),
             RegionShape::FaceSide { ref face } => vec![EntRef::solid(face.solid as usize)],
@@ -142,9 +141,7 @@ impl RegionShape {
             RegionShape::Ball { center } => {
                 RegionShape::Ball { center: i(EntKind::Point, center)? }
             }
-            RegionShape::Cylinder { line } => {
-                RegionShape::Cylinder { line: i(EntKind::Line, line)? }
-            }
+            RegionShape::Cylinder { about } => RegionShape::Cylinder { about: map(about)? },
             RegionShape::Cone { axis } => RegionShape::Cone { axis: i(EntKind::Line, axis)? },
             RegionShape::Plane { along, from, sign } => RegionShape::Plane {
                 along: map(along)?,
@@ -347,7 +344,7 @@ impl TermNumber {
 // Object file schema.
 crate::record!(FaceRef { solid, path, surface, smooth });
 crate::choice!(Member { Sheet { rails, name }, Face { face, name } });
-crate::choice!(RegionShape { Ball { center }, Cylinder { line }, Cone { axis }, Plane { along, from, sign },
+crate::choice!(RegionShape { Ball { center }, Cylinder { about }, Cone { axis }, Plane { along, from, sign },
     Measured { of }, FaceSide { face }, Angle { a, b }, Ends { edge }, Sheet { rails, side }, Enclosed {
     members }, Section { face }, Swept { motion, roll, face }, Outside { set }, Join { of } });
 crate::record!(RegionTerm { shape, cmp, lo, hi, grow, name });

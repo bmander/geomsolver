@@ -108,6 +108,7 @@ macro_rules! undrawn {
             | CKind::Coincident3
             | CKind::Distance3
             | CKind::PointLine3
+            | CKind::PointAxisDistance
             | CKind::LineLine3
             | CKind::Angle3
             | CKind::Perpendicular3

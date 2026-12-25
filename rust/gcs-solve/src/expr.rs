@@ -99,7 +99,7 @@ pub enum Measure {
     Length,
     /// A circle's or an arc's radius.
     Radius,
-    /// Between two points, or from a point to a line (the line produced), in space.
+    /// Between two points, or from a point to a line (the line produced) or an axis, in space.
     Distance,
     /// Between two lines' directions (`p1 → p2`), in space: 0° to 180°.
     Angle,

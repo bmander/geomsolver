@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.323] A distance from an axis** (#904). `p distance(5mm) std.y` puts a point 5 mm from an axis's
+line, measured square to it in space whatever view the point is drawn in: what `distance` already
+said of a line across views, now of `std.x`, `std.y`, `std.z`, a frame's axes and any drawn. It is a
+magnitude, so it takes no `side:`; it may be bounded (`<= 5mm`), claimed and measured (`claim
+distance(p, std.y) <= 5mm`), and it places an axis that nothing else does. A set's body reads it as
+a cylinder, so `std.sets.Cylinder(std.y, r: 5mm)` needs no line drawn along the axis. Through 0.322
+it was E040, "`distance` does not relate a point to an axis".
+
 **[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
 seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
 (§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile
