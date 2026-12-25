@@ -373,3 +373,62 @@ fn nets_whose_knots_differ_by_less_than_the_joint_reads_are_joined() {
         }
     }
 }
+
+/// **A flat along a sheet whose curvature jumps is fitted between the jumps** (#904): a block with a
+/// wavy wall, cubics met end to end with their slopes alone alike (each knot twice), sheared along the
+/// wall so the lines the curvature jumps along lean across the run, chamfered along its top.  Every
+/// point of the flat stands at distances from the two faces that sum to the leg, and the net has a few
+/// poles a span: fitted across the lines, it halves at each of them without end.
+#[test]
+fn a_flat_along_a_sheet_is_fitted_between_the_lines_its_curvature_jumps_along() {
+    const LEG: f64 = 0.4;
+    let (high,shear,crests) = (4.,1.5,[0.,1.,0.4,1.2,0.]);
+    // the wall along `y`, its slope nothing at each crest (whose pole, midway between its neighbours, a
+    // knot written twice leaves out)
+    let wall: Vec<[f64;2]> = std::iter::once([10.,0.]).chain((0..4).flat_map(|i| {
+        let y = 5.*i as f64;
+        [[10.+crests[i],y+5./3.],[10.+crests[i+1],y+10./3.]]
+    })).chain([[10.,20.]]).collect();
+    let knots = {
+        let inner = (1..4).flat_map(|i| [i as f64/4.;2]);
+        std::iter::repeat_n(0.,4).chain(inner).chain(std::iter::repeat_n(1.,4)).collect::<Vec<_>>()
+    };
+    // (sections square to `z`, counter-clockwise about it, each net's `u` round and its `v` up)
+    let at = |[x,y]: [f64;2],k: usize| [x,y+shear*k as f64,high*k as f64];
+    let line = |p: [f64;2],q: [f64;2]| Net::of(1,1,clamped(1),clamped(1),[p,q].iter().map(|&p| vec![at(p,0),at(p,1)]).collect(),None);
+    let nets = vec![
+        line([0.,0.],[10.,0.]),
+        Net::of(3,1,knots,clamped(1),wall.iter().map(|&p| vec![at(p,0),at(p,1)]).collect(),None),
+        line([10.,20.],[0.,20.]),
+        line([0.,20.],[0.,0.]),
+    ];
+    let block = lofted([0.;3],[0.,0.,1.],[0.,high],vec![nets]).unwrap();
+    let tol = tolerance(block.size());
+    let sheet = block.faces().iter().map(|f| &f.surface).find(|s| matches!(s,Surface::BSpline(_,n) if n.du == 3)).unwrap().clone();
+    let piece = cad_kernel::fillet::flat_along(&block,[11.,5.+shear,high],[LEG;2],None,tol).unwrap();
+    let nets: Vec<&Net> = piece.faces().iter().filter_map(|f| match &f.surface {
+        Surface::BSpline(_,n) if n.du == 3 && n.dv == 3 => Some(&**n),_ => None }).collect();
+    let [flat] = nets[..] else { panic!("one fitted face, not {}",nets.len()) };
+    let Surface::BSpline(_,wall) = &sheet else { unreachable!() };
+    let ([u0,u1],[v0,v1]) = (flat.domain()[0],flat.domain()[1]);
+    // (within the run, off its ends' own sections)
+    for i in 8..=56 {
+        for j in 0..=6 {
+            let p = flat.point(u0+(u1-u0)*i as f64/64.,v0+(v1-v0)*j as f64/6.);
+            // (the wall's own polynomials carried on, where the foot is past its top edge)
+            let [mut u,mut v] = sheet.inverse(p);
+            for _ in 0..60 {
+                let [x,xu,xv,..] = wall.d2_continued(u,v);
+                let (off,a,b,c) = (sub(p,x),dot(xu,xu),dot(xu,xv),dot(xv,xv));
+                let (f,g,det) = (dot(off,xu),dot(off,xv),a*c-b*b);
+                (u,v) = (u+(c*f-b*g)/det,v+(a*g-b*f)/det);
+            }
+            let sum = norm(sub(wall.d2_continued(u,v)[0],p))+(p[2]-high).abs();
+            assert!((sum-LEG).abs() <= 10.*tol,"at {p:?} the distances sum to {sum}, not {LEG}");
+        }
+    }
+    let (nu,nv) = (flat.poles.len(),flat.poles[0].len());
+    assert!(nu <= 250 && nv <= 20,"{nu} by {nv} poles along four spans");
+    let out = combined(&block,&piece,Op::Cut,0.).unwrap();
+    out.check(1e-6).unwrap();
+}

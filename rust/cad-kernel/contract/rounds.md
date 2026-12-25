@@ -325,8 +325,7 @@ A caller that names one of those faces alone asks whether the run goes on past i
 
 ## A flat along a fitted sheet is fitted between the lines the sheet's curvature jumps along
 
-**Gate:** `rounds_on_swept::a_chamfer_along_one_face_of_a_sheet_ends_square_at_its_seams`,
-`rounds_on_swept::a_tooth_space_chamfered_all_round_is_one_flat` (the core's).
+**Gate:** `sheet_rounds::a_flat_along_a_sheet_is_fitted_between_the_lines_its_curvature_jumps_along`.
 
 **A chamfer's flat between a B-spline sheet and a face of closed form** (`fillet::flat_on_sheet`, #904)
 is fitted over the sheet's own parameter along the run: the flat's point over a point of the sheet is
