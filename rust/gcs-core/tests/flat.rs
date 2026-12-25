@@ -512,7 +512,8 @@ fn line(name: &str, a: P, b: P) -> String {
 
 /// `drawn` in the plane of the plate's near face, 3 toward the eye of the front view.
 fn on_near(drawn: &str) -> String {
-    format!("in (lifted := frame) {{ in std.front {{\n{drawn}}} }}\nfix(origin == (0, -3, 0)) lifted\n")
+    format!("component Drawn() {{\n in std.front {{\n{drawn}}}\n}}\n\
+        in (lifted := frame) {{ on := Drawn() }}\nfix(origin == (0, -3, 0)) lifted\n")
 }
 
 /// The ends of a line of the file, the lesser `x` first.
@@ -532,7 +533,7 @@ fn marks_are_on_a_layer_for_each_face() {
     let far = line("under", [5.0, 5.0], [15.0, 8.0]) + &line("free", [5.0, 20.0], [15.0, 20.0])
         + &line("asked", [5.0, 22.0], [15.0, 22.0]);
     let near_face = on_near(&(line("over", [25.0, 5.0], [35.0, 9.0]) + &circle("ring", [20.0, 15.0], 4.0)));
-    let e = plate(&far, &format!("{near_face}under in body.far\nover in body.near\nring in body.near\n\
+    let e = plate(&far, &format!("{near_face}under in body.far\non.over in body.near\non.ring in body.near\n\
         claim every q in asked: q in body.far\n"));
     let cut = cut_of(&e);
     assert!(cut.unwritten.is_empty(), "{:?}", cut.unwritten);
