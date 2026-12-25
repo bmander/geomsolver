@@ -166,7 +166,8 @@ are it; `cutList` in `--json`:
 
 A line, arc, circle or spline the document states to lie on a face of a solid (`score in body.far`)
 goes with the solid: in `--step` and `--step-assembly` a named curve of the part beside its B-rep, in
-`--gltf` a line under the solid's node, `extras.mark` its name. One not on its face refuses the file,
+`--gltf` a line under the solid's node, `extras.mark` its name, and in `--flat` a layer of its part's
+file. One not on its face refuses the file,
 under `--no-check` too. A mark on a stock the part was cut from is not written, and the run says so.
 
 `--step-assembly` writes every object of the document as one STEP file with a product structure,
@@ -226,6 +227,13 @@ waterjet or a router: one DXF file a part in `DIR`, which is made if it is not t
   first. The outline is seen from the part's own top (else its front, else its right), turned so
   that its length runs along x with its corner at the origin. It is the part's true size: kerf and
   nesting are the cutting software's.
+* **Marks.** A curve the document states on the part's face (`score in body.far`) is in the file:
+  on layer `MARKS` (colour 5) where it lies on the face in view, and on `MARKS_FAR` (colour 3) where
+  it lies on the face turned away, drawn where it is seen through the part, so mirror that layer to
+  mark the sheet from behind. A file has either layer only where something is on it. Parts of one
+  shape with different marks are files of their own, and so is each of a mirrored pair that is
+  marked: turned over, the mark would be on the other face. A curve marked on the edge the part is
+  cut along is on no layer and is named; one that is off its face stops the run.
 * **Lines and curves.** A contour of lines and arcs is one closed `LWPOLYLINE`, its arcs true arcs
   (bulges); a round hole is a `CIRCLE`. A spline or an ellipse is never broken into chords: a
   whole ellipse is an `ELLIPSE`, and a contour with a spline or part of an ellipse in it is a run
@@ -236,7 +244,8 @@ waterjet or a router: one DXF file a part in `DIR`, which is made if it is not t
   numbered; names differing only in case count as shared. A file of the same name is written
   over, and nothing else in `DIR` is touched, so a renamed part's old file stays until it is deleted.
 
-`flat` in `--json` lists the parts, each with its file, and the parts refused with why.
+`flat` in `--json` lists the parts, each with its file and how many `marks` and `marksFar` it has,
+the parts refused with why, and the marks `unwritten` with why.
 
 ### Compiled and solved modules
 

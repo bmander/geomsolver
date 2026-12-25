@@ -377,6 +377,29 @@ impl Sketch {
     pub fn undrawn(&self) -> std::collections::BTreeSet<EntRef> {
         let mut out = self.stations();
         out.extend(self.round_owned());
+        out.extend(self.carried_owned());
+        out
+    }
+
+    /// **What a point carried by a frame the drawing moves is written over** (#398 F): the twin
+    /// the frame holds, its trace as it was written and as it is held to, and each point on it —
+    /// minted by the elaboration, declared nowhere and drawn nowhere.
+    pub fn carried_owned(&self) -> std::collections::BTreeSet<EntRef> {
+        let mut out = std::collections::BTreeSet::new();
+        for (i, t) in self.traced.iter().enumerate() {
+            if t.held().is_some() {
+                out.insert(EntRef::new(EntKind::Traced, i));
+                out.extend(t.args.iter().copied());
+            }
+        }
+        if out.is_empty() {
+            return out;
+        }
+        for c in self.constraints.iter().filter(|c| c.kind == crate::constraints::CKind::PointOnTraced) {
+            if out.contains(&c.args[1].ent()) {
+                out.insert(c.args[0].ent());
+            }
+        }
         out
     }
 

@@ -11,8 +11,8 @@
 //
 // The follower rises `h` over the first half turn and returns over the second, each on the
 // cycloidal law `h (x - sin(360deg x) / 2π)`, `x` the fraction of the half turn, written as one
-// expression joined with `min` and `max`.  Its slide carries it `h` out in a whole turn of its
-// value, so `360deg` is the whole lift.  Each half of the cam is its own envelope.
+// expression joined with `min` and `max`: its slide's value is how far it is out, a length.  Each
+// half of the cam is its own envelope.
 //
 // A circle osculates the rise three quarters through it, where the follower slows hardest: the
 // solve works its radius out (base + s + s'' = 29.09).  Edit `base`, `h` or the law, and the cam
@@ -40,11 +40,11 @@ in std.front {
 cam := frame
 cam spins(1) o
 follower := frame
-follower slides(h) path                 // the value `360deg` is the whole lift
+follower slides path                    // its value is how far it has slid
 // rise over the first half turn, return over the second, each cycloidal
-fix(value == 360deg * (min(t / 180deg, 1) - sin(360deg * min(t / 180deg, 1)) / (2 * pi)
-                       - max((t - 180deg) / 180deg, 0)
-                       + sin(360deg * max((t - 180deg) / 180deg, 0)) / (2 * pi))) follower
+fix(value == h * (min(t / 180deg, 1) - sin(360deg * min(t / 180deg, 1)) / (2 * pi)
+                  - max((t - 180deg) / 180deg, 0)
+                  + sin(360deg * max((t - 180deg) / 180deg, 0)) / (2 * pi))) follower
 
 // the follower's face, square to its line, where the turn starts
 in std.front {
