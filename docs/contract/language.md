@@ -340,10 +340,11 @@ keeps the statement, for the route of a face alone); a section's number is said 
 writes it (`#f0.s` is `s`). A part the language made for itself (`rail.#srun`) has no name: the
 report leaves it out, and a sentence says its kind and index (`L4`). A face no path reaches is a
 face of its body (`vocab::face_said`). Where two blocks of one scope make one name, the report
-and the page number it (`a[0].x (2)`, `vocab::told_apart`). One place still says a key: `--solid`, asked
-for a name two solids share, lists the keys it takes (`Sketch::solid_called`). Gate:
+and the page number it (`a[0].x (2)`, `vocab::told_apart`). `--solid`
+picks by the same number and by no key (`Sketch::solid_called`). Gate:
 `every_example::every_example_and_library_module_elaborates` holds every example and library module
 to it; `copies::a_report_of_a_copy_holds_no_key`,
+`copies::solids_of_one_name_are_picked_by_their_number`,
 `rim_rounds::faces_meet_in_the_layer_of_the_round_that_asks`.
 
 **A `when` asks nothing of faces ([0.316], #993).** `a meets b`, `a parallel l`, `a perpendicular l`

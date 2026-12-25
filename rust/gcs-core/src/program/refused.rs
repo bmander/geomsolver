@@ -131,10 +131,13 @@ fn backticked(message: &str) -> Vec<(usize, &str, bool)> {
 }
 
 /// The innermost solid a refusal's chain names (`refusal_cause`), as a name picks one
-/// (`Sketch::solid_called`), and where its words begin.
+/// (`Sketch::solid_called`) or by its key (`solid_said`), and where its words begin.
 fn chained_cause(sk: &Sketch, message: &str) -> Option<(usize, usize)> {
     backticked(message).into_iter().rev().filter(|n| n.2)
-        .find_map(|(open, name, _)| Some((sk.solid_called(name).ok()?, open)))
+        .find_map(|(open, name, _)| {
+            let keyed = sk.solids.iter().position(|s| s.name == name);
+            Some((keyed.or_else(|| sk.solid_called(name).ok())?, open))
+        })
 }
 
 /// What each solid is built on, which of them are refused (in their own words), and which of

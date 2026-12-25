@@ -263,11 +263,9 @@ impl SourceMap {
     /// `said` of every entity a statement made, no two alike: where two blocks of one scope make
     /// one name, each past the first is numbered as the report numbers it (`vocab::told_apart`).
     pub fn said_each(&self) -> BTreeMap<EntRef, String> {
-        let mut keyed: Vec<(&String, EntRef)> = self.of_entity.keys()
-            .filter_map(|&e| Some((self.name_of(e)?, e))).collect();
-        keyed.sort();
-        let (keys, ents): (Vec<_>, Vec<_>) = keyed.into_iter().unzip();
-        ents.into_iter().zip(crate::vocab::told_apart(keys.into_iter().map(String::as_str)))
+        let (keys, ents): (Vec<&str>, Vec<EntRef>) = self.of_entity.keys()
+            .filter_map(|&e| Some((self.name_of(e)?.as_str(), e))).unzip();
+        ents.into_iter().zip(crate::vocab::told_apart(&keys))
             .filter_map(|(e, n)| Some((e, n?))).collect()
     }
 

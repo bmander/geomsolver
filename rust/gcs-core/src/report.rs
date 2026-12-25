@@ -1167,7 +1167,7 @@ pub fn solids_refused_where(sk: &Sketch, map: &crate::program::SourceMap, p: &cr
 /// made for itself has no such path (`rail.#srun`) and is not reported, and two of one name are
 /// told apart (`vocab::told_apart`).
 fn published(out: std::collections::BTreeMap<String, f64>) -> Vec<(String, f64)> {
-    let said = crate::vocab::told_apart(out.keys().map(String::as_str));
+    let said = crate::vocab::told_apart(&out.keys().map(String::as_str).collect::<Vec<_>>());
     let mut kept: Vec<(String, f64)> = said.into_iter().zip(out.into_values())
         .filter_map(|(n, v)| Some((n?, v))).collect();
     kept.sort_by(|a, b| a.0.cmp(&b.0));

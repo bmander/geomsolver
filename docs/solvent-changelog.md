@@ -15,7 +15,8 @@ reached one copy. `hole[1]` for such a name is now **E101**, listing the names, 
 still every copy's. An instance a copy holds is reached with the index of what it repeats,
 `row[1].hole[2]`, which was published and could not be written. No report, diagnosis or refusal says
 an internal key: a conflict in a copy is `a[0] distance(5) b[0]` where it was `#8.0.a distance(5)
-#8.0.b`, and the pieces of a round named `port_rim` are `port_rim.taken[0][1]`.
+#8.0.b`, and the pieces of a round named `port_rim` are `port_rim.taken[0][1]`. `--solid` takes no key: where
+two solids go by one name it is `pad[0] (1)` and `pad[0] (2)`, in the order they are written.
 
 **[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular

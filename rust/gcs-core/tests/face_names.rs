@@ -338,7 +338,7 @@ const BOX: &str = "unit mm\nuse std\nuse std.solids\n\
 /// `box.planet[1].body` — the names the language reads them by — and never the key they are
 /// held by (`box.#15.1.pin`), whose statement id moves whenever the file's statements do.  So
 /// they are reported, timed, written and picked by them (`Sketch::solid_name`, `solid_called`),
-/// the key still picking its solid; and a name that picks none says what there is.
+/// the key picking nothing; and a name that picks none says what there is.
 #[test]
 fn a_solid_a_blocks_copy_makes_is_called_by_its_index() {
     let e = solved(BOX);
@@ -363,7 +363,7 @@ fn a_solid_a_blocks_copy_makes_is_called_by_its_index() {
             let i = sk.solid_called(what).unwrap_or_else(|m| panic!("{what}: {m}"));
             assert_eq!(&sk.solid_name(i), what);
             assert!(sk.solids[i].name.contains('#'), "{}", sk.solids[i].name);
-            assert_eq!(sk.solid_called(&sk.solids[i].name), Ok(i), "{what} by its key");
+            assert!(sk.solid_called(&sk.solids[i].name).is_err(), "{what} by its key");
             // copy k's, standing where copy k's point is
             let d = apart(centre(i), first[n]);
             assert!((d - 10.0 * k as f64).abs() < 1e-9, "{what}: {d} from copy 0's");

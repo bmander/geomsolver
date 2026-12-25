@@ -278,14 +278,27 @@ pub fn said_path(name: &str) -> Option<String> {
 }
 
 /// `said_path` of each of `keys`, no two alike: where two blocks of one scope make one name, no
-/// index says which is meant, and each past the first is numbered (`a[0].x (2)`).
-pub fn told_apart<'k>(keys: impl Iterator<Item = &'k str>) -> Vec<Option<String>> {
+/// index says which is meant, and each past the first is numbered (`a[0].x (2)`), in the order
+/// their statements are written.
+pub fn told_apart(keys: &[&str]) -> Vec<Option<String>> {
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    order.sort_by_cached_key(|&i| written_order(keys[i]));
     let mut taken: std::collections::BTreeMap<String, usize> = Default::default();
-    keys.map(|key| {
-        let path = said_path(key)?;
+    let mut said = vec![None; keys.len()];
+    for i in order {
+        let Some(path) = said_path(keys[i]) else { continue };
         let k = taken.entry(path.clone()).or_default();
         *k += 1;
-        Some(if *k == 1 { path } else { format!("{path} ({k})") })
+        said[i] = Some(if *k == 1 { path } else { format!("{path} ({k})") });
+    }
+    said
+}
+
+/// A key in the order of the statements in it: its numbers by value, so `#9.` before `#10.`.
+fn written_order(key: &str) -> Vec<(u64, String)> {
+    key.split('#').map(|part| {
+        let end = part.find(|c: char| !c.is_ascii_digit()).unwrap_or(part.len());
+        (part[..end].parse().unwrap_or(0), part[end..].to_string())
     }).collect()
 }
 
