@@ -195,7 +195,8 @@ sin θ)` about its own; turned to the piece's chord it climbs it at `c` at least
 the plane through the piece's end within `|chord| / c ≤ ℓ` and, the system of both surfaces and that
 plane having no singular Jacobian there, reaches it at the end itself — the arc in the ball, its
 tangent in the cone, its point by the mean value; halved where `ℓ` is not shown; a piece a rounding
-or two long, whose ends say nothing of a chord, in the ball its rate cannot leave; **where one of its
+or two long, whose ends say nothing of a chord, in the ball its rate cannot leave
+(`enclosures::a_trace_cut_a_rounding_from_its_own_point_is_proved`); **where one of its
 surfaces is a sheet**, whose normals' turning has no closed bound (`enclose::sheets`), in the
 parameters of both: the Krawczyk operator over a box about its ends' feet, landing inside it at every
 height along the piece at once, shows one arc there and no other, its normals those the two

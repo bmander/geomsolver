@@ -26,6 +26,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A rational spline, curve or net, is enclosed as closely across a knot
   as many times over as its degree as beside it, where it is smooth there
   (an ellipse's quarters): its rate held values no point near it has.
+- The proved bound on how far a mesh stands from its solid covers the
+  strips between a face's edges and the chords they are sampled by, and a
+  gap no two solids' faces are nearer than is proved from it
+  (`apart::faces_gap`, not yet on the public surface).
 
 ## [0.43.0] - 2026-12-25
 
