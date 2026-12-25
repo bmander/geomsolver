@@ -227,3 +227,57 @@ fn an_instance_that_makes_an_object_is_a_part() {
     let json = gcs_core::report::outline_json(&e, &e.sketch).dump(None);
     assert_eq!(json.matches("\"part\":true").count(), 2, "{json}");
 }
+
+/// The path of every row marked a part, a row before those under it.
+fn parts(rows: &[Node]) -> Vec<String> {
+    let mut all = Vec::new();
+    for n in rows {
+        if n.part {
+            all.push(n.path.clone());
+        }
+        all.extend(parts(&n.children));
+    }
+    all
+}
+
+/// **An instance is a part too where an object made outside it is made of what it makes** (#668):
+/// a set (`rod`, read through another helper's set by `sleeve`), a face, or a solid (an operand).
+/// One that gives an object only a line stays drawn, and so does one whose set only a point is
+/// put on, or one nothing reads.
+#[test]
+fn an_instance_an_object_outside_is_made_of_is_a_part() {
+    let src = "unit mm\nuse std\nuse std.sets\nuse std.solids (cut)\n\
+component Rod(ax: line, r: Length) {\n  a := point hint((60, 0))\n  b := point hint((70, 0))\n\
+  fix((60, 0)) a\n  fix((70, 0)) b\n  mark := line(a, b)\n\
+  body := { q | q in std.sets.Cylinder(ax, r: r)\n\
+    std.origin distance(in: (-5, 5), along: ax) q }\n}\n\
+component Sleeve(ax: line) {\n  inner := Rod(ax, r: 4mm)\n  outer := Rod(ax, r: 6mm)\n\
+  wall := { q | q in outer.body\n    q not in inner.body }\n}\n\
+component Disc(x: Length) {\n  c := point hint((x, 0))\n  fix((x, 0)) c\n\
+  rim := circle(center: c) hint(r: 5)\n  radius(5) rim\n  sec := face(rim)\n}\n\
+component Slug(x: Length) {\n  d := Disc(x: x)\n\
+  tool := solid(std.solids.Prism(d.sec, from: -9, to: 9))\n}\n\
+component Layout {\n  p := point hint((0, 0))\n  q := point hint((10, 0))\n  fix((0, 0)) p\n\
+  fix((10, 0)) q\n  ax := line(p, q)\n}\n\
+in std.top {\n  lay := Layout()\n  rod := Rod(lay.ax, r: 5mm)\n  sleeve := Sleeve(lay.ax)\n\
+  spare := Rod(lay.ax, r: 7mm)\n  touched := Rod(lay.ax, r: 8mm)\n  disc := Disc(x: 100mm)\n\
+  slug := Slug(x: 100mm)\n  probe := point hint((0, 8))\n}\n\
+probe in boundary(touched.body)\n\n\
+bar := solid(rod.body)\ntube := solid(sleeve.wall)\n\
+plate := solid(std.solids.Prism(disc.sec, from: -5, to: 0))\nslug.tool cut plate\n";
+    let e = build(src);
+    let rows = outline(&e);
+    let all = parts(&rows);
+    assert_eq!(all, ["rod", "sleeve", "sleeve.inner", "sleeve.outer", "disc", "slug", "slug.d"]);
+}
+
+/// The twist drill's grinding wheels and the cone its point is ground on make no object — the
+/// root makes the drill of their sets — and are closed.
+#[test]
+fn a_wheel_the_root_grinds_a_drill_with_is_a_part() {
+    let e = fixtures::example("twist_drill/drill.sv").expect("a shipped document");
+    let all = parts(&outline(&e));
+    for p in ["flute_wheel", "clearance_wheel", "flank"] {
+        assert!(all.iter().any(|q| q == p), "{p}: {all:?}");
+    }
+}

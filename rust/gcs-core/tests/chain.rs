@@ -16,7 +16,7 @@ use gcs_core::examples;
 use gcs_core::model::EntRef;
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::syntax::{highlight, Chained, Tint};
-use crate::common::{parse_legacy as parse, STD_POINTS};
+use crate::common::{parse, STD_POINTS};
 
 /// The shipped fillet case as it was written *longhand* — the independent witness the chain
 /// spelling is held against.
@@ -112,6 +112,13 @@ fn read_as(src: &str) -> Elaborated {
         "does not elaborate: {:?}",
         e.errors().map(|d| d.message.clone()).collect::<Vec<_>>()
     );
+    e
+}
+
+/// `src` read with a callout's `at (t, r)`, which a model is refused (`common::presented`).
+fn placed(src: &str) -> Elaborated {
+    let e = elaborate(&crate::common::presented(&crate::common::front(src)));
+    assert!(e.ok(), "{:?}", e.errors().map(|d| d.message.clone()).collect::<Vec<_>>());
     e
 }
 
@@ -922,7 +929,8 @@ A equal B equal C
 /// a line stating several relations refuses it rather than guessing which.
 #[test]
 fn a_placement_names_the_lines_one_relation() {
-    let e = read(&format!("{PTS}B := line(p3, p4)\n(a := line(p1, p2)) angle(30deg) B at (2, 5)\n"));
+    let e = placed(&format!(
+        "{PTS}B := line(p3, p4)\n(a := line(p1, p2)) angle(30deg) B at (2, 5)\n"));
     let d = e
         .sketch
         .user_constraints()
@@ -933,14 +941,15 @@ fn a_placement_names_the_lines_one_relation() {
     assert_eq!(e.sketch.placements.get(&d).copied(), Some((2.0, 5.0)));
 
     let (_, errs) = parse("A equal angle(30deg) B at (0.5, 10)\n");
-    assert!(!errs.is_empty(), "several relations leave a placement nothing to name");
+    assert!(errs.iter().any(|e| e.message.contains("placement")),
+            "several relations leave a placement nothing to name: {errs:?}");
 }
 
 /// An unthreaded joint's break takes the trailing clauses with it: a placement qualifies the
 /// dimension being deleted, and left standing behind the taken name-link it would dangle.
 #[test]
 fn a_break_takes_the_trailing_placement_with_it() {
-    let e = read(
+    let e = placed(
         "p1 := point hint((0, 0))\np2 := point hint((10, 0))\np3 := point hint((10, 8))\n\
          p4 := point hint((0, 9))\nB := line(p3, p4)\n\
          (a := line(p1, p2)) angle(30deg) B at (0.5, 10)\n",

@@ -322,30 +322,36 @@ fn the_names_match_the_parameters() {
     assert!(EntKind::Spline.scalar_names("e").is_none(), "a control polygon has no fixed count");
 }
 
-/// A family written over something with no fixed number of coordinates is refused, and says why.
+/// **A family written over a spline is as wide as the spline it is given** (#339 D6): its control
+/// points' coordinates are its columns.  What a curve reads is bounded all the same, and a spline
+/// of too many points is refused saying how many.
 #[test]
-fn a_curve_over_a_spline_is_refused() {
-    let (prog, _) = crate::common::parse(
-        "\
-use std
-component bad(s: spline, u: Angle) {
-  p := point(x: u, y: u)
-}
-in std.front {
-a := point hint((0, 0))
-b := point hint((1, 1))
-c := point hint((2, 1))
-d := point hint((3, 0))
-s := spline(a, b, c, d)
-}
-w := trace(bad(s).p over u in (0, 1))
-",
-    );
-    let e = gcs_core::program::elaborate(&prog);
-    assert!(!e.ok());
-    assert!(
-        e.errors().any(|d| d.message.contains("no fixed number")),
-        "{:?}",
-        e.errors().map(|d| &d.message).collect::<Vec<_>>()
-    );
+fn a_curve_over_a_spline_is_as_wide_as_it() {
+    let over = |n: usize| {
+        let at = |i: usize| format!("a{i} := point hint(({i}, {}))\n", i % 2);
+        let points: String = (0..n).map(at).collect();
+        let names: Vec<String> = (0..n).map(|i| format!("a{i}")).collect();
+        crate::common::parse(&format!(
+            "use std
+component held(s: spline, u: Scalar) {{
+  p := point
+  p coincident(t == u) s
+}}
+in std.front {{
+{points}s := spline({})
+}}
+w := trace(held(s).p over u in (0, 1))
+", names.join(", "))).0
+    };
+    let e = gcs_core::program::elaborate(&over(4));
+    assert!(e.ok(), "{:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
+    let (w, s) = (e.map.ent_named("w").unwrap().i(), e.map.ent_named("s").unwrap().i());
+    assert_eq!(e.sketch.curve_vars(w, 0.0).len(), 1 + 2 * 4);
+    for u in [0.0, 0.3, 1.0] {
+        let (on, at) = (e.sketch.curve_point(w, u), gcs_core::curve::point_at(&e.sketch, s, u));
+        assert!((on.0 - at.0).hypot(on.1 - at.1) < 1e-12, "at {u}: {on:?} against {at:?}");
+    }
+    let e = gcs_core::program::elaborate(&over(8));
+    assert!(e.errors().any(|d| d.message.contains("at most 16 coordinates")),
+            "{:?}", e.errors().map(|d| &d.message).collect::<Vec<_>>());
 }

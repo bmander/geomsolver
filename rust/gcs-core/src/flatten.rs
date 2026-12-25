@@ -310,11 +310,13 @@ fn copy_members(vals: &Vals, from: &str, to: &str, sub: &mut BTreeMap<String, Af
     }
 }
 
-/// Whether a prefix ends in a block copy's segments, `…#<statement>.<copy>.`.
+/// Whether a prefix ends in a block copy's segments, `…#<statement>.<copy>.`, or in those of a
+/// word's application, `…#<statement>.u<n>.`: neither is an instance's.
 fn is_copy_prefix(p: &str) -> bool {
     let mut segs = p.trim_end_matches('.').rsplit('.');
     let copy = segs.next().unwrap_or("");
     let block = segs.next().unwrap_or("");
+    let copy = crate::vocab::application_of(copy).unwrap_or(copy);
     !copy.is_empty()
         && copy.bytes().all(|b| b.is_ascii_digit())
         && block.starts_with('#')
@@ -427,6 +429,8 @@ pub struct Expansion {
     pub shells: Vec<developable::EnclosedInfo>,
     /// See `SourceMap::sets`.
     pub sets: BTreeMap<String, crate::syntax::StmtId>,
+    /// See `SourceMap::made_of`.
+    pub made_of: BTreeSet<String>,
     /// Every recognised development (#645): its laid rails made by the elaborator
     /// (`model::Developed`).
     pub developed: Vec<developable::DevelopedInfo>,
@@ -1268,6 +1272,11 @@ struct SetState<'a> {
     shells: Vec<developable::EnclosedInfo>,
     /// See `SourceMap::sets`.
     by: BTreeMap<String, crate::syntax::StmtId>,
+    /// Those of `probes` a solid's set is read at: its own, and each a statement of that set reads
+    /// another at (a `some`'s binder, a complement's point).  A claim's or a measurement's is none.
+    of_solids: BTreeSet<String>,
+    /// See `SourceMap::made_of`.
+    made_of: BTreeSet<String>,
 }
 
 /// A document statement whose `a meets b` read a solid not built where the drawing stands
@@ -1604,6 +1613,8 @@ impl<'a> Walk<'a> {
                 sheets: Vec::new(),
                 shells: Vec::new(),
                 by: BTreeMap::new(),
+                of_solids: BTreeSet::new(),
+                made_of: BTreeSet::new(),
             },
             developing: Vec::new(),
             developed: Vec::new(),
@@ -1801,6 +1812,7 @@ impl<'a> Walk<'a> {
             sheets: self.sets.sheets,
             shells: self.sets.shells,
             sets: self.sets.by,
+            made_of: self.sets.made_of,
             developed: self.developed,
             panels: self.panels,
             face_repeats: self.faces.repeats,

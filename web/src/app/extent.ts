@@ -7,11 +7,11 @@
 import type { Constraint } from '../core/constraints.js';
 import { fmt } from '../core/io.js';
 import { Plane } from '../core/model.js';
-import type { Way } from '../core/model.js';
+import type { PrismEnd, Way } from '../core/model.js';
 import { Document } from '../core/program.js';
 import type { Edit } from '../core/program.js';
 import {
-  extentAt, extrudeHandle, offsetAt, offsetHandle, turnAt, turnHandle,
+  extentAt, extrudeHandle, offsetAt, offsetHandle, prismEndAt, turnAt, turnHandle,
 } from '../core/workspace.js';
 import type { ExtrudeHandle, TurnHandle } from '../core/workspace.js';
 import { readWhole } from './dimension.js';
@@ -19,12 +19,15 @@ import type { SolidPick, SketchView } from './view.js';
 
 /** A thing being sized by its arrow: an extrusion (#162 F2) — which solid, which way it runs
  *  from its face (the core's `Way`: behind it, in front of it, both ways) and how thick, in all —
+ *  one end of an extrusion whose ends no one thickness says (F6: `from: -5, to: 2`), and where
+ *  along the normal it is, signed, the other end kept —
  *  a revolution (F3), which solid and how far it turns, in degrees, negative clockwise about its
  *  axis — or an offset plane (F5), by the plane's name, and how far it is set off.  Open from the
  *  gesture that made it, or a double-click on it since, until the tool is put down or the next
  *  click; carried across an edit by name. */
 export type LiveExtent =
   | { kind: 'extrusion'; solid: string; way: Way; d: number }
+  | { kind: 'end'; solid: string; end: PrismEnd; d: number }
   | { kind: 'turn'; solid: string; d: number }
   | { kind: 'offset'; plane: string; d: number };
 
@@ -74,6 +77,32 @@ const SIZERS: { [K in LiveExtent['kind']]: Sizer<Of<K>> } = {
       if (i === undefined) return 'nothing is being extruded';
       const thick = text ?? String(live.d);
       return resized(v, v.doc.setSweep(i, { way: live.way, thick }), () => Number(thick));
+    },
+  },
+  end: {
+    handle(v, live) {
+      const h = extrudeHandleOf(v, live.solid);
+      return h && { base: h.base, tip: h[live.end].tip };
+    },
+    // along the normal, never onto its other end or past it, which stays (`setPrismEnd`)
+    size(v, live, sx, sy) {
+      const i = solidIndex(v, live.solid);
+      if (i === undefined) return;
+      const { az, el } = v.orbit;
+      const t = extentAt(v.sketch, az, el, i, ...v.eye(sx, sy));
+      if (!Number.isFinite(t)) return;
+      const d = Number(t.toPrecision(2));
+      if (d === live.d || !v.sketch.setPrismEnd(i, live.end, d)) return;
+      v.liveExtent = { ...live, d };
+      tellExtent(v);
+      v.draw();
+    },
+    // that end's text, the other's as it is written
+    commit(v, live, text) {
+      const i = solidIndex(v, live.solid);
+      if (i === undefined) return 'nothing is being extruded';
+      return resized(v, v.doc.setSweep(i, { [live.end]: text ?? String(live.d) }),
+        () => extrudeHandleOf(v, live.solid)?.[live.end].at);
     },
   },
   turn: {
@@ -241,18 +270,21 @@ export function commitExtent(v: SketchView, text?: string): string | null {
 
 /** **Size a solid again** (#162 F6): the extrusion or the revolution the face under a double-click
  *  is of — the solid itself, or the operand of a body its face is named by — opened as it was when
- *  it was made, by its arrow and its number.  What the core would not rewrite is said at once: one
- *  a component made, one made of others, one running through everything. */
+ *  it was made, by its arrow and its number; an extrusion of uneven ends, the end the click is
+ *  nearer.  What the core would not rewrite is said at once: one a component made, one made of
+ *  others, one running through everything. */
 export function sizeAgain(v: SketchView, pick: SolidPick): void {
   const solid = sweptBy(v, pick);
-  const live = solid === null ? null : sizeOf(v, solid);
+  const live = solid === null ? null : sizeOf(v, solid, pick.at);
   const i = live && solid !== null ? solidIndex(v, solid) : undefined;
   if (!live || i === undefined) {
     v.onStatus(`${solid ?? pick.name} has no one size to change here: change it where it is written`);
     return;
   }
-  const e = live.kind === 'extrusion' ? v.doc.setSweep(i, { way: live.way, thick: String(live.d) })
-    : v.doc.setTurn(i, String(live.d));
+  const d = String(live.d);
+  const e = live.kind === 'extrusion' ? v.doc.setSweep(i, { way: live.way, thick: d })
+    : live.kind === 'end' ? v.doc.setSweep(i, { [live.end]: d })
+      : v.doc.setTurn(i, d);
   if (e.refused) {
     v.onStatus(e.refused);
     return;
@@ -264,11 +296,18 @@ export function sizeAgain(v: SketchView, pick: SolidPick): void {
   v.draw();
 }
 
-/** The size solid `solid` has now — null for one with no size of its own: neither an extrusion
- *  running from its face one way or evenly both, nor a revolution. */
-function sizeOf(v: SketchView, solid: string): Of<'extrusion'> | Of<'turn'> | null {
+/** The size solid `solid` has now — an extrusion's thickness where it runs from its face one way
+ *  or evenly both, else where its end nearer `at` is, a press on it in space; null for one with no
+ *  size of its own: neither an extrusion nor a revolution. */
+function sizeOf(v: SketchView, solid: string, at: SolidPick['at']):
+    Of<'extrusion'> | Of<'end'> | Of<'turn'> | null {
   const h = extrudeHandleOf(v, solid);
-  if (h) return h.way ? { kind: 'extrusion', solid, way: h.way, d: h.thick } : null;
+  if (h?.way) return { kind: 'extrusion', solid, way: h.way, d: h.thick };
+  if (h) {
+    const i = solidIndex(v, solid);
+    const end = (at && i !== undefined && prismEndAt(v.sketch, i, at)) || 'to';
+    return { kind: 'end', solid, end, d: h[end].at };
+  }
   const t = turnHandleOf(v, solid);
   return t ? { kind: 'turn', solid, d: t.turn } : null;
 }

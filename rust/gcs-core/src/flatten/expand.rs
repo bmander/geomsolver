@@ -596,6 +596,9 @@ impl<'a> Walk<'a> {
         // where it was bound, or a set written by hand, read here — and then no region's; a turn
         // off its face stays the region it is (#747, `off_its_face`)
         let mut set = self.region_set(&d2, scope);
+        if let Some((_, set, _)) = &set {
+            self.sets.made_with(set, &abs);
+        }
         if let Some((_, said_abs, _)) = &set {
             let said = self.said.get(said_abs).cloned()
                 .or_else(|| self.said_by_hand(said_abs, scope))
@@ -2235,6 +2238,7 @@ impl Walk<'_> {
         let key = keys::probe(&d.name.key().text);
         self.names.insert(key.clone());
         self.sets.probes.push(key.clone());
+        self.sets.of_solids.insert(key.clone());
         let probe = keys::probe(local);
         d.children.clear();
         d.sweep = Some(Sweep::Region { probe: Ref::new(&probe) });
