@@ -909,8 +909,7 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
     // **and the unknowns the source names that no entity owns**: a free variable (`w` in
     // `distance(w)`, a formal a drawn instance left unbound, `leg.h`) and a place two contacts
     // share (`t == s`) are answers the solve gives by name, in the units the source writes them
-    let shared = sk.shared.iter().map(|(n, s)| (n, &s.param));
-    for (name, &p) in sk.free_vars.iter().chain(shared) {
+    for (name, &p) in &sk.free_vars {
         if !sk.params[p as usize].fixed {
             out.insert(name.clone(), sk.params[p as usize].value);
         }
@@ -1803,8 +1802,9 @@ pub fn traced_text(sk: &Sketch, i: usize) -> String {
     }
     // over two formals, marched along the first by the method of lines (#339 D4)
     if let Some(reach) = crate::traced::lines_reach(sk, i) {
+        let on = crate::traced::lines_pieces(sk, i).unwrap_or(Ok(crate::lines::PIECES));
         return format!("{}: a surface traced in space, {}", t.name,
-                       lines_text(reach, t.home[0], (domain[0][0], domain[0][1])));
+                       lines_text(on, reach, t.home[0], (domain[0][0], domain[0][1])));
     }
     let what = if t.formals() == 2 { "a surface" } else { "a curve" };
     let k = crate::traced::consts_of(t);
@@ -1853,13 +1853,20 @@ pub fn rates_text(sk: &Sketch, i: usize) -> Option<String> {
     Some(reach_text(reach, home, cv.over.pair()))
 }
 
-/// How far a surface's march reached each way from `home` across `domain` (#339 D4), in the
-/// CLI's words: where it is refused, why — its rates lost rank at a node, or the surface folds
+/// How far a surface's march reached each way from `home` across `domain` (#339 D4), in the CLI's
+/// words, and on how many pieces of its second formal (#379) — or that so many do not hold it, and
+/// it is refused: where it is refused, why — its rates lost rank at a node, or the surface folds
 /// there — and at which node along the sampled formal.
-fn lines_text(reach: [crate::lines::Reached; 2], home: f64, domain: (f64, f64)) -> String {
+fn lines_text(on: Result<usize, usize>, reach: [crate::lines::Reached; 2], home: f64,
+              domain: (f64, f64)) -> String {
     use crate::lines::Why;
     let num = |v: f64| crate::expr::reading(SpecKind::Scalar, v);
-    let mut out = format!("marched from its home at {}", num(home));
+    let pieces = match on {
+        Ok(n) => n,
+        Err(n) => return format!("refused: {n} pieces of its second formal, the most it is \
+            marched on, do not hold it to the march on {}", 2 * n),
+    };
+    let mut out = format!("marched on {pieces} pieces from its home at {}", num(home));
     for r in reach {
         match r {
             Ok(()) => {}
@@ -2005,7 +2012,7 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
     {
         text += &format!(
             ", measured {} (interval [{}, {}])",
-            crate::syntax::num(i.midpoint()),
+            crate::syntax::num(v.measured().unwrap_or_else(|| i.midpoint())),
             crate::syntax::num(i.lower()),
             crate::syntax::num(i.upper())
         );
@@ -2134,6 +2141,21 @@ pub fn all_built_text(sk: &crate::model::Sketch, found: &crate::brep::export::Al
     lines
 }
 
+/// **That a run built none of the document's solids** (#1056), where it has any: what it reports as
+/// solved may hold one its own statements leave no material, so it says that it did not look, and
+/// what does.  Nothing where one was built, whatever for, as the drawing now stands, or where a
+/// claim about solids was `judged`, which builds them, over a parameter in copies of the drawing.
+pub fn none_built_text(sk: &crate::model::Sketch, judged: bool) -> Option<String> {
+    use crate::solid::ApproximationPolicy::{Mesh, Report};
+    let _holding = sk.caches.held.open();
+    let objects = crate::model::objects(sk);
+    let built = |&i: &usize| sk.supplied_exact_solid(i).is_some()
+        || [Mesh, Report].into_iter().any(|p| sk.built_solid(i, p).is_some());
+    (!judged && !objects.is_empty() && !objects.iter().any(built)).then(|| {
+        "no solid was built: --build checks that each one builds and holds material".to_string()
+    })
+}
+
 /// `all_built_text`'s findings as data.
 pub fn all_built_json(sk: &crate::model::Sketch, found: &crate::brep::export::AllBuilt) -> Json {
     let named = |i: usize, why: String| object([
@@ -2173,13 +2195,17 @@ fn counted(n: usize, what: &str) -> String {
 
 /// How much a check of every pair read and what it came to.
 fn interference_head(solids: usize, pairs: usize, near: usize, overlapping: usize,
-                     undecided: usize, unbuilt: usize) -> String {
+                     undecided: usize, claimed: usize, unbuilt: usize) -> String {
     let mut head = format!("{}, {} ({near} near)", counted(solids, "solid"), counted(pairs, "pair"));
     head += &match (overlapping, undecided) {
+        (0, 0) if claimed > 0 => format!(": {claimed} sharing material, as claimed"),
         (0, 0) => ": none shares material".to_string(),
         (n, 0) => format!(": {n} sharing material"),
         (n, u) => format!(": {n} sharing material, {u} undecided"),
     };
+    if claimed > 0 && overlapping + undecided > 0 {
+        head += &format!(", {claimed} as claimed");
+    }
     if unbuilt > 0 {
         head += &format!(", {} not checked", counted(unbuilt, "solid"));
     }
@@ -2193,9 +2219,19 @@ pub fn interference_text(sk: &crate::model::Sketch, found: &crate::clear::Interf
     -> Vec<String> {
     let mut lines = vec![format!("interference: {}", interference_head(found.solids.len(),
         found.pairs(), found.near, found.overlapping.len(), found.undecided.len(),
-        found.unbuilt.len()))];
+        found.claimed, found.unbuilt.len()))];
     lines.extend(interference_rows(sk, found, site).into_iter().map(Row::text));
     lines
+}
+
+/// **A pair the sweep has just found to share material** (`clear::interference_over`'s `first`,
+/// #1371), said while it still runs: on one line, where the parameter stands at the first sample
+/// they do.  How deep they come to be, and at how many samples, is the report's to say.
+pub fn interference_first_text(sk: &crate::model::Sketch, over: &crate::model::Running,
+                               w: &crate::clear::Worst, site: Site) -> String {
+    format!("interference over {}: {} {} at {} = {}, the first sample they do", over.name,
+        meeting_pair(sk, &w.meeting, site), meeting_depth(sk, &w.meeting), over.name,
+        crate::follow::reading(over, w.at, sk.units))
 }
 
 /// One finding of a check of every pair: what is said of it, where its two solids meet, the
@@ -2242,7 +2278,8 @@ pub fn interference_over_text(sk: &crate::model::Sketch, found: &crate::clear::S
     let value = |v: f64| crate::follow::reading(over, v, sk.units);
     let mut lines = vec![format!("interference over {} in ({}, {}), sampled at {}: {}", over.name,
         value(over.from), value(over.to), found.samples, interference_head(found.solids.len(),
-            found.pairs(), found.near, found.overlapping.len(), found.undecided.len(), 0))];
+            found.pairs(), found.near, found.overlapping.len(), found.undecided.len(),
+            found.claimed, 0))];
     lines.extend(interference_over_rows(sk, found, site).into_iter().map(Row::text));
     lines
 }
@@ -2287,7 +2324,7 @@ fn interference_over_rows<'a>(sk: &crate::model::Sketch, found: &'a crate::clear
 /// (`shared`, `undecided`, `unchecked`, `missed`), the solids it is about by index, the
 /// parameter's value it is said at (`at`, null where the drawing stands), and the pair's
 /// `depth` and `nearest` as `interference_json` gives them.  `clear` is whether every pair was
-/// checked and none shares material.
+/// checked and none shares material but as the drawing claims it may.
 pub fn checked_json(sk: &crate::model::Sketch, found: &crate::clear::Checked) -> Json {
     use crate::clear::Checked;
     let nowhere = |_: usize| None;
@@ -2333,6 +2370,7 @@ pub fn interference_json(sk: &crate::model::Sketch, found: &crate::clear::Interf
         ("solids", Json::Int(found.solids.len() as i64)),
         ("pairs", Json::Int(found.pairs() as i64)),
         ("near", Json::Int(found.near as i64)),
+        ("claimed", Json::Int(found.claimed as i64)),
         ("overlapping", Json::Arr(found.overlapping.iter().map(|m| meeting_json(sk, m)).collect())),
         ("undecided", Json::Arr(found.undecided.iter().map(undecided).collect())),
         ("unchecked", Json::Arr(found.unbuilt.iter().map(|(i, why)| object([
@@ -2362,6 +2400,7 @@ pub fn interference_over_json(sk: &crate::model::Sketch, found: &crate::clear::S
         ("solids", Json::Int(found.solids.len() as i64)),
         ("pairs", Json::Int(found.pairs() as i64)),
         ("near", Json::Int(found.near as i64)),
+        ("claimed", Json::Int(found.claimed as i64)),
         ("overlapping", Json::Arr(found.overlapping.iter().map(|w| worst(w, None)).collect())),
         ("undecided", Json::Arr(found.undecided.iter().map(|(w, y)| worst(w, Some(y))).collect())),
         ("unchecked", Json::Arr(found.unbuilt.iter().map(|f| object([

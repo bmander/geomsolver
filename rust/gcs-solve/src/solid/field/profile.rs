@@ -505,6 +505,23 @@ impl Profile {
     }
     pub(super) fn reach(&self) -> f64 { self.reach }
 
+    /// Whether every wall is a line or an arc.
+    pub(super) fn straight_or_round(&self) -> bool { !self.edges.iter().any(|e| matches!(e,Edge::Conic {..})) }
+    /// Whether `p` is inside the loop.
+    pub(super) fn holds(&self,p: P) -> bool { self.boxes.crossings(&self.edges,p)%2 == 1 }
+    /// The least of `wall`'s first number over the walls and the least of its second, `wall` the
+    /// nearest and the farthest a wall is from the segment `[a, b]`: a wall whose box is past the
+    /// least farthest found lowers neither.
+    pub(super) fn over_walls(&self,a: P,b: P,wall: impl Fn(&Edge) -> [f64;2]) -> (f64,f64) {
+        let about = crate::bvh::Bounds {lo:[a[0].min(b[0]),a[1].min(b[1])],hi:[a[0].max(b[0]),a[1].max(b[1])]};
+        let best = std::cell::Cell::new((f64::INFINITY,f64::INFINITY));
+        self.boxes.0.query_nearest(|x| x.gap(about),|| best.get().1,|k| {
+            let ([n,f],(near,far)) = (wall(&self.edges[k]),best.get());
+            best.set((near.min(n),far.min(f)));
+        });
+        best.get()
+    }
+
     pub(super) fn edge_count(&self) -> usize { self.edges.len() }
 
     /// `value`, and the edge nearest the point, which decides it.

@@ -8,7 +8,7 @@ rule came from.
 **Rounds and chamfers are words of `std.rounds`** (#183 steps 4–7). `repeat a in X` over a solid (a
 face path) runs over its faces (F4): set aside, and where the faces are not given the elaborator
 names them once the solids are built (`solid::faces::face_paths`, structural: each primitive's
-own faces under its route, `FacePath`) and elaborates again (`program::Again::Faces`,
+own faces under its route, `FacePath`; a body a file gives, each of its B-rep's, #993) and elaborates again (`program::Again::Faces`,
 `flatten::expand_faces`, `Walk::face_links`); a `when` in the body keeps a copy — `when f in X
 and f != g` (F8; 0.91, #267: `Walk::faces_named`, `Walk::stands_for`, the `if` retired). A relation word's body may hold blocks, instances, sets and body statements (F5,
 `parser/definitions.rs`); `A.body` in a body statement is the solid a face path is of. **The

@@ -41,6 +41,8 @@ struct SweepCaches {
     /// Proven lower bounds of the sweep at the centres of cubes a `floor` query has reached, keyed
     /// by cube and coarsening, filled as they are asked for.
     floors:Memo<([i32;3],u32),Arc<Cube>>,
+    /// Whether the source reads a segment as such (`SpatialField::chorded`).
+    chorded:OnceLock<bool>,
     /// Adaptive distance fields of the sweep, by the resolution asked for (`cached`).
     adfs:Memo<[u64;3],super::adf::Adf>,
 }
@@ -75,16 +77,21 @@ impl Roll<'_> {
     fn time(&self,i: u64) -> f64 { self.a+(self.b-self.a)*(i as f64/Self::LAST as f64) }
     /// The roll one grid step covers.
     fn per(&self) -> f64 { (self.b-self.a)/Self::LAST as f64 }
-    fn value(&self,pose: Option<crate::motion::Pose>) -> f64 {
+    fn value(&self,pose: Option<crate::motion::Pose>) -> f64 { self.place(pose).0 }
+    /// The source's value where the pose puts the point, and that place (none for a pose that
+    /// cannot be read).
+    fn place(&self,pose: Option<crate::motion::Pose>) -> (f64,Option<[f64;3]>) {
         self.evaluations.set(self.evaluations.get()+1);
-        pose.map_or(f64::INFINITY,|m| self.field.source.value(m.point(self.p)))
+        let x = pose.map(|m| m.point(self.p));
+        (x.map_or(f64::INFINITY,|x| self.field.source.value(x)),x)
     }
-    fn at(&self,i: u64) -> f64 {
+    fn placed(&self,i: u64) -> (f64,Option<[f64;3]>) {
         let step = ROLL_DEPTH-ROLL_LEVELS;
         let pose = if i & ((1u64 << step)-1) == 0 { self.table[(i >> step) as usize] }
             else { self.field.motion.pose_at(self.time(i)).ok().map(|m| m.inverse()) };
-        self.value(pose)
+        self.place(pose)
     }
+    fn at(&self,i: u64) -> f64 { self.placed(i).0 }
     fn at_time(&self,t: f64) -> f64 { self.value(self.field.motion.pose_at(t).ok().map(|m| m.inverse())) }
     fn evaluations(&self) -> u64 { self.evaluations.get() }
     /// The first-order bound over the stretch `[i0, i1]` read `f0` and `f1` at its ends, the
@@ -100,15 +107,17 @@ impl Drop for Roll<'_> {
 }
 
 /// Readings at dyadic roll indices, each made once: stretches carried from a cube share ends.
-struct Reads<'a,'b> { roll: &'a Roll<'b>,made: std::cell::RefCell<Vec<(u64,f64)>> }
+struct Reads<'a,'b> { roll: &'a Roll<'b>,made: std::cell::RefCell<Vec<(u64,f64,Option<[f64;3]>)>> }
 impl<'a,'b> Reads<'a,'b> {
     fn new(roll: &'a Roll<'b>) -> Self { Self {roll,made:std::cell::RefCell::new(Vec::new())} }
-    fn at(&self,i: u64) -> f64 {
-        if let Some(&(_,v)) = self.made.borrow().iter().find(|m| m.0 == i) { return v; }
-        let v = self.roll.at(i);
-        self.made.borrow_mut().push((i,v));
-        v
+    /// (the latest first: a search asks most after what it has just read)
+    fn placed(&self,i: u64) -> (f64,Option<[f64;3]>) {
+        if let Some(&(_,v,x)) = self.made.borrow().iter().rev().find(|m| m.0 == i) { return (v,x); }
+        let (v,x) = self.roll.placed(i);
+        self.made.borrow_mut().push((i,v,x));
+        (v,x)
     }
+    fn at(&self,i: u64) -> f64 { self.placed(i).0 }
     /// A reading already in hand, or made now where it is not.
     fn or(&self,i: u64,v: f64) -> f64 { if v.is_nan() { self.at(i) } else { v } }
 }
@@ -167,6 +176,8 @@ pub(super) fn follow(value: &impl Fn(f64) -> f64,a: f64,b: f64,time: Option<f64>
     found
 }
 
+/// `SweptField::depth`, as a fraction of the source's diagonal.
+const PROVEN: f64 = 1e-5;
 /// The cubes a sweep's `floor` table is kept in are the source's diagonal over this.
 const FLOOR_CUBES: f64 = 256.;
 /// Source evaluations a cube's bound may spend.
@@ -209,15 +220,24 @@ enum Ended {
 
 /// One point's search over the roll, the one loop every sweep reading runs: stretches of roll kept
 /// lowest bound first, each bound the first-order one (`Roll::bound`) — the source is Lipschitz in
-/// the roll by the motion's inverse-point speed bound — the lowest split at its middle until the
-/// goal is met; where a goal reads minima rather than bounds, splitting stops a basin wide
-/// (`ROLL_BASIN`) and each basin left is searched by Brent's method about its lowest reading.
+/// the roll by the motion's inverse-point speed bound — or, where that settles nothing, the
+/// source's over the chord of the point's path (`bound`), the lowest split at its middle until the
+/// goal is met. Where a goal reads minima rather than bounds, splitting pauses a basin wide
+/// (`ROLL_BASIN`), each basin left is searched by Brent's method about its lowest reading, and
+/// with that to prune by the rest is split until proven (#585): a second pass of the tool in one
+/// basin is found, however brief. A source read by its ends alone, or a motion with no bound on
+/// its acceleration (`bend`), is left at its basins' searches, which can miss one.
 struct RollSearch<'r,'f> {
     read: Reads<'r,'f>,
     goal: Goal,
     /// The motion's speed bound at the point: given, or worked out when first needed and infinite
     /// where the motion gives none.
     speed: std::cell::OnceCell<f64>,
+    /// The bound on its acceleration, worked out likewise: infinite, too, where the source reads a
+    /// segment by its ends (`SpatialField::chorded`), which the speed's bound already does.
+    bend: std::cell::OnceCell<f64>,
+    /// Whether the basins have been searched, and what is left is to be proven (`run`).
+    probed: bool,
     /// Whether a stretch keeps the bound it came with where that is higher than its own: a stretch
     /// split from another, or carried from a cube. The bound searches that prove a cube's own
     /// bounds do not.
@@ -235,7 +255,7 @@ impl<'r,'f> RollSearch<'r,'f> {
     fn new(roll: &'r Roll<'f>,goal: Goal,speed: Option<f64>,inherit: bool) -> Self {
         let cell = std::cell::OnceCell::new();
         if let Some(s) = speed { let _ = cell.set(s); }
-        Self {read:Reads::new(roll),goal,speed:cell,inherit,open:BinaryHeap::new(),best:f64::INFINITY,best_t:roll.a,
+        Self {read:Reads::new(roll),goal,speed:cell,bend:Default::default(),probed:false,inherit,open:BinaryHeap::new(),best:f64::INFINITY,best_t:roll.a,
             tied:false,window:None}
     }
     fn roll(&self) -> &'r Roll<'f> { self.read.roll }
@@ -243,10 +263,42 @@ impl<'r,'f> RollSearch<'r,'f> {
         let roll = self.roll();
         *self.speed.get_or_init(|| roll.field.motion.inverse_point_speed_bound(roll.p,roll.field.domain).unwrap_or(f64::INFINITY))
     }
-    /// A stretch's bound from its readings, or the bound `given` it came with where that is higher.
+    fn bend(&self) -> f64 {
+        let roll = self.roll();
+        *self.bend.get_or_init(|| {
+            let field = roll.field;
+            if !*field.caches.chorded.get_or_init(|| field.source.chorded()) { return f64::INFINITY; }
+            field.motion.inverse_point_acceleration_bound(roll.p,field.domain).unwrap_or(f64::INFINITY)
+        })
+    }
+    /// What a stretch's bound must pass to settle it, for the goal and the best reading in hand.
+    fn below(&self) -> f64 {
+        // what is left after the basins is proven to a depth, not to the last digit (`depth`)
+        let depth = if self.probed { self.roll().field.depth() } else { 0. };
+        match self.goal {
+            Goal::Sign {tolerance} => -tolerance.max(depth),
+            Goal::Minimum {accuracy,relative,..} =>
+                self.best-accuracy.max(depth).max(if self.best.is_finite() { relative*self.best.abs() } else { 0. }),
+            Goal::AtLeast {cap,..} => cap,
+            Goal::Floor {..} => self.best,
+        }
+    }
+    /// A stretch's bound from its readings, or the bound `given` it came with where that is higher;
+    /// and where neither settles it, the source's over the chord of the point's path, less what the
+    /// path can leave its chord by: an eighth of its acceleration by the width squared.
     fn bound(&self,i0: u64,f0: f64,i1: u64,f1: f64,given: f64) -> f64 {
-        let b = self.roll().bound(self.speed(),i0,f0,i1,f1);
-        if self.inherit { b.max(given) } else { b }
+        let roll = self.roll();
+        let b = roll.bound(self.speed(),i0,f0,i1,f1);
+        let b = if self.inherit { b.max(given) } else { b };
+        // the basins a minimum is read in are the speed's: which times tie, a crease, is theirs to say
+        if b > self.below() || matches!(self.goal,Goal::Minimum {..}) && !self.probed { return b; }
+        let h = roll.per()*(i1-i0) as f64;
+        let off = 0.125*self.bend()*h*h;
+        // no bound over the chord is above the lesser end
+        if !(f0.min(f1)-off > b) { return b; }
+        let (Some(x0),Some(x1)) = (self.read.placed(i0).1,self.read.placed(i1).1) else { return b };
+        roll.evaluations.set(roll.evaluations()+1);
+        b.max(roll.field.source.along(x0,x1)[0]-off)
     }
     /// A reading made: the best so far, and when the goal tracks it, its time.
     fn note(&mut self,i: u64,f: f64) {
@@ -295,15 +347,12 @@ impl<'r,'f> RollSearch<'r,'f> {
     fn run(&mut self) -> Ended {
         let roll = self.roll();
         let basin = Roll::LAST >> ROLL_BASIN;
+        // the stretches inside a window searched already: proven with the rest
+        let mut aside: Vec<Stretch> = Vec::new();
         loop {
             // What a stretch must be bounded below to be worth splitting further, for the goals
             // that search basins (the bound searches split to the grid and ask their own test).
-            let below = match self.goal {
-                Goal::Sign {tolerance} => -tolerance,
-                Goal::Minimum {accuracy,relative,..} =>
-                    self.best-accuracy.max(if self.best.is_finite() { relative*self.best.abs() } else { 0. }),
-                Goal::AtLeast {..} | Goal::Floor {..} => f64::NAN,
-            };
+            let below = self.below();
             if let Goal::Floor {slack,budget} = self.goal {
                 // Peeked, not taken: the partition the bound is proven over keeps it.
                 let Some(top) = self.open.peek() else { return Ended::Done };
@@ -326,7 +375,7 @@ impl<'r,'f> RollSearch<'r,'f> {
                     return Ended::Done;
                 }
                 Goal::Minimum {..} if s.0 > below => return Ended::Done,
-                Goal::Minimum {..} if self.searched(s.1,s.3) => continue,
+                Goal::Minimum {..} if !self.probed && self.searched(s.1,s.3) => { aside.push(s); continue; }
                 _ => {}
             }
             let Stretch(low,i0,f0,i1,f1) = s;
@@ -339,6 +388,30 @@ impl<'r,'f> RollSearch<'r,'f> {
                 self.open.push(Stretch(self.bound(i0,f0,i1,f1,low),i0,f0,i1,f1));
                 continue;
             }
+            if self.probed {
+                // (the grid's last step: nothing between its ends to read)
+                if i1-i0 < 2 { continue; }
+                let (before,before_t) = (self.best,self.best_t);
+                let _ = self.halve(Stretch(low,i0,f0,i1,f1));
+                // A contact held along the tool reads one value give or take its rounding, and of
+                // many readings one is below the basin's: no pass, and neither the value nor its
+                // time is moved by it.
+                let pass = match self.goal { Goal::Sign {tolerance} => -tolerance, _ => below };
+                if !(self.best < pass) {
+                    (self.best,self.best_t) = (before,before_t);
+                    continue;
+                }
+                match self.goal {
+                    Goal::Minimum {accuracy,tie,..} => {
+                        // a dip no basin's search found
+                        let found = minimum_between(roll,roll.time(i0),roll.time(i1),accuracy);
+                        if found.value < self.best { self.best = found.value; self.best_t = found.at; }
+                        if before-self.best > tie { self.tied = false; }
+                    }
+                    _ => return Ended::Done,
+                }
+                continue;
+            }
             if i1-i0 <= basin {
                 // A basin is searched only once every stretch still open is a basin wide: one
                 // carried from a cube may be wider, and its interior is no reading's neighbour.
@@ -348,8 +421,14 @@ impl<'r,'f> RollSearch<'r,'f> {
                     if self.decided() { return Ended::Done; }
                     continue;
                 }
-                self.search_basins((i0,f0,i1,f1),below);
-                return Ended::Done;
+                self.open.push(Stretch(low,i0,f0,i1,f1));
+                self.search_basins(below);
+                // with no bound but the speed's, what is left of a basin costs its width to prove,
+                // and is left as its search read it
+                if self.decided() || self.bend().is_infinite() || !(roll.field.depth() > 0.) { return Ended::Done; }
+                self.probed = true;
+                self.open.extend(aside.drain(..));
+                continue;
             }
             let _ = self.halve(Stretch(low,i0,f0,i1,f1));
             if self.decided() { return Ended::Done; }
@@ -357,16 +436,14 @@ impl<'r,'f> RollSearch<'r,'f> {
     }
 
     /// The stretches still able to meet the goal (bounded at or below `below`, outside the window
-    /// searched), `first` among them, grouped into contiguous runs in roll order — each a basin
-    /// whose minimum Brent's search finds about its lowest reading. That is a reading, not a bound:
-    /// a second dip inside one run, between readings, can be missed.
-    fn search_basins(&mut self,first: (u64,f64,u64,f64),below: f64) {
+    /// searched), grouped into contiguous runs in roll order — each a basin whose minimum Brent's
+    /// search finds about its lowest reading. That is a reading, not a bound: a second dip inside
+    /// one run is what the search goes on to prove there is none of, or to find (`run`), the
+    /// stretches all still open.
+    fn search_basins(&mut self,below: f64) {
         let roll = self.roll();
-        let mut open: Vec<(u64,f64,u64,f64)> = vec![first];
-        let window = self.window;
-        let rest: Vec<Stretch> = self.open.drain()
-            .filter(|s| s.0 <= below && !window.is_some_and(|(w0,w1,_)| s.1 >= w0 && s.3 <= w1)).collect();
-        open.extend(rest.into_iter().map(|s| (s.1,self.read.or(s.1,s.2),s.3,self.read.or(s.3,s.4))));
+        let open: Vec<(u64,f64,u64,f64)> = self.open.iter().filter(|s| s.0 <= below && !self.searched(s.1,s.3))
+            .map(|s| (s.1,self.read.or(s.1,s.2),s.3,self.read.or(s.3,s.4))).collect();
         match self.goal {
             Goal::Sign {tolerance} => for (readings,w0,w1) in basins(open) {
                 if let Some(&(_,v)) = readings.iter().find(|r| r.1 < 0.) { self.best = v; return; }
@@ -500,6 +577,11 @@ impl SweptField {
         Some((d,cube))
     }
 
+    /// How deep a pass no basin's search found must be to be found by the proof after it: the
+    /// source's diagonal times `PROVEN`, or 0 without a finite support, where none is made. A
+    /// contact the tool holds by sliding along itself reads flat over its whole length, and is
+    /// settled in stretches as wide as the root of this.
+    fn depth(&self) -> f64 { self.cube_side()*FLOOR_CUBES*PROVEN }
     /// The side of the floor table's cubes: the source's diagonal over `FLOOR_CUBES`, or 0 without
     /// a finite source.
     pub(super) fn cube_side(&self) -> f64 {
@@ -574,15 +656,13 @@ impl SweptField {
     /// A number with the field's sign at a point (`Want::Sign`), in plain floating point, for a
     /// mesher that asks only which side a point is on: never an interval claim, and its magnitude only an
     /// upper bound on the field. The roll search (`Goal::Sign`) splits stretches lowest bound first
-    /// until a reading is negative (inside), every bound is within a ten-billionth of the point's
-    /// size of zero (a tie), or the stretches left are a basin wide: far from the boundary one
-    /// bound decides, and near it the work grows as the logarithm of the distance.
+    /// until a reading is negative (inside) or every bound is within a ten-billionth of the point's
+    /// size of zero (a tie): far from the boundary one bound decides, and near it the work grows as
+    /// the logarithm of the distance.
     ///
     /// Near a rolling contact the path runs along the tool, so the source rises slowly away from
     /// its minimum: a long shallow basin that a first-order bound splits stretch by stretch at
-    /// every level. So splitting stops at `ROLL_BASIN`, and each basin's minimum is found by
-    /// Brent's search around its lowest reading — a reading, not a bound: a second dip inside one
-    /// run, between readings, can be missed.
+    /// every level, and the chord's settles by the stretch's width squared (`RollSearch`).
     ///
     /// With a `resolution`, a point the box and the floor table leave open reads its sign from the
     /// adaptive distance field (`cached`) before any search: a mesher's sign, off the exact field's
@@ -619,9 +699,7 @@ impl SweptField {
     /// best reading (or `relative` of its own size, where that is coarser), where `side` stops at
     /// the first negative one (`Goal::Minimum`). A Newton step from a point far from the boundary
     /// needs its value to a few digits, and the search stops as soon as no stretch can read that
-    /// much lower. The value is a reading, not an interval claim: a stretch is bounded by the
-    /// motion's inverse-point speed, and a basin is searched by Brent's method around its lowest
-    /// reading, so a second dip inside one basin can be missed. `tied` is set when the minima of
+    /// much lower. The value is a reading in plain floating point, not an interval claim. `tied` is set when the minima of
     /// two separate basins are within `tie` of each other: two contact times, which is a crease of
     /// the swept surface.
     fn minimum_relative(&self,p: [f64;3],accuracy: f64,relative: f64,tie: f64) -> SweptMinimum {

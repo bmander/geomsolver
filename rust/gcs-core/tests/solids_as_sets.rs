@@ -407,8 +407,39 @@ fn what_is_written_in_place_names_its_host() {
     assert!(errs.is_empty(), "{errs:?}");
 }
 
-/// **A set that says a sweep is read as written** (#745): its parts where they stand, so what is
-/// refused is said of the set, never of the retired `sweep(…)` it once was rewritten into.
+/// **A set is printed as it is written** (#744): named or in place, one statement of its body or
+/// several, a set or a call within it, and the sets that say a sweep and a face family among them.
+/// What is printed reads back to the same text.
+#[test]
+fn a_set_prints_as_it_is_written() {
+    use gcs_core::syntax::{parse, render_flat};
+    let head = "param s: Scalar over (0, 1)\na := point\nq := point\nm := frame\n";
+    for set in [
+        "ball := { p | p distance(<= 3) a }",
+        "lens := { p |\n  p distance(<= 3) a\n  p distance(<= 3) q\n}",
+        "q in { p | p distance(<= 3) a }",
+        "body := solid({ p | p in std.sets.Sphere(a, r: 3) })",
+        "swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: m) t })",
+        "swept := solid({ p | some t: p in tool at(under: m, seen_from: m) t })",
+        "duct := solid({ p | some s: p in Station(g, s: 1).f at s })",
+    ] {
+        let (mut p, errs) = parse(&format!("{head}{set}\n"));
+        assert!(errs.is_empty(), "{set}: {errs:?}");
+        let printed = render_flat(&mut p).unwrap_or_else(|e| panic!("{set}: {e}")).to_string();
+        assert!(printed.contains(set), "{set}: {printed}");
+        let (mut again, errs) = parse(&printed);
+        assert!(errs.is_empty(), "{set}: {errs:?}");
+        assert_eq!(render_flat(&mut again).unwrap(), printed);
+    }
+    // a body the flat form has no text for refuses the set, and by what it holds
+    let (mut p, errs) = parse(&format!("{head}both := {{ p |\n  repeat 2 {{ p distance(<= 3) a }}\n}}\n"));
+    assert!(errs.is_empty(), "{errs:?}");
+    assert_eq!(render_flat(&mut p).unwrap_err().construct, "repeat and cycle blocks");
+}
+
+/// **A set that says a sweep is a set to the parser** (#744), which hoists it as it does any and
+/// says nothing of what it sweeps: the flattener reads that off its statements.  What is refused is
+/// said of the set, never of the retired `sweep(…)` it once was rewritten into (#745).
 #[test]
 fn a_swept_set_is_read_where_it_is_written() {
     use gcs_core::syntax::{parse, Sweep};
@@ -421,7 +452,8 @@ fn a_swept_set_is_read_where_it_is_written() {
         }
         _ => None,
     });
-    assert!(matches!(swept, Some(Sweep::Swept { motion: Some(_), .. })), "{swept:?}");
+    assert!(matches!(swept, Some(Sweep::Body)), "{swept:?}");
+    assert!(p.root().body.iter().any(|st| matches!(st.kind, gcs_core::syntax::StmtKind::Set(_))));
     let (_, errs) = parse(&format!("{RING}s := solid({{ p | some t: p in tool at(under: turn, \
         under: turn) t }})\n"));
     assert!(errs.iter().any(|e| e.message.contains("`under` is given twice")), "{errs:?}");
@@ -522,6 +554,34 @@ fn one_membership_of_a_solid_is_its_body() {
     assert!((volume(&e, "cut_set") - (72_000.0 - PI * 25.0 * 30.0)).abs() < 1e-6 * 72_000.0);
 }
 
+/// **A tube is one word** (#904 C6): `std.solids.Tube` is the points between two radii of a line,
+/// cut square at two ordinates along it from a point anywhere on it — the solid its four rows
+/// written by hand make, on a line lying along no axis — and with no bore said it is a bar.
+#[test]
+fn a_tube_is_its_four_rows() {
+    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.sets\nin std.front {\n  o := point\n\
+        o coincident std.front.origin\n  e := point hint((30, 40))\n  fix((30mm, 40mm)) e\n\
+        construction ax := line(o, e)\n}\n\
+        hub := solid(std.solids.Tube(ax, at: e, r: 14mm, bore: 6mm, from: -80mm, to: -5mm))\n\
+        hand := solid({ q | q in std.sets.Cylinder(ax, r: 14mm)\n\
+        q not in std.sets.Cylinder(ax, r: 6mm)\n  e distance(>= -80mm, along: ax) q\n\
+        e distance(<= -5mm, along: ax) q })\n\
+        bar := solid(std.solids.Tube(ax, at: o, r: 5mm, from: 0mm, to: 20mm))\n");
+    let near = |name: &str, want: f64| {
+        let v = volume(&e, name);
+        assert!((v - want).abs() < 1e-9 * want, "{name}: {v} against {want}");
+    };
+    near("hub", PI * (14.0 * 14.0 - 6.0 * 6.0) * 75.0);
+    near("hand", PI * (14.0 * 14.0 - 6.0 * 6.0) * 75.0);
+    near("bar", PI * 25.0 * 20.0);
+    // where it stands: from 30 mm behind `o`, the line's start, to 45 mm along it
+    let at = |s: f64, off: f64| [0.6 * s, off, 0.8 * s];
+    for (s, off, want) in [(-29.0, 10.0, true), (44.0, 10.0, true), (-31.0, 10.0, false),
+                           (46.0, 10.0, false), (0.0, 5.0, false), (0.0, 15.0, false)] {
+        assert_eq!(!hollow_at(&e, "hub", at(s, off)), want, "{s} along, {off} off");
+    }
+}
+
 /// **What a body occupies under a motion is one solid however its set comes** (#744): written in
 /// place in `solid(…)`, under a name of its own, on lines of its own, or as a family's body given
 /// the solid and the frame — over an interval, over a declared parameter, over the whole roll, and
@@ -558,6 +618,46 @@ fn a_swept_set_is_the_same_solid_named() {
                  "w := Swing(tool, turn, to: 90deg)\nswung := solid(w)\n"] {
         assert_eq!(quarter, swept(&format!("{family}{call}")), "{call}");
     }
+}
+
+/// **A face family is one solid however its set comes** (#744): written in place, on a line of its
+/// own, or under a name, where it did not parse — its station drawn once a solid, under a key of
+/// its own.  An interval beside the parameter's, a family among a set's other statements and one
+/// inside a component are refused in words that name no hidden key.
+#[test]
+fn a_face_familys_set_is_the_same_solid_named() {
+    let body = "unit mm\nuse std\nuse std.stations\nuse std.sets\nparam s: Scalar over (0, 1)\n\
+        in std.front {\n  b := point\n  top := point hint((0, 40))\n  fix((0, 0)) b\n\
+        fix((0, 40)) top\n  spine := line(b, top)\n}\n\
+        component Disc(g: path, r: Length, s: Scalar) {\n\
+        st := std.stations.On(g, up: std.x, s: s)\n  in st.n {\n\
+        k := circle(center: st.n.origin)\n    radius(r) k\n  }\n  f := face(k)\n}\n";
+    let doc = |rest: &str| format!("{body}{rest}");
+    let family = |rest: &str| {
+        let e = solved(&doc(rest));
+        assert!(matches!(def(&e, "w"), SolidDef::Family { .. }), "{rest}: {:?}", def(&e, "w"));
+        let v = volume(&e, "w");
+        assert!((v - PI * 25.0 * 40.0).abs() < 1e-6 * v, "{rest}: {v}");
+        (format!("{:?}", def(&e, "w")), e)
+    };
+    let set = "some s: p in Disc(spine, r: 5mm, s: s).f at s";
+    let (in_place, _) = family(&format!("w := solid({{ p | {set} }})\n"));
+    assert_eq!(in_place, family(&format!("q := {{ p | {set} }}\nw := solid(q)\n")).0);
+    assert_eq!(in_place, family(&format!("q := {{ p |\n  {set}\n}}\nw := solid(q)\n")).0);
+    // two of them, a station each
+    let (_, e) = family(&format!("w := solid({{ p | {set} }})\nv := solid({{ p | {set} }})\n"));
+    assert_eq!(volume(&e, "w").to_bits(), volume(&e, "v").to_bits());
+    let refused = |rest: &str, want: &str| {
+        let e = gcs_core::program::elaborate(&gcs_core::library::parse_linked(&doc(rest)).0);
+        assert!(e.diags.iter().any(|d| d.message.contains(want)), "{rest}: {:?}", e.diags);
+        assert!(e.diags.iter().all(|d| !d.message.contains("#i")), "{rest}: {:?}", e.diags);
+    };
+    refused("w := solid({ p | some s in (0, 1): p in Disc(spine, r: 5mm, s: s).f at s })\n",
+            "with no interval of its own");
+    refused(&format!("w := solid({{ p | {set}; p in std.sets.Ball(top, r: 9mm) }})\n"),
+            "is a solid of its own here: name it");
+    refused("w := solid({ p | some s: p in Disc(spine, r: 5mm, s: s).f at(under: std.world) s })\n",
+            "what `Component(…).f` occupies");
 }
 
 /// The same of the library's documents (#744), each naming what an inline body does not: a tool

@@ -204,6 +204,25 @@ fn a_refined_mesh_the_field_refuses_leaves_the_old_output() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// OCCT builds no swept cut (#699 F): asked for one by name, in either format, the export is refused
+/// before anything is read of the sweep, saying which kernel builds it, and leaves the file there as it was.
+#[test]
+fn a_swept_cut_asked_of_occt_is_refused_by_name() {
+    let dir = std::env::temp_dir().join(format!("solventc-swept-occt-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for (flag,file,arguments) in [("--step","part.step",["--kernel","occt"]),("--stl","part.stl",["--stl-backend","occt"])] {
+        let out = dir.join(file);
+        std::fs::write(&out,"old").unwrap();
+        let result = run(&[&doc("swept_torus.sv"),flag,out.to_str().unwrap(),arguments[0],arguments[1],"--no-diagnose"]);
+        let stderr = String::from_utf8_lossy(&result.stderr);
+        assert_eq!(result.status.code(),Some(1),"{stderr}");
+        assert!(stderr.contains("has swept cuts, which only the core's kernel builds: export it with `--kernel rust`"),"{stderr}");
+        assert!(!stderr.contains("is in the generating-sweep class"),"{stderr}");
+        assert_eq!(std::fs::read_to_string(&out).unwrap(),"old");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The swept torus held to 0.1 µm (docs/native-hypoid-plan.md): the first sheet
 /// (24x24, 0.11 µm from its withheld contacts at best against a 0.05 µm bar) misses, is refined
 /// where it misses and fitted again until it holds, and the meter reads both files within the
@@ -234,12 +253,12 @@ fn a_swept_export_is_refined_into_its_tolerance() {
         assert_eq!(measured.status.code(),Some(0),"{stdout}{}",String::from_utf8_lossy(&measured.stderr));
         assert!(stdout.contains("tolerance 0.100 µm: every exact face within it"),"{stdout}");
     }
-    // Without a tolerance the same sheet passes the gross bars as it is (fitted by centripetal
-    // parameters there, as this kernel fits a gross sheet; OCCT's chord-length fit was 2.19e-4 mm).
+    // With none stated the file is held to 10 µm (#699), which the same sheet passes as it is.
     let gross = run(&[&doc("swept_torus.sv"),"--step",step,"--no-diagnose"]);
     let stderr = String::from_utf8_lossy(&gross.stderr);
     assert_eq!(gross.status.code(),Some(0),"{stderr}");
-    assert!(!stderr.contains("refining") && stderr.contains("fitted sheet within 6.60e-4 mm"),"{stderr}");
+    let fitted: f64 = stderr.split("fitted sheet within ").nth(1).and_then(|r| r.split(' ').next()?.parse().ok()).expect(&stderr);
+    assert!(!stderr.contains("refining") && fitted < 1e-4,"{stderr}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -905,6 +924,60 @@ fn the_objects_are_written_as_one_step_assembly() {
     assert_eq!(refused.status.code(),Some(1));
     assert!(String::from_utf8_lossy(&refused.stderr).contains("--step-assembly is written by the core's kernel"));
     assert!(!dir.join("occt.step").exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// **`--flat DIR`** (#1393): each flat part a DXF file in a directory made for it, said with its
+/// count and in `--json`; a part that is not flat is named with the reason and fails the run, the
+/// flat ones written still; `--solid` narrows it; OCCT, two documents and a directory that is a
+/// file are refused.
+#[test]
+fn flat_parts_are_written_and_the_rest_refused() {
+    let dir = std::env::temp_dir().join(format!("solventc-flat-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let model = dir.join("plates.sv");
+    std::fs::write(&model,PLATES).unwrap();
+    let model = model.to_str().unwrap();
+    let path = |name: &str| dir.join(name).to_string_lossy().into_owned();
+    let listed = |name: &str| {
+        let mut f: Vec<String> = std::fs::read_dir(dir.join(name)).unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        f.sort();
+        f
+    };
+    let err = |o: &Output| String::from_utf8_lossy(&o.stderr).into_owned();
+    // two directories down, neither there, and a second output of the same run narrowed
+    let (all,one) = (path("cut/all"),path("cut/one"));
+    let r = run(&[model,"--no-diagnose","--flat",&all,"--flat",&one,"--solid","two"]);
+    assert_eq!(r.status.code(),Some(0),"{}",err(&r));
+    let said = String::from_utf8_lossy(&r.stdout).into_owned();
+    assert!(said.contains("2 files, 3 objects (length × width × thickness, mm)"),"{said}");
+    assert!(said.contains("2 × body: 29 × 19 × 5 — one.body.dxf — one.body, two.body"),"{said}");
+    assert_eq!(listed("cut/all"),["one.body.dxf","three.body.dxf"]);
+    assert_eq!(listed("cut/one"),["body.dxf"]);
+    let text = std::fs::read_to_string(dir.join("cut/one/body.dxf")).unwrap();
+    assert!(text.contains("$INSUNITS\n70\n4\n") && text.contains("\nLWPOLYLINE\n"));
+    assert_eq!(text,std::fs::read_to_string(dir.join("cut/all/one.body.dxf")).unwrap());
+    // a drafted part beside them
+    let drafted = dir.join("drafted.sv");
+    std::fs::write(&drafted,PLATES.replace("  }\n}\nin (f","    lid := \
+        solid(std.solids.Drafted(face(ab, bc, ce, ea), from: 0mm, to: h, draft: 5deg))\n  }\n}\nin (f")).unwrap();
+    let r = run(&[drafted.to_str().unwrap(),"--no-diagnose","--json","--flat",&path("some")]);
+    assert_eq!(r.status.code(),Some(1),"{}",err(&r));
+    assert!(err(&r).contains("no flat part") && err(&r).contains("leans 5° from square"),"{}",err(&r));
+    assert_eq!(listed("some"),["one.body.dxf","three.body.dxf"]);
+    let json = String::from_utf8_lossy(&r.stdout).into_owned();
+    assert!(json.contains("\"flat\"") && json.contains("\"file\"") && json.contains("\"refused\""),"{json}");
+    // refused outright, nothing made
+    let r = run(&[model,"--no-diagnose","--flat",&path("none"),"--solid","nobody"]);
+    assert_eq!(r.status.code(),Some(1));
+    assert!(err(&r).contains("no object called `nobody`"),"{}",err(&r));
+    assert_eq!(run(&[model,"--no-diagnose","--flat",&path("none"),"--kernel","occt"]).status.code(),Some(1));
+    assert_eq!(run(&[model,model,"--flat",&path("none")]).status.code(),Some(64));
+    assert!(!dir.join("none").exists());
+    let r = run(&[model,"--no-diagnose","--flat",model]);
+    assert_eq!(r.status.code(),Some(1),"a file where the directory would be");
+    assert_eq!(std::fs::read_to_string(model).unwrap(),PLATES);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
@@ -2055,8 +2128,8 @@ space cut wheel
 ";
 
 /// **A swept object is pictured from its exact build** (#614), as the workspace replaces its
-/// field's preview with it: the star wheel, whose field the mesher cannot close, is drawn alone
-/// and beside the block, each in its own colour, and the run exits 0.
+/// field's preview with it: the star wheel is drawn alone and beside the block, each in its own
+/// colour, and the run exits 0.
 #[test]
 fn a_swept_object_is_pictured_from_its_exact_build() {
     let dir = std::env::temp_dir().join(format!("solventc-png-swept-{}", std::process::id()));
@@ -2086,16 +2159,50 @@ fn a_swept_object_is_pictured_from_its_exact_build() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// **A picture missing a solid fails, naming it** (#614): the star's sweep standing as an object
-/// of its own, which no kernel builds exactly and whose field the mesher cannot close, is left
-/// out of the picture — said against the picture with its solid's name, the rest still drawn and
-/// written, and the run exits 1, so a picture with a part missing is never taken for the whole.
+/// A box carried a quarter turn about the vertical and kept only where a block it never reaches
+/// stands, beside another block.
+const NOWHERE: &str = "\
+unit mm
+use std
+use std.solids (common)
+use std.place (vertical)
+use std.shapes
+use std.motion (turns)
+in std.front {
+  construction stem := vertical line(std.origin, hint((0, 10)))
+  length(10mm) stem
+}
+in std.top {
+  a := point hint((20, 0))
+  fix((20mm, 0mm)) a
+  asq := std.shapes.CenteredRectangle(a, w: 10mm, h: 10mm)
+  b := point hint((-60, 70))
+  fix((-60mm, 70mm)) b
+  bsq := std.shapes.CenteredRectangle(b, w: 10mm, h: 10mm)
+  c := point hint((60, 70))
+  fix((60mm, 70mm)) c
+  csq := std.shapes.CenteredRectangle(c, w: 10mm, h: 10mm)
+}
+tool := solid(std.solids.Prism(face(asq.loop), from: 0mm, to: 10mm))
+turn := frame
+turn turns(1) stem
+swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: turn) t })
+far := solid(std.solids.Prism(face(csq.loop), from: 0mm, to: 10mm))
+space := solid(swept)
+far common space
+block := solid(std.solids.Prism(face(bsq.loop), from: 0mm, to: 10mm))
+";
+
+/// **A picture missing a solid fails, naming it** (#614): a sweep no kernel builds exactly, with
+/// no material for its field's mesher to find a boundary of, is left out of the picture — said
+/// against the picture with its solid's name, the rest still drawn and written, and the run
+/// exits 1, so a picture with a part missing is never taken for the whole.
 #[test]
 fn a_picture_missing_a_solid_fails_naming_it() {
     let dir = std::env::temp_dir().join(format!("solventc-png-missing-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let source = dir.join("star.sv");
-    std::fs::write(&source, STAR_WHEEL).unwrap();
+    let source = dir.join("nowhere.sv");
+    std::fs::write(&source, NOWHERE).unwrap();
     let png = dir.join("p.png");
     let path = png.to_str().unwrap();
     let out = run(&[source.to_str().unwrap(), "--no-diagnose", "--no-progress", "--size", "120",
@@ -2176,6 +2283,47 @@ fn building_every_body_names_the_empty_ones() {
     let out = run(&[path,"--build"]);
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.code() == Some(0) && said.contains("build: 2 solids: each holds material"),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// **A check that built no solid says so, and what does** (#1056): one line, a note, in the text
+/// and in `--json`, the exit and `--lint` as they were.  Nothing is said of a document with no
+/// solid, of one that does not solve, or where a solid was built: a claim judged, a picture, an
+/// export, a cut list, `--build`.
+#[test]
+fn a_check_that_builds_no_solid_says_so() {
+    let dir = std::env::temp_dir().join(format!("solventc-none-built-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("part.sv");
+    let path = source.to_str().unwrap();
+    let png = dir.join("p.png");
+    let step = dir.join("p.step");
+    let note = "note: no solid was built: --build checks that each one builds and holds material";
+    let drawn = "unit mm\nuse std\nuse std.solids\nin std.top {\n  a := point\n  fix((0, 0)) a\n  \
+        c := circle(center: a) hint(r: 5)\n  radius(5mm) c\n}\n";
+    let solid = format!("{drawn}p := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n");
+    let claimed = format!("{solid}q := solid(std.solids.Prism(face(c), from: 6mm, to: 9mm))\n\
+        claim p clear(0.5mm) q\n");
+    let stuck = format!("{solid}radius(6mm) c\n");
+    let picture = ["--size","60","--png",png.to_str().unwrap()];
+    let export = ["--step",step.to_str().unwrap()];
+    let cases: [(&str,&[&str],i32,bool); 11] = [
+        (&solid,&[],0,true), (&solid,&["--lint"],0,true), (&solid,&["--no-diagnose"],0,true),
+        (&claimed,&["--no-check"],0,true),
+        (&claimed,&[],0,false), (&solid,&["--build"],0,false), (&solid,&["--parts"],0,false),
+        (&solid,&picture,0,false), (&solid,&export,0,false),
+        (drawn,&[],0,false), (&stuck,&[],2,false),
+    ];
+    for (text,args,exit,said) in cases {
+        std::fs::write(&source,text).unwrap();
+        let out = run(&[&[path],args].concat());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!((out.status.code(),stdout.matches(note).count()),(Some(exit),said as usize),
+            "{args:?}: {stdout}{}",String::from_utf8_lossy(&out.stderr));
+        let out = run(&[&[path,"--json"],args].concat());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(stdout.contains("\"notes\"") && stdout.contains(&note[6..]),said,"{args:?}: {stdout}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -2399,6 +2547,10 @@ fn a_plane_reading_is_said() {
         .replace("  claim safety(plate) <= 1.03 * steel.yield / (kt * sigma)\n",
                  "  claim safety(plate) <= 1.03 * steel.yield / (kt * sigma)\n  \
                   claim buckling(plate) >= 1\n");
+    let le1 = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/analysis/nafems_le1.sv");
+    let stress = String::from_utf8_lossy(&run(&[le1]).stdout).into_owned();
+    let line = stress.lines().find(|l| l.starts_with("  scenario `le1`: stress(d, along: std.z) is "));
+    assert!(line.is_some_and(|l| l.contains("MPa ± ") && l.ends_with(", kept")), "{stress}");
     std::fs::write(&source,kirsch).unwrap();
     let path = source.to_str().unwrap();
     let out = run(&[path]);
@@ -2729,6 +2881,91 @@ fn a_document_named_like_the_file_it_reads_reads_the_file() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **Every spelling of one file finds the same modules** (#1391): how a document's path is typed
+/// — bare, `./`, by way of its parent, absolute — says nothing of which of its ancestors are
+/// looked in, for a model, for one built, and for the model of a drawing.  A path is said back as
+/// it was typed, the module's as the document's.
+#[test]
+fn every_spelling_of_a_document_finds_the_same_modules() {
+    let dir = std::env::temp_dir().join(format!("solventc-spelling-{}", std::process::id()));
+    let deep = dir.join("sub/deep");
+    std::fs::create_dir_all(&deep).unwrap();
+    let within = |at: &std::path::Path, args: &[&str]| Command::new(env!("CARGO_BIN_EXE_solventc"))
+        .current_dir(at).args(args).output().expect("solventc runs");
+    std::fs::write(dir.join("far.sv"), "unit mm\nw := 40mm\n").unwrap();
+    std::fs::write(dir.join("sub/near.sv"), "unit mm\nh := 30mm\n").unwrap();
+    std::fs::write(deep.join("child.sv"), "unit mm\nuse std\nuse far (w)\nuse near (h)\n\
+        in std.top {\n  a := point\n  fix((0, 0)) a\n  b := point\n  fix((w, h)) b\n  \
+        l := line(a, b)\n}\n").unwrap();
+    std::fs::write(deep.join("child.svd"),
+        "model m from \"child.sv\"\nsheet s { sketch top(m) at (40mm, 110mm) }\n").unwrap();
+    let absolute = deep.join("child.sv").to_string_lossy().into_owned();
+    let spellings = [(&deep, "child.sv"), (&deep, "./child.sv"), (&deep, "../deep/child.sv"),
+        (&deep, "../../sub/./deep/child.sv"), (&dir, "sub/deep/child.sv"), (&deep, &absolute)];
+    for (at, typed) in spellings {
+        for command in [&[][..], &["build", "--clean"]] {
+            let result = within(at, &[command, &[typed, "--where", "b"]].concat());
+            let (out, err) = (String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
+            assert!(result.status.success(), "{command:?} {typed}: {out}{err}");
+            assert!(out.starts_with(&format!("{typed}: ")), "said as typed: {out}");
+            assert!(out.contains("b.x = 40") && out.contains("b.y = 30"), "{command:?} {typed}: {out}");
+        }
+        let drawing = format!("{typed}d");
+        let result = within(at, &[&drawing, "--output", "child.svg"]);
+        assert!(result.status.success(), "{drawing}: {}", String::from_utf8_lossy(&result.stderr));
+    }
+
+    // a module that does not read is said where it was found from the path as typed
+    std::fs::write(dir.join("sub/near.sv"), b"h := 30mm // M\xfcller\n").unwrap();
+    for (typed, said) in [("child.sv", "solventc: ../near.sv: "),
+                          ("../deep/child.sv", "solventc: ../deep/../near.sv: ")] {
+        let result = within(&deep, &[typed]);
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success() && err.contains(said), "{typed}: {err}");
+        assert!(err.contains(&format!("{typed}:4:1: error[E070]: no module `near`")), "{err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A symbolic link is one more spelling (#1391): a document opened through a link to it, or to a
+/// directory above it, looks where the file is, as a drawing's model does; and it is never its own
+/// module under the link's name.
+#[cfg(unix)]
+#[test]
+fn a_document_opened_through_a_link_looks_where_it_is() {
+    use std::os::unix::fs::symlink;
+    let dir = std::env::temp_dir().join(format!("solventc-linked-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("project/parts")).unwrap();
+    std::fs::create_dir_all(dir.join("desk")).unwrap();
+    std::fs::write(dir.join("project/dims.sv"), "w := 40mm\n").unwrap();
+    std::fs::write(dir.join("desk/dims.sv"), "w := 7mm\n").unwrap();
+    std::fs::write(dir.join("dims.sv"), "w := 9mm\n").unwrap();
+    let child = dir.join("project/parts/child.sv");
+    std::fs::write(&child, "unit mm\nuse dims\nx := dims.w\n").unwrap();
+    symlink(&child, dir.join("desk/child.sv")).unwrap();
+    symlink(dir.join("project/parts"), dir.join("parts")).unwrap();
+    for (at, typed) in [("project/parts", "child.sv"), ("desk", "child.sv"), ("desk", "./child.sv"),
+                        ("", "desk/child.sv"), ("", "parts/child.sv"), ("parts", "child.sv")] {
+        let result = Command::new(env!("CARGO_BIN_EXE_solventc")).current_dir(dir.join(at))
+            .args([typed, "--where", "x"]).output().unwrap();
+        let out = String::from_utf8_lossy(&result.stdout);
+        assert!(out.contains("x = 40 mm"), "{at}: {typed}: {out}{}", String::from_utf8_lossy(&result.stderr));
+    }
+
+    // `alias.sv` is `me.sv`: neither name of it is a module of its own, for a drawing's model too
+    let me = dir.join("project/me.sv");
+    std::fs::write(&me, "unit mm\nuse alias\n").unwrap();
+    symlink(&me, dir.join("project/alias.sv")).unwrap();
+    std::fs::write(dir.join("project/me.svd"),
+        "model m from \"alias.sv\"\nsheet s { sketch top(m) at (40mm, 110mm) }\n").unwrap();
+    for typed in ["me.sv", "alias.sv", "me.svd"] {
+        let out = run(&[dir.join("project").join(typed).to_str().unwrap()]);
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && err.contains("no module `alias`"), "{typed}: {err}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A file found as `NAME.step` that is no exchange file** — empty, or text that does not start
 /// `ISO-10303-21;` — is refused at the `use` in the kernel's words (E072), once: never linked as
 /// an empty Solvent module, never parsed as Solvent.
@@ -2957,6 +3194,21 @@ fn interference_is_followed_over_a_declared_parameter() {
     assert!(text.contains("interference over t in (0deg, 90deg), sampled at 37"), "{text}");
     // (the arm as drawn is shown beside the one that swings, and shares material with it)
     assert!(text.contains("`post`") && text.contains(" at t = 4"), "{text}");
+    // said on stderr as each pair is first found, for a run that is cut short (#1371), and
+    // nowhere where nothing is said: the report on stdout is what it was, and the JSON whole
+    let going = run(&[path, "--interference", "--over", "t", "--progress"]);
+    let told = String::from_utf8_lossy(&going.stderr);
+    assert_eq!(String::from_utf8_lossy(&going.stdout), text);
+    let of = |told: &str| told.lines().filter(|l| l.contains("interference over t: `")
+        && l.contains("`post`") && l.ends_with("the first sample they do")).count();
+    assert_eq!(of(&told), 1, "{told}");
+    let found = told.find("interference over t: `").unwrap();
+    assert!(found < told.find("] checked 3 solids").unwrap(), "said before the sweep is done: {told}");
+    assert_eq!(of(&String::from_utf8_lossy(&said.stderr)), 0, "nobody is told unasked");
+    let data = run(&[path, "--interference", "--over", "t", "--progress", "--json"]);
+    assert_eq!(of(&String::from_utf8_lossy(&data.stderr)), 1);
+    let data = gcs_core::json::parse(&String::from_utf8_lossy(&data.stdout)).expect("valid JSON");
+    assert!(format!("{data:?}").contains("overlapping"));
     // a stretch that ends before the arm meets the post
     let clear = run(&[path, "--interference", "--over", "t = 0deg..20deg"]);
     let clear = String::from_utf8_lossy(&clear.stdout);

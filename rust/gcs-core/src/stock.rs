@@ -29,14 +29,29 @@ pub struct Stock {
 /// **The document's parts and what each is cut from**, longest first, or the first object that
 /// would not evaluate, said why.
 pub fn cut_list(sk: &Sketch) -> Result<Vec<Stock>, String> {
+    Ok(rows(sk, &crate::overview::objects(sk))?.into_iter().map(|r| r.stock).collect())
+}
+
+/// A row of the cut list, and the solids it counts: a list for each binding it holds, since two
+/// that are one row by name, box and volume need not be one shape (`flat` tells them apart).
+#[derive(Clone, Debug)]
+pub struct Row {
+    pub stock: Stock,
+    pub solids: Vec<Vec<usize>>,
+}
+
+/// **The cut list of `objects` with what it was read from** (`cut_list`): one reading of what a
+/// part is, how many there are and what it is called, for every output that counts parts.
+pub fn rows(sk: &Sketch, objects: &[usize]) -> Result<Vec<Row>, String> {
     // by binding first, each part with its volume; a binding's object evaluated once
-    let mut parts: Vec<(Stock, f64)> = Vec::new();
+    let mut parts: Vec<(Row, f64)> = Vec::new();
     let mut by_key: std::collections::BTreeMap<String, usize> = Default::default();
-    for i in crate::overview::objects(sk) {
+    for &i in objects {
         let key = crate::colours::part(sk, i);
         let called = sk.solid_name(i);
         if let Some(&k) = by_key.get(&key) {
-            parts[k].0.objects.push(called);
+            parts[k].0.stock.objects.push(called);
+            parts[k].0.solids[0].push(i);
             continue;
         }
         let solid = sk.evaluated_solid(i, ApproximationPolicy::Report)
@@ -55,26 +70,30 @@ pub fn cut_list(sk: &Sketch) -> Result<Vec<Stock>, String> {
         };
         let size = oriented(&points, normals);
         by_key.insert(key, parts.len());
-        parts.push((Stock { name, size, objects: vec![called] }, solid.volume()));
+        let stock = Stock { name, size, objects: vec![called] };
+        parts.push((Row { stock, solids: vec![vec![i]] }, solid.volume()));
     }
     // then the parts no binding made one that are one all the same: called alike in their
     // components (`one.body`, `two.body`), and of one box and one volume — two boards of one cut
-    let mut out: Vec<(Stock, f64)> = Vec::new();
-    for (s, volume) in parts {
+    let mut out: Vec<(Row, f64)> = Vec::new();
+    for (r, volume) in parts {
+        let s = &r.stock;
         let tol = 1e-6 * s.size[0].max(1e-300);
-        let alike = |o: &(Stock, f64)| leaf(&o.0.name) == leaf(&s.name)
-            && (0..3).all(|k| (o.0.size[k] - s.size[k]).abs() <= tol)
+        let alike = |o: &(Row, f64)| leaf(&o.0.stock.name) == leaf(&s.name)
+            && (0..3).all(|k| (o.0.stock.size[k] - s.size[k]).abs() <= tol)
             && (o.1 - volume).abs() <= 1e-6 * volume.abs().max(1e-300);
         match out.iter_mut().find(|o| alike(o)) {
             Some((o, _)) => {
-                if o.name != s.name { o.name = leaf(&s.name).to_string(); }
-                o.objects.extend(s.objects);
+                if o.stock.name != s.name { o.stock.name = leaf(&s.name).to_string(); }
+                o.stock.objects.extend(r.stock.objects);
+                o.solids.extend(r.solids);
             }
-            None => out.push((s, volume)),
+            None => out.push((r, volume)),
         }
     }
-    let mut out: Vec<Stock> = out.into_iter().map(|(s, _)| s).collect();
-    out.sort_by(|a, b| b.size[0].total_cmp(&a.size[0]).then(a.name.cmp(&b.name)));
+    let mut out: Vec<Row> = out.into_iter().map(|(r, _)| r).collect();
+    out.sort_by(|a, b| b.stock.size[0].total_cmp(&a.stock.size[0])
+        .then(a.stock.name.cmp(&b.stock.name)));
     Ok(out)
 }
 
@@ -89,7 +108,8 @@ const DIRECTIONS: usize = 24;
 
 /// **The smallest box square to a solid's faces** round `points`: its sides, longest first.  Tried
 /// square to each pair of the `DIRECTIONS` directions with the most flat face facing them, and to
-/// the solid's own axes; a body with no flat face (a turned one) is boxed square to its axes.
+/// the solid's own axes, and where every flat face faces one way (a disc's two), to that way; a
+/// body with no flat face (a ball) is boxed square to its axes.
 pub fn oriented(points: &[[f64; 3]], faces: impl Iterator<Item = ([f64; 3], f64)>) -> [f64; 3] {
     // each direction, either way, with the area facing it
     let mut dirs: Vec<([f64; 3], f64)> = Vec::new();
@@ -108,6 +128,12 @@ pub fn oriented(points: &[[f64; 3]], faces: impl Iterator<Item = ([f64; 3], f64)
             if dot(a, b).abs() > 1.0 - 1e-6 { continue }
             if let Some(f) = Basis::explicit(a, b) { frames.push([f.u, f.v, f.normal()]); }
         }
+    }
+    // all its flat faces facing one way (a disc's two), any turn about it: a disc stood at an angle
+    // is boxed at its own thickness
+    if let [(n, _)] = dirs[..] {
+        let f = crate::brep::geom::Frame::about([0.0; 3], n);
+        frames.push([f.x, f.y, f.z]);
     }
     let mut best: Option<(f64, [f64; 3])> = None;
     for f in frames {

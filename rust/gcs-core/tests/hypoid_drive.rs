@@ -117,9 +117,9 @@ fn each_crank_spins_balanced() {
 }
 
 /// **Every claim the drive makes holds** — the frame clear of both members, the shafts and hubs
-/// running in it with their clearance and play, the handles loose on their pins, and each crank
-/// clear of the frame and the other member through a whole turn — and each member's hub lies on
-/// its blank's back face, nowhere apart from it.
+/// running in it with their clearance and play, the handles loose on their pins, each pin
+/// pressed in its eye, and each crank clear of the frame and the other member through a whole
+/// turn — and each member's hub lies on its blank's back face, nowhere apart from it.
 #[test]
 #[cfg_attr(not(feature = "slow"),
            ignore = "slow tier, about 10 min: the drive's claims, four swept")]
@@ -129,7 +129,7 @@ fn every_claim_the_drive_makes_holds() {
     let e = read(&format!("{}{seated}", source()));
     let verdicts = judge_solids(&e.sketch);
     let (made, seats) = verdicts.split_at(verdicts.len() - 2);
-    assert_eq!(made.len(), 17, "the document's claims");
+    assert_eq!(made.len(), 19, "the document's claims");
     for v in made {
         assert_eq!(v.holds(), Some(true), "{}", gcs_core::report::solid_claim_text(v));
     }

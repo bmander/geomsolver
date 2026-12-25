@@ -17,7 +17,7 @@ use crate::model::Sketch;
 use crate::solid::export::{AtStage,ExportRefusal,Stage,Tolerance};
 use crate::solid::{admission,agreement,cad,contracts,MaterialField};
 
-/// The mesh's deflection with no tolerance given: the export's gross bar (mm).
+/// The mesh's deflection where a body is held to no tolerance: the gross bar (mm).
 pub const GROSS: f64 = 0.01;
 /// The mesh's angular control (radians).
 pub const ANGULAR: f64 = 0.2;
@@ -28,6 +28,9 @@ pub const ANGULAR: f64 = 0.2;
 pub struct Exact { pub solid: Brep,pub pattern: Option<Patterned>,pub indexed: Option<([f64;3],[f64;3],usize)>,
     /// Whether the body cuts sweeps, so its mesh is held to its material field.
     pub swept: bool,
+    /// The tolerance its sheets are held to, and so its mesh where no other is stated; none where it is
+    /// built at the gross bars.
+    pub held: Option<Tolerance>,
     /// Built with no face, the statement that left it no material, as the document writes it (#617).
     pub emptied: Option<String> }
 
@@ -36,9 +39,21 @@ impl Exact {
     /// by moved with it.
     pub fn moved(&self,m: &super::geom::Rigid) -> Exact {
         Exact {solid:self.solid.moved(m),pattern:self.pattern.as_ref().map(|p| p.moved(m)),
-            indexed:self.indexed.map(|(o,a,n)| (m.point(o),m.vector(a),n)),swept:self.swept,
+            indexed:self.indexed.map(|(o,a,n)| (m.point(o),m.vector(a),n)),swept:self.swept,held:self.held,
             emptied:self.emptied.clone()}
     }
+}
+
+/// **What a file of `body` is held to** (#699): the tolerance stated, and where none is, the
+/// fabrication tolerance for a body with swept cuts, whose sheets are fitted and may stand off the
+/// surface they are of by their bar. A static body's surfaces are exact, and it is held to none.
+pub fn held_to(sk: &Sketch,body: usize,stated: Option<Tolerance>) -> Option<Tolerance> {
+    stated.or_else(|| cad::contains_sweep(sk,body).then_some(Tolerance::FABRICATION))
+}
+
+/// Solid `body` built to be written to a file: `exact`, held as a file of it is (`held_to`).
+pub fn exported(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,stated: Option<Tolerance>,say: &Say) -> Result<Exact,ExportRefusal> {
+    exact(sk,body,admitted,held_to(sk,body,stated),say)
 }
 
 /// Solid `body` of the sketch built by this kernel. A body with swept cuts is admitted to the
@@ -130,11 +145,11 @@ fn own(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,tolerance
             super::sweep::Built::Sector {sector,pattern} => {
                 (say.stage)(&format!("the solid by the Rust kernel: {} sectors, {} faces, {} edges",sector.count,pattern.solid.faces().len(),
                     pattern.solid.edges().len()));
-                Exact {solid:pattern.solid.clone(),pattern:Some(pattern),indexed:Some((sector.origin,sector.axis,sector.count)),swept:true,emptied:None}
+                Exact {solid:pattern.solid.clone(),pattern:Some(pattern),indexed:Some((sector.origin,sector.axis,sector.count)),swept:true,held:tolerance,emptied:None}
             }
             super::sweep::Built::Whole(solid) => {
                 (say.stage)(&format!("the solid by the Rust kernel: {} faces, {} edges",solid.faces().len(),solid.edges().len()));
-                Exact {solid,pattern:None,indexed:None,swept:true,emptied:None}
+                Exact {solid,pattern:None,indexed:None,swept:true,held:tolerance,emptied:None}
             }
         })
     }
@@ -184,7 +199,7 @@ fn static_part(sk: &Sketch,body: usize,say: &Say) -> Result<Exact,ExportRefusal>
     }
     (say.stage)(&format!("built the solid by the Rust kernel: {:.6} mm³, {} faces, {} edges ({:?})",super::props::volume(&solid),
         solid.faces().len(),solid.edges().len(),started.elapsed()));
-    Ok(Exact {solid,pattern:None,indexed:None,swept:false,emptied:None})
+    Ok(Exact {solid,pattern:None,indexed:None,swept:false,held:None,emptied:None})
 }
 
 /// **The body a file gives that `body` reads** (#993 stage 2), by its name, and whether `body` is
@@ -271,7 +286,7 @@ fn compose(sk: &Sketch,body: usize,tolerance: Option<Tolerance>,say: &Say) -> Re
     (say.stage)(&format!("`{}` built from its swept material by this kernel: {:.6} mm³, {} faces ({:?})",sk.solid_name(body),
         super::props::volume(&built),built.faces().len(),started.elapsed()));
     (say.mark)(Stage::Fuse);
-    Ok(Exact {solid:built,pattern:None,indexed:None,swept:true,emptied})
+    Ok(Exact {solid:built,pattern:None,indexed:None,swept:true,held:tolerance,emptied})
 }
 
 /// A static solid built from its recipe by this kernel.
@@ -417,7 +432,7 @@ pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
 /// curves stand to the exact ones (`step::Fit`). A tolerance stated (`--tolerance`) gives the file
 /// a tenth of the share the STL's sag does not use, and its curves half of that, each face's trims
 /// within it of the exact meeting on that face: the file is the smaller for the licence. No
-/// tolerance stated is no licence: the file states the gross 1e-4 mm a reader may take two points
+/// tolerance stated is no licence, whatever its solid is held to (`held_to`): the file states the gross 1e-4 mm a reader may take two points
 /// to be one within, and its curves are held `Fit::Exact`, as near as the kernel's own fits.
 pub fn step_accuracy(tolerance: Option<Tolerance>) -> (f64,super::step::Fit) {
     match tolerance {
@@ -474,7 +489,7 @@ fn part(sk: &Sketch, i: usize, tolerance: Option<Tolerance>, say: &Say)
         let r = cad::recipe_static(sk, i).at(Stage::Blank)?.recipe;
         let Some(&id) = super::recipe::identities(&r).get(&r.root) else {
             made(Made::Rebuilt, name);
-            return exact(sk, i, None, tolerance, say);
+            return exported(sk, i, None, tolerance, say);
         };
         if let Some((_, x)) = cache.parts.borrow().get(&i).filter(|(old, _)| *old == id) {
             made(Made::Reused, name);
@@ -493,7 +508,7 @@ fn part(sk: &Sketch, i: usize, tolerance: Option<Tolerance>, say: &Say)
         return Ok(x);
     }
     made(Made::Rebuilt, name);
-    exact(sk, i, None, tolerance, say)
+    exported(sk, i, None, tolerance, say)
 }
 
 /// Materialize a portable static definition when saving a solved module. A body
@@ -594,11 +609,13 @@ pub fn assembly_step(a: &super::step::Assembly,name: &str,tolerance: Option<Tole
     Ok(text)
 }
 
-/// The binary STL of a built solid: meshed within the tolerance's deflection (a sector's mesh
+/// The binary STL of a built solid: meshed within the deflection of the tolerance stated, or else of
+/// what the solid was built to (`Exact::held`), or else the gross bar's (a sector's mesh
 /// turned into its copies), no triangle turned against its surface, its shells closed — and a
 /// swept body's held to its material field, refused where they disagree.
 pub fn stl(sk: &Sketch,body: usize,exact: &Exact,tolerance: Option<Tolerance>,say: &Say) -> Result<Vec<u8>,ExportRefusal> {
     let started = crate::clock::Instant::now();
+    let tolerance = tolerance.or(exact.held);
     let bar = tolerance.map_or(GROSS,|t| t.deflection());
     // meshed within what float32 coordinates leave of the bar (never finer than an eighth of it),
     // so the written file is within it; refused at once where the encoding alone passes it

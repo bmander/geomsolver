@@ -8,7 +8,7 @@ use std::{collections::HashMap,sync::Arc};
 type Cache = HashMap<(usize,[[u64;2];3]),I>;
 
 #[derive(Clone,Debug)]
-enum Node {
+pub(super) enum Node {
     Revolved(RevolvedField),
     Extruded(ExtrudedField),
     Region(RegionField),
@@ -76,7 +76,7 @@ impl SpatialField {
         cache.insert(key,value);
         Ok(value)
     }
-    fn node(node: Node,depth: u8) -> Result<Self,Error> {
+    fn made(node: Node,depth: u8) -> Result<Self,Error> {
         if depth > 64 { return Err(Error::OutsideDomain); }
         let leaves = match &node {
             Node::Revolved(_) | Node::Extruded(_) | Node::Region(_) | Node::Built(_) => 1,
@@ -99,12 +99,12 @@ impl SpatialField {
     pub fn transformed(self,under: &Family,at: f64) -> Result<Self,Error> {
         let depth = self.depth+1;
         let pose = under.bounds(I::point(at)?)?;
-        Self::node(Node::Transformed {source:self,pose},depth)
+        Self::made(Node::Transformed {source:self,pose},depth)
     }
 
     fn combine(self,other: Self,make: impl FnOnce(Self,Self)->Node) -> Result<Self,Error> {
         let depth = self.depth.max(other.depth)+1;
-        Self::node(make(self,other),depth)
+        Self::made(make(self,other),depth)
     }
     pub fn union(self,other: Self) -> Result<Self,Error> { self.combine(other,Node::Union) }
     pub fn intersection(self,other: Self) -> Result<Self,Error> { self.combine(other,Node::Intersection) }
@@ -210,6 +210,8 @@ impl SpatialField {
             if v.is_nan() { v } else { v.clamp(-reach,reach) }
         }))
     }
+
+    pub(super) fn node(&self) -> &Node { &self.node }
 
     /// How many leaves the field has, as `reading` numbers them.
     pub fn leaf_count(&self) -> usize { self.leaves }

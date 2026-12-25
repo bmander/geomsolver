@@ -6,15 +6,15 @@
 // ellipse moves inward.
 //
 // The body runs over `d`, how far the front has moved, marched, and `u`, the eccentric's angle,
-// sampled over half a turn: the bore is symmetric about the line of its lobes, and the other half
-// is this one's mirror. `initially` is the Cauchy data, the apex's path: the apex as the rotor's
-// motion carries it (#377), drawn and moved as `wankel.sv` draws and moves it — the rotor's
-// centre `e` from the shaft's, the apex `R` beyond, the rotor turning a third as fast as the
-// shaft against it. Over a turn of the shaft `t` the apex runs the epitrochoid
-// x = e cos t + R cos(t/3), y = e sin t + R sin(t/3), so the eccentric's angle is `u = t/3`.
-// `nl`, placed at every node square to `rate(p over u)`, is the curve's normal toward the shaft,
-// which its seed at the centre picks; the gauge is `front.sv`'s, and the law moves the front away
-// from `nl` at unit speed: outward.
+// sampled over the whole turn, which closes: twice as long as half of it, it is marched on twice
+// the pieces, as many as hold it to the march on twice them again (#379). `initially` is the Cauchy
+// data, the apex's path: the apex as the rotor's motion carries it (#377), drawn and moved as
+// `wankel.sv` draws and moves it — the rotor's centre `e` from the shaft's, the apex `R` beyond,
+// the rotor turning a third as fast as the shaft against it. Over a turn of the shaft `t` the apex
+// runs the epitrochoid x = e cos t + R cos(t/3), y = e sin t + R sin(t/3), so the eccentric's angle
+// is `u = t/3`. `nl`, placed at every node square to `rate(p over u)`, is the curve's normal toward
+// the shaft, which its seed at the centre picks; the gauge is `front.sv`'s, and the law moves the
+// front away from `nl` at unit speed: outward.
 //
 // Outward, a convex arc never folds: its parallel curves only grow. An epitrochoid with R/e
 // between 3 and 9 is not convex: its waist, at u = 90°, curves inward, its radius of curvature
@@ -74,5 +74,5 @@ fix((0, 0, 0)) c
 z1 := point hint((0, 0, 10))
 fix((0, 0, 10)) z1
 
-bore := trace(Bore(c, z1, apex, spin, counter).p over (d in (0mm, s), u in (0deg, 180deg)))
+bore := trace(Bore(c, z1, apex, spin, counter).p over (d in (0mm, s), u in (0deg, 360deg)))
 past := trace(Bore(c, z1, apex, spin, counter).p over (d in (0mm, 20mm), u in (0deg, 180deg)))
