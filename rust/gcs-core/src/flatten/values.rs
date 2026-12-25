@@ -1091,11 +1091,21 @@ impl<'a> Walk<'a> {
 
     /// What a trace kept as text for a name (`Sym::texts`, through the scope's prefixes).
     fn kept(&self, name: &str, scope: &Scope) -> Option<String> {
-        let texts = match &self.sym {
+        scope.prefixes.iter().find_map(|p| self.kept_texts().get(&format!("{p}{name}")).cloned())
+    }
+
+    /// The names that came to text, by absolute name: a trace's in the symbolic mode, a face
+    /// family's outside it.
+    fn kept_texts(&self) -> &BTreeMap<String, String> {
+        match &self.sym {
             Some(sym) => &sym.texts,
             None => &self.held.texts,
-        };
-        scope.prefixes.iter().find_map(|p| texts.get(&format!("{p}{name}")).cloned())
+        }
+    }
+
+    /// Whether the absolute name `abs` is one kept as text (`keep_text`).
+    pub(super) fn keeps(&self, abs: &str) -> bool {
+        self.kept_texts().contains_key(abs)
     }
 
     /// **The declared parameter a name says** in `scope` (#391 S1): the one the innermost body
@@ -1918,8 +1928,10 @@ impl<'a> Walk<'a> {
                     }
                     match self.instance_value(&c.inst, &c.member, vals, scope) {
                         Ok(a) => vals.insert(d.name.clone(), a),
-                        // a curve's compile reads what it can, and its readers say the rest
-                        Err(_) if self.sym.is_some() || c.named => {}
+                        // a curve's compile reads what it can — a number the call gives as a
+                        // text over what runs is that text — and its readers say the rest
+                        Err(_) if self.sym.is_some() => self.keep_call(&c.inst, vals, scope),
+                        Err(_) if c.named => {}
                         Err(e) => {
                             let (inst, comp) = (&c.inst.name.text, &c.inst.component.text);
                             self.err(Code::E103, d.span, format!(

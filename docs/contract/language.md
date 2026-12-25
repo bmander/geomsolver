@@ -617,6 +617,10 @@ there), and a body traced in space resolves `p.x` against the points it declares
 the dimension (`program::traced::Lowering::dimension`); curves.md's "A number the body places"
 says what it becomes.  A trace in a plane compiles its dimensions over the formals and the geometry
 alone, so there the name is still E103 ("not something this curve can read").
+A number a call gives as a text over the curve's variables (`k: s / A^2`) is kept under the
+formal's name inside the instance (`Walk::keep_call`): bound, never the unknown an unbound formal is,
+and the same read as `c.k` by the caller's relations and definitions
+(`traced_rates::a_number_over_the_running_formal_is_handed_on`).
 
 **Every braced definition is a function of its arguments and of the frame its instance stands in**
 (§8.2, [0.162], [0.176], #461, #562, [plan](../parts-plan.md)).  There is one definition form:
