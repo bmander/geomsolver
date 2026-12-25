@@ -740,8 +740,7 @@ fn sheet_cylinder(s: &Surface,tol: Tol) -> Option<Surface> {
 /// everywhere and were refused as nearly touching.
 fn nets_in_one_plane(m: &super::nurbs::Net,n: &super::nurbs::Net,tol: Tol) -> bool {
     let positive = |n: &super::nurbs::Net| n.weights.as_ref().is_none_or(|w| w.iter().flatten().all(|&x| x > 0.));
-    let poles: Vec<V> = m.poles.iter().flatten().copied().collect();
-    positive(m) && positive(n) && super::geom::flat(&poles,tol.length()).is_some_and(|p| net_in_plane(n,&p,tol))
+    positive(m) && positive(n) && m.plane(tol.length()).is_some_and(|p| net_in_plane(n,&p,tol))
 }
 
 /// The apex of the cone of radius `r` at its frame's origin and half-angle `half` (not finite for
