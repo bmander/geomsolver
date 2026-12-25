@@ -2321,6 +2321,19 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   `{ p | some h: p in sec at(along: n) h; o distance(in: (5mm, 25mm), along: std.y) p }`, `o` a
   held point. Along an axis that leans to the face's plane the ends are cut square to the axis,
   and the solid is read by its field.
+- **Ended at a plane, not a length.** Leave the ordinates out and say what stops the prism. A
+  panel up a slope runs from one drawn point to another, its ends square to the slope whatever way
+  its section faces, and no length is worked out:
+
+  ```sv
+  foot := std.sets.HalfSpace(eave, slope, d: 0mm)      // behind the plane through `eave`
+  head := std.sets.HalfSpace(ridge, slope, d: 0mm)     // `slope := line(eave, ridge)`
+  panel := solid({ p | some h: p in sec at(along: n) h; p in head; p not in foot })
+  ```
+
+  Its sides are named by the section's edges and its ends by their sets, `panel.head`. An end may
+  still be an ordinate (`p distance(>= 0mm, along: n) sec`), and a `Prism` may be kept within a
+  half-space (`{ p | p in std.solids.Prism(sec, from: 0mm, to: 2m); p in head }`).
 - **Countersink.** `Countersink(face(rim), angle: 90deg)` is the cone under `rim` whose sides meet
   at the included angle, as a drawing calls one out (`⌵ Ø6 × 90°`): `Drafted`'s set at `tan(angle
   / 2)` with no far ordinate, so it runs to its point and states no depth — cut with the hole, it
