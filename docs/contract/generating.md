@@ -5999,7 +5999,10 @@ B-rep** (`Subtraction::read`, `Prismatic::along`): the plane is square to the fi
 faces' normals the motion keeps at five rolls (P1), and every face is a cap (a plane square to it),
 a side (a plane or a cylinder along it) or a leaning side (a plane, or a cone about a line along
 it), the sides across any one height leaning alike — by one draft, or none (Q1, refused naming the
-face and a point of it: a slanted cut, a side of a prism lying across the plane, a torus).  Its
+face and a point of it: a slanted cut, a side of a prism lying across the plane, a torus).  The
+plane is read about the tool's own middle, never the world's origin (#668): the region's tolerances
+are taken from how far the section reaches from it, so a cut is one cut wherever it stands
+(`swept_dispatch::a_racks_region_is_the_same_wherever_the_gear_stands`).  Its
 section at a height is the face the B-rep, cut there by a half-space (`build::kept`), leaves on the
 plane, read from the slab's side of a cap at a cap's own height; each loop's lines and arcs walked
 with the material on the left from the step on the tool's first face (each face told apart by its

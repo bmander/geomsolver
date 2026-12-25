@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A tool swept in its own plane cuts the same region wherever it stands: a
+  gear with slight undercut, 40 mm from the world's origin, was refused as
+  folding back on itself, where at the origin it was built.
+
 ## [0.43.0] - 2026-12-25
 
 - A STEP file's part carries curves beside its solid, a score or a bend
