@@ -280,6 +280,25 @@ fn a_patch_whose_contacts_run_through_the_roll_is_refused() {
     assert!(wrong.is_empty(),"{wrong:#?}");
 }
 
+/// **A plain post is not exported short** (#699 E): a wire ring rolled past two posts a person would
+/// draw, 0.3 across at 4.15 and 0.4 across at 4.2, from 0.5 up to 2.6. What stands above a second
+/// patch there is 1.2% of the first and 4.5% of the second, 0.06 and 0.14 deep, and was left out of a
+/// file held to 10 µm that passed every check of it (the first by 0.43.0, both by 0.42.2). Refused, or
+/// built to what the ring leaves of it in closed form.
+#[test]
+fn a_plain_post_past_a_second_patch_is_not_exported_short() {
+    let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
+    for (x,r) in [(4.15,0.15),(4.2,0.2)] {
+        let span = [0.5,2.6];
+        let (kept,of) = left(x,r,span,0.05);
+        let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
+        match cut_to(x,r,span,0.05,file) {
+            Ok(built) => assert!((built-held).abs() < 5e-3*held,"x {x}: exported at {built} against {held}"),
+            Err(why) => assert!(why.contains("two patches"),"x {x}: {why}"),
+        }
+    }
+}
+
 /// **A second patch is found in a cell the first crosses too** (#699 E): slivers of each of these posts
 /// stand past contacts that share a cell of the grid with the first patch's, or lie beside it. A cell
 /// with a contact in it is therefore halved like any other, only less far, and the grid's places are

@@ -5229,6 +5229,7 @@ sheet over each patch is open.
 (`contact_trace::a_patch_whose_contacts_run_through_the_roll_is_refused`: posts ended 4 µm to 0.1
 past where the envelope comes back, which were exported without the piece it leaves, up to 0.07
 deep, and the same ended 10 µm under it, built to the closed form;
+`contact_trace::a_plain_post_past_a_second_patch_is_not_exported_short`, two of round numbers;
 `contact_trace::a_patch_sharing_a_cell_with_the_first_is_refused_or_held`.)
 (`contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out`: a post the rolled
 torus cuts through once is built to its closed form; run on up to where the envelope comes back, it
