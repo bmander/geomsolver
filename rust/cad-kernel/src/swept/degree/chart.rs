@@ -326,10 +326,22 @@ impl<'a> Envelope<'a> {
                 first = Some(pass);
             }
         }
+        // What one line shows cheaply is not searched for on another.
+        let read = |hits: &[Hit], dir| {
+            let cut = self.trim(hits, dir).filter(|_| whole(hits))?;
+            Some(on(&cut, dir))
+        };
+        let mut left = vec![];
         for dir in tilts {
-            let hits = self.events_through(seam.point, dir, &seam.sides, self.tol * 1000.)?;
-            if let Some(cut) = self.trim(&hits, dir).filter(|_| whole(&hits)) {
-                return Ok(on(&cut, dir));
+            let pass = self.through(seam.point, dir, &seam.sides, self.tol * 1000.)?;
+            if let Some(on) = read(&pass.hits, dir) {
+                return Ok(on);
+            }
+            left.push((pass, dir));
+        }
+        for (pass, dir) in left {
+            if let Some(on) = read(&self.exhaust(pass, dir, &seam.sides), dir) {
+                return Ok(on);
             }
         }
         Ok(on(&self.section_from(seam.point, d, first)?, d))

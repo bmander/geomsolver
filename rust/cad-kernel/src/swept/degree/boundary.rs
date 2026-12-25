@@ -448,12 +448,25 @@ impl Envelope<'_> {
         if shown(&self.midpoints(p, d, Some(forward))?.hits) {
             return Ok(0);
         }
+        let read = |hits: &[Hit], dir| {
+            let cut = self.trim(hits, dir).filter(|_| shown(hits))?;
+            let on = |i| cut.iter().any(|h| near(h, i) && dot(h.normal, dir) > 0.);
+            Some(on(0) as u8 | (on(1) as u8) << 1)
+        };
+        // What one line shows cheaply is not searched for on another.
+        let mut left = vec![];
         for k in [0., 0.27, -0.49] {
             let dir = add(d, scale(tangent, k));
-            let hits = self.events_through(p, dir, sides, 10. * eps)?;
-            let Some(cut) = self.trim(&hits, dir).filter(|_| shown(&hits)) else { continue };
-            let on = |i| cut.iter().any(|h| near(h, i) && dot(h.normal, dir) > 0.);
-            return Ok(on(0) as u8 | (on(1) as u8) << 1);
+            let pass = self.through(p, dir, sides, 10. * eps)?;
+            if let Some(mask) = read(&pass.hits, dir) {
+                return Ok(mask);
+            }
+            left.push((pass, dir));
+        }
+        for (pass, dir) in left {
+            if let Some(mask) = read(&self.exhaust(pass, dir, sides), dir) {
+                return Ok(mask);
+            }
         }
         Ok(0)
     }
@@ -518,7 +531,8 @@ impl Envelope<'_> {
             return Ok(false);
         };
         let across = cross(d, tangent);
-        let mut clear = 0;
+        // What one line settles cheaply is not searched for on another.
+        let mut left = vec![];
         for [a, b] in TILTS {
             let dir = add(d, add(scale(tangent, a), scale(across, b)));
             let line = Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
@@ -530,10 +544,18 @@ impl Envelope<'_> {
             {
                 continue;
             }
-            let mut hits = self.events_from(p, dir, None)?;
-            if !reuse::balanced(&hits, dir) {
-                self.divided_events(line, near, &mut hits);
+            let mut pass = self.midpoints(p, dir, None)?;
+            self.restart_events(&mut pass, dir);
+            if reuse::balanced(&pass.hits, dir) {
+                if let Some(over) = suffix(&pass.hits, q, dir, self.tol * 10000.) {
+                    return Ok(over == 0);
+                }
             }
+            left.push((pass, q, dir));
+        }
+        let mut clear = 0;
+        for (pass, q, dir) in left {
+            let hits = self.exhaust(pass, dir, near);
             let over = suffix(&hits, q, dir, self.tol * 10000.);
             if reuse::balanced(&hits, dir) && over.is_some() {
                 return Ok(over == Some(0));

@@ -23,6 +23,8 @@ pub(super) struct Midpoints {
     ray: Ray,
     line: Line,
     pub(super) hits: Vec<Hit>,
+    /// What restarting the cells once converged on that is no root.
+    restarted: Option<Vec<(Generator, V)>>,
 }
 
 // Keep exact queries only for this envelope. Membership of a fan and
@@ -197,7 +199,7 @@ impl Envelope<'_> {
             }
         });
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-        Ok(Midpoints { ray, line, hits })
+        Ok(Midpoints { ray, line, hits, restarted: None })
     }
 
     /// The crossings with edges' sheets that only turn up in a part of a
@@ -295,16 +297,17 @@ impl Envelope<'_> {
         Ok(hits)
     }
 
-    /// The crossings of a line through sheets it is known to pass within
-    /// `reach` of its origin. A line that balances only without them is not
-    /// whole, so they are put in before its crossings are counted.
-    pub(super) fn events_through(
+    /// A line through sheets it is known to pass within `reach` of its
+    /// origin, its cells restarted once. A line that balances only without
+    /// these sheets is not whole, so they are put in before its crossings
+    /// are counted.
+    pub(super) fn through(
         &self,
         p: V,
         dir: V,
         sides: &[Hit],
         reach: f64,
-    ) -> Result<Vec<Hit>, KernelError> {
+    ) -> Result<Midpoints, KernelError> {
         let mut pass = self.midpoints(p, dir, None)?;
         for side in sides {
             let Some(seed) = Seed::local(self, side.generator) else { continue };
@@ -314,42 +317,81 @@ impl Envelope<'_> {
             }
         }
         pass.hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        self.restart_events(&mut pass, dir);
+        Ok(pass)
+    }
+
+    /// All that can be done to find what a line is still missing.
+    pub(super) fn exhaust(&self, pass: Midpoints, dir: V, sides: &[Hit]) -> Vec<Hit> {
         let line = pass.line;
         let mut hits = self.finish_events(pass, dir);
         if !balanced(&hits, dir) {
             self.divided_events(line, sides, &mut hits);
         }
-        Ok(hits)
+        hits
+    }
+
+    /// The cells of a line in the order a missing crossing is looked for in
+    /// them. An edge's sheet turns over where the edge moves along itself, and
+    /// is the likelier to be missed.
+    fn cells(&self, line: Line) -> Vec<&Seed> {
+        let mut cells = self.index.crossed(line);
+        cells.sort_by_key(|s| !matches!(s.g, Generator::Edge(_)));
+        cells
+    }
+
+    /// Restart every cell of a line from a few places, unless its crossings
+    /// balance. All of them are asked, for one more root can balance a line
+    /// that still misses two.
+    pub(super) fn restart_events(&self, pass: &mut Midpoints, dir: V) {
+        let Midpoints { line, hits, restarted, .. } = pass;
+        if restarted.is_some() || balanced(hits, dir) {
+            return;
+        }
+        let spurious = Spurious::default();
+        for s in self.index.crossed(*line) {
+            self.restart(s, *line, 2, (hits, &spurious), |hits, h| self.push_event(hits, h));
+        }
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+        *restarted = Some(spurious.into_inner());
     }
 
     /// Restart what a line meets until its crossings balance.
-    fn finish_events(&self, pass: Midpoints, dir: V) -> Vec<Hit> {
-        let Midpoints { line, mut hits, .. } = pass;
+    fn finish_events(&self, mut pass: Midpoints, dir: V) -> Vec<Hit> {
+        self.restart_events(&mut pass, dir);
+        let Midpoints { line, mut hits, restarted, .. } = pass;
         if balanced(&hits, dir) {
             return hits;
         }
-        let seeds = self.index.crossed(line);
-        let spurious = Spurious::default();
-        for s in &seeds {
-            self.restart(s, line, 2, (&mut hits, &spurious), |hits, h| self.push_event(hits, h));
-        }
-        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
-        if !balanced(&hits, dir) {
-            // Independent starts, ordered reduction. When tracing several
-            // branches concurrently, par::threads() already returns one.
-            let known = spurious.into_inner();
-            let found = crate::util::par::map(&seeds, |s| {
-                let mut found = hits.clone();
-                let spurious = Spurious::new(known.clone());
-                self.restart(s, line, 4, (&mut found, &spurious), Vec::push);
-                found.split_off(hits.len())
-            });
-            for h in found.into_iter().flatten() {
-                self.push_event(&mut hits, h);
+        // Independent starts, taken in order until the line balances. When
+        // several branches are traced at once one thread is left here, and
+        // only the cells needed are asked.
+        let (cells, first) = (self.cells(line), hits.clone());
+        let known = restarted.unwrap_or_default();
+        let restart = |s: &&Seed| {
+            let mut found = first.clone();
+            let spurious = Spurious::new(known.clone());
+            self.restart(s, line, 4, (&mut found, &spurious), Vec::push);
+            found.split_off(first.len())
+        };
+        let threads = crate::util::par::threads();
+        let chunk = if threads > 1 { 4 * threads } else { 1 };
+        for cells in cells.chunks(chunk) {
+            for found in crate::util::par::map(cells, restart) {
+                let known = hits.len();
+                for h in found {
+                    self.push_event(&mut hits, h);
+                }
+                if hits.len() > known {
+                    hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
+                    if balanced(&hits, dir) {
+                        return hits;
+                    }
+                }
             }
-            self.recover_returns(line, dir, &mut hits);
-            hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         }
+        self.recover_returns(line, dir, &mut hits);
+        hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         hits
     }
 }
