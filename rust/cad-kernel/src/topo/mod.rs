@@ -893,6 +893,10 @@ impl Brep {
             self.faces[fi].loops[li].insert(k+1,Coedge {edge:e,reversed:false,pcurve:Pcurve::Line {a,b}});
         }
     }
+    /// Where a placement by `m` puts it: moved, or reflected where `m` reflects (`Rigid::reflects`).
+    pub fn placed(&self,m: &Rigid) -> Result<Brep,KernelError> {
+        if m.reflects() { self.reflected(m) } else { Ok(self.moved(m)) }
+    }
     /// Every geometric position moved by `m`.
     pub fn moved(&self,m: &Rigid) -> Brep {
         let mut b = self.apart();

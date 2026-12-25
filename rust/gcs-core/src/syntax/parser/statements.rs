@@ -571,9 +571,9 @@ impl<'a> P<'a> {
         Some(crate::syntax::Mirrored { plane, span: Span::new(lo, self.prev_hi()) })
     }
 
-    /// `b := a mirrored(front)` ([0.238]): the image of `a`, a point, a line, a spline or a sheet
-    /// the body has, in the datum plane named — the declaration of its kind the flattener makes,
-    /// once it knows what `a` is (`flatten::reflected`).
+    /// `b := a mirrored(front)` ([0.238], [0.310]): the image of `a`, a point, a line, an arc, a
+    /// circle, a spline, a sheet, a solid or an instance the body has, in the datum plane named: a
+    /// declaration the flattener writes out once it knows what `a` is (`flatten::reflected`).
     fn mirrored_thing(&mut self, name: Name) -> Option<Decl> {
         let source = self.refr()?;
         let mut word = Name { text: crate::syntax::MIRRORED.into(), span: self.here() };
