@@ -40,6 +40,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A face gear hobbed by a tapered worm is cut where one point of a contact
   curve was lost between two instants tracked: a worm offset 29 mm was
   refused ("a contact curve's points lost between two stations").
+- A tool swept in its own plane cuts the same region wherever it stands: a
+  gear with slight undercut, 40 mm from the world's origin, was refused as
+  folding back on itself, where at the origin it was built.
 
 ## [0.43.0] - 2026-12-25
 
