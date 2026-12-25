@@ -35,7 +35,10 @@ F(…).f at s`), `some h: p in F at(along: n) h` as `p inside F` and `not some �
 a distance from `{ q | q not in S }` as one with `side: inside` from `S`, and `n := x at f`, `f`
 declared `:= frame` or a `frame` formal, as `n := x in f`; `w not in A` in a set of faces is the condition
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
-every diagnosis lands on the source, and the relation read from a lowered word is marked
+every diagnosis lands on the source — an instance named where a set or an entity is wanted, `p in
+x`, is refused naming the solid it holds, `x.body` (#49, `relations::whole_instance`,
+`body_words::an_instance_where_a_solid_is_wanted_names_the_solid_in_it`) — and the relation read
+from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
 matches the word's start, its span widened over its parentheses). A quantifier's `under:` and
 `seen_from:` are references, and among a set's other statements only a face's patch is swept: a
