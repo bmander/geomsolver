@@ -30,6 +30,7 @@ use crate::space::eye;
 use std::collections::BTreeMap;
 
 pub mod outline;
+mod placing;
 pub mod region;
 pub mod scenario;
 pub mod workspace;

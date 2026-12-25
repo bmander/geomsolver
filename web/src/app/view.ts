@@ -365,6 +365,9 @@ export class SketchView {
    *  dimmed round what it made (`inside`).  Carried by path across an edit, let go by a load,
    *  Esc, or a click on nothing. */
   opened: string | null = null;
+  /** The frames that only place parts which the part opened stands in (#668), as rows name them
+   *  (`Row.stands`): drawn while it is open.  Kept by `hidden.applyHidden`. */
+  standing: ReadonlySet<string> = new Set();
   inside: { ents: Set<Primitive>; solids: Set<number> } | null = null;
   /** **The workspace sectioned** (`core/section.ts`, `Sectioning`).  View state, as the orbit
    *  is: never saved, solved or undone, set on every drawing the view is handed
