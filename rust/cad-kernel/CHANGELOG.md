@@ -102,6 +102,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   refused as soon as a body was made of it ("off it, at 1/8 of its
   degenerate"). One standing farther off than the file's stated uncertainty
   is refused as it is read.
+- A point lying on a wall that folds back beside itself has its foot there:
+  it could be up to 0.05 mm off, on the other layer, its normal turned
+  about, and the check of a built sweep refused a solid that was right.
 
 ## [0.43.0] - 2026-12-25
 
