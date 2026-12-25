@@ -517,20 +517,11 @@ fn a_point_on_a_lofts_side_follows_its_section() {
 }
 
 /// **A station standing by its rate is one too, where nothing turns** (#367): `std.stations.On`
-/// over the reducer's straight guide holds its frame by a rate, which cannot turn it there, so a
-/// point on a side is where it is on the station stated without one.  Along a bend the frame is
-/// integrated from the family's own station, which no other station of the drawing knows.
+/// over the reducer's straight guide holds its frame by a rate, which cannot turn it there, so its
+/// sides are the sets above.  Along a bend the frame is integrated from the family's own station,
+/// which no other station of the drawing knows.
 #[test]
-fn a_point_on_the_side_of_a_loft_standing_by_a_rate() {
-    let on = REDUCER.replace("std.stations.OnLine(", "std.stations.On(");
-    for y in [4.0, 33.0] {
-        let more = format!("q := point hint((9mm, {y}mm, 3mm))\nq in boundary(body.sec.bc.side)\n");
-        let mut e = beside(&on, &more);
-        let q = at(&e, "q");
-        assert!((q[0].abs() - (12.0 - 0.15 * q[1])).abs() < 1e-8, "{q:?}");
-        let plain = crate::common::dof(&mut beside(&on, "").sketch);
-        assert_eq!(crate::common::dof(&mut e.sketch) - plain, 2);
-    }
+fn a_side_of_a_loft_whose_frame_turns_is_refused() {
     let bend = ELBOW.replace("std.stations.OnArc(", "std.stations.On(").replace("g: arc", "g: path");
     assert!(bend.contains("std.stations.On(g"), "{bend}");
     refused(&format!("{bend}\nq := point\nq in boundary(body.sec.bc.side)\n"), "E040",

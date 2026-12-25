@@ -74,6 +74,11 @@ there is no cut; a corner in its knots is E080. A profile now reads up to 127 co
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
 
+**[0.314] `std.stations.OnLine` is retired** (#367). `std.stations.On(g, up: …, s: s)` stands on a line as
+on any path, and along a straight guide its frame cannot turn, so nothing is integrated and it is the
+same station in the same time. A document that writes `OnLine` is told so (E103). It read the same
+arguments, so the name is the whole change.
+
 **[0.313] A thing slid along a line, by a length** (#1056). `x at(along: l) d` is `x`, a solid, a
 frame or a point, where a slide of the length `d` along the line or axis `l` puts it: `repeat 150 as
 i { course := one.body at(along: std.z) 7mm * i }` is a stack of one brick, each course a copy of
