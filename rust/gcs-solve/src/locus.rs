@@ -241,11 +241,11 @@ pub struct Rates {
 /// derivative paid for (`higher_orders`).  NaN where they were not asked for or the block has a
 /// row with no Taylor form.
 #[derive(Clone, Copy, Debug)]
-pub struct Val {
+pub struct Val<const W: usize = { tape::MAX_VARS }> {
     pub x: f64,
     pub y: f64,
-    pub dx: [f64; tape::MAX_VARS],
-    pub dy: [f64; tape::MAX_VARS],
+    pub dx: [f64; W],
+    pub dy: [f64; W],
     /// `d²C/du²` and `d³C/du³`, as (x, y).
     pub d2: [f64; 2],
     pub d3: [f64; 2],
@@ -254,13 +254,13 @@ pub struct Val {
     pub ok: bool,
 }
 
-impl Default for Val {
-    fn default() -> Val {
+impl<const W: usize> Default for Val<W> {
+    fn default() -> Val<W> {
         Val {
             x: f64::NAN,
             y: f64::NAN,
-            dx: [0.0; tape::MAX_VARS],
-            dy: [0.0; tape::MAX_VARS],
+            dx: [0.0; W],
+            dy: [0.0; W],
             d2: [f64::NAN; 2],
             d3: [f64::NAN; 2],
             orders: 0,
@@ -1200,12 +1200,12 @@ pub(crate) fn key_of(flat: &[f64]) -> (usize, usize) {
 }
 
 /// The outer vector: the parameter column, the θ columns, then the given numbers — the columns
-/// at most `tape::MAX_VARS` wide, the whole at most `N`.
+/// the whole at most `N`.
 pub(crate) fn outer_of<'a, const N: usize>(u: f64, theta: &[f64], values: &[f64], into: &'a mut [f64; N])
     -> Option<&'a [f64]>
 {
     let width = 1 + theta.len() + values.len();
-    if width > N || 1 + theta.len() > tape::MAX_VARS {
+    if width > N {
         return None;
     }
     into[0] = u;
@@ -1231,12 +1231,12 @@ fn warm(v: &View, s: &mut Scratch, u: f64, outer: &[f64], q: &[f64]) -> bool {
 /// its Jacobian is accurate to the difference, which is what a solver's Jacobian needs and no
 /// more.
 #[derive(Clone, Copy, Debug)]
-pub struct Frame {
-    pub val: Val,
+pub struct Frame<const W: usize = { tape::MAX_VARS }> {
+    pub val: Val<W>,
     /// `d1[k][j] = ∂(dC_k/du)/∂outer[j]` for `k` in x, y.
-    pub d1: [[f64; tape::MAX_VARS]; 2],
+    pub d1: [[f64; W]; 2],
     /// `d2[k][j] = ∂(d²C_k/du²)/∂outer[j]` — NaN unless asked for and the block has forms.
-    pub d2: [[f64; tape::MAX_VARS]; 2],
+    pub d2: [[f64; W]; 2],
 }
 
 pub fn kernel_frame(consts: &[f64], u: f64, theta_cols: &[f64], need: u8) -> Frame {
