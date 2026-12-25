@@ -385,7 +385,8 @@ lofted to a circle with no hint.
 
 A document whose joint doubles back changes: it is solved the other way, or, where nothing lets it
 be, refused as unsolved, the joint named. A side shorter than the two fillets at its ends had a
-figure through 0.272, its line running backwards between them, and has none now. Write such a corner
+figure through 0.272, its line running backwards between them; it is met now by rounds that loop,
+each through 270°, where the drawing leaves them free to. Write a corner that may double back
 `a -> b`, with `a tangent(at: P) b` beside it, which holds either way.
 
 **[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
