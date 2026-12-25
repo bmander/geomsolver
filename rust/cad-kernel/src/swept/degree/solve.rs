@@ -84,6 +84,40 @@ fn settles(seed: &Seed, (g, root): (Generator, V), prior: V, x: V) -> bool {
     was < 0.05 && error(x) <= 0.1 * was
 }
 
+/// Where a source is not followed past its ends: an edge, a time and a
+/// spline patch are read there as they are at the end itself.
+type Ends = [[f64; 2]; 3];
+
+/// How the last step was held back, if both it and the one before were.
+#[derive(Default)]
+struct Held {
+    sides: [i8; 3],
+    step: Option<V>,
+}
+impl Held {
+    /// Whether the last two steps to `x` show that it never comes back from
+    /// the ends it is held at. The unknowns still free go on to a limit, a
+    /// tenth as far at each step, and the steps out past the ends hardly
+    /// change with them, so there they stay. See lean/HeldStep.lean.
+    fn for_good(&mut self, ends: Ends, size: V, x: V, step: V) -> bool {
+        let sides = std::array::from_fn(|k| {
+            let [lo, hi] = ends[k];
+            i8::from(x[k] >= hi && step[k] < 0.) - i8::from(x[k] <= lo && step[k] > 0.)
+        });
+        let known = sides == self.sides && sides != [0; 3];
+        let last = std::mem::replace(self, Self { sides, step: known.then_some(step) }).step;
+        let Some(last) = last.filter(|_| known) else { return false };
+        let free = |step: V| {
+            let count = |k: usize| sides[k] == 0 && size[k] > 0.;
+            (0..3).filter(|&k| count(k)).fold(0f64, |m, k| m.max((step[k] / size[k]).abs()))
+        };
+        free(step) <= 0.1 * free(last)
+            && (0..3).filter(|&k| sides[k] != 0).all(|k| {
+                (step[k] - last[k]).abs() <= 0.1 * step[k].abs() && step[k].abs() > 1e-6 * size[k]
+            })
+    }
+}
+
 /// Where the starts of a cell lie across it: two by its corners, or four in
 /// the middle of as many parts.
 pub(super) fn start(lo: f64, hi: f64, n: usize, i: usize) -> f64 {
@@ -330,6 +364,23 @@ impl Envelope<'_> {
         })
     }
 
+    /// The ends `solve` holds a cell's unknowns at.
+    fn bounds(&self, seed: &Seed) -> Ends {
+        const NONE: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
+        let time = if seed.lo[2] < seed.hi[2] { self.span } else { NONE };
+        match seed.g {
+            Edge(i) => [self.tool.edge(self.edges[i]).t, NONE, time],
+            Start(i) | End(i) | Face(i) => match &self.tool.faces()[i].surface {
+                Surface::BSpline(_, net) => {
+                    let [u, v] = net.domain();
+                    [u, v, time]
+                }
+                _ => [NONE, NONE, time],
+            },
+            Knot(..) => [NONE, NONE, time],
+        }
+    }
+
     pub(super) fn solve(&self, seed: &Seed, line: Line, x: V) -> Option<Hit> {
         self.solve_from(seed, line, x, None, (&[], &Spurious::default()))
     }
@@ -356,6 +407,8 @@ impl Envelope<'_> {
         // A step depends on where it is taken from alone, so one that comes
         // back to where it was goes round for ever.
         let mut mark = x;
+        let bounds = self.bounds(seed);
+        let mut held = Held::default();
         for step in 0..22u32 {
             if step.is_power_of_two() {
                 mark = x;
@@ -511,6 +564,9 @@ impl Envelope<'_> {
                     self.unwrap_face(i, &mut x);
                 }
             }
+            if held.for_good(bounds, size, x, delta) {
+                return None;
+            }
             if x == prior
                 || x == mark
                 || found.iter().any(|h| {
@@ -525,5 +581,73 @@ impl Envelope<'_> {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FREE: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
+
+    // The steps of a solve past the end of an edge at 1, and then in time.
+    fn stops(steps: &[[f64; 2]]) -> Option<usize> {
+        let mut held = Held::default();
+        let ends = [[0., 1.], FREE, [0., 9.]];
+        let mut t = 4.;
+        steps.iter().position(|&[out, dt]| {
+            t -= dt;
+            let x = [if out < 0. { 1. } else { 1. - out }, 0., t];
+            held.for_good(ends, [1., 0., 1.], x, [out, 0., dt])
+        })
+    }
+
+    #[test]
+    fn a_solve_held_at_an_end_stops_once_it_settles_there() {
+        // It lands at the end at the first step and is read there twice.
+        assert_eq!(stops(&[[-0.7, 0.4], [-0.2, 3e-2], [-0.2, 6e-4], [-0.2, 1e-5]]), Some(2));
+        // The time still moves by as much, the way out still changes, the
+        // way out is no more than rounding, or it came away from the end.
+        assert_eq!(stops(&[[-0.7, 0.4], [-0.2, 3e-2], [-0.2, 2e-2]]), None);
+        assert_eq!(stops(&[[-0.7, 0.4], [-0.2, 3e-2], [-0.1, 6e-4]]), None);
+        assert_eq!(stops(&[[-0.7, 0.4], [-1e-8, 3e-2], [-1e-8, 6e-4]]), None);
+        assert_eq!(stops(&[[-0.7, 0.4], [-0.2, 3e-2], [0.2, 6e-4]]), None);
+    }
+
+    // Every start of a cell whose edge ends beside the line, against Newton's
+    // method run to its own end on the same equations.
+    #[test]
+    fn a_line_past_the_end_of_an_edge_meets_nothing_and_one_before_it_does() {
+        let tool = crate::build::block([-1.; 3], [1.; 3]).unwrap();
+        let path = Trajectory::bezier_tumble(
+            [0.; 3],
+            [[0.; 3], [1., 0., 0.], [2., 1., 2.], [3., 1., 2.]],
+            [1., -0.7, 0.4],
+        )
+        .unwrap();
+        let env = Envelope::new(&tool, &path, [0., 1.], 32).unwrap();
+        let mut met = [0; 2];
+        for i in 0..env.edges.len() {
+            let e = tool.edge(env.edges[i]);
+            let EdgeCurve::Curve(c) = &e.curve else { continue };
+            let [a, b] = e.t;
+            let seed = Seed::local(&env, Edge(i)).unwrap();
+            for (k, along) in [0.02, -0.02].into_iter().enumerate() {
+                for t in [0.21, 0.5, 0.83] {
+                    let m = path.at(t).unwrap();
+                    let (p, d) = c.d1(b);
+                    let p = m.point(add(p, scale(d, along * (b - a))));
+                    let w = m.velocity(c.d1(b).0);
+                    let Some(n) = normalised(cross(m.vector(d), w)) else { continue };
+                    let line = Line::new(p, n).unwrap();
+                    let start = [0.5 * (a + b), 0., t + 0.05];
+                    if let Some(h) = env.solve(&seed, line, start) {
+                        met[k] += (h.distance.abs() < 1e-9) as usize;
+                    }
+                }
+            }
+        }
+        assert_eq!(met[0], 0);
+        assert!(met[1] > 8, "{met:?}");
     }
 }
