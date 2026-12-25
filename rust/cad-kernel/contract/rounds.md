@@ -162,6 +162,20 @@ on while a face of theirs still lies on the canal (`boolean::given_on`), as `glu
 do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine image's are
 searched for), so the body that takes the piece, and every later step, knows them.
 
+## A round is the same wherever the solid stands
+
+**Gate:** `rounds_far_off::a_rims_balls_are_the_same_a_metre_and_ten_off`; in the solver's suite
+`round_lowering::a_rims_rounds_are_the_same_a_metre_and_ten_off`.
+
+**How near a section, a seam, a meeting or a face a round's point stands to be on it is a part of
+the solid** (`fillet::on_bar`, a millionth of its size; #993), one bar for every such reading, never
+scaled by the point's distance from the origin. Scaled so, a block's rim rounded to its corner's own
+radius, its top a degree off level, was refused ten metres off and built at the origin: the crease's
+end, a sixth of a millimetre past the section its ball stands still in, was taken to stand in it.
+What the Booleans take for one point is still a part in 10⁹ of its distance from the origin
+(`query`, `ssi`), so two pieces nearer tangent than that are refused farther off: a 5 mm ball on a
+top a hundredth of a degree off level, from a tenth of a metre on.
+
 ## A flat between two planes is a plane
 
 **Gate:** `brep::chamfers_between_planes_are_planes`,

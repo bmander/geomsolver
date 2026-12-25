@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A round is the same wherever its solid stands: how near a run's end is
+  taken to stand in its ball's section was read by its distance from the
+  origin, and a rim rounded to its corner's own radius, its top a degree
+  off level, was refused ten metres off.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
