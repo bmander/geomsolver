@@ -299,6 +299,23 @@ its images a period along cover a point of the surface twice (a band whose seam 
 tolerance may exceed `sound::LOOSE` (1e-3) of the boundary's size: past that the reading says
 nothing (the corpus's right readings stand at or under 4.6e-4, the next above at 7e-2).
 
+## A ring of a face's boundary that runs out and back over its own edges is refused
+
+**Gate:** `step_retraced::a_ring_run_out_and_back_is_refused`,
+`step_retraced::a_slit_a_millionth_wide_is_read`.
+
+**A ring of a face's boundary that runs out and back over its own edges is refused** (`sound`'s
+`retraced`). A loop is taken apart at each vertex it comes back to, so a seam with a ring at each end
+falls into the two rings and the seam; a ring of two or more edges, each used once, that all lie
+along one another encloses nothing. One of them covers the rest where it should close them: its
+sense is turned, on a closed curve they share. The edges are all used once each way and nothing
+crosses, but the face is no longer the one its edges bound: half a ball with its rim so was read as
+the whole of it. Which edge is wrong is not said by the file, so it is refused, not turned back.
+Read to rounding (`geom::tolerance` of the boundary's size), never to the edges' tolerances: a
+slit's two sides stand apart, however little, and are read. Edges fitted apart, each its own spline
+within a tolerance of the others, are not caught. The whole of a face's outer loop so is a face of no
+area, which is read; the faces across its edges are held to this rule.
+
 ## A face whose edges lie along its sheet's domain's rows is bounded by those rows
 
 **Gate:** `step_kinds::a_face_whose_edges_lie_along_its_sheets_rows_is_bounded_by_them`,

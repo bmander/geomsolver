@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A STEP file whose edge runs the wrong way round its curve, over the edges it
+  should close a face's boundary with, is refused: half a ball was read as
+  the whole ball so, a frustum as its whole cone and a torus as a solid of
+  no volume.
+
 ## [0.43.0] - 2026-12-25
 
 - A STEP file's part carries curves beside its solid, a score or a bend
