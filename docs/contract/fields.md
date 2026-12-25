@@ -93,6 +93,15 @@ slow tier). Where such an edge touches, the least over the roll is a corner and 
 is read to the accuracy asked all the same (`swept::minimum_between`;
 `swept_slides::the_field_where_an_edge_touches_is_read_to_its_accuracy`,
 `roots::brent_is_not_stopped_on_the_side_of_a_corner` in the kernel's suite).
+**Feature curves meet only at ends they share** (`crease::joined`, #961): two crossing or
+overlapping between their ends have balls that meet however fine, and the body is not drawn. So a
+crease is cut where another ends on it, where one passes through a corner others already share, and
+where two cross (`crossings`: a wall's edge running on down a plate's side flush with it); a closed
+one met twice is cut at both; one whose ends both lie on another cuts the half each is on; and a
+trace's second side stops at the first's end where it comes round to it (`trace::looped`).
+`crease::creases_crossing_between_their_ends_share_a_corner_there`,
+`crease::a_closed_crease_met_twice_is_cut_at_both`; in the slow tier
+`refused_look::a_refused_rounds_body_is_drawn_where_its_edges_cross`.
 Crease reads only `crease::CreaseSource`.
 Rays seed beside the centre, never on it. `MaterialField::reading`: value, gradient, `OperandId`,
 crease flag. Terms compile once (`material/plan.rs`); support, bounds, enclosure are `Fold`s. Every

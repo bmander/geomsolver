@@ -145,14 +145,6 @@ impl Editor {
         VertexId::new(self.b.vertices.len()-1)
     }
 
-    /// Record that `merged_point` was merged into vertex `v`, measuring `distance(v.p, merged_point)`.
-    /// Crate-only, as `vertex_merged`: outside the crate a vertex's tolerance is only measured
-    /// (`measure_tolerances`) or carried from a vertex already measured.
-    pub(crate) fn record_vertex_merge(&mut self,v: VertexId,merged_point: V) {
-        let vt = &mut self.b.vertices[v.index()];
-        vt.tol = vt.tol.max(distance(vt.p,merged_point));
-    }
-
     /// Carry an already-measured tolerance from another [`Vertex`] onto vertex `v`.
     pub fn carry_vertex_tol(&mut self,v: VertexId,from: &Vertex) {
         let vt = &mut self.b.vertices[v.index()];
@@ -696,7 +688,7 @@ impl Editor {
     /// boundaries. A solid is finished by `finish_checked`, or certified on the counts kept here
     /// (`certify_single_shell`, the kernel's `query::certify_shells`), which leave an open or
     /// non-manifold boundary uncertified.
-    pub fn finish(mut self) -> Brep { self.b.unshare(); self.b }
+    pub fn finish(mut self) -> Brep { self.b.settle(); self.b }
 
     /// Validate all topological and geometric invariants at `tol` and return the finished solid
     /// [`Brep`]: the use counts kept here first (`check_topology`), then the geometry (`check`).
@@ -710,6 +702,6 @@ impl Editor {
     pub(crate) fn from_dump(vertices: Vec<(V,f64)>,edges: Vec<(EdgeCurve,[f64;2],[u32;2],f64)>,faces: Vec<Face>) -> Brep {
         let vertices = vertices.into_iter().map(|(p,tol)| Vertex {p,tol}).collect();
         let edges = edges.into_iter().map(|(curve,t,v,tol)| Edge {curve,t,v:v.map(VertexId),tol}).collect();
-        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Default::default()}
+        Brep {vertices,edges,faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history:Vec::new(),uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Default::default(),boxed:Some(Default::default())}
     }
 }

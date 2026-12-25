@@ -52,3 +52,130 @@ fn a_wall_between_traced_rails_is_a_smooth_net() {
     }
     assert!(walls >= 2,"{walls} walls");
 }
+
+/// Each kind of sheet (`enclosures::surfaces`: no closed form bounds how fast its normals turn) met
+/// by a plane aslant through its middle and by a cylinder about a line through it, traced.
+fn on_sheets() -> Vec<(String,Curve)> {
+    use cad_kernel::geom::{Frame,Surface,Traced};
+    use cad_kernel::util::space::{add,cross,norm,normalised,scale};
+    let mut out = Vec::new();
+    for (what,s,[du,dv]) in crate::enclosures::surfaces() {
+        if matches!(s,Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Sphere(..) | Surface::Torus(..)) { continue }
+        let (p,su,sv) = s.d1([du[0]+0.43*(du[1]-du[0]),dv[0]+0.56*(dv[1]-dv[0])]);
+        let n = normalised(cross(su,sv)).unwrap();
+        let across = normalised(add(add(su,scale(sv,0.6*norm(su)/norm(sv))),scale(n,0.4*norm(su)))).unwrap();
+        let way = normalised(cross(across,n)).unwrap();
+        let plane = Surface::Plane(Frame::new(p,across,way));
+        let r = 0.7;
+        let cylinder = Surface::Cylinder(Frame::new(add(p,scale(across,r)),cross(way,across),across),r);
+        for (with,t) in [("plane",plane),("cylinder",cylinder)] {
+            let at = |h: f64| std::array::from_fn(|k| p[k]+h);
+            let curves = cad_kernel::ssi::trace(&s,&t,&[p],at(-3.),at(3.),1e-9).unwrap_or_else(|e| panic!("{what} by a {with}: {e:?}"));
+            for c in curves {
+                // (one the tracer fits a spline to — an open one, ended at the sheet's edges — traced
+                // through points of it)
+                let c = match (&c,cad_kernel::geom::curve_domain(&c)) {
+                    (Curve::Traced(_),_) => c,
+                    (_,Some([lo,hi])) => {
+                        let probe = Traced::new(s.clone(),t.clone(),vec![],false);
+                        let points = (0..=48).map(|k| probe.project(c.point(lo+(hi-lo)*k as f64/48.))).collect();
+                        Curve::Traced(std::sync::Arc::new(Traced::new(s.clone(),t.clone(),points,false)))
+                    }
+                    _ => continue,
+                };
+                out.push((format!("{what} by a {with}"),c));
+            }
+        }
+    }
+    out
+}
+
+/// **A trace on a sheet is proved as any other is** (#1034, `enclose::sheets`): over random
+/// stretches of a trace on each kind of sheet — a point, a piece between two of its points, several,
+/// the whole — its enclosure says it is proved and holds the curve's point and rate at seventeen
+/// places across. Each was read by the trace's own error bound, measured, and so was every search
+/// through it.
+#[test]
+fn a_trace_on_a_sheet_is_proved() {
+    use cad_kernel::enclose::Enclosed;
+    let mut rng = cad_kernel::util::rng::Rng::new(1034);
+    let (mut poor,mut kinds) = (Vec::new(),std::collections::BTreeSet::new());
+    for (what,c) in on_sheets() {
+        let Curve::Traced(tr) = &c else { unreachable!() };
+        let end = (tr.pts.len()-1) as f64;
+        let (mut proved,mut wide) = (0,0f64);
+        let n = 120;
+        for j in 0..n {
+            let len = end*[0.,1e-4,0.01,0.1,0.5,1.][j%6]*rng.uniform(0.,1.);
+            let a = rng.uniform(0.,end-len);
+            let b = a+len;
+            let e = c.enclose([[a,b]]);
+            proved += (e.proved && e.bounded()) as usize;
+            if !e.proved && poor.len() < 40 { poor.push(format!("{what}: [{a}, {b}]")) }
+            if j%6 == 2 { wide = wide.max((0..3).map(|i| e.at[i].hi()-e.at[i].lo()).fold(0.,f64::max)/(len*c.speed()).max(1e-9)) }
+            for k in 0..=16 {
+                let t = a+(b-a)*k as f64/16.;
+                let (p,d) = c.d1(t);
+                let held = (0..3).all(|i| e.at[i].lo() <= p[i] && p[i] <= e.at[i].hi() && e.d[0][i].lo() <= d[i] && d[i] <= e.d[0][i].hi());
+                assert!(held || !e.proved,"{what} over [{a}, {b}] at {t}: {p:?} {d:?} outside {e:?}");
+            }
+        }
+        println!("{what}: {} stretches{}, {proved} of {n} proved, a hundredth's box {wide:.2} of its length",tr.pts.len()-1,if tr.closed { " closed" } else { "" });
+        if proved < n { poor.push(format!("{what}: {proved} of {n}")) }
+        kinds.insert(what);
+    }
+    assert!(poor.is_empty(),"measured: {poor:#?}");
+    assert!(kinds.len() >= 20,"traced: {kinds:?}");
+}
+
+/// **A piece a rounding or two long is proved** (#1034): a search halves a bracket about a point of
+/// a trace down to the parameter's own last digit, where the chord between the piece's ends is lost
+/// in the rounding of the points. Read about random points of the spiric edges of a torus cut
+/// aslant, one to eight steps of the parameter across, each such piece was read measured.
+#[test]
+fn a_piece_of_a_trace_a_rounding_long_is_proved() {
+    use cad_kernel::enclose::Enclosed;
+    use cad_kernel::topo::EdgeCurve;
+    let ring = crate::brep_offset::cut_torus(2.,SLANT,RISE);
+    let mut rng = cad_kernel::util::rng::Rng::new(1034);
+    let mut traces = 0;
+    for e in ring.edges() {
+        let EdgeCurve::Curve(c @ Curve::Traced(tr)) = &e.curve else { continue };
+        traces += 1;
+        for j in 0..200 {
+            let a = rng.uniform(0.5,(tr.pts.len()-1) as f64-0.5);
+            let b = (0..1+j%8).fold(a,|t,_| t.next_up());
+            let e = c.enclose([[a,b]]);
+            assert!(e.proved && e.bounded(),"over [{a}, {b}]: measured");
+            for t in [a,b] {
+                let (p,d) = c.d1(t);
+                assert!((0..3).all(|i| e.at[i].lo() <= p[i] && p[i] <= e.at[i].hi() && e.d[0][i].lo() <= d[i] && d[i] <= e.d[0][i].hi()),"at {t}: {p:?} {d:?} outside {e:?}");
+            }
+        }
+    }
+    assert!(traces > 0);
+}
+
+/// **A Boolean through a sheet's traced meeting is proved** (#1034, `enclose::sheets`): an elliptic
+/// column written as other kernels write one, its side a rational spline swept along a line, bored
+/// across by a cylinder — the bore's two mouths traced on that side — and halved by the plane
+/// that holds its axis and the column's, across both mouths: each mouth's crossings with the block
+/// are proved, none measured, and the half is half the volume.
+#[test]
+fn a_boolean_through_a_sheets_traced_meeting_is_proved() {
+    use cad_kernel::geom::Rigid;
+    use cad_kernel::topo::EdgeCurve;
+    let column = crate::brep::spline_prism(crate::brep::ellipse_spline(3.,2.),4.);
+    let bore = crate::brep::rod([0.;3],0.8,[-5.,5.]).moved(&Rigid::turn([0.;3],[0.,1.,0.],PI/2.)).moved(&Rigid {t:[0.,0.,2.],..Rigid::identity()});
+    let bored = combined(&column,&bore,Op::Cut,1e-9).unwrap();
+    assert!(bored.edges().iter().any(|e| matches!(e.curve,EdgeCurve::Curve(Curve::Traced(_)))),"no traced mouth");
+    let half = crate::brep::block([-10.,-10.,-10.],[10.,0.,10.]);
+    let m = Meter::new(Budget::UNLIMITED);
+    let kept = meter::within(&m,|| combined(&bored,&half,Op::Common,1e-9)).unwrap();
+    kept.check(1e-7).unwrap();
+    let [proved,measured] = m.crossings("traced","plane");
+    assert!(proved > 0 && measured == 0,"traced × plane: {proved} proved, {measured} measured\n{}",m.report());
+    assert_eq!(m.measured(),0,"a search measured\n{}",m.report());
+    let (whole,part) = (volume(&bored),volume(&kept));
+    assert!((part-whole/2.).abs() < 1e-8*whole,"half the column: {part} of {whole}");
+}
