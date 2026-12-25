@@ -1,4 +1,4 @@
-//! **How the faces of a body lie** (#763): what `when a parallel l` and `when a perpendicular l`
+//! **How the faces of a body lie** (#763): what `a parallel l` and `a perpendicular l`
 //! read, so a block over a body's faces keeps those along a direction or square to it — the edges
 //! a round takes picked by the faces they lie between, written in Solvent, and not by an option of
 //! the word.  Two faces along one direction meet in lines along it: the edges in plan of a part
