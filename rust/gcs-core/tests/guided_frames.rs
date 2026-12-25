@@ -265,3 +265,69 @@ fn a_frame_along_a_path_refuses_what_it_cannot_mean() {
                           along("Along", "cubic", ", up: std.z")));
     assert!(s.iter().any(|m| m.contains("rides along a path")), "{s:?}");
 }
+
+/// **A frame along an arc is the turn it is** (#880 K1): a flat-ended pin carried along one cuts a
+/// block exactly, homed at the arc's start and midway along it, its groove the closed form's
+/// volume; and read over the roll, the motion stands where `Family::at` puts it.  Past the arc's
+/// ends it is no turn.
+#[test]
+fn a_pin_carried_along_an_arc_cuts_exactly() {
+    use gcs_core::brep::trajectory::Trajectory;
+    let document = |home: &str, pin: &str| format!("unit mm
+use std
+use std.solids (cut)
+use std.stations
+in std.top {{
+  c := point
+  k0 := point
+  k1 := point
+  q := point
+  fix((0mm, 15mm)) c
+  fix((0mm, 0mm)) k0
+  fix((15mm, 15mm)) k1
+  fix({pin}) q
+  route := arc(center: c, start: k0, end: k1) hint(r: 15)
+  rim := circle(center: q) hint(r: 3)
+  radius(3mm) rim
+  b0 := point
+  b1 := point
+  b2 := point
+  b3 := point
+  fix((-6mm, -6mm)) b0
+  fix((26mm, -6mm)) b1
+  fix((26mm, 26mm)) b2
+  fix((-6mm, 26mm)) b3
+  s0 := line(b0, b1)
+  s1 := line(b1, b2)
+  s2 := line(b2, b3)
+  s3 := line(b3, b0)
+}}
+al := std.stations.Along(route, up: std.z{home})
+construction pin := solid(std.solids.Prism(face(rim), from: -4mm, to: 2mm))
+block := solid(std.solids.Prism(face(s0, s1, s2, s3), from: -8mm, to: 0mm))
+construction groove := solid({{ p | some t in (0rad, 1rad): p in pin at(under: al.f) t }})
+groove cut block
+");
+    let pi = std::f64::consts::PI;
+    let half = 0.5f64.sqrt() * 15.0;
+    let midway = format!("({half}mm, {}mm)", 15.0 - half);
+    // a strip 6 wide along the arc and a half disc at each end, 4 deep
+    let want = 32.0 * 32.0 * 8.0 - 4.0 * (6.0 * 7.5 * pi + 9.0 * pi);
+    for (home, pin) in [("", "(0mm, 0mm)"), (", home: 0.5", midway.as_str())] {
+        let e = crate::common::lenient::solved(&document(home, pin));
+        let what = format!("homed{home}");
+        let v = gcs_core::brep::props::volume(&brep(&e, "block"));
+        assert!((v - want).abs() < 1e-6 * want, "{what}: {v} against {want}");
+        let m = motion(&e, "al.f");
+        let (turn, roll) = m.swept_over([0.0, 1.0]).unwrap();
+        assert!(matches!(turn, Trajectory::Twist(_)), "{what}: {turn:?}");
+        for t in [0.0, 0.3, 0.5, 1.0] {
+            let (a, b) = (turn.at(roll[0] + t).unwrap(), m.at(t).unwrap());
+            for x in [[0.0, 0.0, 0.0], [20.0, -7.0, 3.0]] {
+                assert!(norm(sub(a.point(x), b.point(x))) < 1e-11, "{what} at {t}");
+                assert!(norm(sub(a.velocity(x), b.velocity(x))) < 1e-10, "{what} at {t}");
+            }
+        }
+        assert!(matches!(m.swept_over([0.0, 1.5]).unwrap().0, Trajectory::General(_)));
+    }
+}
