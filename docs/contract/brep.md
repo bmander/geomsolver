@@ -31,7 +31,8 @@ test of `rust/gcs-core/tests`.
 **Gate:** no test of this suite; gcs-cli's, tests/brep_oracle.rs.
 
 **This kernel is every export's default** (phase 5): OCCT answers only `--kernel occt` /
-`--stl-backend occt` / `SOLVENT_KERNEL=occt` (the oracle; refused in a build without OCCT), its STEP
+`--stl-backend occt` / `SOLVENT_KERNEL=occt` (the oracle, of static solids alone: swept cuts are this
+kernel's, #699 F; refused in a build without OCCT), its STEP
 checked by `step_check` against `Solid::of`. `gcs-cli tests/brep_oracle.rs` builds every corpus
 recipe node both ways (where OCCT is off the bar a closed form or OCCT's own declaration decides: a
 whole revolution of lines and arcs is held to Pappus, `pappus`; a Boolean whose edges OCCT declares
