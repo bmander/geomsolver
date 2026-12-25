@@ -4,6 +4,16 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.331] Retaining rings for shafts and bores to 100 mm** (#904 C10). `std.retaining` holds DIN 471's
+rings of normal type for shafts of 8 to 100 mm, `din471_8` to `din471_100`, and DIN 472's for bores of
+10 to 100 mm, `din472_10` to `din472_100`, where it held four rows. Each number is one that two
+published tables of the standard agree in; bores of 78 and 82 mm, where they do not, are left out. A
+row is now the table's own columns, `{d, groove, m, t, band, lug, hole}`, where it stated its eyes' size
+and circle, which the standard does not give, and a negative band in a bore: a ring runs outward or
+inward as its groove is smaller or larger than `d`. A ring's groove is `m` wide, as the standard cuts
+it, where it was as wide as the ring is thick, and the ring stands against its far wall. A document
+that wrote a row of its own restates it.
+
 **[0.330] Bearings for shafts of 10 to 100 mm** (#904 C10). `std.bearings` holds ISO 15's deep-groove
 ball bearings in five series, `b6800` to `b6820`, `b6900` to `b6920`, `b6000` to `b6020`, `b6200` to
 `b6220` and `b6300` to `b6320`, where it held four rows. They are read from Koyo's catalogue
