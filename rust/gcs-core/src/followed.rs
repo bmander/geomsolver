@@ -195,7 +195,7 @@ pub fn moves(sk: &Sketch, name: &str, sets: &[Vec<u32>]) -> Vec<bool> {
         .collect();
     let reading = |r: usize| rows.get(r).is_some_and(|c| readers.contains(&c.id));
     let start = (0..rows.len()).filter(|&r| reading(r)).collect();
-    let cols: Vec<Vec<u32>> = rows.iter().map(|c| c.params(sk))
+    let cols: Vec<Vec<u32>> = rows.iter().map(|c| read_by(sk, c))
         .chain(sk.derived().iter().map(|d| {
             std::iter::once(d.param).chain(d.terms.iter().map(|t| t.0)).collect()
         })).collect();
@@ -255,7 +255,7 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
         c.states_rows() && !c.soft && !c.round_unplaced(sk) && c.rows_in(sk) > 0
             && !holds_followed(sk, c)
     }).collect();
-    let cols: Vec<Vec<u32>> = rows.iter().map(|&k| sk.constraints[k].params(sk)).collect();
+    let cols: Vec<Vec<u32>> = rows.iter().map(|&k| read_by(sk, &sk.constraints[k])).collect();
     // the rows joined to the readers through what moves: a march's whole block
     let start = (0..rows.len()).filter(|&r| readers.contains(&sk.constraints[rows[r]].id));
     let (block, moved) = joined(&cols, start.collect(), moves);
@@ -326,7 +326,30 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     let mut lowered: Vec<crate::locus::Row> = Vec::with_capacity(block.len());
     for &r in &block {
         let c = &sk.constraints[rows[r]];
-        if !matches!(c.kernel_key(sk), KernelKey::Static(_)) || c.along.is_some() {
+        // a contact with a spline is stated over the whole of it: the march runs past the span the
+        // drawing stands on (#1576)
+        if let Some((kind, params, consts)) = c.whole_spline(sk) {
+            let cols = params.into_iter().map(|p| at(p).map(|s| s as u32))
+                .collect::<Option<Vec<u32>>>().ok_or("lowering lost a column")?;
+            lowered.push(crate::locus::Row { kind, cols, consts });
+            continue;
+        }
+        let over = if in_space { &vars[..nf + columns.len()] } else { &vars[..] };
+        // a point a motion carries, its roll the text's tape in degrees, as a component trace's is
+        if let Some(([lead, motion], consts, slot)) = c.carried_along(sk).filter(|_| in_space) {
+            let Arg::Expr(e) = &c.args[slot] else { unreachable!("a stated roll is a text") };
+            let ast = crate::expr::parse_in(&e.text, sk.units)?;
+            let tape = crate::tape::Tape::compile(&ast.body, over)
+                .map_err(|m| format!("`{}`: {m}", e.text))?;
+            let read = |ps: Vec<u32>| ps.into_iter().map(|p| at(p).map(|s| s as u32))
+                .collect::<Option<Vec<u32>>>().ok_or("lowering lost a column");
+            let roll = (n_outer + n_q + w.len()) as u32;
+            let cols = [read(lead)?, vec![roll], read(motion)?].concat();
+            w.push(tape);
+            lowered.push(crate::locus::Row { kind: crate::traced::RowKind::Carried, cols, consts });
+            continue;
+        }
+        if c.on_a_span(sk) || !matches!(c.kernel_key(sk), KernelKey::Static(_)) || c.along.is_some() {
             return Err(format!("it holds {}, which a curve held to cannot carry yet",
                                crate::model::article(&crate::vocab::snake(c.kind.name()))));
         }
@@ -341,7 +364,6 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
                 }
                 let Arg::Expr(e) = &c.args[slot] else { unreachable!("`reads` finds a text") };
                 let ast = crate::expr::parse_in(&e.text, sk.units)?;
-                let over = if in_space { &vars[..nf + columns.len()] } else { &vars[..] };
                 let tape = crate::tape::Tape::compile(&ast.body, over)
                     .map_err(|m| format!("`{}`: {m}", e.text))?;
                 let mut twin = c.clone();
@@ -421,6 +443,11 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
 fn seed(v: f64, vars: &[String]) -> crate::tape::Tape {
     crate::tape::Tape::compile(&crate::expr::Ast::Num(v, crate::units::Dim::SCALAR), vars)
         .expect("a number always compiles")
+}
+
+/// The numbers a row is lowered over: a contact's with a spline are the whole spline's.
+fn read_by(sk: &Sketch, c: &crate::constraints::Constraint) -> Vec<u32> {
+    c.whole_spline(sk).map_or_else(|| c.params(sk), |(_, params, _)| params)
 }
 
 /// Each of `pose`'s unknowns as an entity's own scalar: the entity, and which of its own.

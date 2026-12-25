@@ -3128,8 +3128,9 @@ v1.origin in boundary(body.sec.bc.side)
 v1 tangent(at: v1.origin) boundary(body.sec.bc.side)
 ```
 
-This is read along a guide that is a line or an arc (`std.stations.On` along a line, `OnArc`). Along
-a spline or a helix a point goes on a wall and a plane does not yet: it is refused by name.
+This is read along a line, an arc, a spline or a helix (`std.stations.On`, `OnArc`, `OnSpline`,
+`Helix` and `OnHelix`). Along a weighted spline a point goes on a wall and a plane does not yet: it is
+refused by name.
 
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a

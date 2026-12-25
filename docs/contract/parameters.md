@@ -251,7 +251,12 @@ where a rule came from.
     (`not_held`): its freedom is a free function of the parameter. A drawing no relation of which
     reads the parameter (`follow::readers`, the constraints whose `Arg::Expr` text reads its name,
     and a contact pinned at it, `m coincident(t == t) g`, whose place is the parameter's own column:
-    `followed_held::a_place_pinned_at_the_parameter_runs_with_it`) is refused too. `Followed::put` stands a drawing at any instant reached, solved from the
+    `followed_held::a_place_pinned_at_the_parameter_runs_with_it`) is refused too. A contact with
+    a spline is lowered over the whole spline (`Constraint::whole_spline`: `RowKind::Spline`, and a
+    line along its tangent `RowKind::SplineRate`), as the place runs past the span the drawing stands
+    on, whose four control points are all its own kernel reads
+    (`followed_held::a_trace_runs_past_the_span_it_starts_on`); a point a motion carries to a roll
+    of the parameter is `RowKind::Carried` (`Constraint::carried_along`). `Followed::put` stands a drawing at any instant reached, solved from the
     stations either side, on the branch carried. `follow::followed` remembers a march on the sketch
     (`Caches::followed`) against every parameter, every constraint's numbers and the interval.
     **A station solves only what the parameter reaches** (`follow::Still`, #498): the blocks of

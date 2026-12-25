@@ -198,6 +198,24 @@ fn a_circle_no_plane_holds_is_read_by_no_march() {
     assert!(codes.contains(&"E101") && codes.contains(&"E060"), "{:?}", e.diags);
 }
 
+/// **A place on a spline runs past the span it starts on** (#1576): the contact is read over every
+/// control point as `t` runs, not over the four of the span the drawing stands on.
+#[test]
+fn a_trace_runs_past_the_span_it_starts_on() {
+    let e = solved("unit mm\nuse std\nparam t: Scalar over (0, 3)\nin std.front {\n  \
+        p0 := fix((0mm, 0mm)) point\n  p1 := fix((10mm, 15mm)) point\n  \
+        p2 := fix((20mm, -5mm)) point\n  p3 := fix((30mm, 10mm)) point\n  \
+        p4 := fix((40mm, 0mm)) point\n  p5 := fix((50mm, 20mm)) point\n  \
+        g := spline(p0, p1, p2, p3, p4, p5)\n  m := point\n  c := point hint((0mm, 5mm))\n  \
+        y := point hint((40mm, 11mm))\n}\nm coincident(t == t) g\n\
+        m distance(5mm, along: v) c\nm distance(0mm, along: u) c\nk := trace(c over t)\n\
+        y coincident(t == 2.6) k\n");
+    let y = e.sketch.point_xy(e.map.ent_named("y").expect("drawn").i());
+    let g = e.map.ent_named("g").expect("drawn").i();
+    let p = gcs_core::curve::point_at(&e.sketch, g, 2.6);
+    assert!((y.0 - p.0).abs() < 1e-9 && (y.1 - p.1 - 5.0).abs() < 1e-9, "{y:?} above {p:?}");
+}
+
 /// **A contact pinned at the parameter moves with it** (`m coincident(t == t) g`), though no
 /// number's text reads it: the point `c` hung on `m` is traced from the ledge and not from where
 /// `m` stood at the start, with another number of `t` beside the pin and with the pin alone.

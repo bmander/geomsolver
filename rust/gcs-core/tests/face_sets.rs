@@ -784,10 +784,93 @@ fn what_a_lofts_side_cannot_say_is_refused() {
     let pipe = include_str!("../../../docs/lofts/l0/pipe.sv");
     refused(&format!("{pipe}\nq := point\nq in boundary(pipe.w.side)\n"), "E040", "run over a chain",
             "boundary(pipe.w.side)");
-    // a frame a motion carries is not yet read along its number (#1576)
-    let spring = include_str!("../../../docs/lofts/l0/spring.sv");
-    let e = crate::common::parsed::build(&format!("{spring}\n{}",
-                                                  touching("spring.w", "11mm, 0mm, 1mm")));
-    assert!(e.errors().any(|d| d.message.contains("no plane touches what `w` sweeps yet")),
+    // a rate along a weighted spline is not read along the family's number yet (#1576)
+    let e = crate::common::parsed::build(&format!("{}{}",
+        along_a_spline(" weights [1, 2, 1, 1, 1, 1]"),
+        touching("body.sec.bc", "-4mm, 30mm, 1mm")));
+    assert!(e.errors().any(|d| d.message.contains("no plane touches what `sec.outer.bc` sweeps yet")),
             "{:?}", crate::common::said(&e));
+}
+
+/// The reducer along a spline of three spans, half its size `12 − 2s` where the guide's parameter
+/// is `s`.
+fn along_a_spline(weights: &str) -> String {
+    let src = REDUCER.replace("g: line,", "g: spline,").replace("stations.On(", "stations.OnSpline(")
+        .replace("guide := line(entry, exit)", &format!("a := point\n  fix((0mm, 20mm)) a\n  \
+            b := point\n  fix((12mm, 35mm)) b\n  c := point\n  fix((25mm, 60mm)) c\n  \
+            d := point\n  fix((25mm, 80mm)) d\n  guide := spline(entry, a, b, c, d, exit){weights}"))
+        .replace("outlet: 12mm", "outlet: 20mm")
+        .replace("exit := point hint((0mm, 40mm))", "exit := point\n  fix((30mm, 95mm)) exit")
+        .replace("vertical guide", "").replace("length(length) guide", "").replace("over (0, 1)", "over (0, 3)");
+    assert!(src.contains("OnSpline(g") && src.contains("spline(entry") && src.contains("(0, 3)")
+            && src.contains("fix((30mm, 95mm))") && !src.contains("vertical"));
+    src
+}
+
+/// **A side carried along a spline** (#1576), touched on each of its spans whichever the station is
+/// drawn on: the point stands `12 − 2s` from the guide, square to it at `s`, and the plane holds
+/// the surface's rate there, read off the guide itself.
+#[test]
+fn a_plane_touches_a_side_carried_along_a_spline() {
+    let src = along_a_spline("");
+    let mut spans = std::collections::BTreeSet::new();
+    for at in ["-11mm, 10mm, 1mm", "4mm, 45mm, -2mm", "19mm, 78mm, 1mm"] {
+        let begun = touching("body.sec.bc", at)
+            .replace("plane hint(", "plane(u: hint(dir: (0.3, 1, 0)), v: hint(dir: (0, 0, 1))) hint(");
+        let e = beside(&src, &begun);
+        let g = e.map.ent_named("guide").expect("the guide").i();
+        let guide = |s: f64| gcs_core::curve::point_at(&e.sketch, g, s);
+        let dir = |s: f64| {
+            let (a, b) = (guide(s - 1e-5), guide(s + 1e-5));
+            let l = (b.0 - a.0).hypot(b.1 - a.1);
+            [(b.0 - a.0) / l, (b.1 - a.1) / l]
+        };
+        let (o, n) = plane_at(&e, "v1", [0.0, 0.0, 1.0]);
+        // where the point is square to the guide, of all of it the place nearest
+        let along = |s: f64| (o[0] - guide(s).0) * dir(s)[0] + (o[1] - guide(s).1) * dir(s)[1];
+        let away = |s: f64| (o[0] - guide(s).0).hypot(o[1] - guide(s).1);
+        let near = (1..300).map(|k| k as f64 * 0.01).min_by(|a, b| away(*a).total_cmp(&away(*b)))
+            .expect("a place");
+        let (mut a, mut b) = (near - 0.01, near + 0.01);
+        assert!(along(a) * along(b) < 0.0, "{at}: {o:?} is beside the guide");
+        for _ in 0..60 {
+            let m = (a + b) / 2.0;
+            if along(a) * along(m) <= 0.0 { b = m } else { a = m }
+        }
+        let side = |o: [f64; 3], s: f64| (o[0] - guide(s).0) * dir(s)[1] - (o[1] - guide(s).1) * dir(s)[0];
+        let hand = side(o, a).signum();
+        assert!((away(a) - (12.0 - 2.0 * a)).abs() < 1e-6, "{at}: {} at {a}", away(a));
+        // the surface runs along z and along this
+        let wall = |s: f64| {
+            let (c, d, h) = (guide(s), dir(s), hand * (12.0 - 2.0 * s));
+            [c.0 + h * d[1], c.1 - h * d[0]]
+        };
+        let (p, q) = (wall(a - 1e-3), wall(a + 1e-3));
+        let run = [(q[0] - p[0]) / 2e-3, (q[1] - p[1]) / 2e-3];
+        let across = (n[0] * run[0] + n[1] * run[1]) / run[0].hypot(run[1]);
+        assert!(n[2].abs() < 1e-8 && across.abs() < 1e-5, "{at}: {n:?} across {run:?}");
+        spans.insert(a.floor() as i64);
+    }
+    assert_eq!(spans.len(), 3, "a span each: {spans:?}");
+}
+
+/// **A side a screw carries** (#1576): a coil's wire is a tube about its helix, so the plane's
+/// normal runs through the helix, 1.5 from the point it touches at.
+#[test]
+fn a_plane_touches_a_coils_wire() {
+    let spring = include_str!("../../../docs/lofts/l0/spring.sv");
+    let coil: String = spring.lines().filter(|l| !l.starts_with("thread :=")).map(|l| format!("{l}\n"))
+        .collect();
+    let e = beside(&coil, &touching("spring.w", "11mm, 0mm, 11mm"));
+    let (o, n) = plane_at(&e, "v1", [0.0, 0.0, 1.0]);
+    let on = [1.5, -1.5].map(|d| {
+        let c = [0, 1, 2].map(|k| o[k] + d * n[k]);
+        let turn = c[1].atan2(c[0]).to_degrees() / 360.0;
+        // off the helix of radius 10, rising 5 a turn, and out of square to it
+        let t = [-c[1], c[0], 5.0 / std::f64::consts::TAU];
+        let out = c[0].hypot(c[1]) - 10.0;
+        let rise = (c[2] / 5.0 - turn) - (c[2] / 5.0 - turn).round();
+        out.abs().max(rise.abs()).max((t[0] * n[0] + t[1] * n[1] + t[2] * n[2]).abs() / 10.0)
+    });
+    assert!(on[0].min(on[1]) < 1e-7, "{o:?} {n:?}: {on:?}");
 }

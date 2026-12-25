@@ -1079,8 +1079,8 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `PointOnTraced` and the plane's rate against it.  The surface is one a side, made once and named by
   its edge (`{edge}#swept#e`), and is never drawn (`Sketch::undrawn`).  A point no plane touches the
   side at stays on a station of its own.  With no such `p in`, E040 naming the line to write.  A
-  station `followed::lower` has no row for (a tangent along a spline, a point a motion carries) is
-  E061 naming the edge (`keys::swept_edge`).  **A cap** is `p coincident f#plane` over the station
+  station `followed::lower` has no row for (a tangent along a weighted spline, a joint driven by a
+  law) is E061 naming the edge (`keys::swept_edge`).  **A cap** is `p coincident f#plane` over the station
   at that end, shared by every use, which a plane touches as it does a prism's.  Refused too: a
   station the one solve cannot read (a law not affine in its number, a rate along it that turns its
   frame — one that cannot, `std.stations.On`'s over a straight guide, is dropped, its rows being the
