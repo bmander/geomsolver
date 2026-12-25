@@ -3,6 +3,9 @@
 //
 // Closed form: `π (7.7² 30 − (7.7² − rb²) w)`, the groove's bottom `rb = 8 − 0.88·1.78 = 6.4336` off
 // the axis, on which the ring stretches 3.6%, and its width `w = 1.35·1.78 = 2.403`: 5452.828 mm³.
+//
+// The report's `lining` is the metal just round the groove, its floor and two walls: what of it the
+// piston lacks is claimed to be nothing, so a groove off the end of the piston is refuted.
 unit mm
 use std
 use std.solids
