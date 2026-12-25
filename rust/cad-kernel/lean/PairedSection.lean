@@ -15,7 +15,8 @@ structure VisitPair (R : Type) where
 
 def dot (a b : VisitPair R) := a.u*b.u + a.v*b.v + a.s*b.s + a.t*b.t
 
--- The orthogonal projector used in trim_kernel/correction.rs.
+-- The orthogonal projector used in trim_kernel/correction.rs, in the
+-- prototype at brep-bench 6aa39812.
 def transverse (x n : VisitPair R) : VisitPair R :=
   let k := dot x n
   ⟨x.u-k*n.u, x.v-k*n.v, x.s-k*n.s, x.t-k*n.t⟩

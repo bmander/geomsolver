@@ -1,4 +1,4 @@
-//! Read a traced network saved by the analytical example.
+//! Read a traced network saved by the prototype (brep-bench 6aa39812).
 use cad_kernel::{
     swept::degree::{EndUse, Generator, Hit, Network, Seam, SeamKind, Wire},
 };

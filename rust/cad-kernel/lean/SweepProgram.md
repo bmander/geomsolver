@@ -1585,8 +1585,8 @@ to 13 digits, left 16 and 23 ends open after the first pass where this one
 leaves 7, at other corners a few micrometres across, and the retries that
 close the 7 did not close those. The arithmetic is the same on every
 machine, so the result is too, but nothing here shows that a nearby motion
-closes. The four variations of the motion in the bench's
-`check_benchy_variations.py` leave wires open and are refused, and so were
+closes. The four variations of the motion in
+`check_benchy_variations.py` (brep-bench 6aa39812) leave wires open and are refused, and so were
 17 of 60 random bars under random tumbles. The other 43 closed and meshed.
 Where both contacts of an edge show on both sides of its pinch, the four
 ends should share one vertex and do not yet: a cube of side 16 tumbled over

@@ -1,6 +1,7 @@
-//! The boundary of the tumbling Benchy from a boat and trims that the
-//! bench's `analytical_benchy` example saved. Without `traces.csv` beside
-//! the boat its trims are traced here first.
+//! The boundary of the tumbling Benchy from the boat, `boat.json`, that the
+//! bench's `build_benchy` example writes. Its trims are traced here first,
+//! unless `traces.csv` is beside it: a network saved by `analytical_benchy`,
+//! the bench's prototype of this sweep (brep-bench 6aa39812).
 //! cargo run --release --example swept_shell -- NETWORK_DIR OUT_DIR
 #[path = "swept_shell/input.rs"]
 mod input;

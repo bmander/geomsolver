@@ -2,7 +2,8 @@ import Std
 
 /- A tensor grid of independent, damped Newton solves. The iterate
    is a station's current parameter. Its fixed data (profile, twist,
-   orientation) can be indexed by the station. See trim_kernel/profile.rs.
+   orientation) can be indexed by the station. See trim_kernel/profile.rs
+   in the prototype at brep-bench 6aa39812.
    This argument assumes the same local update and tests for sampled
    stations. It makes no assumption of monotonic Newton convergence. -/
 namespace ProfileSubset

@@ -2,7 +2,8 @@ import Std
 
 /- On a smooth join, the two lifted trim points L and R can coincide
    far from their common source edge. Find a witness on that moving
-   edge, then test each distance independently. See ruling_contact.py. -/
+   edge, then test each distance independently. See ruling_contact.py
+   in the prototype at brep-bench 6aa39812. -/
 namespace MaterialWitness
 open Lean.Grind
 variable {R : Type} [CommRing R]
