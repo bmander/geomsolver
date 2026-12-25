@@ -342,6 +342,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   than a cut reaches, is cut between them: either end's cut took the other's.
 - A trace does not step over a place two surfaces touch along a curve: a step
   past one knot of a sheet reads the sheet there, as one past two did.
+- The box of a wall swept by a moving contact is little larger than the
+  wall: over a long roll it stood metres past it, and a built sweep was
+  checked too coarsely by it.
 
 ## [0.42.2] - 2026-12-22
 

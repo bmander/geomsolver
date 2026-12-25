@@ -554,6 +554,16 @@ it comes nowhere near. The second gate reads every point of each face of the onc
 its box, every point of the section at the second plane where the thread's definition puts it, and
 both hands' twice-cut threads one volume.
 
+**A posed wall's box is little larger than the wall** (`family::Sheet::bounds`, #1121; gate:
+`swept_folds::thread::a_walls_box_holds_it_and_little_more`): a carried or contact run is boxed a
+piece of its stations at a time (`posed_piece`), each halved while its enclosure stands past points
+read on it, its middle carried along its path as one polynomial and only what the section reaches
+about it turned in intervals.  Its numbers' ranges over the whole roll taken at once hold the
+products of any two poses, and the tapered thread's walls over a radian, none past 36 mm across,
+were boxed 77 mm to 2.7 m across.  Such a box holds every point and says nothing: the judge of a built sweep
+(`swept::closed::judge`) spread its grid over the empty space about the solid and read either side
+of each face a quarter of a millimetre off it, both in proportion to the solid's box.
+
 What reads a box adds the reach it needs and says so: two faces are met where their boxes stand
 within what a shallow meeting is known to (`Tol::on_meeting` at its least sine), a trace runs with
 room about the faces it is for (`boolean`'s `roomy`), and a point is on a face of the class of its
