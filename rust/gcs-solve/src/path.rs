@@ -118,7 +118,7 @@ impl Path {
                 if t.over.len() != 1 {
                     return Err("a surface is no path: a path is a curve".into());
                 }
-                Ok(Path::Traced { k: crate::traced::consts_of(t),
+                Ok(Path::Traced { k: crate::traced::consts_of(sk, t),
                                   theta: crate::traced::theta(sk, t), domain: t.over[0].pair() })
             }
             EntKind::Curve => {
@@ -384,6 +384,11 @@ impl Path {
     /// Where it has two tangents, in order: each joint of a chain whose links meet at an angle, and
     /// the seam of a closed path that comes round at one (at the start of its interval).
     pub fn kinks(&self) -> Vec<f64> {
+        self.corners(KINK)
+    }
+
+    /// `kinks`, two tangents one where the sine between them is at most `lean`.
+    pub fn corners(&self, lean: f64) -> Vec<f64> {
         let (lo, hi) = self.domain();
         // where its pieces meet, a spline's knot a kink only where it repeats to break a tangent
         let mut at = self.joins();
@@ -395,7 +400,7 @@ impl Path {
                                   self.jet_side(u, false, Side::After)) else { return false };
             let (ta, tb) = (crate::space::normalised(a[1]), crate::space::normalised(b[1]));
             match (ta, tb) {
-                (Some(ta), Some(tb)) => norm(cross(ta, tb)) > KINK || dot(ta, tb) < 0.0,
+                (Some(ta), Some(tb)) => norm(cross(ta, tb)) > lean || dot(ta, tb) < 0.0,
                 _ => false,
             }
         });

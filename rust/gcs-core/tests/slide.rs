@@ -184,7 +184,8 @@ fn rope_touches_rail_drapes_it_on_the_rail() {
     let mut e = solved(&touched());
     let touch = e.sketch.constraints.iter().find(|c| c.kind == CKind::CurveTouchesLine).expect("a touch");
     assert_eq!(touch.rows_in(&e.sketch), 0);
-    assert_eq!(gcs_core::io::describe_with(touch, &|r| e.map.name_of(r).cloned()), "rope touches rail");
+    assert_eq!(gcs_core::io::describe_with(touch, e.map.word_of(touch.id),
+                                           &|r| e.map.name_of(r).cloned()), "rope touches rail");
     let (_, sh) = e.sketch.curve_shape(0).expect("a shape");
     assert!((sh.places[1] - 75.0).abs() < 1e-9, "the corner half way: {}", sh.places[1]);
     let low = samples(&e.sketch, 0).into_iter().map(|p| p.1).fold(f64::INFINITY, f64::min);
@@ -292,7 +293,7 @@ fn a_touch_is_refused_where_it_cannot_press() {
     let (_, d) = read(&three);
     assert!(d.iter().any(|m| m.starts_with("E040") && m.contains("at most 2")), "{d:?}");
     let src = "use std\n\
-               component Wheel(c: point, u: Angle) {\n  p := point(x: c.x + 50 * cos(u), y: c.y + 50 * sin(u))\n}\n\
+               component Wheel(c: point, u: Angle) {\n  p := point(x: c.x + 50mm * cos(u), y: c.y + 50mm * sin(u))\n}\n\
                in std.front {\n  o := point\n  fix((0, 0)) o\n  r0 := point\n  r1 := point\n  \
                fix((0, 10)) r0\n  fix((10, 10)) r1\n  rail := line(r0, r1)\n}\n\
                k := trace(Wheel(o).p over u in (0, 90))\nin std.front {\n  k touches rail\n}\n";

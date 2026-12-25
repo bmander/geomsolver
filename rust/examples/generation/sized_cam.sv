@@ -42,12 +42,12 @@ in std.front {
 cam := frame
 cam spins(1) o
 follower := frame
-follower slides(h) path                 // the value `360deg` is the whole lift
+follower slides path                    // its value is how far it has slid
 // dwell to 60deg, rise to 180deg, dwell to 240deg, return to 360deg: each rise cycloidal
-fix(value == 360deg * (min(max((t - 60deg) / 120deg, 0), 1)
-                       - sin(360deg * min(max((t - 60deg) / 120deg, 0), 1)) / (2 * pi)
-                       - min(max((t - 240deg) / 120deg, 0), 1)
-                       + sin(360deg * min(max((t - 240deg) / 120deg, 0), 1)) / (2 * pi))) follower
+fix(value == h * (min(max((t - 60deg) / 120deg, 0), 1)
+                  - sin(360deg * min(max((t - 60deg) / 120deg, 0), 1)) / (2 * pi)
+                  - min(max((t - 240deg) / 120deg, 0), 1)
+                  + sin(360deg * min(max((t - 240deg) / 120deg, 0), 1)) / (2 * pi))) follower
 
 // the follower's face, square to its line, `base` out where the turn starts
 in std.front {
@@ -58,10 +58,12 @@ in std.front {
   flat := line(f0, f1)
 }
 
-low := envelope(flat over t in (0deg, 60deg), under: follower, seen_from: cam)
-rise := envelope(flat over t in (60deg, 180deg), under: follower, seen_from: cam)
-high := envelope(flat over t in (180deg, 240deg), under: follower, seen_from: cam)
-return := envelope(flat over t in (240deg, 360deg), under: follower, seen_from: cam)
+in cam {
+  low := envelope(flat over t in (0deg, 60deg), under: follower)
+  rise := envelope(flat over t in (60deg, 180deg), under: follower)
+  high := envelope(flat over t in (180deg, 240deg), under: follower)
+  return := envelope(flat over t in (240deg, 360deg), under: follower)
+}
 
 // the tightest bend, late in the rise, held to the least radius
 in std.front {

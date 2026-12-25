@@ -52,7 +52,7 @@ construction bar := solid(std.solids.Prism(face(lower, outer_side, upper, inner_
 
 // the block: a ring about z in common with a wedge `sector` round from x
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private q0 := point
   private q1 := point

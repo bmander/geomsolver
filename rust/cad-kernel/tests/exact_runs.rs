@@ -224,5 +224,31 @@ fn a_posed_run_is_held_by_its_enclosure() {
     }
 }
 
-
-
+/// **A search says whether its wall was proved** (#814): twenty lines through the points of each run,
+/// their crossings found at the points; a carried run's, whose enclosure is proved, counted proved,
+/// and a contact's, whose enclosure is measured, counted measured, though a line's own is proved.
+#[test]
+fn a_line_across_a_measured_wall_is_counted_measured() {
+    use cad_kernel::geom::DefinedSurface;
+    use cad_kernel::query::{curve_surface,Meets};
+    use cad_kernel::util::meter::{within,Budget,Meter};
+    let (path,across) = (in_mesh(),strip());
+    let carried = sheet(Run::Carried(edge()),1.,&|s| Ok([pose(&path,s),vec![0.,1.]].concat()));
+    let contact = sheet(Run::Contact(Arc::new(across.clone())),1.,&|s| contact_numbers(&path,&across,129,s));
+    for (what,w,told) in [("carried",carried,[20,0]),("contact",contact,[0,20])] {
+        let wall = Surface::Defined(Frame::WORLD,DefinedSurface::new(w.clone()));
+        let m = Meter::new(Budget::UNLIMITED);
+        let mut rng = Rng::new(815);
+        within(&m,|| for _ in 0..20 {
+            let uv = [rng.uniform(0.05,0.95),rng.uniform(0.05,0.95)];
+            let (x,du,ds) = read(&w,uv);
+            let n = cross(du,ds);
+            let d = n.map(|c| c/norm(n));
+            let line = Curve::Line {p:sub(x,d),d};
+            let Meets::At(at) = curve_surface(&line,[0.,2.],&wall,1e-7) else { panic!("a {what} run at {uv:?}: no reading") };
+            let off = at.iter().map(|r| (r.0-1.).abs()).fold(1.,f64::min);
+            assert!(off <= 1e-7,"a {what} run at {uv:?}: the crossing {off:e} off its point");
+        });
+        assert_eq!(m.crossings("line","family"),told,"a {what} run's searches, proved and measured\n{}",m.report());
+    }
+}

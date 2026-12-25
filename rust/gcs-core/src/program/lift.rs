@@ -76,7 +76,9 @@ pub fn to_program(sk: &Sketch) -> Program {
     }
     // what an arc or a circle over points in space is drawn over is its own, and written in it
     // (#363 S6): declared nowhere and held by no `fix`
-    let rounds = sk.round_owned();
+    // — and what a point a moving frame carries is written over (#398 F)
+    let rounds: std::collections::BTreeSet<_> = sk.round_owned().into_iter()
+        .chain(sk.carried_owned()).collect();
     // a plane's origin is the plane's own, minted with it and never declared apart — minted with
     // the points, in statement order, so the plane is written where its origin stands among them
     for e in sk.primitives().into_iter().filter(|e| !rounds.contains(e)) {
@@ -117,6 +119,10 @@ pub fn to_program(sk: &Sketch) -> Program {
     let whole = (0..stated.len()).filter(|&i| !said(i)).map(|i| stated[i]);
     for c in whole.chain(along.iter()) {
         p.push(StmtKind::Relation(renamed(lift_relation(sk, c), &names)));
+        if matches!(c.kind, CKind::RunsOn | CKind::RunsOn3 | CKind::TangentArcsAt) {
+            // the walk runs on through a joint alone, which is how these print
+            p.root_mut().body.last_mut().expect("just pushed").chained = crate::syntax::Chained::Joint;
+        }
     }
     // every held number is said, with what it is held at; a plane's origin is not, since the
     // plane holds it at its own `(0, 0)` and no `fix` says so (`holds`)
@@ -362,7 +368,7 @@ pub(crate) fn lift_decl(sk: &Sketch, e: EntRef) -> Decl {
         bare: e.kind == EntKind::Frame && !sk.frames[e.i()].planar(),
         carried: None,
         material: None,
-        round: None,
+        round: None, rounded: Vec::new(),
     }
 }
 

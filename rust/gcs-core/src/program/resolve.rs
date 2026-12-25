@@ -33,16 +33,27 @@ pub(super) struct Resolver {
     /// Each read of a given body refused where it would have to be placed, by where it is read:
     /// the body's path (`Expansion::misplaced`).
     pub(super) misplaced: BTreeMap<Span, String>,
-    /// Each jointed frame's value, by the frame's index (#391 S3): the instant `fix(value == τ) f`
-    /// states, as worked out text, and where it was written — what a reading of something drawn
+    /// Each jointed frame's value, by the frame's index (#391 S3): the instant of the roll at
+    /// which it has moved by `fix(value == v) f`, as worked out text, and where it was written — what a reading of something drawn
     /// in the frame (`x in f`) is read at.  A frame stating none stands at rest, `0deg`.
     pub(super) values: BTreeMap<usize, (String, Span)>,
+    /// How each jointed frame whose value is not its shared roll moves (#398 D), by its name.
+    pub(super) moved: BTreeMap<String, super::joint_values::Moved>,
+    /// Each frame no reading over the roll reads, and why (#398 D): its value is stated, and
+    /// nothing says how it moves as the roll runs.
+    pub(super) still: BTreeMap<u32, String>,
     /// The statements holding a joint along a path (#398 C), `g coincident f.axis`: read as the
     /// frame's motion (`motions::motions`, `MotionDef::Guided`) and stating no row.
     pub(super) guides: std::collections::BTreeSet<crate::syntax::StmtId>,
     /// The beams (#510 S0) by absolute name, each its index on `Sketch::beams`: a name a scenario
     /// reads, and no entity.  Known once `program::beams` has read them.
     pub(super) beams: BTreeMap<String, usize>,
+    /// The motions of paths through a frame the drawing may move, settled once the rows say which
+    /// it does (#398 F, `motions::settle`).
+    pub(super) borne: std::cell::RefCell<Vec<super::motions::Borne>>,
+    /// Each profile generated in the plane, by its curve: its tool and the motion it is under,
+    /// what a settled motion's is cut again from.
+    pub(super) profiles: BTreeMap<usize, (EntRef, usize)>,
 }
 
 /// A plane's member naming its normal, `P.normal`: `u × v`, an axis (`Sketch::plane_normal`).
@@ -123,6 +134,14 @@ pub(super) fn past(gone: EntRef) -> impl Fn(EntRef) -> Option<EntRef> {
 }
 
 impl Resolver {
+    /// The links of the named chain `r` names, in order, and whether it is closed, where it names
+    /// one and every link is an entity of the drawing.
+    pub(super) fn chain(&self, sk: &Sketch, r: &Ref) -> Option<(Vec<EntRef>, bool)> {
+        let c = self.chains.get(&crate::syntax::ref_text(r))?;
+        let links = c.links.iter().map(|l| self.entity(sk, l)).collect::<Option<_>>()?;
+        Some((links, c.closed))
+    }
+
     /// **Unbind a declaration that made nothing**, and what it was: every later entity of its
     /// kind sits one index below where phase 1 put it, so the resolver is shifted with them (a
     /// plane's origin among the points too), or a reference to a later one would read the one

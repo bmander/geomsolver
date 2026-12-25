@@ -40,6 +40,13 @@ pub(super) fn build_solid(
         }
         Some(Ok(e)) => (e.value != 0.0).then(|| radians(e)),
     };
+    // a set some motion sweeps a face into, read before its terms are taken
+    let swept_into = match sweep {
+        Sweep::Region { probe } => res.lookup(probe).and_then(|p| probes.terms.get(&p.i()))
+            .is_some_and(|ts| ts.iter()
+                .any(|t| matches!(t.shape, crate::model::RegionShape::Swept { .. }))),
+        _ => false,
+    };
     let def = match sweep {
         // a region: the bounds its set put on the probe, gathered as they were stated (§6.21)
         Sweep::Region { probe } => region(sk, res, probe, st, probes, &mut say)?,
@@ -49,16 +56,14 @@ pub(super) fn build_solid(
             && ops.len() == 1 && ops[0].kind == EntKind::Face => {
             drawn_family(sk, res, ops[0].idx, &over.name, &mut say)?
         }
-        // the roll is an angle: a solid swept over a parameter of another kind is refused
-        Sweep::Swept { over, .. } if over.declared && sk.parameters.get(&over.name.text)
-            .is_some_and(|p| p.dim != crate::units::Dim::ANGLE) => {
-            say(Code::E103, over.name.span, format!("`{0}` is no angle: a reading over the roll \
-                runs over an angle, and a face of the drawing swept over it is a face family, \
-                `solid({{ p | some {0}: p in face at {0} }})`", over.name.text));
-            return None;
-        }
         Sweep::Placed { .. } | Sweep::Swept { .. } | Sweep::Rolled { .. } => {
-            under_motion(sk, res, map, sweep, d.seen_from.as_ref(), &ops, st, &mut say)?
+            match super::super::motions::seen(sk, res, d) {
+                Ok(seen) => under_motion(sk, res, map, sweep, seen, &ops, st, &mut say)?,
+                Err(why) => {
+                    say(Code::E080, st.span, why);
+                    return None;
+                }
+            }
         }
         // a mirror image (#1056): beside what it is the image of, no number of its own
         Sweep::Mirrored { axis } => match &ops[..] {
@@ -112,16 +117,22 @@ pub(super) fn build_solid(
         }
         Sweep::Revolve { axis, from, to } => {
             let face = one_face(&ops, st, &mut say)?;
-            revolve(sk, res, face, (axis, from.as_ref(), to.as_ref()), st, &mut say)?
+            revolve(sk, res, &d.name.key().text, face, (axis, from.as_ref(), to.as_ref()), st, &mut say)?
         }
         Sweep::Body => body(&ops, kids, sk.solids.len(), st, &mut say)?,
         Sweep::Family(f) => family(sk, res, f, &ops, st, &mut say)?,
-        // the body a file gives (#993 stage 2), as the kernel read it: the flattener declares
-        // one only where the file gave one (`flatten::given`)
-        Sweep::Given(file) => match &file.body {
-            Ok(body) => SolidDef::Given(body.clone()),
-            Err(_) => return None,
-        },
+        // the body a file gives (#993 stage 2), as the kernel read it, and where it is read: the
+        // flattener declares one only where the file gave one (`flatten::given`)
+        Sweep::Given(at) => {
+            let body = at.file.body.as_ref().ok()?;
+            let frame = match &at.frame {
+                Some(f) => Some(res.entity(sk, f).filter(|e| e.kind == EntKind::Frame)?.idx),
+                None => None,
+            };
+            let turns = at.turns.iter().map(|(about, k, n)| Some((res.entity(sk, about)?, *k, *n)))
+                .collect::<Option<_>>()?;
+            SolidDef::Given(body.clone(), crate::model::Stand { frame, turns })
+        }
     };
     let i = sk.solid(def, &d.name.key().text);
     sk.solids[i].class = d.class.clone();
@@ -130,8 +141,16 @@ pub(super) fn build_solid(
     sk.solids[i].material = d.material.as_ref().map(crate::syntax::ref_text)
         .filter(|m| sk.materials.contains_key(m));
     // a sweep rides on its observer (#383): the material a generating cut leaves is the blank's
-    if matches!(sweep, Sweep::Swept { .. } | Sweep::Rolled { .. }) {
-        if let Some(path) = super::super::generated::observer_path(sk, res, d) {
+    // — and in a frame's block, whatever reads a motion there rides on that (#398 E)
+    let seen = super::super::motions::seen(sk, res, d).unwrap_or_default();
+    let reads = match sweep {
+        Sweep::Swept { .. } | Sweep::Rolled { .. } => true,
+        Sweep::Placed { .. } => seen.block,
+        Sweep::Region { .. } => seen.block && swept_into,
+        _ => false,
+    };
+    if reads {
+        if let Some(path) = super::super::generated::observer_path(sk, res, seen) {
             sk.rides.insert(EntRef::solid(i), path);
         }
     }
@@ -428,7 +447,14 @@ fn region(
     for q in sk.own_params(p) {
         sk.params[q as usize].fixed = true;
     }
-    // a set that says what a sweep says is built as that sweep (#737), whoever wrote it
+    // a set that says what a sweep says is built as that sweep (#737), whoever wrote it — one under
+    // a frame the drawing may move once what moves it is known (`motions::settle`)
+    let swept = |t: &crate::model::RegionTerm| matches!(t.shape,
+        crate::model::RegionShape::Swept { motion, .. }
+            if super::super::motions::unsettled(sk, res, motion as usize));
+    if terms.iter().any(swept) {
+        return Some(SolidDef::Region { probe: p.idx, terms });
+    }
     if let Some(def) = crate::solid::defined::recognised(sk, &terms) {
         return Some(def);
     }
@@ -488,6 +514,38 @@ fn face_planes(sk: &Sketch, terms: &mut [crate::model::RegionTerm]) -> Result<()
     Ok(())
 }
 
+/// Whether motion `m` reads a frame along a path: one itself, its inverse, or either side of one
+/// frame seen from another.
+fn follows_path(sk: &Sketch, m: usize, depth: usize) -> bool {
+    use crate::model::MotionDef;
+    let on = |k: u32| depth < 64 && follows_path(sk, k as usize, depth + 1);
+    match sk.motions.get(m).map(|m| &m.def) {
+        Some(MotionDef::Guided { .. }) => true,
+        Some(&MotionDef::Relative { source, observer }) => on(source) || on(observer),
+        Some(&MotionDef::Inverse { of }) => on(of),
+        _ => false,
+    }
+}
+
+/// **A number of a path's roll says its unit** (#880): a frame along a path is read a radian for
+/// each unit of the path's own number, so a bare `1`, which a roll reads in degrees, would stop a
+/// 57th of the way along.  Nothing is nothing in either.
+fn said_in_an_angle(units: crate::units::Units, a: &Arg) -> Result<(), String> {
+    let Arg::Dim { text, .. } = a else { return Ok(()) };
+    match crate::flatten::value_aff(text, &BTreeMap::new(), units) {
+        Ok(v) if v.dim.is_scalar() && v.c != 0.0 => {
+            let t = text.trim();
+            let said = match t.parse::<f64>() {
+                Ok(_) => format!("{t}rad"),
+                Err(_) => format!("({t}) * 1rad"),
+            };
+            Err(format!("`{t}` has no unit, and a frame along a path is read at an angle, a \
+                         radian for each unit of the path's own number: write `{said}`"))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// A solid under a named motion: placed at one pose (`at:`), swept over an interval, or rolled
 /// through a body's material (#271, found after the solve).
 fn under_motion(
@@ -495,7 +553,7 @@ fn under_motion(
     res: &Resolver,
     map: &SourceMap,
     sweep: &Sweep,
-    seen_from: Option<&crate::syntax::Ref>,
+    seen: super::super::motions::Seen<'_>,
     ops: &[EntRef],
     st: &Stmt,
     say: &mut impl FnMut(Code, Span, String),
@@ -516,13 +574,27 @@ fn under_motion(
         if w == crate::syntax::DRAWN_IN);
     // slid along a line or an axis (#1056), `tool at(along: l) d`: from where it is drawn, too
     let slid = matches!(sweep, Sweep::Placed { along: true, .. });
+    // what a sweep's number is: an angle, or what a declared parameter was declared
+    use crate::units::Dim;
+    let dim = match sweep {
+        Sweep::Swept { over, .. } if over.declared => {
+            sk.parameters.get(&over.name.text).map_or(Dim::ANGLE, |p| p.dim)
+        }
+        _ => Dim::ANGLE,
+    };
     let read = match motion.as_ref().filter(|_| drawn_in || slid) {
         Some(l) if slid => super::super::motions::slide(sk, res, l),
-        Some(f) => super::super::motions::reading(sk, res, f, seen_from, None)
+        Some(f) => super::super::motions::at_value(sk, res, f)
             .map(|m| super::super::motions::undriven(sk, m)),
+        // over a number that is no angle, which only a frame along a path takes (refused below)
+        None if dim != Dim::ANGLE => super::super::motions::read_under(sk, res, Some(ops[0]),
+            motion.as_ref(), seen, match sweep {
+                Sweep::Swept { over, .. } => Some(over.name.text.as_str()),
+                _ => None,
+            }),
         // a sweep over a declared parameter reads a frame the drawing moves as it runs (#398 F)
         None => super::super::motions::reading_of(sk, res, Some(ops[0]), motion.as_ref(),
-            seen_from, match sweep {
+            seen, match sweep {
                 Sweep::Swept { over, .. } => super::super::motions::declared(Some(over))
                     .map(str::to_string),
                 // at an instant, the one parameter declared where it stands
@@ -530,14 +602,29 @@ fn under_motion(
                 _ => None,
             }.as_deref()),
     };
+    let no_angle = |over: &crate::syntax::RunsOver| format!("`{0}` is no angle: a reading over the \
+        roll runs over an angle, or under a frame along a path over the path's own number, a \
+        `Scalar`, and a face of the drawing swept over it is a face family, \
+        `solid({{ p | some {0}: p in face at {0} }})`", over.name.text);
     let m = match read {
         Ok(m) => EntRef::new(EntKind::Motion, m),
         Err(message) => {
+            // a number that is no angle, with no frame named to read it
+            if let (Sweep::Swept { over, .. }, None, true) = (sweep, motion, dim != Dim::ANGLE) {
+                say(Code::E103, over.name.span, no_angle(over));
+                return None;
+            }
             say(Code::E080, motion.as_ref().map_or(st.span, |m| m.span), message);
             return None;
         }
     };
-    let angle = |a,what| extent(sk.units,a,what,crate::units::Dim::ANGLE).map(radians);
+    // a pose or a bound of the roll, in degrees: along a path a number with no unit is refused
+    let along_path = follows_path(sk,m.i(),0);
+    let degrees = |a: &Arg,what: &str| {
+        if along_path { said_in_an_angle(sk.units,a)?; }
+        extent(sk.units,a,what,crate::units::Dim::ANGLE)
+    };
+    let angle = |a: &Arg,what: &str| degrees(a,what).map(radians);
     Some(match sweep {
         // the value worked out where the drawing stands: a parameter it reads at its instant
         Sweep::Placed {..} if drawn_in => {
@@ -569,12 +656,20 @@ fn under_motion(
             SolidDef::Placed {source:ops[0].idx,motion:m.idx,at}
         }
         Sweep::Swept {from,to,over,..} => {
+            // the roll is an angle; under a frame along a path a declared parameter may be the
+            // path's own number (#880), a `Scalar` read as it is written
+            if dim != Dim::ANGLE && !(dim == Dim::SCALAR && along_paths(sk, m.i())) {
+                say(Code::E103, over.name.span, no_angle(over));
+                return None;
+            }
             // an interval of the shared roll (#391 S1), named as written (S2); read in radians
-            let degrees = |a,what| extent(sk.units,a,what,crate::units::Dim::ANGLE)
-                .map(|e| e.value);
-            let roll = match (degrees(from,"from"),degrees(to,"to")) {
-                (Ok(a),Ok(b)) => crate::model::Running::new(over.name.text.clone(),
-                                                             crate::units::Dim::ANGLE,a,b),
+            let number = |a: &Arg,what: &str| match dim {
+                Dim::SCALAR => extent(sk.units,a,what,dim),
+                _ => degrees(a,what),
+            };
+            let roll = match (number(from,"from"),number(to,"to")) {
+                (Ok(a),Ok(b)) => crate::model::Running::new(over.name.text.clone(),dim,
+                    a.value,b.value),
                 (Err(message),_) | (_,Err(message)) => { say(Code::E103,st.span,message); return None; }
             };
             let [a,b] = roll.radians();
@@ -593,11 +688,28 @@ fn under_motion(
     })
 }
 
-/// A face turned about a line in its own plane or an axis lying there (§6.9), over the interval
-/// `std.solids.Revolution`'s `from:` and `to:` say, one end of it nothing (`model::turn_between`).
+/// Whether motion `m` runs over a path's own number: a frame along a path (#398 C), its motion
+/// undone, or one such seen from another (`follows_path` asks whether any frame of it does).
+fn along_paths(sk: &Sketch, m: usize) -> bool {
+    use crate::model::MotionDef;
+    match sk.motions.get(m).map(|m| &m.def) {
+        Some(MotionDef::Guided { .. }) => true,
+        Some(&MotionDef::Inverse { of }) => along_paths(sk, of as usize),
+        Some(&MotionDef::Relative { source, observer }) => {
+            along_paths(sk, source as usize) && along_paths(sk, observer as usize)
+        }
+        _ => false,
+    }
+}
+
+/// A face turned about a line or an axis (§6.9), over the interval `std.solids.Revolution`'s
+/// `from:` and `to:` say: a revolution where it lies in the face's own plane, one end of the
+/// interval nothing (`model::turn_between`), and else the region the set says, the face's patch
+/// swept by the turn (`RegionShape::Swept`, `solid::carried`).  `name` is the solid's.
 fn revolve(
-    sk: &Sketch,
+    sk: &mut Sketch,
     res: &Resolver,
+    name: &str,
     face: u32,
     (axis, from, to): (&crate::syntax::Ref, Option<&Arg>, Option<&Arg>),
     st: &Stmt,
@@ -609,34 +721,21 @@ fn revolve(
         return None;
     };
     let fp = sk.faces[face as usize].plane;
-    match ax.kind {
-        // **the line lies in the face's own plane**: a line in another view names a
-        // direction this face knows nothing about
-        EntKind::Line => {
-            for p in [sk.lines[ax.i()].p1, sk.lines[ax.i()].p2] {
-                if sk.plane_of(p as usize).map(|x| x as u32) != fp {
-                    say(Code::E081, axis.span,
-                        format!("`{}` is not in the face's own plane", axis.root.text));
-                    return None;
-                }
-            }
-        }
+    // **a line in the face's plane turns it as drawn**; any other is read as the set says it, the
+    // face's points at every roll of the interval (#49 item 8), where the drawing stands
+    let within = match ax.kind {
+        EntKind::Line => [sk.lines[ax.i()].p1, sk.lines[ax.i()].p2].iter()
+            .all(|&p| sk.plane_of(p as usize).map(|x| x as u32) == fp),
         // an axis in space lies in the plane where the plane's own axes say so, or where
         // what holds both says so now; one the solve moves is read where it is evaluated
-        EntKind::Axis => {
-            if !axis_may_lie_in(sk, fp, ax.i()) {
-                say(Code::E081, axis.span,
-                    format!("`{}` does not lie in the face's own plane", axis.root.text));
-                return None;
-            }
-        }
+        EntKind::Axis => axis_may_lie_in(sk, fp, ax.i()),
         _ => {
             say(Code::E081, axis.span,
                 format!("a face turns about a line or an axis, and `{}` is {}",
                     axis.root.text, ax.kind.a()));
             return None;
         }
-    }
+    };
     // **the interval, read as numbers** (#747): `from:` and `to:` as written, left out `0deg`
     // and `360deg` — one end nothing, and how far and which way are what the ends evaluate to,
     // never what their text looks like
@@ -663,6 +762,24 @@ fn revolve(
     if a.value == b.value {
         say(Code::E080, st.span, "a revolution turned nowhere is no solid".into());
         return None;
+    }
+    if !within {
+        if square_to(sk, fp, ax) {
+            say(Code::E081, axis.span, format!("`{}` runs square to the face's plane, and a face \
+                turned about it slides on itself and sweeps no volume", axis.root.text));
+            return None;
+        }
+        let motion = super::super::motions::reading(sk, res, axis, Default::default(), None);
+        let motion = match motion {
+            Ok(m) => m as u32,
+            Err(why) => {
+                say(Code::E081, axis.span, why);
+                return None;
+            }
+        };
+        let probe = sk.point3([0.0; 3], true, &format!("{}#probe", name)) as u32;
+        let shape = crate::model::RegionShape::Swept { motion, roll: [a.value, b.value], face };
+        return Some(SolidDef::Region { probe, terms: vec![super::super::relations::held(shape)] });
     }
     let Some((value, sense)) = crate::model::turn_between(a.value, b.value) else {
         say(Code::E080, st.span, format!("a revolution turns from its face, and neither `{}` \
@@ -734,6 +851,37 @@ fn one_face(
             None
         }
     }
+}
+
+/// Whether `ax`, a line or an axis, stands square to plane `plane` (a face's, `None` the page) for
+/// good: nothing the solve moves places either, and it does now.  One the solve may move is read
+/// where it is evaluated (`solid::carried`).
+fn square_to(sk: &Sketch, plane: Option<u32>, ax: EntRef) -> bool {
+    use crate::space::{cross, norm, sub, unit};
+    let still = |p: u32| {
+        sk.point_fixed(p as usize) && sk.plane_of(p as usize).is_none_or(|v| sk.plane_fixed(v))
+    };
+    let d = match ax.kind {
+        EntKind::Line => {
+            let l = &sk.lines[ax.i()];
+            if !still(l.p1) || !still(l.p2) {
+                return false;
+            }
+            sub(sk.world_point(l.p2 as usize), sk.world_point(l.p1 as usize))
+        }
+        _ => {
+            let x = &sk.axes[ax.i()];
+            if !super::super::views::held(sk, &x.d) {
+                return false;
+            }
+            x.d.map(|q| sk.params[q as usize].value)
+        }
+    };
+    if norm(d) == 0.0 || plane.is_some_and(|p| !sk.plane_fixed(p as usize)) {
+        return false;
+    }
+    let n = plane.map_or(crate::plane::Basis::page(), |p| sk.basis(p as usize)).normal();
+    norm(cross(unit(d), n)) <= 1e-9
 }
 
 /// Whether axis `ax` may lie in plane `plane` (a face's, `None` the page): it is one of the plane's

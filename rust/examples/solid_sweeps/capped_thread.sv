@@ -28,7 +28,7 @@ lead := 6mm          // how far the screw climbs a turn
 
 in std.front {
   // the rod's axis, up from its foot at the origin, as long as the rod
-  construction centerline ax := line(std.origin)
+  construction ax := line(std.origin)
   ax.p2 above(d: rod_l) std.origin
   // the bar's section is dimensioned from the axis and the rod's foot: along the axis, then out
   // from it

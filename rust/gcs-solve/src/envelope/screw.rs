@@ -123,7 +123,7 @@ fn res_of<const R: usize>(n: usize, v: &[f64], k: &[f64], out: &mut [f64]) {
 
 fn jac_of<const R: usize>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let r = Reading::ALL[R];
-    held::block_jac(n, v, k, j, r.rows(), |x, kc, o| rows(r, x, kc, o));
+    held::block_jac(n, v, k, j, r.rows(), None, |x, kc, o| rows(r, x, kc, o));
 }
 
 /// The kernel of a reading at a block's widths (`system::build_kernel`).

@@ -131,12 +131,15 @@ fn a_worded_corner_is_the_at_form() {
     let arc = "k := arc(center: hint((0, 10)), start: hint((0, 0)), end: hint((10, 10)))\n";
     let line = "l := line(hint((-20, 0)), hint((0, 0)))\n";
     for (src, kind) in [
-        (format!("{line}{arc}l -> tangent k\n"), CKind::TangentArcLine),
-        (format!("{arc}{line}k -> tangent l\n"), CKind::TangentArcLine),
+        (format!("{line}{arc}l -> tangent k\n"), CKind::RunsOn),
+        (format!("{arc}{line}k -> tangent l\n"), CKind::RunsOn),
         (format!("{line}m := line(hint((0, 0)), hint((9, 1)))\nl -> tangent m\n"),
          CKind::Parallel),
         (format!("{line}m := line(hint((0, 0)), hint((9, 1)))\nl -> equal m\n"),
          CKind::EqualLength),
+        // two arcs run on into one another (0.273)
+        (format!("{arc}m := arc(center: hint((5, 10)), end: hint((0, 10)))\nk -> tangent m\n"),
+         CKind::TangentArcsAt),
     ] {
         let e = read(&src);
         assert_eq!(kinds(&e), vec![kind], "{src}");
@@ -146,6 +149,7 @@ fn a_worded_corner_is_the_at_form() {
         };
         match src.contains("k -> tangent l") {
             true => shared(&e, "k.end", "l.p1"),
+            false if src.contains("-> tangent m") && src.contains("arc(") => shared(&e, "k.end", "m.start"),
             false if src.contains("arc(") => shared(&e, "l.p2", "k.start"),
             false => shared(&e, "l.p2", "m.p1"),
         };
@@ -153,8 +157,55 @@ fn a_worded_corner_is_the_at_form() {
     }
 }
 
+/// **Two arcs tangent at the corner they meet at** (#952).  Said of them, `a tangent(at: end) b`
+/// or `(at: p)` at the point they share, it holds with one arc inside the other as it does with
+/// them side by side, each a regular root of one row, and the drawing's seed says which.  Said at
+/// a chain's joint, in a chain, between names, or half and half, it is the root of the two the walk
+/// runs on through (0.273), from either seed.  Full rank and nothing said twice, either way.
+#[test]
+fn two_arcs_are_tangent_at_their_corner() {
+    let points = |seed: f64| format!(
+        "c1 := point hint(({}, 1))\nc2 := point\nfix((10, 0)) c2\nm := point\nfix((0, 0)) m\n\
+         s := point hint(({}, 1))\ne := point hint((20, 0.5))\n", 4.5 * seed, 8. * seed);
+    let (a, b) = ("arc(center: c1, start: s, end: m)", "arc(center: c2, start: m, end: e, sense: cw)");
+    let rest = "radius(4mm) a\nfix(y == 0mm) e\n";
+    let mut said = Vec::new();
+    for (seed, at) in [(-1., -4.), (1., 4.)] {
+        for joint in [
+            format!("(a := {a}) -> tangent (b := {b})\n"),
+            format!("a := {a}\nb := {b}\na -> tangent b\n"),
+            format!("b := {b}\n(a := {a}) -> tangent b\n"),
+            format!("a := {a}\na -> tangent (b := {b})\n"),
+            format!("a := {a}\nb := {b}\na tangent(at: end) b\n"),
+            format!("a := {a}\nb := {b}\na tangent(at: m) b\n"),
+        ] {
+            // `b` turns the other way, so the walk runs on where it stands beside `a`
+            let (kind, at) = match joint.contains("->") {
+                true => (CKind::TangentArcsAt, -4.),
+                false => (CKind::TangentCirclesAt, at),
+            };
+            let src = format!("{}{joint}{rest}", points(seed));
+            let e = read(&src);
+            let touch = e.sketch.user_constraints().into_iter()
+                .find(|c| c.kind == kind).unwrap_or_else(|| panic!("{src}"));
+            assert_eq!(touch.contact_point(&e.sketch), Some(ent(&e, "m").i()), "at the corner: {src}");
+            let mut sk = solved_of(&e.sketch);
+            let c = &sk.points[ent(&e, "c1").i()];
+            let c = (sk.params[c.x as usize].value, sk.params[c.y as usize].value);
+            assert!((c.0 - at).abs() < 1e-9 && c.1.abs() < 1e-9, "{c:?}: {src}");
+            let d = gcs_core::diagnose::diagnose(&mut sk, Default::default());
+            // the arc's free end alone, and every row counted
+            assert_eq!((d.dof, d.numeric_rank, d.shaky), (1, Some(d.structural_rank), 0), "{src}");
+            assert_eq!(d.n_redundant, 0, "{src}");
+            said.push((seed as i64, sk.params.len()));
+        }
+    }
+    said.dedup();
+    assert_eq!(said.len(), 2, "one drawing, however it is written: {said:?}");
+}
+
 /// What cannot meet is refused with the cause: two points named, a kind with no ends, an element
-/// with itself, two arcs said tangent where they already touch, and elements of two bodies.
+/// with itself, two arcs said tangent at an end neither has, and elements of two bodies.
 #[test]
 fn the_refusals() {
     let said = refused("a := point\nb := point\nl1 := line(hint((0, 0)), a)\n\
@@ -165,8 +216,8 @@ fn the_refusals() {
     assert!(said.contains("no ends to thread"), "{said}");
     let said = refused("l := line\nl -> l\n");
     assert!(said.contains("meets itself"), "{said}");
-    let said = refused("j := arc\nk := arc\nj -> tangent k\n");
-    assert!(said.contains("already meet there"), "{said}");
+    let said = refused("j := arc\nk := arc\nj tangent(at: p1) k\n");
+    assert!(said.contains("`tangent` does not relate an arc to an arc"), "{said}");
     let said = refused("component C { l := line\n fix((1, 1)) l.p1 }\nm := line\nx := C()\n\
                         m -> x.l\n");
     assert!(said.contains("not declared in one body"), "{said}");

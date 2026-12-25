@@ -680,6 +680,17 @@ fn the_library_sag_is_the_catenary_of_its_sag() {
     assert!((length_of(&e) - len).abs() < 1e-9, "{}", length_of(&e));
 }
 
+/// **A document already refused has no curve shaped** (`program::variational::settle`): `fisheye.sv`
+/// without its `use std` stands in no plane, and says that — not, after a search of minutes over
+/// lengths of a ray nothing holds, that no length makes it stationary (W114).
+#[test]
+fn a_refused_document_shapes_no_free_curve() {
+    let src = include_str!("../../examples/fisheye.sv").replacen("use std\n", "", 1);
+    let e = gcs_core::program::elaborate(&crate::common::parsed::prog_of(&src));
+    let codes: Vec<&str> = e.diags.iter().map(|d| d.code.as_str()).collect();
+    assert!(codes.contains(&"E101") && !codes.contains(&"W114"), "{:?}", e.diags);
+}
+
 /// `fisheye.sv`: a ray in Maxwell's fish-eye, `n = 2 / (1 + r² / R²)`, is the circle through its
 /// ends with `|c|² + R² = ρ²` — linear in the centre, `p·p − 2p·c = R²` at each end.
 #[test]
