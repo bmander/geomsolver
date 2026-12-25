@@ -735,7 +735,8 @@ fn each_word_across_planes_is_the_relation_in_space() {
 fn a_relation_in_space_is_described_by_its_word() {
     let e = read(&format!("{TWO_VIEWS}la distance(5) lb\na distance(3, along: n) std.side\n"));
     let said: Vec<String> = e.sketch.user_constraints().iter()
-        .map(|c| io::describe_with(c, &|r| e.map.name_of(r).cloned())).collect();
+        .map(|c| io::describe_with(c, e.map.word_of(c.id),
+                                   &|r| e.map.name_of(r).cloned())).collect();
     assert_eq!(said, vec!["la distance(5) lb".to_string(),
                           "a distance(3, along: n) std.side".to_string()]);
 }

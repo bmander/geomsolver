@@ -1119,7 +1119,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     let d = (!opts.no_diagnose)
         .then(|| progress::during(diagnosing, || {
             diagnose(&mut sk, DiagnoseOptions {
-                settled: solved, solid_claims: !opts.no_check, ..DiagnoseOptions::default()
+                settled: solved, solid_claims: !opts.no_check, certify: true,
+                ..DiagnoseOptions::default()
             })
         }));
     // the claims about solids, and the curves said to lie on one's face, a quick run leaves
@@ -1198,7 +1199,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             }
             for (id, why) in &d.out_of_reach {
                 if let Some(c) = sk.constraint(*id) {
-                    println!("  {}: {why}", io::describe_with(c, &|r| e.map.said(r)));
+                    println!("  {}: {why}",
+                             io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
                 }
             }
             report_set(&sk, &e.map, "over", &d.over);
@@ -1208,7 +1210,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // a row said twice across statements none of which can go whole (#850)
             report_set(&sk, &e.map, "said twice among", &d.said_twice);
             // every claim is answered, the one that holds too (#904 B10)
-            report_set(&sk, &e.map, "claim theorem", &d.claims_theorem);
+            report_with(&sk, &e.map, "claim theorem", &d.claims_theorem, |id| {
+                let proved = d.claims_certified.iter().find(|c| c.0 == id)?;
+                Some(gcs_core::report::certified_text(proved.1))
+            });
             report_set(&sk, &e.map, "claim refuted", &d.claims_violated);
             report_set(&sk, &e.map, "claim independent", &d.claims_consuming);
             report_set(&sk, &e.map, "bound broken", &d.bounds_violated);
@@ -1227,7 +1232,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // what each energy came to, in its statement's words (#121)
             for &(id, v) in &d.extrema {
                 if let Some(c) = sk.constraint(id) {
-                    println!("  {}: {}", v.name(), io::describe_with(c, &|r| e.map.said(r)));
+                    println!("  {}: {}", v.name(),
+                             io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
                 }
             }
             // the claims about solids, in the core's own words: what was asked, what was
@@ -1799,10 +1805,22 @@ const SHOW: usize = 8;
 /// The constraints in one of the diagnosis's sets, worded by the core and named as the source
 /// names them — `over: corner distance(60) along`, so the reader can find the statement.
 fn report_set(sk: &Sketch, map: &gcs_core::program::SourceMap, what: &str, ids: &[u32]) {
+    report_with(sk, map, what, ids, |_| None);
+}
+
+/// `report_set`, with what `more` says of each statement after it.
+fn report_with(
+    sk: &Sketch,
+    map: &gcs_core::program::SourceMap,
+    what: &str,
+    ids: &[u32],
+    more: impl Fn(u32) -> Option<String>,
+) {
     for id in ids.iter().take(SHOW) {
         if let Some(c) = sk.constraint(*id) {
             let name = |e| map.said(e);
-            println!("  {what}: {}", io::describe_among(sk, c, ids, &name));
+            let more = more(*id).map(|m| format!(" — {m}")).unwrap_or_default();
+            println!("  {what}: {}{more}", io::describe_among(sk, map, c, ids, &name));
         }
     }
     if ids.len() > SHOW {

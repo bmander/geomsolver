@@ -76,7 +76,7 @@ fn a_fully_anonymous_chain_threads_its_corners() {
     assert_eq!(a[1], l0[1], "the arc starts where the first line ends");
     assert_eq!(a[2], l1[0], "and ends where the second begins");
     let kinds: Vec<CKind> = e.sketch.user_constraints().iter().map(|c| c.kind).collect();
-    assert_eq!(kinds, vec![CKind::TangentArcLine; 2], "the At-form, at each threaded corner");
+    assert_eq!(kinds, vec![CKind::RunsOn; 2], "tangent at the point, at each threaded corner");
 }
 
 /// The retired seed spellings still say where the number belongs, without inventing a name to
@@ -476,7 +476,7 @@ fn a_keyword_that_names_nothing_is_refused_and_a_declared_one_is_not() {
     }
     for (stmt, points, lines) in [
         ("line", 2, 1), ("horizontal line", 2, 1), ("l := horizontal line", 2, 1),
-        ("line -> line -> line", 4, 3), ("line -> equal -> line", 3, 2), ("line equal -> line", 3, 2),
+        ("line -> line -> line", 4, 3), ("line -> equal line", 3, 2),
         ("l := line\nl equal line()", 4, 2),
         ("l := line\nl equal horizontal line", 4, 2),
         ("k := circle\nk equal circle hint(r: 4)", 2, 0),

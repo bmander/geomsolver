@@ -61,12 +61,12 @@ preview {
   unit mm
   // the frame, as the assembly draws it: the end view's datum and the axle's centreline
   in std.front {
-    construction centerline datum := line(std.origin, hint((150, 0)))
+    construction datum := line(std.origin, hint((150, 0)))
     horizontal datum
     length(150mm) datum
   }
   in std.side {
-    construction centerline ax := line(std.side.origin, hint((100, 0)))
+    construction ax := line(std.side.origin, hint((100, 0)))
     horizontal ax
     length(100mm) ax
   }

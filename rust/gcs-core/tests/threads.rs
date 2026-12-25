@@ -131,12 +131,15 @@ fn a_worded_corner_is_the_at_form() {
     let arc = "k := arc(center: hint((0, 10)), start: hint((0, 0)), end: hint((10, 10)))\n";
     let line = "l := line(hint((-20, 0)), hint((0, 0)))\n";
     for (src, kind) in [
-        (format!("{line}{arc}l -> tangent k\n"), CKind::TangentArcLine),
-        (format!("{arc}{line}k -> tangent l\n"), CKind::TangentArcLine),
+        (format!("{line}{arc}l -> tangent k\n"), CKind::RunsOn),
+        (format!("{arc}{line}k -> tangent l\n"), CKind::RunsOn),
         (format!("{line}m := line(hint((0, 0)), hint((9, 1)))\nl -> tangent m\n"),
          CKind::Parallel),
         (format!("{line}m := line(hint((0, 0)), hint((9, 1)))\nl -> equal m\n"),
          CKind::EqualLength),
+        // two arcs run on into one another (0.273)
+        (format!("{arc}m := arc(center: hint((5, 10)), end: hint((0, 10)))\nk -> tangent m\n"),
+         CKind::TangentArcsAt),
     ] {
         let e = read(&src);
         assert_eq!(kinds(&e), vec![kind], "{src}");
@@ -146,6 +149,7 @@ fn a_worded_corner_is_the_at_form() {
         };
         match src.contains("k -> tangent l") {
             true => shared(&e, "k.end", "l.p1"),
+            false if src.contains("-> tangent m") && src.contains("arc(") => shared(&e, "k.end", "m.start"),
             false if src.contains("arc(") => shared(&e, "l.p2", "k.start"),
             false => shared(&e, "l.p2", "m.p1"),
         };
@@ -153,10 +157,11 @@ fn a_worded_corner_is_the_at_form() {
     }
 }
 
-/// **Two arcs tangent at the corner they meet at** (#952): the one relation `a tangent(at: p) b`
-/// at the point they share, written in a chain, between names, or half and half.  It holds with
-/// one arc inside the other as it does with them side by side, each a regular root of one row —
-/// full rank, nothing said twice — and the drawing's seed says which.
+/// **Two arcs tangent at the corner they meet at** (#952).  Said of them, `a tangent(at: end) b`
+/// or `(at: p)` at the point they share, it holds with one arc inside the other as it does with
+/// them side by side, each a regular root of one row, and the drawing's seed says which.  Said at
+/// a chain's joint, in a chain, between names, or half and half, it is the root of the two the walk
+/// runs on through (0.273), from either seed.  Full rank and nothing said twice, either way.
 #[test]
 fn two_arcs_are_tangent_at_their_corner() {
     let points = |seed: f64| format!(
@@ -172,12 +177,18 @@ fn two_arcs_are_tangent_at_their_corner() {
             format!("b := {b}\n(a := {a}) -> tangent b\n"),
             format!("a := {a}\na -> tangent (b := {b})\n"),
             format!("a := {a}\nb := {b}\na tangent(at: end) b\n"),
+            format!("a := {a}\nb := {b}\na tangent(at: m) b\n"),
         ] {
+            // `b` turns the other way, so the walk runs on where it stands beside `a`
+            let (kind, at) = match joint.contains("->") {
+                true => (CKind::TangentArcsAt, -4.),
+                false => (CKind::TangentCirclesAt, at),
+            };
             let src = format!("{}{joint}{rest}", points(seed));
             let e = read(&src);
             let touch = e.sketch.user_constraints().into_iter()
-                .find(|c| c.kind == CKind::TangentCirclesAt).unwrap_or_else(|| panic!("{src}"));
-            assert_eq!(touch.args[2].ent(), ent(&e, "m"), "at the corner: {src}");
+                .find(|c| c.kind == kind).unwrap_or_else(|| panic!("{src}"));
+            assert_eq!(touch.contact_point(&e.sketch), Some(ent(&e, "m").i()), "at the corner: {src}");
             let mut sk = solved_of(&e.sketch);
             let c = &sk.points[ent(&e, "c1").i()];
             let c = (sk.params[c.x as usize].value, sk.params[c.y as usize].value);

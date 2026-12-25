@@ -126,14 +126,18 @@ pub(super) fn named_at_line_end(toks: &[(Tok, Span)], i: usize) -> bool {
 
 /// The words that shape a statement without naming anything — a modifier the parser eats where it
 /// stands.  `as` binds a name after it, which is why `highlight` treats that one specially.
-pub(super) const MODIFIERS: [&str; 12] = [
-    "over", "as", "at", "hint", "class", "from", "in", "private", "construction", "centerline",
-    "param", "of",
+pub(super) const MODIFIERS: [&str; 11] = [
+    "over", "as", "at", "hint", "class", "from", "in", "private", "construction", "param", "of",
 ];
 
 /// The modifiers a statement may open with and still be at its start — the word after them is
 /// the one that says what the statement is.
-pub(super) const QUALIFIERS: [&str; 3] = ["private", "construction", "centerline"];
+pub(super) const QUALIFIERS: [&str; 2] = ["private", "construction"];
+
+/// What the modifier retired in [0.354] (#76) is told, wherever it stands before a declaration.
+pub(crate) const CENTERLINE: &str = "`centerline` is retired (#76): an axis or a centre path is \
+    supporting geometry, `construction ax := …`, and how it is drawn is its drawing's to say, \
+    `style m.ax { dash: 12 3 2 3 }` in the `.svd`";
 
 /// The words that may follow a declaration's own, so `class a b` knows where its list ends.
 /// A chain's joints are here too: `arc a(center: c) class construction tangent …` is one link.
@@ -443,8 +447,9 @@ pub(super) fn keyword_names(toks: &[(Tok, Span)], i: usize) -> bool {
         Some(Tok::P('(' | ':') | Tok::Define | Tok::Arrow) => return false,
         _ => {}
     }
-    // the joint after it, its words read past to where a marker would thread it: the first a
-    // joint's whatever it stands before, `line distance(3mm) line`
+    // the joint after it, its words read past to where a misplaced marker would stand (the
+    // parser's refusal, `second_marker`, is then the one message): the first a joint's whatever
+    // it stands before, `line distance(3mm) line`
     let mut j = i + 1;
     while word_at(toks, j).is_some_and(|w| joint_word(w)
         && (j == i + 1 || !opens_link(w, link_word(toks, past_args(toks, j)))))

@@ -131,7 +131,7 @@ test('menu examples open files or directories with one V-twin choice', async (t)
   const mechanisms = await remote.drawing('mechanisms');
   assert.equal(mechanisms.source, 'mechanisms/four_bar.sv');
   for (const name of ['README.md', 'four_bar.sv', 'slider_crank.sv', 'triple_rocker.sv',
-    'change_point.sv']) {
+    'change_point.sv', 'cam_follower.sv', 'coupler_mill.sv']) {
     assert.ok(mechanisms.files[`mechanisms/${name}`], name);
   }
   const wankel = await remote.drawing('wankel');

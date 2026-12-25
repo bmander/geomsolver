@@ -460,9 +460,8 @@ fn every_param_slot_states_its_dimension() {
 
 /* -- the unit is preamble ----------------------------------------------------------------- */
 
-/// A curve family's body is read in the document's units like any other text.  It is not
-/// dimension-*checked* — `tape.rs` says so — but a suffix there must not be told the document
-/// named no unit when its first line did.
+/// A curve family's body is read in the document's units like any other text: a suffix there must
+/// not be told the document named no unit when its first line did.
 #[test]
 fn a_curve_body_is_read_in_the_documents_units() {
     let sk = read(
@@ -470,7 +469,7 @@ fn a_curve_body_is_read_in_the_documents_units() {
 unit mm
 use std
 component slide(c: circle, u: Angle) {
-  p := point(x: c.center.x + 1in * u, y: c.center.y)
+  p := point(x: c.center.x + 1in * (u / 1deg), y: c.center.y)
 }
 in std.front {
 o := point hint((0, 0))

@@ -395,7 +395,7 @@ export function refreshProgram(): void {
     : file?.text ?? view.source;
   if (text === shown) return;
   shown = text;
-  const quiet = imported || drawingActive() || showingText();
+  const quiet = !diagnosed();
   ped.plain = showingText();
   ped.colouring = activeFile.endsWith('.svd') ? drawingHighlight : highlight;
   ped.ligating = activeFile.endsWith('.svd') ? NO_SIGNS : ligatures;
@@ -405,7 +405,7 @@ export function refreshProgram(): void {
   ppanel.classList.remove('dirty');
   ppanelState.textContent = imported ? ' — imported file, read only'
     : given ? ' — exchange file, read only' : '';
-  showDiags(quiet ? [] : view.doc.diagnostics);
+  showDiags(quiet ? [] : said());
 }
 
 /** What the panel shows for an exchange file of the project (#993 stage 2) in place of its text:
@@ -441,7 +441,7 @@ export function applyProgram(): boolean {
   const undo = view.source;
   if (project) modules.provideProject(activeFile, project.files);
   if (!view.setProgram(text, false)) return false;
-  showDiags(view.doc.diagnostics);
+  showDiags(said());
   if (!view.doc.ok) {
     // it drew what it could, and the errors are in the gutter beside the lines that caused them
     const first = view.doc.diagnostics.find((d) => d.severity === 'error');
@@ -488,6 +488,20 @@ let solidVerdicts: ClaimVerdict[] = [];
 export function showClaims(verdicts: ClaimVerdict[]): void {
   solidVerdicts = verdicts;
   markStatement();
+}
+
+/** Whether the box shows the drawing's own text, which its diagnostics are of. */
+function diagnosed(): boolean {
+  return (!!project || activeFile === '') && !drawingActive() && !showingText();
+}
+
+/** What is said of the document: what reading it said, and what a worker warns of it solved. */
+const said = (): Diagnostic[] => [...view.doc.diagnostics, ...view.solved.warnings];
+
+/** The worker's warnings changed: listed with the rest, unless the text is being typed in — they are
+ *  of the text before. */
+export function showSolvedWarnings(): void {
+  if (!typed && diagnosed()) showDiags(said());
 }
 
 function showDiags(ds: Diagnostic[]): void {
