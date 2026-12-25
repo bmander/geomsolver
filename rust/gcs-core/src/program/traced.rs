@@ -69,6 +69,7 @@ pub(super) fn in_space_traced(sk: &Sketch, res: &Resolver, d: &Decl,
 /// and class, its body compiled once the motions are (`traced_bodies`).
 pub(super) fn placeholder(d: &Decl) -> TracedE {
     TracedE { body: crate::traced::Body { flat: Vec::new() }, args: Vec::new(), values: Vec::new(),
+              pose: Vec::new(),
               over: Vec::new(), home: [0.0; 2], name: d.name.key().text.clone(),
               class: d.class.clone() }
 }
@@ -313,7 +314,7 @@ pub(super) fn build_traced(sk: &Sketch, res: &Resolver, d: &Decl, st: &Stmt, pro
         Some((f, _)) => info.values.get(&f.text).and_then(|a| a.number()).unwrap_or(over[k].from),
         None => 0.0,
     });
-    Ok(Some(TracedE { body: flat, args, values: numbers, over, home,
+    Ok(Some(TracedE { body: flat, args, values: numbers, over, home, pose: Vec::new(),
         name: d.name.key().text.clone(), class: d.class.clone() }))
 }
 
@@ -394,7 +395,7 @@ impl Drawn {
                         .into());
                 }
                 Ok(Drawn { row: RowKind::Traced, width: t.body.n_theta(),
-                           consts: crate::traced::consts_of(t), kind: e.kind })
+                           consts: crate::traced::consts_of(sk, t), kind: e.kind })
             }
         }
     }
