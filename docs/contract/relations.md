@@ -45,6 +45,14 @@ came from.
   language holds to a direction unasked runs its way — `axes_along`'s intrinsic row and `std.motion`'s
   joint words are sensed `same`.  No number, so no dimension and no callout.
   `tests/axis_sense.rs` is the gate, the kernels' rows in `jacobians.rs`.
+- **Two lines `coincident` are on one endless line** ([0.311], #904).  `a coincident b` is
+  `LineOnLine` (`LineOnLine3` across views): both ends of `b` on `a`'s infinite extension, a
+  `PointOnLine`'s rows for each, so either may run either way, be any length and touch the other or
+  not; there is no `sense:`.  Lines that share an end point state the far end alone, a
+  `PointOnLine` (`program::relations::joined`), the shared one's row being identically zero.  It
+  reads `a` by its direction (`direction_lines`; `b`'s ends are held to `a`'s line whatever `b`'s
+  length), adds no number and no callout, and is
+  `commutative`.  `tests/collinear.rs` is the gate, the kernels' rows in `jacobians.rs`.
 - **A turn is read about an axis named** ([0.174], #558).  `angle(θ, about: a)` is
   `CKind::AngleAbout` (`l1, l2, about, theta, sense`) and `perpendicular(sense:, about: a)`
   `CKind::PerpendicularAbout` (`l1, l2, about, sense`), settled by `infix_op` where `about:` is
@@ -130,7 +138,7 @@ came from.
   place a slot is spelled, read by both printers, as `hint_of` is for the clause around it.
   **The shape is the library's**: every user-facing kind has one or two entity slots, always first
   in spec order, with `Symmetric` the single three-slot exception.  Several kinds share a word —
-  **`coincident` is nineteen kinds, `distance` nine, `tangent` fifteen** (twins in space included; a set's uses besides) — and `horizontal`/`vertical` are
+  **`coincident` is twenty-one kinds, `distance` nine, `tangent` fifteen** (twins in space included; a set's uses besides) — and `horizontal`/`vertical` are
   two each with the *fixity* doing the work.  **Over an envelope in space** (#283, [0.90]) a point
   is `coincident`, and at a point held there a line or an axis `tangent` or `perpendicular`, a
   plane `tangent` and a circle or arc `curvature` — each a `Rate` of the contact, its word

@@ -1,6 +1,6 @@
 //! Tokenize and parse dimension expressions and unit notation.
 
-use super::{Ast, Cmp, Cond, Op, Parsed, FUNCTIONS, MAX_DEPTH, MAX_TEXT, MEASURES};
+use super::{Ast, Cmp, Cond, Op, Parsed, FUNCTIONS, MAX_DEPTH, MAX_TEXT, MEASURES, OF_FACES};
 use crate::units::{unit, Dim, Units};
 
 /// What a literal's number is a number *of*, so a power after it can be its unit's (#905).
@@ -319,6 +319,8 @@ struct Parser {
     toks: Vec<(Tok, usize)>,
     pos: usize,
     depth: usize,
+    /// Whether what a face is measured by is read (`OF_FACES`).
+    faces: bool,
 }
 
 impl Parser {
@@ -568,7 +570,8 @@ impl Parser {
                     return Ok(Ast::Var(name));
                 }
                 self.next();
-                if let Some(&(_, m, n)) = MEASURES.iter().find(|f| f.0 == name) {
+                let of_faces: &[_] = if self.faces { OF_FACES } else { &[] };
+                if let Some(&(_, m, n)) = MEASURES.iter().chain(of_faces).find(|f| f.0 == name) {
                     // a measurement's arguments are names of geometry, never numbers
                     let mut args = Vec::new();
                     loop {
@@ -660,7 +663,7 @@ impl Parser {
         if c.names_geometry() {
             return Err(format!(
                 "`if` chooses by comparing numbers, at {at}: what a name stands for (`in`, \
-                 `meets`) is decided by a `when`"
+                 `meets`) is a set of faces' condition"
             ));
         }
         let expect = |p: &mut Parser, t: Tok| {
@@ -704,7 +707,7 @@ fn whole<T>(
     if text.len() > most {
         return Err(format!("expression longer than {most} characters"));
     }
-    let mut p = Parser { toks: tokenize(text, units)?, pos: 0, depth: 0 };
+    let mut p = Parser { toks: tokenize(text, units)?, pos: 0, depth: 0, faces: false };
     let body = rule(&mut p)?;
     if *p.peek() != Tok::End {
         return Err(format!("unexpected `{}` at {}", tok_text(p.peek()), p.here()));
@@ -717,6 +720,12 @@ fn whole<T>(
 /// number's truth would be is a convention the language does not keep.
 pub fn parse_condition_in(text: &str, units: Units) -> Result<Cond, String> {
     whole(text, units, Parser::cond)
+}
+
+/// `parse_condition_in` of a set of faces' condition, which may measure a face by its area too
+/// (`OF_FACES`, #993).
+pub fn parse_face_condition_in(text: &str, units: Units) -> Result<Cond, String> {
+    whole(text, units, |p| { p.faces = true; p.cond() })
 }
 
 fn tok_text(t: &Tok) -> String {
