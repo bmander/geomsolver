@@ -115,6 +115,22 @@ export function pickSeen(sk: Sketch, unit: number, az: number, el: number,
   });
 }
 
+/** A set of the drawing under the pointer: which use of one it is drawn from (an index into
+ *  `Document.sets`), and whether it is a surface there or a curve. */
+export interface SetHit {
+  of: number;
+  surface: boolean;
+}
+
+/** The set whose curve is seen nearest `(x, y)` on the picture plane within `tol`, else whose
+ *  surface the eye sees there with no object in front of it — or null (`workspace::pick_set`). */
+export function pickSetSeen(sk: Sketch, az: number, el: number, x: number, y: number,
+                            tol: number): SetHit | null {
+  return withBuf(2, 8, (b) =>
+    core().gcs_workspace_pick_set(sk.handle, az, el, x, y, tol, b.ptr)
+      ? { of: b.f64[0], surface: b.f64[1] !== 0 } : null);
+}
+
 /** A face of an object the eye's ray meets: the solid (an index into the sketch's solids), the
  *  face's path where it was made — an operand's, perhaps (`bore.wall` on `body`) — and how far
  *  toward the viewer it stands. */
@@ -150,10 +166,11 @@ export function pickEdgeSeen(sk: Sketch, az: number, el: number, x: number, y: n
 }
 
 /** One thing the eye's ray reaches under the pointer: something drawn (a figure, a point, an
- *  axis, a pane's frame), an edge of an object — seen, or behind its material — a face it
+ *  axis, a pane's frame), a set drawn there, an edge of an object — seen, or behind its material — a face it
  *  crosses, or an object whole. */
 export type Under =
   | { kind: 'drawn'; ent: Primitive }
+  | { kind: 'set' } & SetHit
   | { kind: 'edge'; solid: number; faces: [string, string]; at: [number, number, number];
       seen: boolean }
   | { kind: 'face'; solid: number; face: string; at: [number, number, number] }

@@ -215,7 +215,7 @@ box := solid(std.solids.Prism(loop, from: 0mm, to: 10mm))
 
 /// A list written in place may name what is drawn (#882): each copy's name an alias to its item,
 /// as a walk over a solid's faces binds its name.  The four rounds named are the four rounds the
-/// same plate makes walking every face and keeping those, to the volume.
+/// same plate makes over the sets of those faces, to the volume.
 #[test]
 fn a_list_of_faces_runs_a_copy_per_face() {
     use crate::common::gestures::{build, volume};
@@ -227,8 +227,9 @@ repeat e in [box.near, box.far] {{
 }}
 "));
     let filtered = build(&format!("{PLATE}\
-repeat e in box {{ repeat f in box {{ when (e == box.near or e == box.far) and \
-(f == box.bc or f == box.da) {{ e round(r: 2mm) f }} }} }}
+ends := {{ e | e in box.faces; e == box.near or e == box.far }}
+sides := {{ f | f in box.faces; f == box.bc or f == box.da }}
+repeat e in ends {{ repeat f in sides {{ e round(r: 2mm) f }} }}
 "));
     // the box less a quarter square's corner, outside its quarter disc, along four 25mm edges
     let want = 50.0 * 25.0 * 10.0 - 4.0 * 25.0 * (4.0 - std::f64::consts::PI);

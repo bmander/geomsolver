@@ -136,6 +136,23 @@ pub unsafe extern "C" fn gcs_workspace_pick(h: *mut Sketch, unit: f64, az: f64, 
     })
 }
 
+/// The set drawn under (x, y) on the eye's picture plane (`workspace::pick_set`): writes [use,
+/// whether it is a surface there] and returns 1, or returns 0.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_workspace_pick_set(h: *mut Sketch, az: f64, el: f64, x: f64, y: f64,
+                                                tol: f64, out: *mut f64) -> i32 {
+    guard(0, move || {
+        let (s, proj) = seen(h, az, el);
+        match gcs_core::overview::workspace::pick_set(s, &proj, (x, y), tol) {
+            Some(hit) => {
+                write(out, &[hit.of as f64, f64::from(u8::from(hit.surface))]);
+                1
+            }
+            None => 0,
+        }
+    })
+}
+
 /// The object face the eye's ray through (x, y) meets nearest the viewer: `{solid, face, depth}`,
 /// or `null` — `workspace::pick_solid`.
 #[no_mangle]
@@ -217,7 +234,7 @@ pub unsafe extern "C" fn gcs_workspace_pick_edge_json(h: *mut Sketch, az: f64, e
 
 /// **Everything under the pointer** at (x, y) on the eye's picture plane, within `tol` (an eye
 /// length) for what is drawn and for edges, in `workspace::under`'s order: `[{kind: "drawn", id,
-/// index} | {kind: "edge", solid, faces: [a, b], at, seen} | {kind: "face", solid, face, at} |
+/// index} | {kind: "set", of, surface} | {kind: "edge", solid, faces: [a, b], at, seen} | {kind: "face", solid, face, at} |
 /// {kind: "object", solid}…]`, `id` the entity's kind id.  `unit` is the eye length of one
 /// screen pixel.
 #[no_mangle]
@@ -231,6 +248,11 @@ pub unsafe extern "C" fn gcs_workspace_under_json(h: *mut Sketch, unit: f64, az:
                 ("kind", Json::Str("drawn".into())),
                 ("id", Json::Int(kind_id(e.kind) as i64)),
                 ("index", Json::Int(e.i() as i64)),
+            ]),
+            Under::Set(hit) => json::object([
+                ("kind", Json::Str("set".into())),
+                ("of", Json::Int(hit.of as i64)),
+                ("surface", Json::Bool(hit.surface)),
             ]),
             Under::Edge { hit, seen } => json::object([
                 ("kind", Json::Str("edge".into())),
