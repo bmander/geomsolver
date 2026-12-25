@@ -11,6 +11,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A point lying on a wall that folds back beside itself has its foot there:
   it could be up to 0.05 mm off, on the other layer, its normal turned
   about, and the check of a built sweep refused a solid that was right.
+- A tapered worm's thread swept over a whole turn is built on its exact
+  sheets: where a wall touches the path of a vertex, the touch was cut into
+  slivers no face filled, and the sweep was refused.
 
 ## [0.43.0] - 2026-12-25
 
