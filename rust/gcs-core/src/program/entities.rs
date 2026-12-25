@@ -1663,6 +1663,49 @@ pub(super) fn stated_on_curves(
     !starts.is_empty()
 }
 
+/// **An axis nothing seeds, stated to run as another does, starts so** (`l parallel along`, the
+/// axis `raised` raises a point on): the statement says which way it runs, and `scatter_direction`
+/// knows only when it was made, which is chosen by the order of the statements (P2).  Read outward
+/// from the directions the document gives, whatever line either is written on; of several it is
+/// stated to run as, the least, so that their order chooses nothing.
+pub(super) fn stated_directions(sk: &mut Sketch) {
+    use crate::constraints::CKind;
+    let mut loose: BTreeSet<usize> = (0..sk.axes.len()).filter(|&k| {
+        let d = scatter_direction(k);
+        (0..3).all(|i| {
+            let q = &sk.params[sk.axes[k].d[i] as usize];
+            !q.fixed && q.value == d[i]
+        })
+    }).collect();
+    let runs: Vec<[EntRef; 2]> = sk.constraints.iter()
+        .filter(|c| c.states_rows() && c.kind == CKind::Parallel3)
+        .map(|c| [c.args[0].ent(), c.args[1].ent()]).collect();
+    loop {
+        let mut found: BTreeMap<usize, [f64; 3]> = BTreeMap::new();
+        for [a, b] in runs.iter().flat_map(|&[a, b]| [[a, b], [b, a]]) {
+            let axis = |e: EntRef| e.kind == EntKind::Axis;
+            if !axis(a) || !axis(b) || !loose.contains(&a.i()) || loose.contains(&b.i()) {
+                continue;
+            }
+            let d = sk.axes[b.i()].d.map(|q| sk.params[q as usize].value);
+            let least = found.entry(a.i()).or_insert(d);
+            if d.iter().zip(&*least).find_map(|(x, y)| (x != y).then_some(x < y)) == Some(true) {
+                *least = d;
+            }
+        }
+        if found.is_empty() {
+            return;
+        }
+        for (k, d) in found {
+            for i in 0..3 {
+                let q = sk.axes[k].d[i] as usize;
+                sk.params[q].value = d[i];
+            }
+            loose.remove(&k);
+        }
+    }
+}
+
 /// **The points nothing seeded** (#904 A13): each the source wrote no seed for that still stands
 /// where `scatter` minted it — no hint, no place, no walk, no hold, no copy's turn moved it.  Its
 /// seed is the bearing of its creation order, and says nothing of where the drawing has it: a
