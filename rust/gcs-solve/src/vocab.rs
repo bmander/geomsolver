@@ -192,10 +192,10 @@ pub fn all_of<S: AsRef<str>>(items: &[S]) -> String {
     }
 }
 
-/// The classes a declaration carries, in the order they were written: `class centerline heavy`.
+/// The classes a declaration carries, in the order they were written: `class ghost heavy`.
 ///
 /// Several, because one costs nothing now and forecloses nothing: on a conflicting property the
-/// later class wins, so `class centerline heavy` is a centreline drawn thick.
+/// later class wins, so `class ghost heavy` is a ghost drawn thick.
 ///
 /// **Tags, to the model** (#409, step 5).  An entity and a constraint carry their classes as
 /// names and nothing else: what a class looks like is the sheet's (`style::Sheet`), resolved by
@@ -243,6 +243,11 @@ pub fn num(v: f64) -> String {
     }
     format!("{v}")
 }
+
+/// How the segment opens that says which `in` a given body is read under (#993, `{place}#in[f].
+/// bracket`, the flattener's `keys::stood`): the drawing's own bookkeeping, which `public_path`
+/// leaves out.
+pub const STOOD: &str = "#in[";
 
 /// The number of an application in the key a word's use makes (`#17.u0.`, `flatten::keys`): told
 /// from a block's copy (`#17.0.`), which is an index a reader writes.
@@ -321,6 +326,9 @@ fn path_of(name: &str, labels: bool) -> String {
                 },
                 None => {}
             }
+            continue;
+        }
+        if part.starts_with(STOOD) {
             continue;
         }
         if copies.is_empty() {
@@ -491,7 +499,11 @@ pub fn public_words(message: &str) -> String {
             false if said != token => said.to_string(),
             false => String::new(),
         };
-        let unnamed = token.strip_prefix("#s").is_some_and(is_number);
+        // a set written in place, or one of a name's copies written so (`#s166[0]`)
+        let unnamed = token.strip_prefix("#s").is_some_and(|t| match t.split_once('[') {
+            Some((n, copy)) => is_number(n) && copy.strip_suffix(']').is_some_and(is_number),
+            None => is_number(t),
+        });
         if unnamed && out.ends_with('`') && rest[token.len()..].starts_with('`') {
             out.pop();
             out.push_str("the set written here");

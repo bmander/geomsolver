@@ -82,6 +82,55 @@ fn the_march_holds_the_relation_at_every_station() {
     }
 }
 
+/// The four-bar with its rocker `rock` long and its ground `g` unknown, solved so the rocker stands
+/// at 100° from the ground when the crank is at 90°: a point `y` on the rocker pin's trace there,
+/// and the line to it from the rocker's fixed pin.
+fn swung(extra: &str) -> String {
+    format!("unit mm\nuse std\nparam t: Angle over (0deg, 360deg)\nparam g: Length hint(38)\n\
+        in std.front {{\n  a := point\n  d := point hint((38, 0))\n  b := point hint((10, 0))\n  \
+        c := point hint((40, 25))\n  fix((0, 0)) a\n  a level(up) d\n  a distance(g) d\n  \
+        a distance(10) b\n  b distance(35) c\n  c distance(25) d\n  ground := line(a, d)\n  \
+        crank := line(a, b)\n  ground angle(t) crank\n}}\npath := trace(c over t)\n\
+        in std.front {{\n  y := point hint((35, 24))\n  y coincident(t == 90deg) path\n  \
+        s := line(d, y)\n  ground angle(100deg) s\n{extra}}}\n")
+}
+
+/// **A relation at an instant is stated of a point on the trace there.**  The point is tied to the
+/// mechanism through the rocker's fixed pin, which joins its rows to the ones that move, and they
+/// leave it free: only the trace places it.  The ground solves to the closed form's length, at
+/// home and at every station of the march, and each column agrees with a difference.
+#[test]
+fn a_ground_solves_so_the_rocker_stands_at_an_angle_at_an_instant() {
+    // the rocker's pin at (g + 25 cos 100°, 25 sin 100°), 35 from the crank's at (0, 10)
+    let (sin, cos) = 100f64.to_radians().sin_cos();
+    let want = (35f64.powi(2) - (25.0 * sin - 10.0).powi(2)).sqrt() - 25.0 * cos;
+    let mut e = solved(&swung(""));
+    assert!((unknown(&e, "g") - want).abs() < 1e-8, "{} against {want}", unknown(&e, "g"));
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    assert_eq!(d.dof, 0);
+    let f = followed(&e.sketch, "t");
+    let f = f.as_ref().as_ref().expect("followed");
+    assert!(f.singular.is_none() && f.reached() == 360.0);
+    let c = e.map.ent_named("c").unwrap().i();
+    let mut sk = e.sketch.clone();
+    for s in f.stations.iter().step_by(7) {
+        sk.set_x(&s.x);
+        let (got, want_c) = (sk.point_xy(c), closed_c(want, 10.0, 35.0, 25.0, s.at, 1.0).unwrap());
+        assert!((got.0 - want_c.0).hypot(got.1 - want_c.1) < 1e-7, "at {}: {got:?}", s.at);
+    }
+}
+
+/// A chain hung off the mechanism is set aside whole, and what it ties to is still the trace's:
+/// a second point, square to the first line at the trace's point, changes nothing.
+#[test]
+fn a_chain_tied_to_the_trace_is_no_part_of_the_motion() {
+    let e = solved(&swung(""));
+    let more = solved(&swung("  z := point hint((30, 34))\n  w := line(y, z)\n  w perpendicular s\n  \
+        length(8) w\n"));
+    assert!((unknown(&e, "g") - unknown(&more, "g")).abs() < 1e-8);
+}
+
 /// **The contacts' Jacobians are their derivatives**: a point held on the curve, a line tangent to
 /// it and a circle osculating it, each column against a central difference of the residuals —
 /// the place, the rod, and what the contact holds.
@@ -134,4 +183,17 @@ fn a_trace_that_cannot_be_lowered_is_refused_naming_why() {
     // nothing reads `t`: the drawing does not move with it
     refused(&passing().replace("ground angle(t) crank", "ground angle(30deg) crank"),
             "nothing the drawing states reads `t`");
+}
+
+/// **A round no plane holds is refused and stops nothing**: `peaucellier.sv` with its `use std`
+/// deleted stands in no plane, its orbit E060, and the row putting the crank pin on that orbit is
+/// read for no numbers — the document's faults are listed, where the march once panicked on it.
+#[test]
+fn a_circle_no_plane_holds_is_read_by_no_march() {
+    let src = include_str!("../../examples/peaucellier.sv");
+    let without = src.replacen("use std\n", "", 1);
+    assert_ne!(src, without);
+    let e = gcs_core::program::elaborate(&crate::common::parsed::prog_of(&without));
+    let codes: Vec<&str> = e.errors().map(|d| d.code.as_str()).collect();
+    assert!(codes.contains(&"E101") && codes.contains(&"E060"), "{:?}", e.diags);
 }

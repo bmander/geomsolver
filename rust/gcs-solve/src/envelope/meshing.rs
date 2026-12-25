@@ -802,7 +802,7 @@ impl FlankParts {
     fn consts(&self, sk: &Sketch) -> Vec<f64> {
         match self {
             FlankParts::Held(p) => p.consts_at(0),
-            FlankParts::Traced(i) => crate::traced::flank_consts(&sk.traced[*i]),
+            FlankParts::Traced(i) => crate::traced::flank_consts(sk, &sk.traced[*i]),
         }
     }
     fn own_width(&self, sk: &Sketch) -> usize {

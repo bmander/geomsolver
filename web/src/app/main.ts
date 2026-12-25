@@ -71,7 +71,7 @@ import {
 import { closeChooser, onChoose, onContextMenu, onWays } from './choose.js';
 import { editValue, onDimension, onExtent, onRound } from './dimbox.js';
 import { bindProgramPanel, goToSource, onSide, openDrawing, openSide, refreshProgram,
-  resetProgramFiles, saveFile, showClaims, showStatementFor, toggleProgramPanel }
+  resetProgramFiles, saveFile, showSolvedWarnings, showClaims, showStatementFor, toggleProgramPanel }
   from './program.js';
 import { OutlinePane } from './outline.js';
 import { refresh, refreshHeld, refreshStatus } from './lists.js';
@@ -754,6 +754,7 @@ view.onBuilds = (rows) => { buildBar.update(rows); outline.paint(); };
   counts: () => view.box3d.counts(),
 };
 view.onClaims = showJudging;
+view.onWarnings = showSolvedWarnings;
 view.onScenarios = (ss, ms) => { showScenarios(ss, ms); refreshScenarioCard(view); };
 view.onScenarioView = () => refreshScenarioCard(view);
 bindScenarioCard(view);

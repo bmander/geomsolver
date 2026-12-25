@@ -1008,10 +1008,10 @@ fn leg_part(sk: &Sketch, station: &[EntRef], leg: &Leg, alone: bool, tol: f64)
 
 /// **Where one link meets the next** (#243 L4): leg `to`'s part started where leg `from`'s
 /// stands, each entity of its station (`FamilyLeg::ents`, paired by name) put where its twin in
-/// the other is — a point at the same place in space, a plane in the same pose, a radius the
-/// same — so the next link's first station is solved from the last one's, and the branch the
-/// drawing chose on the first link is the one carried along the chain.  Fixed parameters are
-/// left as they stand: what the part holds is the drawing's.
+/// the other is — a point at the same place in space, and its lift on it, a plane in the same
+/// pose, a radius the same — so the next link's first station is solved from the last one's, and
+/// the branch the drawing chose on the first link is the one carried along the chain.  Fixed
+/// parameters are left as they stand: what the part holds is the drawing's.
 fn carry_over(from: &LegPart, to: &mut LegPart, pairs: &[(EntRef, EntRef)]) {
     // each pair as the parts have it, read before either is written
     let pairs: Vec<(EntRef, EntRef)> = pairs.iter()
@@ -1070,6 +1070,14 @@ fn carry_over(from: &LegPart, to: &mut LegPart, pairs: &[(EntRef, EntRef)]) {
                     }
                 }
             }
+        }
+    }
+    // a point drawn in a plane is read in space by its lift, which is no entity to pair: stood on
+    // its point again, or the solve that brings it there turns a frame free to turn (a rated one)
+    for k in 0..b.lifts.len() {
+        let (p, xs) = (b.lifts[k].point as usize, b.lifts[k].x);
+        for (x, v) in xs.into_iter().zip(b.world_point(p)) {
+            set(b, x, v);
         }
     }
 }

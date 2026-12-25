@@ -57,13 +57,13 @@ pub use solids::{
     FaceLoop, FaceE, Length, SolidRequirement, SolidClaim, SolidBearing, Sweep,
     DerivedE, Extent, Roll, Sense, SolidDef, SolidE, EnvelopeE,
     Ease, Flank, Held, MeshingE, SetKind, SetShape, SurfaceE, TracedE,
-    MotionDef, MotionE, station_prefix, FamilyLeg, Leg, objects, Given, GIVEN_FACE,
+    MotionDef, MotionE, station_prefix, FamilyLeg, Leg, objects, Given, GIVEN_FACE, Stand,
 };
 pub use region::{Member, RegionShape, RegionTerm, TermNumber, FaceRef, Named, Target};
 pub use solid_eval::{End, Way, turn_between, turn_of};
 pub use construction::{ThreePointArc, three_point_arc};
 pub use turns::{Turn, Mirror, Images, Derivation, Tie};
-pub use bindings::{Binding, Bound};
+pub use bindings::{Binding, Bound, Naming};
 pub use duals::{Dual, Move, Moves, Toward};
 pub use set_uses::SetUse;
 pub use rates::{RateRow, RateWord};
@@ -119,6 +119,17 @@ pub const HELD_R: u8 = 3;
 pub enum MeshedKey {
     Deflection { scenario: usize, at: usize, along: EntRef },
     Measure(usize),
+}
+
+/// **What a held mesh was made from** (`Sketch::meshed`): the drawing's parameters where it was
+/// made and how many times a reading's size it is, the mesher being the same bits on any number of
+/// threads; and a digest of what came of it, so one that does not come again is known.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeshedFrom {
+    pub key: MeshedKey,
+    pub at: Vec<f64>,
+    pub coarser: f64,
+    pub digest: u64,
 }
 
 #[derive(Default, Debug)]
@@ -572,13 +583,17 @@ impl Sketch {
     }
 }
 
-// Object file schema.
+// Object file schema.  `meshed` is written as what each was made from (`Sketch::meshed_from`),
+// beside the drawing, and meshed again where it is read (`Sketch::mesh_from`).
 crate::record!(Declared { dim, seed });
 crate::record!(HeldNumber { param, dim, reads });
+crate::record!(MeshedFrom { key, at, coarser, digest });
+crate::choice!(MeshedKey { Deflection { scenario, at, along }, Measure(a0) });
 crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs, splines, frames, lifts,
     duals, set_uses, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
     solid_claims, solid_bearings, on_faces, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
     orientations, placements, free_vars, ties, held, rates, carried, spline_traced, walked_back, reversed,
     rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,
-    hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid;
-    caches, presentation, meshed_at, meshed, field_surfaces, field_meshing, standing });
+    hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid,
+    meshed_at;
+    caches, presentation, meshed, field_surfaces, field_meshing, standing });

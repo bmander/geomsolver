@@ -69,7 +69,9 @@ boundary being edited read as it stands
 
 ## An edge's gap is measured as a reader measures it
 
-**Gate:** `swept_tube::the_crossed_members_combine`.
+**Gate:** `swept_tube::the_crossed_members_combine`,
+`measured_gaps::a_poles_edge_stands_off_its_vertex_as_measured`,
+`measured_gaps::a_poles_edge_laid_again_is_measured`.
 
 **An edge's gap is measured as a reader measures it** (`Brep::measure_tolerances`, read as
 `standing`: 64 places, the knots and the ends, and halfway between each two). The gate is
@@ -79,6 +81,13 @@ within a thousandth of its volume, and the three held to `|A ∪ B| + |A ∩ B| 
 B| = |A| − |A ∩ B|` to 1e-7 (they agree to 3e-9). At the kernel's own tolerance, a billionth of the
 size, five hundred times finer than the sheets are fitted, they are refused: the runner asks at the
 sweep's (brep-bench's `Tumble::tolerance`).
+
+A pole's edge is measured so too, its surface against its vertex: a file's sheet may collapse to its
+pole only within the file's tolerance, and `check` reads that gap. One
+`Brep::close_poles` lays or moves (a Boolean closing its pieces) is measured as it is laid, and keeps
+the larger of what it held. Read from a file, it is held to the
+uncertainty that file states (or `1e-7 (1 + size)`, what the reader takes for one place, where that is
+more or none is stated); a pole farther off is refused there (`step_read::sound`).
 
 ## A profile's loop that is one periodic spline is read round
 
@@ -923,6 +932,23 @@ known only across the tangency, 1.03e-5 from the vertex, which the edge's tolera
 exported, the gap read 9e-16 more than it was measured and the export was refused (slow tier,
 `benchy::the_band_with_two_of_its_rims_rounded_is_exported`). A solid moved back from so far that the
 rounding out there passes the allowance where it lands is not covered.
+
+## A profile turned about a line off its plane is its meridian turned, or its sheets carried
+
+**Gate:** `turned_off_plane::a_section_turned_about_a_line_off_its_plane_sweeps_its_volume`,
+`turned_off_plane::a_section_is_built_clear_of_the_plane_across_and_refused_from_where_it_touches`,
+`turned_off_plane::a_splines_poles_past_the_plane_refuse_nothing`.
+
+`build::carried` of a turn (`turned`, #49 item 8). Each circle about the axis meets the profile's
+plane in two points or none, mirror images in the plane through the axis square to the profile's, so
+a profile clear of that plane is swept by each circle once and its sweep meets itself nowhere. One
+that crosses the plane is refused, and one that touches it (its wall there leaves along its own end),
+read off its edges exactly and a spline by its poles, halved until they decide (`spline_reach`); so
+is a profile square to the axis, which sweeps no volume. Through part of a turn the solid is the
+profile's edges carried (`ruled`, a screw of no advance), its two ends the profile where it starts and
+stops. Through a whole one it is the meridian revolved: a line level, along the axis or in one plane
+with it stays a line; any other is `turned::Line`, a hyperbola's stretch; an arc is a sharp circle's
+`turned::Rim`. A spline through a whole turn is refused by name.
 
 ## A sliver its tolerances cannot orient turns no way
 

@@ -7,7 +7,7 @@
 use super::*;
 use crate::constraints::{tangency_at, Touch};
 use crate::model::EntKind;
-use crate::syntax::{Arg, Chained, Fall, OpArg, RelationForm, Seg, MARKER};
+use crate::syntax::{Arg, OpArg, RelationForm, Seg, MARKER};
 
 /// One side of a corner as its declaration has it: where that stands in the walk's output, its
 /// kind, and the end the chain passes through.
@@ -15,12 +15,6 @@ struct Side {
     at: usize,
     kind: EntKind,
     slot: usize,
-}
-
-/// Whether a statement is a worded joint that threads (`-> tangent`).
-fn threaded(c: Chained) -> bool {
-    matches!(c, Chained::Joint | Chained::Close
-        | Chained::Member { fall: Fall::Joint | Fall::Close, .. })
 }
 
 impl Walk<'_> {
@@ -52,7 +46,7 @@ impl Walk<'_> {
             let [a, b, run @ ..] = &w.ops[..] else { continue };
             let word = w.word.text.clone();
             let corner = word == MARKER;
-            if !corner && !(word == "tangent" && w.args.is_empty() && threaded(st.chained)) {
+            if !corner && !(word == "tangent" && w.args.is_empty() && st.chained.threads()) {
                 continue;
             }
             let (a, b, sc, span) = (a.clone(), b.clone(), sc.clone(), w.word.span);
@@ -79,11 +73,8 @@ impl Walk<'_> {
             let Some(&(.., p, q)) = met.iter().rev().find(|m| (m.0, m.1) == (x, y)) else {
                 continue;
             };
-            let Some(t) = tangency_at(p, q) else {
-                self.err(Code::E040, span, "`tangent` does not join an arc to an arc at a corner: \
-                    they already meet there, and there is no regular form left to state".to_string());
-                continue;
-            };
+            // two with ends always have a form (`EntKind::ends`): a line's, or a round's
+            let Some(t) = tangency_at(p, q) else { continue };
             let StmtKind::Relation(r) = &mut self.out[i].0.kind else { continue };
             let RelationForm::Written(w) = &mut r.form else { continue };
             w.word.text = t.word.to_string();

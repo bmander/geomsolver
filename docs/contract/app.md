@@ -74,8 +74,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
     a definition's text is read again in the unit it lands in, and where that changes the figure
     each expression that comes to a plain number is given the unit it was read in, if the figure
     stands with it so in a document of its own unit and every expression still comes to what it
-    was or to a length (`edit/paste.rs`, `stated`): a traced body's numbers are not checked for
-    dimension, so `angle(45)` and the 2 of `t / 2` are kept from being lengths there.  A curve no call says apart from its drawing (a free curve,
+    was or to a length (`edit/paste.rs`, `stated`), so `angle(45)` and the 2 of `t / 2`
+    are kept from being lengths.  A curve no call says apart from its drawing (a free curve,
     an envelope, a followed point) is left out of the copy and counted (`Clip::left`), and a cut
     does not take it.  `tests/paste_curves.rs` is the gate, and `app.test.ts`'s `a traced curve is
     pasted with the component it is traced by, into another unit too`.
@@ -110,7 +110,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
     derives from it (`a_part_keeps_its_owners_rows`); the fields come back from JSON
     (`a_documents_structure_survives_its_json`).
 - **Delete takes everything selected** that has a statement of its own (`edit::remove`): what a
-  component or a block made stays, counted in `Edit::kept`, and the rest goes — so a band swept
+  relation's use of a word made — the private line `m flush(d) n` draws — goes with that relation,
+  as any row of it does (#108, `remove::used_by`, `deleting_what_a_word_made_takes_the_statement`);
+  what a component or a block made stays, counted in `Edit::kept`, and the rest goes — so a band swept
   over the drawing that also caught `std`'s datums deletes the drawing, and the status line says
   what stayed.  Refused, saying why, only when nothing would go.  The key and Edit ▸ Delete are
   one function (`main.ts`'s `deleteSelection`): the focused constraint, else the drawing's
@@ -145,8 +147,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   elsewhere was there before the gesture).  A body word written is named in the file's `use
   std.solids` ([0.206], `edit::append::imported`: grown, or a line of its own).  A hole loop that
   is not one circle is written as a
-  face first: **a face is a hole as it stands** (`holes: h`, its outer loop; one holed itself, or
-  declared after, is E080).  `edit::remove` dooms a body word or a sweep naming a gone solid.
+  face first: **a face is a hole as it stands** (`holes: h`, its outer loop; one holed itself is
+  E080).  `edit::remove` dooms a body word or a sweep naming a gone solid.
   Fresh names pass every bound name (`taken_names`).  `tests/edit_solids.rs` is the gate.
   **The region under the cursor** is `overview::region::region_at` (FFI `gcs_elab_region_json`,
   `Document.regionAt`): the graph of a plane's drawn edges joined **by shared point identity**
@@ -186,9 +188,10 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
 - **Revolve** (#162 F3): `Revolution`'s `about:` takes an **axis** lying in the face's plane as well
   as a line drawn there (`SolidDef::Revolve::axis` an `EntRef`; every reader goes through
   `Sketch::revolve_axis`, the axis in the profile plane's coordinates, `None` off the plane, within
-  `AXIS_IN_PLANE`).  `build_solid` refuses E081 only what it can judge (`axis_may_lie_in`: the
-  plane's own axes pass; an axis and plane wholly held are read now); one the solve places is
-  refused where evaluated.  The `revolve` tool (`q`) washes a region; its click waits
+  `AXIS_IN_PLANE`).  `build_solid` judges only what it can (`axis_may_lie_in`: the plane's own axes
+  pass; an axis and plane wholly held are read now).  A line or an axis off the plane makes the
+  region the set says ([0.341], sets.md), and one held square to it is E081 (`square_to`); one the
+  solve places is judged where evaluated.  The `revolve` tool (`q`) washes a region; its click waits
   (`SketchView.pendingRevolve`) for a click on a line or axis (lit under the pointer), or takes one
   already selected, and writes face, `solid(std.solids.Revolution(f, about: …))` (a whole turn) and
   with a body `union` (⌥ `cut`) as one splice (`edit::revolve`, shared with `extrude` by
@@ -600,7 +603,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   sheet's annotations and `dimensions` draw what they name.  The V-twin's assembly draws its own
   two numbers, not the ~290 of the parts it imports; opening `components/cylinder.sv` draws the
   cylinder's.  A module with no drawing of its own is vocabulary (`std.shapes.Hex`,
-  `hardware.BoltPattern`), drawn where the document calls it.  `tests/callout.rs`'s
+  `hardware.BoltPattern`), drawn where the document calls it.  **A named set's number is the set's
+  own** the same way (#108): the rows a point put on `ball` states are `elsewhere`, set where the
+  relation is stated (`relations::constrain`, `Used::unnamed`), so ten points on it are not ten
+  radii.  A number the statement writes is its own and drawn: of a set written in place, of a
+  distance from a set, a defined word's argument
+  (`a_named_sets_number_is_drawn_for_no_use_of_it`).  `tests/callout.rs`'s
   `a_part_is_dimensioned_in_its_own_file` is the gate.
 - One straight dimension figure, `Pen::linear`, draws them all: it measures along a *given*
   direction, puts a head where each point falls on that line and runs an extension line out to
@@ -847,6 +855,14 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   the drawing hides the scenario until the edit settles and the worker reads it again — a drag
   too, read again where it is let go (`endGesture` asks `readBehind`, as `afterEdit` does), so
   the picture never comes back as it stood before the drag.
+- **What is warned of the solved drawing** is said by a worker (#993; `app/solved-warnings.ts`,
+  `program::solved_warnings`): the warnings `solventc` says after its solve (W113, W118, W119,
+  W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
+  and at the release of a drag (`readBehind`), never during one, and only where one could be said
+  (`program::may_warn`, read off the drawing with no solid made).  Listed after the document's own
+  diagnostics in the program panel, each at its statement; taken down when the drawing or its pose
+  changes, till the new answer comes.  A warning of the solved drawing belongs in
+  `program.rs`'s `warnings`, which both front ends read.  Gate: `solved-warnings.test.ts`.
 - **The timeline** (#398 L, [0.146]; `app/timeline.ts`, `SketchView.instant`, `showInstant`):
   a row per declared parameter in the viewport's lower left, its interval a slider whose solid
   part is what the march reached, hatched past it, the singular instant marked with the core's

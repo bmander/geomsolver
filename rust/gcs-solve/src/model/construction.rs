@@ -125,10 +125,21 @@ impl Sketch {
 
     /// Draw point `p` in spatial frame `f`'s chart (#383): its three numbers, `x` along `f.u`, `y`
     /// up and `z` out, the third given with every point in space's (`give_place`).  A membership
-    /// and not a constraint: nothing moves, and its lift reads the chart (`lift_point`).
+    /// and not a constraint: nothing moves, and its lift reads the chart (`lift_point`).  A point a
+    /// moving frame holds (`draw_held`) is drawn so in a plane's chart too.
     pub fn draw_in_chart(&mut self, p: usize, f: usize) {
-        debug_assert!(self.frames[f].chart.as_ref().is_some_and(|c| !c.planar));
+        debug_assert!(self.frames[f].chart.is_some());
         self.points[p].chart = Some(f as u32);
+    }
+
+    /// **A point frame `f` holds** (#398 F), minted at `at` along its u, up and out, lifted: what a
+    /// frame the drawing moves carries of a point it is tied to.  The frame need not be spatial:
+    /// its three axes are read as a plane's normal is.
+    pub fn draw_held(&mut self, at: [f64; 3], f: usize, name: &str) -> usize {
+        let p = self.point3(at, false, name);
+        self.draw_in_chart(p, f);
+        self.lift_point(p);
+        p
     }
 
     /// **Point `e` in space put on the circle about `c` through `s`** (#363 S6): moved along the

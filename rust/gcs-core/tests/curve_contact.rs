@@ -13,7 +13,7 @@ use crate::common::parse;
 const INVOLUTE: &str = "\
 use std
 component Involute(c: circle, phase: Angle, u: Angle) {
-  p := point(x: c.center.x + c.r * (cos(u + phase) + u * pi / 180 * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u * pi / 180 * cos(u + phase)))
+  p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 in std.front {
 o := point
@@ -30,13 +30,13 @@ const UNWIND: &str = "\
 use std
 component Unwind(c: circle, datum: line, phase: Angle, u: Angle) {
   t := point hint((c.center.x + c.r * cos(u + phase), c.center.y + c.r * sin(u + phase)))
-  p := point hint((c.center.x + c.r * (cos(u + phase) + u * pi / 180 * sin(u + phase)), c.center.y + c.r * (sin(u + phase) - u * pi / 180 * cos(u + phase))))
+  p := point hint((c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase))))
   rad := line(c.center, t)
   s := line(t, p)
   t coincident c
   rad perpendicular s
   datum angle(u + phase) rad
-  t distance(c.r * u * pi / 180) p
+  t distance(c.r * u / 1rad) p
 }
 in std.front {
 o := point
@@ -221,7 +221,8 @@ fn the_contacts_are_operators() {
         .sketch
         .user_constraints()
         .iter()
-        .map(|c| gcs_core::io::describe_with(c, &|x| e.map.name_of(x).cloned()))
+        .map(|c| gcs_core::io::describe_with(c, e.map.word_of(c.id),
+                                             &|x| e.map.name_of(x).cloned()))
         .collect();
     assert!(said.iter().any(|s| s == "inv tangent l"), "{said:?}");
     assert!(said.iter().any(|s| s == "inv curvature osc"), "{said:?}");
