@@ -8,12 +8,13 @@ use gcs_core::{
 };
 
 fn document() -> program::Elaborated {
-    let source = include_str!("fixtures/solid_issue51/view_layout_0.legacy");
-    let (p, errors) = crate::common::parse_legacy(source);
+    let source = include_str!("fixtures/solid_issue51/view_layout_0.sv");
+    let (p, errors) = crate::common::parse(source);
     assert!(errors.is_empty());
     let mut e = program::elaborate(&p);
     assert!(e.ok());
     assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    crate::common::pictures::view(&mut e, "result", "front");
     e
 }
 fn frame(basis: Basis) -> PageFrame {

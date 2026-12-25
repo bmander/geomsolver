@@ -33,11 +33,9 @@ pub enum Operation {
     Chain(syntax::NamedChain),
     Relation(Relation),
     Branch(syntax::Branch),
-    Style(syntax::StyleRule),
     Unit(Name),
     SolidRel(syntax::SolidRel),
     ClaimOver(ClaimOver),
-    Derived(syntax::DerivedDecl),
     /// `k minimizes …` (#121): its curve, resolved, and its integrands as text over
     /// `p.x`, `p.y`, `t.x`, `t.y`.
     Minimize(syntax::Minimize),
@@ -199,10 +197,8 @@ impl Statement {
                 word: r.word, along: r.along, used: r.used, space: r.space, initially: r.initially,
             }),
             S::Branch(b) => Operation::Branch(b),
-            S::Style(s) => Operation::Style(s),
             S::Unit(n) => Operation::Unit(n),
             S::SolidRel(r) => Operation::SolidRel(r),
-            S::Derived(d) => Operation::Derived(d),
             S::Minimize(m) => Operation::Minimize(m),
             S::Measured(m) => Operation::Measured(m),
             S::Scenario(sc) => Operation::Scenario(sc),
