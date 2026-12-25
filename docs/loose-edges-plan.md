@@ -39,7 +39,8 @@ measured off"). These places beside it do not follow it yet:
   suite (1,357 tests). Its slow tests have not been run.
 - Step 3 divides by the sine. The trial stops at 0.0175, 57 times the gap, which would make 0.153 mm into
   8.7. **I recommend refusing by name below a sine of 0.1**, ten times the gap.
-- Step 6's limit in the trial is twice the file's gap. It records the gap measured, not the limit.
+- Step 6 records the gap measured. The trial believes one of up to twice the file's gap: the edge's own,
+  and that of the loosest file edge at either end, since a cut's edge runs off its sheet at such a corner.
 
 ## What was measured
 
@@ -52,8 +53,9 @@ measured off"). These places beside it do not follow it yet:
 | 75 | builds, checks | −0.0006 |
 | 70 | builds, checks | −0.0010 |
 | 60 | builds, checks | 0.0008 |
+| 65, 50, 30 | builds, checks | 0.0006, 0.0041, −0.0023 |
 | 20 | builds, checks | −0.0226 |
-| 65, 50, 30 | builds, **fails `Brep::check`** | 0.0006, 0.0041, −0.0023 |
+| 10 | builds, checks | −0.0212 |
 | 85, 40, 69.9, 70.1, 70.5 | refused, as today | |
 
 Before step 1 these sums were off by up to 2.26 mm³. **That was the measuring, not the solids.**
@@ -90,15 +92,14 @@ they do not test step 3; that needs a leaning tool.
 
 ## Open
 
-1. 65, 50 and 30 fail the check on edges ending at a loose corner.
-2. 85 traces one meeting twice. 40 and the heights beside 70 have not been looked at.
-3. z = 20's 0.023 mm³, ten times the others, is not explained.
+1. 85 traces one meeting twice. 40 and the heights beside 70 have not been looked at.
+2. The 0.02 mm³ at z 20 and 10, several times the others, is not explained.
 
 ## The order
 
 1. **Step 1**, a fault of its own: it is wrong on main without any cut.
 2. **Step 2**, which widens nothing: it moves a point from near the plane onto it.
-3. Steps 3 to 6 with the check on pieces, held to the small bodies, once 65, 50 and 30 pass. They work
+3. Steps 3 to 6 with the check on pieces, held to the small bodies. They work
    on one corner together, so I expect them to be one change.
 
 This is a bug fix under an existing rule. The sine bound is the one number here
