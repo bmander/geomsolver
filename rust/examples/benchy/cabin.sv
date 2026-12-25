@@ -98,8 +98,8 @@ component Arched(middle: point, r: Length, first: line, last: line, foot: Length
   d := point hint((middle.x - r, middle.y))
   middle distance(-foot, along: v) a
   middle distance(-foot, along: v) b
-  outline := (sill := line(a, b)) -> (leading := line(b, c)) -> tangent ->
-    radius(r) (head := arc(center: middle, start: c, end: d)) -> tangent -> (trailing := line(d, a)) -> close
+  outline := (sill := line(a, b)) -> (leading := line(b, c)) -> tangent
+    radius(r) (head := arc(center: middle, start: c, end: d)) -> tangent (trailing := line(d, a)) -> close
   leading parallel last
   trailing parallel first
 }
@@ -146,7 +146,7 @@ component Chimney() {
     cap_high := fix((cap_r, chimney_height)) point
     in_c := point hint((3.33, 6.12))
     rim_c := fix((cap_r - chimney_round, chimney_height - cap + chimney_round)) point
-    side := (low := line(foot, foot_edge)) -> (flank := line(foot_edge, neck)) -> tangent ->
+    side := (low := line(foot, foot_edge)) -> (flank := line(foot_edge, neck)) -> tangent
       radius(chimney_round) (under := arc(center: in_c, start: neck, end: turn, sense: cw)) ->
       (rim := arc(center: rim_c, start: turn, end: cap_low)) ->
       (cap_side := line(cap_low, cap_high)) -> round(r: chimney_round) -> (top := line(cap_high, head)) ->

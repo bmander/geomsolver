@@ -309,8 +309,9 @@ came from.
   its two links share a boundary point, threaded left-to-right (`p1 → p2`; `start → end`, CCW),
   and its absence says they do not — `->` alone is the plain corner (`to` is retired into it),
   `-> tangent` a corner also tangent there, and a bare word states the relation and welds nothing.
-  A joint may state *several* relations (`-> equal angle(30deg)`), the marker on either side or
-  both; the run ends at the first word opening the next link, so fixity sorts them.  A doomed word
+  A joint may state *several* relations (`-> equal angle(30deg)`), its marker once and before them
+  — one after them is refused with what to write ([0.338], #76, `Parser::second_marker`,
+  `chain::a_joints_marker_stands_once_before_its_words`); the run ends at the first word opening the next link, so fixity sorts them.  A doomed word
   splices out where it stands (`Chained::Member`); for a whole joint doomed at once each member
   carries the joint's written word count and one-word doom (`of`, `fall`, `out_of`) and
   `edit::doomed_splices` composes the single splice for `remove` and `reconcile` alike, and

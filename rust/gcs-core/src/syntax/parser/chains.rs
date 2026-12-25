@@ -647,6 +647,19 @@ impl<'a> P<'a> {
         Some((joints, close, open))
     }
 
+    /// **A joint's `->` stands once, before its words** ([0.338], #76): one standing after them,
+    /// `A equal -> B` or `A -> equal -> B`, is refused with what to write, and stepped over.
+    /// Whether one stood here; `*hi` follows it.
+    fn second_marker(&mut self, hi: &mut usize, said: &str) -> bool {
+        let stands = self.peek() == Some(&Tok::Arrow);
+        if stands {
+            self.fail(&format!("a joint's `->` stands once, before its words: `-> {said}` (spec §6.6)"));
+            self.i += 1;
+            *hi = self.prev_hi();
+        }
+        stands
+    }
+
     /// `round(r: R)` or `(k := round(r: R))` at a threaded joint (#576), where one stands —
     /// `Some(None)` where none does, and `None` where one could not be read.  Its parentheses hold
     /// its one number, the radius, labelled `r:` or not — the dimension its `radius` states.
@@ -705,8 +718,8 @@ impl<'a> P<'a> {
     }
 
     /// The run of words at one joint, each stating a relation there, up to a word that opens
-    /// the next link or a far-side marker (which threads the joint, `*thread`); `*hi` follows
-    /// the last marker or word taken.
+    /// the next link; `*hi` follows the last word taken.  A `->` standing after a word is refused
+    /// and read as the joint's own (`*thread`), so one mistake is one message.
     fn joint_words(
         &mut self,
         thread: &mut bool,
@@ -737,14 +750,12 @@ impl<'a> P<'a> {
             self.retired_within(&w)?;
             words.push((w, args, Span::new(lo, self.prev_hi())));
             *hi = self.prev_hi();
-            // the marker may stand on either side of the words, or both — `A -> equal -> B`
-            // is the one joint `A -> equal B` is — and any marker threads.  Read beside its
-            // word, before the line break, so a continuation onto the next line never picks
-            // up a marker that was written to start a statement there
-            if self.peek() == Some(&Tok::Arrow) {
+            // read beside its word, before the line break
+            let said: Vec<String> = words.iter()
+                .map(|(w, a, _)| if a.is_empty() { w.clone() } else { format!("{w}(…)") })
+                .collect();
+            if self.second_marker(hi, &said.join(" ")) {
                 *thread = true;
-                self.i += 1;
-                *hi = self.prev_hi();
                 break;
             }
             // a line ending in a joint word continues its chain onto the next
