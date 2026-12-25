@@ -27,6 +27,7 @@
 //! knows the solver or Solvent; the compiler holds that line.
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments, clippy::type_complexity)]
 #[doc(hidden)] pub mod util;
+pub(crate) mod census;
 #[doc(hidden)] pub mod error;
 #[doc(hidden)] pub mod geom;
 #[doc(hidden)] pub mod blend;

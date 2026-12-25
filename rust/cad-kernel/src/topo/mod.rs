@@ -1048,7 +1048,7 @@ impl Brep {
     /// non-degenerate edge used twice, once each way, and every degenerate one once. An edge used
     /// as often each way, more than once, is a `Kind::NotManifold` refusal (`NOT_MANIFOLD` opens
     /// what it says); one used more often one way, or never, is `Kind::Open` (`OPEN`).
-    pub fn check(&self,tol: f64) -> Result<(),super::KernelError> { self.check_settled(tol,&[]) }
+    pub fn check(&self,tol: f64) -> Result<(),super::KernelError> { self.check_settled(tol,&[])?; crate::census::solid(self); Ok(()) }
 
     /// The same boundary less every edge no face uses and every vertex no edge does, the rest
     /// numbered again in order: what faces glued away inside a solid leave (`boolean::glued`
