@@ -307,11 +307,13 @@ fn copy_members(vals: &Vals, from: &str, to: &str, sub: &mut BTreeMap<String, Af
     }
 }
 
-/// Whether a prefix ends in a block copy's segments, `…#<statement>.<copy>.`.
+/// Whether a prefix ends in a block copy's segments, `…#<statement>.<copy>.`, or in those of a
+/// word's application, `…#<statement>.u<n>.`: neither is an instance's.
 fn is_copy_prefix(p: &str) -> bool {
     let mut segs = p.trim_end_matches('.').rsplit('.');
     let copy = segs.next().unwrap_or("");
     let block = segs.next().unwrap_or("");
+    let copy = crate::vocab::application_of(copy).unwrap_or(copy);
     !copy.is_empty()
         && copy.bytes().all(|b| b.is_ascii_digit())
         && block.starts_with('#')

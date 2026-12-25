@@ -45,7 +45,7 @@ fn written_as(sk: &Sketch, names: &SourceMap, name: &str) -> Option<u32> {
     }).min().map(|(_, id)| id)
 }
 fn under(name: &str, prefix: &str) -> bool {
-    name == prefix || name.strip_prefix(prefix).is_some_and(|s| s.starts_with('.') || s.starts_with('['))
+    crate::vocab::reaches(name, prefix)
 }
 fn entities(model: Model<'_>, path: &str) -> Vec<EntRef> {
     if model.names.is_private_path(path) { return Vec::new(); }

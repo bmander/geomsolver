@@ -244,27 +244,95 @@ pub fn num(v: f64) -> String {
     format!("{v}")
 }
 
+/// The number of an application in the key a word's use makes (`#17.u0.`, `flatten::keys`): told
+/// from a block's copy (`#17.0.`), which is an index a reader writes.
+pub fn application_of(part: &str) -> Option<&str> {
+    part.strip_prefix('u').filter(|n| is_number(n))
+}
+
+fn is_number(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Internal block identity is not part of a drawing reference. `#statement.copy.name`
-/// becomes `name[copy]`, which survives inserting or reordering unrelated statements; a copy
-/// holding a copy is named by the inner one (`#3.0.#7.1.drill` is `drill[1]`), as an index is
-/// written once.  The name a solid's faces are routed by too (`SolidE::written`, #760).
+/// becomes `name[copy]`, which survives inserting or reordering unrelated statements; a copy of a
+/// block within a block's copy has an index of each, the outermost first (`#3.0.#7.1.drill` is
+/// `drill[0][1]`, [0.322]).  A word's application on the way (`#17.u0.`) is no block and adds
+/// none; where nothing else does, its number is the index (`#17.u1.filled` is `filled[1]`).  The
+/// name a solid's faces are routed by too (`SolidE::written`, #760).
 pub fn public_path(name: &str) -> String {
-    let block = |part: &str| part.strip_prefix('#')
-        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+    let block = |part: &str| part.strip_prefix('#').is_some_and(is_number);
     let mut parts = name.split('.');
     let mut path = Vec::new();
-    let mut index = None;
+    let (mut copies, mut applied) = (Vec::new(), None);
     while let Some(part) = parts.next() {
         if block(part) {
-            index = parts.next();
+            match parts.next() {
+                Some(k) => match application_of(k) {
+                    Some(n) => applied = Some(n),
+                    None => copies.push(k),
+                },
+                None => {}
+            }
             continue;
         }
-        path.push(match index.take() {
-            Some(k) => format!("{part}[{k}]"),
-            None => part.to_string(),
-        });
+        if copies.is_empty() {
+            copies.extend(applied);
+        }
+        applied = None;
+        let mut said = part.to_string();
+        for k in copies.drain(..) {
+            said.push_str(&format!("[{k}]"));
+        }
+        path.push(said);
     }
     path.join(".")
+}
+
+/// Whether the public path `name` is `asked` or something under it: `cyl` reaches `cyl.pivot.x`,
+/// and `drill`, written without an index, each copy (`drill[1]`, `drill[0][1]`).  Some of a nested
+/// copy's indices name nothing: `drill[1]` never reaches `drill[1][0]` ([0.322]).
+pub fn reaches(name: &str, asked: &str) -> bool {
+    name.strip_prefix(asked).is_some_and(|r| r.is_empty() || r.starts_with('.')
+        || (r.starts_with('[') && !asked.ends_with(']')))
+}
+
+/// **An index short of a nested copy's** ([0.322]): where a name of `asked` has fewer indices than
+/// the blocks it is made in, or more, what a refusal says of it, each copy among `names` (public
+/// paths) by its full name.  `None` where that is not what is wrong with it.
+pub fn misindexed<'n>(asked: &str, names: impl Iterator<Item = &'n str>) -> Option<String> {
+    let names: Vec<&str> = names.collect();
+    // each name's first index: `row[0].hole[1]` is wrong at `row` or at `row[0].hole`
+    asked.match_indices('[').filter(|(at, _)| !asked[..*at].ends_with(']'))
+        .find_map(|(at, _)| misindexed_at(asked, at, &names))
+}
+
+/// `misindexed` of the name whose indices begin at `at`.
+fn misindexed_at(asked: &str, at: usize, names: &[&str]) -> Option<String> {
+    let name = &asked[..at];
+    let step = |s: &str| at + s[at..].find('.').unwrap_or(s.len() - at);
+    let depth = |s: &str| s[at..].matches('[').count();
+    let head = &asked[..step(asked)];
+    let mut copies: Vec<&str> = Vec::new();
+    for n in names.iter().filter(|n| n.strip_prefix(name).is_some_and(|t| t.starts_with('['))) {
+        let copy = &n[..step(n)];
+        if !copies.contains(&copy) {
+            copies.push(copy);
+        }
+    }
+    let deepest = copies.iter().map(|c| depth(c)).max()?;
+    if copies.iter().any(|c| depth(c) == depth(head)) {
+        return None;
+    }
+    const SAID: usize = 12;
+    let more = copies.len().saturating_sub(SAID);
+    let listed = copies.iter().take(SAID).map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ");
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    Some(match deepest {
+        1 => format!("`{name}` is made in one block and takes one index: {listed}{more}"),
+        n => format!("`{name}` is made in {n} blocks, one within another, and takes an index of \
+                      each, the outermost first: {listed}{more}"),
+    })
 }
 
 /// **A face's key as a reader is told it** (#993 stage 2): its `public_path` — unless it names a
@@ -297,7 +365,7 @@ pub fn given_face(path: &str) -> Option<&str> {
 }
 
 /// **A message with every key in it said by its public path** (#948): each word that is a key
-/// a block made (`#71.0.#7.1.taken.round`, a statement's id and a copy's, then the name) or holds
+/// a block made (`#71.u0.#7.1.taken.round`, a statement's id and a copy's, then the name) or holds
 /// one (`p.#7.1.peg`, a copy's within an instance, #387) said as `public_path` says it
 /// (`taken[1].round`, `p.peg[1]`) — what a kernel names a face by, or a refusal a solid
 /// its name is shared by (`Sketch::solid_said`), shown where the document is read.  A key is `#`,

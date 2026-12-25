@@ -1125,6 +1125,16 @@ fn asked_by(n: &str, asked: &dyn Fn(&str) -> bool) -> bool {
     asked(n) || (n.contains('#') && asked(&crate::program::public_path(n)))
 }
 
+/// **What `asked` names, where the document names nothing there**: nothing, or — an index short of
+/// a nested copy's ([0.322]) — the copies it could have meant.
+pub fn nothing_named(map: &crate::program::SourceMap, asked: &str) -> String {
+    let names: Vec<String> = map.names.values().flatten().map(|n| crate::program::public_path(n))
+        .collect();
+    let why = crate::vocab::misindexed(asked, names.iter().map(String::as_str))
+        .map_or(String::new(), |m| format!(": {m}"));
+    format!("the source names nothing there{why}")
+}
+
 /// **A solid asked about that is not built, said** (#994): for each solid `asked` takes one of the
 /// names of whose evaluation is refused, what refuses it, said under that name — where
 /// `positions_where` reads no measure of it, so a reader asking for `part.volume` is told why

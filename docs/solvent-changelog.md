@@ -4,6 +4,17 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.322] A copy in a copy is named by an index of each block.** `hole` in a `repeat 3 as j` within
+a `repeat 2 as i` is `hole[i][j]`, the outermost block first: in a reference (`line(p[0][2], p[1][0])`,
+`part.far round(r: 1mm) part.hole[1][2]`), in a report, in `--where` and `--solid`, and in an
+exported file. A `cycle` and a `ring` give an index as a `repeat` does, a `when` gives none. Through
+0.318 such a copy was published by its inner index alone, so `hole[0]` stood for one hole of each
+outer copy: a `repeat` over the faces of a body with six holes made three copies for them,
+`part.hole[1]` in a round took two, a point was reported by its internal key, and no reference
+reached one copy. `hole[1]` for such a name is now **E101**, listing the names, and `part.hole` is
+still every copy's. An instance a copy holds is reached with the index of what it repeats,
+`row[1].hole[2]`, which was published and could not be written.
+
 **[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
 std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is

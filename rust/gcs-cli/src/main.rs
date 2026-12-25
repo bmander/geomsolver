@@ -1266,7 +1266,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let unanswered = rows.is_empty() && values.is_empty();
             let refused = refused_where(&sk, &e, q, unanswered);
             if unanswered && refused.is_empty() {
-                println!("  where {q}: the source names nothing there");
+                println!("  where {q}: {}", report::nothing_named(&e.map, q));
             }
             unmeasured |= !refused.is_empty();
             for why in refused {
@@ -1858,7 +1858,7 @@ fn values_wanted<'e>(e: &'e Elaborated, names: &[String])
 /// Whether `name` is `asked` or something under it: `cyl` reaches `cyl.pivot.x`, and `head`
 /// reaches `head.casting`.
 fn under(name: &str, asked: &str) -> bool {
-    name == asked || name.strip_prefix(asked).is_some_and(|r| r.starts_with(['.', '[']))
+    gcs_core::vocab::reaches(name, asked)
 }
 
 /// Whether solid `i` is `asked` or something under it (`under`), by its key or by the name the

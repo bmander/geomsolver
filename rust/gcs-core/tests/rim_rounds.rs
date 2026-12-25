@@ -146,7 +146,7 @@ fn rounds_that_cross_at_a_corner_are_built_on_either_cap() {
 }
 
 /// **A round that does not build is said by its body and its label** (#879): its solid is named
-/// by the use of the word that made it (`#17.0.….taken`), which no document wrote, so the recipe
+/// by the use of the word that made it (`#17.u0.….taken`), which no document wrote, so the recipe
 /// says what a failure is to call it.
 #[test]
 fn a_rounds_node_says_its_body_and_its_label() {
