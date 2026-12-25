@@ -345,3 +345,53 @@ fn a_pocket_under_the_ball_between_its_creases_ends_is_refused() {
         }
     }
 }
+
+/// What the ball of `r` rolled along the edge of a wall cut square `up` short of where its rim's round
+/// of `RIM` begins takes off the wall's section, and that times how far it stands out of the wall
+/// (inward less than nought): between the outline — upright to `up`, the rim's arc past it — and the
+/// ball, by heights `1 − cos θ` up from the cut, where both are smooth.
+fn cut_under_a_rim(r: f64,up: f64) -> [f64;2] {
+    // the ball inside the rim's circle, `r` from it and from the cut
+    let c = ((RIM-r).powi(2)-(r-up).powi(2)).sqrt()-RIM;
+    let top = up+RIM*(r-up)/(RIM-r);
+    let outer = |z: f64| if z <= up { 0. } else { (RIM*RIM-(z-up).powi(2)).sqrt()-RIM };
+    let mut out = [0.;2];
+    let theta = |z: f64| ((r-z)/r).acos();
+    for [a,b] in [[0.,theta(up)],[theta(up),theta(top)]] {
+        let n = 2000;
+        let h = (b-a)/n as f64;
+        for i in 0..=n {
+            let t = a+h*i as f64;
+            let w = h/3.*if i == 0 || i == n { 1. } else if i%2 == 1 { 4. } else { 2. }*r*t.sin();
+            let (x1,x0) = (outer(r*(1.-t.cos())),c+r*t.sin());
+            out[0] += w*(x1-x0);
+            out[1] += w*0.5*(x1*x1-x0*x0);
+        }
+    }
+    out
+}
+
+/// **An edge whose ball's contact passes the end of the seam its crease crosses** (#948,
+/// CADGenBench 238 cut flat): the housing cut square half a millimetre short of its rim's round, its
+/// lower edge rounded by a ball of 1. At each of the edge's vertices the wall goes on tangent into the
+/// corner's round across an upright seam, and the ball's contact stands in that seam's line — but
+/// above where the seam ends, on the rim's rounds, faces of neither side. The ball rolls round the
+/// whole loop on the faces it touches; what it takes off is the section between the outline and the
+/// ball, along the walls and about each corner's axis (Pappus).
+#[test]
+fn an_edge_whose_contact_passes_the_end_of_its_seam_is_rounded_on_the_faces_beyond() {
+    let (r,up) = (1.,0.5);
+    let z = [0.,0.,1.];
+    let foot = H-RIM-up;
+    let below = named(prism(&disc([0.,0.,-1.],z,2.*A),0.,foot+1.).unwrap());
+    let cut = named(combined(&housing(),&below,Op::Cut,0.).unwrap());
+    let tol = tolerance(cut.size());
+    let [area,moment] = cut_under_a_rim(r,up);
+    let want = 4.*(A-R+B-R)*area+2.*PI*(R*area+moment);
+    for at in [[0.,B,foot],[A-R+R*0.5f64.sqrt(),B-R+R*0.5f64.sqrt(),foot]] {
+        let rolled = roll(&cut,at,r,tol).unwrap();
+        let rounded = combined(&cut,&rolled.piece,Op::Cut,0.).unwrap();
+        let took = volume(&cut)-volume(&rounded);
+        assert!((took-want).abs() < 1e-5*want,"at {at:?}: took {took}, the closed form {want}");
+    }
+}

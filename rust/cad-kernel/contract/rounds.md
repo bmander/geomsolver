@@ -495,7 +495,8 @@ rolled 57 on to a cap 20 into the bow).
 `seams_apart::a_notch_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
 `seams_apart::a_foot_whose_crease_runs_up_a_housings_seam_is_rounded`,
 `seams_apart::a_closed_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
-`seams_apart::a_closed_foot_whose_ball_runs_off_the_body_is_refused`.
+`seams_apart::a_closed_foot_whose_ball_runs_off_the_body_is_refused`,
+`seams_apart::an_edge_whose_contact_passes_the_end_of_its_seam_is_rounded_on_the_faces_beyond`.
 
 **Where four faces of a side meet tangent at a point beside a crease, the crease may pass it on one
 side and the ball's contact on the other** (#948 item 4): a housing's wall, the round of its upright
@@ -514,6 +515,14 @@ run on past the cut.
 stands on another face than the crease's own over an end — rolled on the crease's own there, the
 ball ran on a surface past its face's edge, and what it added was 0.8% too much with nothing said —
 and otherwise where the crease's own construction refuses it.
+
+**A run is asked where its ball stands, not only whether its contact is in the seam's line**
+(`smooth::carried`, `apart::beyond`, #948): over a vertex where a side goes on tangent, the contact
+may stand in the line of the seam there and past the seam's end, on a face beyond both (a wall and
+its corner's round cut flat half a millimetre short of the rim's round, its edge rounded by a ball
+of 1). No section there joins two runs, so the smooth crease is rolled as one, its contact walked
+apart; asked of the seam's curve alone, run on without end, the round was refused as larger than
+the wall holds.
 
 **A crease that closes round a loop is walked from over the middle of its first edge back to there**
 (a pin square out of the wall, its foot's contact alone reaching round the corner): its canal is

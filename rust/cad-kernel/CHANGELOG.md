@@ -48,6 +48,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool swept in its own plane cuts the same region wherever it stands: a
   gear with slight undercut, 40 mm from the world's origin, was refused as
   folding back on itself, where at the origin it was built.
+- An edge whose ball touches past the end of a seam the edge crosses (a wall
+  and its corner's round, cut flat just short of the round of their rim) is
+  rounded, the ball rolled along the whole smooth edge on the faces it
+  touches: it was refused as larger than the wall can hold.
 
 ## [0.43.0] - 2026-12-25
 

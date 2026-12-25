@@ -262,6 +262,17 @@ pub(super) fn parted(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bo
     ends_of(m,&ball,crease,&chain).is_ok_and(|(_,ends,_)| ends.iter().any(|e| e.on != e.own))
 }
 
+/// **Whether the ball over vertex `v` of a run stands on a face that is not there** (#948): `c` its
+/// centre there against the run's own two faces, `on`. Where a side goes on tangent into another face
+/// at `v` its contact may stand in their seam's line and past the seam's end, on a face beyond both,
+/// so no section there joins the run to the next (`carried`).
+pub(super) fn beyond(b: &Brep,m: &Meeting,on: [usize;2],v: u32,c: V,r: f64,tol: f64) -> bool {
+    let ball = Ball {b,names:&m.names,concave:m.concave,r,tol};
+    let sides = Sides {b,by:&m.by,ending:BTreeSet::new()};
+    let there = others_at(b,&m.by,&[],v);
+    settled(&ball,&sides,on,c).is_ok_and(|(faces,_)| faces.iter().any(|f| !there.contains(f)))
+}
+
 /// Whether the ball rolled round `crease`, one closing on itself, stands on another face than the
 /// crease's own anywhere, read every 256th of each of its edges.
 pub(super) fn leaves(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bool {
