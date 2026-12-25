@@ -864,7 +864,9 @@ by what its terms say and never by the word that wrote them; the recipe walk ask
 node it is built on (`Route::built_on`).  **A body shrunk names its faces by the ones they line** ([0.271],
 `shelled::face_names`), as a cavity does: `inner.body.south`, `inner.body.form.port` the inside of a
 hull's port flank, `round` within a concave edge, so the rounds of a well sunk in a hull are written
-between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`).
+between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`), and either
+of its set's two conditions may be written first (P2,
+`grown::a_body_shrunk_is_the_same_whichever_condition_is_first`).
 **The construction is the kernel's own offset**
 (`brep::offset::grown`, rust/cad-kernel/contract/offsets.md): the recipe's `offset` node
 (`Node::Offset`, `Offset::Grown`, its body a `placed` node of the body's own, unmoved), every face

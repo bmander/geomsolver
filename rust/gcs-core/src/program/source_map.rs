@@ -95,7 +95,7 @@ pub struct SourceMap {
     pub chosen: Vec<(String, InstPath)>,
     /// The points nothing seeded (#904 A13), each where its creation order scattered it: what
     /// the seeds say no side of (`program::crossed_seeds`).
-    pub(crate) unseeded: BTreeSet<usize>,
+    pub unseeded: BTreeSet<usize>,
     /// Each body statement joining a solid to a body (`hub union part`), by the body and the
     /// solid joined (#961): where what is said of that term is said.
     pub(crate) joined: BTreeMap<(usize, usize), Site>,

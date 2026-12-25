@@ -112,7 +112,7 @@ macro_rules! declaration {
 }
 declaration!(annotations, kind, name, children, seed, seed_text, seed_spans, hint_span, knots,
     weights, curve, computed, class, class_span, seed_at, seed_names, sweep, seen_from, angular_span,
-    membership, list_span, close, through, normal, sense, bare, carried, material, round);
+    membership, list_span, close, through, normal, sense, bare, carried, material, round, rounded);
 crate::record!(Round { from, to, corner });
 crate::record!(CarriedFrame { source, word, args });
 crate::record!(Through { chain, start, end });

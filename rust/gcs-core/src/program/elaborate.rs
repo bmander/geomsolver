@@ -184,6 +184,10 @@ pub(super) fn elaborate_in(
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
+    if entities::stated_on_curves(&mut cx.sk, &deferred, &held) {
+        // what was said of a seed was said where it was first read (`seeds`)
+        settle_deferred(&mut cx.sk, &cx.res, &deferred, &held, &mut Vec::new());
+    }
     let Elab { sk, map, doc, sought, .. } = &mut cx;
     entities::sheet_seeds(sk, &held, sought, |c| map.site_of_constraint(c)
         .and_then(|s| doc.stmt(s.stmt)).is_some_and(crate::syntax::Stmt::reads_at));
@@ -318,6 +322,9 @@ fn expand(
     for (name, &(dim, at)) in &expansion.held {
         cx.sk.hold(name, at, dim);
     }
+    // what a declaration needs made first stands above it, wherever it is written (P2)
+    expansion.flat = super::ordered::ordered(std::mem::take(&mut expansion.flat),
+                                             super::ordered::Needs::Drawing(&expansion.instances));
     cx.diags.extend(expansion.diagnostics.iter().cloned());
     cx.res.normals = expansion.normals.clone();
     cx.res.charts = expansion.charts.clone();
@@ -726,8 +733,8 @@ fn motions(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
-/// **Seeds named by geometry**, once every entity has a seed to be read: in statement order, so a
-/// seed that reads a seed read from a third is settled after both (§6.4). Where their findings
+/// **Seeds named by geometry**, once every entity has a seed to be read: a seed that reads a seed
+/// read from a third is settled after both, wherever each is written (§6.4). Where their findings
 /// stand among the diagnostics, returned: each later reading's stand there (`place_planes`).
 fn seeds(cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>) -> Range<usize> {
     let first = cx.diags.len();
