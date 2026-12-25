@@ -3,7 +3,8 @@
 //!
 //! A part is what a closed instance's solid is one evaluation of (`model::Binding`, #566), so
 //! every placement of one part is one colour, as the instances of one part are in a CAD
-//! assembly; an object no closed instance made is a part of its own.  Its colour is the
+//! assembly; so is every copy of a solid a motion carries (`x at(under: m) τ`, #1056).  An object
+//! that is neither is a part of its own.  Its colour is the
 //! drawing's where the drawing beside the model names one (`fill`, `drawing::fills`), and
 //! otherwise the palette's: indexed by a digest of what the part is — its definition and its
 //! solid's path in the body, not the numbers it was given (`Binding::part`) — so a part keeps
@@ -41,9 +42,19 @@ pub struct Part {
     pub drawn: bool,
 }
 
-/// Which part solid `i` is: its binding's key where a closed instance made it (one evaluation
-/// placed), else its name.
+/// The solid solid `i` is a copy of, carried by a motion (`x at(under: m) τ`, #1056): what a chain
+/// of placements ends in, `i` itself where it is none.  A copy is the part it is a copy of.
+pub fn carried(sk: &Sketch, mut i: usize) -> usize {
+    while let crate::model::SolidDef::Placed { source, .. } = sk.solids[i].def {
+        i = source as usize;
+    }
+    i
+}
+
+/// Which part solid `i` is: the one it is a copy of (`carried`), by its binding's key where a
+/// closed instance made it (one evaluation placed), else by its name.
 pub fn part(sk: &Sketch, i: usize) -> String {
+    let i = carried(sk, i);
     match &sk.solids[i].binding {
         Some(b) => b.key.clone(),
         None => format!("\u{1d}{}", sk.solids[i].name),
@@ -52,6 +63,7 @@ pub fn part(sk: &Sketch, i: usize) -> String {
 
 /// What the palette is indexed by: the part less its numbers (`Binding::part`).
 fn steady(sk: &Sketch, i: usize) -> String {
+    let i = carried(sk, i);
     match &sk.solids[i].binding {
         Some(b) => b.part.clone(),
         None => crate::vocab::public_path(&sk.solids[i].name),
