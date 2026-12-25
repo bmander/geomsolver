@@ -61,7 +61,7 @@ pub use region::{Member, RegionShape, RegionTerm, TermNumber, FaceRef, Named, Ta
 pub use solid_eval::{Way, turn_between, turn_of};
 pub use construction::{ThreePointArc, three_point_arc};
 pub use turns::{Turn, Mirror, Images, Derivation, Tie};
-pub use bindings::{Binding, Bound};
+pub use bindings::{Binding, Bound, Naming};
 pub use duals::{Dual, Move, Moves, Toward};
 pub use set_uses::SetUse;
 pub use rates::{RateRow, RateWord};

@@ -296,9 +296,9 @@ impl Sketch {
         }
         let mut renamed = match cache.remove(&slot) {
             Some((renamed, _)) => renamed,
-            None => rep.renamed(&b.from, &b.to),
+            None => rep.renamed(&b.names),
         };
-        let placed = std::rc::Rc::new(rep.placed(&motion, &mut renamed, &b.from, &b.to));
+        let placed = std::rc::Rc::new(rep.placed(&motion, &mut renamed, &b.names));
         super::caches::cap_zoom(&mut cache, i);
         let placement = super::caches::Placement { of: rep.clone(), motion, placed: placed.clone() };
         cache.insert(slot, (renamed, placement));
@@ -336,7 +336,7 @@ impl Sketch {
             if let Some(hit) = cache.get(&slot).and_then(|p| p.hit(&rep, &motion)) {
                 return Ok(hit);
             }
-            let placed = std::rc::Rc::new(rep.placed(&motion, &b.from, &b.to)?);
+            let placed = std::rc::Rc::new(rep.placed(&motion, &b.names)?);
             cache.insert(slot, super::caches::Placement { of: rep, motion, placed: placed.clone() });
             return Ok(placed);
         }
@@ -390,7 +390,7 @@ impl Sketch {
         let motion = crate::solid::Rigid::between(&at, &shape.pose());
         let moved = match crate::solid::cad::contains_sweep(self, i) {
             true => built.carried(&motion),
-            false => built.placed(&motion, "", "").ok()?,
+            false => built.placed(&motion, &Default::default()).ok()?,
         };
         Some(std::rc::Rc::new(moved))
     }
@@ -466,16 +466,21 @@ impl Sketch {
     }
 
     /// The binding solid `i` is evaluated through: `bound`'s, and where a host builds every object
-    /// (`FieldMeshing::Supplied`) a closed instance's swept solid's too (`bound_where`) — no field
-    /// is meshed solid by solid there, so its copies are its representative's build placed.
+    /// (`FieldMeshing::Supplied`) a swept solid's too, followed to the solid it is a copy of
+    /// (`copied`) — no field is meshed solid by solid there, so its copies are that one's build
+    /// placed.
     fn placing(&self, i: usize) -> Option<super::Bound> {
-        self.bound_where(i, self.field_meshing.get() == crate::solid::FieldMeshing::Supplied)
+        match self.field_meshing.get() {
+            crate::solid::FieldMeshing::Supplied => self.copied(i),
+            _ => self.bound(i),
+        }
     }
 
-    /// The solid object `i`'s job builds (`object_jobs`): its binding's representative where it is
-    /// that build placed (`placing`), else itself.
+    /// The solid object `i`'s job builds (`object_jobs`): the one it is a copy of (`copied`), else
+    /// itself — the same of a drawing whoever builds its objects, since a worker names a job as the
+    /// page that asks for it does.
     pub fn job_of(&self, i: usize) -> usize {
-        self.placing(i).map_or(i, |b| b.rep)
+        self.copied(i).map_or(i, |b| b.rep)
     }
 
     /// Whether a host builds solid `i` and the sketch never does (`FieldMeshing::Supplied`).

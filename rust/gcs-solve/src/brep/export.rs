@@ -108,11 +108,7 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
         let mm = cad::millimetres(sk);
         let mut placed = built.moved(&super::geom::Rigid {r:b.raw.r,t:b.raw.t.map(|k| k*mm)});
         placed.solid.rename_faces(|_,name| {
-            if !name.solid.is_empty() {
-                if let Some(rest) = name.solid.strip_prefix(b.from.as_str()) { name.solid = format!("{}{rest}",b.to); }
-            } else if let Some(rest) = name.face.strip_prefix(b.from.as_str()) {
-                name.face = format!("{}{rest}",b.to);
-            }
+            if !name.solid.is_empty() { name.solid = b.names.name(&name.solid); } else { name.face = b.names.name(&name.face); }
         });
         (say.stage)(&format!("`{}` is `{}` placed: one build of their binding",sk.solid_name(body),sk.solid_name(rep)));
         return Ok(placed)
@@ -542,9 +538,13 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         .filter(|b| (norm(b.u)-1.).abs() <= 1e-9 && (norm(b.v)-1.).abs() <= 1e-9 && dot(b.u,b.v).abs() <= 1e-9)
         .map(|b| Frame {o:b.o.map(|x| x*mm),x:b.u,y:b.v,z:b.normal()});
     // each object as the solid it is and the motion carrying that (millimetres): itself, or what a
-    // chain of placements ends in, which every copy of it shares
-    let carried: Vec<(usize,Option<super::geom::Rigid>)> = objects.iter().map(|&i| cad::placed(sk,i).ok().flatten()
-        .map_or((i,None),|(inner,pose)| (inner,Some(super::sweep::sector::placed(pose,mm))))).collect();
+    // chain of placements ends in, which every copy of it shares; a swept one the solid it is a
+    // copy of however far down it is said (`Sketch::copied`, #668), as the page's one job is
+    let carried: Vec<(usize,Option<super::geom::Rigid>)> = objects.iter().map(|&i| match sk.copied(i) {
+        Some(b) if b.mirror.is_none() && cad::contains_sweep(sk,i) && sk.solids[b.rep].binding.as_ref().is_none_or(|b| b.mirror.is_none()) =>
+            (b.rep,Some(super::geom::Rigid {r:b.raw.r,t:b.raw.t.map(|x| x*mm)})),
+        _ => cad::placed(sk,i).ok().flatten().map_or((i,None),|(inner,pose)| (inner,Some(super::sweep::sector::placed(pose,mm)))),
+    }).collect();
     // each object's part — the solid it is built as: an unmirrored object of a binding its
     // representative's, whose build as the world has it is the binding's own evaluation unless
     // the representative is mirrored; then the first such object's

@@ -3,8 +3,8 @@
 //!
 //! A part is what a closed instance's solid is one evaluation of (`model::Binding`, #566), so
 //! every placement of one part is one colour, as the instances of one part are in a CAD
-//! assembly; so is every copy of a solid a motion carries (`x at(under: m) τ`, #1056).  An object
-//! that is neither is a part of its own.  Its colour is the
+//! assembly; so is every copy of a solid a motion carries (`x at(under: m) τ`, #1056), and every
+//! swept solid that only says another (`Sketch::copied`, #668).  An object that is neither is a part of its own.  Its colour is the
 //! drawing's where the drawing beside the model names one (`fill`, `drawing::fills`), and
 //! otherwise the palette's: indexed by a digest of what the part is — its definition and its
 //! solid's path in the body, not the numbers it was given (`Binding::part`) — so a part keeps
@@ -43,8 +43,12 @@ pub struct Part {
 }
 
 /// The solid solid `i` is a copy of, carried by a motion (`x at(under: m) τ`, #1056): what a chain
-/// of placements ends in, `i` itself where it is none.  A copy is the part it is a copy of.
+/// of placements ends in, `i` itself where it is none.  A copy is the part it is a copy of — a
+/// swept one the solid it is a build of however far down that is said (`Sketch::copied`, #668).
 pub fn carried(sk: &Sketch, mut i: usize) -> usize {
+    if sk.is_swept(i) {
+        if let Some(b) = sk.copied(i) { i = b.rep; }
+    }
     while let crate::model::SolidDef::Placed { source, .. } = sk.solids[i].def {
         i = source as usize;
     }
