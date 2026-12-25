@@ -247,6 +247,14 @@ fn wrapped(a: f64) -> f64 {
     a
 }
 
+/// Whether two faces round edge `e` share another edge leaving one of its ends: a curve the two
+/// cross along, beside `e`.
+fn crossed_beside(b: &Brep,uses: &[Vec<crate::topo::EdgeUse>],e: usize,[f,g]: [crate::topo::FaceId;2]) -> bool {
+    let ends = b.edges()[e].v;
+    f != g && b[f].loops.iter().flatten().map(|co| co.edge.index()).any(|o| o != e
+        && b.edges()[o].v.iter().any(|v| ends.contains(v)) && uses[o].iter().any(|u| u.face == g))
+}
+
 impl Complex {
     /// **The complex of faces sharing edges and vertices by construction** (`b`): each face's
     /// origins as `origins` says (one per face), the uses round each edge ordered and the sides
@@ -357,11 +365,15 @@ impl Complex {
             // two ways in, the second the next on from the first round the edge, are one way where
             // they stand within `tie_between`, or where they are tangent at the tolerance
             // (`turned_back`); the gap read on round the edge, so the wrap's is the rest of a turn
+            // (and where they cross beside the edge (`crossed_beside`) and one stands off it by so much
+            // that they do so clear of it: which is first at the edge, their places say, not their ways)
             let tied = |x: &(f64,f64,usize,V,V,[f64;2]),y: &(f64,f64,usize,V,V,[f64;2])| {
                 let g = (y.0-x.0).rem_euclid(TAU);
                 let off = |x: &(f64,f64,usize,V,V,[f64;2])| norm(sub(b[uses[e][x.2].face].surface.point(x.5),m));
                 let (rx,ry) = (radii[x.2],radii[y.2]);
-                g <= tie_between(rx,ry,tol).max(off_edge(rx,ry,off(x).max(off(y)),norm(cross(x.4,y.4)))) || turned_back(g,wrapped(y.1-x.1),step,tol)
+                let off = off(x).max(off(y));
+                g <= tie_between(rx,ry,tol).max(off_edge(rx,ry,off,norm(cross(x.4,y.4)))) || turned_back(g,wrapped(y.1-x.1),step,tol)
+                    || rx.is_some() && ry.is_some() && g*tol.clear() <= off && crossed_beside(b,&uses,e,[uses[e][x.2].face,uses[e][y.2].face])
             };
             let Some(s) = (0..k).find(|&i| !tied(&round[i],&round[(i+1)%k])) else {
                 return Err(KernelError::failed(format!("edge {e} near {m:?}: every face round it is tangent to every other")))
@@ -417,8 +429,15 @@ impl Complex {
                     // they touch in. Read from the edge, not each from its own foot by it, a step in
                     // is where each surface is; only of exact surfaces, whose places are known past
                     // the tolerance (`standing`)
+                    // (**and two that cross beside the edge, in one leaving its end, by where they stand
+                    // before that crossing** (#711): a last pass's half cylinder and the next's, 1.2e-4
+                    // rad apart round an edge a micrometre long and 3e-7 off each other there, cross
+                    // 2.4e-3 in, along the edge of both that leaves its end; their ways, or places,
+                    // farther in are past it)
                     let lean = tol.pad()/near;
-                    if run.iter().all(|x| radii[x.2].is_some()) && run.windows(2).any(|w| wrapped(w[1].1-base)-wrapped(w[0].1-base) <= lean) {
+                    let crossing = run.windows(2).any(|w| crossed_beside(b,&uses,e,[uses[e][w[0].2].face,uses[e][w[1].2].face]));
+                    if crossing { near = tol.clear() }
+                    if run.iter().all(|x| radii[x.2].is_some()) && (crossing || run.windows(2).any(|w| wrapped(w[1].1-base)-wrapped(w[0].1-base) <= lean)) {
                         for x in run.iter_mut() {
                             let f = &b[uses[e][x.2].face];
                             if let Some(dx) = ways.iter().find(|w| w.0 == x.2).and_then(|w| w.1) {

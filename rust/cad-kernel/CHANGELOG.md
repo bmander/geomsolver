@@ -46,6 +46,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Exact faces tangent beside an edge that lies off one of them by the
   tolerance are ordered round it by where they stand: a ball-end mill's
   pass crossing the last one beside a joint of its moves was refused.
+- An edge crossing a surface a hair from its own end, where the end is not
+  on both of its faces' meetings with it, is cut at the crossing: a ball-end
+  mill's slide refused where it crossed the last one's wall beside a corner.
 
 ## [0.43.0] - 2026-12-25
 

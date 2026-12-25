@@ -86,3 +86,29 @@ fn a_pass_crossing_the_last_beside_a_joint_is_cut_move_by_move() {
         assert!((v-want).abs() <= 1e-9*want,"{x:?}, {y}: {v} move by move, {want} at once");
     }
 }
+
+/// **And where a slide crosses the last one's wall a micrometre from its corner in the stock's top**
+/// (#711). Two slides of one pass, their half cylinders of one radius a degree apart, cross in an
+/// ellipse through the joint; where the tool stands less than its radius deep, that ellipse passes
+/// the top 1e-3 from where the first slide's wall leaves the ball there, and that corner stands
+/// 7e-7 off the second. The corner was taken for the crossing, the ellipse passed it by and ran on
+/// past the top, and the wall it should have parted kept a slit: refused (moves 187, 194, 279 and
+/// 286 of the raster of 944, and their like in its other half).
+#[test]
+fn a_slide_crossing_the_last_ones_wall_beside_its_corner_is_cut() {
+    let z = |x: f64,y: f64| -5.+4.*(PI*x/50.).sin()*(PI*y/40.).sin();
+    for (from,y) in [(1,16.),(8,16.),(1,24.)] {
+        let at = |k: usize| { let x = 100.*k as f64/22.; [x,y,z(x,y)] };
+        let mut tips: Vec<V> = (from..from+3).map(at).collect();
+        tips.insert(0,[tips[0][0],y,5.]);
+        tips.push([tips[3][0],y,5.]);
+        let blank = stock();
+        let tol = tolerance(blank.size());
+        let whole = run(&blank,&tips,tol);
+        let mut left = blank;
+        for w in tips.windows(2) { left = run(&left,w,tol); }
+        left.check(tol).unwrap();
+        let (v,want) = (volume(&left),volume(&whole));
+        assert!((v-want).abs() <= 1e-9*want,"{from}, {y}: {v} move by move, {want} at once");
+    }
+}

@@ -746,6 +746,26 @@ and the search reads only the rest of the edge, from where it first stands off b
 transversal crossing at the end is no touch: its run is shorter than the step a touch is read
 across).
 
+## An edge's crossing beside its end is the end only where the meeting passes the end
+
+**Gate:** `raster_moves::a_slide_crossing_the_last_ones_wall_beside_its_corner_is_cut`.
+
+An edge lies in each of its own faces, so where it meets a surface it is on each one's meeting with
+it, and a meeting found in closed form takes a vertex only from within `ON_CURVE` tolerances.
+`at_its_ends` reads a root at the edge's end where the edge hugs the surface between the two: but
+**where the edge crosses the surface clear of its end (`Tol::clear`), at a point on every one of its
+faces' meetings, and the end is off one of them, the crossing is the vertex** (#711). Two half
+cylinders of one radius a degree apart cross 1e-3 from where the first leaves the stock's top, and the
+corner there stands 7e-7 off the second. Read at the corner, the crossing gave the edge a vertex the
+top's meeting took and the cylinder's own did not; that one ran on past the top and left a slit. A
+crossing within `clear` of the end is the end, as before: the two are one place to every phase after.
+
+**Two faces that cross beside such an edge are ordered by where they stand at it**
+(`complex::crossed_beside`): the short edge between the corner and the crossing is one with the top's
+meeting, 3e-7 off one of the two cylinders, which leave it 1.2e-4 apart and cross again 2.4e-3 in,
+along the edge of both that leaves its end. Which comes first round it is read before that crossing.
+Their ways alone give the order past it, and two cells were joined.
+
 ## A run of an edge along a known meeting is read there by construction
 
 **Gate:** `arrangement::an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends`.
