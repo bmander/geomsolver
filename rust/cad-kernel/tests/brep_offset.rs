@@ -547,6 +547,36 @@ fn a_foot_is_the_sheets_own_whatever_was_asked_before_it() {
     }
 }
 
+/// **A foot on a rational sheet's continuation is kept where the sheet elsewhere is as near**
+/// (`geom::offset_jet`): a wall `y = 3.75`, a slant and a quarter round of radius 2, whose last span
+/// carried on goes on round its circle and back down across the wall. The offset half a unit outside
+/// it, followed round as a march follows it, crosses the wall's own offset 60 degrees on: every foot
+/// stays on the round, there too, where the wall is nearer by a hair. (Given the wall's, the
+/// 3DBenchy hull's well foot rounded 1.3 was refused, its contact read 0.1 off its seam.)
+#[test]
+fn a_foot_on_a_sheets_continuation_is_kept_across_the_sheet() {
+    use cad_kernel::nurbs::Net;
+    let row = [([4.,3.75],1.),([6.5,3.75],1.),([9.,3.75],1.),([10.5,2.875],1.),([12.,2.],1.),([12.,4.],FRAC_1_SQRT_2),([10.,4.],1.)];
+    let poles = row.iter().map(|&([x,y],_)| vec![[x,y,0.],[x,y,3.]]).collect();
+    let weights = row.iter().map(|&(_,w)| vec![w,w]).collect();
+    let net = Arc::new(Net::of(2,1,vec![0.,0.,0.,1.,1.,2.,2.,3.,3.,3.],vec![0.,0.,1.,1.],poles,Some(weights)));
+    net.check().unwrap();
+    let (x,u,v) = net.d1(2.5,0.5);
+    let d = 0.5*dot(cross(u,v),sub(x,[10.,2.,1.5])).signum();
+    let moved = Surface::Offset(Frame::WORLD,net,d);
+    let mut crossed = 0;
+    for k in 0..=2000 {
+        let a = -0.2+1.5*k as f64/2000.;
+        let p = [10.-2.5*a.sin(),2.+2.5*a.cos(),1.5];
+        // how far within the wall's own offset it still is, the wall nearer than the round
+        let within = p[1]-3.25;
+        crossed += (within > 0. && within < 5e-3) as usize;
+        let uv = moved.inverse(p);
+        assert!(uv[0] > 2. && norm(sub(moved.point(uv),p)) < 1e-7,"{a} round, {within} within the wall's offset: {uv:?}");
+    }
+    assert!(crossed > 1,"{crossed} points by the crossing");
+}
+
 /// The cone of its apex at the origin opening to radius 3 at height 6 (its frame at the apex, its
 /// radius there nothing), cut by the plane `z = 2 + 0.3 x` and kept above it; its side lifted out
 /// and thickened by a half inward, onto the cone moved inward, whose radius at its origin is less
