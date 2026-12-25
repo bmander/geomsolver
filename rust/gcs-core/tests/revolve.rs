@@ -295,3 +295,44 @@ ring := solid(std.solids.Revolution(\
         about: std.z, to: 0rad))\n"));
     assert!(got.iter().any(|(c, m)| c == "E080" && m.contains("turned nowhere")), "{got:?}");
 }
+
+/// **A turned profile closes at its arcs' ends however small a part it is of its drawing** (#63): a
+/// post with a rounded shoulder, a few millimetres of a drawing of a hundred, its arc's radius left
+/// off by what a solve of the whole drawing may leave it — from under the kernel's tolerance of the
+/// post to a hundred times it — builds wherever it stands, its volume its closed form's to that much.
+/// The kernel closes a corner to a billionth of the profile, so it was refused, "loop 0 does not
+/// close", past the first. An arc that misses its ends by more than a solved drawing's may is refused.
+#[test]
+fn a_small_turned_part_of_a_large_drawing_closes_at_its_arcs() {
+    let (r, h, round) = (3.5, 9.4, 0.3);
+    // the post's shoulder rounded: the cylinder less what the round leaves outside it (Pappus)
+    let corner = round * round * (1.0 - PI / 4.0);
+    let middle = r - round * (5.0 / 6.0 - PI / 4.0) / (1.0 - PI / 4.0);
+    let want = PI * r * r * h - 2.0 * PI * middle * corner;
+    for (x, z) in [(0.0, 0.0), (-4.0, 38.6), (61.0, -7.0), (-90.0, 90.0)] {
+        let at = |a: f64, b: f64| format!("({}, {})", x + a, z + b);
+        let src = format!("unit mm\nuse std\nuse std.solids\nin std.front {{\n\
+            far0 := fix((-100, -100)) point\nfar1 := fix((100, 100)) point\n\
+            a := fix({}) point\nb := fix({}) point\nc := fix({}) point\n\
+            o := fix({}) point\nd := fix({}) point\ne := fix({}) point\n\
+            low := line(a, b)\nside := line(b, c)\nshoulder := arc(center: o, start: c, end: d)\n\
+            top := line(d, e)\naxis_line := line(e, a)\n}}\n\
+            post := solid(std.solids.Revolution(face(low, side, shoulder, top, axis_line), about: axis_line))\n",
+            at(0.0, 0.0), at(r, 0.0), at(r, h - round), at(r - round, h - round), at(r - round, h), at(0.0, h));
+        let e = build(&src);
+        let post = crate::common::solid_named(&e, "post");
+        for off in [0.0, 4e-9, 1.2e-8, 7e-8, -7e-8, 1e-6] {
+            let mut sk = e.sketch.clone();
+            let radius = sk.arcs[0].radius as usize;
+            sk.params[radius].value += off;
+            let s = sk.exact_solid(post).unwrap_or_else(|why| panic!("at ({x}, {z}), {off:e} off: {why}"));
+            s.brep.check(1e-6).unwrap();
+            let v = gcs_core::brep::props::volume(&s.brep) / s.mm.powi(3);
+            assert!((v / want - 1.0).abs() < 1e-9 + off.abs(), "at ({x}, {z}), {off:e} off: {v} against {want}");
+        }
+        let mut sk = e.sketch.clone();
+        let radius = sk.arcs[0].radius as usize;
+        sk.params[radius].value += 1e-2;
+        assert!(sk.exact_solid(post).is_err(), "an arc a hundredth off its ends closed");
+    }
+}
