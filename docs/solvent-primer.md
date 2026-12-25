@@ -2116,7 +2116,10 @@ drawing; it means what its uses say:
   d }` is the circle two spheres meet in. `ccw(a, b, p)` or a bound beside the equality (`p in near`)
   makes it an arc. The body may put a point on a spline or a traced curve, or measure from a cone.
   A second piece needs a point of its own; `solventc` says where one is, how long
-  each curve is, and why a set is not drawn (a surface; a place where branches cross).
+  each curve is, and why a set is not drawn (a place where branches cross).
+- **So is a surface** (0.284): with `q` in space, `q in S` draws the sphere, the cylinder or the cone
+  `S` is, whole where it closes or a bound ends it (`p distance(<= 40mm) a` beside the equality), else
+  as far as the drawing reaches.
 
 **The library's sets** (`use std.sets`) are regions, and draw nothing; each is a centre or a line
 and a number or two, which may be left unbound as an unknown (`r: hint(10mm)`; the solve writes it

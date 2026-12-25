@@ -131,6 +131,14 @@ such plane, or two, it is E040. Through 0.266 a point in space was read by its w
 tangent to an arc held in the top view alone and failed in the others. `not in` a disc cut by a turn
 is E040, as outside any conjunction is: the turn was kept, and half the outside lost.
 
+**[0.284] A set that is a surface is drawn from a point on it** (#106). Where `q in S` puts a point in
+space on a surface, or `l tangent S` a contact, the piece of the surface the point stands on is drawn:
+a sphere written by its distance, a cylinder by a foot on its axis, a cone cut by a bound. Nothing new
+is written. It is whole where it closes or its bounds end it, else as far as the drawing reaches, and
+left open where it comes to a point, with the place reported. Before, it was reported as a surface and not
+drawn. The reach is measured in space, for curves too: a drawing standing up from the page was
+read as having no size.
+
 **[0.283] A function of numbers** (#825). `component inv(a: Angle) := tan(a) * 1rad - a` names an
 expression over formals, and `inv(20deg)` is a number wherever one is written: in a value, a
 dimension, a seed, a claim, inline in an argument. A call means what its expression written out there

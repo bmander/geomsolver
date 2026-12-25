@@ -128,7 +128,7 @@ numbers and the made points' and circles', everything else held; the rows are th
 residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set_traces.rs`:
 
 - *Dimension*: the null space at the point — one way is a curve; more is a surface where the set goes
-  on every way, else a crossing (`freed`); none is a place alone.  A surface is refused by name.
+  on every way, else a crossing (`freed`); none is a place alone.  A surface is no curve, and is meshed (below).
 - *Piece*: the one the point is on (`another_piece_is_said_and_not_drawn`); `elsewhere` projects a
   fixed grid of places on to the set and names the nearest found off it, claiming no more.
 - *Start and way*: length from the point; the determinant of the rows in the order written over the
@@ -146,6 +146,28 @@ entity, and on the sheet (`overview::sets_drawn`), while its point is shown; `re
 line a set.  No shape is recognised.  Refused by name: a point with
 twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
 makes an axis, an arc or a frame of its own.
+
+**A set that is a surface is meshed from a point on it (#106, [0.284]):** `set_trace::sheet`, over the
+same system of unknowns and rows, for a point standing in space.  A lattice of cells is followed from
+the point's own through the faces the set crosses, each cell cut as six tetrahedra; the point's piece
+alone is reached.  A corner's side is the statement's own sign where the body is one statement of its
+point, and otherwise is read off the set at the corner's foot on it, walked to along the set so that
+what the body makes goes with it.  The rules, gated in `tests/set_traces.rs`:
+
+- *Held*: every corner of the mesh is put on the set and is within `HELD` and every bound; the lattice
+  proposes.
+- *How far*: whole where a coarse pass finds it closed or ended by its bounds within `FAR`
+  (`a_surface_that_closes_is_meshed_whole_and_shut`), else to `REACH` of the point; cells are sized by
+  the surface where it is whole.  An edge is found on the set
+  (`a_bound_ends_a_surface_where_it_says`).
+- *Side*: normals point the way the first statement's measure grows, or as the determinant says at the
+  point, and are carried from cell to cell.
+- *Left out*: a triangle whose corners face too far apart, or one of them away from it; its place is
+  kept (`Sheet::lost`) and said (`a_cones_apex_is_left_open_and_said`).
+
+The size both are measured by is `set_trace::reach`: `Sketch::extent` reads a page, on which a drawing
+going up from it has none.  It is memoised (`Caches::set_sheets`), drawn as `overview::Part::Surface`,
+triangles with a normal at each corner, and is on no sheet: a view shows what it cuts, by a point in it.
 
 **What a body reads beside its point is followed with it (#106):** `Local`'s unknowns are, in order,
 the point's numbers, what the body makes (`firm`, what says two places are one), the places on

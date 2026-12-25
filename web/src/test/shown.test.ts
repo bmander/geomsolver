@@ -356,3 +356,14 @@ test('the parts\' rows are what the core lists them as', (t) => {
   const [kind, index] = row(v, 'left.a').ents[0];
   assert.ok(v.doc.entityOf({ kind: fromWire(kind), index }) instanceof Point);
 });
+
+test('a set that is a surface is a mesh in the box, a normal at each corner', () => {
+  const v = docView('c := point\nfix((0, 0, 0)) c\nS := { p | p distance(30mm) c }\n' +
+                    'q := point hint((10, 20, 0))\nq in S\n');
+  v.solveNow();
+  const drawn = overview3(v.sketch, 0, 'datums').filter((it) => it.part === 'surface');
+  assert.equal(drawn.length, 1);
+  const { pts, normals, tris } = drawn[0];
+  assert.equal(normals!.length, 3 * pts.length);
+  assert.ok(tris!.length > 0 && tris!.length % 3 === 0 && tris!.every((i) => i < pts.length));
+});
