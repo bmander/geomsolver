@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A face gear hobbed by a tapered worm is cut where one point of a contact
+  curve was lost between two instants tracked: a worm offset 29 mm was
+  refused ("a contact curve's points lost between two stations").
+
 ## [0.43.0] - 2026-12-25
 
 - A STEP file's part carries curves beside its solid, a score or a bend
