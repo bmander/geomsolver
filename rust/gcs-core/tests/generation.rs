@@ -1331,6 +1331,20 @@ fn a_followed_point_that_does_not_move_cuts_nothing() {
     assert!(said.len() == 1 && said[0].0 == "E080" && said[0].1.contains("does not move with `u`"), "{said:?}");
 }
 
+/// **A followed point no plane holds cuts nothing** (#70, #398 F): a relation may hold to its trace, a
+/// curve in space, and no plane's profile is cut by one.
+#[test]
+fn a_point_followed_in_space_cuts_nothing_in_the_plane() {
+    let src = followed_pair("5", "out := point hint((7, 4, 3))\nout distance(3mm) m\n\
+                                 out distance(33.2mm) b\nout distance(6mm) a\n")
+        .replace("lobe := trace(m over u)", "lobe := trace(out over u)");
+    let (prog, errs) = crate::common::parse(&src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let e = gcs_core::program::elaborate(&prog);
+    let said: Vec<_> = e.errors().map(|d| (d.code.as_str(), d.message.clone())).collect();
+    assert!(said.len() == 1 && said[0].0 == "E080" && said[0].1.contains("no plane holds it"), "{said:?}");
+}
+
 /// **The conjugate is made** (#70): the cam cut by the coupler curve, extruded, is the B-rep whose
 /// volume is the hand-solved outline's area through its depth, from either spelling of the path.
 #[test]
