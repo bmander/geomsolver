@@ -1594,6 +1594,18 @@ as they would under a frame `f` with `f turns(1) ax`; but no frame is declared, 
 adds no unknown, and every reading naming the same line reads the one turn. A point, or anything
 else that is neither a frame nor a line, is **E040** there.
 
+**A slide along a line, by a length [0.313].** `x at(along: l) d` reads `x` at an instant as `x
+at(under: f) τ` does — a solid, a frame or a point, declared by name or held (`X coincident x
+at(along: l) d`) — where a slide of the length `d` along `l` puts it, `l` a line or an axis, its
+positive way the line's own. `d` is a Length dimension, which MAY be negative and MAY be written
+over an unknown where `x` is a frame or a point. It reads as under a frame that slides along `l`,
+but no frame is declared, so it adds no unknown of its own, and every reading along the same line
+reads the one slide; `x` is slid from where it is drawn, whatever it rides on. `repeat 150 as i {
+course := one.body at(along: std.z) 7mm * i }` is one part placed 150 times. A number of another
+dimension is **E103**; `along:` beside `under:` or `seen_from:`, whose instant is a roll, is
+**E001**; a point, or anything else that is neither a line nor an axis, is refused there as after
+`under:`.
+
 **Riding [0.136].** `in` blocks nest: `in (arm := frame) { in (planet := frame) { in std.top { x :=
 point } } }`. What is declared in nested blocks **rides** on every frame of its path, and is drawn
 in the innermost frame of the path that has axes (a plane, or a frame whose `f.u`, `f.v` or
@@ -2954,15 +2966,28 @@ right of one binding are one evaluation — reflected by an improper rigid motio
 senses turned and its loops walked the other way round, each surface placed right-handed again, the
 mesh's winding turned where it is written.
 
-**[0.238] A named thing mirrored.** `NAME := REF mirrored(P)`, `REF` a point, a line, a spline or a
-sheet (§6) the body has and `P` as above, declares its image in the world's datum plane `P`: a line
+**[0.238] A named thing mirrored.** `NAME := REF mirrored(P)`, `REF` a point, a line, a spline, a
+sheet (§6) or, **[0.310]**, an arc, a circle, a solid or an instance the body has and `P` as above, declares its image in the world's datum plane `P`: a line
 between its ends' images, a spline over its control points' images with its knots and weights, a
 sheet whose rails are its rails' images — so `NAME at v` is the image of `REF at v`. The image's numbers are its source's with the reversed one negated, so it adds no unknown and no
 equation; both are drawn. A point's image is one point however many things are read over it, and a
 point a `fix` holds on the mirror is its own image, so a sheet and its image share the points they
-meet at. It is **E112** of anything else (a circle, a face, a solid; an instance is mirrored where it
-is called), in a plane's `in` block, and in a body that stands in a frame of its own or is itself
-mirrored, whose datums are not the world's.
+meet at. It is **E112** of anything else (a face, a plane, a motion), in a plane's `in` block, and in a body
+that stands in a frame of its own or is itself mirrored, whose datums are not the world's.
+
+**[0.310]** A circle's image has its source's radius, and an arc's is the reflection of the arc its
+source is, whichever way that runs in the plane the image is drawn in. A solid's image is the set
+of its points reflected: the solid as every statement of the document leaves it, a proper B-rep
+evaluated from its source and owning nothing. **An instance's image is the image of what it drew**:
+for each point, line, arc, circle, spline, sheet and solid its body made, or was given under a
+formal's name, `NAME.path` is the image of `REF.path`; what has no image by name has none under
+`NAME`. It need not be closed, since what it was given is reflected with it, and it is not an
+instance: it has no arguments, no binding and no rows, and a solid of it is a part exactly where its
+source's is. An image MAY be mirrored again. It is **E112** of an instance that draws a curve given by a rule, a
+surface or an envelope, which this draft does not reflect, and of one that is, or holds, a
+mirrored placement ([0.178]), whose names are its preimage's. *Non-normative:* the reference
+implementation builds a swept body once and reflects the build, and in this draft refuses at its
+export a body cut by the image of a sweep itself.
 
 ## 9. Constraints
 
@@ -4034,7 +4059,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E108 | a part whose rows leave one of its own unknowns free, so that a parent would have to place it from outside (§8.2) **[0.162]** |
 | E109 | a part stating a fact about what it is given rather than about what it makes: a row of none of its own unknowns, or past what they take (§8.2) **[0.162]** |
 | E111 | an instance's datums read from outside (`b.std.z`, §8) where its definition's body, and those of the definitions it calls, read no standard datum: it is placed by its arguments, so a relation on its frame would place nothing **[0.171]** |
-| E112 | a mirrored instance (`mirrored(front)`, §8.2) the reflection cannot be made of: one that is not closed — given an entity, a group carrying one or an unknown, which reflected would no longer touch its body — and, in this draft, one in a `ring` or in another mirrored body, or one whose body declares a frame, a curve or a motion, or a plane or an axis where it stands in a frame of its own **[0.178]**, **[0.238]**; or a named thing (`a mirrored(front)`) that has no image by name, or is mirrored where the datums are not the world's **[0.238]** |
+| E112 | a mirrored instance (`mirrored(front)`, §8.2) the reflection cannot be made of: one that is not closed — given an entity, a group carrying one or an unknown, which reflected would no longer touch its body — and, in this draft, one in a `ring` or in another mirrored body, or one whose body declares a frame, a curve or a motion, or a plane or an axis where it stands in a frame of its own **[0.178]**, **[0.238]**; or a named thing (`a mirrored(front)`) that has no image by name, or is mirrored where the datums are not the world's **[0.238]**, **[0.310]** |
 
 **[0.18]** The reference implementation raises all four (**[0.42]** E083 is gone, with `against`). A negative sweep and a picture asked of the wrong kind are **E040** by the rules those codes already state (a magnitude written with a sign, §9.2 **[0.17]**; a kind mismatch, §14.1), and an unresolved name in any of these statements is **E101**, so no new code is spent on either.
 
@@ -4254,7 +4279,7 @@ unit_decl      = "unit" IDENT ;                                           (* §3
 (* §5 [0.29]: a name is defined by `NAME := VALUE` and in no other way, and what stands after
    `:=` says what the name is.  An element or an instance may also be written with no name. *)
 definition     = { role } [ IDENT ":=" ] ( chain | instance )
-               | IDENT ":=" ref "mirrored" "(" ( "front" | "top" | "side" ) ")"   (* §8.2 [0.238] *)
+               | IDENT ":=" ref "mirrored" "(" ( "front" | "top" | "side" ) ")"   (* §8.2 [0.238], [0.310] *)
                | IDENT ":=" ( expr | group | vector | list | curve | set_lit | material | beam ) ;
                  (* a value, a group, a vector, a list (§12.10 [0.193]), a curve, a set (§6.21
                     [0.49]), a material, a frame's members *)

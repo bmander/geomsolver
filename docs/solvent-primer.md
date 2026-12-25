@@ -1241,7 +1241,8 @@ it stands in the world (0.238); placed by mates in a frame of its own it may dec
 in the frame's own datums. `mapped(…, mirror: true)` (1.5) still mirrors one profile within a
 drawing, a loft's handed section.
 
-**A named thing mirrored** (0.238). One point, line, spline or sheet needs no component:
+**A named thing mirrored** (0.238, 0.310). A thing already drawn, a point, a line, an arc, a
+circle, a spline, a sheet, a solid or an instance, needs no second call:
 `starboard := port mirrored(front)` is its image in the world's datum plane, over the images of its
 points, with no unknown and no row of its own; both are drawn. A point `fix` holds on the mirror is
 its own image, so a hull's two sides share their stem and a level's face closes there:
@@ -1251,7 +1252,27 @@ port := spline(waterline)                 // a sheet over a block's curves
 starboard := port mirrored(front)
 ```
 
-Anything else named (a circle, a face, a solid) is E112, as it is written in a plane's block.
+**An instance mirrored by name is the image of what it drew** (0.310), what it was given included, so
+one given points of the drawing has its other hand, which no call can make:
+
+```
+left := Panel(sill, plate)                // hung between two points: no closed instance
+right := left mirrored(side)              // its points, lines, arcs, circles, sheets and solids
+brace := line(left.nose, right.nose)
+```
+
+`right.nose` and `right.body` are the images of `left.nose` and `left.body`, under the same names. A
+solid's image is the solid as the whole document leaves it, whatever cuts it and wherever the
+statement stands; a feature's image is a feature, and no part of its own. `C(…) mirrored(side)`
+places one closed instance as its mirror image; `right := left mirrored(side)` draws a second thing
+beside the first. Where a call is refused for what it was given, name the instance and mirror the
+name.
+
+What has no image by name (a face, a plane, a curve with a rule of its own) is E112 when it is what
+is mirrored, and is not under an image's name: read `left.f` and mirror what is made of it. So are a
+mirrored instance's own members, and any image written in a plane's block. A swept body's image is
+its build reflected; the image of a sweep itself cuts no other body yet, so mirror the body it is
+cut from.
 
 ### 1.9 Modules, relation words and previews
 
@@ -2960,7 +2981,8 @@ Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everyth
 `v1` keeps four freedoms (where its origin sits, how its axes turn); hold them as anything else.
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
 or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
-On a face a revolution sweeps the plane touches it where you clicked.
+On a face a revolution sweeps the plane touches it where you clicked. The cut ends of a partial turn,
+a loft's ends and a drafted side are held the same way.
 
 A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
 same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
@@ -2988,9 +3010,10 @@ two walls is on the edge between them. Sketch on a cap: a plane does not touch a
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
 drafted prism's straight side, which leans, where the prism stands to one side of its face's plane.
-And a **point** is put on a prism's curved side, `boundary(boss.rim.side)`, or on what a spline
-sweeps about an axis, as it is on a loft's wall: at a place on the curve the solve finds. A plane
-does not touch one of those yet.
+A prism's side over a circle or an arc, `boundary(boss.rim.side)`, is the cylinder it is: a point
+stands on it, a plane touches it by the same two statements and a claim reads it (0.317). A
+**point** alone is put on its side over a spline, or on what a spline sweeps about an axis, as it is
+on a loft's wall: at a place on the curve the solve finds. A plane does not touch one of those yet.
 
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
@@ -2998,7 +3021,7 @@ A side is named as the solid names it, through a chain or another component's lo
 Refused (E040): the bare face (write `boundary(….side)`), a `Through` cutter's caps (its ends are
 known only once the drawing is solved), an edge with no name, the ends of a whole turn, a curved
 side drafted or one either side of its face's plane, a wall of a family run over a chain, a tangency
-to a family's wall, a curved side or what a spline sweeps, or a claim of one; and the faces of a
+to a family's wall, a side over a spline or what one sweeps about an axis, or a claim of one; and the faces of a
 motion's sweep.
 
 #### Rounds and chamfers
@@ -3596,6 +3619,19 @@ placed := tool at(under: ax) 90deg             // the tool turned so
 swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: ax) t })
 ```
 
+**A slide is by a length [0.313].** `x at(along: l) d` is `x`, a solid, a frame or a point, slid the
+length `d` along a line or an axis `l`, from where it is drawn. It takes no frame and adds no
+unknown, so it is how one part is said many times:
+
+```sv
+repeat 150 as i { course := one.body at(along: std.z) 7mm * i }   // one brick, 150 courses
+floor2 := std.top at(along: std.z) 2.7m                           // a plane, to draw in
+X := x at(along: rafter) 400mm                                    // a point up a drawn line
+```
+
+Each `course[i]` is a use of the one part in a cut list and an assembly. `d` may be negative, and a
+number that is no length is E103. `along:` stands alone: `under:` and `seen_from:` read a roll.
+
 **Riding.** Draw a part in the frame that carries it, and readings at a roll need no
 `under:`. `in` blocks nest; what is declared in nested blocks rides on every frame of the path and
 is drawn in the innermost one with axes (a view, usually), and a frame declared in a block rides
@@ -3637,6 +3673,7 @@ n := std.front at(under: screw) 140deg          // a frame: the plane carried, o
 indexed := tool at(under: indexing) 90deg       // a solid: one copy at that roll
 X := x at(under: screw) 40deg                   // a point: one of its own, held there
 P coincident x at(under: screw) 40deg           // ... or a point drawn elsewhere, held there
+stacked := brick at(along: std.z) 7mm           // slid by a length: no frame, no roll
 ```
 
 **Over an interval**, `over t in (a, b)` names the interval of the roll a reading runs over: after

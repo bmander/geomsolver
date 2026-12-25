@@ -338,7 +338,15 @@ impl<'a> Walk<'a> {
                 }
                 let (source, sc) = &self.readings[k];
                 read[k] = match self.look(&alias).raw(source, sc) {
-                    Some((abs, rest)) if rest.is_empty() => self.read_of(&abs, &read),
+                    Some((abs, rest)) if rest.is_empty() => self.read_of(&abs, &read, &alias),
+                    // a member of an instance's image not made yet, what its original is
+                    Some((abs, rest)) => {
+                        let full = std::iter::once(abs).chain(rest).collect::<Vec<_>>().join(".");
+                        match self.imaged_by(&full, &alias) {
+                            Some(of) => self.read_of(&of, &read, &alias),
+                            None => Some(Read::Frame),
+                        }
+                    }
                     _ => Some(Read::Frame),
                 };
                 settled |= read[k].is_some();
@@ -354,6 +362,13 @@ impl<'a> Walk<'a> {
         for source in cyclic {
             self.err(Code::E041, source.span, format!("`{}` is read at an instant of itself",
                                                        ref_text(&source)));
+        }
+        // what a way not kept was declared as names no solid
+        for (st, _, sc) in self.out.iter() {
+            let (StmtKind::Decl(d), Some((k, way))) = (&st.kind, sc.reading) else { continue };
+            if way == Read::Solid && read[k] != Some(way) {
+                self.solid_names.remove(&d.name.key().text);
+            }
         }
         self.out.retain(|(_, _, sc)| match sc.reading {
             Some((k, way)) => read[k] == Some(way),
@@ -383,8 +398,8 @@ impl<'a> Walk<'a> {
     /// declaration is one way of writing out a reading, what that reading turned out to be —
     /// `None` while it is not yet known.  A name nothing in the walk declares is a frame's, but a
     /// given body's.
-    fn read_of(&self, abs: &str, read: &[Option<super::carried::Read>])
-        -> Option<super::carried::Read> {
+    fn read_of(&self, abs: &str, read: &[Option<super::carried::Read>],
+               alias: &BTreeMap<String, String>) -> Option<super::carried::Read> {
         if self.sheets.contains_key(abs) {
             return Some(super::carried::Read::Sheet);
         }
@@ -405,6 +420,11 @@ impl<'a> Walk<'a> {
         // a given body (#993 stage 2), declared only once the walk is done, is a solid
         if self.standard.given.gives(abs) {
             return Some(super::carried::Read::Solid);
+        }
+        // an image waiting on a reading it is of ([0.310]), or a member of one, is what its
+        // original is
+        if let Some(of) = self.imaged_by(abs, alias) {
+            return self.read_of(&of, read, alias);
         }
         Some(super::carried::Read::Frame)
     }
