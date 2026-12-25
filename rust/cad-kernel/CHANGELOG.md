@@ -18,6 +18,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   against its edge, and refuses a file where one leaves its sheet or its
   edge. Since 0.22.0, the first release that reads STEP: write such files
   again.
+- A STEP file states what its curves in its faces' parameters hold where they
+  are a read file's own, or joined by chords: some stood up to 1.5e-4 mm off
+  their edges in a file stating 2e-6.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the

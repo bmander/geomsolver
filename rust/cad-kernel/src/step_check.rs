@@ -294,10 +294,10 @@ fn pcurves(file: &File) -> Result<(),KernelError> {
     crate::util::par::indices(edges.len(),|k| one(&edges[k])).into_iter().collect()
 }
 
-/// How far off its net's domain `pcurves` lets a curve run, in the domain's width: a thousandth, what
-/// a fit held to `step::OUTSIDE` at its sixteenths may do between them and more, and far under what
-/// moves a face.
-const OUTSIDE: f64 = 1e-3;
+/// How far off its net's domain `pcurves` lets a curve run, in the domain's width: a hundredth. A
+/// curve a file gave is written again as it is, and those of sound parts run up to 1.6e-3 past their
+/// sheets (CADGenBench 206 and 242); one run off beside a collapsed corner ran 0.12 and more.
+const OUTSIDE: f64 = 1e-2;
 
 /// The kinds of entity a solid is written as: a lump, and a lump with voids.
 const SOLIDS: [&str;2] = ["MANIFOLD_SOLID_BREP","BREP_WITH_VOIDS"];

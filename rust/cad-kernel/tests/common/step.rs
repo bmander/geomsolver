@@ -95,8 +95,8 @@ fn spline(e: &mut Ents, poles: &[V]) -> u32 {
 
 /// **A horn**: a net's face from a parabola's arc at `z = 0` up to the one point its last row of
 /// poles is, closed by the plane below and two upright planes that meet over `(0.5, 0.5)`. Its two
-/// edges up the net's sides bow in over it by `bow`, and all three edges at the point end
-/// `short` below it (`step_corner_nets`, and OCCT's reading of it, gcs-cli's `brep_oracle`).
+/// edges up the net's sides bow in over it by `bow`, half as much near the point, and all three
+/// edges at the point end `short` below it (`step_corner_nets`, and OCCT's reading of it, gcs-cli's `brep_oracle`).
 pub fn horn(bow: f64, short: f64) -> String {
     let mut e = Ents::new();
     let (tip, foot): (V, V) = ([0.5, 0.5, 3.], [0.5, 0.5, 0.]);
@@ -109,7 +109,7 @@ pub fn horn(bow: f64, short: f64) -> String {
     let (a, o, p, q) = (e.vertex(end), e.vertex(foot), e.vertex(base[0]), e.vertex(base[2]));
     let arc = spline(&mut e, &base);
     let arc = e.edge(p, q, arc, true);
-    let mut side = |e: &mut Ents, from: u32, k: usize| {
+    let side = |e: &mut Ents, from: u32, k: usize| {
         // (the net's side, a quadratic, as a cubic, its inner poles moved in over the net)
         let (b, m) = (base[k], middle[k]);
         let third = |x: V, y: V, s: f64| -> V { std::array::from_fn(|i| x[i] + s * (y[i] - x[i])) };
@@ -117,13 +117,13 @@ pub fn horn(bow: f64, short: f64) -> String {
         for i in 0..2 {
             let across = bow * (base[1][i] - b[i]) / 4.;
             c[i] += across;
-            d[i] += across;
+            d[i] += 0.5 * across;
         }
         let c = spline(e, &[b, c, d, end]);
         e.edge(from, a, c, true)
     };
     let (rise, back) = (side(&mut e, p, 0), side(&mut e, q, 2));
-    let mut line = |e: &mut Ents, (i, x): (u32, V), (j, y): (u32, V)| {
+    let line = |e: &mut Ents, (i, x): (u32, V), (j, y): (u32, V)| {
         let d: V = std::array::from_fn(|k| y[k] - x[k]);
         let l = d.iter().map(|x| x * x).sum::<f64>().sqrt();
         let c = e.line(x, d.map(|x| x / l), 1.);
