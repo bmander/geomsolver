@@ -53,6 +53,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   built without what lies past the patch. Where those contacts are the first
   patch's, run on past an edge of the sheet that dips into the blank, the
   sheet is laid wider and holds them.
+- The search for such a patch reads the one face of the tool it asks about
+  where it can, not the tool's whole section: a gear cut by a mill built in
+  half the time.
 
 ## [0.43.0] - 2026-12-25
 

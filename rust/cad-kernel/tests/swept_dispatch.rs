@@ -6,6 +6,7 @@
 //! canal's whatever carries it.
 use cad_kernel::build::{disc,prism,revolve,sphere,Profile,ProfileEdge};
 use cad_kernel::swept::admission::Sampling;
+use cad_kernel::swept::cutter::Cutter;
 use cad_kernel::swept::dispatch::{self,Admitted,Ask,Blank,Class,Refused,Sweep};
 use cad_kernel::swept::subtraction::Names;
 use cad_kernel::topo::Brep;
@@ -244,4 +245,37 @@ fn a_racks_region_is_the_same_wherever_the_gear_stands() {
         let there = region(c).unwrap_or_else(|e| panic!("at {c:?}: {e}"));
         assert!((there-home).abs() < 1e-6*home,"at {c:?}: {there} against {home}");
     }
+}
+
+/// **A face's piece read alone is the section's** (#699): the search for a second patch reads a
+/// crossing between two stations on the one face it is on, the rest of the section unread
+/// (`Cutter::sample_alone`), and it is the whole section's there to the last bit. A ring, a cone and a
+/// cylinder end to end outside it, grooved by a cylinder about a line beside theirs: each half-plane through
+/// the groove cuts it its own way, and the faces it leaves are met short, split in two or not at all.
+#[test]
+fn a_face_read_alone_is_its_piece_of_the_whole_section() {
+    use cad_kernel::boolean::{combined,Op};
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let (p,q,r,s,t) = ([3.,0.,0.],[8.,0.,0.],[10.,0.,4.],[10.,0.,9.],[3.,0.,9.]);
+    let edges = vec![line(p,q),line(q,r),line(r,s),line(s,t),line(t,p)];
+    let body = revolve(&Profile {origin:p,normal:[0.,-1.,0.],loops:vec![edges],names:Vec::new()},[0.;3],[0.,0.,1.],std::f64::consts::TAU).unwrap();
+    let groove = prism(&disc([9.,0.,-1.],[0.,0.,1.],2.5),0.,7.).unwrap();
+    let tool = combined(&body,&groove,Op::Cut,0.).unwrap();
+    let cutter = Cutter::of_boundary(&tool).unwrap();
+    let (n,mut alone,mut whole) = (90,0,0);
+    let station = |k: f64| cutter.profile(k*std::f64::consts::TAU/n as f64).unwrap();
+    for k in 0..n {
+        let (before,after) = (station(k as f64+0.21),station(k as f64+1.21));
+        let at = k as f64+0.58;
+        let between = station(at);
+        for (_,tag) in before.iter().flat_map(|l| l.starts()) { for f in [0.,0.3,1.] {
+            let read = cutter.sample_alone(at*std::f64::consts::TAU/n as f64,tag,f,[&before,&after]);
+            let Some(a) = read else { whole += 1; continue };
+            let b = cutter.sample_of(&between,tag,f).expect("the whole section has the face");
+            assert_eq!((a.position,a.normal),(b.position,b.normal),"station {at} face {tag} at {f}");
+            alone += 1;
+        } }
+    }
+    // (a corner's fan is read whole, and a face not at both stations)
+    assert!(alone > 3*n*4 && whole > 0,"{alone} alone, {whole} whole");
 }
