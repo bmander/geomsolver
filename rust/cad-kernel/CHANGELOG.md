@@ -74,6 +74,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   release before this one.
 - `Brep::placed` moves a solid by a rigid motion, or reflects it where the
   motion does; `Rigid::reflects` says which.
+- A solid with a wall that runs more than a turn about its axis (what a bar
+  screwed round a rod leaves of its side) is read inside and outside on every
+  turn of it. One turn alone was read, so `solid_place`, `face_place` and the
+  signed distance took points of the solid for points outside it, and a later
+  Boolean could leave a pocket uncut or a union with material twice, with no
+  error, or refuse the cut. So in every release before this one.
 
 ## [0.43.0] - 2026-12-25
 
