@@ -347,10 +347,9 @@ impl Ball<'_> {
             }
         };
         let near = |cv: &Curve| { let t = cv.inverse(c); (distance(cv.point(t),c),t) };
-        let bar = 1e-6*(1.+norm(c));
         let (curve,t,dir) = curves.into_iter().filter_map(|cv| {
             let (off,t) = near(&cv);
-            if off > bar.max(1e3*tol) { return None }
+            if off > super::on_bar(tol) { return None }
             let d = cv.tangent(t);
             let along = dot(unit(d),way);
             Some((cv,t,along))

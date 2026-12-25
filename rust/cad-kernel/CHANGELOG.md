@@ -91,6 +91,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A convex round whose ball is wider than the wall behind its edge is refused
   by that wall, with its place and thickness, where it was said to "roll off
   its offsets' meeting".
+- A round is the same wherever its solid stands: how near a run's end is
+  taken to stand in its ball's section was read by its distance from the
+  origin, and a rim rounded to its corner's own radius, its top a degree
+  off level, was refused ten metres off.
 
 ## [0.43.0] - 2026-12-25
 

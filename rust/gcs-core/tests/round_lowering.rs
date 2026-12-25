@@ -1686,3 +1686,33 @@ fn a_round_wider_than_its_wall_is_refused_by_the_wall() {
     let p: Vec<f64> = at.split(", ").map(|x| x.parse().unwrap()).collect();
     assert!((p[0] - 28.0).abs() < 1e-3 && p[1].abs() < 0.1 && (p[2] - 19.0).abs() < 1e-3, "{why}");
 }
+
+/// **A rim's rounds are the same a metre and ten off** (#993): a block with a corner rounded to 10
+/// and its top a hair off level, the rim rounded to 10 as well, so the ball stands still at the
+/// corner while the runs beside it stop short of its sections or reach past them.  What a run is cut
+/// off by is read by a part of the solid (`fillet::on_bar`): read by its distance from the origin, a
+/// tilt of a twentieth of a degree was refused from a metre on, one of a degree ten metres off.
+#[test]
+fn a_rims_rounds_are_the_same_a_metre_and_ten_off() {
+    let of = |off: f64, slope: f64| {
+        let points: String = [("a", 0.0, 0.0), ("b", 30.0, 0.0), ("c", 40.0, 10.0), ("d", 40.0, 30.0), ("e", 0.0, 30.0), ("m", 30.0, 10.0)]
+            .map(|(n, x, y)| format!("{n} := point\nfix(({:?}mm, {y:?}mm)) {n}\n", off + x)).concat();
+        let above: String = [("p", -5.0, 20.0 - 5.0 * slope), ("q", 45.0, 20.0 + 45.0 * slope), ("u", 45.0, 60.0), ("v", -5.0, 60.0)]
+            .map(|(n, x, z)| format!("{n} := point\nfix(({:?}mm, {z:?}mm)) {n}\n", off + x)).concat();
+        props::volume(&exported(&solved(&format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.rounds (round)\n\
+            in std.top {{\n{points}south := line(a, b)\nturn := arc(center: m, start: b, end: c)\neast := line(c, d)\n\
+            north := line(d, e)\nwest := line(e, a)\nfoot := face(south, turn, east, north, west)\n}}\n\
+            in std.front {{\n{above}above := face(p, q, u, v, -> close)\n}}\n\
+            part := solid(std.solids.Prism(foot, from: 0mm, to: 50mm))\n\
+            top := solid(std.solids.Prism(above, from: -100mm, to: 100mm))\ntop cut part\n\
+            part.south round(r: 10mm) part.top.close0\npart.turn round(r: 10mm) part.top.close0\n\
+            part.east round(r: 10mm) part.top.close0\n")), "part"))
+    };
+    for slope in [1e-3, -1e-3, 0.02, -0.02] {
+        let here = of(0.0, slope);
+        for off in [1e3, 1e4] {
+            let there = of(off, slope);
+            assert!((there - here).abs() <= 1e-8 * here, "slope {slope}, {off} off: {there} against {here}");
+        }
+    }
+}
