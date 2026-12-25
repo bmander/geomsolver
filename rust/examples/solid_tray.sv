@@ -35,19 +35,18 @@ in std.front {
   centers := Rectangle(std.origin, w: width - 2 * (wall + boss_radius + 2mm),
                                 h: height - 2 * (wall + boss_radius + 2mm))
 }
-component Standoff(body: solid, c: point, r: Length, screw_r: Length, base_depth: Length, h: Length) {
-    rim := circle(center: c)
-    screw := circle(center: c)
-    radius(r) rim
-    radius(screw_r) screw
-    // Annular bosses leave blind screw holes; the floor stays intact underneath.
-    boss := solid(std.solids.Prism(face(rim, holes: screw), from: base_depth, to: base_depth + h))
-    boss union body
+component Standoff(c: point, r: Length, screw_r: Length, base_depth: Length, h: Length) {
+  rim := circle(center: c)
+  screw := circle(center: c)
+  radius(r) rim
+  radius(screw_r) screw
+  // Annular bosses leave blind screw holes; the floor stays intact underneath.
+  boss := solid(std.solids.Prism(face(rim, holes: screw), from: base_depth, to: base_depth + h))
 }
-// The contour's corner references, rather than independently calculated coordinates.
+// One at each corner of the inset rectangle, rather than at independently calculated coordinates.
 in std.front {
-  Standoff(body, centers.a, r: boss_radius, screw_r: screw_radius, base_depth: -depth + wall, h: boss_height)
-  Standoff(body, centers.b, r: boss_radius, screw_r: screw_radius, base_depth: -depth + wall, h: boss_height)
-  Standoff(body, centers.c, r: boss_radius, screw_r: screw_radius, base_depth: -depth + wall, h: boss_height)
-  Standoff(body, centers.d, r: boss_radius, screw_r: screw_radius, base_depth: -depth + wall, h: boss_height)
+  repeat e in centers.profile {
+    standoff := Standoff(e.p1, r: boss_radius, screw_r: screw_radius, base_depth: -depth + wall, h: boss_height)
+    standoff.boss union body
+  }
 }
