@@ -506,7 +506,8 @@ net met by a moved edge near its seam is read too roughly to settle.
 ## A moved corner and edge step from the sheet where its offset is laid
 
 **Gate:** `brep_offset::an_ellipsoid_cut_aslant_is_thickened`,
-`brep_offset::a_foot_is_the_sheets_own_whatever_was_asked_before_it`.
+`brep_offset::a_foot_is_the_sheets_own_whatever_was_asked_before_it`,
+`brep_offset::a_foot_on_a_sheets_continuation_is_kept_across_the_sheet`.
 
 **A moved corner and edge step from the sheet where its offset is laid** (#1030, `parallel::ground`):
 an offset `S + d N` is read past the sheet's domain on its continuation, so the step from the sheet
@@ -516,8 +517,10 @@ moved from it stood six units off its corner in a solid returned as good.
 
 **A foot on a rational sheet is its own before its continuation's** (`geom::offset_jet`): the end
 spans carried on are whole conics that come round again to the points the sheet holds, the normal
-turned over past a pole, so a foot found past the domain gives way to the sheet's own where that is
-as near, and to the one carried on from its edge there; which is found stands on nothing asked before.
+turned over past a pole, so a foot found past the domain gives way to the sheet's own where the two
+are one point, whatever was asked before. Only there: a round carried on past its end may cross the
+sheet elsewhere, whose foot is as near and another place, and the walk along the round keeps the
+round's (3DBenchy's hull with its well's foot rounded 1.3 mm was refused by the other rule).
 
 **A sweep returned with no Boolean after it is held to `Brep::check`** (`offset::sound`): a Boolean
 checks what it returns, so whatever `grown`, `shrunk`, `hollow`, `shelled` and a sheet of several
