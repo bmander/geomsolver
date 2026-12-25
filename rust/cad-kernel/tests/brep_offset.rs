@@ -16,7 +16,7 @@ use std::f64::consts::{FRAC_1_SQRT_2,PI};
 use std::sync::Arc;
 use crate::brep::{block,mesh_volume,open_sides,poly,simpson,total_area};
 use crate::rounds_together::rounded_box;
-use cad_kernel::util::space::{cross,sub};
+use cad_kernel::util::space::{add,cross,dot,norm,scale,sub,unit};
 
 fn close(what: &str,a: f64,b: f64) { assert!((a-b).abs() <= 1e-9*b.abs().max(1.),"{what}: {a} against {b} ({:e})",(a-b)/b); }
 
@@ -470,6 +470,48 @@ fn a_surface_moved_along_its_normal_keeps_its_parameters() {
     }
     let ellipse = Surface::Extrusion(f,Arc::new(Curve::Ellipse(f,3.,2.)));
     assert!(ellipse.normal_moved(0.5).is_none());
+}
+
+/// **An ellipsoid's face cut aslant is thickened onto its own offset, its cut's edge ending where
+/// its corner is** (#1030): the cut's highest point stands at the end of the sheet its face is
+/// carried on, a hair past it by rounding, where the offset is read on the sheet's continuation and
+/// the sheet was held at its edge, so the edge stepped from one place to the offset of another and
+/// the solid came back with it six units off its corner. Its volume `∫∫∫ (S_u + h N_u) × (S_v +
+/// h N_v) · N`, from the ellipsoid's own partials.
+#[test]
+fn an_ellipsoid_cut_aslant_is_thickened() {
+    let ax = [5.,4.,6.];
+    let (h,tilt) = (6.,0.3f64);
+    let whole = cad_kernel::build::ellipsoid([0.,0.,3.],[0.,0.,1.],[1.,0.,0.],ax).unwrap();
+    let b = kept(&whole,[0.,0.,h],[tilt.sin(),0.,-tilt.cos()],0.).unwrap();
+    let side = (0..b.faces().len()).find(|&f| b.faces()[f].surface.kind() != "plane").unwrap();
+    let sheet = sheet_of(&b,&[side]).unwrap();
+    let gauss = |a: f64,b: f64,f: &dyn Fn(f64) -> f64| {
+        let (w,rule) = ((b-a)/8.,crate::common::rounds::gauss_legendre(16));
+        (0..8).map(|k| rule.iter().map(|&(x,g)| g*f(a+w*(k as f64+0.5*(x+1.)))).sum::<f64>()).sum::<f64>()*0.5*w
+    };
+    let det = |u: f64,v: f64,s: f64| {
+        let ([su,cu],[sv,cv]) = ([u.sin(),u.cos()],[v.sin(),v.cos()]);
+        let (p,pu,pv) = ([cv*cu,cv*su,sv],[-cv*su,cv*cu,0.],[-sv*cu,-sv*su,cv]);
+        let by = |x: V,a: V| [x[0]*a[0],x[1]*a[1],x[2]*a[2]];
+        let g = by(p,ax.map(|a| 1./a));
+        let (l,n) = (norm(g),unit(g));
+        let turned = |x: V| { let k = by(x,ax.map(|a| 1./a)); scale(sub(k,scale(n,dot(n,k))),1./l) };
+        dot(cross(add(by(pu,ax),scale(turned(pu),s)),add(by(pv,ax),scale(turned(pv),s))),n)
+    };
+    for [a,z] in [[0.,0.5],[-0.5,0.]] {
+        let want = 2.*PI/256.*(0..256).map(|k| {
+            let u = 2.*PI*k as f64/256.;
+            // the cut's height up the meridian, bisected
+            let above = |v: f64| 3.+6.*v.sin()-h-5.*v.cos()*u.cos()*tilt.tan();
+            let (mut lo,mut end) = (-0.5*PI,0.5*PI);
+            for _ in 0..60 { let m = 0.5*(lo+end); if above(m) < 0. { lo = m } else { end = m } }
+            gauss(-0.5*PI,end,&|v| gauss(a,z,&|s| det(u,v,s)))
+        }).sum::<f64>();
+        let thick = thickened(&sheet,[a,z],Join::Round).unwrap();
+        thick.check(1e-7).unwrap();
+        close(&format!("thickened over {a}, {z}"),volume(&thick),want);
+    }
 }
 
 /// The cone of its apex at the origin opening to radius 3 at height 6 (its frame at the apex, its

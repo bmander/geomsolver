@@ -314,6 +314,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tolerance or a few off the one through its edges' middles was refused.
 - An edge ending where another edge touches a surface has for its tolerance how far the touch stands off:
   a cube's sides cut by a torus touching its edges were built, and failed `Brep::check`.
+- An ellipsoid's face cut aslant is thickened to a sound solid: an edge of its moved face could
+  stand well off its corner. What `normal_sweep` returns, and a sheet thickened as
+  one piece, are held to `Brep::check` and refused where they fail it.
 
 ## [0.42.2] - 2026-12-22
 
