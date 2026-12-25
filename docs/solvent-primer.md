@@ -31,8 +31,8 @@ its geometry inside `in std.front { … }` (1.12). Values and solids may stand o
 - This primer is what the implementation accepts, and every quoted report came from `solventc`.
   It describes the language as it is; what changed, and when, is the
   [changelog](solvent-changelog.md)'s.
-  [`solvent-spec.md`](../solvent-spec.md) is normative but specifies constructs that do not parse
-  yet (`hint` as a statement, `path`). Section 1's examples are fragments unless they show a
+  [`solvent-spec.md`](../solvent-spec.md) is normative but specifies a construct that does not
+  parse yet (`hint` as a statement). Section 1's examples are fragments unless they show a
   report; section 2's are complete.
 
 ---
@@ -774,7 +774,7 @@ mate rounds as it would seeded where it stands; `f parallel l` where face `f` ru
 component), a line or a frame's axis — read where the drawing solves too (a fitted face, which its
 kind does not say of, is E103) (0.204). A long condition runs onto the next line inside a
 parenthesis, or where a line ends in `and`, `or` or `not` or the next opens with `and` or `or`
-(0.219): `when f parallel std.z` then, indented below, `and g parallel std.z and f != g { … }`.
+(0.219): `when d > 0mm` then, indented below, `and n == 2 { … }`.
 There is no copy: what the body declares keeps
 its own name (`q`, `t.tip`, never `q[0]`), and is undefined where the block is not made. Refused:
 an unknown of the drawing in the condition (E040), a number against something drawn (E103), an
@@ -1494,7 +1494,9 @@ is refused naming the points it leaves free. A component handed the running form
 (`Drag(o, a: a, u: u)`) rates over the caller's; the formal must be a `Scalar` or a `Length`.
 A point a motion carries (`X coincident(under: m, t == τ) x`, below) is a relation like any here,
 in the body or in `initially`: a starting circle may be a drawn point turned about an
-axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`).
+axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`). A rate as a
+turning member sees it is the rate of the point carried back by its turn, `X coincident(under: m,
+t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`).
 
 ```
 component Clothoid(A: Length, s: Length) {
@@ -2782,14 +2784,15 @@ document's root:
   surface, where that stands, its area, a point of it and what it meets — never by a number the
   file gave it: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982
   about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. **Choose
-  one by a condition it meets**, in a block over the body you made of it: a point on it, taken off
-  that report, or how it lies.
+  one by a condition it meets**, in a set of the faces of the body you made of it (0.316): a point on
+  it, taken off that report, or how it lies.
 
   ```
   part := solid(bracket)
   p := point
   fix((26mm, 15mm, 10mm)) p                                    // on the hole's wall
-  repeat a in part { when p in a { a round(r: 1mm) part } }    // its rims
+  wall := { a | a in part.faces; p in a }                      // the faces p is on: the wall
+  wall round(r: 1mm) part                                      // its rims
   ```
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
@@ -3030,12 +3033,12 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
   edge and its points; the prism of it and every round over that say only that they are not built
   (N080).
 - **Pick edges by the faces they lie between** (0.204): a word takes every edge where its faces
-  meet, so a block over the faces chooses. Two faces both along a direction meet in lines along
+  meet, so the sets of faces it is given choose. Two faces both along a direction meet in lines along
   it, so the edges in plan of a part drawn in plan are
-  `repeat f in hub.bar { repeat g in hub.post { when f parallel std.z and g parallel std.z {
-  f round(r: 3mm) g } } }`, and the arc where the post rises from the bar's top is left sharp
-  (`rust/examples/rounds/hub.sv`); `when f perpendicular std.z` keeps the faces square to it, and
-  `when f != hub.bar.near` leaves one out by name. Never split a solid to leave an edge unnamed.
+  `sides round(r: 3mm) wall`, `sides := { f | f in hub.bar.faces; f parallel std.z }` and `wall :=
+  { g | g in hub.post.faces; g parallel std.z }`, and the arc where the post rises from the bar's top is left sharp
+  (`rust/examples/rounds/hub.sv`); `f perpendicular std.z` keeps the faces square to it, and
+  `f != hub.bar.near` leaves one out by name. Never split a solid to leave an edge unnamed.
 - Each acts on the body after its other terms: a round reads the faces the cuts and unions left,
   and not another round's — unless it names that round, or rounds a solid of the rounded body
   (both below). Two rounds that name nothing of each other each read the body before either,
@@ -3064,8 +3067,8 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
   arcs the first round left, one tangent run:
 
   ```sv
-  repeat f in box { repeat g in box { when f parallel std.z and g parallel std.z and f != g {
-    f round(r: 5mm) g } } }
+  sides := { f | f in box.faces; f parallel std.z }
+  round(r: 5mm) sides
   part := solid(box)                       // the box as its rounds leave it
   part.box.near round(r: 1mm) part.box     // the top against every face of it, the rounds' too
   part.box.far chamfer(d: 1mm) part.box
@@ -3146,11 +3149,16 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `angle(a, b, at: p) <= 180deg` | at a convex edge (the material's angle there) |
 | `p in crease.ends` | stopped by the faces the edge ends on (none at a tangent seam the round goes on across; an edge in pieces, the nearest piece's) |
 | `meeting := { q \| q in boundary(a.side); q in boundary(b.side); q in crease.ends }` | where the surfaces meet, short of where the edge ends |
-| `repeat a in A { repeat b in B { when b != a { … } } }` | a copy per pair of faces, each made where the two differ |
-| `when c in B and c != a { … }` | made where `c` is one of `B`'s faces and not `a` |
-| `when b != a and b meets a { … }` | made where the two faces share an edge or a corner |
-| `when a parallel std.z { … }` | made where face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
-| `when p in a { … }` | made where the drawn point `p` is on face `a` (0.291) |
+| `repeat a in A { others := { b \| b in B.faces; b != a }`, then `repeat b in others { … } }` | a copy per pair of faces that differ |
+| `{ c \| c in A.faces; c in B; c != a }` | the faces of `A` that are among `B`'s, and not `a` |
+| `{ b \| b in B.faces; b != a; b meets a }` | those that share an edge or a corner with `a` |
+| `top := { a \| a in part.faces; a perpendicular std.z }` | a set of faces: those of `part` each condition holds of (0.316) |
+| `top round(r: 1mm) part`, `repeat a in top { … }`, `a not in top` in another set | the set, wherever a path naming faces goes |
+| `q in wall.side` | the side of a set's one surface; E040 where its faces lie on several |
+| `a parallel std.z` in a set | face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
+| `p in a` in a set | the drawn point `p` is on face `a` (0.291) |
+| `radius(a) == 3mm`, `area(a) > 100mm^2` in a set | what face `a` measures: the radius of a cylinder or a sphere, any face's area (0.318). A plane, a cone or a torus has no one radius and is chosen by no comparison of it, `!=` included |
+| `when a meets b { … }` | E100: a `when` asks nothing of faces; name the set and `repeat` over it (0.316) |
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |
 
 `.ends`, `.surface` and `.body` are members only past a set or a solid where nothing declared

@@ -917,7 +917,7 @@ fn suffixed(r: &Ref, tail: &str, at: Span) -> Ref {
     let mut r = r.clone();
     match r.path.iter_mut().rev().find_map(|s| match s {
         Seg::Field(f) => Some(f),
-        Seg::Index(_) | Seg::Member(_) => None,
+        Seg::Index(_) | Seg::Member(_) | Seg::Faces(..) => None,
     }) {
         Some(f) => f.text.push_str(tail),
         None => r.root.text.push_str(tail),
@@ -936,7 +936,7 @@ fn surface_of(r: &mut Ref, one: &str) {
     let key = format!("{}{one}", Member::Surface.key());
     match r.path.iter_mut().rev().find_map(|s| match s {
         Seg::Field(f) => Some(f),
-        Seg::Index(_) | Seg::Member(_) => None,
+        Seg::Index(_) | Seg::Member(_) | Seg::Faces(..) => None,
     }) {
         Some(f) => f.text.push_str(&key),
         None => r.root.text.push_str(&key),

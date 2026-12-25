@@ -476,9 +476,9 @@ fn a_torus_on_a_slab_is_filled_by_rings() {
 fn a_flat_no_rational_curve_holds_is_refused_by_name() {
     let src = include_str!("../../examples/rounds/twin.sv").replace("use std.rounds (round)", "use std.rounds")
         .replace("bar.right.small round(r: r) bar.left.big", "A bevel(la, lb) B := {\n\
-            \x20 repeat a in A {\n    repeat b in B {\n      when b != a {\n\
+            \x20 repeat a in A {\n    others := { b | b in B.faces; b != a }\n    repeat b in others {\n\
             \x20       fill := std.rounds.FlatFill(a, b, la: la, lb: lb)\n        filled := solid(fill)\n        filled union A.body\n\
-            \x20     }\n    }\n  }\n}\nbar.right.small bevel(la: 1mm, lb: 2mm) bar.left.big");
+            \x20   }\n  }\n}\nbar.right.small bevel(la: 1mm, lb: 2mm) bar.left.big");
     let e = solved(&src);
     let body = ent(&e, "bar").i();
     let refusal = refused(&e, "bar");
@@ -674,8 +674,8 @@ fn a_round_between_cylinders_on_skew_axes_is_built() {
         part := solid(case_outer)\nboss union part\nbore cut part\n{round}\n");
     let volume = |round: &str| props::volume(&exported(&solved(&doc(round)), "part"));
     let all = volume("part.boss round(r: 4mm) part.case_outer");
-    let saddle = volume("repeat f in part.boss { repeat g in part.case_outer { when f != part.boss.boss_set {\n  \
-        f round(r: 4mm) g } } }");
+    let saddle = volume("rest := { f | f in part.boss.faces; f != part.boss.boss_set }\n\
+        rest round(r: 4mm) part.case_outer");
     let bare = volume("");
     assert!(bare < saddle && saddle < all, "{bare} {saddle} {all}");
 }
