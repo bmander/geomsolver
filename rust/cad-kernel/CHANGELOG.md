@@ -24,6 +24,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   ends in one edge there: it was given an end face of no area, and written
   to STEP so. A section closed in a way that is no one edge is refused by
   name.
+- An edge measured off its own faces and crossed steeply a micrometre
+  from its end is crossed there, as every edge beside it is, and not at
+  the end: "a plane's pieces do not close".
+- An edge bounding a face taken for one surface with its own says how far
+  off that face it stands: the solid failed its own check.
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.
