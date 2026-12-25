@@ -383,3 +383,40 @@ fn a_part_is_drawn_without_the_round_that_is_refused() {
     let e = solved(corner);
     assert!(gcs_core::solid::without::refused(&e.sketch, ent(&e, "plate").i()).is_none());
 }
+
+/// **The part a host drew without a refused round is only drawn** (#961): where a page builds every
+/// object elsewhere, `Builder::without_refused` builds a refused plate without its round, and once
+/// supplied beside the refusal the solid is drawn and picked as that — while its evaluation, which
+/// a measure, a claim and an export read, is refused in the same words still.  It is taken only of
+/// a solid that is refused, and an edit of the drawing drops it with the refusal.
+#[test]
+fn a_part_without_its_refused_round_is_drawn_and_never_measured() {
+    use gcs_core::brep::export::Builder;
+    let corner = include_str!("../../examples/rounds/corner.sv");
+    let mut e = solved(&corner.replace("\nr := 5mm", "\nr := 6mm"));
+    let i = ent(&e, "plate").i();
+    let mut builder = Builder::without_refused(&e.sketch, i).expect("its round is left out");
+    while !builder.step().expect("the rest is built") {}
+    let display = builder.display().unwrap().clone();
+    e.sketch.supply_objects(true);
+    assert_eq!(e.sketch.object_jobs().iter().map(|j| j.solid).collect::<Vec<_>>(), [i]);
+    assert!(e.sketch.draw_without(i, display.clone()).is_err(), "not refused yet");
+    e.sketch.refuse_object(i, "no such round").unwrap();
+    let mesh = ApproximationPolicy::Mesh;
+    assert!(e.sketch.drawn_solid(i, mesh).is_err(), "nothing to draw yet");
+    e.sketch.draw_without(i, display).unwrap();
+    // drawn: the plate less its pocket square-floored, within what the mesh's chords leave
+    let v = e.sketch.drawn_solid(i, mesh).expect("drawn").volume();
+    let exact = 192000.0 - 10.0 * (2400.0 - 25.0 * (4.0 - std::f64::consts::PI));
+    assert!((v - exact).abs() < 20.0, "{v} against {exact}");
+    assert_eq!(gcs_core::overview::unbuilt(&e.sketch), [(i, "no such round".to_string())]);
+    for policy in [mesh, ApproximationPolicy::Report] {
+        assert_eq!(e.sketch.evaluated_solid(i, policy).err().as_deref(), Some("no such round"));
+    }
+    // the drawing moved on: neither the refusal nor the part drawn is of it
+    let p = e.sketch.params.iter().position(|p| (p.value - 60.0).abs() < 1e-9).expect("the plate's width");
+    let mut x = e.sketch.get_x();
+    x[p] += 1.0;
+    e.sketch.set_x(&x);
+    assert!(e.sketch.drawn_solid(i, mesh).is_err());
+}

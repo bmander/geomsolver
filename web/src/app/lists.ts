@@ -148,7 +148,10 @@ function refreshBanner(): void {
     // why, in the core's words — after the constraints, which may be what put it there
     const gone = unbuilt(view.sketch);
     if (!gone.length) return;
-    bannerText.textContent = `⚠ Not drawn — ${gone.map((u) => u.reason).join('; ')}`;
+    const said = (what: string, of: typeof gone): string[] =>
+      of.length ? [`${what} — ${of.map((u) => u.reason).join('; ')}`] : [];
+    bannerText.textContent = `⚠ ${[...said('Drawn without a refused round or chamfer', gone.filter((u) => u.without)),
+      ...said('Not drawn', gone.filter((u) => !u.without))].join('. ')}`;
     banner.className = 'unbuilt';
     bannerSelect.hidden = true;
     return;

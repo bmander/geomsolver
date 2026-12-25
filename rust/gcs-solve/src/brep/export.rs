@@ -1144,6 +1144,17 @@ impl Builder {
         build.reads = crate::solid::reads(sk,body,0.);
         Ok(Builder {sk:sk.clone(),build,lines:Default::default()})
     }
+    /// The build of solid `body` without the rounds and chamfers refused in it
+    /// (`solid::without::refused`, #961): what a page draws beside the refusal.  `None` where nothing
+    /// was refused that can be left out.
+    pub fn without_refused(sk: &Sketch,body: usize) -> Option<Builder> {
+        if !crate::solid::EVALUATES || body >= sk.solids.len() { return None }
+        let (without,_) = crate::solid::without::refused(sk,body)?;
+        let mut build = Build::new(&without,body,false).ok()?;
+        // (against what the drawing's own solid reads, so it is drawn while that is refused)
+        build.reads = crate::solid::reads(sk,body,0.);
+        Some(Builder {sk:without,build,lines:Default::default()})
+    }
     /// Run the next stage: `Ok(true)` once the surface is built, or the refusal that stopped it.
     pub fn step(&mut self) -> Result<bool,ExportRefusal> {
         let lines = &self.lines;

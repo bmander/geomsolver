@@ -179,11 +179,15 @@ export function materials(sk: Sketch): Material[] {
   return takeJson<Material[]>(core().gcs_materials_json(sk.handle)) ?? [];
 }
 
+/** An object that is not built: the core's reason, and whether the part is drawn without the rounds
+ *  refused in it (#961). */
+export interface Unbuilt { solid: number; name: string; reason: string; without?: boolean }
+
 /** The objects that are not drawn, and why: each one that does not evaluate, with the core's
  *  reason (`` `b1`: the revolution axis crosses the profile ``).  A swept object still being
  *  meshed in a worker is not one. */
-export function unbuilt(sk: Sketch): { solid: number; name: string; reason: string }[] {
-  return takeJson<{ solid: number; name: string; reason: string }[]>(
+export function unbuilt(sk: Sketch): Unbuilt[] {
+  return takeJson<Unbuilt[]>(
     core().gcs_solid_unbuilt_json(sk.handle));
 }
 

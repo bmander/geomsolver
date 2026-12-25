@@ -1053,7 +1053,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   (`round_lowering::a_round_wider_than_its_wall_is_refused_by_the_wall`), or a corner tighter than a
   round's ball (`tight_corners::the_corner_example_is_its_closed_form`) — and such a refusal is the
   one said, whatever else of the solid is refused; anything else is a shape not finished
-  (`refused_look::a_solid_whose_round_is_refused_is_drawn_in_bounded_time`).  `--where` says it too,
+  (`refused_look::a_solid_whose_round_is_refused_is_drawn_in_bounded_time`).  A picture of a solid
+  whose round cannot exist is the part without it, every other step exact, said so
+  (`solid::without::refused`, `report::without_text`;
+  `refused_look::a_part_is_drawn_without_the_round_that_is_refused`,
+  `cli::a_picture_leaves_out_a_round_that_cannot_exist`); one not finished is still its field's.
+  `--where` says it too,
   before the measures (#996: a casting's measures waited minutes on a stand-in said nowhere), and
   where the stand-in could not be made says why rather than that the name measures nothing; and
   the time is the stand-in's — `progress::Work::stand_in`, `meshed part from its material field,

@@ -9,7 +9,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 
 import { FieldMesher } from '../core/field.js';
-import { mesh, objects, stale } from '../core/mesh.js';
+import { mesh, objects, stale, stl, unbuilt } from '../core/mesh.js';
 import { ExactBuilder, objectJobs, objectStates, supplyObject, supplyObjects } from '../core/objects.js';
 import * as modules from '../core/modules.js';
 import { Document } from '../core/program.js';
@@ -191,6 +191,39 @@ test('an opening builds every object in the pool, none on the page\'s thread, an
   } finally {
     FieldMesher.create = create;
   }
+});
+
+test('a part whose round is refused is drawn without it, said so, and never exported', async () => {
+  const corner = readFileSync(new URL('../../../rust/examples/rounds/corner.sv', import.meta.url), 'utf8');
+  const view = docView(corner.replace('\nr := 5mm', '\nr := 6mm'));
+  const pool = localPool();
+  view.usePool(pool.spawn, new MemoryStore(), 1);
+  view.readBehind();
+  await until(() => view.builds.rows.every((r) => r.state === 'built' || r.state === 'refused'));
+  await tick(20);
+  // the object is refused, in the kernel's words, and the part is drawn square-floored
+  assert.deepEqual(view.builds.rows.map((r) => r.state), ['refused']);
+  const plate = objects(view.sketch)[0].index;
+  const [said] = unbuilt(view.sketch);
+  assert.match(said.reason, /tighter than the ball/);
+  assert.equal(said.without, true);
+  view.box3d.sync(view);
+  assert.equal(view.box3d.stats.cut, 1, 'drawn');
+  assert.ok(mesh(view.sketch, plate, 0).positions.length > 0);
+  assert.throws(() => stl(view.sketch, plate), /tighter than the ball/, 'no file of a part that is not the drawing\'s');
+  // the round made one that fits, the plate is built whole and nothing is said
+  assert.ok(view.setProgram(view.source.replace('\nr := 6mm', '\nr := 5mm')), 'edited');
+  await until(() => view.builds.rows.every((r) => r.state === 'built'));
+  await tick(20);
+  assert.deepEqual(unbuilt(view.sketch), []);
+  assert.ok(stl(view.sketch, plate).length > 84);
+  // and edited back it is refused, and drawn without its round, again
+  assert.ok(view.setProgram(view.source.replace('\nr := 5mm', '\nr := 6mm')), 'edited back');
+  await until(() => view.builds.rows.every((r) => r.state === 'refused'));
+  await tick(20);
+  assert.equal(unbuilt(view.sketch)[0]?.without, true);
+  view.builds.dispose();
+  view.doc.dispose();
 });
 
 test('a placement of a binding is built once across the pool', async () => {

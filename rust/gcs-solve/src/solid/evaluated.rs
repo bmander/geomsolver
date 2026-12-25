@@ -488,6 +488,14 @@ impl EvaluatedSolid {
         Unbuilt::of(DrawnFrom::Field, super::field_only_reasons(sk, &operands))
     }
 
+    /// Solid `si` without its refused rounds, as a host built it (`Sketch::draw_without`, #961).
+    pub(crate) fn without_refused(sk: &Sketch, si: usize, surface: &FieldSurface) -> Result<Self, String> {
+        let exact = surface.exact.as_ref().ok_or("a part without its refused rounds is an exact build")?;
+        super::field_mesh::exact_checked(&surface.vertices, &surface.triangles, exact)?;
+        Self::from_exact_surface(sk, si, ApproximationPolicy::Mesh, mesh_unit(sk, si), surface, exact,
+            super::operands_reached(sk, si)?, false)
+    }
+
     /// A swept solid's boundary is its material field's surface, whatever approximation is asked
     /// for: one a host meshed elsewhere and supplied (`Sketch::supply_field`), none while the
     /// sketch leaves meshing to the host (`FieldMeshing::Deferred`), or meshed here and now to the

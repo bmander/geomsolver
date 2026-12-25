@@ -13,7 +13,15 @@ read the whole motion graph. The native recipe rejects sweeps; `EvaluatedSolid` 
 (`from_surface`, `solid::FieldMesher`). Terminal and tests mesh in place (`FieldMeshing::Now`); a
 host meshing fields elsewhere supplies them (`Deferred`, `Sketch::field_jobs`, `supply_field`).
 **The page never does** (#671): an object is its exact B-rep, built as the STEP export builds it,
-or it is unbuilt with the kernel's reason.  The page's sketch builds every object elsewhere
+or it is unbuilt with the kernel's reason.  **An object refused for its rounds is drawn without
+them** (#961), its other steps built exactly and never a field: `Builder::without_refused` builds a
+copy of the drawing that leaves the refused rounds and chamfers out (`solid::without::refused`), the
+worker sends it beside the refusal, and the page says both.  The object stays refused.  The part drawn
+is held apart (`Sketch::draw_without`) and read by what draws and picks (`Sketch::drawn_solid`); a
+measure, a claim or an export asks `evaluated_solid`, and is given the refusal
+(`refused_look::a_part_without_its_refused_round_is_drawn_and_never_measured`,
+`object-builds.test.ts`, "a part whose round is refused is drawn without it, …").  Where the rest does
+not build either, the reason is given alone.  The page's sketch builds every object elsewhere
 (`FieldMeshing::Supplied`, `Sketch::supply_objects`): `Sketch::object_jobs` names one job a binding
 (`Sketch::job_of`: the placements of one build share it, and the sketch places each from it by its
 evaluation, a closed instance's swept copy too — `Sketch::placing`), keyed by `solid::field_key`.
