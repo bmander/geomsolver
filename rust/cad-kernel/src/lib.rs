@@ -52,6 +52,7 @@
 #[doc(hidden)] pub mod step_read;
 #[doc(hidden)] pub mod query;
 #[doc(hidden)] pub mod enclose;
+#[doc(hidden)] pub mod nearest;
 #[doc(hidden)] pub mod ssi;
 mod creased;
 #[doc(hidden)] pub mod recipe;

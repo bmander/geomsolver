@@ -95,6 +95,7 @@ mod shallow_ends;
 mod tangent_ends;
 mod tangent_rounded;
 mod flat_stretches;
+mod nearest;
 mod net_ends;
 mod knot_seams;
 mod lip_overruns;
