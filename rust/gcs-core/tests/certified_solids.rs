@@ -277,3 +277,96 @@ fn a_proof_changes_no_verdict() {
     assert!(solid_claim_text(&with.solid_claims[0]).contains("— holds, certified to 0.00"));
     assert!(diagnosis_json(&sk, &with).dump(None).contains("certifiedTo"));
 }
+
+/// Solids of sets: a rod, a flange a bore is taken from by `not in`, and a bar along a drawn line.
+const SETS: &str = "use std.sets
+in std.top {
+p := point hint((30, 1))
+q := point
+fix((0, 0)) q
+l := line(q, p)
+horizontal l
+q distance(30) p
+c := point hint((30, 20))
+up := line(p, c)
+vertical up
+p distance(20) c
+}
+rod := solid({ k | k in std.sets.Cylinder(std.z, r: 8mm)
+    std.origin distance(in: (0mm, 30mm), along: std.z) k })
+flange := solid({ k | k in std.sets.Cylinder(std.z, r: 20mm)
+    k not in std.sets.Cylinder(std.z, r: 10mm)
+    std.origin distance(in: (0mm, 20mm), along: std.z) k })
+bar := solid({ k | k in std.sets.Cylinder(up, r: 5mm)
+    p distance(in: (0mm, 20mm), along: up) k })
+";
+
+/// A set's planes and cylinders are the drawing's own, found by where the faces stand.
+#[test]
+fn solids_of_sets_are_certified() {
+    proved(&format!("{SETS}claim rod clear(1mm) flange\nclaim bar clear(4mm) flange\n\
+        claim bar clear(16mm) rod\n"), &[2.0, 5.0, 17.0], 0.02);
+}
+
+/// A copy turned about a line, one slid along it, and one of a solid of a set turned: each stands
+/// where its source does, carried.
+#[test]
+fn placed_copies_are_certified() {
+    let chord = 60.0 * (30f64).to_radians().sin();
+    proved(&format!("{PINS}other := pin at(under: std.z) 60deg\nlifted := pin at(along: std.z) 25mm\n\
+        claim other clear(5mm) sleeve\nclaim other clear(15mm) pin\nclaim lifted clear(4mm) pin\n"),
+        &[6.0, chord - 8.0, 5.0], 0.02);
+    proved(&format!("{SETS}over := bar at(under: std.y) 180deg\nclaim over clear(4mm) flange\n"),
+        &[5.0], 0.02);
+}
+
+/// **A copy is no closer than the axis it is placed by**: the axis moved off where the drawing puts
+/// it by less than the solve's tolerance, the turned copy is certified to no less than that.
+#[test]
+fn a_copy_is_no_closer_than_its_axis() {
+    let src = format!("{HEAD}{PINS}in std.front {{\nu := point hint((60, 0))\nv := point hint((60, 9))\n\
+        w := point\nfix((0, 0)) w\nwu := line(w, u)\nhorizontal wu\nw distance(60) u\nuv := line(u, v)\n\
+        vertical uv\nu distance(9) v\n}}\nother := pin at(under: uv) 180deg\n\
+        claim other clear(5mm) pin\n");
+    let mut sk = solved(&src).sketch;
+    let xs: Vec<usize> = sk.points.iter().map(|p| p.x as usize)
+        .filter(|&x| (sk.params[x].value - 60.0).abs() < 1e-6).collect();
+    assert_eq!(xs.len(), 2, "the axis's two points");
+    let mut read = |by: f64| {
+        xs.iter().for_each(|&x| sk.params[x].value += by);
+        let d = diagnose(&mut sk, DiagnoseOptions { certify: true, ..DiagnoseOptions::default() });
+        let v = &d.solid_claims[0];
+        (v.measured().unwrap(), v.certified().unwrap().unwrap_or_else(|why| panic!("{why}")))
+    };
+    let (d, by) = read(0.0);
+    assert!(d - by <= 52.0 && by < 0.02, "{d} {by}");
+    let (_, off) = read(1e-8);
+    assert!(off - by >= 2e-8 * 0.99 && off - by < 1e-6, "{:e}", off - by);
+}
+
+/// **A number is proved from the equations that place it, a block at a time**: at the end of a chain
+/// of 250 steps, more equations than any one block holds, beside a point left free.
+#[test]
+fn a_solid_at_the_end_of_a_long_chain_is_certified() {
+    let src = "in std.top {
+o := point
+fix((0, 0)) o
+repeat 250 as i {
+  p := point hint((1 + i, 0.1))
+  s := line(o if i == 0 else p[i - 1], p)
+  horizontal s
+  (o if i == 0 else p[i - 1]) distance(1) p
+}
+loose := point hint((90, 90))
+a := radius(8) circle(center: o)
+b := radius(4) circle(center: p[249])
+c := radius(3) circle(center: loose)
+}
+rod := solid(std.solids.Prism(face(a), from: 0mm, to: 30mm))
+pin := solid(std.solids.Prism(face(b), from: 0mm, to: 20mm))
+free := solid(std.solids.Prism(face(c), from: 0mm, to: 20mm))
+claim pin clear(200mm) rod
+claim free clear(100mm) rod
+";
+    proved(src, &[238.0, 90.0 * 2f64.sqrt() - 11.0], 0.02);
+}

@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.349 — December 2026**
+**Specification, Draft 0.358 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3435,7 +3435,7 @@ Both operands MUST name solids (**E040** naming the kind that arrived).  `clear`
 
 **[0.349] Certified.**  What is measured is a pair of solved, meshed solids, and *holds* is said of those.  A claim that holds at the drawing's own pose SHOULD also be **certified** where an implementation can prove it: `claim pin clear(2mm) rod — holds, certified to 0.0011mm, measured 18`.  At a pose where the drawing's equations hold exactly (§9.7) the two solids' surfaces then come nearer than was measured by no more than the number given, which MUST be no less than what is left out by the solve and by reducing round surfaces to flats, and MUST be smaller than the room over the spacing asked.  Where any of it is not proved the report MUST say what is not (`not certified: …`) and the verdict stands as it was.  What a certificate takes and does not prove is that each solid has the faces it was built with; a report that prints one MUST say so.  A claim over a sweep is sampled, and is not certified.
 
-*Implementation note:* proved for `clear`, `fits` and containment between solids of extrusions and whole turns, cut and united.
+*Implementation note:* proved for `clear`, `fits` and containment between solids of extrusions, whole turns and, since [0.358], sets bounded by planes and cylinders, cut and united, and copies of them turned about a line or slid along one.
 
 **[0.190] And where.**  A claim that does not hold SHOULD also say where it was measured: a face of each solid, named by its path through the operands as it is written (§6.8: `uno.high.tails.body.da`, `near_screw[1].post.rim`), and where in the world the two come nearest, or where they overlap, the deepest point of their common material.  A solid built of many is refuted by one of them against one feature of the other, and the measurement alone leaves a reader to find which.
 

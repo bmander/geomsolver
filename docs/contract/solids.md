@@ -620,8 +620,15 @@ placement carries inside the blank; CLI test readers zero the offset.
   drawing does, whatever the angle of the sides there (a line run tangent into an arc); one where two
   sheets cross by their normals' angle, enclosed along it; a vertex by its three normals, or by the
   corner's edge and the sheet it runs through.
+  **A face of a set's solid is the bound it stands on** ([0.358], `Reader::bound`): of the planes and
+  cylinders the set's terms state, the one the face's surface is within the build's reach of, found by
+  where it stands and never by its name, and refused where two answer.  **A placed copy's face is its
+  source's, carried** (`Copied`): two are one sheet only in one copy, and what the axis of each
+  placement is proved within moves the copy — its place twice over, its direction by the distance off.
+  A copy placed on a joint whose numbers the solve finds, or on a motion of more than one step, is
+  named as not proved.
   **What is not proved is named, by the solid and the face**: a face that is no side or cap of an
-  extrusion or a whole turn, or of a placed copy or a mirror image; faces tangent where no profile's
+  extrusion or a whole turn and no plane or cylinder of a set, or of a mirror image; faces tangent where no profile's
   corner is; four sheets through a point; a number whose equations are not enclosed; a surface with no
   enclosure; and a room over what is asked that is within the proof's own error.  **What is taken**:
   that the B-rep has the solid's faces and edges, and that the two stand beside or within each other as

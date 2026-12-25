@@ -372,6 +372,9 @@ pub(super) struct Boxes<'a> {
 struct Order {
     /// Each column's equation, an instance and its row.
     by: Vec<Option<(usize, usize)>>,
+    /// The freedoms an equation left without a column reads: hardly moved by one it may yet be held
+    /// by, so where such a one stands is not known.
+    held: Vec<bool>,
     block: Vec<usize>,
     blocks: Vec<Vec<usize>>,
 }
@@ -402,13 +405,19 @@ impl Order {
         let (_, mate) = crate::graph::hopcroft_karp(&adj, n);
         let by: Vec<Option<(usize, usize)>> =
             mate.iter().map(|&r| (r >= 0).then(|| rows[r as usize])).collect();
+        let mut spare = vec![true; rows.len()];
+        mate.iter().filter(|&&r| r >= 0).for_each(|&r| spare[r as usize] = false);
+        let mut held = vec![false; n];
+        for (&(at, _), _) in rows.iter().zip(&spare).filter(|(_, &s)| s) {
+            reads[at].iter().filter(|&&c| by[c].is_none()).for_each(|&c| held[c] = true);
+        }
         let reads: Vec<Vec<usize>> = by.iter().map(|r| r.map_or(Vec::new(), |(at, _)| {
             reads[at].iter().copied().filter(|&c| by[c].is_some()).collect()
         })).collect();
         let blocks = crate::graph::tarjan(&reads);
         let mut block = vec![0; n];
         blocks.iter().enumerate().for_each(|(k, cs)| cs.iter().for_each(|&c| block[c] = k));
-        Order { by, block, blocks }
+        Order { by, held, block, blocks }
     }
 }
 
@@ -486,13 +495,16 @@ impl<'a> Boxes<'a> {
         let drawn = Iv::point(self.pose.x[p]);
         let Some(&(c, _)) = self.pose.cols(p).first() else { return Ok(drawn) };
         if self.order.by[c].is_none() {
-            return Ok(drawn);
+            return if self.order.held[c] { Err(Open::Dependent) } else { Ok(drawn) };
         }
         // every block it rests on, each before those that read it
         let (mut held, mut next) = (BTreeSet::from([self.order.block[c]]), vec![self.order.block[c]]);
         while let Some(k) = next.pop() {
             for &c in &self.order.blocks[k] {
                 let Some((at, _)) = self.order.by[c] else { continue };
+                if self.reads[at].iter().any(|&c| self.order.held[c]) {
+                    return Err(Open::Dependent);
+                }
                 next.extend(self.reads[at].iter().filter(|&&c| self.order.by[c].is_some())
                     .map(|&c| self.order.block[c]).filter(|&k| held.insert(k)));
             }

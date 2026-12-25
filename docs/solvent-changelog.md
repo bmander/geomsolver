@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.358] Solids of sets and placed copies certified.** A claim between solids is certified also where
+one is a set of points bounded by planes and cylinders (`solid({ q | q in Cylinder(ax, r: 5mm) … })`),
+or a copy turned about a line or slid along one (`pin at(under: ax) 60deg`). Where a number stands is
+proved from the equations that place it alone, so a claim in a drawing of any size may be. No
+verdict changes (#61).
+
 **[0.349] A claim about solids certified.** `solventc` says of a claim between two solids how much
 nearer than was measured they may come, proved: `claim pin clear(2mm) rod — holds, certified to
 0.0011mm, measured 18`. It bounds what the solve leaves and what meshing a round surface leaves, for
