@@ -117,6 +117,16 @@ impl<'a> P<'a> {
     /// A relation's operand `k`: a reference, or `rate(x over s)` — `x` read as its rate along
     /// the formal `s` (#339 D2), recorded in `rates`.
     fn operand(&mut self, k: usize, rates: &mut Vec<crate::syntax::RateOf>) -> Option<Ref> {
+        // a set of faces written in place (#993), `round(r: 1mm) { a | a in part.faces; … }`: its
+        // own statement, hoisted with the sets an argument writes (`statements::in_place_args`)
+        if words::faces_at(&self.t, self.i).is_some() {
+            let lo = self.here().lo as usize;
+            let close = words::matching(&self.t, self.i)?;
+            self.in_place.push(self.i);
+            self.i = close + 1;
+            let root = Name { text: format!("#s{lo}"), span: Span::new(lo, self.prev_hi()) };
+            return Some(Ref { span: root.span, root, path: Vec::new() });
+        }
         if !self.rate_ahead() {
             return self.refr();
         }

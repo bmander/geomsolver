@@ -209,6 +209,24 @@ pub(super) fn set_at(toks: &[(Tok, Span)], i: usize) -> Option<usize> {
     rest.next().is_some_and(|(_, (t, _))| *t == Tok::P('|')).then_some(name)
 }
 
+/// **A set of faces opening at `i`** (§6.21, #993): a set literal whose first statement puts its
+/// bound name in `X.faces`, `X` a reference — `{ a | a in part.faces; … }` — and nothing more: the
+/// token of that name there, and the one past `X`.  What its body holds are conditions, which the
+/// expression reader reads, so the notation, the parser and the colouring all ask this first.
+pub(super) fn faces_at(toks: &[(Tok, Span)], i: usize) -> Option<(usize, usize)> {
+    let bound = set_at(toks, i)?;
+    let bar = (bound..toks.len()).find(|&k| toks[k].0 == Tok::P('|'))?;
+    let first = (bar + 1..toks.len()).find(|&k| toks[k].0 != Tok::Nl)?;
+    if word_at(toks, first) != word_at(toks, bound) || word_at(toks, first + 1) != Some("in") {
+        return None;
+    }
+    let end = past_ref(toks, first + 2)?;
+    let member = end >= first + 5 && word_at(toks, end - 1) == Some("faces")
+        && toks[end - 2].0 == Tok::P('.');
+    let ends = matches!(toks.get(end).map(|(t, _)| t), Some(Tok::Nl | Tok::P('}')) | None);
+    (member && ends).then_some((first, end - 2))
+}
+
 /// Which brackets a scan (`level_end`) steps over.
 #[derive(Clone, Copy)]
 pub(super) enum Brackets {
@@ -287,13 +305,14 @@ pub(super) fn past_bracket(toks: &[(Tok, Span)], open: usize, brackets: Brackets
 /// **`part Name(…) {` at `i`**: the definition `part` once declared (#461), retired now that
 /// every braced definition is held to what it promised (#562) — read only so the parser can say
 /// what to write instead.  `part` is a name a document may give (`part := solid(…)`,
-/// `part above(7) q`).
+/// `part above(7) q`), a set of faces in place after its word too (`part round(r: 1mm) { a | … }`).
 pub(super) fn part_at(toks: &[(Tok, Span)], i: usize) -> bool {
     let at = |k: usize| toks.get(k).map(|(t, _)| t);
     matches!(at(i), Some(Tok::Ident(w)) if w == "part")
         && matches!(at(i + 1), Some(Tok::Ident(_)))
         && at(i + 2) == Some(&Tok::P('('))
-        && at(past_bracket(toks, i + 2, Brackets::Round)) == Some(&Tok::P('{'))
+        && Some(past_bracket(toks, i + 2, Brackets::Round))
+            .is_some_and(|k| at(k) == Some(&Tok::P('{')) && faces_at(toks, k).is_none())
 }
 
 /// Skip an operator and its optional parentheses for parser and highlighter lookahead.

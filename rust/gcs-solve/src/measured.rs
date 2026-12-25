@@ -481,8 +481,8 @@ fn exactly(sk: &Sketch, m: &Measured) -> Option<Result<(Vec<f64>, Vec<f64>), Str
                     let solid = f.solid as usize;
                     let body = &bodies[&solid];
                     if body.faces(f).is_empty() {
-                        return Err(format!("`{}.{}` names no face of the body",
-                                           sk.solids[solid].name, f.path.join(".")));
+                        return Err(format!("`{}` names no face of the body",
+                                           f.path.said(&sk.solids[solid].name)));
                     }
                     add(body, 0.0, Some(f));
                 }

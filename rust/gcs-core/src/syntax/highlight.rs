@@ -10,7 +10,7 @@ use super::words::{
 };
 use super::{Span, Ty, MAX_TEXT};
 use crate::constraints::{is_operator, Fixity};
-use crate::expr::{CONSTANTS, FUNCTIONS, MEASURES};
+use crate::expr::{CONSTANTS, FUNCTIONS, MEASURES, OF_FACES};
 use crate::model::EntKind;
 
 /// A highlighting category. Unclassified gaps remain ordinary text.
@@ -559,7 +559,7 @@ fn tint_inner(
 /// expression reads it as one.
 fn builtin(w: &str, prev: Option<&Tok>, next: Option<&Tok>, measures: bool) -> bool {
     if next == Some(&Tok::P('(')) {
-        FUNCTIONS.iter().any(|f| f.0 == w) || (measures && MEASURES.iter().any(|m| m.0 == w))
+        FUNCTIONS.iter().any(|f| f.0 == w) || (measures && MEASURES.iter().chain(OF_FACES).any(|m| m.0 == w))
     } else {
         CONSTANTS.iter().any(|c| c.0 == w)
             && prev != Some(&Tok::P('.'))

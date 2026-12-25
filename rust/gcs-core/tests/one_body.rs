@@ -192,7 +192,8 @@ fn the_field_refuses_an_angle_between_faces_of_two_solids() {
     let called = |n: &str| e.sketch.solid_called(n).unwrap() as u32;
     let (part, wall, plate) = (called("part"), called("wall"), called("plate"));
     let face = |solid: u32, path: &[&str]| FaceRef {
-        solid, path: path.iter().map(|s| s.to_string()).collect(), surface: false, smooth: false,
+        solid, path: gcs_core::model::Named::Path(path.iter().map(|s| s.to_string()).collect()),
+        surface: false, smooth: false,
     };
     let cases = [
         // the wall's six faces read with the part's numbers (eleven): past its list

@@ -48,15 +48,14 @@ fn a_drum_turned_through_a_ring_sector_bores_a_tunnel() {
 /// of radius 0.5: each round's ring where it meets the flat is in contact all round, and the walk
 /// runs on from the flat's line across it at the line's ends (#684 O), round each corner of the
 /// shadow and on along the side's line. The slot is the drum's shadow along the push, 8 × 4 with
-/// its corners rounded to 0.5, `32 − (4 − π)/4`, through the plate's 4: within 2e-6 at 0.001 mm
-/// (1.2e-6, the fit over the four rounds leaving the slot 9 nm narrow on average; at 0.01 mm
-/// 1.9e-5, as the bull-nose mill's slot reads there, `flat_faces`).
+/// its corners rounded to 0.5, `32 − (4 − π)/4`, through the plate's 4, within 2e-6
+/// (1.1e-6, the fit's over the four rounds).
 #[test]
 fn a_bull_nosed_drum_punches_its_shadow_rounded() {
     let e = fixtures::read(&bull_nosed_punch());
     let Class::ConstantTwist(found) = class(&e,"part") else { panic!("the constant-twist class") };
     assert!(found.screw.is_slide() && found.closed,"a slide, its characteristic closed");
-    near(exported_at(&e,"part",0.001),800.-4.*(32.-(4.-PI)/4.),2e-6);
+    near(exported_at(&e,"part",0.01),800.-4.*(32.-(4.-PI)/4.),2e-6);
 }
 
 /// `punch.sv` with its drum's flat ends rounded into its side by quarter rounds of radius 0.5: a
