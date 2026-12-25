@@ -403,3 +403,62 @@ fn a_contact_line_is_marched_as_its_member_sees_it() {
     let ground = far(&e, "contact", 2, &line);
     assert!(ground < 1e-10, "square to itself: {ground:.1e}");
 }
+
+/// The contact of `spherical_contact.sv` at `(phi, sigma)` (degrees, mm) as the ground sees it: the
+/// pitch line turned about the apex, in the plane of action, `sin(base)` a radian.
+fn on_bevel_action(phi: f64, sigma: f64) -> [f64; 3] {
+    let (delta, alpha) = (0.5f64.atan(), 20f64.to_radians());
+    let turned = phi.to_radians() * delta.sin() * alpha.cos();
+    let p = [delta.cos(), 0.0, delta.sin()];
+    // square to the pitch line in the plane of action, toward where it touches the base cone
+    let q = [alpha.sin() * delta.sin(), -alpha.cos(), -alpha.sin() * delta.cos()];
+    std::array::from_fn(|k| sigma * (turned.cos() * p[k] + turned.sin() * q[k]))
+}
+
+/// **`spherical_contact.sv`**: `helical_contact.sv`'s march with the shafts meeting (#339 D5).  The
+/// line turns about the apex in the plane of action, and the flank is the spherical involute's: its
+/// contact turned back by the pinion, and by its own equation: unrolled the arc `psi` from the
+/// base cone a point is `theta` from the shaft, `cos(theta) = cos(base) cos(psi)`, and `psi /
+/// sin(base) - atan(tan(psi) / sin(base))` round it from where the flank starts.  The flank ends on
+/// the base cone, and a march run past it is refused there.
+#[test]
+fn a_bevel_contact_line_turns_about_the_apex() {
+    let src = include_str!("../../examples/rates/spherical_contact.sv");
+    let e = determined(src);
+    let (delta, alpha) = (0.5f64.atan(), 20f64.to_radians());
+    let base = (delta.sin() * alpha.cos()).asin();
+    let at = |name: &str, pieces: usize, to: f64, at: [f64; 2]| {
+        gcs_core::traced::lines_at(&e.sketch, index(&e, name), pieces, to, at,
+                                   gcs_core::traced::Need::Point)
+            .unwrap_or_else(|| panic!("no `{name}` at {at:?}")).x
+    };
+    let from = |a: [f64; 3], b: [f64; 3]| (0..3).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+    // where the involute through `x` starts, round the shaft
+    let round = |x: [f64; 3], sigma: f64| {
+        let psi = (x[0] / sigma / base.cos()).acos();
+        x[2].atan2(x[1]) - (psi / base.sin() - (psi.tan() / base.sin()).atan())
+    };
+    let start = round(on_bevel_action(0.0, 1.0), 1.0);
+    for pieces in [2, 16] {
+        for (to, phi) in [(-20.0, -20.0), (-20.0, -5.0), (20.0, 5.0), (20.0, 20.0)] {
+            for sigma in [30.0, 37.5, 50.0] {
+                let x = at("contact", pieces, to, [phi, sigma]);
+                let off = from(x, on_bevel_action(phi, sigma));
+                assert!(off < 1e-10, "on {pieces} at ({phi}, {sigma}): {off:.1e}");
+                let seen = at("flank", pieces, to, [phi, sigma]);
+                let (s, c) = (-phi).to_radians().sin_cos();
+                let back = [x[0], c * x[1] - s * x[2], s * x[1] + c * x[2]];
+                assert!(from(seen, back) < 1e-10, "seen on {pieces} at ({phi}, {sigma})");
+                let off = round(seen, sigma) - start;
+                assert!(off.abs() < 1e-9, "the involute on {pieces} at ({phi}, {sigma}): {off:.1e}");
+            }
+        }
+    }
+    // the plane of action touches the base cone the arc `psi` round from the pitch line
+    let end = ((delta.cos() / base.cos()).acos() / base.sin()).to_degrees();
+    assert!((end - 23.09).abs() < 0.01, "{end}");
+    let past = determined(&src.replace("(phi in (-20deg, 20deg)", "(phi in (-20deg, 26deg)"));
+    let flank = |to: f64| gcs_core::traced::lines_at(&past.sketch, index(&past, "flank"), 16, to,
+                                                     [to, 40.0], gcs_core::traced::Need::Point);
+    assert!(flank(26.0).is_none(), "past the base cone at {end}");
+}
