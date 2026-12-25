@@ -217,6 +217,80 @@ fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
     }
 }
 
+/// A slab `±30` square and 20 tall, the edge of its top along `x = 30` rounded to 5, or (`wall`) a wall
+/// standing on it from `x = 20` whose foot is rounded to 5: the top goes on tangent into that round at
+/// `x = 25`, down from it, or at 15, up.
+fn beside_a_round(wall: bool) -> Brep {
+    let block = |x0: f64,h: f64| cad_kernel::build::block([x0,-30.,0.],[30.,30.,h]).unwrap();
+    let (slab,at,op) = if wall { (combined(&block(-30.,20.),&block(20.,50.),Op::Union,0.).unwrap(),20.,Op::Union) } else { (block(-30.,20.),30.,Op::Cut) };
+    let slab = named(slab);
+    let round = roll(&slab,[at,0.,20.],5.,tolerance(slab.size())).unwrap();
+    named(combined(&slab,&round.piece,op,0.).unwrap())
+}
+
+/// What a ball of 2 rolled round a post of 8 at `x` leaves between it and `beside_a_round`'s top and
+/// round: outside the material (`out` 1), a foot, or within it (−1), a mouth.
+fn left_beside(x: f64,wall: bool,out: f64) -> f64 {
+    let (post,ball,seam) = (8.,2.,if wall { 15. } else { 25. });
+    // the way out of the material at the point of its surface nearest `p`, and how far `p` stands off it
+    let off = |p: V| -> (V,f64) {
+        let w = [p[0]-seam,0.,p[2]-if wall { 25. } else { 15. }];
+        let far = w[0].hypot(w[2]);
+        if w[0] <= 0. { ([0.,0.,1.],p[2]-20.) } else if wall { (w.map(|w| -w/far),5.-far) } else { (w.map(|w| w/far),far-5.) }
+    };
+    let c = |a: f64| {
+        let (u,v) = (x+(post+ball)*a.cos(),(post+ball)*a.sin());
+        let (mut lo,mut hi) = if wall { (16.,24.9) } else { (15.1,24.) };
+        for _ in 0..100 { let m = 0.5*(lo+hi); if off([u,v,m]).1 < out*ball { lo = m } else { hi = m } }
+        [u,v,0.5*(lo+hi)]
+    };
+    let to_axis = |p: V| unit([x-p[0],-p[1],0.]);
+    let ground = |p: V| off(p).0.map(|n| -out*n);
+    let to_post = |o: V,w: V| {
+        let (u,v) = (o[0]-x,o[1]);
+        let (a,h,c) = (w[0]*w[0]+w[1]*w[1],u*w[0]+v*w[1],u*u+v*v-post*post);
+        if h >= 0. || h*h < a*c { f64::INFINITY } else { (-h-(h*h-a*c).sqrt())/a }
+    };
+    let to_ground = |o: V,w: V| {
+        let mut t = 0.;
+        for _ in 0..400 { let d = out*off([0,1,2].map(|i| o[i]+t*w[i])).1; t += d; if d < 1e-13 || t > 4.*post { break } }
+        t
+    };
+    // (summed between where the ball passes over the seam)
+    let s = ((seam-x)/(post+ball)).acos();
+    [[-s,s],[s,2.*PI-s]].iter().map(|&w| rolled_over(&c,w,[&to_axis,&ground],[&to_post,&to_ground],ball,&[],&[])).sum()
+}
+
+/// **A closed crease whose ball reaches across a seam the crease comes near and does not cross, or
+/// touches** (#948): a post's foot and its hole's mouth on a top that goes on into a round, its side
+/// 1 short of their seam, 0.1, on it, a hair past it and 0.5 past. Short of the seam and on it, all were
+/// refused, the top "larger than it can hold". Held to the ball's sections, which run on through the
+/// touch. The post's circle starts at the seam, and a turn from it, its crease then in two edges there.
+#[test]
+fn a_closed_crease_beside_a_seam_it_does_not_cross_is_rounded_on_the_faces_its_ball_touches() {
+    for wall in [false,true] {
+        let body = beside_a_round(wall);
+        let touch = if wall { 7. } else { 17. };
+        for (op,out) in [(Op::Union,1.),(Op::Cut,-1.)] {
+            for (d,turn) in [(-1.,0.),(-0.1,0.),(-1e-6,0.),(0.,0.),(0.,0.7),(1e-6,0.),(0.5,0.)] {
+                let x: f64 = touch+d;
+                let said = format!("{op:?} at {x}, turned {turn}, a wall {wall}");
+                let (sin,cos) = f64::sin_cos(turn);
+                let foot = if out > 0. { 10. } else { 5. };
+                let mut plan = disc([x,0.,foot],[0.,0.,1.],8.);
+                plan.loops = vec![vec![ProfileEdge::Arc {frame:Frame {o:[x,0.,foot],x:[cos,sin,0.],y:[-sin,cos,0.],z:[0.,0.,1.]},r:8.,span:None}]];
+                let post = prism(&plan,0.,35.).unwrap();
+                let whole = named(combined(&body,&post,op,0.).unwrap());
+                let piece = roll(&whole,[x-8.,0.,20.],2.,tolerance(whole.size())).unwrap_or_else(|e| panic!("{said}: {e}")).piece;
+                let rounded = combined(&whole,&piece,op,0.).unwrap_or_else(|e| panic!("{said}: {e}"));
+                rounded.check(1e-6).unwrap();
+                let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_beside(x,wall,out));
+                assert!((got-want).abs() < 1e-5*want,"{said}: its round is {got}, the ball's sections {want}");
+            }
+        }
+    }
+}
+
 /// The area the ball leaves between the boss and what it rests on, `q` (off the boss's axis, along
 /// the wall), its centre at `c`: about the centre, from the crease round to `q`.
 fn section(c: [f64;2],q: f64) -> f64 {

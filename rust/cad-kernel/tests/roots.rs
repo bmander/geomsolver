@@ -75,6 +75,19 @@ fn brent_stops_where_its_caller_says() {
     assert!(slacks[0].is_infinite() && slacks.last().unwrap().is_finite(),"{slacks:?}");
 }
 
+/// **A least that is a corner is found to the slack asked** (#1401): three points down one side of it lie
+/// on a line, whose parabola has hardly any curvature, and the slope is what says the least is far off.
+#[test]
+fn brent_is_not_stopped_on_the_side_of_a_corner() {
+    for k in 0..200 {
+        let at = 0.1+0.004*k as f64;
+        // curving a little on the way down, steeper on one side than the other
+        let f = |x: f64| { let d = x-at; if d < 0. { -5.*d+0.3*d*d } else { 9.*d+0.2*d*d } };
+        let found = brent(&f,0.,1.,1e-15,200,|_,slack| slack <= 1e-10);
+        assert!(found.value <= 1e-10,"a corner at {at} is read {:e}",found.value);
+    }
+}
+
 #[test]
 fn bracketed_root_keeps_its_bracket() {
     let x = bracketed_root(|x| Some(x*x*x-2.),0.,-2.,2.,6.,1e-14);
