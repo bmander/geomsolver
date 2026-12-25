@@ -33,6 +33,7 @@
 #[doc(hidden)] pub mod affine;
 #[doc(hidden)] pub mod mesh;
 #[doc(hidden)] pub mod facets;
+#[doc(hidden)] pub mod apart;
 #[doc(hidden)] pub mod nurbs;
 #[doc(hidden)] pub mod topo;
 #[doc(hidden)] pub mod boolean;

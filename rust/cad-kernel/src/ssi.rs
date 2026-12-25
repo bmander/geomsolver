@@ -4412,7 +4412,7 @@ fn parted_at(c: Curve,touches: &[Touch],h0: f64,tol: Tol) -> Vec<Curve> {
     cuts.sort_by(|x,y| x.0.total_cmp(&y.0));
     let mut runs: Vec<Vec<V>> = vec![vec![t.pts[0]]];
     let mut next = 1;
-    let mut push = |run: &mut Vec<V>,q: V| if distance(*run.last().unwrap(),q) > tol.length() { run.push(q) };
+    let push = |run: &mut Vec<V>,q: V| if distance(*run.last().unwrap(),q) > tol.length() { run.push(q) };
     for (x,at) in cuts {
         while next <= n && (next as f64) < x { push(runs.last_mut().unwrap(),t.pts[next]); next += 1 }
         let run = runs.last_mut().unwrap();

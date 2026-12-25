@@ -45,7 +45,7 @@ BENCH = os.path.join(CORPUS, "build", "brep-bench", "harness", "mass")
 BUILD = os.path.join(CORPUS, "build", "mass-faces")
 MASS = os.path.join(BUILD, "target", "release", "mass")
 REPO = os.path.dirname(os.path.dirname(HERE))
-TABLE = os.path.join(REPO, "rust", "gcs-core", "tests", "step_corpus", "reference.tsv")
+TABLE = os.path.join(REPO, "rust", "cad-kernel", "tests", "step_corpus", "reference.tsv")
 
 
 def build():

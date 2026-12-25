@@ -7,7 +7,7 @@
 use cad_kernel::geom::{Carry,Curve};
 use cad_kernel::blend::Blend;
 use cad_kernel::nurbs::{BSpline,Net};
-use cad_kernel::step::{blend_net,EXACT,FIT};
+use cad_kernel::step::{blend_net,EXACT};
 use cad_kernel::util::space::{cross,distance,dot,norm,scale,sub};
 use std::sync::Arc;
 
