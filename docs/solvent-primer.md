@@ -3011,7 +3011,7 @@ A component that repeats its scores, itself repeated, has them by two indices
 sides of a face given by corners are its straight runs in order, `body.close0`, `body.close1`, … —
 name the edges and the sides have your names.
 
-A line drawn in another plane beside the face is E040, saying how far off; draw it in a view on the
+A line drawn or held in another plane beside the face is E040, saying how far off; draw it in a view on the
 face. Mark a drill centre by a small circle.
 
 Refused (E040): a point in the bare face (write `boundary(….side)`), a curve stated in one that is

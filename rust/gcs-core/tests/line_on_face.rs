@@ -856,3 +856,58 @@ in v {{
     assert_eq!(a.uses.iter().find(|u| u.name == "up").unwrap().placement.o, [0.0, 0.0, 7.0]);
     refused(&doc("score in up.near"), "E040", "what a motion sweeps is not", "up.near");
 }
+
+/// Two components, each a box with a line in a plane its own statements place on the box's first
+/// side, `A` stating it on `a` and `B` on `b`; `A` stands twice, once mirrored.
+fn two_boxes(a: &str, b: &str, more: &str) -> String {
+    let boxed = |name: &str, face: &str| format!("component {name}() {{
+  sq := Outline()
+  body := solid(std.solids.Prism(sq.f, from: 0mm, to: 30mm))
+  h := point
+  h distance(0mm, along: std.x) std.origin
+  h distance(0mm, along: std.y) std.origin
+  h distance(0mm, along: std.z) std.origin
+  pl := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 0, 1)))
+  pl.origin coincident h
+  pl.u parallel(sense: same) std.x
+  pl.v parallel(sense: same) std.z
+  in pl {{
+    g := point
+    k := point
+    fix((5, 5)) g
+    fix((55, 5)) k
+    score := line(g, k)
+  }}
+  score in body.{face}
+}}
+");
+    format!("{BOARD}{}{}x := A()\ny := A() mirrored(side)\nz := B()\n{more}\n", boxed("A", a),
+            boxed("B", b))
+}
+
+/// A curve stated on a face the drawing holds it off is the one statement said to be wrong, and how
+/// far off it is: not what places its plane, nor a curve on its own face in another component.
+#[test]
+fn one_curve_held_off_its_face_is_the_only_statement_refused() {
+    let said = |src: &str| -> Vec<(String, String)> {
+        let (prog, errs, _) = gcs_core::library::parse_linked(src);
+        assert!(errs.is_empty(), "{errs:?}");
+        let e = gcs_core::program::elaborate(&prog);
+        e.errors().map(|d| (d.span.slice(prog.text()).to_string(),
+                            format!("{} {}", d.code.as_str(), d.message))).collect()
+    };
+    assert!(said(&two_boxes("ab", "ab", "")).is_empty());
+    let wrong = said(&two_boxes("cd", "ab", ""));
+    assert_eq!(wrong.len(), 1, "{wrong:?}");
+    let (at, why) = &wrong[0];
+    assert_eq!(at, "score in body.cd");
+    assert!(why.starts_with("E040 `x.score` is held 40 mm off `x.body.cd` by the rest of the \
+                             drawing (and 1 more"), "{why}");
+    assert_eq!(said(&two_boxes("cd", "cd", "")).len(), 2);
+    // and where it is something else that does not hold, that is all there is to say
+    let broken = "p := point\nfix((0, 0, 0)) p\nq := point hint((3, 0, 0))\nfix((3, 0, 0)) q\n\
+                  r := point hint((1, 1, 0))\nr distance(1) p\nr distance(1) q";
+    assert!(said(&two_boxes("ab", "ab", broken)).is_empty());
+    let one = said(&two_boxes("ab", "cd", broken));
+    assert!(one.iter().all(|(at, _)| !at.contains("body.ab")), "{one:?}");
+}

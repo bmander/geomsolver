@@ -922,7 +922,11 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   removal from the solved drawing costs no rank and leaves it holding, so a line drawn in the
   face's plane, or in a view hung on it, is never said to be redundant; one that is no equation at
   all (`constraints::drawn_off`: a point against the view it is drawn in) is dropped at nothing and
-  is E040 at a distance, saying it.  `tests/line_on_face.rs` is the gate.
+  is E040 at a distance, saying it.  **Held off its face by the rest of the drawing**, a curve is
+  the one statement refused, E040 with how far (`Beside::broken`): where the drawing does not solve
+  with these rows it is solved without them and each is read there, so a wrong one says nothing of
+  the statements placing its plane or of a right one elsewhere.  `tests/line_on_face.rs` is the
+  gate.
 
 - **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a
   scope with no prefix, never closed (`faces::reading`), since the solid's own scope is a closed

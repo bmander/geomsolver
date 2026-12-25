@@ -72,7 +72,7 @@ mod witnessed;
 use numeric::{Gate, Numeric};
 pub use numeric::{parts_null_spaces, rank_and_null, removable_constraints};
 pub use parts::rank_by_parts;
-pub use surplus::surplus;
+pub use surplus::{surplus, Beside};
 pub use crate::solid::on_face::FaceVerdict;
 pub use solid_claims::{
     at_samples, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,

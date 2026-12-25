@@ -361,7 +361,9 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
                 }
                 // and a curve laid on a face it is held to already states nothing more (#1394)
                 if e.ok() {
-                    laid::settle(&mut e);
+                    let mut faults = laid::settle(&mut e);
+                    crate::modules::localize(p, &mut faults);
+                    e.diags.extend(faults);
                 }
                 // a part is held to being a function of what it is given (#461), judged on a
                 // document that elaborated: over one that did not, its rows are not all there
