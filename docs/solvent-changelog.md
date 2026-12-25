@@ -42,6 +42,25 @@ there is no cut; a corner in its knots is E080. A profile now reads up to 127 co
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
 
+**[0.303] A curve on a face** (#1394). `score in plate.body.far` puts a drawn line, arc, circle or
+spline on a face of a solid, bounded by the face's edges: a score, a bend line, the outline of a
+weld. It lays the curve in the face's plane, adding no row where the plane it is drawn in holds it
+there already, and whether it keeps within the edges and off the holes is read on the exact face once
+the drawing is solved. One that does not is a drawing broken, said with where the curve leaves the
+face and over which. So stated, the curve is a mark on the part and goes with it into STEP and glTF;
+one that only happens to lie in a face goes nowhere. A set of faces on one surface is such a face. `claim every q in score: q in plate.body.far`,
+or `claim score in plate.body.far`, checks as much, states nothing and marks nothing, and reads a
+cylinder's side, a cone's, a sphere's and a torus's too. Before it each was E040, "a point is
+drawn on `boundary(plate.body.far.side)`", which is the surface the face lies on, run on for ever. A
+point in a bare face still is.
+
+With it, a face is read wherever its solid was made. A side whose edge a component inside drew
+(`boundary(box.body.ab.side)`, `box.body` over `sq.f`) was E101 in names nobody wrote; a face of a
+mirrored instance read from outside is its image's, where it was the unmirrored body's; and the
+straight runs of a face given by corners are sides read by the names they have, `close0` on. A name
+indexed twice, `m[0].score[1]`, is copy 1 of what a block inside `m[0]` repeats, where it was E101.
+A claim on a face there is none of is E040, listing those there are, and no longer undecided.
+
 **[0.302] §10's `path` is retired** (#338). `path outline: ccw = a -> b ~C~ c`, a named and oriented
 traversal of points already declared, was in the specification from 0.1 and parsed by nothing. A
 contour is a chain (§6.6): bound to a name, closed by `-> close`, an arc walked clockwise by

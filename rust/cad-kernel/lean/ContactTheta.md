@@ -43,9 +43,11 @@ implications below with Lean 4.24 and Std. Run
   events require separate justification. Section 9 discusses limitations
   of the discretized method.
 * The 2026 article [An algebraic framework for precise and robust swept-volume
-  computation](https://doi.org/10.1016/j.cag.2026.104651) is relevant by
-  title. Only bibliographic metadata was available for this review. No
-  claim here depends on its contents or on priority.
+  computation](https://doi.org/10.1016/j.cag.2026.104651) §6 classifies
+  critical times on faces and coedges. At an interior event θ = −fₜ
+  for outward normal speed. [CriticalTime.md](CriticalTime.md) covers
+  the implementation. Assumption 6 excludes self-intersections. A local
+  classification alone cannot decide global coverage.
 
 ## Orientation check
 

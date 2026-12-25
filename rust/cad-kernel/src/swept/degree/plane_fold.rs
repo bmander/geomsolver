@@ -21,12 +21,9 @@ impl Envelope<'_> {
         mut net: Network,
         reach: f64,
     ) -> Network {
-        let free = (0..paths.len() * 2)
-            .flat_map(|i| [EndUse::at(i, 0), EndUse::at(i, 1)])
-            .filter(|u| net.ends[u.arc][u.last as usize].is_none())
-            .collect::<Vec<_>>();
+        let free = net.open_uses();
         for &tip in &free {
-            let loose = |u: EndUse| net.ends[u.arc][u.last as usize].is_none();
+            let loose = |u: EndUse| net.is_open(u);
             if !loose(tip) {
                 continue;
             }
@@ -85,15 +82,11 @@ impl Envelope<'_> {
             }
             let (first, last, joint, fold, path) = choices.pop().unwrap();
             let id = paths.len();
-            let mut vertices = net.vertices.clone();
-            vertices.push((joint, vec![first, tip, EndUse::at(2 * id + 1, 1)]));
-            vertices.push((fold, vec![last, EndUse::at(2 * id, 0)]));
-            paths.push(path);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                net = next
-            } else {
-                paths.pop();
-            }
+            let corners = [
+                (joint, vec![first, tip, EndUse::at(2 * id + 1, 1)]),
+                (fold, vec![last, EndUse::at(2 * id, 0)]),
+            ];
+            net.graft(paths, corners, [path], []);
         }
         net
     }
@@ -579,4 +572,49 @@ fn plane_return_at_a_quarter_round() {
         assert!(((b.args[2] - 0.5) / h + 2. / 3.).abs() < 0.002);
         assert!((p[0] / (h * h) - 1.).abs() < 0.01);
     }
+
+    // The smooth trace went past the fold while the independent
+    // crossing stopped short. Retain a bracket on the actual coedge.
+    let id = tool.faces()[plane]
+        .loops
+        .iter()
+        .flatten()
+        .find(|c| {
+            tool.edge_uses(c.edge)
+                .iter()
+                .any(|u| u.face.index() == profile)
+        })
+        .unwrap()
+        .edge;
+    let edge = env.edges.iter().position(|&v| v == id).unwrap();
+    let station = boundary::nearest(tool.edge(id), tangent).unwrap().0;
+    let smooth = |s: f64| {
+        let t = 0.5 + s;
+        let point = path.at(t).unwrap().point(tangent);
+        let mut q = env
+            .coedge_contact(edge, station, t, plane, Some(profile), Some(point))
+            .unwrap()
+            .unwrap();
+        if q.tangent[0] > 0. {
+            q.tangent = scale(q.tangent, -1.);
+        }
+        q
+    };
+    let crossing = |h: f64| {
+        let mut q = r.station(&env, [u, 0.5, 0.], h).unwrap();
+        if q.tangent[0] < 0. {
+            q.tangent = scale(q.tangent, -1.);
+        }
+        q
+    };
+    let mut paths = vec![
+        vec![crossing(0.003), crossing(0.002)],
+        vec![smooth(0.005), smooth(-0.008)],
+    ];
+    let cut =
+        |paths: &[Vec<Seam>]| env.smooth_cut(paths, EndUse::at(1, 0), EndUse::at(3, 0), 0.002);
+    let (joint, _, _) = cut(&paths).unwrap();
+    assert!(norm(sub(joint.point, path.at(0.5).unwrap().point(tangent))) < 1e-7);
+    paths[1][0] = smooth(-0.001);
+    assert!(cut(&paths).is_none());
 }
