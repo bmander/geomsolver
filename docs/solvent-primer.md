@@ -2872,10 +2872,46 @@ document's root:
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
   far off the nearest is; one on an edge is on both its faces. Name the face itself: `p in a.side`
-  is E103, for a path past a face names none. A face of a given body cannot yet be
-  deleted or moved (#993 stage 4), and a face path over it that names nothing
+  is E103, for a path past a face names none. A face path over a given body that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.
+
+  **To change a body the file gives, say the piece of space that changes**, by the sides of the
+  faces round it, and put it on the body or cut it (`rust/examples/given/altered_block.sv`). There
+  is no word that deletes a face or moves one (#993). With `ends` the faces square to `std.z`, `top`
+  the upper of them and `sides` the four round the block:
+
+  ```
+  // the hole filled: outside the wall's side, within the two ends'
+  plug := solid({ p | p not in wall.side; repeat a in ends { p in a.side } })
+  plug union part
+  // the hole 2 mm wider in radius
+  wide := solid({ p | p distance(<= 2mm, side: inside) wall; repeat a in ends { p in a.side } })
+  wide cut part
+  // the hole 2 mm narrower
+  sleeve := solid({ p | p not in wall.side; p distance(<= 2mm, side: outside) wall
+    repeat a in ends { p in a.side } })
+  sleeve union part
+  // the top 5 mm higher, the hole running up through it
+  rise := solid({ p | p not in top.side; p distance(<= 5mm, side: outside) top
+    p in wall.side; repeat a in sides { p in a.side } })
+  rise union part
+  // the top 5 mm lower
+  shave := solid({ p | p in top.side; p distance(<= 5mm, side: inside) top
+    repeat a in sides { p in a.side } })
+  shave cut part
+  ```
+
+  Each is one change on its own. The faces named are the one that changes and those it meets, never
+  all the body's, so a corner or a pocket elsewhere is no matter. A piece that runs on without end is
+  refused, one cut away too. Three things to watch:
+
+  - **A piece is everywhere on those sides.** Two opposite holes of a pipe, one radius about one
+    axis, are on the same side of every face round them, so the plug for one fills both. Add what
+    tells them apart, `std.origin distance(>= 0mm, along: std.x) p`.
+  - **A rounded corner's side is its small cylinder's**, not the corner's: name only the flat faces
+    round the change. A round itself is not taken off so: its piece runs on without end.
+  - The new face and the old one it goes on from stay two faces.
 - **A document is never its own module.** `bracket.sv` saying `use bracket` reads the
   `bracket.step` beside it. `rust/examples/given/bought_block.sv`, beside `drilled_block.step`,
   is the library's case.
