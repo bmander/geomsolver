@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A solid with a wall that runs more than a turn about its axis (what a bar
+  screwed round a rod leaves of its side) is read inside and outside on every
+  turn of it. One turn alone was read, so `solid_place`, `face_place` and the
+  signed distance took points of the solid for points outside it, and a later
+  Boolean could leave a pocket uncut or a union with material twice, with no
+  error, or refuse the cut. So in every release before this one.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
