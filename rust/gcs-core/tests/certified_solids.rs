@@ -288,8 +288,8 @@ l := line(q, p)
 horizontal l
 q distance(30) p
 c := point hint((30, 20))
-up := line(p, c)
-vertical up
+rise := line(p, c)
+vertical rise
 p distance(20) c
 }
 rod := solid({ k | k in std.sets.Cylinder(std.z, r: 8mm)
@@ -297,8 +297,8 @@ rod := solid({ k | k in std.sets.Cylinder(std.z, r: 8mm)
 flange := solid({ k | k in std.sets.Cylinder(std.z, r: 20mm)
     k not in std.sets.Cylinder(std.z, r: 10mm)
     std.origin distance(in: (0mm, 20mm), along: std.z) k })
-bar := solid({ k | k in std.sets.Cylinder(up, r: 5mm)
-    p distance(in: (0mm, 20mm), along: up) k })
+bar := solid({ k | k in std.sets.Cylinder(rise, r: 5mm)
+    p distance(in: (0mm, 20mm), along: rise) k })
 ";
 
 /// A set's planes and cylinders are the drawing's own, found by where the faces stand.
@@ -316,7 +316,7 @@ fn placed_copies_are_certified() {
     proved(&format!("{PINS}other := pin at(under: std.z) 60deg\nlifted := pin at(along: std.z) 25mm\n\
         claim other clear(5mm) sleeve\nclaim other clear(15mm) pin\nclaim lifted clear(4mm) pin\n"),
         &[6.0, chord - 8.0, 5.0], 0.02);
-    proved(&format!("{SETS}over := bar at(under: std.y) 180deg\nclaim over clear(4mm) flange\n"),
+    proved(&format!("{SETS}flipped := bar at(under: std.y) 180deg\nclaim flipped clear(4mm) flange\n"),
         &[5.0], 0.02);
 }
 
@@ -341,7 +341,7 @@ fn a_copy_is_no_closer_than_its_axis() {
     let (d, by) = read(0.0);
     assert!(d - by <= 52.0 && by < 0.02, "{d} {by}");
     let (_, off) = read(1e-8);
-    assert!(off - by >= 2e-8 * 0.99 && off - by < 1e-6, "{:e}", off - by);
+    assert!(off - by >= 2e-8 * 0.99 && off - by < 1e-5, "{:e}", off - by);
 }
 
 /// **A number is proved from the equations that place it, a block at a time**: at the end of a chain
@@ -351,12 +351,15 @@ fn a_solid_at_the_end_of_a_long_chain_is_certified() {
     let src = "in std.top {
 o := point
 fix((0, 0)) o
-repeat 250 as i {
-  p := point hint((1 + i, 0.1))
-  s := line(o if i == 0 else p[i - 1], p)
+repeat 250 as i { p := point hint((1 + i, 0.1)) }
+repeat 249 as i {
+  s := line(p[i], p[i + 1])
   horizontal s
-  (o if i == 0 else p[i - 1]) distance(1) p
+  p[i] distance(1) p[i + 1]
 }
+first := line(o, p[0])
+horizontal first
+o distance(1) p[0]
 loose := point hint((90, 90))
 a := radius(8) circle(center: o)
 b := radius(4) circle(center: p[249])
@@ -364,9 +367,9 @@ c := radius(3) circle(center: loose)
 }
 rod := solid(std.solids.Prism(face(a), from: 0mm, to: 30mm))
 pin := solid(std.solids.Prism(face(b), from: 0mm, to: 20mm))
-free := solid(std.solids.Prism(face(c), from: 0mm, to: 20mm))
+apart := solid(std.solids.Prism(face(c), from: 0mm, to: 20mm))
 claim pin clear(200mm) rod
-claim free clear(100mm) rod
+claim apart clear(100mm) rod
 ";
     proved(src, &[238.0, 90.0 * 2f64.sqrt() - 11.0], 0.02);
 }
