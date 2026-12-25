@@ -7,7 +7,6 @@
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <Extrema_GenLocateExtPS.hxx>
-#include <Geom_Curve.hxx>
 #include <Precision.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Face.hxx>
@@ -77,26 +76,6 @@ int solvent_cad_face_seams(Cad* cad,int id,int* axes) noexcept {
     });
 }
 
-// Inspect the actual spatial curve carried by an edge (including its location),
-// with a normalized parameter over its finite range.
-int solvent_cad_curve_point(Cad* cad,int id,double t,double* output) noexcept {
-    SOLVENT_PROBE("solvent_cad_curve_point");
-    return guarded(cad,[&] {
-        if (!output || !std::isfinite(t) || t < 0 || t > 1)
-            throw std::runtime_error("edge query needs a buffer and parameter in [0,1]");
-        TopLoc_Location location; double a,b;
-        const auto curve = BRep_Tool::Curve(TopoDS::Edge(cad->at(id)),location,a,b);
-        if (curve.IsNull() || !std::isfinite(a) || !std::isfinite(b) || a >= b)
-            throw std::runtime_error("edge has no finite spatial curve");
-        auto p = curve->Value(a+(b-a)*t);
-        p.Transform(location.Transformation());
-        for (int k=1;k<=3;++k) {
-            if (!std::isfinite(p.Coord(k))) throw std::runtime_error("nonfinite curve point");
-            output[k-1] = p.Coord(k);
-        }
-        return 0;
-    });
-}
 // For many points, the support surface's unit normal (du x dv, no orientation) at each
 // point's nearest foot, and the distance to it: rows of nx, ny, nz, distance, with a NaN
 // distance where the projection finds no foot. Each point starts from a guess of its foot:
@@ -137,34 +116,5 @@ int solvent_cad_surface_feet_near(Cad* cad,int id,const double* points,const dou
     });
 }
 
-// The face's outward unit normal at the projection of a point onto its support,
-// with the projection's distance. No trim test: a point on a face's boundary
-// edge is on the face, whatever a classifier says within its tolerance.
-int solvent_cad_face_normal(Cad* cad,int id,const double* point,double* output) noexcept {
-    SOLVENT_PROBE("solvent_cad_face_normal");
-    return guarded(cad,[&] {
-        if (!point || !output) throw std::runtime_error("normal query needs input and output buffers");
-        const FaceChart chart(cad,id);
-        gp_Pnt p(point[0],point[1],point[2]);
-        p.Transform(chart.location.Transformation().Inverted());
-        GeomAPI_ProjectPointOnSurf project(p,chart.surface,Precision::PConfusion());
-        if (!project.IsDone() || project.NbPoints() < 1) throw std::runtime_error("native face projection failed");
-        double a,b; project.LowerDistanceParameters(a,b);
-        if (chart.surface->IsUPeriodic()) { const double period = chart.surface->UPeriod(); a += std::round(((chart.a+chart.b)*0.5-a)/period)*period; }
-        if (chart.surface->IsVPeriodic()) { const double period = chart.surface->VPeriod(); b += std::round(((chart.c+chart.d)*0.5-b)/period)*period; }
-        gp_Pnt q; gp_Vec du,dv;
-        chart.surface->D1(a,b,q,du,dv);
-        gp_Vec n = du.Crossed(dv);
-        if (n.SquareMagnitude() <= 0) throw std::runtime_error("singular face normal");
-        n.Normalize();
-        if (chart.face.Orientation() == TopAbs_REVERSED) n.Reverse();
-        else if (chart.face.Orientation() != TopAbs_FORWARD) throw std::runtime_error("face has no boundary orientation");
-        n.Transform(chart.location.Transformation());
-        q.Transform(chart.location.Transformation());
-        for (int k=1;k<=3;++k) output[k-1] = n.Coord(k);
-        output[3] = q.Distance(gp_Pnt(point[0],point[1],point[2]));
-        return 0;
-    });
-}
 
 }

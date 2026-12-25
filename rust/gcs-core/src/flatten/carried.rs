@@ -147,6 +147,7 @@ fn written(word: &str, fixity: crate::constraints::Fixity, ops: Vec<Ref>, args: 
         class_span: Span::default(),
         word: None,
         along: None,
+        used: None,
         space: false,
         initially: false,
         within: Vec::new(),
