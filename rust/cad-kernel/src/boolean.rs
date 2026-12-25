@@ -12,11 +12,15 @@ use super::query::{crossings_within,ruled,Located,Meets,Outline,Place};
 use super::ssi::Ssi;
 use super::meeting::Met;
 use super::complex::{Complex,Origin};
-use super::topo::{give_all,leaving_pole,poleless,reverse_loop,same_surface,unwrap,Brep,Coedge,Edge,EdgeCurve,EdgeId,Editor,Face,FaceId,FaceSource,Given,Margin,Pcurve,VertexId};
+use super::topo::{give_all,holding,leaving_pole,poleless,reverse_loop,same_surface,unwrap,Brep,Coedge,Edge,EdgeCurve,EdgeId,Editor,Face,FaceId,FaceSource,Given,Margin,Pcurve,VertexId};
 use crate::util::space::{distance,norm,scale};
 use std::collections::{BTreeMap,BTreeSet};
 
 const TAU: f64 = std::f64::consts::TAU;
+/// How many of a solid's faces are boxed on every core from (`par::over`).
+const MANY: usize = 32;
+/// How many pieces of a Boolean are placed on every core from.
+const PLACED: usize = 8;
 
 /// What a Boolean keeps.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
@@ -747,7 +751,29 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
     let mut member: Vec<[[bool;2];2]> = Vec::new();
     let mut meta: Vec<(Option<Box3>,bool)> = Vec::new();
     let twins = twins(&solids,&pieces,(&out,&merged),&pool,tol);
-    for (at,(s,fi,piece)) in pieces.into_iter().enumerate() {
+    // a face of the other on the surface of `(s, fi)` holding `p`
+    let partner = |s: Side,fi: usize,p: V| surfaces.holding(&solids,&located[s.other()],(s,fi),s.other(),p).next();
+    // each piece not clear of the other solid, nor one with a twin, placed against it by a point
+    // inside the piece, on every core: the first of its inner points not on the other's boundary (a
+    // piece may touch it tangentially), or one on it where the other has a face on this surface (or,
+    // every point of it within the tolerance of a face it is no part of, the side of that face it
+    // stands on, `Located::side_of_boundary`). None for a piece with no inside
+    let numbered: Vec<usize> = (0..pieces.len()).collect();
+    let placed = crate::util::par::over(PLACED,&numbered,|&at| {
+        let (s,fi,ref piece) = pieces[at];
+        if clear[s][fi] || twins.contains_key(&at) { return None }
+        let theirs = &located[s.other()];
+        let mut inner = reading::inside(piece,&solids[s].faces()[fi],&out,&pool).map(|q| q.point()).peekable();
+        let &first = inner.peek()?;
+        let on = |p: V| partner(s,fi,p).is_some();
+        let mut read = Vec::new();
+        Some(inner.map(|p| (p,if on(p) { Place::On } else { theirs.solid_place(p) }))
+            .find(|&(p,place)| { read.push(p); place != Place::On || on(p) })
+            .or_else(|| read.iter().filter_map(|&p| theirs.side_of_boundary(p).map(|(side,off)| (p,side,off)))
+                .filter(|s| s.2 >= super::tolerant::SIDED*tol.length()).max_by(|a,b| a.2.total_cmp(&b.2)).map(|(p,side,_)| (p,side)))
+            .unwrap_or((first,Place::On)))
+    });
+    for (at,((s,fi,piece),placed)) in pieces.into_iter().zip(placed).enumerate() {
         let f = &solids[s].faces()[fi];
         let twin = twins.get(&at);
         if s != Side::A && twin.is_some() { continue }
@@ -775,31 +801,17 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
                 s == Side::A && known.is_some_and(|k| k.checked.get(fi) == Some(&true)),None);
             continue
         }
-        // place a point inside the piece against the other solid: the first of its inner
-        // points not on the other's boundary (a piece may touch it tangentially), or one on
-        // it where the other has a face on this surface
-        let mut inner = reading::inside(&piece,f,&out,&pool).map(|q| q.point()).peekable();
         // a piece with no inside bounds nothing: the sliver a surface touching the other solid
         // along an edge of it cuts off there (#721 X6), dropped — merged into its edge (#735 A3);
         // whether what is left closes is the result's check
-        let Some(&first) = inner.peek() else { continue };
-        // a face of the other on this one's surface holding `p`
-        let partner = |p: V| surfaces.holding(&solids,&located[other],(s,fi),other,p).next();
-        // (or, every point of it within the tolerance of a face it is no part of, the side of that
-        // face it stands on, `Located::side_of_boundary`)
-        let mut read = Vec::new();
-        let (p,place) = inner.map(|p| (p,if partner(p).is_some() { Place::On } else { located[other].solid_place(p) }))
-            .find(|&(p,place)| { read.push(p); place != Place::On || partner(p).is_some() })
-            .or_else(|| read.iter().filter_map(|&p| located[other].side_of_boundary(p).map(|(side,off)| (p,side,off)))
-                .filter(|s| s.2 >= super::tolerant::SIDED*tol.length()).max_by(|a,b| a.2.total_cmp(&b.2)).map(|(p,side,_)| (p,side)))
-            .unwrap_or((first,Place::On));
+        let Some((p,place)) = placed else { continue };
         match place {
             Place::In => add(piece_face(f,&piece,false),[true;2],None,false,None),
             Place::Out => add(piece_face(f,&piece,false),[false;2],None,false,None),
             Place::On => {
                 // on a face of the other on the same surface: one face of the complex, A's piece
                 // standing for both, the other's material behind it where the two face the same way
-                let Some(g) = partner(p) else {
+                let Some(g) = partner(s,fi,p) else {
                     // every point read inside the piece on the other's boundary, and on no face of
                     // the other's on its surface: a contact the arrangement did not cut it along
                     let named = |f: &Face| match f.name.is_empty() {
@@ -1816,7 +1828,10 @@ impl<'a> Arrangement<'a> {
             }
         }
         let cuts = vec![Vec::new();edges.len()];
-        let boxes = Sides::new(n,|s| (0..solids[s].faces().len()).map(|i| located[s].face_box(i)).collect::<Vec<_>>());
+        let boxes = Sides::new(n,|s| {
+            let faces: Vec<usize> = (0..solids[s].faces().len()).collect();
+            crate::util::par::over(MANY,&faces,|&i| located[s].face_box(i))
+        });
         let pad = tol.pad();
         // (as far off a shallow meeting as a point of both its surfaces may stand: a face's box is no
         // larger than the face, and two faces leaning a hair apart meet that far past what they share)
@@ -1864,13 +1879,15 @@ impl<'a> Arrangement<'a> {
     /// that face.
     fn classed(&mut self) {
         let reach = self.tol.on_curve();
-        let mut faces: Vec<(Side,usize,Box3)> = Vec::new();
+        let mut faces: Vec<(Side,usize)> = Vec::new();
         for s in self.solids.all() {
             for fi in 0..self.solids[s].faces().len() {
                 if self.clear[s][fi] || self.solids[s].faces()[fi].loops.is_empty() { continue }
-                faces.push((s,fi,super::flush::face_box(self.solids[s],&self.solids[s].faces()[fi])));
+                faces.push((s,fi));
             }
         }
+        let faces: Vec<(Side,usize,Box3)> = crate::util::par::over(MANY,&faces,|&(s,fi)|
+            (s,fi,super::flush::face_box(self.solids[s],&self.solids[s].faces()[fi])));
         let surface = |k: usize| &self.solids[faces[k].0].faces()[faces[k].1].surface;
         // each class rooted at its lowest face, the lower root kept where two are joined (so the
         // classes are the same whichever order the pairs are read in)
@@ -3174,10 +3191,9 @@ impl<'a> Arrangement<'a> {
         // (each face's parameters and the seeds read only where the march is refused)
         let past_inputs = || {
             let ([oa,ob],[fa,fb]) = (faces.s,faces.f);
-            let (a,b) = (self.solids[oa],self.solids[ob]);
-            let side = |s: &'a Brep,f: usize| (&s.faces()[f].surface,super::meeting::within_domain(&s.faces()[f].surface,s.parameters(&s.faces()[f],Margin::Whole)));
+            let side = |o: Side,f: usize| { let s = &self.solids[o].faces()[f].surface; (s,super::meeting::within_domain(s,holding(s,self.located[o].parameters(f)))) };
             let on = &crossings.on_face;
-            ([side(a,fa),side(b,fb)],on[ob][fb].iter().chain(&on[oa][fa]).map(|&v| self.pool.pts[v as usize]).collect())
+            ([side(oa,fa),side(ob,fb)],on[ob][fb].iter().chain(&on[oa][fa]).map(|&v| self.pool.pts[v as usize]).collect())
         };
         super::meeting::marched(None,self.tol,past_inputs,&mut |ridged,past| {
             let met = self.traced_meeting_with(faces,crossings,known,ridged,past,bx,searches);
@@ -3251,11 +3267,11 @@ impl<'a> Arrangement<'a> {
             // A surface pair shares its search box. Reuse the interior
             // proof, or a grid only when the sampled face is identical.
             searches.splines(na,nb,shared,(ob,fb),discover,
-                || grid_seeds(b,fb,sa,shared,tol))
+                || grid_seeds(&self.located[ob],fb,sa,shared,tol))
         } else {
             discover().unwrap_or_else(||
-                if sb.sheet() { grid_seeds(b,fb,sa,shared,tol) }
-                else if sa.sheet() { grid_seeds(a,fa,sb,shared,tol) } else { Vec::new() })
+                if sb.sheet() { grid_seeds(&self.located[ob],fb,sa,shared,tol) }
+                else if sa.sheet() { grid_seeds(&self.located[oa],fa,sb,shared,tol) } else { Vec::new() })
         };
         self.say.seeded(started.elapsed().as_secs_f64());
         // (only where both faces may be: a seed beyond their shared box traces nothing on them)
@@ -3310,7 +3326,7 @@ impl<'a> Arrangement<'a> {
             let size = |bx: &Box3| distance(bx.0,bx.1);
             let walk_b = over_b && (!over_a || size(&self.boxes[ob][fb]) < size(&self.boxes[oa][fa]));
             let (sol,fi,mine,theirs) = if walk_b { (b,fb,sb,sa) } else { (a,fa,sa,sb) };
-            let mut domain = sol.parameters(&sol.faces()[fi],Margin::Whole);
+            let mut domain = holding(&sol.faces()[fi].surface,self.located[if walk_b { ob } else { oa }].parameters(fi));
             // (a section carried is its patch alone, `u` and `v` each over `[0, 1]`: its sheet run on
             // past its ends meets a plane where no trace, which keeps to the patch, follows it — a
             // canal's end turned on past where it stops — and no face's reach answers it clear)
@@ -3363,50 +3379,50 @@ impl<'a> Arrangement<'a> {
 
     /// **Phase 5**: each face split by what lies on it — its boundary's pieces, the meetings laid
     /// across it and a coincident face's boundary within it — traced in its parameters, each
-    /// piece with its solid and face.
+    /// piece with its solid and face. The faces are split on every core, none reading another's
+    /// pieces, and an error is the first face's to have one.
     fn faces_split(&self,meetings: &Meetings,split: &Split) -> Result<Vec<(Side,usize,Vec<Vec<Half>>)>,KernelError> {
-        let mut pieces: Vec<(Side,usize,Vec<Vec<Half>>)> = Vec::new();
-        for s in self.solids.all() {
-            for (fi,f) in self.solids[s].faces().iter().enumerate() {
-                let (halves,loop_ends) = self.boundary_halves(s,fi,split);
-                // a face clear of the other is nothing but its loops, its edges' pieces in their order
-                // round them (`Arranged::clear`): one piece, not traced again (#589)
-                if self.clear[s][fi] {
-                    let mut halves = halves.into_iter();
-                    let mut start = 0;
-                    let piece = loop_ends.iter().map(|&end| { let l = halves.by_ref().take(end-start).collect(); start = end; l }).collect();
-                    pieces.push((s,fi,piece));
-                    continue
-                }
-                let mut cut = FaceCut::new(f,fi,&self.located[s],&split.out,halves,self.tol);
-                for &(e,on) in &meetings.ssi_edges {
-                    if on.holds(s,fi).is_none() { continue }
-                    for &(piece,_) in &split.pieces_of[e] { if !split.gone[piece as usize] { cut.internal(split.rep[piece as usize].0); } }
-                }
-                // an edge's pieces that lie inside this face (on its patch too: a sheet lying in a
-                // plane is that plane over its patch alone, `face_holds`)
-                let inside = |we: usize,cut: &mut FaceCut| for &(piece,_) in &split.pieces_of[we] {
-                    if split.gone[piece as usize] { continue }
-                    let r = split.rep[piece as usize].0;
-                    let w = &split.out[r as usize];
-                    if matches!(w.curve,EdgeCurve::Degenerate) { continue }
-                    if self.located[s].face_holds(fi,w.point((w.t[0]+w.t[1])/2.,&self.pool)) { cut.internal(r); }
-                };
-                // a face of the other on this one's surface: its boundary's pieces inside this face
-                for same in &meetings.same_pairs {
-                    let Some(k) = same.holds(s,fi) else { continue };
-                    let (other,face) = (same.s[1-k],same.f[1-k]);
-                    for c in self.solids[other].faces()[face].loops.iter().flatten() { inside(self.working(other,c.edge.index()),&mut cut); }
-                }
-                // an edge of the other a traced meeting lay along
-                for &(we,_,_) in meetings.along_edges.iter().filter(|&&(_,o,face)| o == s && face == fi) { inside(we,&mut cut); }
-                if s != Side::A { self.say.cut_network(s,fi,f,meetings,split,&self.pool); }
-                let cut_pieces = pieces_of_face(f,&cut.halves,&split.out,&self.pool,self.tol).inspect_err(|_| {
-                    if super::debug() { eprintln!("pieces: of operand {} face {fi}, {:?}",s.0,f.surface) }
-                })?;
-                for piece in cut_pieces { pieces.push((s,fi,piece)); }
+        let faces: Vec<(Side,usize)> = self.solids.all().into_iter().flat_map(|s| (0..self.solids[s].faces().len()).map(move |fi| (s,fi))).collect();
+        let split = crate::util::par::over(MANY,&faces,|&(s,fi)| -> Result<Vec<Vec<Vec<Half>>>,KernelError> {
+            let f = &self.solids[s].faces()[fi];
+            let (halves,loop_ends) = self.boundary_halves(s,fi,split);
+            // a face clear of the other is nothing but its loops, its edges' pieces in their order
+            // round them (`Arranged::clear`): one piece, not traced again (#589)
+            if self.clear[s][fi] {
+                let mut halves = halves.into_iter();
+                let mut start = 0;
+                let piece = loop_ends.iter().map(|&end| { let l = halves.by_ref().take(end-start).collect(); start = end; l }).collect();
+                return Ok(vec![piece])
             }
-        }
+            let mut cut = FaceCut::new(f,fi,&self.located[s],&split.out,halves,self.tol);
+            for &(e,on) in &meetings.ssi_edges {
+                if on.holds(s,fi).is_none() { continue }
+                for &(piece,_) in &split.pieces_of[e] { if !split.gone[piece as usize] { cut.internal(split.rep[piece as usize].0); } }
+            }
+            // an edge's pieces that lie inside this face (on its patch too: a sheet lying in a
+            // plane is that plane over its patch alone, `face_holds`)
+            let inside = |we: usize,cut: &mut FaceCut| for &(piece,_) in &split.pieces_of[we] {
+                if split.gone[piece as usize] { continue }
+                let r = split.rep[piece as usize].0;
+                let w = &split.out[r as usize];
+                if matches!(w.curve,EdgeCurve::Degenerate) { continue }
+                if self.located[s].face_holds(fi,w.point((w.t[0]+w.t[1])/2.,&self.pool)) { cut.internal(r); }
+            };
+            // a face of the other on this one's surface: its boundary's pieces inside this face
+            for same in &meetings.same_pairs {
+                let Some(k) = same.holds(s,fi) else { continue };
+                let (other,face) = (same.s[1-k],same.f[1-k]);
+                for c in self.solids[other].faces()[face].loops.iter().flatten() { inside(self.working(other,c.edge.index()),&mut cut); }
+            }
+            // an edge of the other a traced meeting lay along
+            for &(we,_,_) in meetings.along_edges.iter().filter(|&&(_,o,face)| o == s && face == fi) { inside(we,&mut cut); }
+            if s != Side::A { self.say.cut_network(s,fi,f,meetings,split,&self.pool); }
+            pieces_of_face(f,&cut.halves,&split.out,&self.pool,self.tol).inspect_err(|_| {
+                if super::debug() { eprintln!("pieces: of operand {} face {fi}, {:?}",s.0,f.surface) }
+            })
+        });
+        let mut pieces = Vec::new();
+        for ((s,fi),of) in faces.into_iter().zip(split) { for piece in of? { pieces.push((s,fi,piece)); } }
         Ok(pieces)
     }
 
@@ -6127,10 +6143,10 @@ pub fn seed_segments(a: &crate::nurbs::Net,b: &crate::nurbs::Net,ticks: &[[f64;G
 /// read is no bracket. An exact sheet's distance is a search (`Surface::implicit`): the tapered
 /// thread's fans, each wound a whole turn about the worm's axis, were read across all of it for a
 /// meeting with a wall along a few degrees of it, 1 100 core-seconds of the arrangement's seeding.
-fn grid_seeds(b: &Brep,fi: usize,other: &super::geom::Surface,(blo,bhi): (V,V),tol: Tol) -> Vec<V> {
+fn grid_seeds(b: &Located,fi: usize,other: &super::geom::Surface,(blo,bhi): (V,V),tol: Tol) -> Vec<V> {
     const N: usize = GRID;
-    let f = &b.faces()[fi];
-    let ticks = b.parameters(f,Margin::None).map(|[lo,hi]| std::array::from_fn(|i| lo+(hi-lo)*i as f64/N as f64));
+    let f = &b.b.faces()[fi];
+    let ticks = b.parameters(fi).map(|[lo,hi]| std::array::from_fn(|i| lo+(hi-lo)*i as f64/N as f64));
     let at = |i: usize,j: usize| [ticks[0][i],ticks[1][j]];
     let edges = match (&f.surface,other) {
         (Surface::BSpline(_,a),Surface::BSpline(_,b)) => seed_segments(a,b,&ticks,(blo,bhi),tol.near()),

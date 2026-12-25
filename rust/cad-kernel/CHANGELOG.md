@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An ellipsoid's face cut aslant is thickened to a sound solid: an edge of its moved face could
+  stand well off its corner. What `normal_sweep` returns, and a sheet thickened as one piece,
+  are held to `Brep::check` and refused where they fail it.
+
+## [0.43.0] - 2026-12-25
+
+- A STEP file's part carries curves beside its solid, a score or a bend
+  line: named, trimmed, and checked in the file as it is written.
 - The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
   apart either side of a corner's fan: the volumes of turned bars, wheels and
   cutters stand within 1e-6 of their closed forms at the default tolerance,
@@ -334,9 +342,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tolerance or a few off the one through its edges' middles was refused.
 - An edge ending where another edge touches a surface has for its tolerance how far the touch stands off:
   a cube's sides cut by a torus touching its edges were built, and failed `Brep::check`.
-- An ellipsoid's face cut aslant is thickened to a sound solid: an edge of its moved face could
-  stand well off its corner. What `normal_sweep` returns, and a sheet thickened as
-  one piece, are held to `Brep::check` and refused where they fail it.
 - A crease that closes on one face beside a tangent seam, a boss's foot or a
   hole's mouth by a plate's rounded edge, is rounded where the ball reaches
   over the seam and where the crease touches it: both were refused. So is a
@@ -348,6 +353,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The box of a wall swept by a moving contact is little larger than the
   wall: over a long roll it stood metres past it, and a built sweep was
   checked too coarsely by it.
+- `swept::shell::sweep` (hidden, not dispatched to by itself) gives the
+  boundary of a general solid under a tumble along a cubic Bézier as one
+  B-rep: its trims are traced on the source and its motion, and each
+  sheet between them is fitted once. It refuses where a trim is left open.
+- A ball rolls against a lip's line past the lip's end only from there to the
+  end of the run: elsewhere the line crossed a run far from the edge, and the
+  round there was built up to a quarter too small, in silence, or refused.
 
 ## [0.42.2] - 2026-12-22
 

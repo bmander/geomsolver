@@ -330,9 +330,11 @@ impl Lookup<'_> {
         // instance `l` declares, which is how a component's repetition is reached from outside
         // (#45.3) — and what stands before it is the *container* the block was walked under,
         // never a field: an index selects a copy of the block a name was declared in, and a
-        // field of a copy is still a field, so it comes after.  Only once — a copy of a copy is
-        // a thing no statement makes.
-        if let Some(at) = r.path.iter().position(|s| matches!(s, Seg::Index(_))) {
+        // field of a copy is still a field, so it comes after.  A copy is itself a container, of
+        // what its instance's body repeats, so the last index is read first and what stands before
+        // it as a reference of its own: `m[0].score[1]` is copy 1 of the `score` a block inside
+        // `m[0]` declares (#1394).
+        if let Some(at) = r.path.iter().rposition(|s| matches!(s, Seg::Index(_))) {
             return self.copy(r, sc, at).or_else(|| self.face_of_copy(r, sc));
         }
 
@@ -453,12 +455,13 @@ impl Lookup<'_> {
         false
     }
 
-    /// `raw` for a reference whose segment `at` is the first index: the copy it picks of the
+    /// `raw` for a reference whose segment `at` is the last index: the copy it picks of the
     /// block a name was declared in, and the rest of the path read against that copy.
     fn copy(&self, r: &Ref, sc: &Scope, at: usize) -> Option<(String, Vec<String>)> {
         let Lookup { names, alias, units, .. } = *self;
         let Seg::Index(text) = &r.path[at] else { unreachable!() };
-        if r.path[at + 1..].iter().any(|s| matches!(s, Seg::Index(_))) {
+        // an index stands on a name: a copy has no copies but its body's
+        if at > 0 && !matches!(r.path[at - 1], Seg::Field(_)) {
             return None;
         }
         let k = index(text, sc, units)?;
@@ -507,17 +510,30 @@ impl Lookup<'_> {
     /// **One copy's faces, past a solid** (`flange.drill[1]`, [0.157]): where an index picks no
     /// copy of a declaration, it is read as part of the segment it stands on, as the faces are
     /// named (`solid::step_through`, `solid::faces::FacePath`) — a reference that, so read,
-    /// reaches no solid is none.
+    /// reaches no solid is none.  The indices before it may each pick a copy still, the solid
+    /// itself one of several (`m[0].flange.drill[1]`): as many as do.
     fn face_of_copy(&self, r: &Ref, sc: &Scope) -> Option<(String, Vec<String>)> {
         if self.solids.is_empty() {
             return None;
         }
+        let indices = r.path.iter().filter(|s| matches!(s, Seg::Index(_))).count();
+        (0..indices).rev().find_map(|copies| self.face_past(r, sc, copies))
+    }
+
+    /// `face_of_copy`, the first `copies` indices left to pick a copy each.
+    fn face_past(&self, r: &Ref, sc: &Scope, copies: usize) -> Option<(String, Vec<String>)> {
         let mut path: Vec<Seg> = Vec::with_capacity(r.path.len());
+        let mut met = 0;
         for s in &r.path {
             let Seg::Index(text) = s else {
                 path.push(s.clone());
                 continue;
             };
+            met += 1;
+            if met <= copies {
+                path.push(s.clone());
+                continue;
+            }
             let k = index(text, sc, self.units)?;
             let Some(Seg::Field(f)) = path.last_mut() else { return None };
             f.text = format!("{}[{k}]", f.text);
