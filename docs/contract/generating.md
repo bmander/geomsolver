@@ -6102,7 +6102,9 @@ of one placement about one axis (`solid::sector::indexing`), from a blank alike 
 built as one sector (`brep::sweep::sector`): its side runs midway across the gaps
 between neighbours' contacts (`sector::Boundary`, sliced by spheres about the blank's centres or
 planes square to the axis — a spiral tooth space turns most of a pitch, so no flat half-plane
-clears it), is read back against gaps and field, and with its pitch turn splits the blank (remade
+clears it; a contact on the border of two slices is read in both, so that a body gives the same side
+wherever it stands, #668: the kernel's `swept_sector::contacts_on_the_borders_of_slices_are_read_wherever_the_body_stands`),
+is read back against gaps and field, and with its pitch turn splits the blank (remade
 about the axis). Its material is turned and sewn (`brep::pattern`, no
 face intersected); a ring's pieces are moved into one period and split at the seam so rings close
 on an iso line. A failed premise builds whole and says why. Faces and volume are the whole

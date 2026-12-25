@@ -156,6 +156,7 @@ mod swept_patches;
 mod swept_planar_solid;
 mod swept_reach;
 mod swept_rings;
+mod swept_sector;
 mod swept_shadow;
 mod swept_slid;
 mod swept_speed;
