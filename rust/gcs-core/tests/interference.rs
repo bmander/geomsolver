@@ -471,8 +471,12 @@ fn a_press_is_read_of_the_first_solid_in_the_second() {
 fn a_press_is_held_to_its_claim_at_every_sample() {
     let deep = "claim peg_at clear(-6mm) arm_at\n";
     let sk = solved(&format!("{SWUNG}{deep}")).sketch;
-    let found = interference_over(&sk, &sk.parameters["t"].clone(), &swung(&sk)).unwrap();
+    let mut told = vec![];
+    let found = interference_over(&sk, &sk.parameters["t"].clone(), &swung(&sk),
+                                  &mut |w| told.push([w.meeting.a, w.meeting.b])).unwrap();
     assert_eq!(found.claimed, 1);
+    // nor is it told of as it is found (#1371)
+    assert_eq!(told, found.overlapping.iter().map(|w| [w.meeting.a, w.meeting.b]).collect::<Vec<_>>());
     let names = |m: &gcs_core::clear::Meeting| [m.a, m.b].map(|i| sk.solids[i].name.clone());
     assert!(found.overlapping.iter().all(|w| names(&w.meeting) != ["arm_at", "peg_at"]
         && names(&w.meeting) != ["peg_at", "arm_at"]), "{found:?}");

@@ -161,7 +161,6 @@ an instance reading `std.front`, a private solid's faces walked and rounded
 are reached by its name from inside its component alone: `t.row.q` read outside it is **E101**, where
 it was accepted if what `q` was given is public, or is geometry `q` names itself.
 
-
 **[0.271] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
 part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on
 its own frame and placed by what it stands on, and a number changed in one moves what it is of.
