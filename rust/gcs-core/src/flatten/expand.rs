@@ -1486,6 +1486,8 @@ impl<'a> Walk<'a> {
             }
             bounded
         });
+        // which side a line touches a round on at its own end (#904 B6), stated after the tangency
+        let turned = self.turned(&mut r2);
         if let Some(twin) = scope.twin() {
             // a claim, a gauge and a bound state no row, so they have no
             // derivative
@@ -1500,10 +1502,50 @@ impl<'a> Walk<'a> {
             }
             r2.along = Some(twin.clone());
         }
+        let turned = turned.filter(|_| scope.twin().is_none());
         self.emit(StmtKind::Relation(r2), st, scope, path);
-        if let Some(bounded) = bounded {
-            self.emit(StmtKind::Relation(bounded), st, scope, path);
+        for more in bounded.into_iter().chain(turned) {
+            self.emit(StmtKind::Relation(more), st, scope, path);
         }
+    }
+
+    /// **Which side a line touches a round on, at its own end** (#904 B6): `l tangent(at: p1,
+    /// side: left) c` is `l tangent(at: p1) c`, the one row, and `ccw(l.p1, l.p2, c.center)`
+    /// (`cw` for the right), the orientation it leaves open — so `side:` is taken out of the
+    /// relation and stated so.  Beside no end of the line's own it is the row's, as it was.  A
+    /// claim states no orientation, and is refused one.
+    fn turned(&mut self, r2: &mut crate::syntax::Relation) -> Option<crate::syntax::Relation> {
+        use crate::syntax::{Arg, OpArg, Seg};
+        let claim = r2.claim;
+        let w = r2.form.written_mut().filter(|w| w.word.text == "tangent" && w.ops.len() == 2)?;
+        let word = |a: &OpArg, key: &str| match a {
+            OpArg::Named(n, Arg::Word(x)) if n.text == key => Some(x.clone()),
+            _ => None,
+        };
+        w.args.iter().find_map(|a| word(a, "at")).filter(|e| e == "p1" || e == "p2")?;
+        let (k, sense) = w.args.iter().enumerate().find_map(|(k, a)| {
+            match word(a, "side")?.as_str() {
+                "left" => Some((k, "ccw")),
+                "right" => Some((k, "cw")),
+                _ => None,
+            }
+        })?;
+        let OpArg::Named(key, _) = w.args.remove(k) else { unreachable!("`side:` is named") };
+        if claim {
+            self.err(Code::E040, key.span, "a claim is of a relation, and beside `at:` `side:` \
+                chooses a root: claim `tangent(side: …)`, the side with no end named".to_string());
+            return None;
+        }
+        let part = |r: &Ref, f: &str| {
+            let mut r = r.clone();
+            r.path.push(Seg::Field(Name { text: f.to_string(), span: r.span }));
+            OpArg::Ent(r)
+        };
+        let points = vec![part(&w.ops[0], "p1"), part(&w.ops[0], "p2"), part(&w.ops[1], "center")];
+        let mut out = super::sets::relation((sense, key.span), crate::constraints::Fixity::Call,
+                                            Vec::new(), points, w.span);
+        out.class = r2.class.clone();
+        Some(out)
     }
 
     /// A contact over an interval's interval taken out of the relation (#645), leaving its

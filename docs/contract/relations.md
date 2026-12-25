@@ -61,6 +61,12 @@ came from.
   `about`".  Neither kind is `commutative` (swapped, each is its mirror); `graft` and the file
   carry the axis as any entity slot, and `print` writes `about:` last.  `tests/angle_about.rs` is
   the gate, the kernels' rows in `jacobians.rs`.
+- **`side:` beside `at:` is an orientation** ([0.312], #904).  `l tangent(at: p1, side: left) c`
+  is flattened to two statements (`flatten/expand.rs`'s `turned`): the tangency at the end, its one
+  row, and `ccw(l.p1, l.p2, c.center)`, `cw` for `right`, under the statement's own span — so it is
+  a stated root like any `ccw`, in a component, a block or a traced body, and the row is not the
+  signed one, which at a point held on the round is a double root.  The model holds no slot for it.
+  A claim with both is E040 at `side`.  `tests/tangent_side.rs` is the gate.
 - **A selector says what it means, or it is refused** (Solvent §9.2). `CKind::words(slot)` is the
   vocabulary a `Str` slot takes (`at: start|end`, `at: p1|p2`) and `constraints::ALONG` the one
   table `along:` is read by (choice and message).  A key naming no slot, a word outside a slot's

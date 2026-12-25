@@ -379,6 +379,7 @@ mod swept_turned;
 mod symbols;
 mod symmetric;
 mod tangent_at;
+mod tangent_side;
 mod tape;
 mod taylor;
 mod tapered_bands;

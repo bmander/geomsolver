@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.312] Which side a line touches a round on, at its own end** (#904 B6). `l tangent(at: p1,
+side: left) c` is the tangency at `l.p1` and the centre on `l`'s left: `at:` states the equation and
+`side:` the orientation, `ccw(l.p1, l.p2, c.center)`, or `cw` for `right`. Alone, `side:` is the
+equation it was. A claim may say either and not both. Through 0.301 the two together were E040, and
+a drawing wrote the `ccw` itself.
+
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
