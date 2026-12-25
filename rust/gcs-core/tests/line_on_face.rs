@@ -472,7 +472,7 @@ in std.top {{
 param w: Length
 claim over w in (1mm, 5mm) {{ {said} }}
 ");
-        refused(&doc, "E040", "a curve on a face is neither", at);
+        refused(&doc, "E040", "a curve on a face is not read over a motion yet", at);
     }
 }
 
