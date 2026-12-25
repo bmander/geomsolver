@@ -51,6 +51,62 @@ pub fn states_rates(sk: &Sketch, held: &str) -> bool {
     sk.rates.iter().any(|r| r.over == held)
 }
 
+/// **A station whose frame cannot turn** (#367): every rate it states along `held` holds one of
+/// its axes to the least turning about a direction that stands still — `rate(u over s)
+/// perpendicular v`, `u` and `v` stated square to each other and to `d`, `d` a line or an axis the
+/// station does not move, or one stated parallel to such a line.  `u` stays square to `d` and has
+/// no rate along `v`, the one direction left it, so its rate is nothing: it points one way along
+/// the whole run.  What is stated `initially` of such axes and of directions that stand still then
+/// holds at every station as it does at the home, and says where they point, so nothing is left
+/// to integrate: the same station, stated without a rate (`rested`).  Read off the statements and
+/// never sampled; a station with anything else among them is marched.
+fn rests(sk: &Sketch, held: &str) -> bool {
+    use crate::constraints::CKind;
+    // the pairs of directions the station states one way about
+    let pairs = |kind: CKind| -> Vec<(EntRef, EntRef)> {
+        sk.constraints.iter().filter(|c| c.kind == kind && !c.initially && c.states_rows())
+            .filter_map(|c| match c.entities()[..] { [a, b] => Some((a, b)), _ => None })
+            .collect()
+    };
+    let (square, along) = (pairs(CKind::Perpendicular3), pairs(CKind::Parallel3));
+    let has = |list: &[(EntRef, EntRef)], a, b| list.contains(&(a, b)) || list.contains(&(b, a));
+    let beside = |list: &[(EntRef, EntRef)], a: EntRef| -> Vec<EntRef> {
+        list.iter().filter_map(|&(p, q)| {
+            if p == a { Some(q) } else if q == a { Some(p) } else { None }
+        }).collect()
+    };
+    let steady = |d: EntRef| {
+        sk.direction_held(d) || beside(&along, d).into_iter().any(|e| sk.direction_held(e))
+    };
+    let mut fixed: Vec<EntRef> = Vec::new();
+    for r in sk.rates.iter().filter(|r| r.over == held) {
+        let (u, v) = (r.of, r.to);
+        let axes = u.kind == EntKind::Axis && v.kind != EntKind::Frame;
+        let about = beside(&square, u).into_iter()
+            .any(|d| d != v && has(&square, d, v) && steady(d));
+        if r.word != RateWord::Perpendicular || !axes || !has(&square, u, v) || !about {
+            return false;
+        }
+        fixed.extend([u, v]);
+    }
+    !fixed.is_empty() && sk.constraints.iter().filter(|c| c.initially && c.states_rows())
+        .all(|c| matches!(c.kind, CKind::Perpendicular3 | CKind::Parallel3)
+            && c.entities().iter().all(|e| fixed.contains(e) || steady(*e)))
+}
+
+/// The station of `sk`, whose frame `rests`, stated without its rates: its rows of the home rows
+/// of every station.  Whether it was.
+pub(crate) fn rested(sk: &mut Sketch, held: &str) -> bool {
+    let rests = rests(sk, held);
+    if rests {
+        sk.rates.retain(|r| r.over != held);
+        for c in sk.constraints.iter_mut() {
+            c.initially = false;
+        }
+    }
+    rests
+}
+
 /// A number of the station written over the running number: constraint `ci`'s argument `ai`, of
 /// slot `kind`, its text compiled over the held numbers.
 struct Lever {

@@ -1301,7 +1301,14 @@ placement carries inside the blank; CLI test readers zero the offset.
   does).  **A rate over a chain** (#363 S4): each leg its own flow; a leg after the first has its
   home at its start, the state carried across the joint (`carry_over`), its `initially` rows made
   claims and its rows met from there with no regularity asked (`Reading::first`), and its walls
-  read off its own flow.  A station with `initially` rows and no rate is refused.  A
+  read off its own flow.  A station with `initially` rows and no rate is refused.  **A frame that
+  cannot turn is not integrated** (#367, `rated::rested`): where a family of one leg states every
+  rate as `rate(u over s) perpendicular v` of axes held square to each other and to a direction
+  that stands still (a line the station does not move, or one stated parallel to it), and what it
+  states `initially` reads nothing else, `u`'s rate is nothing and the rows of the home hold
+  everywhere; the station is solved with them as rows, no flow marched — `std.stations.On` over a
+  straight guide is `OnLine`'s station, in its time (`tests/rates.rs`,
+  `a_frame_that_cannot_turn_is_not_integrated`).  A
   station's part holds **no plane's normal of its own** (`part_of`): a normal is minted where read
   (`Sketch::plane_normal`), under no name of the station's, and moves with its plane.
   `std.stations.Minimal(n, up:, s:)` (#243 L9) is the word.  `tests/rates.rs` is the gate: the
