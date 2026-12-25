@@ -37,8 +37,9 @@ pub fn commit_seeds(e: &Elaborated, sk: &Sketch, prog: &Program) -> Edit {
     // then the children it minted — is what `reconcile` reads too, so neither the entity index
     // nor the find-by-kind that re-derived the parent is needed.
     let radii = dimensioned_radii(sk);
+    let statements = seeded_statements(prog);
     let mut edits = Vec::new();
-    for (st, nested) in seeded_statements(prog) {
+    for (st, nested) in statements {
         let StmtKind::Decl(d) = &st.kind else { continue };
         // `hint(at: t)` names a *place*, and has no coordinates to write.  Faces and
         // solids also own no seeds: their children are boundaries and operands, not points.
@@ -151,6 +152,13 @@ impl<'a> DeclPose<'a> {
         }
     }
 
+    /// Where a round took child `j`, an end of this side, at a written corner: the corner as this
+    /// side's own list names it, `None` within where the other side does (`Decl::rounded`).  The
+    /// round seeds that end from the corner, so it has no pose of its own to record.
+    fn corner(&self, j: usize) -> Option<Option<&'a syntax::Ref>> {
+        self.d.rounded.iter().find(|(slot, _)| *slot == j).map(|(_, named)| named.as_ref())
+    }
+
     /// Whether a kid's text is this statement's own: a chain's thread fills slots with references
     /// written in *another* link (or written nowhere, with an empty span), and a writeback must
     /// not mistake those for a list the source wrote here.
@@ -185,9 +193,12 @@ impl<'a> DeclPose<'a> {
 
     /// A number a `fix` holds is stated there, and is its own seed: no seed of it is written, or
     /// counted missing — and one the clause wrote is taken out of it (`fix(x == 3) p` makes
-    /// `hint((3, 7))` say `hint(y: 7)`).
+    /// `hint((3, 7))` say `hint(y: 7)`).  Nor has a place no one says where an axis has (#87).
     fn held(&self, p: u32) -> bool {
         self.sk.params[p as usize].fixed
+            || self.parent.kind == EntKind::Axis
+                && self.sk.axes[self.parent.i()].a.contains(&p)
+                && !self.sk.axis_placed(self.parent.i())
     }
 
     /// Whether the clause wrote the declaration's own `i`th number.
@@ -249,6 +260,11 @@ impl<'a> DeclPose<'a> {
         // written back where it was declared; one it wrote nothing for at all was minted.
         for (j, &k) in self.kids.iter().enumerate() {
             if self.seeded(k).iter().all(|&p| self.held(p)) {
+                continue;
+            }
+            // an end a round took from a written corner is seeded from it, and has nothing to
+            // record
+            if self.slot_kid(j).is_none() && self.corner(j).is_some() {
                 continue;
             }
             let seed = match self.slot_kid(j) {
@@ -427,12 +443,7 @@ impl<'a> DeclPose<'a> {
     fn list(&self) -> Option<String> {
         let (sk, d, st) = (self.sk, self.d, self.st);
         let mine_here = d.children.iter().flatten().any(|kid| self.written_here(kid));
-        // nor is one whose names a corner round took for its corner (`line(a, b) -> round(…)`,
-        // `Parser::round_corner`): the slots are the arc's ends now, and the names still the
-        // source's, which say where the corner is
-        let named = d.list_span.slice(self.prog.text())
-            .contains(|c: char| !matches!(c, '(' | ')' | ',') && !c.is_whitespace());
-        if mine_here || named || self.kids.is_empty() {
+        if mine_here || self.kids.is_empty() {
             return None;
         }
         let mut d2 = d.clone();
@@ -458,6 +469,11 @@ impl<'a> DeclPose<'a> {
             Some(syntax::Kid::Ref(r)) if syntax::hidden(&r.root.text) => None,
             // a child a `fix` holds is placed there, and its slot is left empty
             None if self.seeded(*k).iter().all(|&p| self.held(p)) => None,
+            // an end a round took keeps the corner this list named there, and is left to the
+            // round where the other side named it
+            None if self.corner(j).is_some() => {
+                self.corner(j).flatten().map(|c| syntax::Kid::Ref(c.clone()))
+            }
             Some(syntax::Kid::Ref(r)) => Some(syntax::Kid::Ref(r.clone())),
             Some(syntax::Kid::Hint(s)) if s.dir.is_some() => Some(syntax::Kid::Hint(s.clone())),
             _ => {
@@ -519,7 +535,7 @@ fn free_clause(kind: EntKind, d: &Decl, text: &str, units: crate::units::Units,
 /// left alone.
 fn unknown_seeds(sk: &Sketch, prog: &Program, map: &crate::program::SourceMap) -> Vec<Splice> {
     let solved = |name: &str| {
-        let p = sk.unknown_named(name)?;
+        let p = *sk.free_vars.get(name)?;
         Some(sk.params[p as usize].value)
     };
     let mut out = Vec::new();

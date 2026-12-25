@@ -12,44 +12,77 @@
 //! holds what it builds to the drawing's own field of the union.
 //!
 //! A union is its members where it is the whole tool, a union within a union or a placement of
-//! one (each member placed as the union is): one within an intersection or a cut (`(A ∪ B) ∩ C`)
-//! is not distributed, and is read by its B-rep as any tool is. Nor is one solid under a constant
+//! one (each member placed as the union is). Not distributed is one solid under a constant
 //! twist whose B-rep the kernel reads (`whole`, #721 F1d): the walk ends a characteristic at the
 //! concave corners where its members meet, so it is swept whole, as its set; a union of separate
 //! solids, or one under any other motion, is still its members'. A tool of prisms under a motion keeping their plane is
 //! not distributed either: the planar subtraction class reads the union's swept region whole
 //! (`planar_subtraction::asks`).
+//!
+//! **A union within an intersection or a cut** (#699 A) distributes first: `(A ∪ B) ∩ C` is
+//! `(A ∩ C) ∪ (B ∩ C)` and `(A ∪ B) − C` is `(A − C) ∪ (B − C)`, each member the body cut and
+//! bounded as the drawing cuts and bounds the union (`Tree::Within`). It is read whole by its B-rep
+//! where a class admits it so, and by its members only where none does and each member's sweep is
+//! admitted (`parts`): a member alone shows corners the others cover, so it may be refused where
+//! the whole is not.
 use crate::model::{Sketch, SolidDef};
 
-/// A member of a union: a solid of the drawing that is no union, and the placements of the union
-/// it stands under (`twins := lump at(under: m) 20deg`), the outermost first.
-struct Member {
-    solid: u32,
-    placed: Vec<u32>,
+/// A member of a union, as the copy writes it: a solid of the drawing; a placement `like` of a
+/// member; or the body `like` with a member where it has a union, cut and bounded as it is.
+#[derive(Clone)]
+enum Tree {
+    Leaf(u32),
+    Placed { like: u32, of: Box<Tree> },
+    Within { like: u32, stock: Box<Tree>, through: Vec<u32>, bound: Vec<Tree> },
 }
 
-/// The members of union `id` — a body that only puts solids on its stock, or a placement of one —
-/// in the order the body rule writes them (the stock, then what is put on it), a union among them
-/// its own members; `None` where `id` is no union: a body that cuts or is bounded by anything is
-/// not, nor a solid that is no body.
-fn members(sk: &Sketch, id: usize) -> Option<Vec<Member>> {
-    match &sk.solids.get(id)?.def {
-        SolidDef::Placed { source, .. } => {
-            let mut inner = members(sk, *source as usize)?;
-            for m in &mut inner {
-                m.placed.insert(0, id as u32);
+/// The members of solid `id` in the order the body rule writes them (the stock, then what is put
+/// on it), a union among them its own members, each placed as it is: itself alone where it is no
+/// union. A body that is also cut or bounded is one only where `within` reads it so: each member
+/// of what it puts together cut and bounded as it is, and by each member of what bounds it where
+/// that is a union.
+fn members(sk: &Sketch, id: usize, within: bool) -> Vec<Tree> {
+    let like = id as u32;
+    let of = |&o: &u32| members(sk, o as usize, within);
+    match &sk.solids[id].def {
+        SolidDef::Placed { source, .. } => match of(source) {
+            one if one.len() == 1 => vec![Tree::Leaf(like)],
+            many => many.into_iter().map(|m| Tree::Placed { like, of: Box::new(m) }).collect(),
+        },
+        SolidDef::Body { stock, on, through, bound } => {
+            let put: Vec<Tree> = std::iter::once(stock).chain(on).flat_map(of).collect();
+            if through.is_empty() && bound.is_empty() {
+                // (a body of its stock alone is what its stock is, a union only as one within a body)
+                return if on.is_empty() && (!within || put.len() == 1) { vec![Tree::Leaf(like)] } else { put };
             }
-            Some(inner)
+            if !within {
+                return vec![Tree::Leaf(like)];
+            }
+            let mut bounds: Vec<Vec<Tree>> = vec![Vec::new()];
+            for b in bound {
+                let each = of(b);
+                bounds = bounds.iter().flat_map(|had| each.iter().map(|m| {
+                    had.iter().chain(std::iter::once(m)).cloned().collect()
+                })).collect();
+            }
+            if put.len() * bounds.len() == 1 {
+                return vec![Tree::Leaf(like)];
+            }
+            put.iter().flat_map(|m| bounds.iter().map(|b| Tree::Within {
+                like, stock: Box::new(m.clone()), through: through.clone(), bound: b.clone(),
+            })).collect()
         }
-        SolidDef::Body { stock, on, through, bound }
-            if !on.is_empty() && through.is_empty() && bound.is_empty() =>
-        {
-            let leaf = |o: u32| vec![Member { solid: o, placed: Vec::new() }];
-            Some(std::iter::once(stock).chain(on)
-                .flat_map(|&o| members(sk, o as usize).unwrap_or_else(|| leaf(o))).collect())
-        }
-        _ => None,
+        _ => vec![Tree::Leaf(like)],
     }
+}
+
+/// Cut `c` and the solids it places, the outermost first: a sweep's last.
+fn chain(sk: &Sketch, c: u32) -> Vec<u32> {
+    let mut chain = vec![c];
+    while let SolidDef::Placed { source, .. } = sk.solids[chain[chain.len() - 1] as usize].def {
+        chain.push(source);
+    }
+    chain
 }
 
 /// The cuts of `body` that are sweeps of unions this distributes (`members`), each by its place in
@@ -60,14 +93,13 @@ fn union_cuts(sk: &Sketch, body: usize) -> Vec<(usize, Vec<u32>)> {
         return Vec::new();
     };
     through.iter().enumerate().filter_map(|(k, &c)| {
-        let mut chain = vec![c];
-        while let SolidDef::Placed { source, .. } = sk.solids[*chain.last()? as usize].def {
-            chain.push(source);
-        }
+        let chain = chain(sk, c);
         let p = *chain.last()? as usize;
         let SolidDef::Swept { source, .. } = sk.solids[p].def else { return None };
-        let distributed = members(sk, source as usize).is_some()
-            && !super::planar_subtraction::asks(sk, p) && !whole(sk, p);
+        let source = source as usize;
+        let distributed = members(sk, source, true).len() > 1
+            && !super::planar_subtraction::asks(sk, p) && !whole(sk, p)
+            && (members(sk, source, false).len() > 1 || parts(sk, body, k, p));
         distributed.then_some((k, chain))
     }).collect()
 }
@@ -85,6 +117,28 @@ fn whole(sk: &Sketch, p: usize) -> bool {
         && crate::brep::swept::tool::Tool::read(&b, super::cad::millimetres(sk)).is_ok())
 }
 
+/// Whether sweep `p` of a union within an intersection or a cut, `body`'s cut `k`, is read by the
+/// union's members (#699 A): where the class it is asked whole refuses it, and each member's sweep
+/// is admitted. Asked of the body cutting that sweep alone; remembered (`Caches::parts`).
+fn parts(sk: &Sketch, body: usize, k: usize, p: usize) -> bool {
+    sk.caches.parts.get_or(p, super::MemoKey::of(sk, body), || {
+        let mut alone = sk.clone();
+        let SolidDef::Body { through, .. } = &mut alone.solids[body].def else { return false };
+        let kept = |c: u32| !super::cad::contains_sweep(sk, c as usize);
+        let cut = through[k];
+        let place = through[..k].iter().filter(|&&c| kept(c)).count();
+        through.retain(|&c| kept(c));
+        through.insert(place, cut);
+        let options = super::admission::Options::default();
+        let asked = |sk: &Sketch| super::admission::admit_written(sk, body, &options);
+        if !matches!(asked(&alone), Err(super::admission::Error::Refused(_))) {
+            return false;
+        }
+        let members = written(&alone, body, vec![(place, chain(sk, cut))]);
+        !super::cad::contains_sweep(&members, body) || asked(&members).is_ok()
+    })
+}
+
 /// Whether `b`'s faces are one solid's, each joined to the next by the edges they share.
 fn connected(b: &crate::brep::topo::Brep) -> bool {
     let mut joined = crate::graph::UnionFind::new(b.faces().len());
@@ -92,6 +146,44 @@ fn connected(b: &crate::brep::topo::Brep) -> bool {
         for w in uses.windows(2) { joined.union(w[0].face.index(), w[1].face.index()) }
     }
     !b.faces().is_empty() && joined.labels().1 == 1
+}
+
+/// `def` in `out` under the name and the rest of `sk`'s solid `like`: its index.
+fn mint(sk: &Sketch, out: &mut Sketch, like: u32, def: SolidDef) -> u32 {
+    out.solids.push(crate::model::SolidE { def, ..sk.solids[like as usize].clone() });
+    (out.solids.len() - 1) as u32
+}
+
+/// Placement `like` minted again over solid `of`.
+fn place(sk: &Sketch, out: &mut Sketch, like: u32, of: u32) -> u32 {
+    let SolidDef::Placed { motion, at, .. } = &sk.solids[like as usize].def else {
+        unreachable!("a placement")
+    };
+    mint(sk, out, like, SolidDef::Placed { source: of, motion: *motion, at: at.clone() })
+}
+
+/// The solid member `m` is, minted in `out` where the drawing has none.
+fn plant(sk: &Sketch, out: &mut Sketch, m: &Tree) -> u32 {
+    match m {
+        Tree::Leaf(o) => *o,
+        Tree::Placed { like, of } => {
+            let of = plant(sk, out, of);
+            place(sk, out, *like, of)
+        }
+        Tree::Within { like, stock, through, bound } => {
+            let stock = plant(sk, out, stock);
+            let bound = bound.iter().map(|b| plant(sk, out, b)).collect();
+            let def = SolidDef::Body { stock, on: Vec::new(), through: through.clone(), bound };
+            mint(sk, out, *like, def)
+        }
+    }
+}
+
+/// Whether nothing is left of solid `id`: its boundary built, and of no face.
+fn nothing(sk: &Sketch, id: u32) -> bool {
+    super::cad::recipe(sk, id as usize).ok()
+        .and_then(|r| crate::brep::recipe::build(&r).ok())
+        .is_some_and(|b| b.faces().is_empty())
 }
 
 /// Whether `body` cuts the sweep of a union this distributes, so that it is built from `lowered`.
@@ -110,27 +202,16 @@ pub fn lowered(sk: &Sketch, body: usize) -> Option<Sketch> {
     if cuts.is_empty() {
         return None;
     }
+    Some(written(sk, body, cuts))
+}
+
+/// `lowered` with those of `body`'s cuts that `cuts` lists (`union_cuts`).
+fn written(sk: &Sketch, body: usize, cuts: Vec<(usize, Vec<u32>)>) -> Sketch {
     // each union's roll found on the drawing, so the copy reads it and does not march it again
     for (_, chain) in &cuts {
         let _ = super::roll::interval(sk, *chain.last().expect("a chain ends in its sweep") as usize);
     }
     let mut out = sk.clone();
-    let mint = |out: &mut Sketch, like: u32, def: SolidDef| -> u32 {
-        let mut s = sk.solids[like as usize].clone();
-        s.def = def;
-        out.solids.push(s);
-        (out.solids.len() - 1) as u32
-    };
-    // `top` under the placements `chain` lists, the outermost first: each minted again over it
-    let place = |out: &mut Sketch, mut top: u32, chain: &[u32]| -> u32 {
-        for &q in chain.iter().rev() {
-            let SolidDef::Placed { motion, at, .. } = &sk.solids[q as usize].def else {
-                unreachable!("a chain of placements")
-            };
-            top = mint(out, q, SolidDef::Placed { source: top, motion: *motion, at: at.clone() });
-        }
-        top
-    };
     // each union's sweep's members' sweeps, minted once however many placements cut it
     let mut sweeps: std::collections::BTreeMap<u32, Vec<u32>> = Default::default();
     let mut written: Vec<(usize, Vec<u32>)> = Vec::new();
@@ -140,18 +221,23 @@ pub fn lowered(sk: &Sketch, body: usize) -> Option<Sketch> {
             let SolidDef::Swept { source, motion, roll } = &sk.solids[p as usize].def else {
                 unreachable!("a union's cut is a sweep")
             };
-            let members = members(sk, *source as usize).expect("a union's sweep has members");
-            members.iter().map(|m| {
-                let tool = place(&mut out, m.solid, &m.placed);
+            members(sk, *source as usize, true).iter().filter_map(|m| {
+                let tool = plant(sk, &mut out, m);
+                // (what bounds or cuts a union may leave nothing of a member)
+                if matches!(m, Tree::Within { .. }) && nothing(&out, tool) {
+                    return None;
+                }
                 let def = SolidDef::Swept { source: tool, motion: *motion, roll: roll.clone() };
-                let i = mint(&mut out, p, def);
+                let i = mint(sk, &mut out, p, def);
                 out.distributed.insert(i, p);
-                i
+                Some(i)
             }).collect()
         }).clone();
         // the placements between the body and the sweep, over each member's
         let between = &chain[..chain.len() - 1];
-        written.push((k, swept.into_iter().map(|top| place(&mut out, top, between)).collect()));
+        written.push((k, swept.into_iter().map(|top| {
+            between.iter().rev().fold(top, |top, &q| place(sk, &mut out, q, top))
+        }).collect()));
     }
     let SolidDef::Body { through, .. } = &mut out.solids[body].def else {
         unreachable!("a body's cuts")
@@ -160,7 +246,7 @@ pub fn lowered(sk: &Sketch, body: usize) -> Option<Sketch> {
     for (k, tops) in written.into_iter().rev() {
         through.splice(k..=k, tops);
     }
-    Some(out)
+    out
 }
 
 /// The sweep `swept` stands for: the union's whose member it sweeps (`lowered`), else itself.

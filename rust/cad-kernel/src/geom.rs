@@ -438,8 +438,9 @@ fn foot_model(e: V,[xu,xv,xuu,xuv,xvv]: [V;5]) -> ([f64;3],[f64;2]) {
 /// squared distance from `uv` (`foot_model`) with no domain to hold it to: within the domain the
 /// foot `net_newton` finds, past it the foot on the end spans carried on, so the distance to the
 /// sheet runs on past its edge as smoothly as the sheet does, where the tangent extension `side`
-/// reads turns its curvature off at the edge. `None` where it does not settle, or settles farther
-/// past the domain than the domain is wide — save along a way the sheet is one straight span
+/// reads turns its curvature off at the edge. `None` where it does not settle — its steps run out at
+/// no foot, the gap more than a millionth of a radian (`net_newton`'s) off the normal — or settles
+/// farther past the domain than the domain is wide — save along a way the sheet is one straight span
 /// (`straight`), whose continuation is the line it lies on, exactly, however far it runs. **On a
 /// sheet closed along `u` (`Net::closes_u`) no foot is past it that way**: each step is taken round
 /// by the domain's width, so a foot near the closing line is read on the sheet beyond it — a warm
@@ -458,26 +459,34 @@ fn continued_foot(n: &super::nurbs::Net,p: V,mut uv: Uv) -> Option<Uv> {
     // back on itself there)
     let within = |uv: Uv| uv[0] >= u0 && uv[0] <= u1 && uv[1] >= v0 && uv[1] <= v1;
     let beside = |uv: Uv| if within(uv) { nearer_beside(n,p,uv) } else { None };
+    let mut settled = false;
     for _ in 0..40 {
         let [x,xu,xv,xuu,xuv,xvv] = n.d2_continued(uv[0],uv[1]);
         let e = sub(x,p);
         let gap = dot(e,e).sqrt();
         let square = |d: V| dot(e,d).abs() <= 1e-12*gap*dot(d,d).sqrt();
-        if gap <= on { break }
+        if gap <= on { settled = true; break }
         // (on a crease, no foot where the other side comes nearer; a parameter there neither side of
         // which comes nearer held, the other found alone; from a crease to the side that comes
         // nearer; a step stopped on the first crease it would cross: `crease_ways`)
         let ways = crease_ways(n,uv,e);
         let leaves = ways.iter().any(|w| matches!(w,Some(Way::Toward(_))));
-        if square(xu) && square(xv) && !leaves { match beside(uv) { Some(w) => { uv = w; continue } None => break } }
+        if square(xu) && square(xv) && !leaves { match beside(uv) { Some(w) => { uv = w; continue } None => { settled = true; break } } }
         let held = ways.map(|w| w == Some(Way::Held));
-        if held == [true,true] { break }
+        if held == [true,true] { settled = true; break }
         let (a,b) = foot_model(e,[xu,xv,xuu,xuv,xvv]);
         let step = held_step(a,b,held);
         let to = crease_step(n,uv,ways,step.map(|s| [uv[0]-s[0],uv[1]-s[1]]))?;
         let step = [uv[0]-to[0],uv[1]-to[1]];
         uv = [round(to[0]),to[1]];
-        if step[0].abs().max(step[1].abs()) <= 1e-15*(1.+size) { match beside(uv) { Some(w) => uv = w,None => break } }
+        if step[0].abs().max(step[1].abs()) <= 1e-15*(1.+size) { match beside(uv) { Some(w) => uv = w,None => { settled = true; break } } }
+    }
+    // (its steps run out: a foot still where they went back and forth over it by a rounding, and none
+    // where they went round)
+    if !settled {
+        let [x,xu,xv,..] = n.d2_continued(uv[0],uv[1]);
+        let e = sub(x,p);
+        if [xu,xv].iter().any(|&d| dot(e,d).abs() > 1e-6*norm(e)*norm(d)) { return None }
     }
     let past = |k: usize,[lo,hi]: [f64;2]| if straight(n,k) { 0. } else { (lo-uv[k]).max(uv[k]-hi) };
     let past = past(0,[u0,u1]).max(past(1,[v0,v1]));
@@ -616,7 +625,7 @@ fn net_moved(n: &super::nurbs::Net,m: &Rigid) -> super::nurbs::Net {
 /// multiplicity three followed by its pole row given again, the sheet 0.7° creased there) — a knot
 /// as smooth as that (a rational circle's quarter knots) is not one, its distance read as any other
 /// point's. `creased_at` gives the two sides' rates (`−` first) where the kink `uv[k]` creases.
-fn crease_knots(n: &super::nurbs::Net,k: usize) -> &[f64] { n.kept().joints[k].get(|| n.kinks(k)) }
+pub(crate) fn crease_knots(n: &super::nurbs::Net,k: usize) -> &[f64] { n.kept().joints[k].get(|| n.kinks(k)) }
 fn creased_at(n: &super::nurbs::Net,k: usize,uv: Uv) -> Option<[V;2]> {
     let d = n.domain();
     // (read on the continuation: a foot's search on an offset's sheet runs past its domain)
@@ -1637,11 +1646,15 @@ impl Surface {
     /// **A sheet as one exact net over its own parameters, run on past its edges**: a spline or an
     /// ellipse swept along a line (`swept_net`), or a B-spline sheet run on along its tangents past
     /// each edge as far as its poles are wide (`Net::run_on`), so it reaches past what lies near it
-    /// either way. `None` for any other kind, and for a rational sheet or one not clamped.
-    pub(crate) fn sheet_net(&self) -> Option<super::nurbs::Net> {
+    /// either way; and how far off that net's sheet it stands along its normal, nothing for a
+    /// sheet itself and its distance for a sheet's offset, whose net run on is what the offset is
+    /// off past its own edges. `None` for any other kind, and for a rational sheet or one not
+    /// clamped.
+    pub(crate) fn sheet_net(&self) -> Option<(super::nurbs::Net,f64)> {
         match self {
-            Surface::Extrusion(..) => self.swept_net(),
-            Surface::BSpline(_,n) => run_on_net(n),
+            Surface::Extrusion(..) => self.swept_net().map(|n| (n,0.)),
+            Surface::BSpline(_,n) => run_on_net(n).map(|n| (n,0.)),
+            Surface::Offset(_,n,d) => run_on_net(n).map(|n| (n,*d)),
             _ => None,
         }
     }
@@ -2002,7 +2015,8 @@ pub(crate) struct Feet(std::sync::OnceLock<Vec<[Option<Uv>;2]>>);
 
 impl PartialEq for Traced {
     fn eq(&self,o: &Traced) -> bool {
-        self.a == o.a && self.b == o.b && self.pts == o.pts && self.closed == o.closed && self.carried == o.carried
+        // (its points first: two traces of one pair of surfaces differ there, and the surfaces are nets)
+        std::ptr::eq(self,o) || self.pts == o.pts && self.closed == o.closed && self.carried == o.carried && self.a == o.a && self.b == o.b
     }
 }
 
@@ -2573,7 +2587,7 @@ fn run_on(c: &Curve,t: f64) -> (V,V) {
     c.d1(t)
 }
 
-pub(crate) fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
+pub fn second(surface: &Surface,uv: Uv) -> (V,V,V) {
     if let Surface::BSpline(_,n) = surface { let [_,_,_,suu,suv,svv] = n.d2(uv[0],uv[1]); return (suu,suv,svv) }
     let at = |k: usize,s: f64| { let mut q = uv; q[k] += s; let (_,a,b) = surface.d1(q); (a,b) };
     // along `k`: the rates of `(S_u, S_v)`, by a central difference, or a one-sided one on `uv`'s

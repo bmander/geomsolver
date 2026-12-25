@@ -1429,6 +1429,18 @@ impl<'h> Seeds<'h> {
             sk.settle_derivation(&self.derived[i]);
         }
     }
+
+    /// Point `p` started at `at`, a place in space: in the plane it is drawn in, as that stands.
+    fn stand(&self, sk: &mut Sketch, p: usize, at: [f64; 3]) {
+        let own = sk.entity_params(EntRef::point(p));
+        match sk.plane_of(p) {
+            Some(view) => {
+                let (u, v) = sk.on_view_sheet(at, Some(view));
+                own.iter().zip([u, v]).for_each(|(&q, x)| self.write(sk, q, x));
+            }
+            None => own.iter().zip(at).for_each(|(&q, x)| self.write(sk, q, x)),
+        }
+    }
 }
 
 /// **Seeds that follow a walk** (#330): a corner a step places, and that the source wrote no seed
@@ -1437,12 +1449,14 @@ impl<'h> Seeds<'h> {
 /// line it is written on (`along_the_walk`).  So a chain of
 /// steps starts as the outline it states and its seeds follow its numbers, with nothing restated
 /// in a `hint`.  Twice round, so a closed walk whose first corner its last step places starts
-/// there.  Only a step in the view the line is drawn in is walked: one measured in a frame of its
-/// own is read in space, and its corner left where it was minted.
+/// there.  A step is walked along its frame's directions as they are drawn: the page's, or those
+/// of axes turned in the view (`from: tilted.axes`), which stand on what the walk has placed by
+/// then (`Deferred::At`).  One whose frame is not drawn in the line's view is read in space, and
+/// its corner left where it was minted.
 /// It goes on through an arc touching the runs either side of it, a corner round's (`rounds`)
 /// among them (`super::bends`, #338).
-pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet<u32>,
-                         rounds: &BTreeSet<usize>) {
+pub(super) fn walk_seeds(sk: &mut Sketch, res: &Resolver, deferred: &[Deferred],
+                         held: &BTreeSet<u32>, rounds: &BTreeSet<usize>) {
     use crate::constraints::{step_word, Arg};
     let steps: Vec<usize> = (0..sk.constraints.len())
         .filter(|&i| {
@@ -1462,6 +1476,15 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
         .collect();
     let seeds = Seeds::new(sk, held);
     let bends = super::bends::bends(sk, &steps, &scattered, rounds);
+    // the seeds placed from other points, by the point: an end of a turned frame's axis is one,
+    // and what it is placed from may be a corner of the walk
+    let placed: BTreeMap<usize, (&AtRef, &Vec<(String, String)>)> = deferred
+        .iter()
+        .filter_map(|d| match d {
+            Deferred::At { point, at, names, .. } => Some((*point, (at, names))),
+            _ => None,
+        })
+        .collect();
     let steps = along_the_walk(sk, steps, &scattered, &bends);
     for _ in 0..2 {
         for &i in &steps {
@@ -1473,13 +1496,33 @@ pub(super) fn walk_seeds(sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet
             if !scattered.contains(&q) {
                 continue;
             }
+            if let Some(super::bends::Way::Line(l)) = super::bends::Way::of(sk, &sk.constraints[i]) {
+                for p in [sk.lines[l].p1 as usize, sk.lines[l].p2 as usize] {
+                    let Some((at, names)) = placed.get(&p) else { continue };
+                    // a fault in it was said where the seed was first read (`settle_deferred`)
+                    let Ok(place) = place_of(sk, res, p, at, names) else { continue };
+                    for (x, v) in sk.point_all_params(p).into_iter().zip(place) {
+                        seeds.write(sk, x, v);
+                    }
+                }
+            }
             // an arc the walk turns through carries it to the arc's end (#338)
             if let Some(bend) = bends.get(&p) {
                 bend.place(sk, &seeds, &scattered);
             }
-            let Some((axis, v)) = super::bends::station(sk, &sk.constraints[i]) else { continue };
-            let Some(&param) = sk.entity_params(EntRef::point(q)).get(axis) else { continue };
-            seeds.write(sk, param, v);
+            let Some((along, v)) = super::bends::station(sk, &sk.constraints[i]) else { continue };
+            let [x, y] = sk.point_params(q);
+            match along {
+                (1.0, 0.0) => seeds.write(sk, x, v),
+                (0.0, 1.0) => seeds.write(sk, y, v),
+                // moved along the frame's direction, its place along the other kept
+                (a, b) => {
+                    let at = sk.point_xy(q);
+                    let by = v - (at.0 * a + at.1 * b);
+                    seeds.write(sk, x, at.0 + by * a);
+                    seeds.write(sk, y, at.1 + by * b);
+                }
+            }
         }
     }
 }
@@ -1529,6 +1572,95 @@ fn along_the_walk(sk: &Sketch, steps: Vec<usize>, scattered: &BTreeSet<usize>,
         }
     }
     order
+}
+
+/// Whether a control point of a sheet's curve (`side at s`) is put on its rail by a row of this
+/// kind: a rail is a curve in space, or a ruled sheet's line.
+pub(crate) fn on_rail(kind: crate::constraints::CKind) -> bool {
+    use crate::constraints::CKind;
+    matches!(kind, CKind::PointOnTraced | CKind::PointAlongLine | CKind::PointAlongLine3)
+}
+
+/// **A sheet's curve starts where the sheet is** (`side at s`, [0.271]): each control point of one
+/// at the place its rail has at the number it is read at, that number's seed where it is an
+/// unknown, in the plane it is drawn in as that is placed.  So a waterline read high up a hull
+/// starts there and not at the keel, whose control points it was minted at.  `read` says whether
+/// a constraint was made by such a reading.  A contact with a curve so moved, its place along it
+/// `sought` and not written, is sought again: the piece of the curve it is compiled on is the one
+/// it is on, not the one that lay nearest at the keel.
+///
+/// The kind is asked first: `read` walks the program for a constraint's statement.
+pub(super) fn sheet_seeds(
+    sk: &mut Sketch, held: &BTreeSet<u32>, sought: &BTreeSet<u32>, read: impl Fn(u32) -> bool,
+) {
+    use crate::constraints::{Arg, CKind};
+    let starts: Vec<(usize, [f64; 3])> = sk.constraints.iter()
+        .filter(|c| !c.claim && on_rail(c.kind) && read(c.id))
+        .filter_map(|c| match c.args[..] {
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..] if c.kind != CKind::PointOnTraced => {
+                let l = &sk.lines[on.i()];
+                let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
+                let v = sk.params[t as usize].value;
+                Some((p.i(), std::array::from_fn(|k| a[k] + (b[k] - a[k]) * v)))
+            }
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..] => {
+                let place = [sk.params[t as usize].value, 0.0];
+                crate::traced::reading(sk, on.i(), place, crate::traced::Need::Point)
+                    .map(|r| (p.i(), r.position))
+            }
+            _ => None,
+        })
+        .collect();
+    if starts.is_empty() {
+        return;
+    }
+    let moved: BTreeSet<u32> = starts.iter().map(|&(p, _)| p as u32).collect();
+    let seeds = Seeds::new(sk, held);
+    for (p, at) in starts {
+        seeds.stand(sk, p, at);
+    }
+    let places: Vec<(u32, f64)> = sk.constraints.iter().filter(|c| sought.contains(&c.id))
+        .filter_map(|c| match c.args[..] {
+            [_, Arg::Ent(s), Arg::Param(t), ..]
+                if sk.splines[s.i()].ctrl.iter().any(|p| moved.contains(p)) =>
+            {
+                Some((t, crate::constraints::seed_param(sk, c.kind, &c.args, 2)))
+            }
+            _ => None,
+        })
+        .collect();
+    for (t, x) in places {
+        seeds.write(sk, t, x);
+    }
+}
+
+/// **A point nothing seeds, stated at a place on a traced curve, starts there** (`m coincident(t ==
+/// 0.3) g`): the statement says where it is, and `scatter` knows only when it was made, which is
+/// chosen by the order of the statements (P2).  Whether any was moved, so that the seeds reading
+/// one (`q := point hint(at: m, along: g)`) are read again.
+pub(super) fn stated_on_curves(
+    sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet<u32>,
+) -> bool {
+    use crate::constraints::{Arg, CKind};
+    let loose = unseeded(sk, deferred);
+    let starts: Vec<(usize, [f64; 3])> = sk.constraints.iter()
+        .filter(|c| !c.claim && c.kind == CKind::PointOnTraced)
+        .filter_map(|c| match c.args[..] {
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..]
+                if loose.contains(&p.i()) && sk.params[t as usize].fixed =>
+            {
+                let place = [sk.params[t as usize].value, 0.0];
+                crate::traced::reading(sk, on.i(), place, crate::traced::Need::Point)
+                    .map(|r| (p.i(), r.position))
+            }
+            _ => None,
+        })
+        .collect();
+    let seeds = Seeds::new(sk, held);
+    for &(p, at) in &starts {
+        seeds.stand(sk, p, at);
+    }
+    !starts.is_empty()
 }
 
 /// **The points nothing seeded** (#904 A13): each the source wrote no seed for that still stands

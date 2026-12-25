@@ -4,6 +4,7 @@
 //! Evaluate expressions once after all declarations and constraints are built.
 
 mod curves;
+mod cutters;
 mod developed;
 mod diagnostics;
 mod drift;
@@ -37,6 +38,7 @@ mod beams;
 mod bends;
 mod bound;
 mod mirrors;
+mod set_uses;
 mod source_map;
 mod refused;
 mod unkept;
@@ -47,6 +49,7 @@ mod traced;
 
 pub use diagnostics::{Code, Diag, Severity};
 pub use refused::{refusal_cause, refusal_site, with_free, Free};
+pub use cutters::cutters;
 pub use drift::{drift, DRIFT};
 pub use scenarios::{Line, Stated};
 pub use measures::MeasureStated;
@@ -155,7 +158,7 @@ use crate::expr;
 use crate::model::{EntRef, Sketch};
 use crate::syntax::{Name, Program, Span, Stmt, StmtId, StmtKind};
 use elaborate::{elaborate_in, Elab};
-pub(crate) use entities::child_names;
+pub(crate) use entities::{child_names, on_rail};
 use entities::Deferred;
 pub(crate) use lift::{
     holds_except, lift_decl, lift_gauge, lift_relation, point_len, written_children,

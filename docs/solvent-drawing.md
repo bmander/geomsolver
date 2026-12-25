@@ -117,6 +117,11 @@ and WebAssembly ABI accept a bundle of source texts and use the same compiler an
   slide one view into another. The box is the geometry's, not its annotations'.
 * `scale fit (W, H)` (#940), in place of a number, is the largest scale at which what the view
   draws fits a W by H box on the paper, so a view stays on its sheet whatever the model's size.
+* **A view that does not lie within its sheet is a warning**, D002 (#1373), at the view: which it
+  is, how far past which edges it reaches, and the two rules above, which mend it. The sheet is
+  drawn as written and the exit code is 0. What is held to the paper is the geometry the view
+  shows, a `section` as cut and a `sketch` by its strokes; what a style hides with `display: none`
+  is not, nor are stroke widths, dimensions and labels. Up to the edge is within.
 * `format decimal N` writes a length the drawing works out — an extent, a `measure` — to N
   places (`87.99`); `format fraction 1/8` to the nearest eighth, `87 7/8"` in an inch model and
   `7' 3 7/8"` in a foot one (the fraction is an inch's there, and a metric figure carries no
@@ -277,7 +282,8 @@ The workspace reads the colours of the drawing beside the model with the same st
 (`radiatorbot.svd` beside `radiatorbot.sv`), and only its colours: its sheets stay on paper.
 `solventc` reads the same file, or the one `--drawing PATH` names. A part no rule colours keeps
 its palette colour, chosen from what the part is and not from its numbers, so it stays the same
-after an edit and a reload. `rust/examples/plates/` is a case.
+after an edit and a reload. `solventc --step`, which writes one part, writes the colour a rule gives it
+and otherwise none. `rust/examples/plates/` is a case.
 
 Construction geometry is hidden by default on sheets and remains visible in the model editor.
 Centerlines use a long/short dash pattern. These roles come from semantic modifiers in `.sv`;

@@ -277,8 +277,8 @@ fn built(rewrite: &dyn Fn(String) -> String,tolerance: Option<f64>) -> [(f64,f64
 
 /// **The crowns as regions cut the tooth spaces the drawn sections did** (#214): the bevel pair,
 /// one tooth space each, built by this kernel, takes from each blank the space
-/// `native_surfaces::gear_cells` records of OCCT's construction (120.708817 and 117.137321 mm³),
-/// to the same 1e-3 — so the check stands where the native build is not made.  The drawn sections
+/// recorded of OCCT's construction (120.708817 and 117.137321 mm³; that route is retired, #699 F),
+/// to the same 1e-3.  The drawn sections
 /// took 120.675849 and 117.134204 mm³ by this kernel while its trace laid its lengths in
 /// millimetres, which the regions took to 1e-7; laid in each cut's own scale (#904 A3: the bevel
 /// pair's crown tooth walks 12.24 mm of faces to the configured pinion's 13.79) the regions took

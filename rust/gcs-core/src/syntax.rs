@@ -40,7 +40,7 @@ use crate::constraints::{CKind, Fixity};
 use crate::model::EntKind;
 use crate::style::{Classes, Style};
 use crate::units::Quantity;
-pub(crate) use names::{build_rank, decl_head, ref_text, under_root};
+pub(crate) use names::{build_rank, names_bound, slots, decl_head, ref_text, under_root};
 pub(crate) use print::{negated, solid_word, turned};
 pub(crate) use print::{decl_args, hint_clause, kid_seed_text, said, said_text, Said};
 
@@ -346,6 +346,13 @@ pub struct Stmt {
     /// knows it while it is desugaring, so it is recorded rather than sniffed back out of the
     /// characters later.
     pub chained: Chained,
+}
+
+impl Stmt {
+    /// Whether this is a reading at an instant, `sec := side at v`.
+    pub fn reads_at(&self) -> bool {
+        matches!(&self.kind, StmtKind::Decl(d) if d.carried.is_some())
+    }
 }
 
 /// The word of a corner between two named elements (#35), `l1 -> l2`: the marker itself, which no
@@ -1139,6 +1146,10 @@ pub struct Decl {
     /// lines where they were written meeting — oriented, seeded and its branch stated by the
     /// elaborator from that corner (`program::rounds`).  `None` for every other declaration.
     pub round: Option<Box<Round>>,
+    /// The children a corner round gave points of their own, where the arc touches this side
+    /// (#576): the slot each was written in, now empty, and the corner this side's own text names
+    /// there — `None` where the other side names it.
+    pub rounded: Vec<(usize, Option<Ref>)>,
 }
 
 /// What a corner round rounds (`Decl::round`, #576): the line the walk arrives along, the one
@@ -1215,7 +1226,7 @@ impl Decl {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         }
     }
 
@@ -1277,7 +1288,7 @@ impl Decl {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         }
     }
 }
@@ -1470,7 +1481,7 @@ impl AngularSpan {
 
 /// **What a reading over an interval names it by** (#391 S2): `over t in (a, b)`, the parameter's
 /// name and its interval written in place — the ends the reading's `from`/`to` — or `over t`, a
-/// parameter the document declares (`param t: Angle over (a, b)`), whose ends the flattener
+/// parameter declared where it is read (`param t: Angle over (a, b)`), whose ends the flattener
 /// writes in (`declared`).
 #[derive(Clone, Debug)]
 pub struct RunsOver {
@@ -1824,6 +1835,9 @@ pub struct Relation {
     pub word: Option<Worded>,
     /// Set by the flattener on a set's body row stated as its derivative (§6.21).
     pub along: Option<Along>,
+    /// Set by the flattener on every relation the body of a set states of the point a use puts on
+    /// it (§6.21, #106).
+    pub used: Option<Used>,
     /// Set by the flattener on every relation a set's body made (§6.21): a set is points in
     /// space, so the relation is the one in space wherever its operands are drawn
     /// (`program::reading::in_space`).
@@ -1862,12 +1876,27 @@ impl Relation {
             class_span: Span::default(),
             word: None,
             along: None,
+            used: None,
             space: false,
             initially: false,
             within: Vec::new(),
             name: None,
         }
     }
+}
+
+/// The use of a set a relation of its body was stated by (`Relation::used`): the relations of one
+/// use are the set, at the use's point.
+#[derive(Clone, Debug)]
+pub struct Used {
+    /// The use's own prefix, which its relations and what its body makes share.
+    pub key: String,
+    /// The set, as the source calls it.
+    pub set: String,
+    /// The point put on it.
+    pub point: Ref,
+    /// What its body states that is no relation, if anything: such a set is not its relations.
+    pub beside: bool,
 }
 
 /// Parsed operators and generated registry calls are mutually exclusive.

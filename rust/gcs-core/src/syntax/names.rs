@@ -143,3 +143,84 @@ pub fn name_uses(text: &str) -> Vec<NameUse> {
     }
     out
 }
+
+/// Every name a text binds but as a formal: before a `:=`, a block's or a trace's running number
+/// (after `as`, `over` or `some`), a set's point (before a `|`).  Lexical, as `name_uses` is.
+pub(crate) fn names_bound(text: &str) -> std::collections::BTreeSet<String> {
+    use super::lexer::{lex, Tok};
+    let toks = lex(text).0.toks;
+    let after = |k: usize| k > 0 && matches!(&toks[k - 1].0, Tok::Ident(w)
+                                             if matches!(w.as_str(), "as" | "over" | "some"));
+    toks.iter().enumerate().filter_map(|(k, (t, _))| match t {
+        Tok::Ident(s) if after(k)
+            || matches!(toks.get(k + 1), Some((Tok::Define | Tok::P('|'), _))) => {
+            Some(s.clone())
+        }
+        _ => None,
+    }).collect()
+}
+
+/// A stretch of a text that may be one expression (`slots`).
+pub(crate) struct Slot {
+    pub at: Span,
+    /// The word its bracket is written after: `angle` of `angle(30)`.
+    pub word: Option<String>,
+    /// Whether a number is written in it.
+    pub number: bool,
+}
+
+/// Each stretch of a text that may be one expression, an outer one before those within it: what
+/// a `:=` gives, and what stands between a bracket or a comma and the next, past a label, a type
+/// or a comparison.  Whether it is one is `expr`'s to say.
+pub(crate) fn slots(text: &str) -> Vec<Slot> {
+    use super::lexer::{lex, Tok};
+    let toks = lex(text).0.toks;
+    let mut out = Vec::new();
+    // where each open stretch began, and the word its bracket is after
+    let mut open: Vec<(usize, Option<String>)> = Vec::new();
+    let mut given: Option<(usize, usize)> = None;
+    let mut close = |from: usize, to: usize, word: Option<String>| {
+        let held = &toks[from..to];
+        let (Some(a), Some(b)) = (held.first(), held.last()) else { return };
+        out.push(Slot { at: Span::new(a.1.lo as usize, b.1.hi as usize), word,
+                        number: held.iter().any(|t| matches!(t.0, Tok::Num(_))) });
+    };
+    for (k, (t, _)) in toks.iter().enumerate() {
+        match t {
+            Tok::P('(' | '[' | '{') => {
+                let word = match k.checked_sub(1).map(|j| &toks[j].0) {
+                    Some(Tok::Ident(w)) => Some(w.to_string()),
+                    _ => None,
+                };
+                open.push((k + 1, word));
+            }
+            Tok::P(')' | ']' | '}') => {
+                if let Some((from, word)) = open.pop() {
+                    close(from, k, word);
+                }
+            }
+            Tok::P(',') => {
+                if let Some((from, word)) = open.last_mut() {
+                    close(std::mem::replace(from, k + 1), k, word.clone());
+                }
+            }
+            Tok::P(':' | '<' | '>' | '=') | Tok::EqEq => {
+                if let Some((from, _)) = open.last_mut() {
+                    *from = k + 1;
+                }
+            }
+            Tok::Define => given = Some((k + 1, open.len())),
+            Tok::Nl => {
+                if let Some((from, _)) = given.take_if(|(_, depth)| *depth == open.len()) {
+                    close(from, k, None);
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some((from, _)) = given {
+        close(from, toks.len(), None);
+    }
+    out.sort_by_key(|s| (s.at.lo, std::cmp::Reverse(s.at.hi)));
+    out
+}

@@ -56,16 +56,24 @@ thousandth of `step::FIT`, 1e-9 mm), whatever the stated uncertainty (1e-4 mm).
 
 **Gate:** `fits_between::a_coil_of_whole_turns_reads_back_from_its_file`,
 `fits_between::a_helix_is_fitted_between_its_samples`,
-`fits_between::a_wound_wall_is_fitted_between_its_samples`.
+`fits_between::a_wound_wall_is_fitted_between_its_samples`,
+`fits_between::a_wound_rings_sheet_is_fitted_between_its_samples`,
+`fits_between::a_rings_small_wobble_is_not_lost`.
 
 **A fit through even samples is measured beside the middles of its spans as well as at them**
 (`nurbs::BESIDE`, `fit_curve`, `fit_net`; #904), at fractions of the golden section, which no number
 of turns a span brings round to the sample's own angle. Measured at the middles alone, a helix of
 sixteen turns read at eight spans' ends and middles stood at one angle at all of them, and the file
 carried each edge of the thread as a straight line of nine poles said to miss by nothing; a wall so
-wound was 19 mm off its net, said to miss by 1e-9. A rail no cubic of 4096 spans holds within
-`step::FIT`, a helix of some thirty turns and more, is written as the quintic that does
-(`step::smooth`).
+wound was 19 mm off its net, said to miss by 1e-9. **So are the fits that halve only where they
+miss** (a ring's sheet, `tube::faces::fit_graded`; a run's, `swept::fit`; a touched ring's,
+`swept::touched`), once every middle holds: a ring carried up 32 turns of a screw was 19 mm off its
+sheet. There a miss beside the middles splits a span only where it is eight times any at them as
+well as past the bar (`nurbs::wound`), as lost turns are however small what they wind round, so a
+sheet that loses none is fitted as its middles alone fit it, bit for bit
+(`swept_tube::the_crossed_reverse_member_builds_by_the_tube_road`, slow tier). A rail no cubic of
+4096 spans holds within `step::FIT`, a helix of some thirty turns and more, is written as the
+quintic that does (`step::smooth`).
 
 ## With a tolerance stated, fitted curves are held within half of it, on the faces they trim
 
@@ -105,7 +113,8 @@ face read on its sheet's rows had a pcurve written 3.4e-3 off its edge.
 
 ## A pcurve is written only where the curve in space does not say it
 
-**Gate:** `step_roundtrip::the_curve_in_space_is_the_master_where_it_is_exact`; in the solver's
+**Gate:** `step_roundtrip::the_curve_in_space_is_the_master_where_it_is_exact`,
+`step_folds::an_edge_on_a_folded_sheet_is_told_in_the_parameters_of_both_its_faces`; in the solver's
 suite `step_curves::a_cross_holes_curves_follow_the_tolerance`,
 `face_edits::a_traced_curve_is_written_as_a_cubic`.
 
@@ -116,6 +125,13 @@ first foot sought over the whole surface and each next from the last, at 64 poin
 the tolerance of the edge's point and its parameters the pcurve's own, a whole period apart on a
 surface closed round one); and the kernel's own spline in a face's parameters where the curve in
 space was fitted to it (the master representation, `.PCURVE_S1.`).
+**So is every edge of a face that comes to a fold of its sheet** (#1019, `step::folded`: along one of
+its edges the sheet's two rates run within 1e-2 of each other's line, or its normal turns about):
+there a foot is not fixed by its point, and past the fold the net runs on back over the face, so
+that the kernel's walk finds the edge's own foot says nothing of another reader's. (The crossed
+tumbling tori's forward member, 16.61100 mm³, was read by OCCT as 16.62678, and called valid.)
+**An edge one face needs its pcurve of is told in each of its faces**: with one of the two written
+and the other left to the curve in space, OCCT read a torus's face 2e-4 of its area out.
 Keep an explicit piecewise linear spline with interior knots as well.
 Its parameter speed can change between all 64 stations, even when the
 edge follows a straight line in the face's parameters. The gate

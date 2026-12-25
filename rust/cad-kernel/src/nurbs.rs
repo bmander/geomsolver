@@ -490,7 +490,7 @@ impl BSpline {
     /// The foot refined from the nearest sample `t`, a closed spline's read from both ends.
     fn settled(&self,p: V,t: f64) -> f64 {
         let [a,z] = self.domain();
-        let t = self.refined(p,t);
+        let t = self.beside_corners(p,t,self.refined(p,t));
         // (a closed spline, its foot held at one end by the search's clamp, read again from the other
         // end, the nearer kept: a point of a closed spline's extrusion just short of its seam, seeded
         // at the seam's first end, read a foot 0.07 off, #880 Q1b S6. **Closed is its ends meeting,
@@ -507,6 +507,40 @@ impl BSpline {
             }
         }
         t
+    }
+    /// **The foot beside a corner of the curve is sought down each arm of it** (#1280): `t` the
+    /// nearest sample to `p` and `found` the foot refined from it, where a knot the curve turns
+    /// at (one repeated as many times over as its degree) stands within a sample of `t`. The
+    /// refinement leaves such a knot by the one arm its rates are read on, and the foot may be on the
+    /// other or the corner itself: a point 4e-4 off a vee's left arm, a hundredth from its tip, had
+    /// its foot read on the right one, 0.016 away, and of the two places the vee crosses a plane
+    /// there one was never found.
+    fn beside_corners(&self,p: V,t: f64,found: f64) -> f64 {
+        use crate::util::space::{cross,distance,dot,norm};
+        let s = self.span(self.wrapped(t));
+        let step = (self.knots[s+1]-self.knots[s])/(SAMPLES-1) as f64;
+        let deg = self.degree;
+        let corner = |k: usize| { let c = self.knots[k];
+            // (the knots of one value about the `k`th, a run of `degree` of them)
+            let run = 1+self.knots[..k].iter().rev().take_while(|&&x| x == c).count()+self.knots[k+1..].iter().take_while(|&&x| x == c).count();
+            // (and the curve turns there: one drawn through it smoothly, its knots repeated all the
+            // same, has its foot found as anywhere else)
+            run >= deg && c > self.knots[deg] && c < self.knots[self.poles.len()] && {
+                let [l,r] = [c-1e-6*step,c+1e-6*step].map(|x| self.d1(x).1);
+                norm(cross(l,r)) > TURNS*norm(l)*norm(r) || dot(l,r) < 0.
+            } };
+        let mut best = (distance(self.point(found),p),found);
+        for k in [s,s+1] {
+            let c = self.knots[k];
+            if (t-c).abs() > step*(1.+1e-9) || !corner(k) { continue }
+            for from in [c-1e-3*step,c,c+1e-3*step] {
+                let x = if from == c { c } else { self.refined(p,from) };
+                let d = distance(self.point(x),p);
+                // (a hair's difference is rounding's, and the first found is kept)
+                if d < best.0*(1.-part::PART) { best = (d,x) }
+            }
+        }
+        best.1
     }
     /// The foot of `p` on the curve found by Newton on (C − p)·C' from `t` alone (a local search:
     /// the nearest where `t` is nearest it; a periodic curve's stepping round its seam). **Where Newton's curvature `|C'|² + (C − p)·C''` is no
@@ -1140,6 +1174,8 @@ pub(crate) struct NetKept {
     /// Its knots within the domain of multiplicity at least the degree, along `u` and `v`: where it
     /// may crease (`geom::creased`), read at each step of a foot's search.
     pub(crate) joints: [crate::util::kept::Kept<Vec<f64>>;2],
+    /// Those of them its normal turns enough at for a meeting to turn a corner on (`creased::bends`).
+    pub(crate) bends: [crate::util::kept::Kept<Vec<f64>>;2],
     /// It run on past each edge along its tangents (`geom::run_on_net`): the sheet a ball rolls on
     /// past its patch.
     pub(crate) run_on: crate::util::kept::Kept<Option<std::sync::Arc<Net>>>,
@@ -1724,6 +1760,18 @@ pub(crate) fn refined_after<T>(mut ts: Vec<f64>,first: (T,Vec<f64>),most: usize,
 /// terms will do; `φ⁻²` times a whole number `k` is no nearer a whole number than `1 / 3k`.
 pub(crate) const BESIDE: [f64;2] = [0.381966011250105,0.145898033750315];
 
+/// **Whether a fit whose middles hold has lost whole turns** (`tube::faces::fit_graded`,
+/// `swept::fit`, `swept::touched`, which halve only the spans that miss): beside a middle it misses
+/// by `miss`, past `bar`, and past `WOUND` times the most it misses by at any middle that way,
+/// `middle`. An interpolant that follows its samples is off by one smooth error over a span, about
+/// as large beside the middle as at it; one that has lost turns stands on what it follows at every
+/// middle and off it beside them, by the size of what it winds round, however small that is.
+/// What is left as it was misses by `WOUND` bars at most, being within `WOUND` of its middles'.
+pub(crate) fn wound(miss: f64,middle: f64,bar: f64) -> bool { miss > bar && miss > WOUND*middle }
+
+/// How many times its middles' miss a fit's miss beside them is where it has lost turns (`wound`).
+const WOUND: f64 = 8.;
+
 /// The curve of degree `d` through `f` on a uniform grid of `[0, 1]`, refined as `fit_net` is, and
 /// the most it was measured to miss by. **A span's middle alone does not say a fit holds**: a helix
 /// winding a whole number of turns between the middles comes back to one angle at every site and at
@@ -2003,6 +2051,11 @@ const INDEXED_SPANS: usize = 32;
 
 /// How many samples `nearest` reads of each span: its ends and fifteen between.
 const SAMPLES: usize = 17;
+
+/// The sine of the turn a curve makes at a knot it only passes continuously, past which it has a
+/// corner there (`BSpline::beside_corners`): a joint drawn smooth turns by less, its rates read a
+/// millionth of a sample either side.
+const TURNS: f64 = 1e-4;
 
 /// How far `p` is from the box `x` (nought within it).
 fn gap_to(x: crate::util::bvh::Bounds<3>,p: V) -> f64 {

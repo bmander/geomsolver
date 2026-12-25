@@ -80,6 +80,42 @@ fn compare(turn: f64) -> Brep {
 #[test]
 fn a_short_roll_closes() { compare(0.3); }
 
+/// **The strip road closes the thread turned `turn`** (#1121): every face an exact sheet and every
+/// edge sewn by the meeting it lies on, one closed shell that passes its check; its volume within a
+/// standard error of the sweep's set definition, and, closer than that can say, within a thousandth
+/// of the fitted road's at a spacing its volume has settled to.
+fn stripped(turn: f64) {
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let tol = geom::tolerance(tool.size());
+    let b = strips::built(&tool,&w.motion(),[0.,turn],0.01,tol).unwrap_or_else(|e| panic!("{e:?}"));
+    b.check(tol).unwrap();
+    assert_eq!((b.lumps().len(),b.shells().len()),(1,1));
+    let v = props::volume(&b);
+    let (estimate,error) = volume(&w,turn,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
+    let near = props::volume(&fitted(&w,[0.,turn],0.15));
+    eprintln!("{} faces, volume {v}, direct estimate {estimate} ± {error}, fitted {near}",b.faces().len());
+    assert!((v-estimate).abs() <= error);
+    assert!((v/near-1.).abs() <= 1e-3);
+}
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.3 rad and its judge")]
+fn the_strip_road_closes_a_short_roll() { stripped(0.3); }
+
+/// Past the end pose's rim a cut crosses it a hair from the corner where the start pose cuts the
+/// wall: the rim read by its chords, 2.9e-4 off it, the two were not one vertex and the shell open.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.8 rad and its judge")]
+fn the_strip_road_closes_where_a_cut_crosses_a_rim_beside_a_corner() { stripped(0.8); }
+
+/// Two fans meet in a cut found only from the circle the tool's end plane ends in, on the turn its
+/// edge runs over; and three slivers at a corner of the end pose are buried by less than the
+/// tolerance.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over a radian and its judge")]
+fn the_strip_road_closes_a_radian() { stripped(1.); }
+
 #[test]
 fn a_radian_closes() { compare(1.); }
 

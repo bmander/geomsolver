@@ -756,27 +756,31 @@ impl<'a> P<'a> {
     ///
     /// **`param NAME: Type over (A, B)`** (#391 S1) is a parameter axis: a number that runs over
     /// the interval, neither a value nor an unknown, so it takes no `:=` and no `hint(…)`, and
-    /// says what it is.
+    /// says what it is.  It is no input, so a component's body may declare one too: the number a
+    /// loft of its own runs over, each instance's its own (`hull.v`).
     fn input(&mut self) -> Option<StmtKind> {
         let word = self.here();
         self.i += 1; // `param`
-        if !self.at_document_top() {
-            self.errs.push(SynErr {
-                span: word,
-                message: if self.in_comp {
-                    "a component's inputs are its formals: `param` stands at the top of a document"
-                } else {
-                    "a `param` is an input of the document: it stands at the top level"
-                }
-                .into(),
-            });
-        }
         let name = self.ident()?;
         let ty = if self.eat_p(':') { Some(self.number_type()?) } else { None };
         let over = match self.peek_word("over") {
             true => Some(self.param_over(&name, ty)?),
             false => None,
         };
+        // a number that runs is no input: a component's body may own the one it is drawn over,
+        // stated among its own statements as the document's is
+        let owned = over.is_some() && self.in_comp && self.in_body == 1;
+        if !self.at_document_top() && !owned {
+            let message = if self.in_comp && over.is_none() {
+                "a component's inputs are its formals: a `param` in its body runs over an \
+                 interval, `param v: Scalar over (0, 1)`"
+            } else if self.in_comp {
+                "a component's running `param` stands among its body's own statements, in no block"
+            } else {
+                "a `param` is an input of the document: it stands at the top level"
+            };
+            self.errs.push(SynErr { span: word, message: message.into() });
+        }
         let (text, span) = if self.peek() == Some(&Tok::Define) {
             self.i += 1;
             self.value_after_define()?
@@ -1741,7 +1745,7 @@ impl<'a> P<'a> {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         })
     }
 

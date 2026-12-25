@@ -9,15 +9,18 @@ use gcs_core::brep;
 use gcs_core::model::Sketch;
 use gcs_core::solid::export::Tolerance;
 
-pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,tolerance: Option<Tolerance>,seen: Option<&Sketch>)
+/// `body` written, held to the `tolerance` stated, or to what the core holds a file of it to where
+/// none is (`brep::export::held_to`).
+pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,colour: Option<[f64;3]>,tolerance: Option<Tolerance>,
+    seen: Option<&Sketch>)
     -> Result<(),ExportRefusal> {
     super::progress::start();
     let say = brep::sweep::Say {stage:&|line: &str| stage(line),mark:&|m| super::mark(m)};
-    let exact = brep::export::exact(sk,body.index,body.admission.as_ref(),tolerance,&say)?;
+    let exact = brep::export::exported(sk,body.index,body.admission.as_ref(),tolerance,&say)?;
     let name = sk.solid_name(body.index);
     let mut staged = output::Staged::new();
     if let Some(path) = step {
-        let text = brep::export::step(&exact,&name,tolerance,&say)?;
+        let text = brep::export::step_coloured(&exact,&name,colour,tolerance,&say)?;
         let file = staged.file(path,"step").map_err(|e| ExportRefusal::at(Stage::Step,e))?;
         std::fs::write(&file,text.as_bytes()).map_err(|e| ExportRefusal::at(Stage::Step,format!("{path}: {e}")))?;
         // a build with the kernel reads the file back by it, as a consumer's reader would, when

@@ -101,7 +101,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   numbers carrying theirs: an energy's integrand (#132) is compiled in the document's unit, which
   its definition's key states (`variational::key_of`), so a pasted curve is not left on one
   compiled in the unit it came from (`tests/catenary.rs`,
-  `an_energy_with_lengths_in_it_is_pasted_between_units`).
+  `an_energy_with_lengths_in_it_is_pasted_between_units`).  A traced curve's component is such a
+  text, and what a paste of one does about its bare numbers is [app.md](app.md)'s.
 - **A number may be chosen** ([0.191]): `if(c, a, b)` (`Ast::If`) is `a` where the condition
   holds and `b` where not — a value, where `when` is a block of statements, so a number that
   differs between a block's copies is one statement.  `c` is a `when`'s `Cond`, read by
@@ -259,7 +260,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   every name it reads is a **free variable** (`expr::Free`) — the form a declared unknown takes once
   flattened.  It is an unknown of the sketch tying the dimensions that read it.  `expr::evaluate`
   (document order; no definitions, so no dependency graph) allocates one Param per free name into
-  `Sketch::free_vars`, retires it to `fixed` when unread — keeping the *slot*, so the parameter
+  `Sketch::free_vars` (the one table of named unknowns, a contact's shared place among them:
+  [solver.md](solver.md)), retires it to `fixed` when unread — keeping the *slot*, so the parameter
   count `topology_key` ends with does not move — and rewrites every binding (`Constraint::free`, at
   most one) from scratch each run.  It runs on `Sketch::add`, `remove`, `set_constraint_num`,
   `set_dimension`, `from_json`, `report::exprs_json`; a whole document uses `Sketch::add_quiet` and

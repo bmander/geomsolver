@@ -447,7 +447,9 @@ unless a rule names another.
   the curve. Then Ruppert: a triangle of the region whose circumradius passes `Criteria::ratio` of
   its shortest side (√2: every angle over 20.7°) or `Criteria::size` gets its circumcentre, unless
   that encroaches a segment, which is split instead; a small feature grades its neighbours to its
-  size. Past `Criteria::most` points it is refused (a corner too sharp for refinement to end), and
+  size, and away from a curved side a triangle's circumradius grows no faster than
+  `Criteria::grade` times its distance from each first piece, over the piece's length
+  (`a_ring_about_a_hole_is_as_fine_as_its_grade`). Past `Criteria::most` points it is refused (a corner too sharp for refinement to end), and
   so is a loop that does not close. Each element's middle nodes are a segment's curve point at its
   parameters' middle, else the chord's middle; every boundary node knows its side and parameter
   (`Mesh::on`), each side its segments in order (`Mesh::sides`). Parameters a side must be cut at,
@@ -704,8 +706,8 @@ unless a rule names another.
   - **It is refused on a sharp re-entrant edge alone** (`analysis::reentrant_at`), where `safety` is
     refused wherever such an edge reaches what it names: off the edge the stress converges.
   - **The layers of a stack are halved toward the point** (`HALVINGS`, twice), since a bending
-    stress is greatest at a cap and varies most there. LE10's plate reads −5.529 MPa in even
-    layers, −5.426 at one halving and −5.396 at two, against −5.38; halving every layer instead
+    stress is greatest at a cap and varies most there. LE10's plate reads −5.542 MPa in even
+    layers, −5.440 at one halving and −5.410 at two, against −5.38; halving every layer instead
     costs every solid case. The size in the face hardly moves it. A row's mesh is graded as its
     scenario's reading is, so the two agree.
   - **It drives nothing**: `==` is judged. A row needs the averaged stress's gradient.
@@ -762,7 +764,8 @@ unless a rule names another.
   `Read::estimated`). A scenario's readings — a frame's (`beams::read_at`), a region's
   (`prisms::read_at`), a solid's (`bodies::read_at`) — are made again twice as coarse, once and
   only where something is answered (`diagnose::analysis::scenario_read`: a frame at half its
-  `PIECES`, a region or a solid meshed at twice its elements' size and its curves' pieces' turn),
+  `PIECES`, a region or a solid meshed at twice its elements' size, its curves' pieces' turn and, in a
+  region, its grade away from them),
   and beside each value is the change from that reading: nothing where the two agree to rounding (`ROUNDING`, 1e-12 of the
   value: a straight solid's mass, a frame's joint under loads the cubic is exact for), none where
   the coarser has no value. Wherever the discretisation converges the coarser reading is at least
@@ -1388,9 +1391,13 @@ unless a rule names another.
   `a_sheets_safety_…`, `beams::what_has_no_answer_says_why`). **And to CalculiX** within 1%
   (`calculix_agrees_with_every_criterion`, `make test-ccx`): a bar and Kirsch's plate pulled and
   pushed, and Lamé's cylinder, by each word. Pushed, Kirsch's plate fails by `mohr` at the hole's
-  pole, where the stress is a third of the peak, so an error of the peak's size counts three times:
-  it reads 4.06 at a reading's own size, 4.00 at half of it and 3.98 at a quarter, and the 0.02
-  estimated beside the first is under its error.
+  pole, where the stress is a third of the peak.
+- **An estimate is honest only where the coarser mesh is coarser where the error is made**
+  (`prisms::GRADE`, 1/4, times what a mesh is coarser by). Held to its angles alone, the ring of
+  elements about Kirsch's hole was half its radius across at every size, so that plate, pushed, read
+  4.06 ± 0.02 by `mohr` where it converges to 3.97, and the stress at the pole 49.2 ± 0.3 MPa
+  where it converges to 50.4. Graded, they are 3.973 ± 0.034 and 50.34 ± 0.43
+  (`a_concentrations_estimate_covers_its_error`), for half as many elements again.
 
 - **A material is held in SI** (`Units::to_si`): pascals, and kilograms per cubic metre.  The
   same text states the same material in any document unit, inch or millimetre
