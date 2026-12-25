@@ -1402,9 +1402,12 @@ fn witnesses_of(b: &Burial,read: &Smooth,roll: [f64;2]) -> Vec<(Witness,Vec<f64>
             let mut edges: Vec<(f64,Witness,Vec<f64>)> = tool.faces()[f].loops.iter().flatten()
                 .map(|u| u.edge.index()).filter(|&e| read.of_edge[e].is_some())
                 .filter_map(|e| {
-                    let EdgeCurve::Curve(c) = &tool.edges()[e].curve else { return None };
-                    let t = c.inverse(p).clamp(tool.edges()[e].t[0],tool.edges()[e].t[1]);
-                    Some((distance(p,c.point(t)),Witness::Edge {edge:e},vec![t,b.at]))
+                    let edge = &tool.edges()[e];
+                    let EdgeCurve::Curve(_) = &edge.curve else { return None };
+                    // (on the turn the edge runs over: a circle's own reading of the point may be a
+                    // turn short of it, and held to the edge there stands at its far end)
+                    let (t,d) = crate::topo::nearest_on(&edge.curve,edge.t,p,p);
+                    Some((d,Witness::Edge {edge:e},vec![t,b.at]))
                 }).collect();
             edges.sort_by(|x,y| x.0.total_cmp(&y.0));
             std::iter::once(face(f,uv)).chain(edges.into_iter().take(1).map(|(_,w,z)| (w,z))).collect()

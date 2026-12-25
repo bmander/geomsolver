@@ -930,17 +930,17 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   the point's distance from the profile read in the half plane through it and the axis, so it is
   a relation a person may write with no solid.  An edge's ends stand out along one direction, so a
   cone's tip on the axis moves as any point does.  A plane touches one by the body's derivative, as
-  it touches any set. **A partial turn's ends** (#373, [0.272], `Walk::turn_end`): `start` is the
+  it touches any set. **A partial turn's ends** (#373, [0.280], `Walk::turn_end`): `start` is the
   face's own plane, `p coincident f0#plane`, where a turn either way begins, and `end` is `{ p | p
   level(M) C }`, `C` a point of the axis, a drawn line's end or a hidden point level with the
   profile, and `M` a hidden axis square to the axis, at the turn's signed angle about it from the
   profile's normal; a whole turn has none, and is refused. `M` starts out turned by the angle
-  (`planes::face_planes`, `flatten::Toward`). **A drafted prism's flat side** (#737, [0.272],
+  (`planes::face_planes`, `flatten::Toward`). **A drafted prism's flat side** (#737, [0.280],
   `Walk::lean`) is a side's, its axis `M` not parallel to the plane but at `90deg ± θ` from its
   normal, `+` over ordinates above the face's plane; which way along the plane it leans is the
   material's side of the edge, where `M` starts out (`solid::material_side`). Either side of the
   plane it is two planes, refused. **What a curve sweeps square to its plane, or a spline about an
-  axis** (#373, #737, [0.272], `Walk::along_curve`) is read at a place of the use's own, a hidden
+  axis** (#373, #737, [0.280], `Walk::along_curve`) is read at a place of the use's own, a hidden
   point `C` on the curve and a line `L` from it along the direction swept: `p coincident L`, or
   turned, `p level(L) C` and `p coincident(about: ax) L`. So it too is one use's
   (`Carrier::Station`), and a tangency or a claim is refused as a family's side's is, below.

@@ -52,9 +52,10 @@ fn main() {
     let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{path}: {e}"));
     let clock = std::time::Instant::now();
     let (mut p, errors) = gcs_core::syntax::parse(&text);
-    let dir = std::path::Path::new(path).parent().unwrap_or(std::path::Path::new(""));
     // a module beside the document, or an ancestor of it, else the library's
-    let beside = |name: &str| gcs_core::modules::search_paths(name, path).into_iter()
+    let real = std::fs::canonicalize(path).unwrap_or_else(|e| panic!("{path}: {e}"));
+    let (dir, source) = (real.parent().unwrap(), real.to_string_lossy());
+    let beside = |name: &str| gcs_core::modules::search_paths(name, &source).into_iter()
         .find_map(|p| std::fs::read_to_string(dir.join(p)).ok()).or_else(|| gcs_core::library::resolve(name));
     let linked = gcs_core::modules::link(&mut p, &mut |name: &str| beside(name));
     for e in errors.iter().map(|e| format!("{e:?}")).chain(linked.iter().map(|d| d.message.clone())) {

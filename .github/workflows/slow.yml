@@ -12,8 +12,8 @@
 # core's fast tests run again here beside the slow ones, since the slow build is a different
 # build (`examples.rs` itself reads the feature).  Most slow tests are not in rust/test-times.tsv
 # until someone times them (`scripts/test-times.sh -p gcs-core --test core --features
-# gcs-core/slow`), so each missing one weighs a minute and is dealt on its own.  OCCT's native
-# tooth space stays a local run (`OCCT=1`).  The kernel's suite, with its own slow tier, is dealt
+# gcs-core/slow`), so each missing one weighs a minute and is dealt on its own.  The OCCT
+# oracles stay a local run (`OCCT=1`).  The kernel's suite, with its own slow tier, is dealt
 # in two beside them, each machine building it for itself: it compiles in a minute, with no solver.
 name: slow
 

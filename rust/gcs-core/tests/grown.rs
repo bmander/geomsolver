@@ -45,7 +45,7 @@ const TURNED: &str = "unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rou
     o := point\nfix((0, 0)) o\nrim := radius(5mm) circle(center: o)\n\
     h := point\nfix((40, 0)) h\nhx := point\nfix((50, 0)) hx\nref := line(h, hx)\n\
     hexes := std.shapes.Polygon(h, ref, n: 6, r: 6mm, phase: 0deg)\n\
-    hex := face(hexes.v[0], hexes.v[1], hexes.v[2], hexes.v[3], hexes.v[4], hexes.v[5], -> close)\n\
+    hex := face(hexes.e)\n\
     p0 := point\np1 := point\np2 := point\np3 := point\n\
     fix((80, -20)) p0\nfix((120, -20)) p1\nfix((120, 20)) p2\nfix((80, 20)) p3\n\
     (ps := line(p0, p1)) -> (pe := line(p1, p2)) -> (pn := line(p2, p3)) -> (pw := line(p3, p0)) -> close\n\
