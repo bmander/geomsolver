@@ -347,6 +347,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The box of a wall swept by a moving contact is little larger than the
   wall: over a long roll it stood metres past it, and a built sweep was
   checked too coarsely by it.
+- A ball rolls against a lip's line past the lip's end only from there to the
+  end of the run: elsewhere the line crossed a run far from the edge, and the
+  round there was built up to a quarter too small, in silence, or refused.
 
 ## [0.42.2] - 2026-12-22
 
