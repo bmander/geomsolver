@@ -3761,7 +3761,7 @@ its columns, so a conjugate is synthesised, not stated (2.11). `side: near|far` 
 circle cuts twice (a cam). **A spline cam** cuts as it is drawn (0.315): `mate := envelope(cam over t
 in (0deg, 360deg), under: cam_a, seen_from: cam_b)` over `cam := spline(…)`, up to about sixty
 control points, closed across its seam or cutting nothing past its ends. **A linkage's coupler curve**
-cuts too (0.328): `path := trace(leg.m over u in (0deg, 360deg))`, or `trace(m over u)` of a linkage drawn
+cuts too (0.346): `path := trace(leg.m over u in (0deg, 360deg))`, or `trace(m over u)` of a linkage drawn
 on the sheet, is a tool like any other, and a point held on what it cuts solves a link left unknown. A
 point's envelope is its path: `bore := envelope(apex over t in (0deg,
 1080deg), under: rotor_turn)` is the epitrochoid, typed nowhere, closed after whole turns and a
