@@ -349,6 +349,9 @@ impl Sketch {
     /// its own solids; where a host builds them (`FieldMeshing::Deferred`, `Supplied`) it is the
     /// host's build supplied (`supply_exact_solid`), and until one is the refusal says who builds
     /// it, never a build begun on the thread that draws.
+    ///
+    /// **A static solid that has only moved since it was built is its build moved** (#1371), as its
+    /// evaluation is (`remembered`): always from where it was built, so no move adds to another.
     fn own_exact(&self, i: usize) -> Result<std::rc::Rc<crate::solid::Exact>, String> {
         let key = crate::solid::MemoKey::boundary(self, i);
         let build = || crate::progress::during(|| crate::progress::Work::build(self, i), || {
@@ -361,19 +364,59 @@ impl Sketch {
                     drawing's host runs elsewhere, and no build of it has been supplied yet", self.solids[i].name)),
             }
         });
-        self.caches.exact.get_or(i, key, build)
+        let held = &self.caches.exact_moved;
+        let made = self.caches.exact.get_or(i, key, || {
+            let shape = crate::solid::ShapeKey::of(self, i);
+            if let Some(x) = self.exact_moved(i, &shape) {
+                return Ok(x);
+            }
+            let made = build();
+            if let Ok(x) = &made { held.put(i, shape, x.clone()); }
+            made
+        });
+        // one an elaboration built, remembered in the world alone, is held as it now stands
+        if let (Ok(x), false) = (&made, held.holds(i)) {
+            held.put(i, crate::solid::ShapeKey::of(self, i), x.clone());
+        }
+        made
+    }
+
+    /// Solid `i`'s exact B-rep built where it stood, moved to where its key `shape` says it now
+    /// stands: `None` where none is held of that shape.  One with a sweep in it stands about no
+    /// origin, as it was supplied (`brep::export::supply`), and so does it moved.
+    fn exact_moved(&self, i: usize, shape: &crate::solid::ShapeKey)
+        -> Option<std::rc::Rc<crate::solid::Exact>> {
+        let (at, built) = self.caches.exact_moved.get(i, shape)?;
+        let motion = crate::solid::Rigid::between(&at, &shape.pose());
+        let moved = match crate::solid::cad::contains_sweep(self, i) {
+            true => built.carried(&motion),
+            false => built.placed(&motion, "", "").ok()?,
+        };
+        Some(std::rc::Rc::new(moved))
     }
 
     /// Give swept solid `i` its exact B-rep, built elsewhere (`brep::export::supply_exact`) against
     /// the drawing as it stands now: its evaluation then reads the B-rep, as a static solid's does
     /// (`EvaluatedSolid::from_brep`), until the drawing changes.
     pub fn supply_exact_solid(&self, i: usize, exact: crate::solid::Exact) {
-        self.caches.exact.put(i, crate::solid::MemoKey::boundary(self, i), Ok(std::rc::Rc::new(exact)));
+        let exact = std::rc::Rc::new(exact);
+        self.caches.exact_moved.put(i, crate::solid::ShapeKey::of(self, i), exact.clone());
+        self.caches.exact.put(i, crate::solid::MemoKey::boundary(self, i), Ok(exact));
     }
 
-    /// The exact B-rep supplied for swept solid `i` against the drawing as it stands, if any.
+    /// The exact B-rep supplied for swept solid `i` against the drawing as it stands, if any: one
+    /// supplied where it stood before it only moved, moved with it (#1371).
     pub fn supplied_exact_solid(&self, i: usize) -> Option<std::rc::Rc<crate::solid::Exact>> {
-        self.caches.exact.get(i, &crate::solid::MemoKey::boundary(self, i)).and_then(Result::ok)
+        let key = crate::solid::MemoKey::boundary(self, i);
+        if let Some(held) = self.caches.exact.get(i, &key) {
+            return held.ok();
+        }
+        if !self.caches.exact_moved.holds(i) {
+            return None;
+        }
+        let moved = self.exact_moved(i, &crate::solid::ShapeKey::of(self, i))?;
+        self.caches.exact.put(i, key, Ok(moved.clone()));
+        Some(moved)
     }
 
     /// **What a host meshing swept solids elsewhere has to mesh** (`FieldMeshing::Deferred`): the
