@@ -210,7 +210,7 @@ pub(crate) fn settle(
     }
     if let Some(at) = w.key_span(crate::syntax::WITHIN).filter(|_| !kind.places()) {
         return Err((at, "an interval of a contact's place is of a line, an arc, a spline or a \
-            curve: this contact's is not bounded yet".to_string()));
+            curve, drawn or traced: this contact's is not bounded yet".to_string()));
     }
     // the interval's marker is the flattener's, no selector of the kind's
     if kind.places() {
@@ -828,6 +828,15 @@ fn traced_contact(cx: &Elab<'_>, kind: CKind, args: &mut Vec<CArg>, left_out: &m
             _ => {}
         }
         return Ok(kind);
+    }
+    if kind == CKind::CurvePlace {
+        if let Some(t) = args.get(1).and_then(|a| match a {
+            CArg::Ent(e) if e.kind == EntKind::Traced => cx.sk.traced.get(e.i()),
+            _ => None,
+        }).filter(|t| t.formals() == 2) {
+            return Err(format!("`{}` is a surface, where a point's place is two numbers: an \
+                interval bounds a place along a curve", t.name));
+        }
     }
     if kind.traced_contact().is_none() {
         return Ok(kind);

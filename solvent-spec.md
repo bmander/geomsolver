@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.315 — December 2026**
+**Specification, Draft 0.325 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2627,8 +2627,11 @@ is its circle; a point past an end reads past 0 or 1, by the end it is nearer. A
 curve's is the place of the contact itself (§9.3), a curve's in its own parameter as a pin of it is,
 an angle in degrees; its interval lies between numbers, and a point held on a curve twice, where it
 crosses itself, has each place bounded by its own statement. The bound may have one side, `t >= 0` or
-`t <= 0.5`: on a line, a ray. A circle has no start, and an envelope's, a meshing's and a traced
-body's places are not bounded yet (**E040**). A number `coincident` has no slot for is **E040**.
+`t <= 0.5`: on a line, a ray. **[0.325]** A curve traced in
+space (§9.3), a spline through points in space with it, has its place bounded as a curve of a view
+has, `t` its formal. A circle has no start, a traced surface's place is two numbers, and an
+envelope's and a meshing's places are not bounded yet (**E040**). A number `coincident` has no slot
+for is **E040**.
 
 **Sheets: developable panels** **[0.192]**. A set whose body draws its point on the ruling between
 a point `m` of a path `a` and a point `n` of a path `b`, where one plane `T` touches `a` at `m` and

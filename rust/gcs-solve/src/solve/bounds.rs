@@ -3,7 +3,7 @@
 //! bound holds — and every orientation the document states (#157, `orientations`).
 
 use crate::constraints::Constraint;
-use crate::model::{EntRef, Sketch};
+use crate::model::{EntKind, EntRef, Sketch};
 use crate::newton;
 use crate::system::System;
 
@@ -222,10 +222,10 @@ fn along(
     free: &std::collections::BTreeSet<u32>,
 ) -> Option<usize> {
     let (at, on, t) = (c.args[0].ent().i(), c.args[1].ent(), c.args[2].param());
-    let spline = on.kind == crate::model::EntKind::Spline;
-    let (a, b) = match spline {
-        true => crate::curve::domain(sk, on.i()),
-        false => sk.curve_domain(on.i()),
+    let (a, b) = match on.kind {
+        EntKind::Spline => crate::curve::domain(sk, on.i()),
+        EntKind::Traced => sk.traced[on.i()].domain()[0].into(),
+        _ => sk.curve_domain(on.i()),
     };
     let aim = aim.clamp(a.min(b), a.max(b));
     // a place tied to an unknown is where the unknown puts it (#75)
@@ -236,13 +236,29 @@ fn along(
     sk.params[of as usize].value = (aim - plus) / m;
     sk.params[t as usize].value = aim;
     sk.settle_turns();
-    let (x, y) = match spline {
-        true => crate::curve::point_at(sk, on.i(), aim),
-        false => sk.curve_point(on.i(), aim),
+    let p = &sk.points[at];
+    let to: Option<Vec<f64>> = match on.kind {
+        // a curve in space: where it is, on the point's own axes
+        EntKind::Traced => crate::traced::reading(sk, on.i(), [aim, 0.0], crate::traced::Need::Point)
+            .map(|r| match (p.z, p.chart) {
+                (None, _) => {
+                    let (x, y) = sk.on_view_sheet(r.position, sk.plane_of(at));
+                    vec![x, y]
+                }
+                (Some(_), None) => r.position.to_vec(),
+                (Some(_), Some(f)) => {
+                    let b = sk.basis(f as usize);
+                    let d = crate::space::sub(r.position, b.o);
+                    [b.u, b.v, b.normal()].map(|a| crate::space::dot(d, a)).to_vec()
+                }
+            }),
+        _ if p.z.is_some() => None,
+        EntKind::Spline => Some(crate::curve::point_at(sk, on.i(), aim)).map(|(x, y)| vec![x, y]),
+        _ => Some(sk.curve_point(on.i(), aim)).map(|(x, y)| vec![x, y]),
     };
-    let own = [sk.points[at].x, sk.points[at].y];
-    if sk.points[at].z.is_none() && x.is_finite() && y.is_finite() {
-        for (i, v) in own.into_iter().zip([x, y]).filter(|(i, _)| free.contains(i)) {
+    if let Some(to) = to.filter(|to| to.iter().all(|x| x.is_finite())) {
+        let own = [Some(p.x), Some(p.y), p.z].into_iter().flatten().collect::<Vec<u32>>();
+        for (i, v) in own.into_iter().zip(to).filter(|(i, _)| free.contains(i)) {
             sk.params[i as usize].value = v;
         }
         let group = sk.twin_group(at).into_iter().map(|t| (t, sk.lift_of(t))).collect::<Vec<_>>();
