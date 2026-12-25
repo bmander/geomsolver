@@ -249,6 +249,10 @@ impl Constraint {
                 // and the sign of a sense said, last (#535)
                 [e1, e2].concat().into_iter().chain(self.side()).collect()
             }
+            CKind::LineOnLine3 => {
+                let (e1, e2) = across(self.axis_dir(sk, 0));
+                [e1, e2].concat()
+            }
             CKind::PointOnLine3 | CKind::PointOnAxis | CKind::LineOnAxis | CKind::PlaneAxis => {
                 let (e1, e2) = across(self.axis_dir(sk, 1));
                 [e1, e2].concat().into_iter().chain(self.side()).collect()
@@ -531,6 +535,8 @@ impl Constraint {
             CKind::Rate => &[1],
             // a point on a line, across its unit (#495)
             CKind::PointOnLine => &[1],
+            // and a line on one, its ends across the first's
+            CKind::LineOnLine | CKind::LineOnLine3 => &[0],
             // two points level along a line: `(q − p)·t̂`; a pair mirrored in one, across its
             // unit and along it (#495)
             CKind::Level | CKind::Symmetric => &[2],
@@ -856,6 +862,7 @@ impl Constraint {
             CKind::Parallel
             | CKind::Perpendicular
             | CKind::Angle
+            | CKind::LineOnLine
             | CKind::ParallelDistance
             | CKind::EqualLength => [ln(0), ln(1)].concat(),
             CKind::EqualAngle => [ln(0), ln(1), ln(2), ln(3)].concat(),
@@ -1163,6 +1170,7 @@ impl Constraint {
             | CKind::PointLine3
             | CKind::LineLine3
             | CKind::PointOnLine3
+            | CKind::LineOnLine3
             | CKind::EqualLength3
             | CKind::Midpoint3
             | CKind::Symmetric3 => self.lifted_columns(sk),
@@ -1231,6 +1239,7 @@ impl Constraint {
             | CKind::AxisPerpendicularPlane
             | CKind::PlaneParallel
             | CKind::PlaneDistance => Vec::new(),
+            CKind::LineOnLine3 => [ends(0), ends(1)].concat(),
             CKind::LineOnPlane | CKind::LineOnAxis | CKind::LinePerpendicularPlane => {
                 ends(0).to_vec()
             }

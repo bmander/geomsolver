@@ -169,9 +169,12 @@ pub enum K {
     // a point on the surface a straight or a round edge makes turned about an axis (#373)
     PointOnTurnedLine,
     PointOnTurnedRound,
+    // two lines on one line, in a plane and in space (#904 B5)
+    LineOnLine,
+    LineOnLine3,
 }
 
-pub const N_KERNELS: usize = 114;
+pub const N_KERNELS: usize = 116;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -3691,6 +3694,24 @@ fn point_on_line3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
     across(vsub(vec3(v, 0), vec3(v, 3)), vsub(vec3(v, 6), vec3(v, 3)), k)
 }
 
+/// Columns of `line_on_line`: (A, B, P, Q), two numbers each: how far each end of the second line
+/// stands from the first's infinite extension, `point_on_line`'s row for each.
+fn line_on_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+    let at = |i: usize| [v[2 * i], v[2 * i + 1], T::cst(0.0)];
+    let e = vsub(at(1), at(0));
+    let le = vlen(e, MIN_LINE_LEN);
+    [2, 3].map(|i| vcross(e, vsub(at(i), at(0)))[2] / le)
+}
+
+/// Columns of `line_on_line3`: (A, B, P, Q), K = (e₁, e₂) across the first line as it stood when
+/// compiled or refreshed: `point_on_line3`'s two rows for each end of the second.
+fn line_on_line3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
+    let (a, e) = (vec3(v, 0), vsub(vec3(v, 3), vec3(v, 0)));
+    let [p0, p1] = across(vsub(vec3(v, 6), a), e, k);
+    let [q0, q1] = across(vsub(vec3(v, 9), a), e, k);
+    [p0, p1, q0, q1]
+}
+
 fn equal_length3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
     let (a, b) = two_dirs(v);
     [vdot(a, a) - vdot(b, b)]
@@ -4059,6 +4080,8 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("tangent_line_circle3", tangent_line_circle3_rows, n_res: 3, n_par: 16, degree: 1, n_const: 1),
     num_kernel!("point_on_turned_line", point_on_turned_line_rows, n_res: 1, n_par: 18, degree: 1, n_const: 0),
     num_kernel!("point_on_turned_round", point_on_turned_round_rows, n_res: 1, n_par: 16, degree: 1, n_const: 0),
+    num_kernel!("line_on_line", line_on_line_rows, n_res: 2, n_par: 8, degree: 1, n_const: 0),
+    num_kernel!("line_on_line3", line_on_line3_rows, n_res: 4, n_par: 12, degree: 1, n_const: 6),
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

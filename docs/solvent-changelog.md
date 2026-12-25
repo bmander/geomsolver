@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.311] Two lines on one line** (#904 B5). `a coincident b` between two drawn lines holds both
+ends of `b` on the endless line through `a`: two equations, whichever way each runs, and the two need
+not touch. Two that share an end state the far end's alone. It may be claimed, and between lines of
+two views it is said in space. Through 0.301 it was E040, and a drawing said it of each end.
+
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and

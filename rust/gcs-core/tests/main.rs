@@ -68,6 +68,7 @@ mod collapsed_mirror;
 mod collapsed_side;
 mod collapsed_space;
 mod collapsed_tangent;
+mod collinear;
 mod complex;
 mod components;
 mod composed_rounds;

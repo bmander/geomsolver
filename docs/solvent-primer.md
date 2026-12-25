@@ -360,6 +360,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `l1 angle(30, sense: cw) l2` | 30° clockwise: `angle(-30)` said openly |
 | `l1 angle(l3, l4) l2` | angle `l1 → l2` equals angle `l3 → l4` |
 | `l1 angle(l3, l4, sense: cw) l2` | it equals the **mirror image** of `l3 → l4` |
+| `l1 coincident l2` | both on one endless line, wherever along it and whichever way each runs |
 | `length(40) a` | 40 along arc `a`, counter-clockwise from `start` to `end` |
 | `l tangent(side: left) c` | the circle's centre is left of `l` |
 | `p distance(5, along: n) P` | `p` is 5 along plane `P`'s normal, in space |
@@ -428,6 +429,7 @@ their places in space; no selector is needed:
 | `a distance(30) b` | the true length |
 | `a distance(5) l`, `l1 distance(17.5) l2` | to the infinite line; along the common perpendicular |
 | `a coincident l`, `a coincident c` | on the line's extension; on the circle in its own view |
+| `l1 coincident l2` | both on one endless line in space |
 | `l1 angle(90deg) l2` | the **unsigned** angle, strictly between 0° and 180° (say `parallel` for 0°); `angle(90deg, about: a)` the turn about `a` |
 | `parallel`, `perpendicular`, `equal` | directions, and true lengths |
 | `a midpoint l`, `a symmetry(l) b` | the midpoint in space; a half turn about the line — or about an axis, `a symmetry(std.z) b`, wherever the points are drawn |
