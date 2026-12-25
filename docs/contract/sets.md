@@ -826,9 +826,8 @@ with a negative inside. **The rest is walked to from the ends, not only sought f
 `M` may come near `p` twice, on `E` and past its end, and one search finds one of the two; from
 beside the centre `M` bends about its steps creep, and it finds none. Both were read as an end the
 nearest of the rest, and a point nearer the rest than `E` as nearer `E`: a fill's piece, by the
-field, went on past its end into the next one's. Gates:
-`round_onto_round::a_flat_boss_skewed_across_a_filled_edge_is_the_fields` and
-`standing_ends::an_arms_end_rounded_to_its_radius_where_a_hub_cuts_across_it_is_the_dome_kept_out_of_it`.
+field, went on past its end into the next one's. Gate:
+`round_onto_round::a_point_nearer_the_meeting_past_the_creases_end_is_not_the_creases`.
 `ends` is `max σ·side` over the faces at each end of the run (σ the side it runs on), a face
 carrying the run on none: one going on tangent from one of the run's faces across a seam
 (`BodyFaces::tangent_at`) that meets another of them, or a face one goes on into across a seam (a

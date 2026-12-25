@@ -918,10 +918,11 @@ fn solve(g: &[[f64; 3]; 3], r: &[f64; 3], k: usize) -> Option<[f64; 3]> {
 /// everywhere there `distance(p, M)` *is* `distance(p, E)`, so the difference is nothing where it
 /// holds, and no field reads a region from that.  The same set is where `distance(p, E)` is at
 /// most the distance from the rest of `M`, its points off `E` (closed): where `E` ends, `M`'s
-/// nearest point when that is off `E`, and the nearest `M` comes going on past an end (`past`).  So a sum `c·distance(p, E) − c·distance(p, M)` is read as
-/// `c·distance(p, E) − c·distance(p, rest)`, negative inside: the same points.  `M` may be cut
-/// where an edge ends (`q inside E.ends`): its nearest point is then the nearest within the cut,
-/// and an end of `E` is the rest's only where `M` carries on past it within the cut.
+/// nearest point when that is off `E`, and the nearest `M` comes going on past an end (`past`).
+/// So a sum `c·distance(p, E) − c·distance(p, M)` is read as `c·distance(p, E) − c·distance(p,
+/// rest)`, negative inside: the same points.  `M` may be cut where an edge ends (`q inside
+/// E.ends`): its nearest point is then the nearest within the cut, and an end of `E` is the rest's
+/// only where `M` carries on past it within the cut.
 pub struct Rest {
     pub meeting: SetDistance,
     pub edge: SetDistance,
@@ -986,7 +987,8 @@ impl Rest {
 /// `p` at, going on from its point `v` the way `out` while it comes nearer: `None` where it goes
 /// away from `p` there, or `v` is not of it.  Walked in steps of a tenth of the distance from `p`,
 /// each set back on the two surfaces in the plane square to it, and a step past the nearest, out
-/// of the conditions or off the curve is taken again shorter.
+/// of the conditions or off the curve is taken again shorter.  Where the walk does not settle, the
+/// last point it stood on: of the curve and within the conditions, so no nearer than the nearest.
 fn past(cs: &[Cond], p: V, v: V, out: V) -> Option<V> {
     let eqs = <[&Cond; 2]>::try_from(cs.iter().filter(|c| c.eq).collect::<Vec<_>>()).ok()?;
     let far = norm(sub(p, v));
