@@ -82,6 +82,11 @@ impl<T> Foot<T> {
 /// thousandth, its foot then as good as the curve's point is.
 const SETTLED: f64 = 1e-3;
 
+/// How far past a period a face's loops must reach in its parameters, as a part of the period, to
+/// run more than once round (`Located::wound`): a whole face's box is the period to rounding, and
+/// read twice at its seam otherwise.
+const TURN: f64 = 1e-9;
+
 /// How far an edge's pseudo-normal must lean from square to the point's offset before it says
 /// which side the point stands (`Located::edge_side`), as the cosine between them: a thousandth,
 /// below which a vertex or a tangent edge's faces leave it to `solid_place`.
@@ -3054,7 +3059,7 @@ impl<'a> Located<'a> {
         if within(uv) { return true }
         f.surface.periods().iter().enumerate().any(|(k,per)| {
             let Some(per) = *per else { return false };
-            if bx[1][k]-bx[0][k] <= per*(1.+1e-9) { return false }
+            if bx[1][k]-bx[0][k] <= per*(1.+TURN) { return false }
             let first = ((bx[0][k]-uv[k])/per).ceil();
             (0..).map(|i| uv[k]+(first+i as f64)*per).take_while(|&x| x <= bx[1][k])
                 .any(|x| x != uv[k] && within(if k == 0 { [x,uv[1]] } else { [uv[0],x] }))
