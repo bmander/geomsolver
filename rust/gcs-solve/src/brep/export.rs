@@ -298,7 +298,10 @@ fn built_static(sk: &Sketch,o: usize) -> Result<Brep,ExportRefusal> {
 /// what cuts it, within what bounds it, by this kernel's Booleans. A sweep cut from it directly is
 /// refused: the swept material is named apart, as `fluted` is from `drill`.  A body left with no
 /// material is built empty, with why (#617): no later statement puts material back, and an export
-/// refuses it where a drawing reads it, its volume 0 (#618).
+/// refuses it where a drawing reads it, its volume 0 (#618).  What reads the body's own faces, a
+/// round of its edges, acts on the body the rest make, after them, fills then cuts (`faces::stratum`),
+/// and a region that holds nowhere is no operand, as in a static body's recipe (#904 C9): a chamfer's
+/// fill beside its convex edge, which was built and refused.
 fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,ExportRefusal>)
     -> Result<(Brep,Option<String>),ExportRefusal> {
     no_swept_cut(sk,body)?;
@@ -308,7 +311,14 @@ fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,Ex
     if built.faces().is_empty() {
         return Ok((built,Some(format!("its stock `{}` holds no material",sk.solid_name(*stock as usize)))))
     }
-    for (operands,op,word) in [(on,Op::Union,"union"),(through,Op::Cut,"cut"),(bound,Op::Common,"common")] {
+    let nowhere = |o: &u32| crate::solid::region::nowhere(sk,*o as usize);
+    let held = |all: &[u32]| all.iter().copied().filter(|o| !nowhere(o)).collect::<Vec<u32>>();
+    if let Some(o) = bound.iter().find(|&o| nowhere(o)) {
+        return Ok((Brep::default(),Some(format!("`{}` holds nowhere",sk.solid_said(*o as usize)))))
+    }
+    let [on,cut,on_late,cut_late] = crate::solid::faces::stratum(sk,body,held(on),held(through));
+    for (operands,op,word) in [(&on,Op::Union,"union"),(&cut,Op::Cut,"cut"),(bound,Op::Common,"common"),
+        (&on_late,Op::Union,"union"),(&cut_late,Op::Cut,"cut")] {
         for &o in operands {
             let operand = part(o as usize)?;
             let name = sk.solid_name(o as usize);

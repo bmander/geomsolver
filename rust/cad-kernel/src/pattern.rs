@@ -27,6 +27,9 @@ pub struct Built {
     pub step: f64,
     /// The furthest a far side's vertex is from its near partner turned.
     pub matched: f64,
+    /// The copy each face of `solid` is of (the first piece's, where a face the turn keeps joins
+    /// several copies').
+    copies: Vec<usize>,
     /// What the copies are made of, for their mesh: the sector, the axis, the copies, and each far
     /// vertex's and far edge's near partner.
     sector: Brep,
@@ -40,12 +43,18 @@ pub struct Built {
 impl Built {
     /// The sector the copies are made of: the faces `mesh`'s triangles say they are of.
     pub fn sector(&self) -> &Brep { &self.sector }
+    /// The solid's faces named anew: `name` given each one's copy (`0..count`, copy `k` the sector
+    /// turned by `step·k`) and its name, the sector's own, which every copy is made with.
+    pub fn rename(&mut self,mut name: impl FnMut(usize,&mut super::topo::FaceOrigin)) {
+        let copies = &self.copies;
+        self.solid.rename_faces(|i,n| name(copies[i.index()],n));
+    }
     /// The turn by `angle` (radians) about the pattern's axis: by `step·k`, the sector onto copy `k`.
     pub fn turn(&self,angle: f64) -> Rigid { Rigid::turn(self.o,self.a,angle) }
     /// The pattern carried by the rigid motion `m`: its solid, its sector and its axis moved, its
     /// copies and their partners as they were (a placed body's, #619).
     pub fn moved(&self,m: &Rigid) -> Built {
-        Built {solid:self.solid.moved(m),sides:self.sides,step:self.step,matched:self.matched,sector:self.sector.moved(m),
+        Built {solid:self.solid.moved(m),sides:self.sides,step:self.step,matched:self.matched,copies:self.copies.clone(),sector:self.sector.moved(m),
             o:m.point(self.o),a:m.vector(self.a),count:self.count,partner:self.partner.clone(),edge_partner:self.edge_partner.clone()}
     }
     /// The solid's mesh within `bar` (`mesh::mesh`), made as the sector's — its sides left out, its far
@@ -299,6 +308,7 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         let r = root(&mut parent,node(k,f));
         groups.entry(r).or_default().push((k,f));
     } }
+    let mut copies = Vec::with_capacity(groups.len());
     for members in groups.values() {
         let (k0,f0) = members[0];
         let first = &faces[f0];
@@ -363,13 +373,14 @@ pub fn pattern(sector: &Brep,o: V,axis: V,count: usize,tol: f64) -> Result<Built
         }
         let loops = loops_of(uses,out.as_brep(),&surface)?;
         out.face(Face {surface,reversed:first.reversed,loops,name:first.name.clone()});
+        copies.push(k0);
     }
     // vertices no edge uses (a side's own) left out
     out.compacted();
     let clock = crate::util::clock::Instant::now();
     out.measure_tolerances();
     if crate::timing() { eprintln!("pattern: built in {:?}, its tolerances measured in {:?}",start.elapsed(),clock.elapsed()) }
-    Ok(Built {solid:out.finish(),sides,step,matched,sector:sector.clone(),o,a,count,partner,edge_partner})
+    Ok(Built {solid:out.finish(),sides,step,matched,copies,sector:sector.clone(),o,a,count,partner,edge_partner})
 }
 
 /// A face's uses walked into closed loops: each the next whose start is the last one's end vertex,

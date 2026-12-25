@@ -453,6 +453,19 @@ impl BodyFaces {
         fs
     }
 
+    /// The operand a reference names a face of (its path as far as it), where that operand's faces
+    /// are built on this boundary without names of their own (a planar sweep's envelope, one sheet
+    /// over every face of its cutter): a reference no face answers to is then no face a Boolean
+    /// ate, but one that cannot be told.  None where some face of the operand is named, the others
+    /// then truly gone (a corner's fan beside them carries no name, being no face of the cutter's).
+    pub fn unnamed_over(&self, f: &FaceRef) -> Option<String> {
+        (1..f.path.len()).rev().map(|k| &f.path[..k]).find_map(|prefix| {
+            let mut lengths = self.paths.iter().filter(|p| p.matches(prefix)).map(|p| p.segments().count()).peekable();
+            lengths.peek()?;
+            lengths.all(|n| n == prefix.len()).then(|| prefix.join("."))
+        })
+    }
+
     /// **A face with the caps lying on it** (#994): faces `named` (each by its name, in the
     /// body's order), and each round's or chamfer's cap (`caps`) that goes on from one of them
     /// that is no cap across a seam on the same surface, or from such a cap on.  A fill ending

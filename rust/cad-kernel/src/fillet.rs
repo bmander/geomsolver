@@ -245,6 +245,27 @@ fn ring(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],other: &[usize
     (faces.len() > side.len()).then(|| (faces,Surface::BSpline(*frame,Arc::new(sheet))))
 }
 
+/// **Where a run along the edges `run` goes on past the faces it is asked along**: `sides` the
+/// faces either side of it a statement names. A ball or a flat runs along a sheet cut into faces as
+/// along one face (`ring`), so where a face the sheet goes on into, no face of `sides`, meets the
+/// other side too, what is built reaches past what was asked: the face the run is on and that one;
+/// none where the run stays on the faces asked.
+pub fn sheet_past(b: &Brep,run: &[usize],sides: [&[usize];2],tol: f64) -> Option<[usize;2]> {
+    let mut uses: Vec<Vec<(usize,usize,usize)>> = vec![Vec::new();b.edges().len()];
+    for (fi,f) in b.faces().iter().enumerate() {
+        for (li,l) in f.loops.iter().enumerate() { for (ci,c) in l.iter().enumerate() { uses[c.edge.index()].push((fi,li,ci)); } }
+    }
+    (0..2).find_map(|k| {
+        let mut own: Vec<usize> = run.iter().flat_map(|&e| uses[e].iter().map(|u| u.0)).filter(|f| sides[k].contains(f)).collect();
+        own.sort();
+        own.dedup();
+        let first = *own.first()?;
+        let (faces,_) = ring(b,&uses,&own,sides[1-k],tol)?;
+        let meets = |f: usize| b.faces()[f].loops.iter().flatten().any(|c| uses[c.edge.index()].iter().any(|u| sides[1-k].contains(&u.0)));
+        faces.into_iter().find(|&f| !sides[k].contains(&f) && meets(f)).map(|f| [first,f])
+    })
+}
+
 /// **Whether faces meeting nearly flat are creased enough for a ball of radius `r`**: the ball's
 /// centre is where the faces' offsets meet, and two offsets turning through `τ = π − θ` from one
 /// another meet where each is read to `tol` only within `tol / sin τ` across; the round stands off

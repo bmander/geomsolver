@@ -148,6 +148,7 @@ mod swept_instant;
 mod swept_loci;
 mod swept_member;
 mod swept_membership;
+mod swept_named;
 mod swept_partway;
 mod swept_patches;
 mod swept_planar_solid;

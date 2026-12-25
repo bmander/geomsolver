@@ -25,6 +25,17 @@ The analytic snapshots are made of parts too (`GeneratedEnvelope::new`, `Trimmed
 `BoundaryVertex::new`, `JunctionVertex::new`, `SpatialEdge::new`, `SpatialFaceBoundary::new`).
 `tests/swept_faces.rs` is the gate.
 
+A prism's sheet under a motion in its section's plane (`swept::extruded`, a rack's) is cut and
+named the same way, by the side of the prism each stretch is a section of (`cutter::side_tag`; the
+prism read off a B-rep names each side by its face, `Cutter::sided`) (#904 C9): it was one face with
+no name, so `body.indexed[0].left` answered to nothing. A body built as **one sector turned round** is
+named as one built whole: each copy's cut faces under the placement that stands there
+(`Sector::keys`, `pattern::Built::rename`), where every copy had carried the sector's own
+placement, one tooth space's name on all of them. A planar sweep's envelope and a planar
+subtraction's region are one surface over every side of the cutter: their faces are named by the
+cut alone, and what names one of the cutter's faces there is told which cannot be read
+(`BodyFaces::unnamed_over`). Gate: `rounds_on_swept.rs`, and the kernel's `swept_named.rs`.
+
 **A frame's joint is its motion** (#383 stage 3, [frames plan](../frames-plan.md)): a frame's
 `axis`, `ratio` and `advance` are minted where a reference names them (`Expansion::joints`, read in
 `program::entities` by `Sketch::mint_joint`: an `AxisE`, its direction seeded along z then by

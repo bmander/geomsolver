@@ -19,7 +19,8 @@ use crate::planar::signed_area;
 use crate::geom::{Curve,Frame};
 use crate::nurbs::Net;
 use super::planar_cut::{Cut,Cutting,PlanarStep,cut_at};
-use super::sheet::{AtStage,Fitted,Inside,Refused,Say,Sheet,Stage,Tolerance,UNNAMED};
+use super::sheet::{AtStage,Fitted,Inside,Refused,Say,Sheet,Stage,Tolerance};
+use super::cutter::{FAN,side_tag};
 use std::f64::consts::{PI,TAU};
 
 type V = [f64;3];
@@ -133,11 +134,12 @@ fn turn_between(a: P,b: P) -> f64 {
 /// F2c): the cut `name`'s prism, its profile's loops `walks` (each corner's convexity `convex`)
 /// over `extent` of its extrusion along `frame`'s `z`, under `program` (the motion in the
 /// profile's plane, `frame`'s) over `roll` (degrees); `inside` asks the blank (mm); `tolerance`
-/// sets the fit's bar (half of it), else `FIT`.
+/// sets the fit's bar (half of it), else `FIT`; `face_name` names the cutter's face a tag is of
+/// (`Cutter::face_of`), as `trace::traced_sheet`'s does.
 #[allow(clippy::too_many_arguments)]
 pub fn sheet(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame: Frame,program: &[PlanarStep],roll: [f64;2],
-    inside: Inside,tolerance: Option<Tolerance>,say: &Say) -> Result<Fitted,Refused> {
-    laid(name,walks,convex,extent,frame,program,roll,inside,tolerance,Along::Line,say)
+    inside: Inside,tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
+    laid(name,walks,convex,extent,frame,program,roll,inside,tolerance,Along::Line,&|l,k| side_tag(l,k),face_name,say)
 }
 
 /// How a section's envelope is laid along the heights of its sheet: extruded straight along the
@@ -309,10 +311,12 @@ impl Screwed {
 /// helix within an eighth of the fit's bar, its poles each section pole turned and raised. The
 /// helix is held to what it claims: at both ends of the band the section's own envelope, slid
 /// and read at its lagging roll, is the base's turned. Refused where the sheet's ends at the
-/// band's heights stand in the blank.
-pub fn screwed(name: &str,screwed: &Screwed,roll: [f64;2],inside: Inside,tolerance: Option<Tolerance>,say: &Say) -> Result<Fitted,Refused> {
+/// band's heights stand in the blank. `face_name` as `sheet`'s.
+pub fn screwed(name: &str,screwed: &Screwed,roll: [f64;2],inside: Inside,tolerance: Option<Tolerance>,face_name: &dyn Fn(u32) -> String,
+    say: &Say) -> Result<Fitted,Refused> {
     laid(name,&screwed.section,&screwed.convex,screwed.extent,screwed.frame,&screwed.program,roll,inside,tolerance,
-        Along::Helix(screwed.helix),say)
+        // (the section may be walked the other way round: its steps say which of the prism's they are)
+        Along::Helix(screwed.helix),&|l,k| side_tag(l,screwed.section[l][k].source),face_name,say)
 }
 
 /// How many points along each span of the helix's fit its error is read at, and the most spans it
@@ -348,10 +352,11 @@ fn helix_fit(helix: &Helix,[lo,hi]: [f64;2],reach: f64,bar: f64) -> Result<(crat
 }
 
 /// The section's envelope laid along its heights as `along` says: `sheet`'s, extruded, or
-/// `screwed`'s, carried up a helix.
+/// `screwed`'s, carried up a helix; `tag` the cutter's tag of step `k` of loop `l`.
 #[allow(clippy::too_many_arguments)]
 fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame: Frame,program: &[PlanarStep],roll: [f64;2],
-    inside: Inside,tolerance: Option<Tolerance>,along: Along,say: &Say) -> Result<Fitted,Refused> {
+    inside: Inside,tolerance: Option<Tolerance>,along: Along,tag: &dyn Fn(usize,usize) -> u32,
+    face_name: &dyn Fn(u32) -> String,say: &Say) -> Result<Fitted,Refused> {
     let refused = |stage: Stage,why: String| Refused::at(stage,format!("`{name}`: {why}"));
     let started = crate::util::clock::Instant::now();
     let local = |p: V| { let l = frame.local(p); [l[0],l[1]] };
@@ -388,8 +393,8 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
         }
     };
     // each loop's pieces, edge k then the corner after it
-    let mut chosen: Option<(Vec<Piece>,Vec<bool>)> = None;
-    for (walk,convex) in walks.iter().zip(convex) {
+    let mut chosen: Option<(usize,Vec<Piece>,Vec<bool>)> = None;
+    for (l,(walk,convex)) in walks.iter().zip(convex).enumerate() {
         let mut pieces = Vec::with_capacity(2*walk.len());
         for (k,seg) in walk.iter().enumerate() {
             let (start,end) = (local(seg.start()),local(seg.end()));
@@ -439,10 +444,10 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
         }
         if reaching.iter().any(|r| *r) {
             if chosen.is_some() { return Err(refused(Stage::Reach,"two loops of the profile cut the blank".into())) }
-            chosen = Some((pieces,reaching));
+            chosen = Some((l,pieces,reaching));
         }
     }
-    let Some((pieces,reaching)) = chosen else {
+    let Some((cutting,pieces,reaching)) = chosen else {
         return Err(refused(Stage::Reach,"no cut of the profile reaches the blank within the declared roll".into()))
     };
     let n = pieces.len();
@@ -562,6 +567,8 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
     let mut knots = vec![0.;4];
     let mut poles: Vec<P> = vec![ends[0]];
     let mut u = 0.;
+    // where each piece's stretch ends, the sheet's bands' lines
+    let mut us = vec![0.];
     for (_,kept) in &curve {
         let chord: f64 = kept.iter().map(|s| (s.b.c[0]-s.a.c[0]).dhypot(s.b.c[1]-s.a.c[1])).sum();
         let rate = chord.max(1e-12)/(kept[kept.len()-1].b.t-kept[0].a.t).abs();
@@ -574,6 +581,7 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
             poles.push(b.c);
             knots.extend([u;3]);
         }
+        us.push(u);
     }
     knots.push(u);
     let (net,error) = match along {
@@ -594,6 +602,11 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
             (Net::of(3,fit.degree,knots,fit.knots,poles,None),error+carried)
         }
     };
+    // the sheet as the faces the cutter's faces made (#212): a band a piece of the curve, an edge's
+    // named by the side it is a section of, a corner's fan by none
+    let tags: Vec<u32> = curve.iter().map(|&(i,_)| { let side = tag(cutting,i/2); if i % 2 == 0 { side } else { FAN | side } }).collect();
+    let names: Vec<String> = tags.iter().map(|&t| face_name(t)).collect();
+    let faces = crate::build::grid_sheet(&net,&us,&[extent[0],extent[1]],&names,[false;2]).at(Stage::Fit)?;
     let face = crate::build::sheet(net).at(Stage::Fit)?;
     (say.mark)(Stage::Fit);
     // the contacts the sheet carries, for what reads it: its nodes at each station, and the
@@ -613,9 +626,11 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
     };
     let mut rows: Vec<(Node,P)> = Vec::new();
     let mut middles: Vec<(Node,P,usize)> = Vec::new();
-    for (_,kept) in &curve {
+    let mut bands: Vec<(usize,u32)> = Vec::new();
+    for ((_,kept),&tag) in curve.iter().zip(&tags) {
         let forward = kept[kept.len()-1].b.t > kept[0].a.t;
         rows.pop();
+        bands.push((rows.len(),tag));
         rows.push((kept[0].a,normal(kept[0].a.dc,forward)));
         for s in kept {
             let middle = s.middle.expect("a kept span's middle");
@@ -623,7 +638,7 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
             rows.push((s.b,normal(s.b.dc,forward)));
         }
     }
-    let mut sheet = Sheet {bands:vec![(0,UNNAMED)],points:Vec::new(),normals:Vec::new(),times:Vec::new(),rows:rows.len(),columns:STATIONS,withheld:Vec::new(),
+    let mut sheet = Sheet {bands,points:Vec::new(),normals:Vec::new(),times:Vec::new(),rows:rows.len(),columns:STATIONS,withheld:Vec::new(),
         withheld_normals:Vec::new(),sites:Vec::new(),creases:Vec::new()};
     for (node,n) in &rows {
         for &h in &stations {
@@ -642,5 +657,5 @@ fn laid(name: &str,walks: &[Vec<Seg>],convex: &[Vec<bool>],extent: [f64;2],frame
     (say.stage)(&format!("`{name}`: the sheet {} from the envelope's curve over {:.2} mm of the prism ({:?})",
         match along { Along::Line => "extruded",Along::Helix(_) => "carried up its helix" },extent[1]-extent[0],started.elapsed()));
     (say.mark)(Stage::Withheld);
-    Ok(Fitted::whole(face,sheet,error))
+    Ok(Fitted {faces,..Fitted::whole(face,sheet,error)})
 }
