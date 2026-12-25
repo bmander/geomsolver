@@ -350,7 +350,8 @@ fn a_thread_cuts_the_rod_and_the_nut_to_the_basic_profile() {
 }
 
 /// **A shaft seal seated in a housing's face cuts the bore it is pressed in** (#904 C10), 0.9 mm
-/// deeper than the seal is wide, and stands in it with its outer face the housing's.
+/// deeper than a seal no wider than 10 mm and 1.2 deeper than a wider one, its mouth chamfered, and
+/// stands in it with its outer face the housing's.
 #[test]
 fn a_lip_seal_seated_in_a_housing_cuts_its_bore() {
     let src = "unit mm
@@ -377,10 +378,20 @@ s.seat seats_in st.seat
 probe := solid({ q | q in s.body
                      std.origin distance(in: (-2mm, 5mm), along: ax) q })
 ";
-    let v = volumes(src, &["housing", "s.body", "probe"]);
-    let housing = PI * (900. - 144.) * 35. - PI * (17.5 * 17.5 - 144.) * 7.9;
-    let seal = PI * (17.5 * 17.5 - 100.) * 7.;
-    for (got, want) in v.iter().zip([housing, seal, seal]) {
-        assert!((got - want).abs() < 1e-7 * want, "{v:?} against {housing} and {seal}");
+    let wide = src.replace("ax, r: 30mm", "ax, r: 90mm").replace("ax, r: 12mm", "ax, r: 60mm")
+        .replace("seal20x35x7", "seal100x125x12").replace("in: (-2mm, 5mm)", "in: (-7mm, 5mm)");
+    for (text, [out, bore, r, shaft, b, deep, lead]) in [
+        (src, [30., 12., 17.5, 10., 7., 7.9, 0.85]),
+        (&wide, [90., 60., 62.5, 50., 12., 13.2, 1.35f64]),
+    ] {
+        let v = volumes(text, &["housing", "s.body", "probe"]);
+        let m = r + lead * 20f64.to_radians().tan();
+        let mouth = PI * lead * (m * m + m * r + r * r) / 3. - PI * r * r * lead;
+        let housing = PI * (out * out - bore * bore) * 35.
+            - PI * (r * r - bore * bore) * deep - mouth;
+        let seal = PI * (r * r - shaft * shaft) * b;
+        for (got, want) in v.iter().zip([housing, seal, seal]) {
+            assert!((got - want).abs() < 1e-7 * want, "{v:?} against {housing} and {seal}");
+        }
     }
 }

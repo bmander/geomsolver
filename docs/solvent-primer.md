@@ -1281,7 +1281,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.keys` | DIN 6885-1 parallel keys with their ports, for shafts past 6 mm and up to 44: the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `Key` |
 | `std.splines` | ISO 4156 involute splines (side fit, 30° flat root) with their ports: `Spline`, `Toothed` |
 | `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, `m3` to `m30`, `bsa`, `pedal` |
-| `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 50 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
+| `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 400 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
 
 **Ports: parts that say how they are joined** (0.217, `docs/ports-plan.md`). A word's operand
 may be typed by an interface, `s: Seated seats_in h: Seat := { … }`: a use handing it a group

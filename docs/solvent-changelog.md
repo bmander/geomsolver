@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.304] Shaft seals up to 400 mm, and their bore's chamfer** (#904 C10). `std.seals` holds the
+rest of ISO 6194-1's sizes, `seal55x72x8` to `seal400x440x20`. The bore a `LipSeal` cuts is 1.2 mm
+deeper than a seal wider than 10 mm, and its mouth is opened by the lead-in chamfer the standard
+asks for, at the middle of each of its ranges: 0.85 mm long, or 1.35 for the wider, at 20 degrees. A
+housing drawn with [0.298] loses that little more at its bore's mouth.
+
 **[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
 `clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
 deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,
