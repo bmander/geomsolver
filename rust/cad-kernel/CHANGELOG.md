@@ -55,6 +55,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   there: Newton's method came to it and never settled, and a foot elsewhere
   on the sheet was given, one 10.7 mm off. A face gear hobbed by a worm of
   25° flanks is cut, where it was refused.
+- The meter counts a curve's crossings of a surface as measured where the
+  surface's enclosure was measured (the wall a tool leaves where it touches
+  its own motion): they were counted proved, by the curve's alone.
 
 ## [0.43.0] - 2026-12-25
 
