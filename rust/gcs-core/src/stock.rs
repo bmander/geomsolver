@@ -47,7 +47,7 @@ pub fn rows(sk: &Sketch, objects: &[usize]) -> Result<Vec<Row>, String> {
     let mut parts: Vec<(Row, f64)> = Vec::new();
     let mut by_key: std::collections::BTreeMap<String, usize> = Default::default();
     for &i in objects {
-        let key = crate::colours::part(sk, i);
+        let key = crate::colours::part(sk, crate::colours::built(sk, i));
         let called = sk.solid_name(i);
         if let Some(&k) = by_key.get(&key) {
             parts[k].0.stock.objects.push(called);
@@ -64,7 +64,7 @@ pub fn rows(sk: &Sketch, objects: &[usize]) -> Result<Vec<Row>, String> {
         // a flat face says which way the box may stand; a curved one's facets do not
         let normals = solid.boundary().iter().filter(|p| !p.smooth).map(|p| (p.n, p.area()));
         // a copy is called what it is a copy of
-        let own = crate::colours::carried(sk, i);
+        let own = crate::colours::built(sk, i);
         let name = match &sk.solids[own].binding {
             Some(b) => crate::vocab::public_path(
                 sk.solids[own].name.strip_prefix(b.at.as_str()).unwrap_or(&sk.solids[own].name)),

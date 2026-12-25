@@ -29,6 +29,7 @@ pub(super) const FACES: &str = "faces";
 pub(super) struct Claim {
     pub text: String,
     pub span: Span,
+    pub stmt: crate::syntax::StmtId,
     pub scope: Scope,
     /// The document's statement it was met under.
     pub at: Span,
@@ -286,6 +287,33 @@ fn parted(rest: &[String]) -> (&[String], Option<Member>) {
     }
 }
 
+impl Walk<'_> {
+    /// `Expansion::set_paths`: of the sets drawn, one of a region solid's body being refused where
+    /// the solid is built.
+    pub(super) fn set_paths(&self) -> Vec<super::FacePast> {
+        let alias = self.alias_table();
+        let mut out: Vec<super::FacePast> = Vec::new();
+        for site in self.sets.made.values() {
+            for op in site.lit().body.iter().filter_map(|st| match &st.kind {
+                StmtKind::Relation(r) => r.form.written().filter(|w| super::sets::may_use(w)),
+                _ => None,
+            }).flat_map(|w| w.ops.iter().skip(1)) {
+                let Some((of, rest)) = self.look(&alias).raw(op, site.scope()) else { continue };
+                // the face's own path, its members off: `F.side`, and `F.side`'s surface
+                let mut path = self.past_faces(&of, &rest);
+                while let (less, Some(_)) = parted(path) {
+                    path = less;
+                }
+                let path = path.to_vec();
+                if !path.is_empty() && !self.is_face_set(&of) {
+                    out.push(super::FacePast { of, path, at: op.span });
+                }
+            }
+        }
+        out
+    }
+}
+
 /// That a set of faces on several surfaces has no side (§6.21).
 fn no_side(name: &str) -> (Code, String) {
     (Code::E040, format!("`{name}` has no one side: its faces lie on more than one surface, and a \
@@ -508,7 +536,9 @@ impl Walk<'_> {
                 (heard.truth, heard.faced) = (None, false);
                 heard.apart.clear();
                 if let (Some(_), Some(read)) = (self.hear(heard, c.span, &c.text), read) {
-                    self.face_claims.push(super::FacesClaimed { text: c.text, span: c.span, read });
+                    self.face_claims.push(super::FacesClaimed {
+                        text: c.text, span: c.span, stmt: c.stmt, read,
+                    });
                 }
             }
             self.faces.at = mark;
@@ -623,7 +653,7 @@ impl Walk<'_> {
     /// Whether `abs` names a solid the elaborator can name the faces of: declared, or given.
     pub(super) fn names_solid(&self, abs: &str) -> bool {
         self.faces.solids.contains(abs) || self.solid_named(abs)
-            || self.standard.given.paths().any(|p| p == abs)
+            || self.standard.given.gives(abs)
     }
 
     /// The set `q` of the faces `list`, its conditions asked of each.

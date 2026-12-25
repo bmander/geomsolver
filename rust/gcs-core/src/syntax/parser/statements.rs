@@ -96,7 +96,11 @@ fn stamp_frame(stmts: &mut [Stmt], plane: &Ref, errs: &mut Vec<SynErr>) {
         match &mut st.kind {
             StmtKind::Decl(d) => {
                 // Faces and solids use the planes of their constituent geometry, and a free curve
-                // the view of the points it runs between.
+                // the view of the points it runs between; a reading keeps the frames it stands in,
+                // the innermost that moves the one it is seen from (#398 E).
+                if d.reads_motion() {
+                    d.membership.stands_mut().insert(0, plane.clone());
+                }
                 if d.kind.spatial() || (d.kind == EntKind::Curve && d.curve.is_none()) {
                 } else if !d.kind.bears_points() && d.kind != EntKind::Frame {
                     errs.push(SynErr {
@@ -1488,9 +1492,11 @@ impl<'a> P<'a> {
         self.no_open_joint(joint, "an `in` block");
         let close = self.t.get(self.i.wrapping_sub(1)).map(|(_, s)| *s).unwrap_or_default();
         stamp_frame(&mut body, &plane, &mut self.errs);
+        let block = InBlock { plane, header, close, declares };
+        self.frames.push(block.clone());
         // recorded only where a deletion could reach it: a nested block is already an error
         if !nested {
-            self.in_blocks.push(InBlock { plane, header, close, declares });
+            self.in_blocks.push(block);
         }
         out.extend(body);
         Some(())

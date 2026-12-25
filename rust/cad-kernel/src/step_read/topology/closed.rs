@@ -258,15 +258,20 @@ fn torus_like(st: &Setting,s: &Surface,w: &Walked,vs: &[(u32,usize,V)],d: [[f64;
 /// **A closed edge on a closed spline whose vertex stands off its ends** (#993): the spline
 /// started again at the vertex (`geometry::restarted`, the same points), so the edge runs once
 /// round it from its vertex to its vertex; its curves in faces' parameters, over the file's
-/// parameter of it, no longer read (the edge inverted onto its faces instead). Any other edge as
-/// it is.
+/// parameter of it, no longer read (the edge inverted onto its faces instead). So too an edge
+/// between two vertices whose second comes before its first on the closed spline, neither where it
+/// closes: along the spline from the one to the other it runs through that point. Any other edge
+/// as it is.
 pub(super) fn restarted(curve: Spatial,pcurves: Vec<(u32,Flat)>,w: &Written,points: &[V],within: f64) -> (Spatial,Vec<(u32,Flat)>) {
     let Curve::BSpline(b) = &curve.curve else { return (curve,pcurves) };
-    let p = points[w.ends[0]];
-    let [a,_] = b.domain();
-    if w.ends[0] != w.ends[1] || distance(b.point(a),p) <= within { return (curve,pcurves) }
+    let [from,to] = if w.same_sense { w.ends } else { [w.ends[1],w.ends[0]] };
+    let p = points[from];
+    let [a,z] = b.domain();
+    if distance(b.point(a),p) <= within { return (curve,pcurves) }
+    if from != to && distance(b.point(a),b.point(z)) > within { return (curve,pcurves) }
     let t = b.nearest(p);
     if distance(b.point(t),p) > within { return (curve,pcurves) }
+    if from != to && (distance(b.point(a),points[to]) <= within || b.nearest(points[to]) > t) { return (curve,pcurves) }
     match super::super::geometry::restarted(b,t,within) {
         Some(c) => (Spatial {curve:Curve::BSpline(Arc::new(c)),rate:curve.rate},Vec::new()),
         None => (curve,pcurves),
