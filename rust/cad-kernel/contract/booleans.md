@@ -1031,9 +1031,15 @@ next (`combined_known`): the box of each face it carried whole, and which were c
 result, which `Brep::check_settled` reads for their loops' ends and their edges' uses alone. A
 plane's `Surface::inverse` and `d1` are its frame's coordinates, read before any angle; a straight
 image in a face's parameters (`Pcurve::straight`) is its corners in `loop_area` and its ends in the
-check. So a shaper's run of 270 bites against a blank (`bench bites`, in `make bench`) builds in 3.3
-s where it took 21.8; what remains grows with the blank's two faces every bite meets (each of 744
-edges by the end, traced again at every bite).
+check. A point of a half on a plane, a cylinder, a cone, a sphere or a torus is inverted as it is
+asked, and only one on a surface searched is kept (`tolerant::Inverted`): a formula costs less than
+the look. A flat root's edge asks the surface of the faces its end is a corner of, not of every face
+of its solid (`Arrangement::flat_roots`). So a shaper's run of 270 bites against a blank (`bench
+bites`, in `make bench`) built in 3.3 s where it took 21.8, on the machine that was measured on; on
+four cores of a Xeon at 2.1 GHz that build takes 2.6 s and this one 3.3, or 6.0 with every inversion
+kept and every face asked.
+What remains grows with the blank's two faces every bite meets (each of 744 edges by the end, traced
+again at every bite).
 
 ## A face's pieces among thousands are read only against those near them
 
