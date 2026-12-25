@@ -3951,6 +3951,21 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
             let off = |s: &Surface| s.off_patch(q).unwrap_or(0.);
             off_both(a,b,q).max(off(a)).max(off(b)) <= tol.flat()
         };
+        // whether a sheet's normal turns about between two points: across its fold, or onto another
+        // layer of it
+        let turned_about = |p: V,q: V| [a,b].iter().any(|s| s.sheet() && dot(s.gradient(p),s.gradient(q)) < 0.);
+        // **a step is projected on the layer the march stands on**: beside a sheet's fold a step's
+        // end, off the sheet by the curve's sag, stands nearer the layer behind it, and projected
+        // there the march ended as at the fold, up to a step short of it and of the vertex beyond.
+        // So where the normal turns about, the step is projected again from the feet of the point
+        // it leaves, and that taken where it lands and its normal does not
+        let on_its_layer = |p: V,x: V,h: f64| {
+            let q = probe.project(x);
+            if !turned_about(p,q) { return q }
+            let feet = crate::util::warm::kept(|| [a,b].map(|s| s.sheet().then(|| s.inverse(p))));
+            let on = probe.projected(x,feet).0;
+            if lands(on) && distance(p,on) <= 1.5*h+tol.flat() && !turned_about(p,on) { on } else { q }
+        };
         for sense in [1.,-1.] {
             // from a touch, one way only: out along its half-branch
             if leaving.is_some() && sense < 0. {
@@ -4053,7 +4068,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                     None if longer => { h *= 0.5; continue }
                     None => {
                         if certify { context::count(Count::ProjectionSteps,1) }
-                        probe.project(add(p,scale(t,h)))
+                        on_its_layer(p,add(p,scale(t,h)),h)
                     }
                 };
                 // **one arriving at a corner on a sheet's crease ends there** (#1280): past it the other
@@ -4176,7 +4191,7 @@ pub(crate) fn trace_landing(a: &Surface,b: &Surface,seeds: &[V],known: &mut Know
                 // comes on to it by shorter steps and ends at it. Ended up to a step short, it left
                 // the vertex to a stub of its own, and the hypoid gear's trim, its fan's wall open
                 // along the blank's cylinder, was refused and made twice over
-                if [a,b].iter().any(|s| s.sheet() && dot(s.gradient(p),s.gradient(q)) < 0.) {
+                if turned_about(p,q) {
                     if longer { h *= 0.5; continue }
                     let vertex = vertex_ahead(&edge_seeds,p,t,h0,tol);
                     if vertex.is_some_and(|x| distance(x,p) > 0.25*h0) && h > h0*SHORTEST { h /= 2.; continue }
