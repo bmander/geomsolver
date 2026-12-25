@@ -633,7 +633,11 @@ ROUND  ::= round(r: E)  |  '(' NAME ':=' round(r: E) ')'
 **`->` states that two links share a boundary point; nothing else does.** Threading runs left to
 right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
 
-- `->` alone is a plain corner; `-> tangent` is a corner also tangent there (the regular at-form).
+- `->` alone is a plain corner; `-> tangent` is a corner the walk **runs on** through: it leaves one
+  link in the direction it enters the next (0.273), between a line and an arc or between two arcs,
+  whatever the hints say. A walk that doubles back there, a cusp, is written as a plain corner with
+  the tangency beside it, `k1 -> k2` and `k1 tangent(at: P) k2`, which holds either way (of two
+  arcs `k1 tangent(at: end) k2` says the same at the first one's end, 0.337).
 - The shared point may be named by either side (or both, agreeing) or by neither, and then the
   chain mints it: `(l1 := line) -> (l2 := line)` is two lines and three points.
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
@@ -646,8 +650,7 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
   chain may still say where: `(t := line(p3, k.start)) -> tangent k`.
 - `-> close` seals the loop back to the first link. Links may be anonymous:
   `line -> tangent arc -> tangent line` is a whole contour with no names, `arc -> tangent
-  arc(sense: cw)` turns one way and then the other (0.337: the hint says whether two arcs bend
-  apart or one runs inside the other), and an anonymous link
+  arc(sense: cw)` turns one way and then the other, and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
   (0.219).
 - With no `->`, a bare element keyword is a name (0.239): `p distance(r) axis` relates `p` to the
