@@ -243,7 +243,7 @@ fn a_joint_is_named_as_it_is_written() {
         assert_eq!(said,[want]);
         let mut p = program::to_program(&e.sketch);
         let text = syntax::render_flat(&mut p).unwrap().to_string();
-        let (flat,errors) = crate::common::parse_legacy(&text);
+        let (flat,errors) = crate::common::parse(&text);
         assert!(errors.is_empty(),"{errors:?}\n{text}");
         let again = program::elaborate(&flat);
         assert!(again.ok(),"{:?}\n{text}",again.diags);

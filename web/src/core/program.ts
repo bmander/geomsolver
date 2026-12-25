@@ -615,7 +615,8 @@ export class Document {
 
   /** Rewrite how solid `solid` (its index) is swept, over the same face: an extrusion's
    *  thickness the way it runs (`{ way, thick }`, the core writing `depth:` or `from:`/`to:`), or
-   *  a sweep outright. */
+   *  a sweep outright — one end alone (`{ to }`) moving that end of a prism and keeping the other
+   *  as written. */
   setSweep(solid: number, spec: SweepSpec | { way: Way; thick: string }): Edit {
     return edit(withJson(spec, (p, n) => core().gcs_elab_set_sweep(this.h, solid, p, n)));
   }
