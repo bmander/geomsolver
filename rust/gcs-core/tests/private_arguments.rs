@@ -214,7 +214,8 @@ fn what_the_walk_names_is_not_judged() {
         t := Plate()\n");
     for walk in ["repeat e in [box.near, box.far] { e round(r: 2mm) box.bc }",
                  "ends := [box.near, box.far]\n  repeat e in ends { e round(r: 2mm) box.bc }",
-                 "near := { e | e in box.faces; e == box.near }\n  repeat e in near { e round(r: 2mm) box.bc }"] {
+                 "near := { e | e in box.faces; e == box.near }\n  \
+                  repeat e in near { e round(r: 2mm) box.bc }"] {
         solved(&plate(walk));
     }
 }
