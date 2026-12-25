@@ -8,9 +8,15 @@
 //! settle is halved across its longer way and each half read; a corner of one nearer than the foot
 //! is where Newton's method starts for a nearer one.
 //!
+//! By the foot itself that takes patches as small as the point is near the sheet: along a sheet
+//! whose two rates lean toward one another the coefficient of `uv` is less than nought however flat
+//! it is. There the patch is read by **its convexity** (`convex`): where the coefficients of the
+//! form's second rates say it is convex, it stands nowhere under its tangent plane at the foot.
+//!
 //! The foot is held to a slack, so the halving ends by itself and there is no budget to run out
-//! of: at a patch small enough the distance squared is within the slack all over it. Every answer
-//! is proved.
+//! of: at a patch small enough the distance squared is within the slack all over it. Each reading
+//! is held past the rounding of its own terms (`ROUNDED`), a patch's falling with the patch, so
+//! what rounding might hide is halved and not cleared: every answer is proved.
 use super::{net_settle,Stood,Uv,V};
 use crate::nurbs::{Net,NetIndex};
 use crate::util::space::{distance,norm};
@@ -29,26 +35,96 @@ fn binomials(n: usize) -> Vec<f64> {
     c
 }
 
-/// Whether no point of the patch `q` stands nearer the point asked than `t`: past the plane `t` out
-/// toward its middle pole, all of it, or by the coefficients of `|A|² − t² w²` (each times its two
-/// binomials, which change no sign; `sum` the room they are summed in).
-fn clear(q: &[Lift],[du,dv]: [usize;2],[bu,bv]: [&[f64];2],t: f64,sum: &mut [f64]) -> bool {
-    let w = dv+1;
-    let m = q[(du/2)*w+dv/2];
-    let l = norm([m[0],m[1],m[2]]);
-    if l > 0. && q.iter().all(|a| a[0]*m[0]+a[1]*m[1]+a[2]*m[2] >= t*l*a[3]) { return true }
-    sum.fill(0.);
-    let square = t*t;
-    for x in 0..q.len() {
-        let ((i,j),a) = ((x/w,x%w),q[x]);
-        let c = bu[i]*bv[j];
-        for y in x..q.len() {
-            let ((k,l),b) = ((y/w,y%w),q[y]);
-            let term = a[0]*b[0]+a[1]*b[1]+a[2]*b[2]-square*a[3]*b[3];
-            sum[(i+k)*(2*dv+1)+j+l] += if x == y { 1. } else { 2. }*c*bu[k]*bv[l]*term;
-        }
+/// What a coefficient of `|A|² − t² w²` may stand off by rounding, as a part of the largest square
+/// it is summed from: a few dozen terms, each a few roundings.
+const ROUNDED: f64 = 64.*f64::EPSILON;
+
+/// What the patches of one sheet are read by: its degrees; the binomials of each, and of twice
+/// each; and the room a patch's coefficients and its de Casteljau's steps are worked out in.
+struct Reader {
+    degrees: [usize;2],once: [Vec<f64>;2],twice: [Vec<f64>;2],sum: Vec<f64>,room: Vec<Lift>,
+}
+
+impl Reader {
+    fn new(du: usize,dv: usize) -> Reader {
+        Reader {degrees:[du,dv],once:[du,dv].map(binomials),twice:[2*du,2*dv].map(binomials),
+            sum:vec![0.;(2*du+1)*(2*dv+1)],room:Vec::new()}
     }
-    sum.iter().all(|&s| s >= 0.)
+
+    /// Whether no point of `part` stands nearer the point asked than `t`: past the plane `t` out
+    /// toward its middle pole, all of it; or by the coefficients of `|A|² − t² w²`; or by the
+    /// plane that touches it at its place nearest `foot`, where it is convex.
+    fn clear(&mut self,part: &Part,t: f64,foot: Uv) -> bool {
+        let ([du,dv],q) = (self.degrees,&part.q);
+        let w = dv+1;
+        let m = q[(du/2)*w+dv/2];
+        let l = norm([m[0],m[1],m[2]]);
+        let (square,mut most) = (t*t,0f64);
+        for a in q { most = most.max(a[0]*a[0]+a[1]*a[1]+a[2]*a[2]+square*a[3]*a[3]) }
+        let rounded = ROUNDED*most;
+        // (`rounded` is of a square: the plane's own reading, a length times `l`, rounds alike)
+        let past = |a: &Lift| a[0]*m[0]+a[1]*m[1]+a[2]*m[2]-t*l*a[3] >= rounded;
+        if l > 0. && q.iter().all(past) { return true }
+        let [bu,bv] = &self.once;
+        self.sum.fill(0.);
+        for x in 0..q.len() {
+            let ((i,j),a) = ((x/w,x%w),q[x]);
+            let c = bu[i]*bv[j];
+            for y in x..q.len() {
+                let ((k,l),b) = ((y/w,y%w),q[y]);
+                let term = a[0]*b[0]+a[1]*b[1]+a[2]*b[2]-square*a[3]*b[3];
+                self.sum[(i+k)*(2*dv+1)+j+l] += if x == y { 1. } else { 2. }*c*bu[k]*bv[l]*term;
+            }
+        }
+        let [cu,cv] = &self.twice;
+        for (row,cu) in self.sum.chunks_mut(2*dv+1).zip(cu) {
+            for (s,cv) in row.iter_mut().zip(cv) { *s /= cu*cv }
+        }
+        self.sum.iter().all(|&s| s >= rounded) || self.convex(part,t,foot,rounded)
+    }
+
+    /// Whether `g = |A|² − t² w²`, its coefficients in `sum`, is convex over `part` and nought or
+    /// more by its tangent plane at the place of the patch nearest `foot`. Its second rates lie
+    /// between the least and the most of their own coefficients, the differences of `sum`'s.
+    fn convex(&mut self,part: &Part,t: f64,foot: Uv,rounded: f64) -> bool {
+        let [du,dv] = self.degrees;
+        let (m,n) = (2*du,2*dv);
+        let g = |i: usize,j: usize| self.sum[i*(n+1)+j];
+        let (mu,mv) = (m as f64,n as f64);
+        let (mut uu,mut vv,mut uv) = (f64::INFINITY,f64::INFINITY,0f64);
+        for i in 0..=m { for j in 0..=n {
+            if i+2 <= m { uu = uu.min(g(i,j)-2.*g(i+1,j)+g(i+2,j)) }
+            if j+2 <= n { vv = vv.min(g(i,j)-2.*g(i,j+1)+g(i,j+2)) }
+            if i < m && j < n { uv = uv.max((g(i+1,j+1)-g(i+1,j)-g(i,j+1)+g(i,j)).abs()) }
+        } }
+        let (uu,vv) = (mu*(mu-1.)*(uu-4.*rounded),mv*(mv-1.)*(vv-4.*rounded));
+        let uv = mu*mv*(uv+4.*rounded);
+        if !(uu >= 0. && vv >= 0. && uu*vv >= uv*uv) { return false }
+        let x: Uv = std::array::from_fn(|k| {
+            let [a,z] = part.uv[k];
+            ((foot[k]-a)/(z-a)).clamp(0.,1.)
+        });
+        // de Casteljau's steps to the last two each way: the patch's point there and its two rates
+        let (q,w) = (&mut self.room,dv+1);
+        q.clear();
+        q.extend_from_slice(&part.q);
+        let lerp = |a: Lift,b: Lift,t: f64| -> Lift { std::array::from_fn(|c| (1.-t)*a[c]+t*b[c]) };
+        for i in 0..=du { for l in (2..=dv).rev() { for j in 0..l {
+            q[i*w+j] = lerp(q[i*w+j],q[i*w+j+1],x[1]);
+        } } }
+        for l in (2..=du).rev() { for i in 0..l { for j in 0..2 {
+            q[i*w+j] = lerp(q[i*w+j],q[(i+1)*w+j],x[0]);
+        } } }
+        let (low,high) = (lerp(q[0],q[1],x[1]),lerp(q[w],q[w+1],x[1]));
+        let (left,right) = (lerp(q[0],q[w],x[0]),lerp(q[1],q[w+1],x[0]));
+        let at = lerp(low,high,x[0]);
+        let with = |a: Lift| at[0]*a[0]+at[1]*a[1]+at[2]*a[2]-t*t*at[3]*a[3];
+        let rate = |deg: usize,a: Lift,b: Lift| {
+            2.*deg as f64*with(std::array::from_fn(|c| b[c]-a[c]))
+        };
+        let least = |g: f64,x: f64| (-g*x).min(g*(1.-x));
+        with(at)+least(rate(du,low,high),x[0])+least(rate(dv,left,right),x[1]) >= rounded
+    }
 }
 
 /// `part` halved across the way its poles run longer, by de Casteljau's steps.
@@ -112,8 +188,7 @@ pub(super) fn nearest(net: &Arc<Net>,p: V,found: (f64,Uv),slack: f64) -> Uv {
     let slack = slack.max(rounding);
     let index = crate::nurbs::net_index(net);
     let (degrees,w) = ([n.du,n.dv],n.dv+1);
-    let (bu,bv) = (binomials(n.du),binomials(n.dv));
-    let mut sum = vec![0.;(2*n.du+1)*(2*n.dv+1)];
+    let mut reader = Reader::new(n.du,n.dv);
     let best = std::cell::Cell::new(found);
     let within = || best.get().0-slack;
     let gap = |b: crate::util::bvh::Bounds<3>| {
@@ -126,7 +201,7 @@ pub(super) fn nearest(net: &Arc<Net>,p: V,found: (f64,Uv),slack: f64) -> Uv {
         while let Some(part) = parts.pop() {
             let t = within();
             if t <= 0. { parts.clear(); return }
-            if clear(&part.q,degrees,[&bu,&bv],t,&mut sum) { continue }
+            if reader.clear(&part,t,best.get().1) { continue }
             for (a,i) in [(0,0),(0,n.dv),(n.du,0),(n.du,n.dv)].into_iter().enumerate() {
                 let c = part.q[i.0*w+i.1];
                 if norm([c[0],c[1],c[2]]) >= (best.get().0-rounding)*c[3] { continue }

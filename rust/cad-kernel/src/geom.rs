@@ -41,6 +41,10 @@ pub(crate) const NEAR: f64 = 1e-3;
 const ON_PATCH: f64 = 1e-6;
 /// How near a foot stands to be on a sheet with no more of it searched, as a part of its size.
 const ON_SHEET: f64 = 1e-10;
+/// How near the nearest a sheet's foot is proved to stand (`net_search`, `proved`), as a part of the
+/// sheet's size. (A thousandth, `NEAR`, was every warm start's reach and so the proof's: a point
+/// lying on a tapered thread's wall 11.6 across was given a foot 0.0115 off it.)
+const NEAREST_BY: f64 = 1e-9;
 
 /// The diagonal of a box: the size of what it holds.
 pub(crate) fn diagonal(b: Box3) -> f64 { crate::util::space::distance(b.0,b.1) }
@@ -835,8 +839,8 @@ fn nearer_beside(n: &super::nurbs::Net,p: V,uv: Uv) -> Option<Uv> {
 }
 
 /// The parameters of a B-spline sheet's point nearest `p`: Gauss–Newton from the last foot this
-/// thread found on it where `p` is near the sheet there (within a thousandth of the sheet's size —
-/// off the surface a local foot need not be the nearest); else from the nearest pole's Greville
+/// thread found on it where `p` is on the sheet there (`NEAREST_BY` — off the surface a local foot
+/// need not be the nearest); else from the nearest pole's Greville
 /// parameters (the net of a fitted sheet lies close to it); where that does not settle, from the
 /// nearest of a grid across its knot spans.
 fn net_inverse(net: &std::sync::Arc<super::nurbs::Net>,p: V) -> Uv { net_search(net,p,true) }
@@ -873,10 +877,10 @@ pub(crate) fn run_on_kept(n: &super::nurbs::Net) -> Option<std::sync::Arc<super:
 }
 
 /// `net_inverse`, from the thread's last foot on the sheet and keeping this one (`warmed`), or
-/// **cold: a function of the point alone**. A warm start is kept where its foot stands within a
-/// thousandth of the sheet's size (`NEAR`) of the nearest span's box — the nearest to that, and no
-/// nearer — so on a sheet coming back within that of itself the foot read depends on what was asked
-/// before:
+/// **cold: a function of the point alone**. A warm start is kept where its foot stands within
+/// a billionth of the sheet's size (`NEAREST_BY`) of the nearest span's box — the nearest to that,
+/// and no nearer — so on a sheet coming back within that of itself the foot read depends on what
+/// was asked before:
 /// `Surface::inverse_near`, which takes the whole sheet's foot only where it is strictly nearer than
 /// Newton's from its hint, searches cold (benchy's face #27487, its corner crumpled back within
 /// 9.5e-5 of its corner vertex: the vertex read on itself as one edge's end and on the crumple as
@@ -885,7 +889,8 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
     let n: &super::nurbs::Net = net;
     let key = crate::util::warm::key(&n.kept().own);
     let size = net_size(net);
-    let near = NEAR*size;
+    // (never under the rounding of the coordinates, which no foot is read past)
+    let near = (NEAREST_BY*size).max(1e-12*(1.+norm(p)));
     if let Some(uv) = warmed.then(|| crate::util::warm::found(crate::util::warm::Kind::Net,key,p)).flatten() { return uv }
     let start = if warmed { crate::util::warm::get(crate::util::warm::Kind::Net,key) } else { None };
     // The spans whose boxes stand nearest (each boxed by its Bézier points, `nurbs::net_index`),

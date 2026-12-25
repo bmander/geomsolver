@@ -9,6 +9,7 @@ use cad_kernel::geom::{Curve, Frame, Surface, V};
 use cad_kernel::nurbs::{BSpline, Net};
 use cad_kernel::step_read::geometry::turned;
 use cad_kernel::util::space::{distance, norm};
+use cad_kernel::util::warm::fresh;
 use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 use std::sync::Arc;
 
@@ -351,7 +352,7 @@ fn crumpled(seed: u64, amp: f64, rational: bool, shut: bool) -> Net {
 
 /// **A sheet's foot is the nearest of its feet** (`geom::proved`): of points up to a third of a
 /// sheet's size off it, none is nearer a place of a grid over the sheet than its foot by more
-/// than a thousandth of the sheet's size — sheets crumpled and folded over themselves, rational
+/// than a billionth of the sheet's size — sheets crumpled and folded over themselves, rational
 /// ones, and ones with an edge shut to a point. The first foot settled on inside the domain was
 /// taken, one on another fold: a third of the points by a folded sheet, a fifth of its size off at
 /// the worst.
@@ -378,7 +379,7 @@ fn a_sheets_foot_is_the_nearest_of_its_feet() {
                 let d = distance(n.point(uv[0], uv[1]), p);
                 let near = places.iter().map(|&q| distance(p, q)).fold(f64::INFINITY, f64::min);
                 read += 1;
-                if d > near + 1e-3*size { wrong += 1; }
+                if d > near + SLACK*size { wrong += 1; }
                 worst = worst.max((d - near)/size);
             }
         }
@@ -402,7 +403,10 @@ fn a_foot_is_proved_where_every_place_is_as_near() {
     let _ = s.inverse([f64::NAN, 0., 0.]);
 }
 
-/// The diagonal of the box of `n`'s poles: the size its feet's slack is a thousandth of.
+/// How near the nearest a sheet's foot is proved to stand, as a part of the sheet's size.
+const SLACK: f64 = 1e-9;
+
+/// The diagonal of the box of `n`'s poles: the size its feet's slack is a part of (`SLACK`).
 fn size(n: &Net) -> f64 {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for q in n.poles.iter().flatten() { for k in 0..3 {
@@ -432,10 +436,10 @@ fn a_canals_foot_on_its_collapsed_edge_is_found() {
     let (us, vs) = (x[..nu].to_vec(), x[nu..nu + nv].to_vec());
     let n = Arc::new(Net::of(c[0], c[1], us, vs, poles, Some(weights)));
     let s = Surface::BSpline(Frame::WORLD, n.clone());
-    let slack = 1e-3*size(&n);
+    let slack = SLACK*size(&n);
     let read = |p: V| { let uv = s.inverse(p); distance(n.point(uv[0], uv[1]), p) };
     let d = read([50.68548311526185, 12.780496850444072, 11.183099204664956]);
-    assert!(d <= 20.530922 + slack, "read {d} off, 20.530921 the nearest");
+    assert!(d <= 20.530922, "read {d} off, 20.530921 the nearest");
     let places: Vec<V> = (0..=400).flat_map(|i| (0..=20).map(move |j| (i, j)))
         .map(|(i, j)| n.point(i as f64/400., j as f64/20.)).collect();
     let mut r = numbers(14);
@@ -478,9 +482,47 @@ fn a_foot_along_an_edge_is_not_the_corner() {
     ] {
         n.check().unwrap();
         let near = distance(n.point(at[0], at[1]), p);
-        let slack = 1e-3*size(&n);
+        let slack = SLACK*size(&n);
         let uv = Surface::BSpline(Frame::WORLD, Arc::new(n.clone())).inverse(p);
         let d = distance(n.point(uv[0], uv[1]), p);
         assert!(d <= near + slack, "{p:?} read {d} off at {uv:?}, {near} at {at:?}");
+    }
+}
+
+/// **A point on a sheet is read there** (`geom::proved`): 21 points of ten sheets of the kernel's
+/// own solids and the library's drawings, on them or a hair off, each read from no start and one
+/// after another. A foot within a thousandth of the sheet's size of the nearest was once near
+/// enough, and each was read at another part of its sheet, up to 0.0115 off one 11.6 across that
+/// it lies on. `net_inverse/on_sheets.f64` is all little-endian `f64`: how many sheets; each
+/// sheet's degrees, counts of poles and whether it is rational, its knots, its poles by rows and
+/// their weights; how many points; and each one's sheet, itself, and how far a place found by
+/// searching the whole sheet stands from it.
+#[test]
+fn a_point_on_a_sheet_is_read_there() {
+    let bytes = include_bytes!("net_inverse/on_sheets.f64");
+    let mut x = bytes.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap()));
+    let mut take = |n: usize| -> Vec<f64> { (0..n).map(|_| x.next().unwrap()).collect() };
+    let sheets: Vec<(Arc<Net>, Surface)> = (0..take(1)[0] as usize).map(|_| {
+        let c: Vec<usize> = take(5).iter().map(|&c| c as usize).collect();
+        let (us, vs) = (take(c[2] + c[0] + 1), take(c[3] + c[1] + 1));
+        let rows = take(3*c[2]*c[3]);
+        let poles = rows.chunks(3*c[3]).map(|r| r.chunks(3).map(|q| [q[0], q[1], q[2]]).collect());
+        let poles: Vec<Vec<V>> = poles.collect();
+        let weights = (c[4] == 1)
+            .then(|| take(c[2]*c[3]).chunks(c[3]).map(|r| r.to_vec()).collect());
+        let n = Arc::new(Net::of(c[0], c[1], us, vs, poles, weights));
+        n.check().unwrap();
+        (n.clone(), Surface::BSpline(Frame::WORLD, n))
+    }).collect();
+    let points = take(1)[0] as usize;
+    let points = take(5*points);
+    for cold in [true, false] {
+        for q in points.chunks(5) {
+            let ((n, s), p, near) = (&sheets[q[0] as usize], [q[1], q[2], q[3]], q[4]);
+            let uv = if cold { fresh(|| s.inverse(p)) } else { s.inverse(p) };
+            let d = distance(n.point(uv[0], uv[1]), p);
+            assert!(d <= near + SLACK*size(n),
+                "{p:?} read {d} off, {near} from the sheet, cold {cold}");
+        }
     }
 }

@@ -34,10 +34,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   there: Newton's method came to it and never settled, and a foot elsewhere
   on the sheet was given, one 10.7 mm off. A face gear hobbed by a worm of
   25° flanks is cut, where it was refused.
-- A point's foot on a B-spline sheet is proved the nearest, to a thousandth
+- A point's foot on a B-spline sheet is proved the nearest, to a billionth
   of the sheet's size: on a sheet folded back over itself, or beside an edge
   shut to a point, a foot on another part of it was given, up to a fifth of
-  the sheet's size too far off.
+  the sheet's size too far off, and a point lying on its sheet up to a
+  thousandth.
 
 ## [0.43.0] - 2026-12-25
 

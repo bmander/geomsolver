@@ -719,7 +719,7 @@ past 32 768 items), the very tree one thread grows
 `creased_sheets::a_foot_held_on_a_crease_is_weighed_against_the_sheet_beyond`.
 
 A sheet's foot (`geom::net_search`) is the thread's warm foot, without its spans' boxes searched,
-where that foot stands within a thousandth of the sheet's size of the point — no box is nearer than
+where that foot stands within a billionth of the sheet's size of the point — no box is nearer than
 nought, so the search keeps it anyway — and where the boxes leave a point off the sheet unsettled,
 its nearest poles are read through a tree of them (`query::net_poles`, past 4 096 poles) as the scan
 of every pole reads them, the first in the rows' order among equals
@@ -1011,18 +1011,23 @@ tapered worm's wall was read 10.7 off it, on another part of the wall, the searc
 
 **Gate:** `net_inverse::a_sheets_foot_is_the_nearest_of_its_feet`.
 
-**A sheet's foot is proved the nearest, to a thousandth of the sheet's size** (`geom::net_search`,
-`NEAR`; `geom::proved`): no point of the sheet is nearer the point asked by more, the size the
-diagonal of the box of its poles. Where the foot stands within that of the nearest span's box, the
-box is the proof; elsewhere the spans whose boxes are nearer are read by their Bézier points. A
-patch comes no nearer than `t` where every Bernstein coefficient of `|A|² − t² w²` is nought or
-more, `A` its points about the point asked in homogeneous coordinates and `w` its weight; one they
-do not settle is halved, and Newton's method started from its corners nearer than the foot. The
-slack ends the halving, so there is no budget and no answer unproved (the first foot settled on
-inside the domain was taken: of points by a folded sheet a third were read on another fold, a fifth
-of its size off at the worst, and the Benchy hull's lip round 21.29 off where its collapsed edge is
-20.53). Within the slack a foot may still be another fold's, one of a point on the sheet among them.
-Gates: also `a_canals_foot_on_its_collapsed_edge_is_found`,
+**A sheet's foot is proved the nearest, to a billionth of the sheet's size** (`geom::net_search`,
+`NEAREST_BY`; `geom::proved`), or to the rounding of the coordinates where that is more: no point of
+the sheet is nearer the point asked by more, the size the diagonal of the box of its poles. Where
+the foot stands within that of the nearest span's box, the box is the proof; elsewhere the spans
+whose boxes are nearer are read by their Bézier points. A patch comes no nearer than `t` where every
+Bernstein coefficient of `g = |A|² − t² w²` is nought or more, `A` its points about the point asked
+in homogeneous coordinates and `w` its weight, or where `g` is convex over it and its tangent plane
+at the foot is; one neither settles is halved, and Newton's method started from its corners nearer
+than the foot. Each is held past the rounding of its terms. The slack ends the halving, so there is
+no budget and no answer unproved. **No caller is given a looser one**: a foot decides a side, a
+distance or a seed wherever it is asked.
+
+The first foot settled on inside the domain was taken: of points by a folded sheet a third were read
+on another fold, a fifth of its size off at the worst, and the Benchy hull's lip round 21.29 off
+where its collapsed edge is 20.53. A foot within a thousandth of the sheet's size was then near
+enough, and a point lying on a tapered thread's wall 11.6 across was read 0.0115 off it.
+Gates: also `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
 
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
@@ -1095,8 +1100,8 @@ short of that row, read its foot 0.01 off the true one.
 the `implicit` of `Surface::Offset`; #1161): the thread's last foot on the sheet is kept as a
 point's only where the point stands `d` off it on the side `d` lays the offset, along `S_u × S_v`;
 and where the foot found from the sheet's own warm start stands `d` off on the other side, the
-sheet is searched cold. Both warm starts keep a foot within a thousandth of the sheet's size of the
-nearest, so a point on the offset beside a second layer of the sheet a hair farther, the point on
+sheet is searched cold. Both warm starts kept a foot within a thousandth of the sheet's size of the
+nearest, as an offset's still does, so a point on the offset beside a second layer of the sheet a hair farther, the point on
 that layer's other side, read `2d` off its own offset after a point near that layer. #3DBenchy's
 well walls, each run on past the stem round under the other: a ball's centre on both walls' offsets
 read 1.2 off one of them from a foot along the run-on, the march of the two offsets' meeting stepped
