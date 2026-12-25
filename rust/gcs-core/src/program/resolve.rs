@@ -191,6 +191,16 @@ impl Resolver {
         out
     }
 
+    /// The solids instance `name` declares by a name of its own, `body` of `x.body`: what a
+    /// refusal of the instance itself offers, known before any is built.
+    pub(super) fn solids_in(&self, name: &str) -> Vec<String> {
+        let prefix = format!("{name}.");
+        self.of.iter().filter(|(_, e)| e.kind == EntKind::Solid)
+            .filter_map(|(k, _)| k.strip_prefix(&prefix))
+            .filter(|s| !s.contains('.') && !crate::syntax::hidden(s))
+            .map(str::to_string).collect()
+    }
+
     /// The entity `r` names, its fields followed — `None` for anything else.
     pub(super) fn entity(&self, sk: &Sketch, r: &Ref) -> Option<EntRef> {
         self.operand(sk, r).ok()?.ent()
