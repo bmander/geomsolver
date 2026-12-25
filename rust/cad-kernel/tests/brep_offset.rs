@@ -1114,6 +1114,43 @@ fn a_sheets_slab_ends_at_an_open_face_it_leans_in_over() {
     }
 }
 
+/// **A solid is the same bits on one core as on many** (`Arrangement::meetings`): a frustum of four
+/// sheets for walls with each wall's slab — its sheet run on past its edges and swept from outside
+/// to one within, as `hollow` lays it — cut from it in turn, and the slabs united in turn. Every
+/// solid on the way, built here, on every core, and on a worker of `par::indices` (one thread there,
+/// `par::threads`, as on a machine of one core and in the page), has the same points to the bit.
+/// One thread traced the meetings as they were laid, each search from where the last one ended,
+/// and many traced them ahead from no start: points up to 1.6e-14 apart.
+#[test]
+fn a_solid_is_the_same_bits_on_one_core_as_on_many() {
+    use cad_kernel::geom::Surface;
+    for (top,by,op) in [(4.,[0.2,0.3],Op::Cut),(3.,[0.11,0.17],Op::Union),(5.,[0.2,0.3],Op::Union)] {
+        let b = frustum(top,[true;4]);
+        let slabs: Vec<Brep> = b.faces().iter().filter_map(|f| {
+            let Surface::BSpline(_,n) = &f.surface else { return None };
+            let n = [(0,false),(0,true),(1,false),(1,true)].iter().fold((**n).clone(),|n,&(k,high)| n.run_on(k,high,by[k]).unwrap());
+            Some(normal_sweep(&cad_kernel::build::sheet(n).unwrap(),0,if f.reversed { [-0.25,1.] } else { [-1.,0.25] }).unwrap())
+        }).collect();
+        assert_eq!(slabs.len(),4);
+        let made = || {
+            let (first,rest) = if op == Op::Cut { (&b,&slabs[..]) } else { (&slabs[0],&slabs[1..]) };
+            let mut out = vec![first.clone()];
+            for s in rest { out.push(combined(out.last().unwrap(),s,op,0.).unwrap()); }
+            out
+        };
+        let points = |b: &Brep| -> Vec<V> {
+            b.edges().iter().flat_map(|e| (0..=8).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,b.vertices()))).collect()
+        };
+        let bits = |p: &[V]| p.iter().flatten().map(|x| x.to_bits()).collect::<Vec<u64>>();
+        let (here,there) = (made(),cad_kernel::util::par::indices(2,|_| made()).remove(0));
+        for (k,(x,y)) in here.iter().zip(&there).enumerate() {
+            let (p,q) = (points(x),points(y));
+            let apart = p.iter().zip(&q).map(|(a,b)| cad_kernel::util::space::distance(*a,*b)).fold(0.,f64::max);
+            assert!(bits(&p) == bits(&q),"{top} at its head, slab {k}: {apart:e} apart, of {} faces and {}",x.faces().len(),y.faces().len());
+        }
+    }
+}
+
 /// **A round that ends on a wall offset from a sheet is cut off at it** (`Surface::sheet_net`): the
 /// lens cut across at `x = 3` and shrunk by 1, the crease of its floor and its flat end rounded.
 /// The crease ends on the two sheets' offsets, which lean across it, and the round's piece is the

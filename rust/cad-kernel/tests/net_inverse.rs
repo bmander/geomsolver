@@ -291,3 +291,35 @@ fn a_foot_on_a_sheets_continuation_is_one_or_none() {
         assert!(given > 7000, "size {size}, {d} off: {given} feet of 7749");
     }
 }
+
+/// **A point on a sheet beside a corner it all but folds at is read there** (`geom::net_search`,
+/// `Stood`; #1104). At a corner where the sheet's two rates run along one line, Newton's method comes
+/// to the foot and does not settle: the gap, `7e-11`, is near the coordinates' rounding, a hair of
+/// which turns the next step, and the gap from square. From every start it was thrown away
+/// so, and the first foot settled on inside the domain taken, a local one: a point on a tapered
+/// worm's fitted wall read 10.7 off it, and one by this sheet's corner 1.8 off.
+#[test]
+fn a_point_beside_a_corner_the_sheet_folds_at_is_read_there() {
+    let corner = [44., 7., -4.];
+    let knots = vec![0., 0., 0., 1., 1., 1.];
+    let rows = vec![
+        vec![[40.5, 6., -4.], [41., 11., 2.], [44., 9., -4.]],
+        vec![[42., 7., -4.], [45.5, 7.5, -5.], [50., 6., -5.]],
+        vec![corner, [47., 7., -4.], [50.5, 7.5, -3.5]],
+    ];
+    let n = Arc::new(Net::of(2, 2, knots.clone(), knots, rows, None));
+    n.check().unwrap();
+    let s = Surface::BSpline(Frame::WORLD, n.clone());
+    for (across, along) in [(1e-5, 1e-5), (4e-6, 1e-5)] {
+        let uv = [1. - across, along];
+        let (on, su, sv) = n.d1(uv[0], uv[1]);
+        let m = [su[1]*sv[2]-su[2]*sv[1], su[2]*sv[0]-su[0]*sv[2], su[0]*sv[1]-su[1]*sv[0]];
+        // (off the sheet by what a fitted wall's meeting is, past what its foot may read as on it)
+        let p: V = std::array::from_fn(|i| on[i] + 7e-11*m[i]/norm(m));
+        // after a point far off, the thread's last foot no start near
+        let _ = s.inverse([corner[0], corner[1] + 100., corner[2]]);
+        let read = s.inverse(p);
+        let off = distance(n.point(read[0], read[1]), p);
+        assert!(off <= 1e-9, "the point at {uv:?} read {off:e} off, at {read:?}");
+    }
+}

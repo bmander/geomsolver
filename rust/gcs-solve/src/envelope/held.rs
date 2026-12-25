@@ -925,7 +925,22 @@ fn res<const C: u8>(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
 
 fn jac<const C: u8>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let c = Contact::ALL[C as usize];
-    block_jac(n, v, k, j, c.rows(), |x, kc, out| rows(c, x, kc, out));
+    block_jac(n, v, k, j, c.rows(), None, |x, kc, out| rows(c, x, kc, out));
+}
+
+/// A kernel's Jacobian at the columns `moved` flags alone, one flag a column of each instance: the
+/// rest of `j` is left as it was.
+pub(crate) type MovedJac = fn(n: usize, v: &[f64], k: &[f64], moved: &[bool], j: &mut [f64]);
+
+/// The envelope contact `c`'s (#109).  A contact in a block of a drawing moves its point and its
+/// place, six columns of the thirty its source and its motion's axes give it.
+pub(crate) fn moved_jac(c: Contact) -> MovedJac {
+    match c {
+        Contact::Point => |n, v, k, moved, j| {
+            let c = Contact::Point;
+            block_jac(n, v, k, j, c.rows(), Some(moved), |x, kc, out| rows(c, x, kc, out));
+        },
+    }
 }
 
 /// A kernel's `m` outputs a block over `n` blocks, each written by `rows` over its block's columns
@@ -943,17 +958,32 @@ pub(crate) fn block_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64], m: usize,
     }
 }
 
-/// `block_res`'s Jacobian, exact by forward differentiation, `PASS` columns a pass.
+/// `block_res`'s Jacobian, exact by forward differentiation, `PASS` columns a pass: every column, or
+/// those `moved` flags, the rest left as they were.
 pub(crate) fn block_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64], m: usize,
+                        moved: Option<&[bool]>,
                         rows: impl Fn(&[Dual<PASS>], &[f64], &mut [Dual<PASS>]) -> Option<()>) {
     let (n_par, _) = curve_widths(n, v, k);
     let mut cols = vec![Dual::<PASS>::cst(0.0); n_par];
     let mut out = vec![Dual::<PASS>::cst(0.0); m];
+    let mut instance = 0;
     block_res(n, v, k, j, m * n_par, |x, kc, block| {
-        for start in (0..n_par).step_by(PASS) {
-            seed_pass(&mut cols, x, start);
+        let own = moved.map(|f| &f[n_par * instance..n_par * (instance + 1)]);
+        instance += 1;
+        let wanted: Vec<usize> = (0..n_par).filter(|&q| own.is_none_or(|f| f[q])).collect();
+        for pass in wanted.chunks(PASS) {
+            for (col, &v) in cols.iter_mut().zip(x) {
+                *col = Dual::cst(v);
+            }
+            for (i, &q) in pass.iter().enumerate() {
+                cols[q] = Dual::var(x[q], i);
+            }
             rows(&cols, kc, &mut out)?;
-            scatter_pass(&out, block, start);
+            for (row, val) in out.iter().enumerate() {
+                for (i, &q) in pass.iter().enumerate() {
+                    block[row * n_par + q] = val.g[i];
+                }
+            }
         }
         Some(())
     });

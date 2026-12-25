@@ -789,9 +789,8 @@ b := line(p2, p3)
 /* -- the joint marker: threading stated per joint (spec §6.6) ------------------------------- */
 
 /// **A joint may state several relations**: `-> equal angle(30deg)` is `equal` and `angle`
-/// both, between the two links, at the corner the marker threads.  The marker may stand on
-/// either side of the words or both — `A -> equal -> B` is the joint `A -> equal B` is — and
-/// without a marker the words state their relations and weld nothing.
+/// both, between the two links, at the corner the marker threads.  Without a
+/// marker the words state their relations and weld nothing.
 #[test]
 fn a_joint_states_several_relations() {
     let e = read("use std\nin std.front {\n(A := line) -> equal angle(30deg) (B := line)\n}\n");
@@ -802,11 +801,6 @@ fn a_joint_states_several_relations() {
         e.sketch.children(EntRef::line(1))[0],
         "and the corner still welds"
     );
-
-    // the marker on the far side of the words is the same joint
-    let e = read("use std\nin std.front {\n(A := line) -> equal -> (B := line)\n}\n");
-    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::EqualLength));
-    assert_eq!(e.sketch.points.len(), 3 + STD_POINTS, "threaded: three points, one shared");
 
     // between two names, no marker: the relations, and no weld
     let e = read(
@@ -836,14 +830,39 @@ A equal angle(30deg) B
     };
     assert_eq!(tint("equal"), Some(Tint::Relation));
     assert_eq!(tint("angle"), Some(Tint::Relation));
+}
 
-    // a word standing against the far-side marker is a relation too
-    let src = "use std\nin std.front {\n(A := line) -> equal -> (B := line)\n}\n";
-    let run = highlight(src)
-        .into_iter()
-        .find(|(_, s)| src[s.lo as usize..].starts_with("equal"))
-        .map(|(t, _)| t);
-    assert_eq!(run, Some(Tint::Relation));
+/// **A joint's `->` stands once, before its words** ([0.338], #76).  One after them, alone or as
+/// well, is refused once, at that marker, with what to write — around a word, a word with
+/// arguments, several, a round, and before `close`; and across a line's end, which the words
+/// themselves may still end.
+#[test]
+fn a_joints_marker_stands_once_before_its_words() {
+    let read_errs = |body: &str| {
+        let src = format!("use std\nin std.front {{\n{body}\n}}\n");
+        let (_, errs) = parse(&src);
+        errs.iter().map(|e| (e.span.slice(&src).to_string(), e.message.clone())).collect::<Vec<_>>()
+    };
+    for (old, new, said) in [
+        ("line equal -> line", "line -> equal line", "`-> equal`"),
+        ("line -> equal -> line", "line -> equal line", "`-> equal`"),
+        ("line -> equal ->\nline", "line -> equal\nline", "`-> equal`"),
+        ("line angle(30deg) -> line", "line -> angle(30deg) line", "`-> angle(…)`"),
+        ("line -> equal angle(30deg) -> line", "line -> equal angle(30deg) line",
+         "`-> equal angle(…)`"),
+        ("line -> round(r: 2mm) -> line", "line -> round(r: 2mm) line", "`-> round(…)`"),
+        ("line -> (k := round(r: 2mm)) ->\nline", "line -> (k := round(r: 2mm))\nline",
+         "`-> round(…)`"),
+        ("line -> line -> line -> perpendicular -> close",
+         "line -> line -> line -> perpendicular close", "`-> perpendicular`"),
+        ("line -> line -> line -> round(r: 2mm) -> close",
+         "line -> line -> line -> round(r: 2mm) close", "`-> round(…)`"),
+    ] {
+        let errs = read_errs(old);
+        assert_eq!(errs.len(), 1, "{old}: {errs:?}");
+        assert!(errs[0].0 == "->" && errs[0].1.contains(said), "{old}: {errs:?}");
+        assert_eq!(read_errs(new), [], "{new}");
+    }
 }
 
 /// The retired 0.8 list errors saying what to write, the way `to` does.
