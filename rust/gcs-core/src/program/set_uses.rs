@@ -78,8 +78,9 @@ pub(super) fn settle(cx: &mut Elab<'_>) {
 
 /// **A line's contact with a set starts where the set runs along the line as drawn** (#106), the
 /// nearest it of such places, and what the body makes starts there with it
-/// (`set_trace::beside_line`).  Only a line's contact is differentiated along a line.  Where the line has no plane to read the set in, or the set is no curve there, the middle of the line
-/// the contact was made at stays (`flatten::sets::contact`).
+/// (`set_trace::beside_line`).  Only a line's contact is differentiated along a line.  Where the
+/// line has no plane to read the set in, or the set is no curve there, the middle of the line the
+/// contact was made at stays (`flatten::sets::contact`).
 pub(super) fn start_contacts(cx: &mut Elab<'_>) {
     for i in 0..cx.sk.set_uses.len() {
         let p = cx.sk.set_uses[i].point as usize;
@@ -89,7 +90,8 @@ pub(super) fn start_contacts(cx: &mut Elab<'_>) {
         });
         let Some(line) = line else { continue };
         let [a, b] = [cx.sk.lines[line].p1, cx.sk.lines[line].p2].map(|p| p as usize);
-        let Some(plane) = cx.sk.plane_of(a).filter(|&f| cx.sk.plane_of(b) == Some(f)) else { continue };
+        let plane = cx.sk.plane_of(a).filter(|&f| cx.sk.plane_of(b) == Some(f));
+        let Some(plane) = plane else { continue };
         let [a, b] = [a, b].map(|p| cx.sk.world_point(p));
         let to = crate::set_trace::beside_line(&cx.sk, i, a, crate::space::sub(b, a), plane);
         for (p, v) in to.into_iter().flatten() {

@@ -391,7 +391,9 @@ impl<'s> Local<'s> {
         let moved = stated.iter().any(|c| c.bound.is_some())
             .then(|| RefCell::new(sk.clone_with(Default::default())));
         let from = sk.world_point(q.i());
-        Ok(Local { sk, rows, limits, unknowns, firm, placed, spreads, moves, o, axes, from, moved, size })
+        Ok(Local {
+            sk, rows, limits, unknowns, firm, placed, spreads, moves, o, axes, from, moved, size,
+        })
     }
 
     fn n(&self) -> usize {
