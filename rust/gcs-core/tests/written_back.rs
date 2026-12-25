@@ -6,12 +6,9 @@ use gcs_core::program::elaborate;
 use gcs_core::solve::{solve, SolveOpts};
 use gcs_core::{edit, modules, par, syntax};
 
-/// **A block crosses on from a root a bound refuses**: the shaft drive's pair alone, its kinks'
-/// points scattered.  From this start a kink's block comes to the root two bounds refuse, crossing
-/// either comes to a root the other refuses, and none of the scattered starts reaches the fourth:
-/// it did not solve, where crossing the bound left broken from there comes to it at once.
-#[test]
-fn a_kink_is_found_by_crossing_one_bound_and_then_the_other() {
+/// The shaft drive's pair alone, its kinks' points and every point's place in space scattered by
+/// draw `seed`.
+fn scattered(seed: u32) -> gcs_core::model::Sketch {
     let e = fixtures::unsolved_in_examples("\
 unit mm
 use std
@@ -26,16 +23,39 @@ pair := HypoidPair(pinion_teeth: pinion_teeth, gear_teeth: gear_teeth,
 pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion
 pair.margins.pinion_outer regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion
 ");
-    let mut sk = e.sketch.clone();
-    let mut rng = gcs_core::rng::Rng::new(78);
+    let mut sk = e.sketch;
+    let mut rng = gcs_core::rng::Rng::new(seed);
     for i in gcs_core::system::System::new(&sk).free.clone() {
         let p = &mut sk.params[i as usize];
         if p.name.contains("kink") || p.name.contains("lift") {
             p.value += rng.normal(0.0, 60.0);
         }
     }
-    let r = solve(&mut sk, SolveOpts::default());
+    sk
+}
+
+/// **A block crosses on from a root a bound refuses**: the shaft drive's pair alone, its kinks'
+/// points scattered.  From this start a kink's block comes to the root two bounds refuse, crossing
+/// either comes to a root the other refuses, and none of the scattered starts reaches the fourth:
+/// it did not solve, where crossing the bound left broken from there comes to it at once.
+#[test]
+fn a_kink_is_found_by_crossing_one_bound_and_then_the_other() {
+    let r = solve(&mut scattered(78), SolveOpts::default());
     assert!(r.settled(), "{r:?}");
+}
+
+/// **A block rests on no line of no length**: from each of these starts the block of the pinion's
+/// cone came to a root with its apex and its axis's foot both on `M`, where every row reading the
+/// pitch line's direction or the axis's holds and each bound at zero is at its edge.  It was taken
+/// for the block's, and the mill's, handed a blank turned about nothing, came to none from any
+/// start.
+#[test]
+fn a_block_does_not_rest_on_a_line_of_no_length() {
+    let failed: Vec<_> = [97, 129, 151, 172, 406, 693, 780].into_iter()
+        .map(|seed| (seed, solve(&mut scattered(seed), SolveOpts::default())))
+        .filter(|(_, r)| !r.settled())
+        .collect();
+    assert!(failed.is_empty(), "{failed:?}");
 }
 
 /// **The shaft drive written back solves at every last digit of its pair's hints**: the pressure

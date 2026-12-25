@@ -10,6 +10,7 @@
 //! The order of `KERNELS` **is** the kernel id and is part of the plan ABI.
 
 #[allow(unused_imports)]
+use crate::enclosure::{Ranged, Row};
 use crate::fmath::Det;
 use crate::taylor::{self, Form, Jet};
 /// Kernel ids, in registration order.
@@ -2912,6 +2913,10 @@ pub(crate) trait Num:
     fn sin_cos(self) -> (Self, Self);
     /// The bearing of `(x, y)`, on (−π, π].
     fn atan2(y: Self, x: Self) -> Self;
+    /// Its product by the constant `k`.
+    fn scaled(self, k: f64) -> Self {
+        self * Self::cst(k)
+    }
     /// Whether it carries derivatives at all: a plain number does not, so what is read over one
     /// may skip working them out (a traced flank's frame, #326).
     fn moves(self) -> bool {
@@ -2955,7 +2960,10 @@ impl Num for Jet {
         self.0[0]
     }
     fn sqrt(self) -> Self {
-        if self.0[0] > 0.0 { Jet::sqrt(self) } else { Self::cst(0.0) }
+        if self.0[0] > 0.0 { Jet::sqrt(self) } else { Jet::constant(0.0) }
+    }
+    fn scaled(self, k: f64) -> Self {
+        self * k
     }
     fn sin_cos(self) -> (Self, Self) {
         Jet::sin_cos(self)
@@ -2968,37 +2976,36 @@ impl Num for Jet {
 pub(crate) type V3<T> = [T; 3];
 
 /// Columns `at..at + 3` as a vector.
-fn vec3<T: Num>(v: &[T], at: usize) -> V3<T> {
+fn vec3<T: Row>(v: &[T], at: usize) -> V3<T> {
     [v[at], v[at + 1], v[at + 2]]
 }
 
-fn vsub<T: Num>(a: V3<T>, b: V3<T>) -> V3<T> {
+fn vsub<T: Row>(a: V3<T>, b: V3<T>) -> V3<T> {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn vdot<T: Num>(a: V3<T>, b: V3<T>) -> T {
+fn vdot<T: Row>(a: V3<T>, b: V3<T>) -> T {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn vcross<T: Num>(a: V3<T>, b: V3<T>) -> V3<T> {
+fn vcross<T: Row>(a: V3<T>, b: V3<T>) -> V3<T> {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
 /// The unit vector along `a`; a vector shorter than `MIN_LINE_LEN` is divided by that instead,
 /// as every kernel above guards a degenerate line.
-fn vunit<T: Num>(a: V3<T>) -> V3<T> {
+fn vunit<T: Row>(a: V3<T>) -> V3<T> {
     let l = vlen(a, MIN_LINE_LEN);
     a.map(|x| x / l)
 }
 
 /// `|a|`, floored as the kernels floor a line's length.
-fn vlen<T: Num>(a: V3<T>, floor: f64) -> T {
-    let l = vdot(a, a).sqrt();
-    if l.val() > floor { l } else { T::cst(floor) }
+fn vlen<T: Row>(a: V3<T>, floor: f64) -> T {
+    vdot(a, a).sqrt().floored(floor)
 }
 
 /// The free twin's number `m·a + c`, from its column and constants (m, c).
-fn free_num<T: Num>(a: T, k: &[f64]) -> T {
+fn free_num<T: Row>(a: T, k: &[f64]) -> T {
     a * T::cst(k[0]) + T::cst(k[1])
 }
 
@@ -3013,7 +3020,7 @@ fn free_num<T: Num>(a: T, k: &[f64]) -> T {
  */
 
 /// The frame of a plane over its axes: `û` along `du`, `v̂` what is left of `dv`, `n̂ = û × v̂`.
-fn frame<T: Num>(du: V3<T>, dv: V3<T>) -> (V3<T>, V3<T>, V3<T>) {
+fn frame<T: Row>(du: V3<T>, dv: V3<T>) -> (V3<T>, V3<T>, V3<T>) {
     let u = vunit(du);
     let a = vdot(dv, u);
     let v = vunit(vsub(dv, u.map(|t| t * a)));
@@ -3022,7 +3029,7 @@ fn frame<T: Num>(du: V3<T>, dv: V3<T>) -> (V3<T>, V3<T>, V3<T>) {
 }
 
 /// Three constants from `k[at..at + 3]`, a vector with no gradient.
-fn cst3<T: Num>(k: &[f64], at: usize) -> V3<T> {
+fn cst3<T: Row>(k: &[f64], at: usize) -> V3<T> {
     [T::cst(k[at]), T::cst(k[at + 1]), T::cst(k[at + 2])]
 }
 
@@ -3067,7 +3074,7 @@ fn dual_jac<const N: usize, const R: usize, const C: usize>(
 /// Columns of `lift`: (X, p, o, du, dv) — a hidden point, the point it lifts as drawn in its
 /// plane, and the plane.  `X − (o + p.x·û + p.y·v̂)`: three rows over the hidden point's three
 /// Params, so net nothing.  Degree 1.
-fn lift_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 3] {
+fn lift_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 3] {
     let x = vec3(v, 0);
     let (a, b) = (v[3], v[4]);
     let o = vec3(v, 5);
@@ -3079,7 +3086,7 @@ fn lift_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 3] {
 /// drawn in a spatial frame's three coordinates, and the frame's chart.  `X − (o + p.x·û +
 /// p.y·up + p.z·out)`, up and out read off the two axes as a plane's are: three rows over the
 /// hidden point's three Params, so net nothing.  Degree 1.
-fn chart_lift_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 3] {
+fn chart_lift_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 3] {
     let x = vec3(v, 0);
     let (a, b, c) = (v[3], v[4], v[5]);
     let o = vec3(v, 6);
@@ -3088,13 +3095,13 @@ fn chart_lift_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 3] {
 }
 
 /// Columns of `point_on_plane`: (X, o, du, dv).  `(X − o)·n̂`: a point on a plane in space.
-fn point_on_plane_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn point_on_plane_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     let (_, _, n) = frame(vec3(v, 6), vec3(v, 9));
     [vdot(vsub(vec3(v, 0), vec3(v, 3)), n)]
 }
 
 /// Columns of `line_on_plane`: (A, B, o, du, dv).  Both ends on the plane: two rows.
-fn line_on_plane_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+fn line_on_plane_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
     let o = vec3(v, 6);
     let (_, _, n) = frame(vec3(v, 9), vec3(v, 12));
     [vdot(vsub(vec3(v, 0), o), n), vdot(vsub(vec3(v, 3), o), n)]
@@ -3104,7 +3111,7 @@ fn line_on_plane_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
 /// and its radius, and the plane it is drawn in.  `|X − C| − r` and `n̂·(X − C)`: on the sphere
 /// of the circle's radius about its centre, and on its plane.  The radius row is the magnitude
 /// form, a length like the plane row.  Both degree 1.
-fn point_on_circle3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+fn point_on_circle3_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
     let d = vsub(vec3(v, 0), vec3(v, 3));
     let (_, _, n) = frame(vec3(v, 7), vec3(v, 10));
     [vdot(d, d).sqrt() - v[6], vdot(n, d)]
@@ -3113,7 +3120,7 @@ fn point_on_circle3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
 /// Columns of `project_solved`: (X_A, X_B, du_A, dv_A, du_B, dv_B) — two images' hidden points
 /// and their planes.  `(n̂_A × n̂_B)·(X_A − X_B)`: the projector rule in space, the two images on
 /// one line square to the fold.  Degree 1.
-fn project_solved_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn project_solved_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     let (_, _, na) = frame(vec3(v, 6), vec3(v, 9));
     let (_, _, nb) = frame(vec3(v, 12), vec3(v, 15));
     [vdot(vcross(na, nb), vsub(vec3(v, 0), vec3(v, 3)))]
@@ -3148,32 +3155,32 @@ fn project_jac(n: usize, _v: &[f64], k: &[f64], j: &mut [f64]) {
 
 /// Columns of `ordinate_line`: (p, q, a, b) in one view, K = (D).  `(q − p)·(b − a)/|b − a| − D`:
 /// along the line `a → b` drawn where the points are.
-fn ordinate_line_gap<T: Num>(v: &[T]) -> T {
+fn ordinate_line_gap<T: Row>(v: &[T]) -> T {
     let (px, py, qx, qy) = (v[0], v[1], v[2], v[3]);
     let (ax, ay, bx, by) = (v[4], v[5], v[6], v[7]);
     let t = vunit([bx - ax, by - ay, T::cst(0.0)]);
     (qx - px) * t[0] + (qy - py) * t[1]
 }
 
-fn ordinate_line_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_line_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [ordinate_line_gap(v) - T::cst(k[0])]
 }
 
 /// The free twin's columns: (p, q, a, b, n), K = (m, c) — the number `m·n + c`.
-fn ordinate_line_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_line_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [ordinate_line_gap(v) - free_num(v[8], k)]
 }
 
 /// Columns of `ordinate_space`: (X, Y, A, B), K = (D).  `(Y − X)·(B − A)/|B − A| − D`: how far
 /// `Y` stands from `X` along the line `A → B` in space — a drawn line's lifted ends, or an axis
 /// as the segment from the origin to its direction.
-fn ordinate_space_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_space_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let t = vunit(vsub(vec3(v, 9), vec3(v, 6)));
     [vdot(vsub(vec3(v, 3), vec3(v, 0)), t) - T::cst(k[0])]
 }
 
 /// (X, Y, A, B, n), K = (m, c).
-fn ordinate_space_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_space_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let t = vunit(vsub(vec3(v, 9), vec3(v, 6)));
     let d = free_num(v[12], k);
     [vdot(vsub(vec3(v, 3), vec3(v, 0)), t) - d]
@@ -3183,48 +3190,48 @@ fn ordinate_space_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
 /// stands from a plane's origin along the plane's `û` — `q distance(d, along: u) P` with `q` drawn
 /// in no plane of `P`'s — and `_v` along its `v̂`, `_n` along its normal `n̂`.  Over the plane's
 /// own columns, so its frame is the one its points are drawn in (`dframe`).
-fn ordinate_frame_rows<T: Num>(v: &[T], k: &[f64], axis: usize) -> [T; 1] {
+fn ordinate_frame_rows<T: Row>(v: &[T], k: &[f64], axis: usize) -> [T; 1] {
     let (u, w, n) = frame(vec3(v, 6), vec3(v, 9));
     let t = [u, w, n][axis];
     [vdot(vsub(vec3(v, 0), vec3(v, 3)), t) - T::cst(k[0])]
 }
 
-fn ordinate_frame_u_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_frame_u_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     ordinate_frame_rows(v, k, 0)
 }
 
-fn ordinate_frame_v_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_frame_v_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     ordinate_frame_rows(v, k, 1)
 }
 
-fn ordinate_frame_n_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_frame_n_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     ordinate_frame_rows(v, k, 2)
 }
 
 /// (X, o, du, dv, a), K = (m, c): the number `m·a + c`.
-fn ordinate_frame_free_rows<T: Num>(v: &[T], k: &[f64], axis: usize) -> [T; 1] {
+fn ordinate_frame_free_rows<T: Row>(v: &[T], k: &[f64], axis: usize) -> [T; 1] {
     let (u, w, n) = frame(vec3(v, 6), vec3(v, 9));
     let t = [u, w, n][axis];
     let d = free_num(v[12], k);
     [vdot(vsub(vec3(v, 0), vec3(v, 3)), t) - d]
 }
 
-fn ordinate_frame_u_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_frame_u_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     ordinate_frame_free_rows(v, k, 0)
 }
 
-fn ordinate_frame_v_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_frame_v_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     ordinate_frame_free_rows(v, k, 1)
 }
 
-fn ordinate_frame_n_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn ordinate_frame_n_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     ordinate_frame_free_rows(v, k, 2)
 }
 
 /// Columns of `axis_on_plane`: (a, d, o, du, dv), K = (L) — an axis's place and direction, and the
 /// plane.  `(a − o)·n̂` and `(a + L·d − o)·n̂`: two points on the axis a drawing's extent `L` apart,
 /// each on the plane, so both rows are lengths and weigh alike.  Degree 1.
-fn axis_on_plane_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn axis_on_plane_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let (a, d, o) = (vec3(v, 0), vec3(v, 3), vec3(v, 6));
     let (_, _, n) = frame(vec3(v, 9), vec3(v, 12));
     let l = T::cst(k[0]);
@@ -3236,7 +3243,7 @@ fn axis_on_plane_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
 /// first axis's as it stood when compiled or refreshed, and a drawing's extent.  One line, either
 /// way: `L·(d̂₂ × d̂₁)·e_k`, the second running along the first (the sense free, as `parallel3`'s),
 /// and `((a₂ − a₁) × d̂₁)·e_k`, the second's place on the first.  All four lengths.  Degree 1.
-fn axis_coincident_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
+fn axis_coincident_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 4] {
     let (a1, d1, a2, d2) = (vec3(v, 0), vunit(vec3(v, 3)), vec3(v, 6), vunit(vec3(v, 9)));
     let e = |t: usize| cst3(k, 3 * t);
     let l = T::cst(k[6]);
@@ -3248,7 +3255,7 @@ fn axis_coincident_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
 /// Columns of `line_on_axis`: (A, B, a, d), K = (e₁, e₂) — two directions across the axis as it
 /// stood when compiled or refreshed.  Both ends on the axis's line, `point_on_axis`'s two rows
 /// for each: `((X − a) × d̂)·e_k`.  A line of no length is still on it.  Degree 1.
-fn line_on_axis_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
+fn line_on_axis_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 4] {
     let (p, q, a, d) = (vec3(v, 0), vec3(v, 3), vec3(v, 6), vunit(vec3(v, 9)));
     let e = |t: usize| cst3(k, 3 * t);
     let (wp, wq) = (vcross(vsub(p, a), d), vcross(vsub(q, a), d));
@@ -3271,17 +3278,24 @@ fn line_on_axis_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
 /// where its gradient is wanted and a jet takes none at zero.  Exactly the other way round no axis
 /// is defined: there it is π along `e₁` less `(a × b)/(|a||b|)`, the residual and a gradient a
 /// step leaves that pose by — never a root.
-fn turn_onto<T: Num>(a: V3<T>, b: V3<T>, s: f64, e1: V3<T>) -> V3<T> {
+fn turn_onto<T: Row>(a: V3<T>, b: V3<T>, s: f64, e1: V3<T>) -> V3<T> {
     let b = b.map(|x| x * T::cst(s));
     let x = vcross(a, b);
     let c = vdot(a, b);
     let s2 = vdot(x, x);
-    let f = if c.val() > 0.0 && s2.val() < 1e-4 * c.val() * c.val() {
+    let c2 = |k: f64| T::cst(k) * c * c;
+    let near = match T::cst(0.0).under(c) {
+        Some(true) => s2.under(c2(1e-4)),
+        told => told,
+    };
+    let apart = if near == Some(false) { c2(1e-24).under(s2) } else { near };
+    let (Some(near), Some(apart)) = (near, apart) else { return [T::unknown(); 3] };
+    let f = if near {
         let t = s2 / (c * c);
         let g = T::cst(1.0)
             - t * (T::cst(1.0 / 3.0) - t * (T::cst(1.0 / 5.0) - t * T::cst(1.0 / 7.0)));
         g / c
-    } else if s2.val() > 1e-24 * c.val() * c.val() {
+    } else if apart {
         let r = s2.sqrt();
         T::atan2(r, c) / r
     } else {
@@ -3304,36 +3318,35 @@ fn turn_onto<T: Num>(a: V3<T>, b: V3<T>, s: f64, e1: V3<T>) -> V3<T> {
 /// direction along the axis casts no shadow: each shadow's `|dₚ|² = |d|² − (â·d)²` is floored at
 /// `MIN_LINE_LEN` squared, as `angle_gap_jac` floors `|d|²`, and under it the row reads the half
 /// turn — a residual, never a NaN.
-fn angle_about_gap<T: Num>(v: &[T], theta: T) -> T {
+fn angle_about_gap<T: Row>(v: &[T], theta: T) -> T {
     let (d1, d2) = two_dirs(v);
     let a = vunit(vsub(vec3(v, 15), vec3(v, 12)));
     let (h1, h2) = (vdot(d1, a), vdot(d2, a));
-    let shadow = |d: V3<T>, h: T| {
-        d.iter().map(|x| x.val() * x.val()).sum::<f64>() - h.val() * h.val()
-    };
-    let floor = MIN_LINE_LEN * MIN_LINE_LEN;
-    if shadow(d1, h1) < floor || shadow(d2, h2) < floor {
-        return T::cst(std::f64::consts::PI);
+    let floor = T::cst(MIN_LINE_LEN * MIN_LINE_LEN);
+    let none = |d: V3<T>, h: T| (vdot(d, d) - h * h).under(floor);
+    match (none(d1, h1), none(d2, h2)) {
+        (Some(false), Some(false)) => {}
+        (Some(true), _) | (_, Some(true)) => return T::cst(std::f64::consts::PI),
+        _ => return T::unknown(),
     }
-    let g = T::atan2(vdot(a, vcross(d1, d2)), vdot(d1, d2) - h1 * h2) - theta;
-    g - T::cst(g.val() - wrap_turn(g.val()))
+    (T::bearing(vdot(a, vcross(d1, d2)), vdot(d1, d2) - h1 * h2) - theta).wrapped()
 }
 
 /// Columns of `angle_about`: (A, B, C, D, E, F), K = (θ) — the turn, its sense applied
 /// (`Constraint::consts_on`), a quarter for the sided `perpendicular`.  Degree 0.
-fn angle_about_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn angle_about_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [angle_about_gap(v, T::cst(k[0]))]
 }
 
 /// (A, B, C, D, E, F, a), K = (m, c): the same, θ = m·a + c.
-fn angle_about_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn angle_about_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [angle_about_gap(v, free_num(v[18], k))]
 }
 
 /// Columns of `parallel3_sensed`: (A, B, C, D), K = (e₁, e₂, s) — `parallel3`'s, and the sense.
 /// `turn(a, s·b)·e_k`: the angle from the first direction to the second, run the way `s` says,
 /// across the first.  Degree 0.
-fn parallel3_sensed_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn parallel3_sensed_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let (a, b) = two_dirs(v);
     let w = turn_onto(a, b, k[6], cst3(k, 0));
     [vdot(w, cst3(k, 0)), vdot(w, cst3(k, 3))]
@@ -3342,7 +3355,7 @@ fn parallel3_sensed_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
 /// Columns of `axis_coincident_sensed`: (a₁, d₁, a₂, d₂), K = (e₁, e₂, L, s) —
 /// `axis_coincident`'s, and the sense.  Its turn rows are `L·turn(d₁, s·d₂)·e_k`, its offset
 /// rows `axis_coincident`'s.  All four lengths.  Degree 1.
-fn axis_coincident_sensed_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
+fn axis_coincident_sensed_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 4] {
     let (a1, d1, a2, d2) = (vec3(v, 0), vunit(vec3(v, 3)), vec3(v, 6), vec3(v, 9));
     let e = |t: usize| cst3(k, 3 * t);
     let l = T::cst(k[6]);
@@ -3355,7 +3368,7 @@ fn axis_coincident_sensed_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
 /// sense.  `A` on the axis, `point_on_axis`'s two rows, and the line running along it the way `s`
 /// says, `|B − A|·turn(d, s·(B − A))·e_k`: where `B` is on the axis that is `B`'s two rows to
 /// first order, and a line of no length is still on it.  Degree 1.
-fn line_on_axis_sensed_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
+fn line_on_axis_sensed_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 4] {
     let (p, q, a, d) = (vec3(v, 0), vec3(v, 3), vec3(v, 6), vec3(v, 9));
     let [r0, r1] = across(vsub(p, a), d, k);
     let run = vsub(q, p);
@@ -3373,7 +3386,7 @@ fn line_on_axis_sensed_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
 
 /// Columns of `point_along_line` (`D` = 2) and `point_along_line3` (`D` = 3, hidden points):
 /// (p, a, b, t).  `p − (a + t·(b − a))`.  Degree 1.
-fn point_along_line_rows<T: Num, const D: usize>(v: &[T], _k: &[f64]) -> [T; D] {
+fn point_along_line_rows<T: Row, const D: usize>(v: &[T], _k: &[f64]) -> [T; D] {
     let t = v[3 * D];
     std::array::from_fn(|c| v[c] - (v[D + c] + t * (v[2 * D + c] - v[D + c])))
 }
@@ -3381,17 +3394,16 @@ fn point_along_line_rows<T: Num, const D: usize>(v: &[T], _k: &[f64]) -> [T; D] 
 /// An arc's start bearing about its centre and its sweep counter-clockwise to its end, in
 /// (0, 2π] — the reading `Sketch::arc_angles` takes — from its centre, start and end, six
 /// columns.  The arc's length (`taylor.rs`) and a fraction of its turn read it so.
-pub(crate) fn arc_bearings<T: Num>(v: &[T]) -> (T, T) {
-    const TURN: f64 = 2.0 * std::f64::consts::PI;
-    let a = T::atan2(v[3] - v[1], v[2] - v[0]);
-    let sweep = T::atan2(v[5] - v[1], v[4] - v[0]) - a;
-    (a, if sweep.val() <= 0.0 { sweep + T::cst(TURN) } else { sweep })
+pub(crate) fn arc_bearings<T: Row>(v: &[T]) -> (T, T) {
+    let a = T::bearing(v[3] - v[1], v[2] - v[0]);
+    let sweep = T::bearing(v[5] - v[1], v[4] - v[0]) - a;
+    (a, sweep.swept())
 }
 
 /// `r·(cos φ, sin φ)`, φ the bearing `t` of the way round the arc whose centre, start and end are
 /// `v`'s six columns — from its end where `back` is 1: an arc said to turn clockwise is drawn
 /// from its end (`Sketch::reversed`, #573), and its fraction runs from the start written.
-fn along_arc<T: Num>(v: &[T], r: T, t: T, back: f64) -> (T, T) {
+fn along_arc<T: Row>(v: &[T], r: T, t: T, back: f64) -> (T, T) {
     let (a, sweep) = arc_bearings(v);
     let t = if back != 0.0 { T::cst(1.0) - t } else { t };
     let (s, c) = (a + t * sweep).sin_cos();
@@ -3401,16 +3413,16 @@ fn along_arc<T: Num>(v: &[T], r: T, t: T, back: f64) -> (T, T) {
 /// Columns of `point_along_arc`: (p, c, s, e, r, t), K = (back) — the point, the arc's centre,
 /// start and end, its radius, and the fraction, read from the end where `back` is 1.  `p − (c +
 /// r·(cos φ, sin φ))`, φ the bearing `t` of the way round.  Degree 1.
-fn point_along_arc_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn point_along_arc_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let (x, y) = along_arc(&v[2..8], v[8], v[9], k[0]);
     [v[0] - (v[2] + x), v[1] - (v[3] + y)]
 }
 
-fn point_along_line_2<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn point_along_line_2<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     point_along_line_rows::<T, 2>(v, k)
 }
 
-fn point_along_line_3<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
+fn point_along_line_3<T: Row>(v: &[T], k: &[f64]) -> [T; 3] {
     point_along_line_rows::<T, 3>(v, k)
 }
 
@@ -3418,7 +3430,7 @@ fn point_along_line_3<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
 /// point, the centre's, the radius, the arc's plane's axes, then the centre, start and end as
 /// drawn in it and the fraction.  `X − (C + r·(cos φ û + sin φ v̂))`, φ read in the plane as
 /// `point_along_arc` reads it.  Degree 1.
-fn point_along_arc3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
+fn point_along_arc3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 3] {
     let (x, c3) = (vec3(v, 0), vec3(v, 3));
     let (u, w, _) = frame(vec3(v, 7), vec3(v, 10));
     let (cs, sn) = along_arc(&v[13..19], v[6], v[19], k[0]);
@@ -3431,7 +3443,7 @@ fn point_along_arc3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
 /// direction (floored at `MIN_LINE_LEN`), and `n̂` the plane's normal: the line runs square to
 /// the radius there and in the round's plane — a line in space touching a circle or an arc, its
 /// ends drawn anywhere (#521).  Degree 0.
-fn tangent_circle_at3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+fn tangent_circle_at3_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
     let r = vunit(vsub(vec3(v, 0), vec3(v, 3)));
     let d = vunit(vsub(vec3(v, 9), vec3(v, 6)));
     let (_, _, n) = frame(vec3(v, 12), vec3(v, 15));
@@ -3443,7 +3455,7 @@ fn tangent_circle_at3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
 /// the line in the round's plane, then `((B − A) × (C − A))·n̂ / |B − A| − side·r`: the centre a
 /// radius from the line, on the side `side` names looking down `n̂` — `tangent_line_circle` in the
 /// round's own plane, wherever the line's ends are drawn.  Degree 1.
-fn tangent_line_circle3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
+fn tangent_line_circle3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 3] {
     let (a, b, c) = (vec3(v, 0), vec3(v, 3), vec3(v, 6));
     let (_, _, n) = frame(vec3(v, 10), vec3(v, 13));
     let d = vsub(b, a);
@@ -3454,7 +3466,7 @@ fn tangent_line_circle3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
 /// Columns of `developed_length`: (f, g), the home ruling's ends drawn in the plane a
 /// development is laid in, K = (L), the panel's home ruling's length as the drawing stands
 /// (#645).  `|g − f| − L`: the image as long as the ruling.  Degree 1.
-fn developed_length_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn developed_length_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let (dx, dy) = (v[2] - v[0], v[3] - v[1]);
     [(dx * dx + dy * dy).sqrt() - T::cst(k[0])]
 }
@@ -3463,7 +3475,7 @@ fn developed_length_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
 /// the line's ends', the plane's origin and axes (#645).  `(M − O)·n̂` and `n̂·(B − A)`: the
 /// plane through the point holding the line's direction — a plane touching a straight path, at
 /// any point of it or its end.  Degree 1.
-fn plane_tangent_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+fn plane_tangent_line_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
     let (_, _, n) = frame(vec3(v, 12), vec3(v, 15));
     let (m, o) = (vec3(v, 0), vec3(v, 9));
     [vdot(vsub(m, o), n), vdot(n, vsub(vec3(v, 6), vec3(v, 3)))]
@@ -3473,7 +3485,7 @@ fn plane_tangent_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
 /// point, the round's centre's, the plane's origin and axes, the round's plane's axes (#645).
 /// `(M − O)·n̂` and `n̂·(k̂ × (M − C))`: the plane through the point holding the round's tangent
 /// there, square to its radius in its own plane.  Degree 1.
-fn plane_tangent_round_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+fn plane_tangent_round_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
     let (_, _, n) = frame(vec3(v, 9), vec3(v, 12));
     let (_, _, k) = frame(vec3(v, 15), vec3(v, 18));
     let (m, c, o) = (vec3(v, 0), vec3(v, 3), vec3(v, 6));
@@ -3486,7 +3498,7 @@ fn plane_tangent_round_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
 /// λ·b̂)·ℓ`, `â` along the link in, `b̂` along the link out, `ℓ` their mean length: a plane through
 /// the corner holding a direction between its two one-sided tangents — it *supports* the path
 /// there.  Degree 1.
-fn plane_supports_corner_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+fn plane_supports_corner_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
     let (_, _, n) = frame(vec3(v, 12), vec3(v, 15));
     let (j, a, b, o, lam) = (vec3(v, 0), vec3(v, 3), vec3(v, 6), vec3(v, 9), v[18]);
     let (into, out) = (vsub(j, a), vsub(b, j));
@@ -3499,7 +3511,7 @@ fn plane_supports_corner_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
 /// Columns of `line_fraction`: (P, A, B) — a point's hidden point and a line's ends', K = (c)
 /// (#645).  `(P − A)·(B − A) / |B − A|² − c`: where the point stands along the line, a fraction
 /// of its run — what a contact over an interval (`coincident(t in (0, 1))`) bounds.  Degree 0.
-fn line_fraction_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn line_fraction_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let (p, a, b) = (vec3(v, 0), vec3(v, 3), vec3(v, 6));
     let d = vsub(b, a);
     let l = vlen(d, MIN_LINE_LEN);
@@ -3507,7 +3519,7 @@ fn line_fraction_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
 }
 
 /// Columns of `line_fraction_free`: (P, A, B, a), K = (m, c): `line_fraction` against `m·a + c`.
-fn line_fraction_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn line_fraction_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let [r] = line_fraction_rows(&v[..9], &[0.0]);
     [r - free_num(v[9], k)]
 }
@@ -3519,8 +3531,7 @@ fn line_fraction_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
 /// over an interval of an arc (`coincident(t in (0, 1))`) bounds.  An arc drawn from its end
 /// (`along_arc`'s `back`) is read from the other side of its plane: its ends change places, and
 /// its axes.  Degree 0.
-fn arc_fraction_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
-    const TURN: f64 = 2.0 * std::f64::consts::PI;
+fn arc_fraction_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let (u, w, _) = frame(vec3(v, 12), vec3(v, 15));
     let c = vec3(v, 3);
     let seen = |i: usize| {
@@ -3530,31 +3541,30 @@ fn arc_fraction_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
     let ((px, py), (sx, sy), (ex, ey)) = (seen(0), seen(6), seen(9));
     let o = T::cst(0.0);
     let (a, sweep) = arc_bearings(&[o, o, sx, sy, ex, ey]);
-    let off = T::atan2(py, px) - (a + T::cst(0.5) * sweep);
-    let off = off - T::cst(TURN * (off.val() / TURN).round());
+    let off = (T::bearing(py, px) - (a + T::cst(0.5) * sweep)).wrapped();
     [off / sweep + T::cst(0.5) - T::cst(k[0])]
 }
 
 /// Columns of `arc_fraction_free`: `arc_fraction`'s and the unknown, K = (m, c).
-fn arc_fraction_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn arc_fraction_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let [r] = arc_fraction_rows(&v[..18], &[0.0]);
     [r - free_num(v[18], k)]
 }
 
 /// Columns of `curve_place`: (t), K = (c) — where a contact stands along its curve, in the curve's
 /// own parameter (#109).  Degree 0.
-fn curve_place_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn curve_place_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [v[0] - T::cst(k[0])]
 }
 
 /// Columns of `curve_place_free`: (t, a), K = (m, c).
-fn curve_place_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn curve_place_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [v[0] - free_num(v[1], k)]
 }
 
 /// How far a point stands out from the axis through `a` along the unit `u`, as a vector square to
 /// it, and how far along it.
-fn about_axis<T: Num>(p: V3<T>, a: V3<T>, u: V3<T>) -> (V3<T>, T) {
+fn about_axis<T: Row>(p: V3<T>, a: V3<T>, u: V3<T>) -> (V3<T>, T) {
     let x = vsub(p, a);
     let h = vdot(x, u);
     ([0, 1, 2].map(|k| x[k] - h * u[k]), h)
@@ -3567,7 +3577,7 @@ fn about_axis<T: Num>(p: V3<T>, a: V3<T>, u: V3<T>) -> (V3<T>, T) {
 /// a cone, a cylinder where the edge runs along the axis, a plane where it is square to it.  The
 /// ends' ρ is read along the direction the edge stands out in, so an end on the axis (a cone's
 /// tip) moves as any other does.  Degree 1.
-fn point_on_turned_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn point_on_turned_line_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     let u = vunit(vsub(vec3(v, 9), vec3(v, 6)));
     let a = vec3(v, 3);
     let (p, h) = about_axis(vec3(v, 0), a, u);
@@ -3581,7 +3591,7 @@ fn point_on_turned_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
 /// Columns of `point_on_turned_round`: (P, A, D₀, D₁, C, r) — the point, the axis as
 /// `point_on_turned_line` reads it, the round's centre and its radius (#373).
 /// `√((ρ − ρ_c)² + (h − h_c)²) − r`: a torus, a sphere where the centre is on the axis.  Degree 1.
-fn point_on_turned_round_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn point_on_turned_round_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     let u = vunit(vsub(vec3(v, 9), vec3(v, 6)));
     let a = vec3(v, 3);
     let ((p, h), (c, hc)) = (about_axis(vec3(v, 0), a, u), about_axis(vec3(v, 12), a, u));
@@ -3590,7 +3600,7 @@ fn point_on_turned_round_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
 }
 
 /// Columns of `axis_parallel_plane`: (d, du, dv).  `d̂·n̂`: square to the plane's normal.  Degree 0.
-fn axis_parallel_plane_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn axis_parallel_plane_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     let (_, _, n) = frame(vec3(v, 3), vec3(v, 6));
     [vdot(vunit(vec3(v, 0)), n)]
 }
@@ -3598,7 +3608,7 @@ fn axis_parallel_plane_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
 /// Columns of `axis_perpendicular_plane`: (d, du, dv), K = (e₁, e₂) — two directions across the
 /// plane's normal as it stood when compiled or refreshed, `parallel3`'s device.
 /// `(d̂ × n̂)·e_k`: along the normal, either way.  Degree 0.
-fn axis_perpendicular_plane_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn axis_perpendicular_plane_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let (_, _, n) = frame(vec3(v, 3), vec3(v, 6));
     let x = vcross(vunit(vec3(v, 0)), n);
     let e = |t: usize| cst3(k, 3 * t);
@@ -3608,7 +3618,7 @@ fn axis_perpendicular_plane_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
 /// Columns of `line_perpendicular_plane`: (A, B, du, dv), K = (e₁, e₂) — the line's ends' hidden
 /// points, the plane's axes, and `axis_perpendicular_plane`'s two directions across its normal.
 /// `((B − A)^ × n̂)·e_k`: the line along the normal, either way.  Degree 0.
-fn line_perpendicular_plane_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn line_perpendicular_plane_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let (_, _, n) = frame(vec3(v, 6), vec3(v, 9));
     let x = vcross(vunit(vsub(vec3(v, 3), vec3(v, 0))), n);
     let e = |t: usize| cst3(k, 3 * t);
@@ -3618,7 +3628,7 @@ fn line_perpendicular_plane_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
 /// Columns of `plane_parallel`: (du_P, dv_P, du_Q, dv_Q), K = (e₁, e₂), two directions across
 /// `P`'s normal as it stood when compiled or refreshed.  `(n̂_Q × n̂_P)·e_k`: the normals alike,
 /// either way.  Degree 0.
-fn plane_parallel_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn plane_parallel_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let (_, _, np) = frame(vec3(v, 0), vec3(v, 3));
     let (_, _, nq) = frame(vec3(v, 6), vec3(v, 9));
     let x = vcross(nq, np);
@@ -3628,13 +3638,13 @@ fn plane_parallel_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
 
 /// Columns of `plane_distance`: (o_P, du_P, dv_P, o_Q), K = (D).  `(o_Q − o_P)·n̂_P − D`: how far
 /// `Q`'s origin stands along `P`'s normal.  Degree 1.
-fn plane_distance_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn plane_distance_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let (_, _, n) = frame(vec3(v, 3), vec3(v, 6));
     [vdot(vsub(vec3(v, 9), vec3(v, 0)), n) - T::cst(k[0])]
 }
 
 /// (o_P, du_P, dv_P, o_Q, a), K = (m, c): the gap `m·a + c`.
-fn plane_distance_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn plane_distance_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let (_, _, n) = frame(vec3(v, 3), vec3(v, 6));
     let d = free_num(v[12], k);
     [vdot(vsub(vec3(v, 9), vec3(v, 0)), n) - d]
@@ -3646,90 +3656,90 @@ fn plane_distance_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
  * here over `Num`, once, as the Taylor form a body's derivative row reads (`taylor.rs`,
  * `kernels::dual_kernel`).  `tests/taylor.rs` holds every form to its kernel. */
 
-fn distance3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn distance3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let d = vsub(vec3(v, 0), vec3(v, 3));
-    [vdot(d, d) - T::cst(k[0] * k[0])]
+    [vdot(d, d) - T::cst(k[0]) * T::cst(k[0])]
 }
 
-fn distance3_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn distance3_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let d = vsub(vec3(v, 0), vec3(v, 3));
     let n = free_num(v[6], k);
     [vdot(d, d) - n * n]
 }
 
-fn point_line3_gap_of<T: Num>(v: &[T]) -> T {
+fn point_line3_gap_of<T: Row>(v: &[T]) -> T {
     let (w, e) = (vsub(vec3(v, 0), vec3(v, 3)), vsub(vec3(v, 6), vec3(v, 3)));
     vlen(vcross(w, e), 0.0) / vlen(e, MIN_LINE_LEN)
 }
 
-fn point_line3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn point_line3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [point_line3_gap_of(v) - T::cst(k[0])]
 }
 
-fn point_line3_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn point_line3_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [point_line3_gap_of(v) - free_num(v[9], k)]
 }
 
-fn skew_gap_of<T: Num>(v: &[T]) -> T {
+fn skew_gap_of<T: Row>(v: &[T]) -> T {
     let (a, b, c, d) = (vec3(v, 0), vec3(v, 3), vec3(v, 6), vec3(v, 9));
     let m = vcross(vsub(b, a), vsub(d, c));
     vdot(m, vsub(c, a)) / vlen(m, MIN_LINE_LEN * MIN_LINE_LEN)
 }
 
 /// The gap a skew distance compares: signed where `pinned`, its magnitude where not.
-fn skew_reading<T: Num>(v: &[T], pinned: f64) -> T {
+fn skew_reading<T: Row>(v: &[T], pinned: f64) -> T {
     let s = skew_gap_of(v);
-    if pinned == 0.0 && s.val() < 0.0 { T::cst(0.0) - s } else { s }
+    if pinned == 0.0 { s.magnitude() } else { s }
 }
 
-fn line_line3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn line_line3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [skew_reading(v, k[1]) - T::cst(k[0])]
 }
 
-fn line_line3_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn line_line3_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [skew_reading(v, k[2]) - free_num(v[12], k)]
 }
 
 /// The two lines' directions, (B − A, D − C).
-fn two_dirs<T: Num>(v: &[T]) -> (V3<T>, V3<T>) {
+fn two_dirs<T: Row>(v: &[T]) -> (V3<T>, V3<T>) {
     (vsub(vec3(v, 3), vec3(v, 0)), vsub(vec3(v, 9), vec3(v, 6)))
 }
 
-fn cos3_of<T: Num>(v: &[T]) -> T {
+fn cos3_of<T: Row>(v: &[T]) -> T {
     let (a, b) = two_dirs(v);
     vdot(a, b) / (vlen(a, MIN_LINE_LEN) * vlen(b, MIN_LINE_LEN))
 }
 
-fn angle3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
-    [cos3_of(v) - T::cst(k[0].dcos())]
+fn angle3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
+    [cos3_of(v) - T::cst(k[0]).cos()]
 }
 
-fn angle3_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn angle3_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [cos3_of(v) - free_num(v[12], k).cos()]
 }
 
-fn perpendicular3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn perpendicular3_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     [cos3_of(v)]
 }
 
-fn parallel3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn parallel3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let (a, b) = two_dirs(v);
     let p = vlen(a, MIN_LINE_LEN) * vlen(b, MIN_LINE_LEN);
     let x = vcross(a, b);
     [vdot(x, cst3(k, 0)) / p, vdot(x, cst3(k, 3)) / p]
 }
 
-fn axis_unit_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn axis_unit_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     let d = vec3(v, 0);
     [vdot(d, d) - T::cst(1.0)]
 }
 
-fn axis_foot_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn axis_foot_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     [vdot(vec3(v, 0), vec3(v, 3))]
 }
 
 /// `((X − a) × e)·e_k / |e|`, the two components across a line of a point on it.
-fn across<T: Num>(w: V3<T>, e: V3<T>, k: &[f64]) -> [T; 2] {
+fn across<T: Row>(w: V3<T>, e: V3<T>, k: &[f64]) -> [T; 2] {
     let le = vlen(e, MIN_LINE_LEN);
     let c = vcross(w, e);
     [vdot(c, cst3(k, 0)) / le, vdot(c, cst3(k, 3)) / le]
@@ -3737,31 +3747,31 @@ fn across<T: Num>(w: V3<T>, e: V3<T>, k: &[f64]) -> [T; 2] {
 
 /// Columns of `point_axis_distance`: (X, a, d), K = (r): `point_line3` over an axis, whose direction
 /// is `d` itself and not `B − A`: `|(X − a) × d| / |d| − r`, a length, degree 1.
-fn point_axis_distance_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn point_axis_distance_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [point_axis_gap(v) - T::cst(k[0])]
 }
 
 /// (X, a, d, b), K = (m, c): the same, r = m·b + c.
-fn point_axis_distance_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn point_axis_distance_free_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     [point_axis_gap(v) - free_num(v[9], k)]
 }
 
-fn point_axis_gap<T: Num>(v: &[T]) -> T {
+fn point_axis_gap<T: Row>(v: &[T]) -> T {
     let (w, e) = (vsub(vec3(v, 0), vec3(v, 3)), vec3(v, 6));
     vlen(vcross(w, e), 0.0) / vlen(e, MIN_LINE_LEN)
 }
 
-fn point_on_axis_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn point_on_axis_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     across(vsub(vec3(v, 0), vec3(v, 3)), vec3(v, 6), k)
 }
 
-fn point_on_line3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn point_on_line3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     across(vsub(vec3(v, 0), vec3(v, 3)), vsub(vec3(v, 6), vec3(v, 3)), k)
 }
 
 /// Columns of `line_on_line`: (A, B, P, Q), two numbers each: how far each end of the second line
 /// stands from the first's infinite extension, `point_on_line`'s row for each.
-fn line_on_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+fn line_on_line_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
     let at = |i: usize| [v[2 * i], v[2 * i + 1], T::cst(0.0)];
     let e = vsub(at(1), at(0));
     let le = vlen(e, MIN_LINE_LEN);
@@ -3770,24 +3780,24 @@ fn line_on_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
 
 /// Columns of `line_on_line3`: (A, B, P, Q), K = (e₁, e₂) across the first line as it stood when
 /// compiled or refreshed: `point_on_line3`'s two rows for each end of the second.
-fn line_on_line3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
+fn line_on_line3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 4] {
     let (a, e) = (vec3(v, 0), vsub(vec3(v, 3), vec3(v, 0)));
     let [p0, p1] = across(vsub(vec3(v, 6), a), e, k);
     let [q0, q1] = across(vsub(vec3(v, 9), a), e, k);
     [p0, p1, q0, q1]
 }
 
-fn equal_length3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn equal_length3_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     let (a, b) = two_dirs(v);
     [vdot(a, a) - vdot(b, b)]
 }
 
 /// `Q + P − 2F`, `F` the foot of `P` on the line through `a` along `e`: `Q` is `P` turned half
 /// way round the line.  No line where `e` is zero.
-fn half_turn<T: Num>(p: V3<T>, q: V3<T>, a: V3<T>, e: V3<T>) -> [T; 3] {
+fn half_turn<T: Row>(p: V3<T>, q: V3<T>, a: V3<T>, e: V3<T>) -> [T; 3] {
     let le = vdot(e, e).sqrt();
-    if le.val() == 0.0 {
-        return [T::cst(f64::NAN); 3];
+    if le.nought() {
+        return [T::unknown(); 3];
     }
     let eh = e.map(|t| t / le);
     let s = vdot(vsub(p, a), eh);
@@ -3795,14 +3805,14 @@ fn half_turn<T: Num>(p: V3<T>, q: V3<T>, a: V3<T>, e: V3<T>) -> [T; 3] {
     [0, 1, 2].map(|t| q[t] + p[t] - two * a[t] - two * s * eh[t])
 }
 
-fn symmetric3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 3] {
+fn symmetric3_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 3] {
     let a = vec3(v, 6);
     half_turn(vec3(v, 0), vec3(v, 3), a, vsub(vec3(v, 9), a))
 }
 
 /// Columns of `symmetric_axis`: (P, Q, a, d) — `symmetric3` over an axis, whose line is its place
 /// `a` and direction `d` rather than a drawn line's ends.  Three rows, degree 1.
-fn symmetric_axis_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 3] {
+fn symmetric_axis_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 3] {
     half_turn(vec3(v, 0), vec3(v, 3), vec3(v, 6), vec3(v, 9))
 }
 
@@ -3810,11 +3820,10 @@ fn symmetric_axis_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 3] {
 /// `(p − a) × (p − b) / |p − b|`: how far the radius of the first to `p` runs along the second's
 /// tangent there, `tangent_arc_line`'s statement with the other round's tangent for the line — a
 /// signed distance, nil where the two centres and `p` are on one line, inside or out.  Degree 1.
-fn tangent_circles_at_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+fn tangent_circles_at_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
     let (p, a, b) = (vec2(v, 0), vec2(v, 2), vec2(v, 4));
     let (u, w) = (sub2(p, a), sub2(p, b));
-    let l = dot2(w, w).sqrt();
-    let l = if l.val() > MIN_LINE_LEN { l } else { T::cst(MIN_LINE_LEN) };
+    let l = dot2(w, w).sqrt().floored(MIN_LINE_LEN);
     [(u[0] * w[1] - u[1] * w[0]) / l]
 }
 
@@ -3830,26 +3839,26 @@ fn tangent_circles_at_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
  */
 
 /// The 2D cross product `a × b`.
-fn cross2<T: Num>(a: [T; 2], b: [T; 2]) -> T {
+fn cross2<T: Row>(a: [T; 2], b: [T; 2]) -> T {
     a[0] * b[1] - a[1] * b[0]
 }
 
 /// Columns `at..at + 2` as a point of a page.
-fn vec2<T: Num>(v: &[T], at: usize) -> [T; 2] {
+fn vec2<T: Row>(v: &[T], at: usize) -> [T; 2] {
     [v[at], v[at + 1]]
 }
 
-fn sub2<T: Num>(a: [T; 2], b: [T; 2]) -> [T; 2] {
+fn sub2<T: Row>(a: [T; 2], b: [T; 2]) -> [T; 2] {
     [a[0] - b[0], a[1] - b[1]]
 }
 
-fn dot2<T: Num>(a: [T; 2], b: [T; 2]) -> T {
+fn dot2<T: Row>(a: [T; 2], b: [T; 2]) -> T {
     a[0] * b[0] + a[1] * b[1]
 }
 
 /// `q − (a + i·(b − a) + j·(c − a))`, the two rows a mapped point leaves, `e` and `f` the target
 /// frame's sides.
-fn mapped_gap<T: Num>(q: [T; 2], a: [T; 2], e: [T; 2], f: [T; 2], i: T, j: T) -> [T; 2] {
+fn mapped_gap<T: Row>(q: [T; 2], a: [T; 2], e: [T; 2], f: [T; 2], i: T, j: T) -> [T; 2] {
     [q[0] - (a[0] + i * e[0] + j * f[0]), q[1] - (a[1] + i * e[1] + j * f[1])]
 }
 
@@ -3857,13 +3866,13 @@ fn mapped_gap<T: Num>(q: [T; 2], a: [T; 2], e: [T; 2], f: [T; 2], i: T, j: T) ->
 /// Cramer's rule in the source frame, `det = (to − from) × (third − from)`; a frame standing in a
 /// line has none, and its rows read NaN (refused where it is stated, `Constraint::validate`).
 /// Degree 1.
-fn mapped_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+fn mapped_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
     let (q, p, f) = (vec2(v, 0), vec2(v, 2), vec2(v, 4));
     let (a, t, b, h, c) = (vec2(v, 6), vec2(v, 8), vec2(v, 10), vec2(v, 12), vec2(v, 14));
     let (w, d1, d2) = (sub2(p, f), sub2(t, f), sub2(h, f));
     let det = cross2(d1, d2);
-    if det.val() == 0.0 {
-        return [T::cst(f64::NAN); 2];
+    if det.nought() {
+        return [T::unknown(); 2];
     }
     let (i, j) = (cross2(w, d2) / det, cross2(d1, w) / det);
     mapped_gap(q, a, sub2(b, a), sub2(c, a), i, j)
@@ -3872,13 +3881,13 @@ fn mapped_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
 /// Columns of `mapped_similar`: (q, p, from, a, to, b), K = (s).  `(i, j)` the place of `p` along
 /// `to − from` and a quarter turn from it, over `|to − from|²`, and the target frame `b − a` and
 /// it turned a quarter counter-clockwise, `s` times: `s = −1` is the mirror.  Degree 1.
-fn mapped_similar_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn mapped_similar_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let (q, p, f) = (vec2(v, 0), vec2(v, 2), vec2(v, 4));
     let (a, t, b) = (vec2(v, 6), vec2(v, 8), vec2(v, 10));
     let (w, d) = (sub2(p, f), sub2(t, f));
     let l2 = dot2(d, d);
-    if l2.val() == 0.0 {
-        return [T::cst(f64::NAN); 2];
+    if l2.nought() {
+        return [T::unknown(); 2];
     }
     let (i, j) = (dot2(w, d) / l2, cross2(d, w) / l2);
     let e = sub2(b, a);
@@ -3891,7 +3900,7 @@ fn mapped_similar_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
 /// point, and the radius scaled as the similarity scales every length, `r₂ − r·|b − a| / |to −
 /// from|`.  Under an affine map of three pairs a circle is an ellipse, so there is no such row.
 /// Degree 1.
-fn mapped_circle_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
+fn mapped_circle_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 3] {
     let centre = [v[0], v[1], v[3], v[4], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13]];
     let [x, y] = mapped_similar_rows(&centre, k);
     let (f, a, t, b) = (vec2(v, 6), vec2(v, 8), vec2(v, 10), vec2(v, 12));
@@ -3900,11 +3909,14 @@ fn mapped_circle_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 3] {
     [x, y, v[2] - v[5] * scale]
 }
 
-/// The Taylor form of a kernel written once over `Num` (`Kernel::form`): its rows read over
-/// `Jet`s.
+/// The form of a kernel written once over `Row` (`Kernel::form`): its rows read over `Jet`s, and
+/// over `Ranged`s.
 macro_rules! num_form {
     ($rows:ident) => {
-        Some(Form::Jet(|v: &[Jet], k: &[f64], r: &mut [Jet]| r.copy_from_slice(&$rows(v, k))))
+        Some(Form::Rows(
+            |v: &[Jet], k: &[f64], r: &mut [Jet]| r.copy_from_slice(&$rows(v, k)),
+            Some(|v: &[Ranged], k: &[f64], r: &mut [Ranged]| r.copy_from_slice(&$rows(v, k))),
+        ))
     };
 }
 
@@ -4032,44 +4044,44 @@ fn arc_length_free_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
 
 pub static KERNELS: [Kernel; N_KERNELS] = [
     Kernel { name: "coincident", n_res: 2, n_par: 4, degree: 1, n_const: 0, res: coincident::res, jac: coincident::jac, const_jac: Some(coincident::J), form: AFFINE },
-    Kernel { name: "distance", n_res: 1, n_par: 4, degree: 2, n_const: 1, res: distance_res, jac: distance_jac, const_jac: None, form: Some(Form::Jet(taylor::distance)) },
+    Kernel { name: "distance", n_res: 1, n_par: 4, degree: 2, n_const: 1, res: distance_res, jac: distance_jac, const_jac: None, form: Some(Form::Rows(taylor::distance::<Jet>, Some(taylor::distance::<Ranged>))) },
     Kernel { name: "midpoint", n_res: 2, n_par: 6, degree: 1, n_const: 0, res: midpoint::res, jac: midpoint::jac, const_jac: Some(midpoint::J), form: AFFINE },
     Kernel { name: "drag", n_res: 2, n_par: 2, degree: 1, n_const: 3, res: drag_res, jac: drag_jac, const_jac: None, form: None },
     Kernel { name: "horizontal", n_res: 1, n_par: 4, degree: 1, n_const: 0, res: horizontal::res, jac: horizontal::jac, const_jac: Some(horizontal::J), form: AFFINE },
     Kernel { name: "vertical", n_res: 1, n_par: 4, degree: 1, n_const: 0, res: vertical::res, jac: vertical::jac, const_jac: Some(vertical::J), form: AFFINE },
-    Kernel { name: "parallel", n_res: 1, n_par: 8, degree: 0, n_const: 0, res: parallel_res, jac: parallel_jac, const_jac: None, form: Some(Form::Jet(taylor::parallel)) },
-    Kernel { name: "perpendicular", n_res: 1, n_par: 8, degree: 0, n_const: 0, res: perpendicular_res, jac: perpendicular_jac, const_jac: None, form: Some(Form::Jet(taylor::perpendicular)) },
-    Kernel { name: "angle", n_res: 1, n_par: 8, degree: 0, n_const: 1, res: angle_res, jac: angle_jac, const_jac: None, form: Some(Form::Jet(taylor::angle)) },
-    Kernel { name: "equal_length", n_res: 1, n_par: 8, degree: 2, n_const: 0, res: equal_length_res, jac: equal_length_jac, const_jac: None, form: Some(Form::Jet(taylor::equal_length)) },
-    Kernel { name: "point_on_line", n_res: 1, n_par: 6, degree: 1, n_const: 0, res: point_on_line_res, jac: point_line_distance_jac, const_jac: None, form: Some(Form::Jet(taylor::point_on_line)) },
-    Kernel { name: "point_on_circle", n_res: 1, n_par: 5, degree: 2, n_const: 0, res: point_on_circle_res, jac: point_on_circle_jac, const_jac: None, form: Some(Form::Jet(taylor::point_on_circle)) },
+    Kernel { name: "parallel", n_res: 1, n_par: 8, degree: 0, n_const: 0, res: parallel_res, jac: parallel_jac, const_jac: None, form: Some(Form::Rows(taylor::parallel::<Jet>, Some(taylor::parallel::<Ranged>))) },
+    Kernel { name: "perpendicular", n_res: 1, n_par: 8, degree: 0, n_const: 0, res: perpendicular_res, jac: perpendicular_jac, const_jac: None, form: Some(Form::Rows(taylor::perpendicular::<Jet>, Some(taylor::perpendicular::<Ranged>))) },
+    Kernel { name: "angle", n_res: 1, n_par: 8, degree: 0, n_const: 1, res: angle_res, jac: angle_jac, const_jac: None, form: Some(Form::Rows(taylor::angle::<Jet>, Some(taylor::angle::<Ranged>))) },
+    Kernel { name: "equal_length", n_res: 1, n_par: 8, degree: 2, n_const: 0, res: equal_length_res, jac: equal_length_jac, const_jac: None, form: Some(Form::Rows(taylor::equal_length::<Jet>, Some(taylor::equal_length::<Ranged>))) },
+    Kernel { name: "point_on_line", n_res: 1, n_par: 6, degree: 1, n_const: 0, res: point_on_line_res, jac: point_line_distance_jac, const_jac: None, form: Some(Form::Rows(taylor::point_on_line::<Jet>, Some(taylor::point_on_line::<Ranged>))) },
+    Kernel { name: "point_on_circle", n_res: 1, n_par: 5, degree: 2, n_const: 0, res: point_on_circle_res, jac: point_on_circle_jac, const_jac: None, form: Some(Form::Rows(taylor::point_on_circle::<Jet>, Some(taylor::point_on_circle::<Ranged>))) },
     Kernel { name: "radius", n_res: 1, n_par: 1, degree: 1, n_const: 1, res: radius_res, jac: radius_jac, const_jac: Some(RADIUS_J), form: AFFINE },
     Kernel { name: "equal_radius", n_res: 1, n_par: 2, degree: 1, n_const: 0, res: equal_radius::res, jac: equal_radius::jac, const_jac: Some(equal_radius::J), form: AFFINE },
-    Kernel { name: "tangent_line_circle", n_res: 1, n_par: 7, degree: 1, n_const: 1, res: tangent_line_circle_res, jac: tangent_line_circle_jac, const_jac: None, form: Some(Form::Jet(taylor::tangent_line_circle)) },
-    Kernel { name: "tangent_circle_circle", n_res: 1, n_par: 6, degree: 2, n_const: 1, res: tangent_circle_circle_res, jac: tangent_circle_circle_jac, const_jac: None, form: Some(Form::Jet(taylor::tangent_circle_circle)) },
-    Kernel { name: "tangent_arc_line", n_res: 1, n_par: 8, degree: 1, n_const: 0, res: tangent_arc_line_res, jac: tangent_arc_line_jac, const_jac: None, form: Some(Form::Jet(taylor::tangent_arc_line)) },
-    Kernel { name: "symmetric", n_res: 2, n_par: 8, degree: 1, n_const: 0, res: symmetric_res, jac: symmetric_jac, const_jac: None, form: Some(Form::Jet(taylor::symmetric)) },
-    Kernel { name: "parallel_distance", n_res: 1, n_par: 8, degree: 1, n_const: 1, res: parallel_distance_res, jac: parallel_distance_jac, const_jac: None, form: Some(Form::Jet(taylor::parallel_distance)) },
-    Kernel { name: "point_line_distance", n_res: 1, n_par: 6, degree: 1, n_const: 1, res: point_line_distance_res, jac: point_line_distance_jac, const_jac: None, form: Some(Form::Jet(taylor::point_line_distance)) },
+    Kernel { name: "tangent_line_circle", n_res: 1, n_par: 7, degree: 1, n_const: 1, res: tangent_line_circle_res, jac: tangent_line_circle_jac, const_jac: None, form: Some(Form::Rows(taylor::tangent_line_circle::<Jet>, Some(taylor::tangent_line_circle::<Ranged>))) },
+    Kernel { name: "tangent_circle_circle", n_res: 1, n_par: 6, degree: 2, n_const: 1, res: tangent_circle_circle_res, jac: tangent_circle_circle_jac, const_jac: None, form: Some(Form::Rows(taylor::tangent_circle_circle::<Jet>, Some(taylor::tangent_circle_circle::<Ranged>))) },
+    Kernel { name: "tangent_arc_line", n_res: 1, n_par: 8, degree: 1, n_const: 0, res: tangent_arc_line_res, jac: tangent_arc_line_jac, const_jac: None, form: Some(Form::Rows(taylor::tangent_arc_line::<Jet>, Some(taylor::tangent_arc_line::<Ranged>))) },
+    Kernel { name: "symmetric", n_res: 2, n_par: 8, degree: 1, n_const: 0, res: symmetric_res, jac: symmetric_jac, const_jac: None, form: Some(Form::Rows(taylor::symmetric::<Jet>, Some(taylor::symmetric::<Ranged>))) },
+    Kernel { name: "parallel_distance", n_res: 1, n_par: 8, degree: 1, n_const: 1, res: parallel_distance_res, jac: parallel_distance_jac, const_jac: None, form: Some(Form::Rows(taylor::parallel_distance::<Jet>, Some(taylor::parallel_distance::<Ranged>))) },
+    Kernel { name: "point_line_distance", n_res: 1, n_par: 6, degree: 1, n_const: 1, res: point_line_distance_res, jac: point_line_distance_jac, const_jac: None, form: Some(Form::Rows(taylor::point_line_distance::<Jet>, Some(taylor::point_line_distance::<Ranged>))) },
     Kernel { name: "annular_distance", n_res: 1, n_par: 2, degree: 1, n_const: 1, res: annular_distance_res, jac: annular_distance_jac, const_jac: Some(ANNULAR_DISTANCE_J), form: AFFINE },
-    Kernel { name: "point_on_spline", n_res: 2, n_par: N_PAR_ON_SPLINE, degree: 1, n_const: SPAN_C, res: point_on_spline_res, jac: point_on_spline_jac, const_jac: None, form: Some(Form::Jet(taylor::point_on_spline)) },
-    Kernel { name: "spline_tangent_line", n_res: 2, n_par: N_PAR_SPLINE_LINE, degree: 1, n_const: SPAN_C, res: spline_tangent_line_res, jac: spline_tangent_line_jac, const_jac: None, form: Some(Form::Jet(taylor::spline_tangent_line)) },
-    Kernel { name: "spline_curvature", n_res: 3, n_par: N_PAR_SPLINE_CURVE, degree: 1, n_const: SPAN_C, res: spline_curvature_res, jac: spline_curvature_jac, const_jac: None, form: Some(Form::Jet(taylor::spline_curvature)) },
+    Kernel { name: "point_on_spline", n_res: 2, n_par: N_PAR_ON_SPLINE, degree: 1, n_const: SPAN_C, res: point_on_spline_res, jac: point_on_spline_jac, const_jac: None, form: Some(Form::Rows(taylor::point_on_spline, None)) },
+    Kernel { name: "spline_tangent_line", n_res: 2, n_par: N_PAR_SPLINE_LINE, degree: 1, n_const: SPAN_C, res: spline_tangent_line_res, jac: spline_tangent_line_jac, const_jac: None, form: Some(Form::Rows(taylor::spline_tangent_line, None)) },
+    Kernel { name: "spline_curvature", n_res: 3, n_par: N_PAR_SPLINE_CURVE, degree: 1, n_const: SPAN_C, res: spline_curvature_res, jac: spline_curvature_jac, const_jac: None, form: Some(Form::Rows(taylor::spline_curvature, None)) },
     Kernel { name: "ordinate_u", n_res: 1, n_par: 4, degree: 1, n_const: 1, res: ordinate_u_res, jac: ordinate_u_jac, const_jac: Some(ORDINATE_U_J), form: AFFINE },
     Kernel { name: "ordinate_v", n_res: 1, n_par: 4, degree: 1, n_const: 1, res: ordinate_v_res, jac: ordinate_v_jac, const_jac: Some(ORDINATE_V_J), form: AFFINE },
-    Kernel { name: "distance_free", n_res: 1, n_par: 5, degree: 2, n_const: 2, res: distance_free_res, jac: distance_free_jac, const_jac: None, form: Some(Form::Jet(taylor::distance_free)) },
-    Kernel { name: "angle_free", n_res: 1, n_par: 9, degree: 0, n_const: 2, res: angle_free_res, jac: angle_free_jac, const_jac: None, form: Some(Form::Jet(taylor::angle_free)) },
+    Kernel { name: "distance_free", n_res: 1, n_par: 5, degree: 2, n_const: 2, res: distance_free_res, jac: distance_free_jac, const_jac: None, form: Some(Form::Rows(taylor::distance_free::<Jet>, Some(taylor::distance_free::<Ranged>))) },
+    Kernel { name: "angle_free", n_res: 1, n_par: 9, degree: 0, n_const: 2, res: angle_free_res, jac: angle_free_jac, const_jac: None, form: Some(Form::Rows(taylor::angle_free::<Jet>, Some(taylor::angle_free::<Ranged>))) },
     Kernel { name: "radius_free", n_res: 1, n_par: 2, degree: 1, n_const: 2, res: radius_free_res, jac: radius_free_jac, const_jac: None, form: AFFINE },
-    Kernel { name: "parallel_distance_free", n_res: 1, n_par: 9, degree: 1, n_const: 2, res: parallel_distance_free_res, jac: parallel_distance_free_jac, const_jac: None, form: Some(Form::Jet(taylor::parallel_distance_free)) },
-    Kernel { name: "point_line_distance_free", n_res: 1, n_par: 7, degree: 1, n_const: 2, res: point_line_distance_free_res, jac: point_line_distance_free_jac, const_jac: None, form: Some(Form::Jet(taylor::point_line_distance_free)) },
+    Kernel { name: "parallel_distance_free", n_res: 1, n_par: 9, degree: 1, n_const: 2, res: parallel_distance_free_res, jac: parallel_distance_free_jac, const_jac: None, form: Some(Form::Rows(taylor::parallel_distance_free::<Jet>, Some(taylor::parallel_distance_free::<Ranged>))) },
+    Kernel { name: "point_line_distance_free", n_res: 1, n_par: 7, degree: 1, n_const: 2, res: point_line_distance_free_res, jac: point_line_distance_free_jac, const_jac: None, form: Some(Form::Rows(taylor::point_line_distance_free::<Jet>, Some(taylor::point_line_distance_free::<Ranged>))) },
     Kernel { name: "annular_distance_free", n_res: 1, n_par: 3, degree: 1, n_const: 2, res: annular_distance_free_res, jac: annular_distance_free_jac, const_jac: None, form: AFFINE },
     Kernel { name: "ordinate_u_free", n_res: 1, n_par: 5, degree: 1, n_const: 2, res: ordinate_u_free_res, jac: ordinate_u_free_jac, const_jac: None, form: AFFINE },
     Kernel { name: "ordinate_v_free", n_res: 1, n_par: 5, degree: 1, n_const: 2, res: ordinate_v_free_res, jac: ordinate_v_free_jac, const_jac: None, form: AFFINE },
     Kernel { name: "project", n_res: 1, n_par: 4, degree: 1, n_const: 5, res: project_res, jac: project_jac, const_jac: None, form: AFFINE },
-    Kernel { name: "point_line_magnitude", n_res: 1, n_par: 6, degree: 1, n_const: 1, res: point_line_magnitude_res, jac: point_line_magnitude_jac, const_jac: None, form: Some(Form::Jet(taylor::point_line_magnitude)) },
-    Kernel { name: "point_line_magnitude_free", n_res: 1, n_par: 7, degree: 1, n_const: 2, res: point_line_magnitude_free_res, jac: point_line_magnitude_free_jac, const_jac: None, form: Some(Form::Jet(taylor::point_line_magnitude_free)) },
-    Kernel { name: "parallel_magnitude", n_res: 1, n_par: 8, degree: 1, n_const: 1, res: parallel_magnitude_res, jac: parallel_magnitude_jac, const_jac: None, form: Some(Form::Jet(taylor::parallel_magnitude)) },
-    Kernel { name: "parallel_magnitude_free", n_res: 1, n_par: 9, degree: 1, n_const: 2, res: parallel_magnitude_free_res, jac: parallel_magnitude_free_jac, const_jac: None, form: Some(Form::Jet(taylor::parallel_magnitude_free)) },
+    Kernel { name: "point_line_magnitude", n_res: 1, n_par: 6, degree: 1, n_const: 1, res: point_line_magnitude_res, jac: point_line_magnitude_jac, const_jac: None, form: Some(Form::Rows(taylor::point_line_magnitude::<Jet>, Some(taylor::point_line_magnitude::<Ranged>))) },
+    Kernel { name: "point_line_magnitude_free", n_res: 1, n_par: 7, degree: 1, n_const: 2, res: point_line_magnitude_free_res, jac: point_line_magnitude_free_jac, const_jac: None, form: Some(Form::Rows(taylor::point_line_magnitude_free::<Jet>, Some(taylor::point_line_magnitude_free::<Ranged>))) },
+    Kernel { name: "parallel_magnitude", n_res: 1, n_par: 8, degree: 1, n_const: 1, res: parallel_magnitude_res, jac: parallel_magnitude_jac, const_jac: None, form: Some(Form::Rows(taylor::parallel_magnitude::<Jet>, Some(taylor::parallel_magnitude::<Ranged>))) },
+    Kernel { name: "parallel_magnitude_free", n_res: 1, n_par: 9, degree: 1, n_const: 2, res: parallel_magnitude_free_res, jac: parallel_magnitude_free_jac, const_jac: None, form: Some(Form::Rows(taylor::parallel_magnitude_free::<Jet>, Some(taylor::parallel_magnitude_free::<Ranged>))) },
     num_kernel!("lift", lift_rows, n_res: 3, n_par: 14, degree: 1, n_const: 0),
     Kernel { name: "coincident3", n_res: 3, n_par: 6, degree: 1, n_const: 0, res: coincident3_res, jac: coincident3_jac, const_jac: None, form: AFFINE },
     Kernel { name: "distance3", n_res: 1, n_par: 6, degree: 2, n_const: 1, res: distance3_res, jac: distance3_jac, const_jac: None, form: num_form!(distance3_rows) },
@@ -4087,14 +4099,14 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("project_solved", project_solved_rows, n_res: 1, n_par: 18, degree: 1, n_const: 0),
     Kernel { name: "point_on_line3", n_res: 2, n_par: 9, degree: 1, n_const: 6, res: point_on_line3_res, jac: point_on_line3_jac, const_jac: None, form: num_form!(point_on_line3_rows) },
     Kernel { name: "equal_length3", n_res: 1, n_par: 12, degree: 2, n_const: 0, res: equal_length3_res, jac: equal_length3_jac, const_jac: None, form: num_form!(equal_length3_rows) },
-    num_kernel!("ordinate_line", ordinate_line_rows, n_res: 1, n_par: 8, degree: 1, n_const: 1, form: Some(Form::Jet(taylor::ordinate_line))),
-    num_kernel!("ordinate_line_free", ordinate_line_free_rows, n_res: 1, n_par: 9, degree: 1, n_const: 2, form: Some(Form::Jet(taylor::ordinate_line_free))),
+    num_kernel!("ordinate_line", ordinate_line_rows, n_res: 1, n_par: 8, degree: 1, n_const: 1, form: Some(Form::Rows(taylor::ordinate_line::<Jet>, Some(taylor::ordinate_line::<Ranged>)))),
+    num_kernel!("ordinate_line_free", ordinate_line_free_rows, n_res: 1, n_par: 9, degree: 1, n_const: 2, form: Some(Form::Rows(taylor::ordinate_line_free::<Jet>, Some(taylor::ordinate_line_free::<Ranged>)))),
     num_kernel!("line_on_plane", line_on_plane_rows, n_res: 2, n_par: 15, degree: 1, n_const: 0),
     Kernel { name: "midpoint3", n_res: 3, n_par: 9, degree: 1, n_const: 0, res: midpoint3_res, jac: midpoint3_jac, const_jac: None, form: AFFINE },
     Kernel { name: "symmetric3", n_res: 3, n_par: 12, degree: 1, n_const: 0, res: symmetric3_res, jac: symmetric3_jac, const_jac: None, form: num_form!(symmetric3_rows) },
-    Kernel { name: "equal_angle", n_res: 1, n_par: 16, degree: 0, n_const: 1, res: equal_angle_res, jac: equal_angle_jac, const_jac: None, form: Some(Form::Jet(taylor::equal_angle)) },
-    Kernel { name: "arc_length", n_res: 1, n_par: 7, degree: 1, n_const: 1, res: arc_length_res, jac: arc_length_jac, const_jac: None, form: Some(Form::Jet(taylor::arc_length)) },
-    Kernel { name: "arc_length_free", n_res: 1, n_par: 8, degree: 1, n_const: 2, res: arc_length_free_res, jac: arc_length_free_jac, const_jac: None, form: Some(Form::Jet(taylor::arc_length_free)) },
+    Kernel { name: "equal_angle", n_res: 1, n_par: 16, degree: 0, n_const: 1, res: equal_angle_res, jac: equal_angle_jac, const_jac: None, form: Some(Form::Rows(taylor::equal_angle::<Jet>, Some(taylor::equal_angle::<Ranged>))) },
+    Kernel { name: "arc_length", n_res: 1, n_par: 7, degree: 1, n_const: 1, res: arc_length_res, jac: arc_length_jac, const_jac: None, form: Some(Form::Rows(taylor::arc_length::<Jet>, Some(taylor::arc_length::<Ranged>))) },
+    Kernel { name: "arc_length_free", n_res: 1, n_par: 8, degree: 1, n_const: 2, res: arc_length_free_res, jac: arc_length_free_jac, const_jac: None, form: Some(Form::Rows(taylor::arc_length_free::<Jet>, Some(taylor::arc_length_free::<Ranged>))) },
     Kernel { name: "axis_unit", n_res: 1, n_par: 3, degree: 0, n_const: 0, res: axis_unit_res, jac: axis_unit_jac, const_jac: None, form: num_form!(axis_unit_rows) },
     Kernel { name: "axis_foot", n_res: 1, n_par: 6, degree: 1, n_const: 0, res: axis_foot_res, jac: axis_foot_jac, const_jac: None, form: num_form!(axis_foot_rows) },
     Kernel { name: "point_on_axis", n_res: 2, n_par: 9, degree: 1, n_const: 6, res: point_on_axis_res, jac: point_on_axis_jac, const_jac: None, form: num_form!(point_on_axis_rows) },

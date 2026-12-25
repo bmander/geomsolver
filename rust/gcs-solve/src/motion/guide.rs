@@ -14,11 +14,11 @@
 //! first two derivatives, rigorous where they have one — a line, an arc, a polynomial spline's
 //! hodographs — so its enclosures over a stretch (for `MotionBounds` and the speed bound) fail
 //! closed for any other path, as a law does for a function it carries no enclosure of.
-use crate::brep::trajectory::{Along, Guide as Curve};
+use crate::brep::trajectory::{Along, Guide as Curve, Screw};
 use crate::brep::KernelError;
 use crate::model::{EntRef, Sketch};
 use crate::path::Path;
-use crate::space::{norm, sub};
+use crate::space::{cross, norm, sub};
 
 type V = [f64; 3];
 
@@ -52,4 +52,27 @@ pub(crate) fn read(sk: &Sketch, name: &str, guide: EntRef, frame: u32, frenet: b
                            crate::vocab::num(gap)));
     }
     Ok(Along::from(path, home, frenet, format!("`{name}`"))?)
+}
+
+/// **A frame along an arc or a circle is a turn** (#880 K1): the turn about its axis `along` is,
+/// undone where `back`, and the roll that stands it where `along` stands over `roll` — the turn
+/// moves nothing at 0 and the frame nothing at its home, so the roll is read from the home.  A
+/// circle has no torsion, so its own frame and the rotation-minimising one turn alike.  `None`
+/// along any other path, and where the roll runs past the path's ends, where the frame stands
+/// nowhere and its reading says so.
+pub(super) fn turn(along: &Along<Path>, back: bool, roll: [f64; 2]) -> Option<(Screw, [f64; 2])> {
+    let path = along.guide();
+    let (origin, u, v, sweep) = match *path {
+        Path::Arc { c, u, v, sweep, .. } => (c, u, v, sweep),
+        Path::Circle { c, u, v, .. } => (c, u, v, std::f64::consts::TAU),
+        _ => return None,
+    };
+    if roll.iter().any(|&t| !(-1e-12..=1.0 + 1e-12).contains(&t)) {
+        return None;
+    }
+    // its home, the point the frame carries to the path's start
+    let start = crate::brep::trajectory::Path::pose(along, 0.0).ok()?;
+    let home = path.nearest(start.inverse().point(path.start())).ok()?;
+    let ratio = if back { -sweep } else { sweep };
+    Some((Screw { origin, axis: cross(u, v), ratio, advance: 0.0 }, roll.map(|t| t - home)))
 }

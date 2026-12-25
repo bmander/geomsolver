@@ -39,7 +39,7 @@ pub fn remove(
     // and a selection of nothing else is refused naming what to delete instead
     let given: Vec<&str> = ents.iter().filter(|r| r.kind == EntKind::Solid)
         .filter_map(|r| sk.solids.get(r.i()))
-        .filter(|s| matches!(s.def, crate::model::SolidDef::Given(_)))
+        .filter(|s| matches!(s.def, crate::model::SolidDef::Given(..)))
         .map(|s| s.name.as_str()).collect();
     left += given.len();
     doom_mentioning(prog, &mut doomed, &mut names);

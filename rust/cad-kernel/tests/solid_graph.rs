@@ -153,6 +153,27 @@ fn rules(taken: &[plan::Taken]) -> (BTreeSet<Rule>,bool) {
         taken.iter().any(|t| t.by == By::Own && !t.within && matches!(t.node,2)))
 }
 
+/// **A given solid stands by the motion its node says** (#993 stage 5): turned and moved, it is the
+/// solid its B-rep moved so is, and told apart from the one left where it was given.
+#[test]
+fn a_given_solid_stands_by_its_motion() {
+    use cad_kernel::geom::Rigid;
+    let given = cad_kernel::recipe::Given::of(std::sync::Arc::new(block([0.,0.,0.],[40.,30.,20.])));
+    let turned = cad_kernel::recipe::Given {by:Rigid::turn([5.,0.,0.],[0.,0.,1.],TAU/4.),..given.clone()};
+    let built = |g: &cad_kernel::recipe::Given| {
+        let leaf = Named {id:0,name:"given".into(),said:None,node:Node::Given(g.clone())};
+        Plan::new(&Recipe {root:0,nodes:vec![leaf]},Mode::Planned).unnamed().built().unwrap_or_else(|r| panic!("{r}"))
+    };
+    let (at_home,stood) = (built(&given),built(&turned));
+    assert_eq!(format!("{at_home:?}"),format!("{:?}",given.brep));
+    stood.check(1e-9).unwrap();
+    assert!((volume(&stood)-24000.).abs() < 1e-6);
+    // a quarter turn about (5, 0): x from 5-30 to 5, y from -5 to 35
+    let (lo,hi) = stood.bounds();
+    for (got,want) in lo.iter().chain(&hi).zip([-25.,-5.,0.,5.,35.,20.]) { assert!((got-want).abs() < 1e-9,"{lo:?} {hi:?}") }
+    assert_ne!(format!("{given:?}"),format!("{turned:?}"),"the two are two nodes");
+}
+
 /// **A `Swept` node asked whole is its door's solid** (G1): the recipe whose root is the sweep of
 /// a leaf tool is built by the door, to the bit (`swept::door::whole`, the old `sweep`).
 #[test]

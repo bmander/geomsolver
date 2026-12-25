@@ -179,14 +179,17 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   it had keeps its text, an expression included.  An extrusion whose ends no one thickness says
   (`from: -5, to: 2`) opens at the end the click is nearer (`workspace::prism_end_at`, `LiveExtent`
   kind `end`): that end alone is dragged (`Sketch::set_prism_end`, never onto the other or past it)
-  and written (`set_sweep` given one end), the other keeping its text; a turn that starts off its
-  face has no handle and is sent to its source.  A closed part's object opens the part instead.
+  and written (`set_sweep` given one end), the other keeping its text.  A turn that starts off its
+  face (`from: 10deg, to: 60deg`) opens so too (`workspace::turn_end_at`, the nearer round its axis;
+  kind `turn-end`; `Sketch::set_turn_end`, `edit::set_turn_end`), and one whose end is then written
+  at its face goes on by the one number it has.  A closed part's object opens the part instead.
 - **Revolve** (#162 F3): `Revolution`'s `about:` takes an **axis** lying in the face's plane as well
   as a line drawn there (`SolidDef::Revolve::axis` an `EntRef`; every reader goes through
   `Sketch::revolve_axis`, the axis in the profile plane's coordinates, `None` off the plane, within
-  `AXIS_IN_PLANE`).  `build_solid` refuses E081 only what it can judge (`axis_may_lie_in`: the
-  plane's own axes pass; an axis and plane wholly held are read now); one the solve places is
-  refused where evaluated.  The `revolve` tool (`q`) washes a region; its click waits
+  `AXIS_IN_PLANE`).  `build_solid` judges only what it can (`axis_may_lie_in`: the plane's own axes
+  pass; an axis and plane wholly held are read now).  A line or an axis off the plane makes the
+  region the set says ([0.341], sets.md), and one held square to it is E081 (`square_to`); one the
+  solve places is judged where evaluated.  The `revolve` tool (`q`) washes a region; its click waits
   (`SketchView.pendingRevolve`) for a click on a line or axis (lit under the pointer), or takes one
   already selected, and writes face, `solid(std.solids.Revolution(f, about: …))` (a whole turn) and
   with a body `union` (⌥ `cut`) as one splice (`edit::revolve`, shared with `extrude` by
@@ -845,6 +848,14 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   the drawing hides the scenario until the edit settles and the worker reads it again — a drag
   too, read again where it is let go (`endGesture` asks `readBehind`, as `afterEdit` does), so
   the picture never comes back as it stood before the drag.
+- **What is warned of the solved drawing** is said by a worker (#993; `app/solved-warnings.ts`,
+  `program::solved_warnings`): the warnings `solventc` says after its solve (W113, W118, W119,
+  W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
+  and at the release of a drag (`readBehind`), never during one, and only where one could be said
+  (`program::may_warn`, read off the drawing with no solid made).  Listed after the document's own
+  diagnostics in the program panel, each at its statement; taken down when the drawing or its pose
+  changes, till the new answer comes.  A warning of the solved drawing belongs in
+  `program.rs`'s `warnings`, which both front ends read.  Gate: `solved-warnings.test.ts`.
 - **The timeline** (#398 L, [0.146]; `app/timeline.ts`, `SketchView.instant`, `showInstant`):
   a row per declared parameter in the viewport's lower left, its interval a slider whose solid
   part is what the march reached, hatched past it, the singular instant marked with the core's

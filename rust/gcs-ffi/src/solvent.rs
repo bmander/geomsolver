@@ -292,6 +292,39 @@ pub unsafe extern "C" fn gcs_elab_text(h: *mut Elaborated) -> *mut u8 {
     guard(std::ptr::null_mut(), move || out_str((*h).text().to_string()))
 }
 
+/// What was said of `text`, as JSON: `[{severity, code, message, lo, hi, line, col}]`.
+fn said(diags: &[gcs_core::program::Diag], text: &str) -> Json {
+    Json::Arr(diags.iter().map(|d| {
+        let (line, col) = d.at(text);
+        json::object([
+            ("severity", Json::Str(format!("{:?}", d.severity()).to_lowercase())),
+            ("code", Json::Str(d.code.as_str().to_string())),
+            ("message", Json::Str(d.message.clone())),
+            ("lo", Json::Int(d.span.lo as i64)),
+            ("hi", Json::Int(d.span.hi as i64)),
+            ("line", Json::Int(line as i64)),
+            ("col", Json::Int(col as i64)),
+        ])
+    }).collect())
+}
+
+/// **What is warned of the solved drawing** (`program::solved_warnings`), as `gcs_elab_report` says its
+/// diagnostics.  It makes a Boolean where it has to: a worker's to ask.  The live sketch is `s`, at
+/// the pose it stands in.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_solved_warnings_json(h: *mut Elaborated, s: *mut Sketch) -> *mut u8 {
+    json_out(move || {
+        let e = &*h;
+        said(&gcs_core::program::solved_warnings(sk(s), &e.map, &e.program), e.text())
+    })
+}
+
+/// Whether `gcs_elab_solved_warnings_json` could say anything (`program::may_warn`).
+#[no_mangle]
+pub unsafe extern "C" fn gcs_sketch_may_warn(h: *mut Sketch) -> i32 {
+    guard(0, move || gcs_core::program::may_warn(sk(h)) as i32)
+}
+
 /// `{"ok": bool, "diagnostics": [{severity, code, message, lo, hi, line, col}], "map": {...}}`
 ///
 /// Line and column are computed here, so no binding scans the text a second time and the two
@@ -300,22 +333,7 @@ pub unsafe extern "C" fn gcs_elab_text(h: *mut Elaborated) -> *mut u8 {
 pub unsafe extern "C" fn gcs_elab_report(h: *mut Elaborated) -> *mut u8 {
     json_out(move || {
         let e = &*h;
-        let diags: Vec<Json> = e
-            .diags
-            .iter()
-            .map(|d| {
-                let (line, col) = d.at(e.text());
-                json::object([
-                    ("severity", Json::Str(format!("{:?}", d.severity()).to_lowercase())),
-                    ("code", Json::Str(d.code.as_str().to_string())),
-                    ("message", Json::Str(d.message.clone())),
-                    ("lo", Json::Int(d.span.lo as i64)),
-                    ("hi", Json::Int(d.span.hi as i64)),
-                    ("line", Json::Int(line as i64)),
-                    ("col", Json::Int(col as i64)),
-                ])
-            })
-            .collect();
+        let diags = said(&e.diags, e.text());
         let called = e.map.said_each();
         let ents: Vec<Json> = e
             .map
@@ -350,7 +368,7 @@ pub unsafe extern "C" fn gcs_elab_report(h: *mut Elaborated) -> *mut u8 {
             .collect();
         json::object([
             ("ok", Json::Bool(e.ok())),
-            ("diagnostics", Json::Arr(diags)),
+            ("diagnostics", diags),
             ("entities", Json::Arr(ents)),
             ("constraints", Json::Arr(cons)),
         ])

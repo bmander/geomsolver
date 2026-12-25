@@ -239,7 +239,7 @@ test('a tangency at a line end on the circle is stated regular', () => {
 
 test('the binding asks the core which regular tangency a contact means', () => {
   // the core's table (`constraints::tangency_at`, #5), read through the registry: an arc's own
-  // end first, then a line's against a rim; two round things have no form
+  // end first, then a line's against a rim; two round things touch at an arc's end
   const sk = new Sketch();
   const c = sk.point(0, 0, true);
   const k = sk.circle(c, 17);
@@ -253,7 +253,10 @@ test('the binding asks the core which regular tangency a contact means', () => {
   assert.deepEqual(atEnd!.args, [a, ln, 'start']);
   // a line end on an arc's rim, none of its ends, is the line's end too
   assert.ok(C.isType(C.tangencyAt(a, null, ln, 'p2'), 'TangentLineCircleAt'));
-  assert.equal(C.tangencyAt(a, 'end', k, null), null);
+  const atPoint = C.tangencyAt(k, null, a, 'end');
+  assert.ok(C.isType(atPoint, 'TangentCirclesAt'));
+  assert.deepEqual(atPoint!.args, [a, k, a.end]);
+  assert.equal(C.tangencyAt(a, null, k, null), null);
 });
 
 test('a tangential contact stated the old way is rigid, not under', () => {
@@ -2236,11 +2239,11 @@ test('a revolution is written by name through the edit API, and re-turned in pla
   assert.notEqual(next.sketch.shapeEpoch, epoch, 'a cached mesh is told');
   // the handle runs a quarter turn clockwise about z, seen from three quarters
   const h = turnHandle(next.sketch, 0.6, 0.5, b0);
-  assert.ok(h?.tip && Math.abs(h.turn + 90) < 1e-9, JSON.stringify(h));
+  assert.ok(h?.tip && Math.abs(h.turn! + 90) < 1e-9, JSON.stringify(h));
   assert.ok(Math.abs(turnAt(next.sketch, 0.6, 0.5, b0, ...h.tip, -80) + 90) < 1e-9);
   // `std.y` runs square to the front
   assert.match(d.revolve(['ab', 'bc', 'ck', 'ka'], [], 'std.y').refused ?? '',
-               /does not lie in the face's own plane/);
+               /square to the face's plane/);
 });
 
 test('a datum is dropped by name through the edit API, and refused with the cause', () => {

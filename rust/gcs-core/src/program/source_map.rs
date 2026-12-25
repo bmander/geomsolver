@@ -24,6 +24,10 @@ pub struct SourceMap {
     pub(crate) private_names: BTreeMap<String, String>,
     pub of_entity: BTreeMap<EntRef, Site>,
     pub of_constraint: BTreeMap<u32, Site>,
+    /// The defined word each constraint's statement was written with (§9.9), where it was one: `a
+    /// horizontal b` reaches the sketch as the `Level` its body states, and is described as
+    /// written (`io::describe_with`).  The statement's and not the row's, which knows no word.
+    words: BTreeMap<u32, WordUse>,
     /// Display names, excluding anonymous resolution keys. `by_name` contains all keys;
     /// `writable` further excludes expanded block copies.
     pub names: BTreeMap<EntRef, Vec<String>>,
@@ -36,6 +40,10 @@ pub struct SourceMap {
     /// The points a `coincident` drew in a plane (§6.7, #105), to the plane: their membership is
     /// that statement's, and no clause of their declarations says it.
     pub(crate) drawn: BTreeMap<usize, usize>,
+    /// What reads a motion over a declared parameter in the block of a frame the drawing may move
+    /// (#398 E), to that frame and the parameter: seen from the world, it is refused after the
+    /// solve where the frame does move (`motions::unseen`).
+    pub(crate) unseen: BTreeMap<EntRef, (usize, String)>,
     /// Each twin of a point drawn in several planes (§6.7), to the point: a twin is called by the
     /// point's name, and written by it, since a statement naming the point reads it there.
     pub(crate) twin_of: BTreeMap<EntRef, EntRef>,
@@ -100,9 +108,26 @@ pub struct SourceMap {
     /// The points nothing seeded (#904 A13), each where its creation order scattered it: what
     /// the seeds say no side of (`program::crossed_seeds`).
     pub(crate) unseeded: BTreeSet<usize>,
+    /// The corner rounds (by index in `Sketch::rounds`) whose turn was read off a corner nothing
+    /// seeded (#904 B14): what `program::rounds::placed` reads again where the drawing's
+    /// statements put the corner.
+    pub(crate) loose: Vec<u32>,
     /// Each body statement joining a solid to a body (`hub union part`), by the body and the
     /// solid joined (#961): where what is said of that term is said.
     pub(crate) joined: BTreeMap<(usize, usize), Site>,
+}
+
+/// A defined relation word as a statement wrote it — see `SourceMap::word_of`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WordUse {
+    pub word: String,
+    /// The entities the statement's operands named, in written order: two of an infix word —
+    /// but for a set (§6.21), which is no entity and stands in `sets`.
+    pub ops: Vec<EntRef>,
+    /// The parentheses' text as written (`d: 5mm`), or empty.
+    pub args: String,
+    /// The operands that are sets, each by its place among the operands and its name as written.
+    pub sets: Vec<(usize, String)>,
 }
 
 /// One component instance as expanded — see `SourceMap::instances`.
@@ -242,6 +267,16 @@ impl SourceMap {
 
     pub fn site_of_constraint(&self, id: u32) -> Option<&Site> {
         self.of_constraint.get(&id)
+    }
+
+    /// The defined word constraint `id`'s statement was written with, where it was one (§9.9).
+    pub fn word_of(&self, id: u32) -> Option<&WordUse> {
+        self.words.get(&id)
+    }
+
+    /// Constraint `id`'s statement was written with `word`.
+    pub(super) fn say(&mut self, id: u32, word: Option<WordUse>) {
+        self.words.extend(word.map(|w| (id, w)));
     }
 
     /// Bind a resolution key and record its display and writeback eligibility.
@@ -514,7 +549,8 @@ crate::record!(InstPath { 0 });
 crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
-crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
-    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, every, unread, unbuilt,
-    sets, made_of, holds, chosen,
-    unseeded, joined; counted });
+crate::record!(WordUse { word, ops, args, sets });
+crate::record!(SourceMap { private_names, called, of_entity, of_constraint, words, names, writable, by_name, made,
+    drawn, twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, every, unread,
+    unbuilt, sets, made_of, holds, chosen, unseen,
+    unseeded, joined, loose; counted });
