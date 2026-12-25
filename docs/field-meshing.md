@@ -485,6 +485,18 @@ Seeds are the middles of a mesh's edges whose ends read different operands; a se
 a crease already traced starts nothing; open creases' ends at one corner are made one point
 (`features`), which is what `protect` shares a corner by.
 
+**A tool that slides along itself (2026-12-25, #1401).** A box turned about an axis square to its
+ends broke the ring's edges into 74 fragments at 400 degrees, and whether the mesh then closed was
+luck: 400 and 540 degrees were refused. Its end reads zero at every roll time, so the search for a
+contact time walked to its window's edge sixteen times over and came back up to a quarter of the
+roll away, where the tool was not on the point. And its outer wall is drawn by an upright edge of
+the box, on neither face's carrier, so the outer rims were never traced at all; they were cut on a
+chamfer. The end's time is now the whole tool's, and an edge is an operand of its own (its two
+pieces' equal value, the time found by Newton on their difference). The same box over 29 rolls from
+60 to 720 degrees traces twelve edges, five where only the inner notch is left, and four rims from a
+whole turn, and meshes with a quarter of the triangles (5,700 for 27,000 at 360 degrees and over),
+the chamfers having been refined to nothing.
+
 **Two passes** (`FieldMesher`, and `solventc --stl-backend refine` with `SOLVENT_FEATURES=field`).
 A first pass without features at three times the facet size, facets standing off by no less than
 a thirtieth of their size (an unprotected edge can never meet a finer distance), finds the seeds;

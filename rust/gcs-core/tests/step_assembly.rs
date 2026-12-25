@@ -266,9 +266,9 @@ fn an_assembly_that_is_not_a_tree_laid_out_top_down_is_refused() {
     let (a, _) = built(&sk, &|_| None);
     let part = a.products.iter().find_map(|p| p.solid.clone()).unwrap();
     let products = || vec![
-        step::Product { name: "root".into(), solid: None, colour: None },
-        step::Product { name: "part".into(), solid: Some(part.clone()), colour: None },
-        step::Product { name: "more".into(), solid: Some(part.clone()), colour: None },
+        step::Product { name: "root".into(), solid: None, colour: None, marks: Vec::new() },
+        step::Product { name: "part".into(), solid: Some(part.clone()), colour: None, marks: Vec::new() },
+        step::Product { name: "more".into(), solid: Some(part.clone()), colour: None, marks: Vec::new() },
     ];
     let usage = |parent, child| {
         step::Usage { parent, child, name: format!("{parent}/{child}"), placement: Frame::WORLD }
@@ -297,7 +297,7 @@ fn one_solids_step_states_only_the_colour_it_is_given() {
     let (_, sk) = solved(DRAWING);
     let i = gcs_core::overview::objects(&sk)[0];
     let exact = export::exact(&sk, i, None, None, &quiet()).unwrap();
-    let written = |c| export::step_coloured(&exact, "one", c, None, &quiet());
+    let written = |c| export::step_marked(&exact, &[], "one", c, None, &quiet());
     let c = [0.8, 0.25, 0.125];
     let read = step_check::colours(&written(Some(c)).unwrap()).unwrap();
     assert_eq!(read, vec![("one".to_string(), c)]);

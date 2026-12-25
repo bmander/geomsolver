@@ -363,7 +363,7 @@ impl<'a> Walk<'a> {
 
     /// A reference read where `sc` reads it, made absolute — `None` where it names a set or
     /// nothing.
-    fn absolute(&self, r: &Ref, sc: &Scope, alias: &BTreeMap<String, String>) -> Option<Ref> {
+    pub(super) fn absolute(&self, r: &Ref, sc: &Scope, alias: &BTreeMap<String, String>) -> Option<Ref> {
         let (abs, rest) = self.look(alias).find(r, sc)?;
         if rest.is_empty() && self.sets.made.contains_key(&abs) {
             return None;
@@ -943,6 +943,7 @@ impl<'a> Walk<'a> {
             args: String::new(),
             sets: found.iter().map(|(k, _)| (*k, self.set_written(&w.ops[*k]))).collect(),
             through: Vec::new(),
+            laid: None,
             span: w.word.span,
         };
         SetUse { u: Use { st, rel, path, scope: sc, at: w.word.span }, w, found, worded }
@@ -1128,7 +1129,11 @@ impl<'a> Walk<'a> {
         self.apply(u, app, site.lit.body, &BTreeMap::new(), &walks, worded.clone(), site.depth);
         // and the point on the plane
         let mut on = relation(("coincident", at), Infix, vec![point, plane], Vec::new(), u.st.span);
-        on.word = Some(worded);
+        // (said as the statement it is of, where that lays a curve on a face: #1394)
+        on.word = Some(match &su.u.rel.word {
+            Some(w) if w.laid.is_some() => w.clone(),
+            _ => worded,
+        });
         let kind = StmtKind::Relation(on);
         let made = Stmt { id: u.st.id, kind, span: u.st.span, chained: Chained::No };
         self.out.push((made, u.path.to_vec(), u.scope.clone()));
