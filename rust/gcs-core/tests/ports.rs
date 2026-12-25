@@ -292,6 +292,65 @@ fn a_key_in_a_shaft_it_is_not_for_is_a_claim_refuted() {
     assert_eq!(claims("key8x7"), [false, true]);
 }
 
+/// **The rows of `std.bearings` are the five series over their bores, 10 to 100 mm** (#904 C10):
+/// each series' bores run in step, and at every bore a heavier series is larger across and leaves
+/// room for its balls' tracks between its sides.
+#[test]
+fn the_bearings_rows_run_over_the_bores_of_five_series() {
+    let mut text = "unit mm\nuse std.bearings\n".to_string();
+    let mut n = 0;
+    let mut say = |claim: String| {
+        text += &format!("claim {claim}\n");
+        n += 1;
+    };
+    for code in 0..=20 {
+        let bore = [10, 12, 15, 17].get(code).copied().unwrap_or(5 * code);
+        let mut lighter: Option<String> = None;
+        for series in ["68", "69", "60", "62", "63"] {
+            // 6819 is not in the catalogue the rows are read from
+            if (series, code) == ("68", 19) {
+                continue;
+            }
+            let row = format!("std.bearings.b{series}{code:02}");
+            say(format!("{row}.d == {bore}mm"));
+            say(format!("0.312 * ({row}.D - {row}.d) < {row}.B"));
+            if let Some(l) = lighter.replace(row.clone()) {
+                say(format!("{l}.D < {row}.D"));
+            }
+        }
+    }
+    let e = determined(&text);
+    assert_eq!(e.value_claims.len(), n);
+    assert!(e.value_claims.iter().all(|c| c.holds));
+}
+
+/// **A bearing is drawn from its three numbers** (#904 C10): each ring the band its size leaves
+/// either side of the balls, less the track turned into it, and as many balls as the makers put in
+/// one of its size — a 6204's eight, a 6205's nine, a 6804's fourteen.
+#[test]
+fn a_bearing_is_its_rings_and_as_many_balls_as_its_size_takes() {
+    for (row, [d, outside, b], balls) in [("b6204", [20., 47., 14.], 8.),
+                                          ("b6205", [25., 52., 15.], 9.),
+                                          ("b6804", [20., 32., 7.], 14.),
+                                          ("b6320", [100., 215., 47.], 9.)] {
+        let v = volumes(&format!("unit mm\nuse std\nuse std.bearings\n\
+            b := std.bearings.Bearing(std.bearings.{row})\n"),
+            &["b.inner_ring", "b.outer_ring", "b.ball_set"]);
+        let (dw, rm): (f64, f64) = (0.3 * (outside - d), (d + outside) / 4.);
+        // the track's round past the shoulder: a segment of its circle, and its moment
+        let (rho, h): (f64, f64) = (0.52 * dw, 0.35 * dw);
+        let half = (rho * rho - h * h).sqrt();
+        let area = rho * rho * (h / rho).acos() - h * half;
+        let moment = 2. / 3. * half.powi(3);
+        let ring = |r0: f64, r1: f64| PI * (r1 * r1 - r0 * r0) * b;
+        let inner = ring(d / 2., rm - h) - 2. * PI * (rm * area - moment);
+        let outer = ring(rm + h, outside / 2.) - 2. * PI * (rm * area + moment);
+        for (got, want) in v.iter().zip([inner, outer, balls * PI / 6. * dw.powi(3)]) {
+            assert!((got - want).abs() < 1e-6 * want, "{row}: {v:?} against {want}");
+        }
+    }
+}
+
 /// A shaft 20 across with a hub 30 long on it, a spline of 19 teeth and module 1 seated in the
 /// shaft at 13 and broached through the hub: `call` the component and the form it takes, if any.
 fn splined(call: &str, es: f64) -> String {

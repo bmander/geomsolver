@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.330] Bearings for shafts of 10 to 100 mm** (#904 C10). `std.bearings` holds ISO 15's deep-groove
+ball bearings in five series, `b6800` to `b6820`, `b6900` to `b6920`, `b6000` to `b6020`, `b6200` to
+`b6220` and `b6300` to `b6320`, where it held four rows. They are read from Koyo's catalogue
+(CAT.203EX), which a second published table agrees with in every row; 6819, which the catalogue does
+not list, is left out. A row is now what ISO 15 states, `{d, D, B}`: its `balls` and `dw`, the
+maker's and not the standard's, are gone, and a bearing's balls are drawn by a rule from its size. A
+document that wrote a row of its own drops the two.
+
 **[0.323] A distance from an axis** (#904). `p distance(5mm) std.y` puts a point 5 mm from an axis's
 line, measured square to it in space whatever view the point is drawn in: what `distance` already
 said of a line across views, now of `std.x`, `std.y`, `std.z`, a frame's axes and any drawn. It is a

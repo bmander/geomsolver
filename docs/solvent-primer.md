@@ -1281,7 +1281,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.gears` | functions of numbers (1.6): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)`, a helical gear's transverse pressure angle |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
-| `std.bearings` | ISO 15 bearings with their ports: the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`, `Held` |
+| `std.bearings` | ISO 15 deep-groove ball bearings with their ports, for bores of 10 to 100 mm: the rows `b6800` to `b6820` (no `b6819`), `b6900` to `b6920`, `b6000` to `b6020`, `b6200` to `b6220`, `b6300` to `b6320`, `Bearing`, `Held` |
 | `std.retaining` | DIN 471/472 rings with their ports: the rows `din471_17`, `din471_20`, `din471_25`, `din472_24`, `Ring` |
 | `std.keys` | DIN 6885-1 parallel keys with their ports, for shafts past 6 mm and up to 500: the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `key14x9`, `key16x10`, `key18x11`, `key20x12`, `key22x14`, `key25x14`, `key28x16`, `key32x18`, `key36x20`, `key40x22`, `key45x25`, `key50x28`, `key56x32`, `key63x32`, `key70x36`, `key80x40`, `key90x45`, `key100x50`, `Key` |
 | `std.splines` | ISO 4156 involute splines (side fit) with their ports: `Spline`, 30° flat root; `FormSpline`, its form one of `flat30`, `fillet30`, `fillet37_5`, `fillet45`; `Toothed`, `FormToothed` |
