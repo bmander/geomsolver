@@ -11,15 +11,121 @@ use std.ports
 use std.ports (seats_in, abuts, grooves)
 use std.retaining
 
-// A bearing's size, as the table gives it: bore `d`, outside `D`, width `B`, `balls` balls `dw`
-// across.
-interface BearingSize { d: Length, D: Length, B: Length, balls: Int, dw: Length }
+// A bearing's size, as the table gives it: bore `d`, outside `D`, width `B`.
+interface BearingSize { d: Length, D: Length, B: Length }
 
-// ISO 15, the thin series a bicycle's drive takes (6800, 6900), as far as it is used.
-b6901 := {d: 12mm, D: 24mm, B: 6mm, balls: 10, dw: 3.97mm}
-b6903 := {d: 17mm, D: 30mm, B: 7mm, balls: 12, dw: 3.97mm}
-b6804 := {d: 20mm, D: 32mm, B: 7mm, balls: 14, dw: 3.5mm}
-b6805 := {d: 25mm, D: 37mm, B: 7mm, balls: 16, dw: 3.5mm}
+// ISO 15's boundary dimensions for bores from 10 to 100 mm, a row by its maker's number, read from
+// Koyo's catalogue (CAT.203EX) and checked against a second table. 6819 is not here: the catalogue
+// lists none.
+// Dimension series 18, the thinnest (ISO's 618).
+b6800 := {d: 10mm, D: 19mm, B: 5mm}
+b6801 := {d: 12mm, D: 21mm, B: 5mm}
+b6802 := {d: 15mm, D: 24mm, B: 5mm}
+b6803 := {d: 17mm, D: 26mm, B: 5mm}
+b6804 := {d: 20mm, D: 32mm, B: 7mm}
+b6805 := {d: 25mm, D: 37mm, B: 7mm}
+b6806 := {d: 30mm, D: 42mm, B: 7mm}
+b6807 := {d: 35mm, D: 47mm, B: 7mm}
+b6808 := {d: 40mm, D: 52mm, B: 7mm}
+b6809 := {d: 45mm, D: 58mm, B: 7mm}
+b6810 := {d: 50mm, D: 65mm, B: 7mm}
+b6811 := {d: 55mm, D: 72mm, B: 9mm}
+b6812 := {d: 60mm, D: 78mm, B: 10mm}
+b6813 := {d: 65mm, D: 85mm, B: 10mm}
+b6814 := {d: 70mm, D: 90mm, B: 10mm}
+b6815 := {d: 75mm, D: 95mm, B: 10mm}
+b6816 := {d: 80mm, D: 100mm, B: 10mm}
+b6817 := {d: 85mm, D: 110mm, B: 13mm}
+b6818 := {d: 90mm, D: 115mm, B: 13mm}
+b6820 := {d: 100mm, D: 125mm, B: 13mm}
+// Dimension series 19 (ISO's 619).
+b6900 := {d: 10mm, D: 22mm, B: 6mm}
+b6901 := {d: 12mm, D: 24mm, B: 6mm}
+b6902 := {d: 15mm, D: 28mm, B: 7mm}
+b6903 := {d: 17mm, D: 30mm, B: 7mm}
+b6904 := {d: 20mm, D: 37mm, B: 9mm}
+b6905 := {d: 25mm, D: 42mm, B: 9mm}
+b6906 := {d: 30mm, D: 47mm, B: 9mm}
+b6907 := {d: 35mm, D: 55mm, B: 10mm}
+b6908 := {d: 40mm, D: 62mm, B: 12mm}
+b6909 := {d: 45mm, D: 68mm, B: 12mm}
+b6910 := {d: 50mm, D: 72mm, B: 12mm}
+b6911 := {d: 55mm, D: 80mm, B: 13mm}
+b6912 := {d: 60mm, D: 85mm, B: 13mm}
+b6913 := {d: 65mm, D: 90mm, B: 13mm}
+b6914 := {d: 70mm, D: 100mm, B: 16mm}
+b6915 := {d: 75mm, D: 105mm, B: 16mm}
+b6916 := {d: 80mm, D: 110mm, B: 16mm}
+b6917 := {d: 85mm, D: 120mm, B: 18mm}
+b6918 := {d: 90mm, D: 125mm, B: 18mm}
+b6919 := {d: 95mm, D: 130mm, B: 18mm}
+b6920 := {d: 100mm, D: 140mm, B: 20mm}
+// Dimension series 10.
+b6000 := {d: 10mm, D: 26mm, B: 8mm}
+b6001 := {d: 12mm, D: 28mm, B: 8mm}
+b6002 := {d: 15mm, D: 32mm, B: 9mm}
+b6003 := {d: 17mm, D: 35mm, B: 10mm}
+b6004 := {d: 20mm, D: 42mm, B: 12mm}
+b6005 := {d: 25mm, D: 47mm, B: 12mm}
+b6006 := {d: 30mm, D: 55mm, B: 13mm}
+b6007 := {d: 35mm, D: 62mm, B: 14mm}
+b6008 := {d: 40mm, D: 68mm, B: 15mm}
+b6009 := {d: 45mm, D: 75mm, B: 16mm}
+b6010 := {d: 50mm, D: 80mm, B: 16mm}
+b6011 := {d: 55mm, D: 90mm, B: 18mm}
+b6012 := {d: 60mm, D: 95mm, B: 18mm}
+b6013 := {d: 65mm, D: 100mm, B: 18mm}
+b6014 := {d: 70mm, D: 110mm, B: 20mm}
+b6015 := {d: 75mm, D: 115mm, B: 20mm}
+b6016 := {d: 80mm, D: 125mm, B: 22mm}
+b6017 := {d: 85mm, D: 130mm, B: 22mm}
+b6018 := {d: 90mm, D: 140mm, B: 24mm}
+b6019 := {d: 95mm, D: 145mm, B: 24mm}
+b6020 := {d: 100mm, D: 150mm, B: 24mm}
+// Dimension series 02.
+b6200 := {d: 10mm, D: 30mm, B: 9mm}
+b6201 := {d: 12mm, D: 32mm, B: 10mm}
+b6202 := {d: 15mm, D: 35mm, B: 11mm}
+b6203 := {d: 17mm, D: 40mm, B: 12mm}
+b6204 := {d: 20mm, D: 47mm, B: 14mm}
+b6205 := {d: 25mm, D: 52mm, B: 15mm}
+b6206 := {d: 30mm, D: 62mm, B: 16mm}
+b6207 := {d: 35mm, D: 72mm, B: 17mm}
+b6208 := {d: 40mm, D: 80mm, B: 18mm}
+b6209 := {d: 45mm, D: 85mm, B: 19mm}
+b6210 := {d: 50mm, D: 90mm, B: 20mm}
+b6211 := {d: 55mm, D: 100mm, B: 21mm}
+b6212 := {d: 60mm, D: 110mm, B: 22mm}
+b6213 := {d: 65mm, D: 120mm, B: 23mm}
+b6214 := {d: 70mm, D: 125mm, B: 24mm}
+b6215 := {d: 75mm, D: 130mm, B: 25mm}
+b6216 := {d: 80mm, D: 140mm, B: 26mm}
+b6217 := {d: 85mm, D: 150mm, B: 28mm}
+b6218 := {d: 90mm, D: 160mm, B: 30mm}
+b6219 := {d: 95mm, D: 170mm, B: 32mm}
+b6220 := {d: 100mm, D: 180mm, B: 34mm}
+// Dimension series 03, the heaviest here.
+b6300 := {d: 10mm, D: 35mm, B: 11mm}
+b6301 := {d: 12mm, D: 37mm, B: 12mm}
+b6302 := {d: 15mm, D: 42mm, B: 13mm}
+b6303 := {d: 17mm, D: 47mm, B: 14mm}
+b6304 := {d: 20mm, D: 52mm, B: 15mm}
+b6305 := {d: 25mm, D: 62mm, B: 17mm}
+b6306 := {d: 30mm, D: 72mm, B: 19mm}
+b6307 := {d: 35mm, D: 80mm, B: 21mm}
+b6308 := {d: 40mm, D: 90mm, B: 23mm}
+b6309 := {d: 45mm, D: 100mm, B: 25mm}
+b6310 := {d: 50mm, D: 110mm, B: 27mm}
+b6311 := {d: 55mm, D: 120mm, B: 29mm}
+b6312 := {d: 60mm, D: 130mm, B: 31mm}
+b6313 := {d: 65mm, D: 140mm, B: 33mm}
+b6314 := {d: 70mm, D: 150mm, B: 35mm}
+b6315 := {d: 75mm, D: 160mm, B: 37mm}
+b6316 := {d: 80mm, D: 170mm, B: 39mm}
+b6317 := {d: 85mm, D: 180mm, B: 41mm}
+b6318 := {d: 90mm, D: 190mm, B: 43mm}
+b6319 := {d: 95mm, D: 200mm, B: 45mm}
+b6320 := {d: 100mm, D: 215mm, B: 47mm}
 
 // A rectangle in the view `o` is drawn in, by its corners' ordinates from `o`: a turned part's
 // section, a radius out (`x0` to `x1`) and a station along the axis (`y0` to `y1`).
@@ -37,15 +143,18 @@ component Section(o: point, x0: Length, y0: Length, x1: Length, y1: Length) {
 }
 
 // A deep-groove ball bearing of size `s`, its balls on the pitch circle midway between bore and
-// outside.  Each ring is its section turned about the axis, the ball's track grooved into it a
-// little wider than the ball; the cage and seals are not drawn.
+// outside.  ISO 15 gives a bearing's outside alone and leaves its balls to the maker, so they are
+// drawn by a rule: each 0.3 of the depth between bore and outside across, and as many as fill 0.6
+// of the pitch circle, to the nearest (a 6204's eight, a 6205's nine).  Each ring is its section
+// turned about the axis, the ball's track grooved into it a little wider than the ball; the cage
+// and seals are not drawn.
 component Bearing(s: BearingSize) {
   d := s.d
   D := s.D
   B := s.B
-  balls := s.balls
-  dw := s.dw
+  dw := 0.3 * (D - d)
   dm := (d + D) / 2
+  balls := floor(0.6 * pi * dm / dw + 0.5)
   shoulder := 0.35 * dw                // each ring's shoulder, either side of the pitch circle
   in std.front {
     up := point

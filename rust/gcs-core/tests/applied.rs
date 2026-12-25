@@ -60,10 +60,10 @@ fn a_word_declares_what_it_needs_once_per_use() {
     assert_eq!(e.sketch.lines.len(), read(&format!("{LINES}in std.front {{\n  p := point\n  q := point\n}}\n"))
         .sketch.lines.len() + 2);
     let c = e.sketch.user_constraints().into_iter()
-        .find(|c| c.word.as_ref().is_some_and(|w| w.args == "d: w")).unwrap();
+        .find(|c| e.map.word_of(c.id).is_some_and(|w| w.args == "d: w")).unwrap();
     assert_eq!(c.written.as_deref(), Some("w"));
     let c = e.sketch.user_constraints().into_iter()
-        .find(|c| c.word.as_ref().is_some_and(|w| w.args == "d: 7")).unwrap();
+        .find(|c| e.map.word_of(c.id).is_some_and(|w| w.args == "d: 7")).unwrap();
     let edit = gcs_core::edit::set_dimension(&e, &e.program, c.id, "d", "9");
     assert!(edit.refused.is_none(), "{:?}", edit.refused);
     assert!(edit.text.contains("a.p2 apart(d: 9) q"), "{}", edit.text);

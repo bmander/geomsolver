@@ -133,3 +133,37 @@ fn a_traced_curve_is_written_as_a_cubic() {
     // a degree-one spline in space would be a traced curve's polyline; its pcurves are cubics too
     assert!(curves.iter().all(|l| !l.contains("B_SPLINE_CURVE_WITH_KNOTS('',1,")), "a polyline written");
 }
+
+/// **A set's bounds are what its blocks bound too** (#993): `{ p | repeat a in low { p in a.side } }`
+/// is the block again, as it is with one of its faces said beside the `repeat` — refused E040, "states
+/// no number for `inside` to bound", where every bound stood in the block.  Outside it is where any
+/// one of its bounds fails, and a set no block of which bounds anything is no region still.
+#[test]
+fn a_set_said_by_a_block_alone_is_its_bounds() {
+    let src = |tail: &str| format!("unit mm\nuse std\nuse std.solids\nin std.top {{\n\
+        a := point\nb := point hint((40, 0))\nc := point hint((40, 30))\nd := point hint((0, 30))\n\
+        fix((0, 0)) a\nfix((40, 0)) b\nfix((40, 30)) c\nfix((0, 30)) d\n\
+        outline := face(a, b, c, d, -> close)\n}}\n\
+        low := solid(std.solids.Prism(outline, from: 0mm, to: 10mm))\n{tail}");
+    for (what, set) in [
+        ("a repeat alone", "repeat a in low { p in a.side }"),
+        ("over a set of faces", "repeat a in every { p in a.side }"),
+        ("one face beside it", "p in low.near.side\n repeat a in low { p in a.side }"),
+        ("one bound of two in a block", "repeat a in low { p distance(<= 0mm, side: outside) a }"),
+    ] {
+        let e = solved(&src(&format!("every := {{ a | a in low.faces }}\nsame := solid({{ p | {set} }})\n")));
+        close(what, volume(&bounded(&e, "same").brep), 12000.0);
+    }
+    // outside: a slab over the block's far half, less the block
+    let e = solved(&src("kept := { p | repeat a in low { p in a.side } }\n\
+        rest := solid({ p | p distance(<= 10mm, side: outside) low.near; p in low.far.side\n\
+          p in low.close0.side; p in low.close1.side; p in low.close2.side; p in low.close3.side\n\
+          p not in kept })\n"));
+    close("outside it", volume(&bounded(&e, "rest").brep), 12000.0);
+    // a block that says nothing of the point bounds nothing
+    let (prog, errs, linked) = gcs_core::library::parse_linked(&src("none := solid({ p | repeat 2 as i { q := point } })\n"));
+    assert!(errs.is_empty() && linked.is_empty(), "{errs:?} {linked:?}");
+    let e = gcs_core::program::elaborate(&prog);
+    let codes: Vec<&str> = e.errors().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, ["E040", "E080"]);
+}

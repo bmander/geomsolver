@@ -210,8 +210,7 @@ impl Walk<'_> {
             _ => false,
         };
         let by_path = |st: &Stmt| by_path(st) || !self.faces.sets.is_empty();
-        let given: BTreeSet<String> = self.standard.given.paths().collect();
-        if given.is_empty() && !self.out.iter().any(|(st, ..)| solid(st))
+        if !self.standard.given.any() && !self.out.iter().any(|(st, ..)| solid(st))
             || !self.out.iter().any(|(st, ..)| by_path(st))
         {
             return;
@@ -247,7 +246,7 @@ impl Walk<'_> {
         for (i, k, span, abs, rest, like) in wanted {
             if !table.solids.contains_key(&abs) && !table.operands.contains_key(&abs) {
                 // (a file's body has faces a curve is read against, and none of them drawn here)
-                if given.contains(&abs) {
+                if self.standard.given.gives(&abs) {
                     self.curve_on_face(&table, &alias, (i, k), span, &abs, &rest, None);
                 }
                 continue; // not a solid: whatever it is, it is someone else's to read

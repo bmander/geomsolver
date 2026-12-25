@@ -7,7 +7,7 @@ use gcs_core::brep::affine::Affine;
 use gcs_core::brep::build::{prism, Profile, ProfileEdge};
 use gcs_core::brep::geom::Frame;
 use gcs_core::dxf::{self, Along, Layer, Path, Seg};
-use gcs_core::flat::{outline, read, Cut, Flat, INNER, OUTER};
+use gcs_core::flat::{outline, read, Cut, Flat, INNER, MARKS, MARKS_FAR, OUTER};
 use gcs_core::program::Elaborated;
 use gcs_core::solid::Exact;
 use std::f64::consts::{PI, TAU};
@@ -500,4 +500,166 @@ fn a_layer_of_open_paths_is_written() {
     near(v[2].0[1], 5.0 + 5.0 * (PI / 4.0).sin(), 1e-12);
     assert!(dxf::write("mm", &mark(vec![])).is_err(), "nothing to write");
     assert!(dxf::write("furlong", &mark(vec![Path { segs: vec![bend], closed: false }])).is_err());
+}
+
+// ---- what is marked on a part (#1394) -------------------------------------------------------
+
+/// Line `name` from `a` to `b`, held there.
+fn line(name: &str, a: P, b: P) -> String {
+    format!("  {name}a := point\n  {name}b := point\n  fix(({}, {})) {name}a\n  fix(({}, {})) {name}b\n  \
+             {name} := line({name}a, {name}b)\n", a[0], a[1], b[0], b[1])
+}
+
+/// `drawn` in the plane of the plate's near face, 3 toward the eye of the front view.
+fn on_near(drawn: &str) -> String {
+    format!("component Drawn() {{\n in std.front {{\n{drawn}}}\n}}\n\
+        in (lifted := frame) {{ on := Drawn() }}\nfix(origin == (0, -3, 0)) lifted\n")
+}
+
+/// The ends of a line of the file, the lesser `x` first.
+#[track_caller]
+fn runs(e: &Entity, a: P, b: P) {
+    let mut v: Vec<P> = e.vertices().into_iter().map(|(p, _)| p).collect();
+    v.sort_by(|p, q| p[0].total_cmp(&q[0]));
+    assert!(v.len() == 2 && dist(v[0], a) < 1e-7 && dist(v[1], b) < 1e-7, "{v:?} is not {a:?} {b:?}");
+}
+
+fn dist(a: P, b: P) -> f64 { (a[0] - b[0]).hypot(a[1] - b[1]) }
+
+/// What is marked on the face seen is on one layer and what is on the face turned away on another,
+/// each where it lies as the part is seen; what is only drawn there, or claimed to be, on none.
+#[test]
+fn marks_are_on_a_layer_for_each_face() {
+    let far = line("under", [5.0, 5.0], [15.0, 8.0]) + &line("free", [5.0, 20.0], [15.0, 20.0])
+        + &line("asked", [5.0, 22.0], [15.0, 22.0]);
+    let near_face = on_near(&(line("over", [25.0, 5.0], [35.0, 9.0]) + &circle("ring", [20.0, 15.0], 4.0)));
+    let e = plate(&far, &format!("{near_face}under in body.far\non.over in body.near\non.ring in body.near\n\
+        claim every q in asked: q in body.far\n"));
+    let cut = cut_of(&e);
+    assert!(cut.unwritten.is_empty(), "{:?}", cut.unwritten);
+    let d = read_back(&e, part(&cut, "body"));
+    assert_eq!(d.kinds(OUTER), ["LWPOLYLINE"]);
+    assert_eq!((d.kinds(MARKS), d.kinds(MARKS_FAR)), (vec!["LWPOLYLINE", "CIRCLE"], vec!["LWPOLYLINE"]));
+    runs(d.on(MARKS)[0], [25.0, 5.0], [35.0, 9.0]);
+    runs(d.on(MARKS_FAR)[0], [5.0, 5.0], [15.0, 8.0]);
+    assert_eq!(d.on(MARKS)[0].one(70), 0.0, "open");
+    let ring = d.on(MARKS)[1];
+    assert!(dist([ring.one(10), ring.one(20)], [20.0, 15.0]) < 1e-7 && (ring.one(40) - 4.0).abs() < 1e-9);
+    let said = gcs_core::flat::text(&e.sketch, &cut, "out");
+    assert!(said[1].ends_with("body.dxf — body; 2 marks on MARKS; 1 mark on MARKS_FAR"), "{said:?}");
+}
+
+/// A part with nothing marked on it has the two layers it had.
+#[test]
+fn an_unmarked_part_has_no_layer_of_marks() {
+    let e = plate(&line("free", [5.0, 20.0], [15.0, 20.0]), "");
+    assert_eq!(read_back(&e, part(&cut_of(&e), "body")).layers, ["0", OUTER, INNER]);
+}
+
+/// Where a mark lies is read in the document's unit, on a part that is not at the world's origin.
+#[test]
+fn a_mark_is_placed_in_the_documents_unit() {
+    let e = solved(&format!("unit in\nuse std\nuse std.solids\nin std.front {{\n{}{}}}\n\
+        body := solid(std.solids.Prism(face(s0, s1, s2, s3), from: 0in, to: 0.25in))\nscore in body.far\n",
+        polygon("s", &[[7.0, 5.0], [11.0, 5.0], [11.0, 7.0], [7.0, 7.0]]),
+        line("score", [8.0, 5.5], [10.0, 6.0])));
+    let d = read_back(&e, part(&cut_of(&e), "body"));
+    runs(d.on(MARKS_FAR)[0], [1.0, 0.5], [3.0, 1.0]);
+}
+
+/// A spline marked on a face is a `SPLINE` through the points it is drawn through, and an arc an
+/// arc.
+#[test]
+fn a_round_mark_is_written_as_what_it_is() {
+    let drawn = "  c := point\n  a := point\n  b := point\n  fix((20, 10)) c\n  fix((25, 10)) a\n  \
+        fix((20, 15)) b\n  bend := arc(c, a, b)\n  p := point\n  q := point\n  r := point\n  t := point\n  \
+        fix((5, 20)) p\n  fix((10, 28)) q\n  fix((20, 28)) r\n  fix((30, 20)) t\n  wave := spline(p, q, r, t)\n";
+    let e = plate(drawn, "bend in body.far\nwave in body.far\n");
+    let cut = cut_of(&e);
+    let f = part(&cut, "body");
+    assert_eq!((f.outline.far.len(), f.outline.fitted), (2, 0.0));
+    let (bend, wave) = (&f.outline.far[0].segs[0], &f.outline.far[1].segs[0]);
+    assert!(dist(bend.point(0.5), [20.0 + 5.0 * (PI / 4.0).cos(), 10.0 + 5.0 * (PI / 4.0).sin()]) < 1e-7);
+    // the cubic's middle: (p + 3q + 3r + t) / 8
+    assert!(dist(wave.point(0.5), [15.625, 26.0]) < 1e-7, "{:?}", wave.point(0.5));
+    assert_eq!(read_back(&e, f).kinds(MARKS_FAR).last(), Some(&"SPLINE"));
+}
+
+/// A chiral board with a line `at` along it, marked where `stated` says, placed where `frames` stands
+/// each.
+fn scored(stated: &str, frames: &str) -> Elaborated {
+    solved(&format!("unit mm\nuse std\nuse std.solids\n\
+        component Board(at: Length) {{\n in std.front {{\n{}  g := point\n  k := point\n  fix((at, 5)) g\n  \
+        fix((at, 15)) k\n  score := line(g, k)\n  \
+        body := solid(std.solids.Prism(face({}), from: 0mm, to: 3mm))\n }}\n{stated}}}\n{frames}",
+        polygon("s", &[[0.0, 0.0], [60.0, 0.0], [60.0, 40.0], [10.0, 40.0], [0.0, 25.0]]), sides("s", 5)))
+}
+
+/// Two boards marked alike are one file however each stands; one marked elsewhere, and one only
+/// drawn on, are files of their own.
+#[test]
+fn parts_marked_apart_are_files_apart() {
+    let stands = |k: usize, at: &str| format!("in (f{k} := frame) {{ b{k} := Board(at: {at}) }}\n\
+        fix(origin == (0, 0, {})) f{k}\n", 100 * k);
+    let leaning = "in (g := frame) { lean := Board(at: 20mm) }\n\
+        fix(origin == (0, 0, 900), dir == (0.6, 0.64, 0.48)) g.u\nfix(dir == (0, -0.6, 0.8)) g.v\n";
+    let frames = stands(1, "20mm") + &stands(2, "20mm") + &stands(3, "30mm") + leaning;
+    let e = scored(" score in body.far\n", &frames);
+    let cut = cut_of(&e);
+    let got: Vec<Vec<&str>> = cut.parts.iter().map(|p| p.objects.iter().map(String::as_str).collect()).collect();
+    assert_eq!(got, [vec!["b1.body", "b2.body", "lean.body"], vec!["b3.body"]]);
+    assert!(cut.parts.iter().all(|p| p.turned.is_empty()));
+    assert_ne!(cut.parts[0].file, cut.parts[1].file);
+    // unmarked, all four are one
+    assert_eq!(cut_of(&scored("", &frames)).parts.len(), 1);
+    // and one of them marked from outside is not the rest
+    let e = scored("", &format!("{frames}b2.score in b2.body.far\n"));
+    let cut = cut_of(&e);
+    assert_eq!(cut.parts.len(), 2);
+    assert_eq!(part(&cut, "b2.body").objects, ["b2.body"]);
+}
+
+/// A mirrored pair with nothing marked is one part, one turned over; marked, it is two, for the
+/// one turned over would have its mark on the other face.
+#[test]
+fn a_mirrored_pair_that_is_marked_is_two_parts() {
+    let pair = "in (f := frame) { one := Board(at: 20mm) }\nfix(origin == (0, 0, 100)) f\n\
+        in (g := frame) { two := Board(at: 20mm) mirrored(side) }\nfix(origin == (0, 0, 200)) g\n";
+    let plain = cut_of(&scored("", pair));
+    assert_eq!((plain.parts.len(), plain.parts[0].turned.len()), (1, 1));
+    let marked = cut_of(&scored(" score in body.far\n", pair));
+    assert_eq!(marked.parts.len(), 2);
+    let on = |p: &Flat| (p.outline.near.len(), p.outline.far.len());
+    // each marked on one face, and neither is the other turned over
+    assert!(marked.parts.iter().all(|p| on(p).0 + on(p).1 == 1 && p.turned.is_empty()), "{:?}",
+            marked.parts.iter().map(on).collect::<Vec<_>>());
+}
+
+/// The mark of a round plate parts it too, though nothing of its outline tells one turn of it from
+/// another.
+#[test]
+fn round_parts_marked_alike_are_one() {
+    let discs = |second: P| solved(&format!("unit mm\nuse std\nuse std.solids\n\
+        component Disc(x: Length, y: Length) {{\n in std.front {{\n  o := point\n  fix((0, 0)) o\n  \
+        k := radius(10) circle(center: o)\n  g := point\n  fix((x, y)) g\n  score := line(o, g)\n  \
+        body := solid(std.solids.Prism(face(k), from: 0mm, to: 3mm))\n }}\n score in body.far\n}}\n\
+        in (f := frame) {{ one := Disc(x: 5mm, y: 0mm) }}\nfix(origin == (0, 0, 100)) f\n\
+        in (g := frame) {{ two := Disc(x: {}mm, y: {}mm) }}\nfix(origin == (0, 0, 200)) g\n", second[0], second[1]));
+    assert_eq!(cut_of(&discs([3.0, 4.0])).parts.len(), 1);
+    assert_eq!(cut_of(&discs([3.0, 5.0])).parts.len(), 2);
+}
+
+/// A mark on the edge the part is cut along is in no file, and is said by name; one that is off
+/// its face stops the run.
+#[test]
+fn a_mark_no_layer_holds_is_said() {
+    let on_edge = format!("in std.top {{\n{}}}\nrule in body.s0\n", line("rule", [5.0, -1.0], [35.0, -1.0]));
+    let e = plate("", &on_edge);
+    let cut = cut_of(&e);
+    assert!(cut.parts[0].outline.near.is_empty() && cut.parts[0].outline.far.is_empty());
+    assert_eq!(cut.unwritten, ["`rule` is not written: it lies on the edge `body` is cut along, and on \
+                                neither of its flat faces"]);
+    let e = plate(&line("score", [5.0, 5.0], [45.0, 5.0]), "score in body.far\n");
+    let why = read(&e.sketch, &gcs_core::overview::objects(&e.sketch)).unwrap_err();
+    assert!(why.contains("`score` is stated to lie on `body.far`, and does not"), "{why}");
 }

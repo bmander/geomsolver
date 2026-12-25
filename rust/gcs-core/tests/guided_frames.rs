@@ -331,3 +331,39 @@ groove cut block
         assert!(matches!(m.swept_over([0.0, 1.5]).unwrap().0, Trajectory::General(_)));
     }
 }
+
+/// **A roll along a path says its unit** (#880): a bare `1` was read as a degree, a 57th of the way
+/// along, and said nothing; it is refused naming what to write, as a sweep's bound and as a
+/// pose's, of the frame and of one seen from another.  Nothing needs no unit, and under a motion
+/// about an axis a bare number is degrees as it was.
+#[test]
+fn a_bare_number_of_a_paths_roll_is_refused() {
+    let said = |below: &str| crate::common::lenient::read(&format!("{PATHS}use std.solids
+use std.motion (turns)
+al := std.stations.Along(cubic, up: std.z)
+in std.top {{
+  o := point
+  fix((0mm, 0mm)) o
+  rim := circle(center: o) hint(r: 1)
+  radius(1mm) rim
+}}
+pin := solid(std.solids.Prism(face(rim), from: 0mm, to: 1mm))
+spindle := line(ka, kd)
+swing := frame
+swing turns(1) spindle
+{below}")).1;
+    let roll = |bounds: &str, under: &str| said(&format!(
+        "moved := solid({{ p | some t in {bounds}: p in pin at(under: {under}) t }})\n"));
+    let bare = |s: &[String], write: &str| assert!(
+        s.iter().any(|m| m.starts_with("E103") && m.contains("has no unit") && m.contains(write)),
+        "{write}: {s:?}");
+    bare(&roll("(0, 1)", "al.f"), "write `1rad`");
+    bare(&roll("(0.25, 1rad)", "al.f"), "write `0.25rad`");
+    bare(&roll("(0, 1 / 2)", "al.f"), "write `(1 / 2) * 1rad`");
+    bare(&roll("(0, 1)", "al.f, seen_from: swing"), "write `1rad`");
+    bare(&said("moved := pin at(under: al.f) 0.5\n"), "write `0.5rad`");
+    for s in [roll("(0, 1rad)", "al.f"), roll("(0rad, 30deg)", "al.f"), roll("(0, 90)", "swing"),
+              said("moved := pin at(under: al.f) 0\n")] {
+        assert!(s.is_empty(), "{s:?}");
+    }
+}
