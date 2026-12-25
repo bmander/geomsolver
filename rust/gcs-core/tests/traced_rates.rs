@@ -140,147 +140,6 @@ fn a_curvature_linear_in_arc_length_is_the_clothoid() {
     }
 }
 
-/// A point towed on a bar whose other end runs along `g`, from square above it; the drawing's
-/// runs are `$RUNS`, over the points `o` and `e`.
-const TOWED: &str = "\
-unit mm
-use std
-component Towed(g: path, a: Length, u: Scalar) {
-  p := point hint((0, 30))
-  q := point
-  q coincident(t == u) g
-  bar := line(p, q)
-  length(a) bar
-  rate(p over u) parallel bar
-  initially { p level(right) q }
-}
-in std.front {
-  o := point
-  e := point
-  c := point
-  fix((0mm, 0mm)) o
-  fix((90mm, 0mm)) e
-  fix((45mm, -40mm)) c
-$RUNS
-}
-";
-
-/// Where the tow of a bar 30 long ends, its other end at `q(u)`: `p′ = d (q′·d) / a²` over `d = q
-/// − p`, by the classical Runge–Kutta step, from square above `q(0)`.
-fn towed(q: impl Fn(f64) -> [f64; 2]) -> [f64; 2] {
-    let rate = |u: f64, p: [f64; 2]| {
-        let (h, at) = (1e-5, q(u));
-        let (a, b) = (q(u - h), q(u + h));
-        let d = [at[0] - p[0], at[1] - p[1]];
-        let v = ((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1]) / (2.0 * h * 900.0);
-        [d[0] * v, d[1] * v]
-    };
-    let (n, mut p) = (4000, [q(0.0)[0], q(0.0)[1] + 30.0]);
-    let h = 1.0 / n as f64;
-    for i in 0..n {
-        let u = i as f64 * h;
-        let on = |k: [f64; 2], s: f64| [p[0] + s * k[0], p[1] + s * k[1]];
-        let k1 = rate(u, p);
-        let k2 = rate(u + h / 2.0, on(k1, h / 2.0));
-        let k3 = rate(u + h / 2.0, on(k2, h / 2.0));
-        let k4 = rate(u + h, on(k3, h));
-        p = [0, 1].map(|j| p[j] + h / 6.0 * (k1[j] + 2.0 * k2[j] + 2.0 * k3[j] + k4[j]));
-    }
-    p
-}
-
-/// **A body is written over the run its call gives it** (#339 D6): one definition of a tow, its
-/// `path` a line, an arc either way round, an arc a chain walks from its end, and splines of one
-/// span and of two (whose `t` runs over its knots, 0 to 2) — each held to an integration of its
-/// own, and all in one drawing, so no run is read as another.
-#[test]
-fn a_tow_runs_along_a_line_an_arc_or_a_spline() {
-    let runs = "  s1 := point
-  s2 := point
-  s3 := point
-  fix((30mm, 40mm)) s1
-  fix((60mm, -40mm)) s2
-  fix((80mm, 30mm)) s3
-  m := point
-  n := point
-  w := point
-  fix((40mm, 0mm)) m
-  fix((80mm, -40mm)) n
-  fix((40mm, -40mm)) w
-  straight := line(o, e)
-  under := arc(center: c, start: o, end: e)
-  over := arc(center: c, start: o, end: e, sense: cw)
-  back := arc(w, n, m)
-  route := line(o, m) -> back
-  one := spline(o, s1, s2, e)
-  two := spline(o, s1, s2, s3, e)";
-    let names = ["straight", "under", "over", "back", "one", "two"];
-    let traces: String = names.iter().map(|n| format!("t_{n} := trace(Towed({n}, a: 30mm, u: 0).p \
-                                                       over u in (0, 1))\n")).collect();
-    let e = build(&(TOWED.replace("$RUNS", runs) + &traces));
-    let sk = solved(&e);
-    let (r, a0, a1) = (45f64.hypot(40.0), 40f64.atan2(-45.0), 40f64.atan2(45.0));
-    let tau = std::f64::consts::TAU;
-    let round = |a: f64| [45.0 + r * a.cos(), -40.0 + r * a.sin()];
-    let bezier = |p: [[f64; 2]; 4], t: f64| {
-        let (s, w) = (1.0 - t, [0, 1]);
-        let b = [s * s * s, 3.0 * t * s * s, 3.0 * t * t * s, t * t * t];
-        w.map(|j| (0..4).map(|i| b[i] * p[i][j]).sum::<f64>())
-    };
-    let ends = [
-        towed(|u| [90.0 * u, 0.0]),
-        towed(|u| round(a0 + u * (a1 + tau - a0))),
-        towed(|u| round(a0 + u * (a1 - a0))),
-        towed(|u| [40.0 + 40.0 * (u * tau / 4.0).sin(), -40.0 + 40.0 * (u * tau / 4.0).cos()]),
-        towed(|u| bezier([[0.0, 0.0], [30.0, 40.0], [60.0, -40.0], [90.0, 0.0]], u)),
-        // the first span of the two, as its own Bézier points: knots 0 0 0 0 1 2 2 2 2
-        towed(|u| bezier([[0.0, 0.0], [30.0, 40.0], [45.0, 0.0], [57.5, -2.5]], u)),
-    ];
-    for (n, want) in names.iter().zip(ends) {
-        let (x, y) = sk.curve_point(curve(&e, &format!("t_{n}")), 1.0);
-        assert!((x - want[0]).hypot(y - want[1]) < 1e-6, "{n}: ({x}, {y}) against {want:?}");
-    }
-    // the straight one's closed form, the tractrix
-    let (x, y) = tractrix(30.0, 3.0);
-    let at = sk.curve_point(curve(&e, "t_straight"), 1.0);
-    assert!((at.0 - x).abs() < 1e-9 && (at.1 - y).abs() < 1e-9, "{at:?} against ({x}, {y})");
-}
-
-/// **What such a curve is written over is its columns**: a contact, a tangent and a curvature on a
-/// tow along a clockwise arc and along a spline, with the runs left to move, hold their Jacobians
-/// to differences.
-#[test]
-fn a_tow_moves_with_the_run_it_is_written_over() {
-    let runs = "  s1 := point hint((30, 40))
-  s2 := point hint((60, -40))
-  s3 := point hint((80, 30))
-  f := point hint((95, 5))
-  b := point hint((40, -45))
-  over := arc(center: b, start: o, end: f, sense: cw)
-  two := spline(o, s1, s2, s3, f)";
-    let on = |n: &str| format!("t_{n} := trace(Towed({n}, a: 30mm, u: 0).p over u in (0, 1))
-in std.front {{
-  m_{n} := point
-  m_{n} coincident(t == 0.7) t_{n}
-  z_{n} := point hint((60, 60))
-  l_{n} := line(m_{n}, z_{n})
-  t_{n} tangent(at: m_{n}) l_{n}
-  o_{n} := circle hint(r: 40)
-  t_{n} curvature(t == 0.6) o_{n}
-}}
-");
-    let e = build(&(TOWED.replace("$RUNS", runs) + &on("over") + &on("two")));
-    fd_jacobian(&e.sketch, 1e-4);
-}
-
-/// A chain is several runs, and a curve is written over one: said so.
-#[test]
-fn a_curve_over_a_chain_is_refused_naming_it() {
-    let errs = errors(&(TOWED.replace("$RUNS", "  route := line(o, e) -> line(e, c)")
-        + "t := trace(Towed(route, a: 30mm, u: 0).p over u in (0, 1))\n"));
-    assert!(errs.iter().any(|e| e.contains("`route` is a chain")), "{errs:?}");
-}
-
 /// **A contact on a curve that states a rate owns its place, with `C′` the rate and `C″`, `C‴`
 /// its Taylor orders.**  On the clothoid: a point at `s = 60` is the Fresnel point there, a line
 /// along its tangent there turns `s²/2A²` from the start, and the circle osculating it at
@@ -697,4 +556,145 @@ fn a_rate_prints_as_written() {
         out.push(s);
     }
     assert_eq!(out, ["rate(p over s) parallel l", "rate(p over s) distance(1, along: l)"]);
+}
+
+/// A point towed on a bar whose other end runs along `g`, from square above it; the drawing's
+/// runs are `$RUNS`, over the points `o` and `e`.
+const TOWED: &str = "\
+unit mm
+use std
+component Towed(g: path, a: Length, u: Scalar) {
+  p := point hint((0, 30))
+  q := point
+  q coincident(t == u) g
+  bar := line(p, q)
+  length(a) bar
+  rate(p over u) parallel bar
+  initially { p level(right) q }
+}
+in std.front {
+  o := point
+  e := point
+  c := point
+  fix((0mm, 0mm)) o
+  fix((90mm, 0mm)) e
+  fix((45mm, -40mm)) c
+$RUNS
+}
+";
+
+/// Where the tow of a bar 30 long ends, its other end at `q(u)`: `p′ = d (q′·d) / a²` over `d = q
+/// − p`, by the classical Runge–Kutta step, from square above `q(0)`.
+fn towed(q: impl Fn(f64) -> [f64; 2]) -> [f64; 2] {
+    let rate = |u: f64, p: [f64; 2]| {
+        let (h, at) = (1e-5, q(u));
+        let (a, b) = (q(u - h), q(u + h));
+        let d = [at[0] - p[0], at[1] - p[1]];
+        let v = ((b[0] - a[0]) * d[0] + (b[1] - a[1]) * d[1]) / (2.0 * h * 900.0);
+        [d[0] * v, d[1] * v]
+    };
+    let (n, mut p) = (4000, [q(0.0)[0], q(0.0)[1] + 30.0]);
+    let h = 1.0 / n as f64;
+    for i in 0..n {
+        let u = i as f64 * h;
+        let on = |k: [f64; 2], s: f64| [p[0] + s * k[0], p[1] + s * k[1]];
+        let k1 = rate(u, p);
+        let k2 = rate(u + h / 2.0, on(k1, h / 2.0));
+        let k3 = rate(u + h / 2.0, on(k2, h / 2.0));
+        let k4 = rate(u + h, on(k3, h));
+        p = [0, 1].map(|j| p[j] + h / 6.0 * (k1[j] + 2.0 * k2[j] + 2.0 * k3[j] + k4[j]));
+    }
+    p
+}
+
+/// **A body is written over the run its call gives it** (#339 D6): one definition of a tow, its
+/// `path` a line, an arc either way round, an arc a chain walks from its end, and splines of one
+/// span and of two (whose `t` runs over its knots, 0 to 2) — each held to an integration of its
+/// own, and all in one drawing, so no run is read as another.
+#[test]
+fn a_tow_runs_along_a_line_an_arc_or_a_spline() {
+    let runs = "  s1 := point
+  s2 := point
+  s3 := point
+  fix((30mm, 40mm)) s1
+  fix((60mm, -40mm)) s2
+  fix((80mm, 30mm)) s3
+  m := point
+  n := point
+  w := point
+  fix((40mm, 0mm)) m
+  fix((80mm, -40mm)) n
+  fix((40mm, -40mm)) w
+  straight := line(o, e)
+  under := arc(center: c, start: o, end: e)
+  over := arc(center: c, start: o, end: e, sense: cw)
+  back := arc(w, n, m)
+  route := line(o, m) -> back
+  one := spline(o, s1, s2, e)
+  two := spline(o, s1, s2, s3, e)";
+    let names = ["straight", "under", "over", "back", "one", "two"];
+    let traces: String = names.iter().map(|n| format!("t_{n} := trace(Towed({n}, a: 30mm, u: 0).p \
+                                                       over u in (0, 1))\n")).collect();
+    let e = build(&(TOWED.replace("$RUNS", runs) + &traces));
+    let sk = solved(&e);
+    let (r, a0, a1) = (45f64.hypot(40.0), 40f64.atan2(-45.0), 40f64.atan2(45.0));
+    let tau = std::f64::consts::TAU;
+    let round = |a: f64| [45.0 + r * a.cos(), -40.0 + r * a.sin()];
+    let bezier = |p: [[f64; 2]; 4], t: f64| {
+        let (s, w) = (1.0 - t, [0, 1]);
+        let b = [s * s * s, 3.0 * t * s * s, 3.0 * t * t * s, t * t * t];
+        w.map(|j| (0..4).map(|i| b[i] * p[i][j]).sum::<f64>())
+    };
+    let ends = [
+        towed(|u| [90.0 * u, 0.0]),
+        towed(|u| round(a0 + u * (a1 + tau - a0))),
+        towed(|u| round(a0 + u * (a1 - a0))),
+        towed(|u| [40.0 + 40.0 * (u * tau / 4.0).sin(), -40.0 + 40.0 * (u * tau / 4.0).cos()]),
+        towed(|u| bezier([[0.0, 0.0], [30.0, 40.0], [60.0, -40.0], [90.0, 0.0]], u)),
+        // the first span of the two, as its own Bézier points: knots 0 0 0 0 1 2 2 2 2
+        towed(|u| bezier([[0.0, 0.0], [30.0, 40.0], [45.0, 0.0], [57.5, -2.5]], u)),
+    ];
+    for (n, want) in names.iter().zip(ends) {
+        let (x, y) = sk.curve_point(curve(&e, &format!("t_{n}")), 1.0);
+        assert!((x - want[0]).hypot(y - want[1]) < 1e-6, "{n}: ({x}, {y}) against {want:?}");
+    }
+    // the straight one's closed form, the tractrix
+    let (x, y) = tractrix(30.0, 3.0);
+    let at = sk.curve_point(curve(&e, "t_straight"), 1.0);
+    assert!((at.0 - x).abs() < 1e-9 && (at.1 - y).abs() < 1e-9, "{at:?} against ({x}, {y})");
+}
+
+/// **What such a curve is written over is its columns**: a contact, a tangent and a curvature on a
+/// tow along a clockwise arc and along a spline, with the runs left to move, hold their Jacobians
+/// to differences.
+#[test]
+fn a_tow_moves_with_the_run_it_is_written_over() {
+    let runs = "  s1 := point hint((30, 40))
+  s2 := point hint((60, -40))
+  s3 := point hint((80, 30))
+  f := point hint((95, 5))
+  b := point hint((40, -45))
+  over := arc(center: b, start: o, end: f, sense: cw)
+  two := spline(o, s1, s2, s3, f)";
+    let on = |n: &str| format!("t_{n} := trace(Towed({n}, a: 30mm, u: 0).p over u in (0, 1))
+in std.front {{
+  m_{n} := point
+  m_{n} coincident(t == 0.7) t_{n}
+  z_{n} := point hint((60, 60))
+  l_{n} := line(m_{n}, z_{n})
+  t_{n} tangent(at: m_{n}) l_{n}
+  o_{n} := circle hint(r: 40)
+  t_{n} curvature(t == 0.6) o_{n}
+}}
+");
+    let e = build(&(TOWED.replace("$RUNS", runs) + &on("over") + &on("two")));
+    fd_jacobian(&e.sketch, 1e-4);
+}
+
+/// A chain is several runs, and a curve is written over one: said so.
+#[test]
+fn a_curve_over_a_chain_is_refused_naming_it() {
+    let errs = errors(&(TOWED.replace("$RUNS", "  route := line(o, e) -> line(e, c)")
+        + "t := trace(Towed(route, a: 30mm, u: 0).p over u in (0, 1))\n"));
+    assert!(errs.iter().any(|e| e.contains("`route` is a chain")), "{errs:?}");
 }
