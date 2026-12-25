@@ -256,6 +256,20 @@ Class selectors refer to renderer-provided roles, such as `.visible`, `.hidden`,
 component/member scope. Explicit geometry selectors must resolve; a misspelling is an error.
 Later rules override properties they state. Geometry-specific rules override implicit roles.
 
+**A set a point is put on** (`k in S`, `l tangent S`) is drawn on a sketch as an ordinary visible
+curve, where the point is drawn in the plane the sketch shows. A sketch of a scope draws the sets in
+that scope; one of a set, `sketch v(m.S)`, draws it alone; and a set written where it is used comes
+with its point. Its style is `.visible`'s and that of its name, which is every piece of it and its
+`boundary(…)` too:
+
+```
+style m.S { display: none }
+style m.rig.ball { color: #888888; dash: 6 3 }
+```
+
+A set that is a surface is on no sheet, and a style naming one is refused, saying so. These are a
+sheet's inks: the workspace draws sets in its own.
+
 Properties are `color` (#RGB, #RRGGBB, or #RRGGBBAA), `width`, `dash`, `hatch` (a section's cut
 face, above), and `display` (`none`, `inline`, or `geometry`), and a part's `fill` (below). A semicolon separates
 properties; an empty `dash:` means a solid stroke. Comments start with `//`; strings support
