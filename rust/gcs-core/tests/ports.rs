@@ -319,3 +319,68 @@ fn a_spline_cuts_the_shaft_and_the_hub_as_its_basic_rack_does() {
         assert!((v[1] - hub).abs() < 2e-6 * hub, "es {es}: the hub {} against {hub}", v[1]);
     }
 }
+
+/// A rod 60 long and a nut 30 deep on it, bored to the thread's minor diameter, joined by the
+/// thread `size` of major diameter `d` and pitch `p`, cut past both parts' ends.
+fn threaded(size: &str, d: f64, p: f64, hand: i32) -> String {
+    let minor = d / 2. - 5. / 16. * 3f64.sqrt() * p;
+    KEYED.replace("use std.keys", "use std.threads")
+        .replace("q | q in std.sets.Cylinder(ax, r: 10mm)", &format!("q | q in std.sets.Cylinder(ax, r: {}mm)", d / 2.))
+        .replace("q not in std.sets.Cylinder(ax, r: 10mm)", &format!("q not in std.sets.Cylinder(ax, r: {minor}mm)"))
+        .replace("k := std.keys.Key(std.keys.SIZE, d: 20mm, L: 25mm, through: 32mm)", &format!(
+            "k := std.threads.Thread(std.threads.{size}, L: 100mm, through: 100mm, hand: {hand})"))
+}
+
+/// **A thread cuts the rod and the nut to ISO 68-1's basic profile** (#904 C10), right-handed and
+/// left: every section along the axis has the one profile, so each part's volume is its cylinder's
+/// less the profile's own area turned, `∫ 2πr w(r) dr / P` a length.
+#[test]
+fn a_thread_cuts_the_rod_and_the_nut_to_the_basic_profile() {
+    for (size, d, p, hand) in [("m20", 20., 2.5, 1), ("m20", 20., 2.5, -1), ("bsa", 34.798, 25.4 / 24., -1)] {
+        let v = volumes(&threaded(size, d, p, hand), &["shaft", "hub"]);
+        let (major, lean) = (d / 2., (PI / 6.).tan());
+        let minor = major - 5. / 16. * 3f64.sqrt() * p;
+        let rod = PI * major * major * 60.
+            - 60. / p * simpson(minor, major, 2, |r| 2. * PI * r * (p / 4. + 2. * (r - minor) * lean));
+        assert!((v[0] - rod).abs() < 1e-7 * rod, "{size} {hand}: the rod {} against {rod}", v[0]);
+        let nut = PI * (400. - minor * minor) * 30.
+            - 30. / p * simpson(minor, major, 2, |r| 2. * PI * r * (p / 8. + 2. * (major - r) * lean));
+        assert!((v[1] - nut).abs() < 1e-7 * nut, "{size} {hand}: the nut {} against {nut}", v[1]);
+    }
+}
+
+/// **A shaft seal seated in a housing's face cuts the bore it is pressed in** (#904 C10), 0.9 mm
+/// deeper than the seal is wide, and stands in it with its outer face the housing's.
+#[test]
+fn a_lip_seal_seated_in_a_housing_cuts_its_bore() {
+    let src = "unit mm
+use std
+use std.sets
+use std.seals
+use std.ports
+use std.ports (seats_in)
+use std.place (vertical)
+
+in std.front {
+  up := point
+  construction ax := line(std.origin, up)
+  vertical ax
+  length(10mm) ax
+  std.origin distance(>= 0mm, along: v) up
+}
+housing := solid({ q | q in std.sets.Cylinder(ax, r: 30mm)
+                       q not in std.sets.Cylinder(ax, r: 12mm)
+                       std.origin distance(in: (-30mm, 5mm), along: ax) q })
+st := std.ports.Station(ax, std.origin, d: 5mm, toward: std.z, east: std.x, host: housing)
+s := std.seals.LipSeal(std.seals.seal20x35x7)
+s.seat seats_in st.seat
+probe := solid({ q | q in s.body
+                     std.origin distance(in: (-2mm, 5mm), along: ax) q })
+";
+    let v = volumes(src, &["housing", "s.body", "probe"]);
+    let housing = PI * (900. - 144.) * 35. - PI * (17.5 * 17.5 - 144.) * 7.9;
+    let seal = PI * (17.5 * 17.5 - 100.) * 7.;
+    for (got, want) in v.iter().zip([housing, seal, seal]) {
+        assert!((got - want).abs() < 1e-7 * want, "{v:?} against {housing} and {seal}");
+    }
+}

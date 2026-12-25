@@ -22,11 +22,20 @@ export function drawingObjects(objects: Map<string, Uint8Array>): void {
   }
 }
 
+/** What a sheet is told though it is drawn: a view running off its paper. */
+export interface DrawingWarning { code: string; message: string; offset: number }
+export interface Rendered { svg: string; warnings: DrawingWarning[] }
+
 export function render(text: string, source: string, files: Record<string, string>, sheet?: string): string {
+  return renderSheet(text, source, files, sheet).svg;
+}
+
+export function renderSheet(text: string, source: string, files: Record<string, string>,
+  sheet?: string): Rendered {
   const result = withJson({ text, source, files, sheet }, (p, n) =>
-    takeJson<{ svg?: string; error?: string }>(core().gcs_drawing_svg(p, n)));
+    takeJson<Partial<Rendered> & { error?: string }>(core().gcs_drawing_svg(p, n)));
   if (!result?.svg) throw new Error(result?.error ?? 'Could not render drawing');
-  return result.svg;
+  return { svg: result.svg, warnings: result.warnings ?? [] };
 }
 
 /** Colour a drawing: the drawing lexer's own scan, as `program.highlight` is the parser's. */

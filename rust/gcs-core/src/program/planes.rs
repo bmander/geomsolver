@@ -330,6 +330,8 @@ pub(super) fn twin_parallel(sk: &Sketch, map: &SourceMap, p: usize, first: usize
 /// A point stays in space, its statement a row, where its own declaration or a statement says
 /// it stands there: its seed has a height (`hint(z: …)`), a `fix` holds its three numbers, a
 /// tangency's derivative moves it (§6.21), or it is a `ring`'s, whose copies turn it in space.
+/// Nor can a statement draw a **mirror image** (`star := port mirrored(side)`): it stands where its
+/// original's numbers put it, in the image of the plane that one is drawn in or in space.
 ///
 /// **A curve drawn in a plane is read the same way** (#249): `m coincident g`, `g` a spline or a
 /// traced curve drawn in `P` and `m` standing in space, draws `m` in `P` and the statement is the
@@ -346,6 +348,7 @@ pub(super) fn incidences(
     stating: &[&Stmt],
     deferred: &[super::Deferred],
     rings: &[crate::flatten::RingInfo],
+    images: &[crate::flatten::Reflected],
     diags: &mut Vec<Diag>,
 ) -> (BTreeSet<usize>, BTreeSet<usize>) {
     let ent = |r: &crate::syntax::Ref, sk: &Sketch| {
@@ -380,6 +383,10 @@ pub(super) fn incidences(
                 .map(|e| (e.i(), "a `fix` holds it there")));
         }
     }
+    // each mirror image, whose plane is its original's to say (`mirrors::drawn_as`): a statement of
+    // a plane is a row of it, and a contact is read where the image comes to stand
+    let imaged: BTreeSet<usize> = images.iter().filter_map(|m| res.of.get(&m.copy))
+        .filter(|e| e.kind == EntKind::Point).map(|e| e.i()).collect();
     // every statement read so, gathered before any of them draws a point
     let mut on_planes: Vec<Incidence> = Vec::new();
     let mut on_curves: Vec<Incidence> = Vec::new();
@@ -446,7 +453,7 @@ pub(super) fn incidences(
     // its `in` in another view: on a plane, such a point's statement stays a row in space
     on_planes.retain(|s| s.points.iter().all(|p| match sk.plane_of(*p) {
         Some(v) => v == s.on.i(),
-        None => !kept.contains_key(p),
+        None => !kept.contains_key(p) && !imaged.contains(p),
     }));
     // or unless one of them is said to be on two planes (#141): neither statement is the one that
     // draws it, whichever comes first, so it stands in space and each is a row
@@ -464,7 +471,7 @@ pub(super) fn incidences(
     let mut drawn: BTreeSet<usize> = BTreeSet::new();
     let mut refused = BTreeSet::new();
     let mut draw = |sk: &mut Sketch, map: &mut SourceMap, p: usize, plane: usize| {
-        if sk.plane_of(p).is_none() {
+        if sk.plane_of(p).is_none() && !imaged.contains(&p) {
             sk.set_plane(p, Some(plane));
             map.drawn.insert(p, plane);
             drawn.insert(p);

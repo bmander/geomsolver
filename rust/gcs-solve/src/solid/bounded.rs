@@ -14,6 +14,10 @@
 //! the material is within the surface, taken away where it is outside: what deleting a face
 //! leaves, the faces round it run on along their own surfaces until they meet.  Only where the
 //! lowering table builds none of it, after it (`region::route`).
+//!
+//! **A drawn face's prism** (`p in sec` of a face, #1056): the face slid along its normal, as far
+//! as the region's box reaches either way, so what ends the prism is whatever the region's other
+//! terms say does: a plane at each end that leans to the section, and no length stated.
 //! Any other term (a sum of measurements, an offset) leaves the region the field's.
 use crate::brep::build::{ball_section, disc, square, Profile, ProfileEdge};
 use crate::brep::geom::Frame;
@@ -67,6 +71,9 @@ enum Shape {
     /// The solid torus about the line through `c` along `d` (unit): the tube of radius `r` about
     /// the circle of radius `big` about that line.
     Torus { c: V, d: V, big: f64, r: f64 },
+    /// The prism over the drawn face `face` (#1056): its section between the ordinates `from` and
+    /// `to` along its normal, from its own plane.
+    Prism { face: u32, from: f64, to: f64 },
     /// A region of its own, its pieces kept within or taken away: a set a term is outside of.
     Region(Vec<Piece>),
 }
@@ -74,14 +81,14 @@ enum Shape {
 impl Bounded {
     /// The recipe's node, written by `w`: `region`, its `pieces` each a `revolve` or a `prism` with
     /// `keep` beside it.
-    pub fn node(&self, w: &Writer) -> Result<Node, String> {
-        region_node(&self.pieces, w)
+    pub fn node(&self, sk: &Sketch, w: &Writer) -> Result<Node, String> {
+        region_node(sk, &self.pieces, w)
     }
 }
 
 /// The recipe's `region` node of `pieces`, written by `w`: each a `revolve`, a `prism`, a `hull`
 /// or a `region` of its own, with `keep` beside it.
-fn region_node(pieces: &[Piece], w: &Writer) -> Result<Node, String> {
+fn region_node(sk: &Sketch, pieces: &[Piece], w: &Writer) -> Result<Node, String> {
     {
         let scale_by = w.scale;
         let mm = |p: V| p.map(|x| x * scale_by);
@@ -116,7 +123,15 @@ fn region_node(pieces: &[Piece], w: &Writer) -> Result<Node, String> {
                 Shape::Half { o, n, reach } => half_space(w, o, scale(n, -1.0), reach, &piece.name)?,
                 Shape::Kept { o, n, ref sources } => Node::Half { origin: w.plane_origin(mm(o), n), keep: scale(n, -1.0),
                     sources: sources.iter().map(|&s| s as i64).collect(), face: piece.name.clone() },
-                Shape::Region(ref inner) => region_node(inner, w)?,
+                Shape::Region(ref inner) => region_node(sk, inner, w)?,
+                // its sides named by the face's edges, as a prism's are; one with no name, by the set
+                Shape::Prism { face, from, to } => {
+                    let mut profile = super::cad::profile(sk, face as usize, w)?;
+                    for e in profile.loops.iter_mut().flatten().filter(|e| e.name.is_empty()) {
+                        e.name = piece.name.clone();
+                    }
+                    Node::Prism { profile, from: from * scale_by, to: to * scale_by, draft: None }
+                }
                 Shape::Torus { c, d, big, r } => {
                     // the tube's circle, in a plane through the line, turned once about it
                     let f = Frame::about(c, d);
@@ -205,7 +220,7 @@ fn construction(sk: &Sketch, solid: usize) -> Option<Result<Bounded, String>> {
     // only a term of these shapes, at a stated number with no offset
     let made = |shape: &RegionShape| matches!(shape, RegionShape::Ball { .. } | RegionShape::Cylinder { .. }
         | RegionShape::Cone { .. } | RegionShape::Plane { .. } | RegionShape::Join { .. }
-        | RegionShape::FaceSide { .. } | RegionShape::Outside { .. });
+        | RegionShape::FaceSide { .. } | RegionShape::Outside { .. } | RegionShape::Section { .. });
     if !terms.iter().all(|t| made(&t.shape) && t.grow.is_none()) {
         return None;
     }
@@ -402,6 +417,24 @@ fn gather(sk: &Sketch, name: &str, terms: &[crate::model::RegionTerm], middle: V
             }
             continue;
         }
+        // a drawn face (#1056): the prism over it, kept within or taken away; grown in its plane by
+        // a number, the field's
+        if let RegionShape::Section { face } = t.shape {
+            if lo != 0.0 || t.cmp == Cmp::In {
+                return None;
+            }
+            let (b, ..) = match super::field::section(sk, face as usize) {
+                Ok(s) => s,
+                Err(e) => return Some(Err(format!("`{name}`: {e}"))),
+            };
+            let at = dot(sub(middle, b.o), b.normal());
+            let shape = Shape::Prism { face, from: at - 2.0 * h, to: at + 2.0 * h };
+            match t.cmp {
+                Cmp::Le => keeps.push(piece(true, shape)),
+                _ => cuts.push(piece(false, shape)),
+            }
+            continue;
+        }
         let Ok(Some(measure)) = super::region::measure_of(sk, &t.shape) else { return None };
         use crate::solid::field::region::Measure;
         // the bounds a term sets, each `(within, number)`: `within` the region keeps what lies
@@ -456,5 +489,5 @@ fn gather(sk: &Sketch, name: &str, terms: &[crate::model::RegionTerm], middle: V
 /// the region's own field agrees with it — every probe a little inside its boundary material by
 /// the field, every one a little outside not (`agreement`, sampled by area).
 fn gate(sk: &Sketch, solid: usize, b: &Bounded) -> Result<(), String> {
-    super::agreement::gate_node(sk, solid, &b.node(&Writer::world(1.0))?)
+    super::agreement::gate_node(sk, solid, &b.node(sk, &Writer::world(1.0))?)
 }

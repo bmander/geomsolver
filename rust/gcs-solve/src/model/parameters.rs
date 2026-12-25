@@ -49,15 +49,48 @@ impl Sketch {
             .collect()
     }
 
-    /// The unknown the source calls `name`, a number the dimensions read or a place contacts
-    /// share (`t == s`), where the drawing has one.
-    pub fn unknown_named(&self, name: &str) -> Option<u32> {
-        self.free_vars.get(name).copied().or(self.shared.get(name).map(|s| s.param))
+    /// The name the document calls unknown `p` by, where it is one it names (`free_vars`).
+    pub fn unknown_name(&self, p: u32) -> Option<&str> {
+        self.free_vars.iter().find(|(_, &q)| q == p).map(|(n, _)| n.as_str())
     }
 
-    /// The name a shared contact parameter is pinned to (`t == s`), where `p` is one.
-    pub fn shared_name(&self, p: u32) -> Option<&str> {
-        self.shared.iter().find(|(_, s)| s.param == p).map(|(n, _)| n.as_str())
+    /// **The named unknowns that are places along a curve** (`t == s`), each with the curve it
+    /// runs along: those a contact owns, or a place tied to one is worked out from.  Read off the
+    /// contacts, so a name whose last contact went may be a number next, or a place elsewhere.
+    pub fn places(&self) -> BTreeMap<&str, EntRef> {
+        let mut out = BTreeMap::new();
+        if self.free_vars.is_empty() {
+            return out;
+        }
+        let named: BTreeMap<u32, &str> =
+            self.free_vars.iter().map(|(n, &p)| (p, n.as_str())).collect();
+        for c in &self.constraints {
+            for p in c.aux_params() {
+                let Some(name) = named.get(&self.tied_to(p).0) else { continue };
+                if let Some(along) = crate::constraints::contact_carrier(c.kind, &c.args) {
+                    out.entry(*name).or_insert(along);
+                }
+            }
+        }
+        out
+    }
+
+    /// The named unknowns that are numbers of the drawing: its places along curves left out, but
+    /// for those a number is read of too (`free_dimensions`).
+    pub fn free_numbers(&self) -> impl Iterator<Item = (&String, u32)> {
+        let places = self.places();
+        self.free_vars.iter()
+            .filter(move |(n, _)| {
+                !places.contains_key(n.as_str()) || self.free_dimensions.contains_key(*n)
+            })
+            .map(|(n, &p)| (n, p))
+    }
+
+    /// The unknown `name` is, where it is a number of the drawing (`free_numbers`).
+    pub fn free_number(&self, name: &str) -> Option<u32> {
+        self.free_vars.get(name).copied().filter(|_| {
+            self.free_dimensions.contains_key(name) || !self.places().contains_key(name)
+        })
     }
 
     /// What an owned unknown travels as into another sketch, before `Sketch::add`: its number,
@@ -70,7 +103,7 @@ impl Sketch {
             return Arg::Shared { name: name.clone(), seed: Some(q.value), m: 1.0, c: 0.0 };
         }
         let (of, m, c) = self.tied_to(p);
-        match self.shared_name(of) {
+        match self.unknown_name(of) {
             Some(name) => Arg::Shared {
                 name: name.to_string(),
                 seed: Some(self.params[of as usize].value),
@@ -122,7 +155,7 @@ impl Sketch {
         // a place along a curve a length is worked out from (`24mm - 12mm * s`, `t == s`) is no
         // length: it stands, and what it is multiplied by converts
         let places: std::collections::BTreeSet<u32> =
-            self.shared.iter().map(|(_, s)| s.param).collect();
+            self.places().into_keys().map(|n| self.free_vars[n]).collect();
         let place = |p: u32| places.contains(&p);
         for c in &self.constraints {
             let Some(f) = &c.free else { continue };
@@ -369,6 +402,13 @@ impl Sketch {
             EntKind::Curve => {
                 let cv = &self.curves[e.i()];
                 let mut v = Vec::new();
+                // a free curve in space reads its ends where they stand there (#138)
+                if cv.length.is_some() && self.hung(e.i()).is_some() {
+                    v.extend(cv.args.iter().filter_map(|p| self.lift_of(p.i()))
+                        .flat_map(|k| self.lifts[k].x));
+                    v.extend(cv.length);
+                    return v;
+                }
                 // a point followed along a parameter names the point it traces, which is the
                 // drawing's to place and no column of the curve (#398 A)
                 if !self.curve_followed(e.i()) {
@@ -384,6 +424,7 @@ impl Sketch {
                 }
                 // and a free curve's length, its own, then the points of the lines it touches
                 v.extend(cv.length);
+                v.extend(cv.turns.into_iter().flatten());
                 for &l in &cv.slides {
                     let ln = &self.lines[l as usize];
                     v.extend(self.point_params(ln.p1 as usize));
@@ -549,26 +590,31 @@ impl Sketch {
         true
     }
 
-    /// The unknowns: every parameter neither held nor derived (a ring's turned copy's, which
-    /// `System` folds into the parameters it is worked out from).
+    /// Whether each parameter is an unknown: neither held, nor derived (a ring's turned copy's,
+    /// which `System` folds into the parameters it is worked out from), nor the place of a peg a
+    /// free curve's problem has absorbed, nor that of an axis nothing places (`placed_axes`).
+    pub fn free_mask(&self) -> Vec<bool> {
+        let mut free: Vec<bool> = self.params.iter().map(|p| !p.fixed).collect();
+        for (f, derived) in free.iter_mut().zip(self.derived_mask()) {
+            *f &= !derived;
+        }
+        for p in self.pegged_places().into_iter().chain(self.idle_places()) {
+            free[p as usize] = false;
+        }
+        free
+    }
+
+    /// The unknowns, by index (`free_mask`).
     pub fn free_indices(&self) -> Vec<i32> {
-        let derived = self.derived_mask();
-        let pegged = self.pegged_places();
-        self.params
-            .iter()
-            .enumerate()
-            .filter(|&(i, p)| !p.fixed && !derived.get(i).copied().unwrap_or(false) && !pegged.contains(&(i as u32)))
-            .map(|(i, _)| i as i32)
-            .collect()
+        self.free_mask().iter().enumerate().filter(|(_, &f)| f).map(|(i, _)| i as i32).collect()
     }
 
     /// Seeded Gaussian noise on every free parameter (warm starts, witness construction).
     pub fn perturb(&mut self, sigma: f64, seed: u32) {
         let mut rng = Rng::new(seed);
-        let derived = self.derived_mask();
-        let pegged = self.pegged_places();
-        for (i, p) in self.params.iter_mut().enumerate() {
-            if !p.fixed && !derived.get(i).copied().unwrap_or(false) && !pegged.contains(&(i as u32)) {
+        let free = self.free_mask();
+        for (p, free) in self.params.iter_mut().zip(free) {
+            if free {
                 p.value += rng.normal(0.0, sigma) / p.scale;
             }
         }

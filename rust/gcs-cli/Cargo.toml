@@ -27,16 +27,6 @@ path = "src/main.rs"
 test = false
 
 [[test]]
-name = "native_surfaces"
-path = "tests/native_surfaces.rs"
-required-features = ["occt"]
-
-[[test]]
-name = "generating_harness"
-path = "tests/generating_harness.rs"
-required-features = ["occt"]
-
-[[test]]
 name = "native_boundary"
 path = "tests/native_boundary.rs"
 required-features = ["occt"]
@@ -44,11 +34,6 @@ required-features = ["occt"]
 [[test]]
 name = "native_measure"
 path = "tests/native_measure.rs"
-required-features = ["occt"]
-
-[[test]]
-name = "native_sector"
-path = "tests/native_sector.rs"
 required-features = ["occt"]
 
 [[test]]

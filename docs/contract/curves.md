@@ -7,8 +7,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
 **Variational curves (§9.10, §6.1, 0.53–0.59, #121, #144, #149, `variational.rs`, `extremal.rs`):**
 `k minimizes E` / `k maximizes E` (`StmtKind::Minimize`, `parser/minimize.rs`; indicative, read by
 the word past its ref, as the body words are) with `E` a sum of `c * integral(EXPR over p)` (or
-`over (p, t)`, `t` the unit tangent) along `k`, ds-weighted; `flatten::values::settle_integrand`
-writes the scope's numbers in and renames the binders `p`/`t`. Each term is a `CKind::Stationary`
+`over (p, t)`, `t` the unit tangent, or `over (p, t, kappa)`, its curvature) along `k`, ds-weighted;
+`flatten::values::settle_integrand` writes the scope's numbers in and renames the binders
+`p`/`t`/`kappa` (one of those names the integral did not bind is E101). Each term is a `CKind::Stationary`
 (`[curve, weight, integrand, degree, maximize]`), only over a **free curve** `rope := curve(a, b)`
 (`program/entities.rs::build_free_curve`: `EntKind::Curve`, `CurveBody::Extremal`, `CurveE::length`
 its one own param, `CurveE::pegs`). **The curve is the solution of its Euler–Lagrange equation**,
@@ -28,7 +29,7 @@ passes, warm starts walked along `dq` (`walk`). The drawing sees a curve of colu
 `C'''` by differences), the shape memoised by its constants' content (`extremal::shape_for`,
 shared with `Sketch::curve_shape` and drawing). `length(L) rope` is `CKind::CurveLength` (the
 radius kernel on `L`); with none holding it, the length is the drawing's when the drawing
-determines it (`Sketch::lengths_held`, a rank question at the pose, contacts seeded first: hold the
+determines it (`Sketch::own_held`, a rank question at the pose, contacts seeded first: hold the
 columns the rows reading no free curve determine and the curve's ends, and ask whether a null
 vector still moves `L` — a structural count cannot tell a deck's slide from the length's
 freedom), and only otherwise does the energy's first statement carry the transversality row
@@ -75,6 +76,45 @@ and `settle_variational` settles no stretch as a free curve of its own (one woul
 curve with no energy, so no shape). A curve with no shape sweeps nothing (`curve_polyline_within`
 empty) and its face is refused, never walked
 (`catenary::a_hanging_rope_and_its_chord_are_a_face`).
+
+**An energy of the curvature (§9.10, 0.275, #136, `extremal/bend.rs`):** an integrand reading
+`kappa` (`Lagrangian::bends`, four tapes over `(κ, θ, x, y)`) makes the direction part of the state:
+`z = (x, y, θ, λx, λy, m)`, `θ' = κ`, the curvature algebraic (`f_κ + m = 0` by Newton, `f_κκ > 0`
+Legendre), `m' = −f_θ − λ·t_θ`. Multiple shooting, four pieces: the columns
+are `[a, b, L, θa, θb]`, the two directions the curve's own numbers after its length
+(`CurveE::turns`, minted by `settle_variational` when the energy bends and given up when it does
+not; radians), so a tangency at an end is the ordinary rate row. **An end of a free curve is on it
+with no contact to say so** (`Sketch::free_curve_end`): `strip tangent(at: a) wall` reads it at 0 or
+1. Each direction, as the length, is held where the drawing determines it (`own_held`, the one rank
+question for all three, asked of the directions first and then, their free ones' rows stated, of a
+length: so a placed point the strip passes sets its length and not a direction), else its energy's first statement carries one more row, **no moment there**
+(`extremal::chosen`, `H = 0` for a free length beside them), each row written without its dimension
+(times `L^−(n+1)` and `L^−n`, `n` the integrand's power of length). The question is asked with each
+held direction already along its line (`held_turn`), a tangency's slope being flat square to its
+line. The shape starts from the arc of its length through its ends, on the side a point drawn on
+it stands, else of less energy (a tie bows to the left of the way from `a` to `b`), in the arc's own directions, and is walked to those asked; a
+walk takes whole steps or shorter ones, never damped ones, so what has no shape is refused soon. **It
+is held at its ends alone**: held geometry pressing it between them (a peg, a held tangent) with its
+length stated, and `touches`, are E040, since the force there is a jump the problem does not carry.
+The verdict takes conjugate points of `det ∂(x, y, θ)/∂(λ, m)` and the Hessian in the free directions
+and length. Gate `tests/elastica.rs`: Euler's closed form in elliptic functions pinned and clamped,
+the half sine of a small deflection, the rectangular elastica of no stated length, `strip.sv`.
+
+**A free curve in space (§9.10, 0.276, #138, `extremal/space.rs`):** one whose ends no one plane
+holds (`Sketch::curve_view` `None` with an end off the page). The `CurveE` still owns its length and
+its energy; `program::entities::ropes_in_space` draws beside it a `TracedE` whose one argument is the
+curve and whose body is `traced::Body::hung`, its Lagrangian, and the name moves to that
+(`SourceMap::read_as` leads back). So a contact, a rate and the drawing are a traced curve's, through
+`traced::read`, and nothing about them is written twice; `Sketch::hung`/`hung_curve` go from one to the
+other. The state is `(x, y, z, λ)` in the drawing's coordinates, the direction on the sphere the
+minimiser of `H = f(p, t) + λ·t` there; the columns are `[a, b, L]`, seven. The shooting is
+`extremal/six.rs`, one engine for the six-wide laws (`trait Law`), which the curvature's
+`extremal/bend.rs` is written on as well. A free length's row is `H = 0`; a length the drawing
+determines (`own_held`) is held, as in a plane. Its contacts are seeded once it has a shape. Refused by
+name: held geometry on one of held length, `touches`, `kappa`, a face's edge, a path; and `p.z` of a
+curve in a plane. Gate `tests/cable.rs`: the catenary in the upright plane through its posts, a wire in
+a uniform field a helix, every derivative against differences, a tangent at an end, a copy, a component's
+own, the refusals; `cable.sv`.
 
 **The integrator (#339 D1, `ode.rs`):** one Gragg–Bulirsch–Stoer over a state of any width, for
 everything the core integrates along a formal. The caller supplies the rate and its Jacobian
@@ -529,6 +569,16 @@ curve has its Jacobian in the profile's columns against central differences; and
   shared control points meet.  Its curve at a plane's roll is planar when its items lie in
   parallel planes; the plane's equations then repeat what the rails say (said twice, consistent).
   A sheet is mirrored by name (`port mirrored(front)`, [0.238], [language.md](language.md)).
+  **Its curve starts where the sheet is** ([0.271], `entities::sheet_seeds`): once the planes are
+  placed, each control point goes to where its rail is at the number it is read at — that number's
+  seed where it is an unknown, `skin at s` with `s: hint(0.69)` — and a contact with that curve
+  whose place along it nothing wrote (`Elab::sought`) is sought again there.  Minted at the first
+  item, the curve lay at the keel, a contact with it was compiled on the span nearest its point
+  *there*, and the solve that followed met the point on that span's cubic run on past its knots.
+  **Two contacts with rails of one sheet share a number** ([0.271], `infer::one_basis`): splines
+  over one basis are one place's to read, so `coincident(t == s)` a rail and `skin at s` are.
+  Gates: `sheets_over_curves::a_sheet_is_read_where_a_height_finds_it`,
+  `sheets_over_curves::a_contact_with_a_sheets_curve_starts_on_the_span_it_is_on`.
   Gate: `tests/sheets_over_curves.rs` — the curve at 0.4 is the tensor product (Bernstein's basis)
   to 1e-9; a loft over the sheet is the loft over its rails written by hand to 1e-12 and the same
   written before its curves; the lens of two sheets sharing their ends is twice the half each

@@ -13,8 +13,8 @@
 // `solventc --step` and `--stl` build this exactly (the generating-sweep class,
 // docs/generating-sweeps.md): one tooth space's boundary traced as a sheet, one sector of the
 // gear cut by it, and that sector turned into the whole.  The rack's tip stops at the working
-// depth `m`: a flank reaching past the end of the line of action, `rp sin² alpha` below the pitch
-// line, would generate the involute's folded branch, which the class refuses.
+// depth `m`, short of the end of the line of action, `rp sin² alpha` below the pitch line: a rack
+// reaching past it undercuts the teeth, its tip corners cutting into the involutes.
 
 unit mm
 use std

@@ -66,7 +66,7 @@ pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_da
                       is_probe};
 use crate::lowering::Lowered;
 
-pub(crate) use values::{substitute_with, value_aff, value_read};
+pub(crate) use values::{bearing_read, substitute_with, value_aff, value_read};
 use values::{free, typed, value_of, reads_geometry};
 use resolve::Lookup;
 use table::{Table, Vals};
@@ -123,6 +123,9 @@ struct Scope {
     /// Lexical component, independent of temporary prefixes used for indexed lookup.
     owner: String,
     access: std::rc::Rc<BTreeMap<String, String>>,
+    /// Whether what is read here is a name the walk found and wrote itself (`Scope::absolute`):
+    /// whoever wrote what it was found by was judged there, and `private` is asked no more.
+    found: bool,
     /// The groups an interface types (`Walk::typed`), by absolute key, to the interface's name:
     /// a field read past one names nothing it declares (`lookup`).  Given with `access`.
     typed: std::rc::Rc<BTreeMap<String, String>>,
@@ -251,9 +254,23 @@ impl Scope {
         }
     }
 
-    /// A scope that reads absolute names, from the document's root, with `access`'s grants.
-    fn absolute(access: std::rc::Rc<BTreeMap<String, String>>) -> Scope {
-        Scope { prefixes: vec![String::new()], access, ..Scope::default() }
+    /// The scope of a reference the walk makes to a name it has found, by its absolute name: one
+    /// no source wrote, so no reader answers for it (`Scope::found`).
+    fn absolute() -> Scope {
+        Scope { prefixes: vec![String::new()], found: true, ..Scope::default() }
+    }
+
+    /// The private member `name` is or lies in, the innermost, that a statement here may not
+    /// name (§13.3): one of a component it does not stand in, but for those it was `handed`
+    /// something in or under.
+    fn shut<'n>(&self, name: &'n str, handed: &[String]) -> Option<&'n str> {
+        std::iter::successors(Some(name), |n| n.rsplit_once('.').map(|(up, _)| up)).find(|member| {
+            self.access.get(*member).is_some_and(|owner| {
+                self.owner != *owner
+                    && !self.owner.strip_prefix(*member).is_some_and(|s| s.starts_with('.'))
+                    && !handed.iter().any(|to| resolve::under_member(to, member))
+            })
+        })
     }
 
     /// `inner` read where `ip` was written: its owner, prefixes, file and place (#45.4, #524).
@@ -1618,7 +1635,7 @@ impl<'a> Walk<'a> {
         let frames = self.standard.read.borrow().clone();
         for frame in frames {
             let prefix = keys::frame_datums(&frame);
-            let root = Scope::absolute(Default::default());
+            let root = Scope::absolute();
             let given = Ref::dotted(&frame, formal.name.span);
             self.aliases.push((format!("{prefix}{}", formal.name.text), given, root));
             // named by no name a reader sees: they are read only as a body's `std`

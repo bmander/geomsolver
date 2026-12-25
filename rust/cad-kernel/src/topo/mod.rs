@@ -1075,12 +1075,13 @@ impl Brep {
     }
 
     /// **Edge `e`'s vertex at its end `k` off its curve** (`check`'s measure): how far, and the
-    /// most it may be at `tol` — the edge's and the vertex's own tolerances allowing more. None for
-    /// a degenerate edge.
+    /// most it may be at `tol` — the edge's and the vertex's own tolerances allowing more, each a gap
+    /// as measured, read again here (`regap`: a solid moved has its coordinates rounded again). None
+    /// for a degenerate edge.
     fn vertex_off(&self,e: &Edge,k: usize,tol: f64) -> Option<(f64,f64)> {
         let EdgeCurve::Curve(c) = &e.curve else { return None };
         let v = &self.vertices[e.v[k].index()];
-        Some((distance(c.point(e.t[k]),v.p),tol.max(e.tol).max(v.tol)))
+        Some((distance(c.point(e.t[k]),v.p),tol.max(regap(e.tol.max(v.tol),v.p))))
     }
 
     /// **Where use `c` of a loop of face `f` meets the next, `next`** (`check`'s measure): the two
@@ -1486,7 +1487,8 @@ const SPREAD_FACES: usize = 32;
 /// the point's coordinates, and a share of the gap (`FOOT_ROUNDING`, which a file's tolerances
 /// carry as measured, `Editor::measure_step_tolerances`). The most a gap measured as `gap` reads
 /// again at the point `x`. Benchy's well floor's ring, a section arc's gap to the canal measured
-/// 2.6455313802e-6 and read again 7e-16 more, was refused.
+/// 2.6455313802e-6 and read again 7e-16 more, was refused; and a vertex's gap to its curve's end,
+/// the solid moved, 9e-16 more (`vertex_off`).
 fn regap(gap: f64,x: V) -> f64 { gap*(1.+FOOT_ROUNDING)+1e-14*(1.+norm(x)) }
 /// The share of a gap its feet's rounding moves it by, read again (`regap`).
 pub(crate) const FOOT_ROUNDING: f64 = 1e-9;

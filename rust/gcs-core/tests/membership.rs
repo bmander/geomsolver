@@ -7,7 +7,7 @@ use gcs_core::edit;
 use gcs_core::model::Sketch;
 use gcs_core::program::Elaborated;
 use gcs_core::solve::{solve, SolveOpts};
-use gcs_core::space::{dot, sub};
+use gcs_core::space::{cross, dot, sub};
 
 use crate::common::{ent, kinds, plane_of, read, solved};
 
@@ -431,4 +431,28 @@ fn a_refusal_is_final() {
     let d = |a: [f64; 3], b: [f64; 3]| dot(sub(a, b), sub(a, b)).sqrt();
     assert!((d(at("q"), at("a")) - 5.0).abs() < 1e-6);
     assert!((d(at("s"), at("q")) - 3.0).abs() < 1e-6);
+}
+
+/// A mirror image stands where its original puts it, so `star coincident P` cannot draw it in `P`:
+/// it is a row, which stands `P` through it — of a point, and of each end of a line (#141).
+#[test]
+fn a_mirror_image_on_a_plane_is_a_row() {
+    let doc = |body: &str| format!(
+        "unit mm\nuse std\n{body}P := plane hint(origin: (0, 0, 9))\nfix(dir == (0, 0, 1)) P.v\n\
+         star coincident P\n");
+    let on = |e: &Elaborated, points: &[[f64; 3]]| {
+        let sk = solved(e);
+        let f = ent(e, "P").i();
+        let b = sk.basis(f);
+        for p in points {
+            assert!(dot(sub(*p, b.o), cross(b.u, b.v)).abs() < 1e-6, "{p:?} is off it");
+        }
+    };
+    let point = read(&doc("port := point\nfix((10, 5, 4)) port\nstar := port mirrored(side)\n"));
+    assert_eq!(plane_of(&point, "star"), None);
+    assert_eq!(kinds(&point).iter().filter(|k| **k == CKind::PointOnPlane).count(), 1);
+    on(&point, &[[-10.0, 5.0, 4.0]]);
+    let line = read(&doc("a := point\nb := point\nfix((10, 5, 4)) a\nfix((12, 9, 4)) b\n\
+                          l := line(a, b)\nstar := l mirrored(side)\n"));
+    on(&line, &[[-10.0, 5.0, 4.0], [-12.0, 9.0, 4.0]]);
 }

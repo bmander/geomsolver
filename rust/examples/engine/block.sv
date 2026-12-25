@@ -182,7 +182,7 @@ component EngineBlock() {
     pf_f := engine.parts.At(rfl, dx: 0mm, dy: -pf)
     pf_b := engine.parts.At(rfr, dx: 0mm, dy: -pf)
     q_a := point hint((std.origin.x + front + pfe, std.origin.y + rail - pf))
-    q_b := point hint((std.origin.x + front + 45mm, std.origin.y + sump + 45mm))
+    q_b := point hint((std.origin.x + front + 30mm, std.origin.y + sump + 45mm))
     q_c := point hint((std.origin.x + front + 150mm, std.origin.y + sump))
     q_d := point hint((std.origin.x + back - 40mm, std.origin.y + sump))
     q_e := point hint((std.origin.x + back - pfe, std.origin.y + rail - pf))
@@ -193,14 +193,14 @@ component EngineBlock() {
     pf_b.p horizontal q_e
     std.origin distance(front + pfe, along: u) q_a
     std.origin distance(back - pfe, along: u) q_e
-    std.origin distance(front + 45mm, along: u) q_b
+    std.origin distance(front + 30mm, along: u) q_b
     q_d distance(45, along: v) q_b
     std.origin distance(front + 150mm, along: u) q_c
     std.origin distance(back - 40mm, along: u) q_d
     horizontal s3
     // and its wall's inside, `pt` in from the outside, up to the rail
     it_a := point hint((std.origin.x + front + pfe, std.origin.y + rail))
-    j_b := point hint((std.origin.x + front + 45mm, std.origin.y + sump + 45mm + pt))
+    j_b := point hint((std.origin.x + front + 30mm, std.origin.y + sump + 45mm + pt))
     j_c := point hint((std.origin.x + front + 150mm, std.origin.y + sump + pt))
     j_d := point hint((std.origin.x + back - 40mm - pt, std.origin.y + sump + pt))
     it_e := point hint((std.origin.x + back - pfe - pt, std.origin.y + rail))

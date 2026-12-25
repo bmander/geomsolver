@@ -852,9 +852,7 @@ fn calculix_keeps_every_claim() {
 /// and Lamé's cylinder, squeezed at its bore while its hoop is pulled.  The factor the core reads
 /// is CalculiX's within 1%, on a mesh that is not the core's, and the bar's and the cylinder's are
 /// their closed forms within 1%.  Pushed, Kirsch's plate fails by Mohr at the hole's pole, pulled
-/// at once the push, and not where the push is three times over: an error of the peak's size is
-/// three times as much of it, so the plate is read at half a reading's size, where it has
-/// converged (at a reading's own it is 4.06, 1.7% over).
+/// at once the push, and not where the push is three times over.
 #[test]
 #[cfg_attr(not(feature = "ccx"),
            ignore = "the CalculiX oracle: `make test-ccx`, with ccx and gmsh")]
@@ -923,27 +921,25 @@ scenario pull {
                                       solid: of.solid, reading: of.reading, answers: of.answers,
                                       mesh: of.mesh };
                     let e = read(&case);
-                    let core = |scenario: &str, size: f64| {
+                    let core = |scenario: &str| {
                         let sc = &e.scenarios.iter().find(|s| s.scenario.name == scenario)
                             .unwrap().scenario;
                         let read = match of.reading {
-                            Reading::Plane => gcs_core::prisms::read_at(&e.sketch, sc, size),
-                            _ => gcs_core::bodies::read_at(&e.sketch, sc, size),
+                            Reading::Plane => gcs_core::prisms::read(&e.sketch, sc),
+                            _ => gcs_core::bodies::read(&e.sketch, sc),
                         };
                         assert!(read.words.is_empty(), "{name}: {:?}", read.words);
                         read.answers[0].clone().unwrap().unwrap()
                     };
-                    let size = if of.reading == Reading::Plane { 0.5 } else { 1.0 };
                     judge(&case, &e).into_iter().map(|(b, theirs)| {
-                        let ours = core(&b.scenario, size);
+                        let ours = core(&b.scenario);
                         let near = |v: f64, w: f64| (v - w).abs() <= 1e-2 * w;
                         let closed = exact(shape, &b.scenario, word);
                         let kept = near(ours, theirs)
                             && closed.is_none_or(|w| near(ours, w) && near(theirs, w));
                         (format!("{shape:<10} {:<7} {word:<8} core {ours:.4} calculix \
-                                  {theirs:.4} ({:+.2}%) closed {closed:.4?}, at a reading's size \
-                                  {:.4}", b.scenario, 100.0 * (ours / theirs - 1.0),
-                                 core(&b.scenario, 1.0)), kept)
+                                  {theirs:.4} ({:+.2}%) closed {closed:.4?}", b.scenario,
+                                 100.0 * (ours / theirs - 1.0)), kept)
                     }).collect::<Vec<_>>()
                 }));
             }

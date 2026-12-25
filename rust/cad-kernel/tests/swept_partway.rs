@@ -220,3 +220,35 @@ fn the_bull_nose_swung_partway_its_meridian_beside_its_foot_stops_inside_the_rin
     let r2z = (big-c)*(big-c)*c+(big-c)*PI*c*c/2.+2.*c*c*c/3.+big*big*(h-c);
     near(cad_kernel::props::volume(&cut),PI/3.*80.-(PI*d/3.*rz+PI/2.*r2z),1e-9);
 }
+
+/// **S3 is read at a node from the face it stands on, not from the nodes beside it** (#1119,
+/// `Piece::edgewise`): a unit ball screwed past, its contact the great circle square to its centre's
+/// velocity, so the angle between that circle and each of its points' velocity is known; the least
+/// of it over the reach is the walk's `least_factor` to the rounding, however far apart its rings —
+/// off a tangent taken across two nodes it was right to the square of their spacing only.
+#[test]
+fn a_nodes_angle_to_the_motion_is_its_faces_own() {
+    use cad_kernel::util::space::{cross,dot,norm,unit};
+    let ball = cad_kernel::build::sphere([0.;3],[0.,0.,1.],1.).unwrap();
+    let tool = Tool::read(&ball,1.).unwrap();
+    // a turn about the line x = −4, rising 3 a radian: the centre's velocity (0, 4, 3)
+    let screw = Screw {origin:[-4.,0.,0.],axis:[0.,0.,1.],ratio:1.,advance:3.*TAU};
+    let path = Trajectory::Twist(screw);
+    // the blank past radius 4.75 from the axis, where the circle's one side reaches
+    let inside = |p: V| { let r = (p[0]+4.).hypot(p[1]); r > 4.75 && r < 6. && p[2] > 4. && p[2] < 5. };
+    for rows in [30,100] {
+        let sweep = Generating {tool:&tool,path:&path,roll:[0.,PI],whole:false,mm:1.};
+        let options = Sampling {rows,..Sampling::default()};
+        let walked: Characteristic = check_screw(&sweep,&inside,None,&options,None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0;
+        let way = unit(screw.velocity([0.;3]));
+        let [first,last] = walked.reach;
+        let nodes = &walked.nodes[first.max(1)..=last.min(walked.nodes.len()-2)];
+        let least = nodes.iter().map(|n| {
+            assert!(dot(n.position,way).abs() < 1e-9 && (norm(n.position)-1.).abs() < 1e-9,"a node off the circle: {:?}",n.position);
+            let (t,v) = (cross(way,n.position),screw.velocity(n.position));
+            norm(cross(t,v))/(norm(t)*norm(v))
+        }).fold(f64::INFINITY,f64::min);
+        eprintln!("{rows} rows: {} nodes, {} against {least}",nodes.len(),walked.least_factor);
+        assert!((walked.least_factor-least).abs() <= 1e-12,"{rows} rows: {} against {least}",walked.least_factor);
+    }
+}
