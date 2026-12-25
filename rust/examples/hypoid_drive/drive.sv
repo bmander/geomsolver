@@ -366,6 +366,8 @@ component Crank(ax: line, foot: point, toward: line, across: line, m: group) {
   // the handle turns loose on its pin, between the plate and the pin's head
   claim handle clear(0.2mm) body
   claim handle clear(0.2mm) pin
+  // and the pin is pressed into the eye, `press` all round
+  claim pin clear(-m.press) body
 }
 
 // The frame, inside the pair: a post where the shafts cross, down to a round floor under both,

@@ -36,6 +36,9 @@ pub(super) fn word_operand(i: usize) -> String {
     format!("#word.{i}")
 }
 
+/// The point a set's use puts on it, read by the relations its application made.
+pub(super) const ON_SET: &str = "#on";
+
 /// One of a plane's own axes (`u`, `v`) a plane's tangency is differentiated along.
 pub(super) fn plane_axis(axis: &str) -> String {
     format!("#{axis}")
@@ -142,6 +145,11 @@ pub(super) fn written_face(solid: &str) -> String {
 /// The axis square to a side's edge and along its face's plane: `{face}#{edge}#m`.
 pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
+}
+
+/// A point of the axis a partial turn's end is through: `{solid}#c`.
+pub(super) fn turn_centre(solid: &str) -> String {
+    format!("{solid}#c")
 }
 
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`

@@ -70,7 +70,7 @@ through the words it uses in turn, a cycle ending it), so the instance stands in
 `d.std.D` written would make it, and the application reads the alias as an instance's datum
 (`Lookup::instance_datum`); E111 for an instance whose body reads none is said at the use's word
 (`Walk::resolve`), and `WordUse` names the instance as written beside the sets (`sets`), so the
-culprit reads `d seats(…) b`. `std.place.seats` and `std.place.raised` are the words;
+culprit reads `d seats(…) b`. `std.place.seats`, `stands` and `raised` are the words;
 `tests/frame_datums.rs` (`a_relation_word_over_an_instance_reads_its_frame_and_places_it`) is the
 gate. A point standing in space is E040 at the operand, or at the use where the operand is a word's
 body's — a relation that cannot settle says first why an operand whose name is found names nothing
@@ -165,8 +165,8 @@ by index (`judge_rings`; an instance's entity argument or a use's operand is jud
 written, `next.u` a turn, and a body reading the formal is not judged again: `WordState::arguments`,
 #226), E022 a ring in a ring, E023
 what a ring cannot turn (`rings.rs`). The ring's own turn is gauged outside (`hub horizontal
-tip[0]`). `std.shapes.Polygon`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor are
-rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
+tip[0]`). `std.shapes.Polygon` and `Hex`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor
+are rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
 **A block's word may be a name** ([0.182], #598): `ring := Disc(…)` is a definition like any
 (`defines` reads it before any keyword), and a statement opening with the word reads it as that
 name where `words::opens_block` says no block opens — the next token `.`, `:=`, or a constraint
@@ -440,6 +440,24 @@ it.
 by `perpendicular`, a component's `std.z` its frame's, a line drawn as the direction, the refusals,
 a line seeded leaning read where it solves, a turned face that changes no block said nothing of,
 and a pin seeded off its plate whose `not (g meets f) and f parallel std.z` turns where it solves).
+
+**A point on a face ([0.291], #993).** `p in a`, `p` a drawn point and `a` a face a block runs
+over, holds where `p` is on `a`: the notation of sets, asked, and the way a face with no name to
+write — one of a body a file gives — is chosen.  It is `Cond::In`, told from a face among named
+ones by what its left names (`values::decide`, `Names::through`: a face there is still asked among
+the others), and it is read as a direction is: the point's place drawn where the faces are named
+(`flatten::Drawn::Point`, in `Directions`), the face in the layer the block's use stands in
+(`Layered::faces`), a `Truth::Read` (`FaceRead::Through`), decided again where the drawing solves,
+and E080 where it still turns.  On is within `ON_FACE`, 1e-5, of the body's size of the face, edges
+its own (`ListedFaces::through`): the figures a report prints a place to, so a point copied off
+`--where` is on its face; a point on an edge is on both its faces, and a statement that means one
+says so with another condition.  **A selection of nothing is said**: a point on none of the faces a
+statement asked it of, where the drawing is solved, is **W122** there, with how far the nearest is
+(`at_solve::off_every_face`) — never where a block was made by it (`p not in a`), nor where a face
+is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.  **A path past a face names
+none (#993)**: `a.side`, or any step past a whole face's name, on either side of an `in` is E103
+naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
+and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
@@ -843,9 +861,17 @@ the component's file (the root's worked out so far, where the call is the root's
 component the root's), and the body's own numbers it reads in turn, which hide those
 constants.  A number that does not work out — one over an unknown not affine, one reading what
 the body cannot reach — is E103 where it is read, naming the component and why; the body says
-its own fault where it is walked.  It is recorded in `Expansion::values` by the instance's walk,
-not the reader's.  `tests/instance_numbers.rs` is the gate
+its own fault where it is walked.  **One read through a group the instance is handed on
+as** ([0.281], #1056) is a definition of the body writing the calls too: `Walk::handed_reads` asks
+of each call what its component's body reads past the group formal (`Walk::group_reads`: written,
+through a name for it, handed on to a component in turn, or asked for by the formal's interface),
+and each path that names a number of the instance (`offers`) is worked out for the argument, where
+it is said if it is not.  A number of the taker read from outside waits for those it reads so
+(`Walk::member_reads`) and no other, so `Post(w: g.lift)` beside `g := G(p)` is no cycle.  It is
+recorded in `Expansion::values` by the instance's walk, not the reader's.  `tests/instance_numbers.rs` is the gate
 (`a_number_a_body_defines_is_read_from_outside_it`,
+`an_instance_handed_on_as_a_group_carries_the_numbers_its_body_defines`,
+`a_number_worked_out_from_an_instance_handed_on_is_read_from_outside`,
 `what_a_call_reads_is_worked_out_before_its_numbers_are_read`,
 `a_path_reads_through_instances_nested_in_one`,
 `a_modules_component_is_read_from_the_document_that_calls_it`).
@@ -886,7 +912,10 @@ out a datum itself (`od := {at: std.top, …}`) or a plane an instance of the bo
 joined only by its side, abutting a shoulder, is placed by its frame.  A plane only, as a port's
 frame is: the hypoid pair's `gear_member := {ax: gear_cone.ax, …}` hands out an axis and is no port
 (`a_part_joined_only_by_a_side_it_frames_from_its_datums_stands_in_a_frame_of_its_own`). The ports,
-mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`); `tests/ports.rs`
+mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`, `std.keys`,
+`std.splines`,
+`std.threads`, `std.seals`), a
+catalogue's row in only where two sources of its standard agree on it; `tests/ports.rs`
 is the gate, and `shaft_drive/drive.sv` the experiment the plan names.  **A port's frame is stated over
 its `u` and `v`, never its normal** (`std.ports`' `FrameOn`, `seats_in`, `abuts`): `views::place`
 reads a plane's normal off its axes and never solves for it, so a statement over a normal leaves
@@ -1032,6 +1061,17 @@ before ports 0.9 s to 0.4 s.
   words since #464, `rolls` since #562), W203 on a word that may leave a number to the solve
   (`std.motion.Screw`'s pitch, a joint's ratio: a word's parameter left out is E040); W205 is a
   heuristic, since a flag chooses a model as often as a picture.
+- **A solid said to be a part and used as a tool is said by the lint** (#1056; `program::cutters`,
+  **W208**).  A part is what nothing else is made of (`model::objects`), so a leftover cutter is
+  exported and a part that came to notch another is not; `construction` on a solid says it is
+  neither, and there is no other word for a cutter or a part.  Named, each at the statement that
+  makes it, once: a solid only cut with that is made `of` a material; one of a block's copies only
+  cut with, where another copy is a part; and a worked solid (a body with material taken or added)
+  only cut with, where an instance of its definition drawn beside it makes a part.  A definition of
+  a bare shape is a rod in one place and a bore in another, and a gear is a part of a gearbox and
+  the shaper inside its ring's definition, so neither is named.  Read of the solids' terms,
+  building none, so a leftover cutter with no copy to tell it by is `--interference`'s to find.
+  `tests/cutters.rs`.
 - **A call is the entities by position and the numbers by label** (Solvent §4.1,
   `flatten::check_call`).  `Cylinder(swing, side, top, piv, rod, across, dir: dir, fw: fw, o_s: o_s,
   o_t: o_t)`: an argument bound by position must fill an *entity* formal and must stand before every
@@ -1053,7 +1093,7 @@ before ports 0.9 s to 0.4 s.
   (`std`: `std.StandardDatums`, `std.FrameDatums`, `std.Turned`), in the Makefile's `RUST_SRC`,
   and **the rest of it is modules under `std`** ([0.195]), `rust/lib/std/*.sv`, each linked by its
   own `use` and nothing more: `std.place` (the placement words), `std.shapes`, `std.sets`,
-  `std.rounds`, `std.panels`, `std.stations`, `std.motion` and ([0.199]) `std.solids`.  No name
+  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids` and ([0.283]) `std.gears`.  No name
   is defined in two of them, and `library::home(under, name)` says which module under a path
   defines a name, by what a `use` may import (`program::defines`), over the library linked once
   and kept — read only to word a refusal: `std.Sphere` (`resolve_named`), `use std (horizontal)`

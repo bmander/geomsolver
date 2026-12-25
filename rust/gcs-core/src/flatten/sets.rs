@@ -55,6 +55,9 @@ struct BodyShape {
     numbers: Vec<usize>,
     /// The statements using another set (`may_use`), by index.
     uses: Vec<usize>,
+    /// Whether the body says which way its point turns about two others (`ccw`, `cw`): a condition
+    /// of its own beside whatever number it states (#109).
+    turns: bool,
     /// What the body makes of its own, which a tangency at a point cannot place (`makes_points`).
     makes: Option<String>,
     /// The set as written, where its point is on a station drawn beside it, left to the solve
@@ -83,6 +86,8 @@ impl BodyShape {
             numbers: indices(&|st| measured(st)
                 || written_of(st).is_some_and(|w| w.dim().is_some() && !side_of_another(w))),
             uses: indices(&|st| written_of(st).is_some_and(may_use)),
+            turns: body.iter().filter_map(written_of)
+                .any(|w| matches!(w.word.text.as_str(), "ccw" | "cw")),
             makes: makes_points(lit),
             beside: None,
             side_of: side_of(lit),
@@ -499,7 +504,7 @@ impl<'a> Walk<'a> {
                     let abs = su.set().1.to_string();
                     self.enclose(&su, members, &abs, &alias);
                 } else {
-                    self.expand_use(&su);
+                    self.expand_use(&su, &alias);
                 }
                 next.append(&mut self.out);
                 self.aside.held = 0;
@@ -943,9 +948,9 @@ impl<'a> Walk<'a> {
     fn refused(&mut self, su: &SetUse, placed: Placed) -> bool {
         let beside = su.found.iter().find_map(|(_, abs)| self.sets.made[abs].shape.beside.clone());
         let m = su.refuse_derivative(&placed).or_else(|| beside.map(|set| format!(
-            "a point on `{set}` is on a station of its face family the solve finds, and nothing \
-             is read along the family there yet, a tangency or a distance: put points on it, or \
-             draw on a cap"
+            "a point on `{set}` is read at a place of its own the solve finds, and nothing is \
+             read along the face there yet, a tangency or a distance: put points on it, or draw \
+             on a flat face"
         ))).or_else(|| {
             su.found.iter().find_map(|(k, abs)| {
                 let what = self.sets.made[abs].shape.makes.as_deref()?;
@@ -958,7 +963,7 @@ impl<'a> Walk<'a> {
     }
 
     /// One use of one set, `q coincident S`, `q inside S` or `l tangent S` (§6.21).
-    fn expand_use(&mut self, su: &SetUse) {
+    fn expand_use(&mut self, su: &SetUse, alias: &BTreeMap<String, String>) {
         let (k, abs) = su.set();
         let (w, at) = (su.w, su.u.at);
         let word = w.word.text.as_str();
@@ -982,28 +987,46 @@ impl<'a> Walk<'a> {
         }
         let site = self.sets.made[abs].clone();
         let mut body = site.lit.body;
+        // a drawn point in a set that states an equality beside its bounds — a curve and where on
+        // it, an arc — is in it as written ([0.205]); inside it is no side of the equality
+        let equality = |st: &Stmt| {
+            written_of(st).is_some_and(|w| w.dim().is_some() && w.bound().is_none())
+        };
+        let probe = self.look(alias).raw(&w.ops[1 - k], su.u.scope)
+            .is_some_and(|(p, rest)| rest.is_empty() && self.sets.probes.contains(&p));
+        let as_written = side == Some(Cmp::Le) && w.lowered == crate::syntax::Lowered::Set
+            && body.len() > 1 && body.iter().any(equality) && !probe;
         // **inside or outside a set** (§9.6): its body with its one number a bound
-        if let Some(side) = side {
+        if let Some(side) = side.filter(|_| !as_written) {
             if let Err(m) = region_body(&mut body, &site.shape, side, word, at, &name) {
                 self.once(Code::E040, at, m);
                 return;
             }
         }
         let u = &su.u;
-        let app = self.begin(u, &site.scope).of_set();
+        let mut app = self.begin(u, &site.scope).of_set();
         let other = w.ops[1 - k].clone();
         let bound = site.lit.bound.text;
+        let called = if abs.contains('#') { self.set_written(&w.ops[k]) } else { name.clone() };
+        let beside = body.iter().any(|st| !matches!(st.kind, StmtKind::Relation(_)
+            | StmtKind::Param(_) | StmtKind::Group(_) | StmtKind::Decl(_)));
         // a tangency: the body at a contact on the line, then differentiated along it; else the
         // body at the point — differentiated already where the use is in a body being
         // differentiated (a tangency there was refused above)
         let walks = if tangent {
             self.bind_to_use(&app, keys::LINE, other, u);
             self.contact(&app, u.st, &bound, at, u.path);
+            let inside = app.scope().clone();
+            self.puts_on(&mut app, called, local(&bound, at), &inside, beside);
             let toward = AlongBy::Line(local(keys::LINE, at));
             let key = app.prefix().to_string();
             let made = Some(key.clone());
             vec![Pass::Itself, Pass::Along(Along { point: local(&bound, at), toward, key, made })]
         } else {
+            // out of a set is no set of its own
+            if side != Some(Cmp::Ge) && !u.rel.claim && u.rel.used.is_none() {
+                self.puts_on(&mut app, called, other.clone(), u.scope, beside);
+            }
             self.bind_to_use(&app, &bound, other, u);
             vec![self.inherited_twin(&app, u).into()]
         };
@@ -1230,7 +1253,7 @@ impl<'a> Walk<'a> {
                 }
                 let rel = Relation { form: RelationForm::Written(on), ..rel.clone() };
                 let on = self.set_use_of(su.u.st, &rel, su.u.path, su.u.scope, found);
-                return self.expand_use(&on);
+                return self.expand_use(&on, alias);
             }
             let m = format!("a point at no distance from `{set}` is on its boundary: `p in \
                 boundary({set})`");
@@ -1611,6 +1634,14 @@ fn region_body(
         "outside `{name}`'s interval is either side of it: a choice of root, not a region \
          `outside` can say"
     );
+    let several = || format!(
+        "`{name}` is where several things hold, and what is outside it is where any one fails: a \
+         choice of root, not a region `outside` can say"
+    );
+    // a bound and a turn are two conditions, and outside them either fails (#109)
+    if shape.turns && side == Cmp::Ge && shape.relations.len() > 1 {
+        return Err(several());
+    }
     // every number a bound already: `inside` is where all of them hold, as written
     let bounded = |st: &Stmt| measured(st) || written_of(st).is_some_and(|w| w.bound().is_some());
     if dims.len() > 1 && side == Cmp::Le && dims.iter().all(|&i| bounded(&body[i])) {
@@ -1632,10 +1663,7 @@ fn region_body(
         let uses = !shape.uses.is_empty();
         return match (dims.len(), uses, side) {
             (0, true, Cmp::Le) => Ok(()),
-            (0, true, _) => Err(format!(
-                "`{name}` is where several things hold, and what is outside it is where any one \
-                 fails: a choice of root, not a region `outside` can say"
-            )),
+            (0, true, _) => Err(several()),
             (0, false, _) => Err(format!("`{name}` states no number for `{word}` to bound")),
             (n, _, _) => Err(format!(
                 "`{name}` states {n} numbers, and `{word}` bounds one: say which with a set of one"

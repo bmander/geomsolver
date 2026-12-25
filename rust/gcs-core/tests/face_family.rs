@@ -363,6 +363,19 @@ fn a_component_owns_the_number_its_body_runs_over() {
     assert!(said.iter().any(|m| m.contains("`v`")), "{said:?}");
 }
 
+/// **A component's family takes a name too** (#744 over #391 S1): `w := { … }` over the number
+/// the component owns and `solid(w)` is the family written in place, of each instance.
+#[test]
+fn a_components_family_takes_a_name() {
+    let named = TAPER.replace("  body := solid({ p | some v: p in f at v })\n",
+                              "  w := { p | some v: p in f at v }\n  body := solid(w)\n");
+    assert_ne!(named, TAPER);
+    let e = family(&format!("{named}b := Taper(foot: 12mm, head: 6mm, h: 5mm)\n"));
+    let frustum = |a: f64, b: f64, h: f64| h * (a * a + a * b + b * b) / 3.0;
+    near(volume(&e, "a.body").unwrap(), frustum(20.0, 10.0, 30.0), 1e-9, "a named family");
+    near(volume(&e, "b.body").unwrap(), frustum(12.0, 6.0, 5.0), 1e-9, "another instance's");
+}
+
 /// **A stretch of a component's own number is that number's** (`claim over v in (a, b)`,
 /// `trace(p over v in (a, b))`): read inside the component as over the whole of it, whether or not
 /// the document declares a `v` too.

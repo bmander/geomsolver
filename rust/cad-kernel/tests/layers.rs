@@ -21,7 +21,7 @@ pub(crate) const LAYERS: &[(&str,&[&str])] = &[
     // the B-rep, and what is read of it alone: its measures and its mesh
     ("topology",&["topo","props","mesh","facets"]),
     // where surfaces, curves and points meet, and the Booleans over them
-    ("operations",&["ssi","query","meeting","tolerant","boolean","complex","sew","flush","sliver","fit"]),
+    ("operations",&["ssi","creased","query","meeting","tolerant","boolean","complex","sew","flush","sliver","fit"]),
     // solids built from profiles, and the edits of a solid: rounds, offsets, drafts, patterns; a
     // solid of revolutions sectioned by a half-plane; and the curves a profile's strokes define
     // (`geom::CurveDefinition`, #1083), which no layer below reads but through what they answer

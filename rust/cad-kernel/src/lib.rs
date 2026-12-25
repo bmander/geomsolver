@@ -52,6 +52,7 @@
 #[doc(hidden)] pub mod query;
 #[doc(hidden)] pub mod enclose;
 #[doc(hidden)] pub mod ssi;
+mod creased;
 #[doc(hidden)] pub mod recipe;
 #[doc(hidden)] pub mod graph;
 #[doc(hidden)] pub mod json;
