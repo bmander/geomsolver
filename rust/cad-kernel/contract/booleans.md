@@ -750,7 +750,11 @@ corner on it, not six micrometres along where the plane and the cylinder come ne
 crossing a face's surface beside such an edge crosses it there** (`on_settled`): the pocket's rim
 meets the groove's side where the plate's top cuts that side, a line crossing the rim's circle at the
 corner and again 22 micrometres on, and a second vertex laid there left both walls standing on an edge
-too short to order them round (`grazed_walls::`, below). A touch no operand has an edge at (a plane
+too short to order them round (`grazed_walls::`, below). **Each of their meeting's
+curves is settled so, on an edge of its own** (`grazed_walls::two_walls_crossing_at_two_corners_meet_at_both`):
+two round walls crossing a few micrometres deep meet in two lines, and the clipped pocket's two
+corners stand beside one each. The first alone settled, the groove's wall passed through that corner
+and by the other, and the strip between the two did not close. A touch no operand has an edge at (a plane
 grazing the middle of a round wall) is not placed by this: the surfaces' closed form places it
 (intersection.md, "A wall touches a plane or another wall at the reach an edge lies on it at"). Of a
 circle it does not hold: a torus of a tube 4 mm round stands within that reach of the plane it lies on
@@ -770,6 +774,27 @@ two vertices is that edge out to it (`tolerant::same_edge`). A pocket clipped by
 own drawn corner has that corner's edge 1.39e-6 off the plane and says so; cut from its plate, read to
 1.3e-7, the corner was found on the plate's top, no meeting of the clip's face passed within eight
 tolerances of it, and the face went uncut.
+
+**But its crossing is taken to its own end at the arrangement's tolerance, not its own**
+(`at_its_ends`): the edges along the two walls that cross there are each read at the arrangement's.
+A groove's round end passes that pocket's corner 1.4e-6 along the corner's edge, some ten tolerances.
+At the groove's floor the end's circle crossed the clip there, a point of its own; at the plate's top
+the clip's edge, taken to its end from eight times the 1.2e-6 it was measured at, crossed it at the
+corner. The strip between was closed at its foot and open at its top, and "a plane's pieces do not
+close".
+
+## An edge of a face read as one surface with another lies off that other as far as the two stand apart
+
+**Gate:** `grazed_walls::the_four_drawings_of_the_issue_are_cut`.
+
+**Where an edge of one face bounds a piece of another face taken for one surface with it, how far it
+stands off that other face is measured, and the edge says so** (`off_shared`, #976). Two faces within
+`ON_CURVE` tolerances of each other are one surface (`classed`): no meeting is laid between them and no
+second edge is merged into the first, so nothing else measures it. A groove's side 0.7 µm off the
+plane its pocket was clipped by was that plane, the pocket's corner bounded the side too, 1.9e-6 off
+it, and the solid failed its own check. The measure is of the geometry, taken at nine places along the
+edge, and none past the edge's own gap and that reach together is recorded: an edge farther off than
+the rule allows still fails the check.
 
 ## Two fits of one shallow meeting are one edge as far as its faces can tell them apart
 

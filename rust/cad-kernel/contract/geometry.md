@@ -748,6 +748,33 @@ height) or a torus (an arc turned about an axis in its plane) — read off the n
 kept only when the sheet's points at every node lie on it and the face's area there (`props::area`)
 agrees with the sheet's, both within `AGREE` (1e-10).
 
+## A flat wall that narrows to a point has no edge there
+
+**Gate:** `tapered_walls::a_flat_wall_narrowing_to_a_point_has_no_edge_there`,
+`tapered_walls::a_ball_on_a_wall_narrowing_to_a_point_leaves_its_half`,
+`tapered_walls::a_pyramid_is_cut_across_below_its_apex`.
+
+A degenerate edge is the run a surface's parameters collapse at a pole, and a plane's collapse
+nowhere. A wall whose edge vanished at an end, put on a plane, is a triangle: its two rails meet in
+the corner and the vanished edge is left out of its loop, as it is out of a cap's. Kept, it was a
+loop of its own to a Boolean, which refused the face ("a plane has a hole of no curve"): a pyramid
+could not be cut by a slab. A wall that stays on its sheet keeps the edge, its sheet's pole.
+
+## Two sides of a section that close on each other at an end are one edge
+
+**Gate:** `tapered_walls::a_roof_ends_in_its_ridge`, `tapered_walls::a_roof_is_cut_at_its_ridge`,
+`tapered_walls::a_fin_thins_to_an_edge_beside_its_cap`,
+`tapered_walls::a_section_closed_otherwise_is_refused`,
+`tapered_walls::a_ring_thinned_to_an_arc_is_refused`.
+
+A face family's section may close on a line at an end, as a roof's does along its ridge. Two straight
+sides lying along each other there, end for end, are one edge of the solid, used by their two walls
+(`closing`), and no cap has it: a section closed whole ends in the ridge, and one closed in part (a
+fin thinned to nothing) keeps the cap of what is left. Built as two edges with a cap between them, the
+solid measured right and was written to STEP with a face of no area and nothing said. Sides that lie
+along each other over part of their length, or curved, and a section closed between two parts still
+open, are refused by name.
+
 ## A swept wall's section is a curve of the tool posed, or the contact across a strip of its surface
 
 **Gate:** `exact_runs::a_carried_run_is_its_curve_posed`,
