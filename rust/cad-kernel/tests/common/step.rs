@@ -1,6 +1,6 @@
 //! A STEP file written by hand, entity by entity (`Ents`): what the reader's tests of the kinds a
 //! file may hold (`step_kinds`) and the writer's of the solids it reads (`step_rewrite`) build
-//! their files with.
+//! their files with; and a part with a corner its sheet is collapsed at (`horn`).
 
 type V = [f64; 3];
 
@@ -84,4 +84,61 @@ impl Ents {
             #13 = AXIS2_PLACEMENT_3D('',#10,#11,#12);\n{}#50 = CLOSED_SHELL('',({}));\n#51 = MANIFOLD_SOLID_BREP('',#50);\n\
             #52 = ADVANCED_BREP_SHAPE_REPRESENTATION('',(#13,#51),#4);\nENDSEC;\nEND-ISO-10303-21;\n", self.text, faces.join(","))
     }
+}
+
+/// A clamped B-spline of one span through `poles`.
+fn spline(e: &mut Ents, poles: &[V]) -> u32 {
+    let d = poles.len() - 1;
+    let ids: Vec<String> = poles.iter().map(|&p| format!("#{}", e.point(p))).collect();
+    e.add(format!("B_SPLINE_CURVE_WITH_KNOTS('',{d},({}),.UNSPECIFIED.,.F.,.F.,({m},{m}),(0.,1.),.UNSPECIFIED.)", ids.join(","), m = d + 1))
+}
+
+/// **A horn**: a net's face from a parabola's arc at `z = 0` up to the one point its last row of
+/// poles is, closed by the plane below and two upright planes that meet over `(0.5, 0.5)`. Its two
+/// edges up the net's sides bow in over it by `bow`, and all three edges at the point end
+/// `short` below it (`step_corner_nets`, and OCCT's reading of it, gcs-cli's `brep_oracle`).
+pub fn horn(bow: f64, short: f64) -> String {
+    let mut e = Ents::new();
+    let (tip, foot): (V, V) = ([0.5, 0.5, 3.], [0.5, 0.5, 0.]);
+    let base: [V; 3] = [[4., 0., 0.], [4., 4., 0.], [0., 4., 0.]];
+    let middle = base.map(|p| [tip[0] + 0.6 * (p[0] - tip[0]), tip[1] + 0.6 * (p[1] - tip[1]), 1.6]);
+    let rows: Vec<String> = [base, middle, [tip; 3]].iter()
+        .map(|r| format!("({})", r.iter().map(|&p| format!("#{}", e.point(p))).collect::<Vec<_>>().join(","))).collect();
+    let net = e.add(format!("B_SPLINE_SURFACE_WITH_KNOTS('',2,2,({}),.UNSPECIFIED.,.F.,.F.,.F.,(3,3),(3,3),(0.,1.),(0.,1.),.UNSPECIFIED.)", rows.join(",")));
+    let end: V = [tip[0], tip[1], tip[2] - short];
+    let (a, o, p, q) = (e.vertex(end), e.vertex(foot), e.vertex(base[0]), e.vertex(base[2]));
+    let arc = spline(&mut e, &base);
+    let arc = e.edge(p, q, arc, true);
+    let mut side = |e: &mut Ents, from: u32, k: usize| {
+        // (the net's side, a quadratic, as a cubic, its inner poles moved in over the net)
+        let (b, m) = (base[k], middle[k]);
+        let third = |x: V, y: V, s: f64| -> V { std::array::from_fn(|i| x[i] + s * (y[i] - x[i])) };
+        let (mut c, mut d) = (third(b, m, 2. / 3.), third(tip, m, 2. / 3.));
+        for i in 0..2 {
+            let across = bow * (base[1][i] - b[i]) / 4.;
+            c[i] += across;
+            d[i] += across;
+        }
+        let c = spline(e, &[b, c, d, end]);
+        e.edge(from, a, c, true)
+    };
+    let (rise, back) = (side(&mut e, p, 0), side(&mut e, q, 2));
+    let mut line = |e: &mut Ents, (i, x): (u32, V), (j, y): (u32, V)| {
+        let d: V = std::array::from_fn(|k| y[k] - x[k]);
+        let l = d.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let c = e.line(x, d.map(|x| x / l), 1.);
+        e.edge(i, j, c, true)
+    };
+    let (up, op, oq) = (line(&mut e, (o, foot), (a, end)), line(&mut e, (o, foot), (p, base[0])), line(&mut e, (o, foot), (q, base[2])));
+    let upright = |e: &mut Ents, to: V, turn: f64| {
+        let d = [to[0] - foot[0], to[1] - foot[1]];
+        let l = d[0].hypot(d[1]);
+        e.plane(foot, [turn * d[1] / l, -turn * d[0] / l, 0.], [0., 0., 1.])
+    };
+    let (one, two, below) = (upright(&mut e, base[0], 1.), upright(&mut e, base[2], -1.), e.plane(foot, [0., 0., -1.], [1., 0., 0.]));
+    let faces = [e.outer_face(&[(arc, true), (back, true), (rise, false)], net, false),
+        e.outer_face(&[(op, true), (rise, true), (up, false)], one, true),
+        e.outer_face(&[(up, true), (back, false), (oq, false)], two, true),
+        e.outer_face(&[(oq, true), (arc, false), (op, false)], below, true)];
+    e.file(&faces).replace("LENGTH_MEASURE(1.E-07)", &format!("LENGTH_MEASURE({})", reals(&[1e-2])))
 }

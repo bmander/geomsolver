@@ -16,7 +16,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   Solids read from a STEP file and written again are what it was found on.
   `step_check::verify` now reads every such curve as another reader does,
   against its edge, and refuses a file where one leaves its sheet or its
-  edge.
+  edge. Since 0.22.0, the first release that reads STEP: write such files
+  again.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the

@@ -298,6 +298,9 @@ stating it.
 
 ## A fitted pcurve stays on its sheet, and the file's check reads every pcurve past the domain as a reader does
 
+**Gate:** `step_corner_nets::curves_beside_a_collapsed_corner_stay_on_the_sheet`,
+`step_corner_nets::a_curve_off_its_sheet_is_not_verified`.
+
 `Net::point` holds a point at its domain's edge; another reader evaluates the net it was given
 wherever the curve goes, on its end spans' continuation (`Net::d2_continued`). So a fit measured
 through `Net::point` does not see a curve that leaves the sheet beside a corner the sheet is
@@ -317,7 +320,8 @@ valid; 215: invalid).
   not is refused, naming the edge and the curve. A surface the reader seats by its faces
   (`Sheet::seat`), or whose parameters are no scaling of the file's, is not compared.
 
-**Gate:** `curves_beside_a_collapsed_corner_stay_on_the_sheet`, `a_curve_off_its_sheet_is_not_verified`.
+(OCCT's own reading of such a part written again is held to the solid's volume in the native tier,
+by its plain rule and its adaptive one: gcs-cli's `brep_oracle`.)
 
 ## The representation a curve on a surface prefers is the exact one
 
