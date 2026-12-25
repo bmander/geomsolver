@@ -207,6 +207,31 @@ fn a_ball_on_a_coupler_sweeps_the_tube_about_its_coupler_curve() {
     }
 }
 
+/// **`mechanisms/coupler_mill.sv`**: a ball of 1.5 on the same coupler, its middle on the plate's
+/// face, mills the coupler curve round the turn.  At a point of the plate the groove takes what
+/// stands within the ball's radius of the closed form's curve and the plate keeps the rest; and the
+/// curve runs clear of the plate's edges, so the groove is whole.
+#[test]
+fn a_ball_on_a_coupler_mills_its_curve_into_a_plate() {
+    let e = solved(include_str!("../../examples/mechanisms/coupler_mill.sv"));
+    let r = 1.5;
+    // the plate stands behind the page: the front view's normal is the world's `-y`
+    for t in [0.0, 70.0, 140.0, 210.0, 280.0] {
+        let c = midpoint(t);
+        assert!(c[0] - r > 0.0 && c[0] + r < 40.0 && c[2] - r > -10.0 && c[2] + r < 30.0, "{c:?}");
+        for (depth, off) in [(0.2, 0.0), (1.4, 0.0), (1.6, 0.0), (0.5, 1.0), (3.9, 0.0)] {
+            let p = [c[0] + off, depth, c[2]];
+            let want = from_coupler_curve(p) - r;
+            let [lo, hi] = material(&e, "plate", p);
+            match want < 0.0 {
+                true => assert!(lo > 0.0, "at {p:?} the groove cuts: [{lo}, {hi}]"),
+                false => assert!(hi < 0.0, "at {p:?} the plate stands: [{lo}, {hi}]"),
+            }
+        }
+    }
+    let [lo, _] = material(&e, "plate", [20.0, -0.5, -5.0]);
+    assert!(lo > 0.0, "the plate stands proud of the page");
+}
 
 /// The coupler's instant centre at `t`: where the crank's line meets the rocker's.
 fn instant_centre(t: f64) -> [f64; 2] {

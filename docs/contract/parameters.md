@@ -729,6 +729,9 @@ where a rule came from.
   - **A rebuild** (`graft`) carries such a motion with its frame, and what is made under it, though
     the parameter is the source's alone: a copy says which it lacks until it is elaborated
     (`followed_frames::a_rebuilt_drawing_keeps_the_motion_of_a_frame_it_moves`).
+  - **In the library**: `mechanisms/coupler_mill.sv`, a ball on the four-bar's coupler milling the
+    coupler curve into a plate, its field held to the closed form's curve
+    (`followed_frames::a_ball_on_a_coupler_mills_its_curve_into_a_plate`).
   - **Not built**: a frame the drawing moves read by a relation the solve holds, a roll through a
     body under one (the whole roll, `solid({ p | some t: p in tool at(under: f) t })` cut from a
     body,
