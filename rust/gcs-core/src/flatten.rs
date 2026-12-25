@@ -51,6 +51,7 @@ mod same;
 mod table;
 mod framed;
 mod threads;
+mod on_chain;
 mod bound;
 mod members;
 mod lists;
@@ -395,6 +396,10 @@ pub struct Expansion {
     /// Every formal bound to an actual, resolved: absolute name to absolute name.  What a
     /// curve's point is when the name it was asked by is an alias.
     pub aliases: BTreeMap<String, String>,
+    /// The statements that hold something `coincident` with what a `path` formal was given, by
+    /// statement and instance: a joint's axis so held on a line rides along it, where it turns and
+    /// slides by nothing about it (`program::motions`, #880).
+    pub on_paths: BTreeSet<(crate::syntax::StmtId, Vec<PathStep>)>,
     /// Every unknown the document declared, by absolute name: an input nothing binds (`param
     /// beta: Angle`) and a formal a call left unbound with a seed (`Wing(f, beta: hint(15deg))`)
     /// — what each is and where its solve begins (`model::Declared`).
@@ -1030,6 +1035,8 @@ struct Walk<'a> {
     /// A formal bound to an actual: one name for what another names.  Resolved transitively,
     /// after the walk.
     aliases: Vec<(String, Ref, Scope)>,
+    /// `Expansion::on_paths`.
+    on_paths: BTreeSet<(crate::syntax::StmtId, Vec<PathStep>)>,
     /// Each name a list written in place gives its copies (#882), with the scope it is read in:
     /// one that names nothing is said at the item once every alias is known (`listed_names`).
     listed: Vec<(Ref, Scope)>,
@@ -1566,6 +1573,7 @@ impl<'a> Walk<'a> {
             solid_names: given_names,
             said: BTreeMap::new(),
             aliases: Vec::new(),
+            on_paths: BTreeSet::new(),
             listed: Vec::new(),
             alias_keys: Default::default(),
             instances: Vec::new(),
@@ -1794,6 +1802,7 @@ impl<'a> Walk<'a> {
             diagnostics: self.diagnostics,
             instances: self.instances,
             aliases,
+            on_paths: self.on_paths,
             unknowns: self.unknowns,
             parameters: self.parameters,
             materials: self.materials.into_iter().filter_map(|(k, m)| Some((k, m?))).collect(),

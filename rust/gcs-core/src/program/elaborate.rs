@@ -728,7 +728,7 @@ fn holds(
 fn motions(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     motions::values(sk, res, &flat.body, &flat.skip, diags);
-    motions::motions(sk, res, map, &flat.body, &flat.skip, diags);
+    motions::motions(sk, res, map, &flat.body, &flat.skip, &flat.expansion.on_paths, diags);
     generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
