@@ -1,8 +1,8 @@
 # Near-tangent pairs: one answer for each pair of surfaces
 
-A design for #711 and for what #976 has left. **Nothing here is built.** Where a claim was measured it
-says so; the rest is expectation. The code named is `rust/cad-kernel/src/boolean.rs` and
-`meeting.rs`; "reach" is `tol.on_curve()`, eight tolerances.
+A design for #711 and for what #976 has left. **Nothing here is in the kernel.** The first step was tried on
+a throwaway branch, and its result is at the end. Where a claim was measured it says so; the rest is
+expectation. The code named is `rust/cad-kernel/src/boolean.rs` and `meeting.rs`; "reach" is `tol.on_curve()`, eight tolerances.
 
 ## The problem
 
@@ -60,8 +60,8 @@ The record would be completed after `classed` and `seamed`, before `crossings`. 
 
 | step | today | under the rule |
 |---|---|---|
-| `crossings` | searches an edge against a surface alone where the pair's meeting has no closed form | takes a touch or a crossing near a recorded place from the record |
-| `traced_meeting` | chooses its own way through a saddle | follows the recorded branches |
+| `crossings` | searches an edge against a surface alone where the pair's meeting is neither in closed form nor given | takes a touch or a crossing near a recorded place from the record |
+| `traced_meeting` | starts from the crossings' points, chooses its own way through a saddle, and is not checked against them | follows the recorded branches |
 | `at_its_ends` | turns a crossing into a touch by distance | asks whether the pair touches there |
 | `points_on`, `vertices_inside` | take a corner onto a curve by distance | still by distance, except across a recorded pair |
 | `collapsed` | joins corners within reach | does not join across a pair recorded as not the same |
@@ -73,7 +73,7 @@ pair. This is #711's fourth point.
 ## What it should settle
 
 **#976, the 14 solved turns still refused at five decimals.** I logged each near pair of surfaces in all
-14. No turn below has been tried under the rule.
+14. The first row has been tried since (see the end); the others have not.
 
 | turns | what was measured | expected |
 |---|---|---|
@@ -95,12 +95,11 @@ the turned ones are assumed alike).
 
 | group | what disagrees | expected |
 |---|---|---|
-| torus 20 and 100 tolerances clear, about 20 cases | the trace runs through the saddle from one branch to the other | **settled**, if the record says how branches join |
-| torus 20 and 100 tolerances in, 18 | the same, with the other sign | **settled**, likewise |
-| torus 1 and 2 tolerances clear, 17 | the edge finds one touch and the seam finds two crossings | **unclear**: at 5 tolerances the same disagreement is built |
-| cone 5 tolerances through a face, 10 | the seam finds a point and the meeting a tiny circle | **settled**, if the record chooses between a point and a small curve |
-| torus 1 tolerance in, 4 | nothing: it is built, then fails its check | **no**, probably rounding |
-| the rest, about 8 | not sorted | not known |
+| torus 20 and 100 tolerances into the cube's side, 22 cases | the trace runs through the saddle from one branch to the other | **settled**, if the record says how branches join |
+| torus 20 and 100 tolerances clear of it, 21 | the same, with the other sign | **settled**, likewise |
+| torus 1 and 2 tolerances in, 19 | the edge finds one touch and the seam finds two crossings | **unclear**: at 5 tolerances the same disagreement is built |
+| cone's tip 5 tolerances through a face, 11 | the seam finds a point and the meeting a tiny circle | **settled**, if the record looks at the tip on its own: a surface has no normal there, so a search for tangent places misses it |
+| torus 1 tolerance clear, 4 | nothing: it is built, then fails its check | **no**, probably rounding |
 
 "One surface or two" alone would serve #976's `side` turns and none of #711's groups. That is why the
 record has four answers.
@@ -123,25 +122,48 @@ tests broken).
 ## What it costs
 
 - **Running time.** For planes and cylinders the answer is a closed form for each pair, and `classed`
-  already visits the pairs of one kind. A pair whose meeting has to be traced needs its near-tangent
-  places found before the trace, which is a new search. Its cost has not been measured, and is the main
-  risk.
+  already visits the pairs of one kind. For a traced pair the search exists: `meeting::critical_within`
+  finds the places where two surfaces are nearest to tangent, how far off they are and which way the
+  branches join. It appears to run only after a trace is refused, and the arrangement drops the isolated
+  points it finds. Running it for every traced pair before `crossings` is new, and its cost has not been
+  measured. That is the main risk, most of all for swept sheets. It is a grid with Newton steps, so it does
+  not prove that no place was missed.
 - **Code.** Six steps change what they ask. Done together that is a large change to the part of the
   kernel every Boolean uses, so each step should move on its own, behind the whole suite.
 - **Drawings.** Some that are built today by luck will be read differently. The every-degree gate and the
   936 unions show which.
 
-## The smallest first step
+## The first step, tried
 
-**Try property 1 alone, on planes.** Where `classed` reads two faces as the same surface, take a corner of
-one onto the other however far off it was measured, up to reach plus the gap of its own edges. Join two
-corners there only when they lie on the same surfaces. It touches `vertices_inside` and `collapsed`, needs
-no new search, and can be thrown away.
+**Property 1 alone, on planes**, on a throwaway branch over #1476. Where `classed` reads faces of two
+operands as one plane, a corner of one cuts an edge of the other, and two corners on the same three surfaces
+are joined, up to reach plus the gap of their own edges. The test is the 2,848 drawings of #976, of
+which 31 were refused before.
 
-- **Expected:** `side` 7, 32, 58 and 83 come off the gate's list.
-- **Keep it if** no other turn is refused, no volume is wrong, and the kernel and core suites pass.
-- **Drop it if** any turn is newly refused. That would mean corners need more than the pair's answer, and
-  the larger change should not be started on this argument.
+| | refused | cured | newly refused | wrong volume |
+|---|---|---|---|---|
+| expected, written down first | 27 | `side` 7, 32, 58, 83 | 0 | 0 |
+| as this page first stated it | 31 | none | 0 | 0 |
+| with the same rule for edges | 27 | `side` 7, 32, 58, 83 | 0 | 0 |
 
-The second step would be property 2 on planes (`side` 31 and 59). The third is the torus's saddle, the
-first that needs the new search, and the one that decides whether this serves #711.
+**The step as first stated cured nothing.** The corners were joined as expected, but each drawing was then
+left with two edges between the same two corners, on the same two surfaces, 1.27 or 1.63 µm apart. So
+property 1 needs a second half, found only by trying it:
+
+> Two edges on the same two surfaces, between the same two corners and running beside each other, are one.
+
+With that, all four are cut. "Running beside each other" matters: a first version left it out, took a
+circle's two halves for one edge, and broke 14 kernel tests while its counts over the 2,848 stayed clean.
+
+**The suites, with the step switched on.** The core suite passes (4,266 tests). In the fast kernel suite 1,319
+pass and four fail: three of them object to the trial's own scratch code, and the fourth is the every-degree
+gate, whose list still names the four turns now cut. The slow tier was not run, nor the 936 unions, and the
+running time was not measured.
+
+The second half was added after seeing the first result, so the four drawings do not test it independently.
+The suites do test that it breaks nothing else.
+
+**Next**, if the direction is agreed: property 2 on planes (`side` 31 and 59). Then the torus's saddle, which
+decides whether this serves #711. That one has a cheap test needing no record: where a trace was refused and
+an isolated near-tangent point is already in hand, make the branches follow its sign, and see whether the 43
+torus cases at 20 and 100 tolerances come right.
