@@ -817,7 +817,32 @@ pub fn write(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<String,KernelError
 /// 2e-5 off its net): a file of either asked at 1e-7 states what it holds, and the caller is told
 /// it here; and the lumps written (`lumps`), which a check of the file reads its faces by
 /// (`step_check::Solid::of_lumps`).
-pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),KernelError> {
+pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),KernelError> { write_marked(b,&[],name,tol,fit) }
+
+/// **A curve carried with a part** (#1394): a line scored on it, a bend, an outline to weld to —
+/// no edge of the solid, and nothing the solid is made of. `curve` over `span`, in the part's own
+/// coordinates (millimetres): a line, a circle, an ellipse or a B-spline.
+#[derive(Clone,Debug)]
+pub struct Mark { pub name: String,pub curve: Curve,pub span: [f64;2] }
+
+impl Mark {
+    /// Whether it is the whole of a closed conic, written as the conic itself.
+    pub(crate) fn whole(&self) -> bool {
+        matches!(self.curve,Curve::Circle(..) | Curve::Ellipse(..)) && self.span[1]-self.span[0] >= std::f64::consts::TAU*(1.-1e-12)
+    }
+    /// Refused where it is no curve a file states exactly, or has no length.
+    fn check(&self) -> Result<(),KernelError> {
+        let exact = matches!(self.curve,Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..) | Curve::BSpline(_));
+        if !exact { return Err(KernelError::failed(format!("the mark `{}` is on a {}, which a file states only fitted",self.name,self.curve.kind()))) }
+        if !(self.span[0] < self.span[1] && self.span.iter().all(|t| t.is_finite())) {
+            return Err(KernelError::failed(format!("the mark `{}` runs over {:?}, which is no stretch of its curve",self.name,self.span)))
+        }
+        Ok(())
+    }
+}
+
+/// `write_stating`, with the curves `marks` carried beside the solid (`marked`).
+pub fn write_marked(b: &Brep,marks: &[Mark],name: &str,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),KernelError> {
     let name = name.replace('\'',"''");
     let mut o = begun(&name);
     let context = application(&mut o);
@@ -828,10 +853,50 @@ pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f6
     let origin = o.placement(&Frame::WORLD);
     let rep = o.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({}),#{gctx})",items(origin,&solids)));
     o.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
+    marked(&mut o,marks,rep,&gctx)?;
     if !held.is_finite() { return Err(KernelError::failed("the solid's geometry is not finite: no uncertainty covers it")) }
     let stated = statement(tol,held);
     gctx.state(&mut o,stated);
     Ok((ended(o),stated,lumps))
+}
+
+/// **A part's marks beside its solid**: one set of curves, the item of a geometrically bounded
+/// wireframe representation related to the part's own, `rep`, in the same context and so in the
+/// same coordinates — what a CAD reader shows as curves of the part, and no reader takes for its
+/// boundary. Each is its curve trimmed by parameter (a line's in millimetres, a conic's in
+/// radians), named as the mark, and a whole conic the conic itself.
+fn marked(o: &mut Out,marks: &[Mark],rep: usize,gctx: &Geometric) -> Result<(),KernelError> {
+    if marks.is_empty() { return Ok(()) }
+    let mut ids = Vec::new();
+    for m in marks {
+        m.check()?;
+        let whole = m.whole();
+        let name = m.name.replace('\'',"''");
+        let own = if whole { &name[..] } else { "" };
+        let curve = match &m.curve {
+            Curve::Line {p,d} => {
+                let (p,d) = (o.point(*p),o.direction(*d));
+                let v = o.add(format!("VECTOR('',#{d},1.)"));
+                o.add(format!("LINE('',#{p},#{v})"))
+            }
+            Curve::Circle(f,r) => { let a = o.placement(f); o.add(format!("CIRCLE('{own}',#{a},{})",real(*r))) }
+            Curve::Ellipse(f,a,b) => { let p = o.placement(f); o.add(format!("ELLIPSE('{own}',#{p},{},{})",real(*a),real(*b))) }
+            Curve::BSpline(b) => {
+                let poles: Vec<String> = b.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
+                spline(o,b.degree,&poles,&b.knots,b.weights.as_deref())
+            }
+            _ => unreachable!("checked"),
+        };
+        ids.push(if whole { curve } else {
+            o.add(format!("TRIMMED_CURVE('{name}',#{curve},(PARAMETER_VALUE({})),(PARAMETER_VALUE({})),.T.,.PARAMETER.)",real(m.span[0]),real(m.span[1])))
+        });
+    }
+    let ids: Vec<String> = ids.iter().map(|i| format!("#{i}")).collect();
+    let set = o.add(format!("GEOMETRIC_CURVE_SET('',({}))",ids.join(",")));
+    let origin = o.placement(&Frame::WORLD);
+    let wire = o.add(format!("GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION('',(#{origin},#{set}),#{gctx})"));
+    o.add(format!("SHAPE_REPRESENTATION_RELATIONSHIP('','',#{rep},#{wire})"));
+    Ok(())
 }
 
 /// **The uncertainty a file states** for a tolerance asked, `tol`, over solids whose written
@@ -855,8 +920,8 @@ pub struct Assembly { pub products: Vec<Product>,pub uses: Vec<Usage> }
 
 /// A product: a part, its solid in its own coordinates (millimetres), or an assembly (`None`); a
 /// part's colour, if it has one, its sRGB components in 0..=1 as `COLOUR_RGB` takes them (an
-/// assembly has none).
-pub struct Product { pub name: String,pub solid: Option<Brep>,pub colour: Option<[f64;3]> }
+/// assembly has none); and the curves carried with a part (`Mark`), in its coordinates.
+pub struct Product { pub name: String,pub solid: Option<Brep>,pub colour: Option<[f64;3]>,pub marks: Vec<Mark> }
 
 /// A use of product `child` in the assembly `parent`, named, its own axes standing at `placement`
 /// in the parent's (right-handed, orthonormal, millimetres).
@@ -870,6 +935,9 @@ impl Assembly {
         let n = self.products.len();
         if n == 0 { return Err(KernelError::failed("an assembly has no product")) }
         for p in &self.products {
+            if p.solid.is_none() && !p.marks.is_empty() {
+                return Err(KernelError::failed(format!("the assembly `{}` is marked, and only a part is",p.name)))
+            }
             match p.colour {
                 Some(_) if p.solid.is_none() => return Err(KernelError::failed(format!("the assembly `{}` is coloured, and only a part is",p.name))),
                 Some(c) if !c.iter().all(|x| (0. ..=1.).contains(x)) => {
@@ -947,6 +1015,7 @@ pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<Strin
             }
         };
         o.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
+        marked(&mut o,&p.marks,rep,&gctx)?;
         written[k] = (definition,rep,origin);
     }
     // the colours, each one's style assignment written once (by its components' bits)

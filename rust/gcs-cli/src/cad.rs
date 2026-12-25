@@ -197,6 +197,11 @@ pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,toler
         // OCCT builds no B-rep of the core's to give the pictures
         let _ = seen;
         progress::start();
+        // the curves stated on its faces (#1394) are written by the core's kernel alone
+        if step.is_some() && sk.marks_on(body.index).next().is_some() {
+            return Err(ExportRefusal::at(Stage::Step,format!("`{}` has curves marked on it, which only the core's kernel writes: \
+                export it with `--kernel rust`",sk.solid_name(body.index))))
+        }
         let recipe = body.recipe.as_ref().map_err(Clone::clone).at(Stage::Blank)?;
         // a cut of a union's sweep is built as each member's by the core's kernel alone (#684 C)
         if gcs_core::solid::distributed::lowers(sk,body.index) {

@@ -433,11 +433,49 @@ pub fn step_accuracy(tolerance: Option<Tolerance>) -> (f64,super::step::Fit) {
 /// 2), and a file `step_check` passes that the reader refuses was a hole in the gate (#3DBenchy's,
 /// a pcurve leaping across a spline sheet's fold, refused at its second reading).
 pub fn step(exact: &Exact,name: &str,tolerance: Option<Tolerance>,say: &Say) -> Result<String,ExportRefusal> {
+    step_marked(exact,&[],name,tolerance,say)
+}
+
+/// The marks of solid `i` as a STEP file has them (`on_face::marks`), in millimetres where the
+/// world has them.
+pub fn marks(sk: &Sketch,i: usize) -> Result<Vec<super::step::Mark>,ExportRefusal> {
+    Ok(crate::solid::on_face::marks(sk,i,cad::millimetres(sk)).at(Stage::Step)?.into_iter()
+        .map(|(name,curve,span)| super::step::Mark {name,curve,span}).collect())
+}
+
+/// **The marks no file of the solids `objects` carries, said** (#1394): each a curve stated to lie
+/// on a face of a solid one of them is built from — a stock cut into the part, a body placed — and
+/// that is not among them itself. The part has the face or what is left of it; the statement is of
+/// the other solid, so it is said, and to be written of the part's own face.
+pub fn unmarked(sk: &Sketch,objects: &[usize]) -> Vec<String> {
+    let mut pending = objects.to_vec();
+    let mut within: std::collections::BTreeMap<usize,usize> = Default::default();
+    let mut of = std::collections::BTreeMap::new();
+    for &i in objects { of.insert(i,i); }
+    while let Some(j) = pending.pop() {
+        for o in crate::solid::evaluation_operands(sk,j).unwrap_or_default() {
+            let o = o as usize;
+            if of.contains_key(&o) { continue }
+            of.insert(o,of[&j]);
+            within.insert(o,of[&j]);
+            pending.push(o);
+        }
+    }
+    sk.on_faces.iter().filter(|m| !m.claim).filter_map(|m| within.get(&(m.face.solid as usize)).map(|&i| {
+        let (solid,part) = (sk.solid_name(m.face.solid as usize),sk.solid_name(i));
+        format!("`{}` is not written: it lies on `{}`, and `{solid}` is what `{part}` is made of; state it on the face of `{part}`",m.name,m.face_said(sk))
+    })).collect()
+}
+
+/// `step`, with the curves `marks` carried beside the solid, checked in the file as it is.
+pub fn step_marked(exact: &Exact,marks: &[super::step::Mark],name: &str,tolerance: Option<Tolerance>,say: &Say) -> Result<String,ExportRefusal> {
     let started = crate::clock::Instant::now();
     let (uncertainty,fit) = step_accuracy(tolerance);
-    let (text,stated,lumps) = super::step::write_stating(&exact.solid,name,uncertainty,fit).at(Stage::Step)?;
+    let (text,stated,lumps) = super::step::write_marked(&exact.solid,marks,name,uncertainty,fit).at(Stage::Step)?;
     let verified = super::step_check::verify(&text,&super::step_check::Solid::of_lumps(&exact.solid,&lumps))
         .map_err(|e| ExportRefusal::at(Stage::Step,format!("the STEP file does not describe the solid: {e}")))?;
+    super::step_check::verify_marks(&text,&super::step_check::Marked::of(marks))
+        .map_err(|e| ExportRefusal::at(Stage::Step,format!("the STEP file does not describe the solid's marks: {e}")))?;
     super::step_read::read(&text)
         .map_err(|r| ExportRefusal::at(Stage::Step,format!("the STEP file does not read back: the kernel's reader refuses it: {r}")))?;
     // (a file states what its fits and the solid's own edges hold where that is past what was asked)
@@ -500,13 +538,14 @@ pub fn prebuild(sk: &Sketch, i: usize) {
 /// (`Sketch::bound`), named for the first object it is — and used where each instance stands. A
 /// solid a closed instance made is written in its instance's frame (`Sketch::binding_pose`) and
 /// used placed by that frame; a mirrored one is its own part, its reflection in its solid and its
-/// placement proper; any other is written where it stands, and used at the root's axes. Each part
+/// placement proper; any other is written where it stands, and used at the root's axes. A part has
+/// its objects' marks (`marks`), and objects of one binding marked otherwise are parts apart. Each part
 /// built is given to `built`, as the world has it, and coloured `colour` of the first object it is
 /// built for (by its solid's index; the objects of one part are one colour). A refusal says which
 /// solid's build refused.
 pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Tolerance>,colour: &dyn Fn(usize) -> Option<[f64;3]>,
     say: &Say,built: &mut dyn FnMut(usize,&Exact)) -> Result<super::step::Assembly,(usize,ExportRefusal)> {
-    use super::step::{Assembly,Product,Usage};
+    use super::step::{Assembly,Mark,Product,Usage};
     use crate::space::{dot,norm};
     let mm = cad::millimetres(sk);
     // the frame a solid's instance stands in (millimetres), where it has one a placement can say:
@@ -527,7 +566,7 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
     };
     // what the source calls each solid, as a reader writes it (`p[0].body`, a ring's copy)
     let named = |i: usize| sk.solid_name(i);
-    let mut products = vec![Product {name:name.to_string(),solid:None,colour:None}];
+    let mut products = vec![Product {name:name.to_string(),solid:None,colour:None,marks:Vec::new()}];
     let mut uses = Vec::new();
     // the sub-assemblies first, each step of a name after the one it is in
     let mut groups: Vec<String> = Vec::new();
@@ -541,23 +580,51 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
             let parent = group(&groups,&steps[..k-1].join("."));
             groups.push(path.clone());
             uses.push(Usage {parent,child:products.len(),name:path.clone(),placement:Frame::WORLD});
-            products.push(Product {name:path,solid:None,colour:None});
+            products.push(Product {name:path,solid:None,colour:None,marks:Vec::new()});
         }
     }
-    // then the parts, each built once, and each object a use of its part in its group
-    let mut parts: std::collections::BTreeMap<usize,usize> = Default::default();
+    // each object's marks, where its instance has them, and as a part's are compared: named from
+    // the instance (`score` for `p.score`), to a nanometre
+    let marked = |i: usize| -> Result<Vec<Mark>,(usize,ExportRefusal)> {
+        let marks = marks(sk,i).map_err(|e| (i,e))?;
+        let Some(f) = frame(i) else { return Ok(marks) };
+        let back = f.unplacing();
+        Ok(marks.into_iter().map(|m| Mark {curve:m.curve.moved(&back),..m}).collect())
+    };
+    let same = |a: &[Mark],i: usize,b: &[Mark],j: usize| {
+        let own = |m: &Mark,i: usize| {
+            let at = sk.solids[i].binding.as_ref().map_or("",|b| &b.at);
+            m.name.strip_prefix(at).unwrap_or(&m.name).to_string()
+        };
+        let near = |a: &[f64],b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(a,b)| (a-b).abs() <= 1e-6);
+        let (x,y) = (super::step_check::Marked::of(a),super::step_check::Marked::of(b));
+        a.len() == b.len() && a.iter().zip(b).all(|(p,q)| own(p,i) == own(q,j) && near(&p.span,&q.span))
+            && x.iter().zip(&y).all(|(p,q)| p.trims.is_some() == q.trims.is_some() && near(&p.numbers,&q.numbers))
+    };
+    // then the parts, each built once, and each object a use of its part in its group: one binding's
+    // objects are one part where they are marked alike, and a part for each marking where not (its
+    // solid, the first object it is, and its product)
+    let mut parts: Vec<(usize,usize,usize)> = Vec::new();
     for (k,&i) in objects.iter().enumerate() {
         let source = source(k);
-        let part = match parts.get(&source) {
-            Some(&p) => p,
+        let marks = marked(i)?;
+        let alike = parts.iter().filter(|p| p.0 == source).find(|p| same(&products[p.2].marks,p.1,&marks,i)).map(|p| p.2);
+        let part = match alike {
+            Some(p) => p,
             None => {
-                let x = part(sk,source,tolerance,say).map_err(|e| (source,e))?;
-                built(source,&x);
-                // about its instance's frame where it has one, and named for the first object it
-                // is, which the file holds where the source may not
-                let solid = match frame(source) { Some(f) => x.solid.moved(&f.unplacing()),None => x.solid };
-                products.push(Product {name:named(i),solid:Some(solid),colour:colour(i)});
-                parts.insert(source,products.len()-1);
+                let made = parts.iter().find(|p| p.0 == source).and_then(|p| products[p.2].solid.clone());
+                let solid = match made {
+                    Some(solid) => solid,
+                    None => {
+                        let x = part(sk,source,tolerance,say).map_err(|e| (source,e))?;
+                        built(source,&x);
+                        // about its instance's frame where it has one, and named for the first
+                        // object it is, which the file holds where the source may not
+                        match frame(source) { Some(f) => x.solid.moved(&f.unplacing()),None => x.solid }
+                    }
+                };
+                products.push(Product {name:named(i),solid:Some(solid),colour:colour(i),marks});
+                parts.push((source,i,products.len()-1));
                 products.len()-1
             }
         };

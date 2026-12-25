@@ -194,9 +194,9 @@ fn an_assembly_that_is_not_a_tree_laid_out_top_down_is_refused() {
     let (a, _) = built(&sk, &|_| None);
     let part = a.products.iter().find_map(|p| p.solid.clone()).unwrap();
     let products = || vec![
-        step::Product { name: "root".into(), solid: None, colour: None },
-        step::Product { name: "part".into(), solid: Some(part.clone()), colour: None },
-        step::Product { name: "more".into(), solid: Some(part.clone()), colour: None },
+        step::Product { name: "root".into(), solid: None, colour: None, marks: Vec::new() },
+        step::Product { name: "part".into(), solid: Some(part.clone()), colour: None, marks: Vec::new() },
+        step::Product { name: "more".into(), solid: Some(part.clone()), colour: None, marks: Vec::new() },
     ];
     let usage = |parent, child| {
         step::Usage { parent, child, name: format!("{parent}/{child}"), placement: Frame::WORLD }

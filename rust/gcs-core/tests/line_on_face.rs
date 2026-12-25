@@ -1,9 +1,14 @@
 //! **A curve on a bounded face of a solid** (#1394, §6.9 [0.272]): `score in plate.body.far` lays
 //! it in the face's plane and marks the part with it, `claim every q in score: q in F` checks it
 //! and does nothing more, and both are judged on the exact face, its edges and its holes counted.
+//! The marks go where their solid goes: into its STEP file, its part of an assembly's, and its
+//! node of a glTF scene; a layout line that lies in a face, or is only claimed to, goes nowhere.
 
 use crate::common::{read, read_solved as solved, refused, solid_named};
+use gcs_core::brep::geom::Curve;
+use gcs_core::brep::{export, step, step_read, sweep::Say};
 use gcs_core::diagnose::{self, DiagnoseOptions, FaceVerdict};
+use gcs_core::json::Json;
 use gcs_core::model::Sketch;
 use gcs_core::program::Elaborated;
 
@@ -68,6 +73,12 @@ fn verdict(src: &str) -> FaceVerdict {
 
 fn line(v: &FaceVerdict) -> String {
     gcs_core::report::on_face_text(Sketch::default().units, v)
+}
+
+fn quiet() -> Say<'static> {
+    fn nothing(_: &str) {}
+    fn unmarked(_: gcs_core::solid::export::Stage) {}
+    Say { stage: &nothing, mark: &unmarked }
 }
 
 #[test]
@@ -258,6 +269,137 @@ in std.top {
 }
 
 #[test]
+fn only_what_is_stated_is_a_mark() {
+    // a line lying in the face, one claimed on it, and one stated
+    let more = "
+in std.top {
+  t1 := point
+  t2 := point
+  fix((10, 35)) t1
+  fix((50, 35)) t2
+  layout := line(t1, t2)
+}
+claim every q in layout: q in body.near
+score in body.near
+";
+    let (e, sk) = solved(&plate(more));
+    let body = solid_named(&e, "body");
+    assert_eq!(sk.marks_on(body).map(|m| m.name.as_str()).collect::<Vec<_>>(), ["score"]);
+    let marks = export::marks(&sk, body).unwrap();
+    let [m] = &marks[..] else { panic!("{marks:?}") };
+    assert_eq!(m.name, "score");
+    assert!(matches!(m.curve, Curve::Line { .. }));
+    let ends = m.span.map(|t| m.curve.point(t));
+    assert!((ends[0][0] - 10.0).abs() < 1e-9 && (ends[1][0] - 50.0).abs() < 1e-9, "{ends:?}");
+}
+
+#[test]
+fn a_solids_step_file_carries_its_marks_and_reads_back() {
+    let more = "
+in std.top {
+  m := point
+  fix((50, 10)) m
+  dot := circle(m)
+  radius(4mm) dot
+}
+score in body.near
+dot in body.near
+";
+    let (e, sk) = solved(&plate(more));
+    let body = solid_named(&e, "body");
+    let exact = export::exact(&sk, body, None, None, &quiet()).unwrap();
+    let marks = export::marks(&sk, body).unwrap();
+    let text = export::step_marked(&exact, &marks, "body", None, &quiet()).unwrap();
+    assert!(text.contains("TRIMMED_CURVE('score'"), "{text}");
+    assert!(text.contains("CIRCLE('dot'"));
+    assert_eq!(text.matches("GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION(").count(), 1);
+    assert!(step_read::read(&text).is_ok());
+    // with none, the file is as it was
+    let bare = export::step(&exact, "body", None, &quiet()).unwrap();
+    assert!(!bare.contains("WIREFRAME") && !bare.contains("TRIMMED_CURVE"));
+}
+
+#[test]
+fn a_mark_off_its_face_stops_the_file() {
+    let more = format!("{BORED}score in body.near");
+    let (e, sk) = solved(&plate(&more));
+    let why = export::marks(&sk, solid_named(&e, "body")).unwrap_err().to_string();
+    assert!(why.contains("`score` is stated to lie on `body.near`, and does not"), "{why}");
+}
+
+/// A panel with a line scored on its far face, drawn in the panel's own frame.
+const PANELS: &str = "
+unit mm
+use std
+use std.solids
+component Panel(w: Length, x: Length) {
+  in std.top {
+    a := point
+    b := point hint((w, 0))
+    c := point hint((w, 40))
+    d := point hint((0, 40))
+    fix((0, 0)) a
+    horizontal (ab := line(a, b)) ->
+    vertical   (bc := line(b, c)) ->
+    horizontal (cd := line(c, d)) ->
+    vertical   (da := line(d, a)) -> close
+    a distance(w) b
+    b distance(40) c
+    body := solid(std.solids.Prism(face(ab, bc, cd, da), from: -3mm, to: 0mm))
+    p := point hint((x, 5))
+    q := point hint((x, 35))
+    fix((x, 5)) p
+    fix((x, 35)) q
+    score := line(p, q)
+  }
+  score in body.near
+}
+in (f := frame) { one := Panel(w: 60mm, x: 10mm) }
+fix(dir == (1, 0, 0)) f.u
+fix(dir == (0, 1, 0)) f.v
+fix(origin == (0, 0, 0)) f
+in (g := frame) { two := Panel(w: 60mm, x: 10mm) }
+fix(dir == (0, 1, 0)) g.u
+fix(dir == (0, 0, 1)) g.v
+fix(origin == (100, 0, 0)) g
+in (h := frame) { left := Panel(w: 60mm, x: 10mm) mirrored(side) }
+fix(dir == (1, 0, 0)) h.u
+fix(dir == (0, 1, 0)) h.v
+fix(origin == (0, 100, 0)) h
+";
+
+fn assembly(sk: &Sketch) -> step::Assembly {
+    let objects = gcs_core::overview::objects(sk);
+    export::assembly(sk, &objects, "kit", None, &|_| None, &quiet(), &mut |_, _| {})
+        .unwrap_or_else(|(_, e)| panic!("{e}"))
+}
+
+/// The marks of the part a use of `name` places, by their ends in the part's own coordinates.
+fn ends(a: &step::Assembly, name: &str) -> (usize, Vec<[[f64; 3]; 2]>) {
+    let u = a.uses.iter().find(|u| u.name == name).unwrap();
+    let marks = &a.products[u.child].marks;
+    (u.child, marks.iter().map(|m| m.span.map(|t| m.curve.point(t))).collect())
+}
+
+#[test]
+fn an_assemblys_parts_carry_their_marks_and_a_mirrored_one_its_own() {
+    let (_, sk) = solved(PANELS);
+    let a = assembly(&sk);
+    let close = |p: [f64; 3], q: [f64; 3]| (0..3).all(|k| (p[k] - q[k]).abs() < 1e-9);
+    // two instances are one part, marked once, in the part's frame
+    let ((one, at), (two, _), (left, image)) =
+        (ends(&a, "one.body"), ends(&a, "two.body"), ends(&a, "left.body"));
+    assert_eq!(one, two);
+    assert_eq!(at.len(), 1);
+    assert!(close(at[0][0], [10., 5., 0.]) && close(at[0][1], [10., 35., 0.]), "{at:?}");
+    // the mirrored one is its own part, its line reflected with it
+    assert_ne!(one, left);
+    assert!(close(image[0][0], [-10., 5., 0.]) && close(image[0][1], [-10., 35., 0.]), "{image:?}");
+    let text = export::assembly_step(&a, "kit", None, &quiet()).unwrap();
+    assert_eq!(text.matches("TRIMMED_CURVE(").count(), 2);
+}
+
+#[test]
 fn a_claim_along_an_unknown_judges_no_curve_on_a_face() {
     for (said, at) in [("every q in score: q in disc.far", "score: q in disc.far"),
                        ("score in disc.far", "score in disc.far")] {
@@ -281,6 +423,88 @@ claim over w in (1mm, 5mm) {{ {said} }}
 ");
         refused(&doc, "E040", "a curve on a face is neither", at);
     }
+}
+
+#[test]
+fn a_curve_drawn_outside_a_mirrored_part_is_read_against_its_image() {
+    // the mirrored panel stands over x from -60 to 0, and y from 100 to 140
+    let drawn = |x: f64| format!("{PANELS}
+in std.top {{
+  t1 := point
+  t2 := point
+  fix(({x}, 105)) t1
+  fix(({x}, 135)) t2
+  extra := line(t1, t2)
+}}
+claim extra in left.body.near
+");
+    let v = |x: f64| judged(&drawn(x)).2.into_iter().find(|v| v.on.claim).unwrap();
+    assert_eq!(v(-30.0).holds(), Some(true), "{}", line(&v(-30.0)));
+    let off = v(30.0);
+    assert_eq!(off.holds(), Some(false), "{}", line(&off));
+    // where, as the world has it
+    let at = off.off.unwrap().unwrap().at;
+    assert!((at[0] - 30.0).abs() < 1e-9, "{at:?}");
+}
+
+#[test]
+fn instances_marked_apart_are_parts_apart() {
+    // a line stated on one instance alone, from outside it
+    let more = "
+in std.top {
+  t1 := point
+  t2 := point
+  fix((30, 5)) t1
+  fix((30, 35)) t2
+  extra := line(t1, t2)
+}
+extra in one.body.near
+";
+    let (_, sk) = solved(&format!("{PANELS}{more}"));
+    let a = assembly(&sk);
+    let ((one, at), (two, other)) = (ends(&a, "one.body"), ends(&a, "two.body"));
+    assert_ne!(one, two);
+    assert_eq!((at.len(), other.len()), (2, 1));
+    export::assembly_step(&a, "kit", None, &quiet()).unwrap();
+}
+
+#[test]
+fn a_glb_draws_a_mark_as_a_strip_under_its_solid() {
+    let (e, sk) = solved(&plate("score in body.near"));
+    let policy = gcs_core::solid::ApproximationPolicy::from_unit(1.0);
+    let glb = |sk: &Sketch, e: &Elaborated| {
+        let bytes = gcs_core::gltf::checked_glb(sk, &[solid_named(e, "body")], policy).unwrap();
+        let n = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let doc = gcs_core::json::parse(std::str::from_utf8(&bytes[20..20 + n]).unwrap()).unwrap();
+        (doc, bytes[20 + n + 8..].to_vec())
+    };
+    let (doc, bin) = glb(&sk, &e);
+    let list = |j: &Json, k: &str| j.get(k).unwrap().arr().to_vec();
+    let int = |j: &Json, k: &str| j.get(k).unwrap().as_i64() as usize;
+    let nodes = list(&doc, "nodes");
+    let at = nodes.iter().position(|n| {
+        n.get("extras").and_then(|x| x.get("mark")).is_some_and(|m| m.as_str() == "score")
+    }).expect("a node of the mark");
+    // under its solid's node, so it moves with it
+    assert!(list(&nodes[0], "children").iter().any(|c| c.as_i64() == at as i64));
+    let prim = list(&list(&doc, "meshes")[int(&nodes[at], "mesh")], "primitives").remove(0);
+    assert_eq!(int(&prim, "mode"), 3);
+    let acc = &list(&doc, "accessors")[int(prim.get("attributes").unwrap(), "POSITION")];
+    let view = &list(&doc, "bufferViews")[int(acc, "bufferView")];
+    assert_eq!(int(acc, "count"), 2);
+    let from = int(view, "byteOffset") + int(acc, "byteOffset");
+    let read = |k: usize| f32::from_le_bytes(bin[from + 4 * k..from + 4 * k + 4].try_into().unwrap());
+    let origin: Vec<f64> =
+        list(&nodes[0], "translation").iter().map(|x| x.as_f64()).collect();
+    // metres, about the node's own origin
+    for (k, want) in [10.0, 10.0, 0.0, 50.0, 30.0, 0.0].into_iter().enumerate() {
+        assert!((read(k) as f64 + origin[k % 3] - want / 1000.0).abs() < 1e-7, "{k}: {}", read(k));
+    }
+    // and a drawing with no mark has none of it
+    let (e, sk) = solved(PLATE);
+    let (doc, _) = glb(&sk, &e);
+    assert_eq!(list(&doc, "bufferViews").len(), 2);
+    assert_eq!(list(&doc, "materials").len(), 1);
 }
 
 #[test]
