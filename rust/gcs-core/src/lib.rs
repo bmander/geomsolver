@@ -17,7 +17,7 @@ pub use gcs_solve::{
     csg, curve, decompose, deformed, developable, delaunay, diagnose, eigen, envelope, expr, extremal, fmath,
     follow, generate, graft, graph, homotopy, hulls, integral, interior, interval, isolate, json, kernels,
     linalg, lines, locus, measured, mesh, meter, model, motion, newton, ode, par, path, pcg, plane, prisms,
-    progress, rates, rng, roots, semantics, solid, solve, space, sparse, system, tape, taylor,
+    progress, rates, rng, roots, semantics, set_trace, solid, solve, space, sparse, system, tape, taylor,
     topology, traced, units, variational, vocab, witness,
 };
 pub(crate) use gcs_solve::{bvh, intersection};
@@ -28,11 +28,14 @@ pub mod boundary;
 pub mod callout;
 pub mod colours;
 pub mod drawing;
+pub mod differ;
+pub mod dxf;
 pub mod edge;
 pub mod edit;
 pub mod examples;
 pub mod fdcheck;
 pub mod fixtures;
+pub mod flat;
 pub mod flatten;
 pub mod followed;
 pub mod gltf;

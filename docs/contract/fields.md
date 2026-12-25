@@ -22,8 +22,12 @@ solve's own tolerance (`solid::same_reads`, `NEAR`), so an object's last build, 
 drawing, is filed under its new key where a solve settling the drawing again moved nothing it
 reads, and asked of no worker.  `app/object-builds.ts` hands the jobs, swept first, to a pool of
 `min(hardwareConcurrency − 1, 4)` workers (`app/build-work.ts` in `app/mesh-worker.ts`, a core each,
-keeping its document between jobs and reading again only for a structural edit or other modules),
-each stepping `brep::export::Builder` to the end; the build crosses as one buffer
+keeping its document between jobs and reading again only for a structural edit or other modules;
+the number is measured in [build-performance.md](../build-performance.md)), each stepping `brep::export::Builder` to the end.  **The jobs are dealt ahead**, each to the worker
+with the fewest in hand, up to `AHEAD` of them: a worker goes from one job to the next without the
+page, whose thread a solve, a drawing or a timeline's march holds for seconds, and one left idle is
+given the last job of the longest hand (`object-builds.test.ts`, "a worker has its next jobs in
+hand, …", "a worker that dies loses the job it was at, …").  The build crosses as one buffer
 (`Display::bytes`) and is supplied (`Sketch::supply_object`, `from_exact_surface`).  **An object a
 host builds is never validated by the sketch that awaits it** (`Sketch::awaits_supply`): the host
 validated it and says a refusal in its own words, and validating a sweep finds its roll
@@ -126,6 +130,15 @@ of its terms as before. Remembered in `Caches::built` against `solid::reads`. Co
 operand reads a sheet of nothing where the round's cut lies on the face it rounds, which a spilled
 chamfer's flat crosses, ending one feature curve on another (`tests/composed_rounds.rs`).
 
+**A loft is one such leaf** (#243; `document.rs`'s `boundary_field`): a face family, like a body a
+file gives, has no terms, so its material is the signed distance from the shell it is built as, and
+a region, a grown solid or a motion's sweep over it reads that. Every wall of it must be a plane,
+cylinder, cone, sphere or torus: a loft between straight-sided sections, a pyramid, an elbow. One
+with a fitted wall is refused by that surface's kind, never read off a faceting
+(`tests/face_family.rs`: `a_lofts_material_is_the_distance_from_its_walls`,
+`a_loft_carried_by_a_turn_sweeps_what_its_prism_does`,
+`a_twisted_lofts_material_is_refused_by_its_walls`).
+
 **A volume, for analysis** (#510 P6): `refine::volume` and `Progressive::with_cells` fill the
 surface's inside after it is done (`Stage::Filling`); the rules are
 [analysis.md](analysis.md)'s. The surface stage is unchanged by them, except that a filling
@@ -140,6 +153,29 @@ bracket reads next at its near end, as far as the boundary is known not to be: o
 boundary two or three readings a crossing where the bracket alone took a dozen, an orthocentre's
 nearest wall often another than the one its dual edge crosses. Any other domain is read as
 before (`a_distances_readings_clear_a_crossings_bracket`).
+
+**A stretch of roll is dropped only where the tool cannot reach the point over it** (#585;
+`field/chord.rs`, `RollSearch`). Over a stretch the point's path stays within an eighth of its
+acceleration (`Family::inverse_point_acceleration_bound`) by the width squared of the chord between
+its ends, and `SpatialField::along` says what the tool's field is nowhere below over a segment, so
+beside a contact the tool slides along a stretch settles by its width squared, where by the speed
+alone it settles by its width. Each basin is still searched first, for a reading to prune by; what
+is open after that is split until it is proven, or a pass is found that no basin's search did: to
+a hundred-thousandth of the tool's diagonal (`PROVEN`), a contact held by the tool sliding along
+itself being flat over its whole length and costing the root of the depth asked. It
+was left at the basins, a sixty-fourth of the roll each and one search a run of them: a corner
+crossing the point between two readings was missed, and the field read material, by up to 0.6 mm,
+where the star of #585 had cut, at 8 points in 10,000 of its wheel.
+- **Proven**: a tool whose every leaf reads a segment as such (`SpatialField::chorded`) — a prism
+  or a turning of lines and arcs, any loop, a draft of a loop of half-planes and disks, and their
+  Booleans — under a motion of constant twists (a turn, a slide, a screw), alone or one seen from
+  another.
+- **Not proven**: a conic's arc, a drafted loop read by its sections, a region's or a built body's
+  faces, and a paced motion (a cam's) or a path, whose acceleration no bound reads. Only the
+  speed bounds these, and proving them by it cost `cam_plate.sv` three times its mesh; they are
+  left at the basins' searches, and a brief second pass within a run of basins may still be missed.
+`swept_dips.rs`: the points found by hand, a count that shares no code with the field, and every
+range against the readings it is of.
 
 **Meshing speed (2026-09-25):** sweeps read from adaptive distance fields (`solid/field/adf.rs`,
 `SweptField::cached`, `Source::Cached`): an octree per sweep and `Resolution`, exact corners,

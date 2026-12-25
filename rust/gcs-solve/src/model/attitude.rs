@@ -213,7 +213,8 @@ impl Sketch {
                     self.params[q].value = d[k];
                 }
             }
-            if !self.axes[r].a.iter().any(|&q| self.params[q as usize].fixed) {
+            let held = self.axes[r].a.iter().any(|&q| self.params[q as usize].fixed);
+            if !held && self.axis_placed(r) {
                 self.stand_axis_through(r, at);
             }
         }

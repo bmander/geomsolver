@@ -329,7 +329,8 @@ pub(crate) fn faults(def: &WordDef, numbers: &BTreeSet<String>) -> Vec<(Code, Sp
                 for t in &m.terms {
                     let bound = |name: &str| {
                         let root = name.split('.').next().unwrap_or(name);
-                        root == t.point.text || t.tangent.as_ref().is_some_and(|n| n.text == root)
+                        root == t.point.text
+                            || [&t.tangent, &t.curvature].into_iter().flatten().any(|n| n.text == root)
                     };
                     for name in reads(&t.body) {
                         if !bound(&name) && !def.params.iter().any(|p| p.text == name) {

@@ -283,8 +283,9 @@ unless a rule names another.
     so.
   - **A factor of safety leaves out the twist's shear**, and stress is read on Euler–Bernoulli's
     terms (no shear stress). Its failure criterion is the material's to state (decided, below).
-  - **NAFEMS FV2** (the pin-ended double cross) waits on its published values in hand, and on a
-    pin: every joint is rigid.
+  - **Every joint between members is rigid**: a hinge between two members has no spelling. A pinned
+    end is a support, and has one (`pinned p`: its point held, its turns free), which is all NAFEMS
+    FV2 asks (below).
   - **No load at a moment**: a scenario's load is a force.
   - **What is worked out once is per read**: a frame is analysed once per scenario, its `K`
     assembled once, its modes solved once for the most any requirement asks, its buckling and
@@ -447,7 +448,9 @@ unless a rule names another.
   the curve. Then Ruppert: a triangle of the region whose circumradius passes `Criteria::ratio` of
   its shortest side (√2: every angle over 20.7°) or `Criteria::size` gets its circumcentre, unless
   that encroaches a segment, which is split instead; a small feature grades its neighbours to its
-  size. Past `Criteria::most` points it is refused (a corner too sharp for refinement to end), and
+  size, and away from a curved side a triangle's circumradius grows no faster than
+  `Criteria::grade` times its distance from each first piece, over the piece's length
+  (`a_ring_about_a_hole_is_as_fine_as_its_grade`). Past `Criteria::most` points it is refused (a corner too sharp for refinement to end), and
   so is a loop that does not close. Each element's middle nodes are a segment's curve point at its
   parameters' middle, else the chord's middle; every boundary node knows its side and parameter
   (`Mesh::on`), each side its segments in order (`Mesh::sides`). Parameters a side must be cut at,
@@ -704,8 +707,8 @@ unless a rule names another.
   - **It is refused on a sharp re-entrant edge alone** (`analysis::reentrant_at`), where `safety` is
     refused wherever such an edge reaches what it names: off the edge the stress converges.
   - **The layers of a stack are halved toward the point** (`HALVINGS`, twice), since a bending
-    stress is greatest at a cap and varies most there. LE10's plate reads −5.529 MPa in even
-    layers, −5.426 at one halving and −5.396 at two, against −5.38; halving every layer instead
+    stress is greatest at a cap and varies most there. LE10's plate reads −5.542 MPa in even
+    layers, −5.440 at one halving and −5.410 at two, against −5.38; halving every layer instead
     costs every solid case. The size in the face hardly moves it. A row's mesh is graded as its
     scenario's reading is, so the two agree.
   - **It drives nothing**: `==` is judged. A row needs the averaged stress's gradient.
@@ -762,7 +765,8 @@ unless a rule names another.
   `Read::estimated`). A scenario's readings — a frame's (`beams::read_at`), a region's
   (`prisms::read_at`), a solid's (`bodies::read_at`) — are made again twice as coarse, once and
   only where something is answered (`diagnose::analysis::scenario_read`: a frame at half its
-  `PIECES`, a region or a solid meshed at twice its elements' size and its curves' pieces' turn),
+  `PIECES`, a region or a solid meshed at twice its elements' size, its curves' pieces' turn and, in a
+  region, its grade away from them),
   and beside each value is the change from that reading: nothing where the two agree to rounding (`ROUNDING`, 1e-12 of the
   value: a straight solid's mass, a frame's joint under loads the cubic is exact for), none where
   the coarser has no value. Wherever the discretisation converges the coarser reading is at least
@@ -1386,9 +1390,13 @@ unless a rule names another.
   `a_sheets_safety_…`, `beams::what_has_no_answer_says_why`). **And to CalculiX** within 1%
   (`calculix_agrees_with_every_criterion`, `make test-ccx`): a bar and Kirsch's plate pulled and
   pushed, and Lamé's cylinder, by each word. Pushed, Kirsch's plate fails by `mohr` at the hole's
-  pole, where the stress is a third of the peak, so an error of the peak's size counts three times:
-  it reads 4.06 at a reading's own size, 4.00 at half of it and 3.98 at a quarter, and the 0.02
-  estimated beside the first is under its error.
+  pole, where the stress is a third of the peak.
+- **An estimate is honest only where the coarser mesh is coarser where the error is made**
+  (`prisms::GRADE`, 1/4, times what a mesh is coarser by). Held to its angles alone, the ring of
+  elements about Kirsch's hole was half its radius across at every size, so that plate, pushed, read
+  4.06 ± 0.02 by `mohr` where it converges to 3.97, and the stress at the pole 49.2 ± 0.3 MPa
+  where it converges to 50.4. Graded, they are 3.973 ± 0.034 and 50.34 ± 0.43
+  (`a_concentrations_estimate_covers_its_error`), for half as many elements again.
 
 - **A material is held in SI** (`Units::to_si`): pascals, and kilograms per cubic metre.  The
   same text states the same material in any document unit, inch or millimetre
@@ -1872,8 +1880,14 @@ unless a rule names another.
   - **The frame cases** are S0's (above): the cantilever, Euler's column and a beam built in at
     both ends, as frames (`cantilever_frame.sv`, `column_frame.sv`, `clamped_frame.sv`), read
     `Reading::Frame` off the beam's line, section and material. CalculiX reads no frame: a
-    frame's answers are the core's own, held to the closed forms (`tests/beams.rs`). NAFEMS FV2
-    waits.
+    frame's answers are the core's own, held to the closed forms (`tests/beams.rs`).
+  - **NAFEMS FV2** (`nafems_fv2.sv`, the pin-ended double cross in its plane) is drawn with no form
+    of its own: its ends are `pinned`, and each arm's line `pinned … along: std.y`, so nothing moves
+    across the front. Its sixteen published frequencies are beams' closed forms, no arm stretching
+    (`closed::FV2`); the claims bracket them within 1%. A frame's arms stretch, and where the middle
+    moves (modes 2, 3, 10 and 11) its frequency is 0.2% and 0.6% lower: the core is held to that
+    exact frame (`closed::double_cross`) within the cubic's own error, both rings of seven whole
+    (`beams::the_double_cross_answers_its_frames_own_frequencies`).
   - **NAFEMS FV52's supports** are published two ways, the lower edges or the middle plane's.
     The case waits for the publication in hand, and `plate_modes.sv` is the same physics with
     supports under which the answer is exact.

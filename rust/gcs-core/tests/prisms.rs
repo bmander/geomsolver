@@ -559,3 +559,32 @@ fn a_regions_mesh_is_made_again_where_it_folds() {
     let r = radius(&sk);
     assert!((r - 19.2259).abs() < 5e-3 * 19.2259, "the hole is {r}");
 }
+
+/// **The error estimated beside a stress covers it** (#510): Kirsch's plate pushed, its material
+/// failing by `vonmises` and by `mohr`, read against a mesh a quarter as coarse, where it has
+/// converged.  By `mohr` it fails at the hole's pole, where the stress is a third of the peak;
+/// there the answer once stood 2.4% off with 0.6% estimated, the ring about the hole meshed no
+/// finer at a reading's size than at twice it (`GRADE`).  Each reading is within 0.5%, and its
+/// error under what is estimated.
+#[test]
+fn a_concentrations_estimate_covers_its_error() {
+    let src = CASES.iter().find(|c| c.name == "kirsch").unwrap().src;
+    let head = &src[..src.find("\nscenario ").unwrap()];
+    for states in ["yield: 250MPa", "tension: 200MPa, compression: 700MPa, fails: mohr"] {
+        let e = crate::common::read(&format!("{}\nscenario push {{\n  plane stress plate\n  \
+            pinned plate.cut_x along: std.z\n  pinned plate.cut_y along: std.x\n  \
+            pinned m along: std.y\n  pressure plate.pulled sigma\n  \
+            claim safety(plate) >= 1\n  claim stress(m, along: std.z) <= 1GPa\n  \
+            claim stress(s, along: std.x) <= 1GPa\n}}\n", head.replace("yield: 250MPa", states)));
+        let sc = &e.scenarios[0].scenario;
+        let (_, read) = gcs_core::diagnose::analysis::scenario_read(&e.sketch, sc);
+        let fine = gcs_core::prisms::read_at(&e.sketch, sc, 0.25);
+        for (k, r) in sc.requirements.iter().enumerate() {
+            let of = |a: &Option<Result<f64, String>>| a.clone().unwrap().unwrap();
+            let (v, w, error) = (of(&read.answers[k]), of(&fine.answers[k]),
+                                 read.errors[k].unwrap());
+            assert!((v - w).abs() <= error, "{states}, {:?}: {v} ± {error}, {w}", r.output);
+            assert!((v - w).abs() <= 5e-3 * w.abs(), "{states}, {:?}: {v}, {w}", r.output);
+        }
+    }
+}

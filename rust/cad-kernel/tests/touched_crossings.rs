@@ -6,7 +6,7 @@
 //! again shallowly, so that crossing is refused as shallow and the pair read from its ridges.
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{block,face,sheet,Profile,ProfileEdge};
-use cad_kernel::geom::{tolerance,V};
+use cad_kernel::geom::{tolerance,Frame,V};
 use cad_kernel::nurbs::{BSpline,Net};
 use cad_kernel::props::volume;
 use cad_kernel::sew::sewn;
@@ -58,4 +58,35 @@ fn a_crossing_read_along_a_touch_is_the_touch() {
     let above = (prim(4.)-prim(A2))+(prim(A1)-prim(0.));
     let want = 400.+6.*(4.-above);
     assert!((volume(&out)-want).abs() <= 1e-9*want,"{} against {want}",volume(&out));
+}
+
+/// **A corner of a face past the line a cylinder leaves it along is one with what it cuts off the
+/// cylinder there** (contract/booleans.md, `boolean`'s `twins`; brep-bench's benchy with its deck
+/// raised half a millimetre, the round of its rail's rim lapping the one it runs on into). A block
+/// whose top runs on into a quarter round of radius 1.5, and a wedge standing on that top whose foot
+/// runs `w` past the line the round begins at: over the lap the foot stands up to `w²/3` off the
+/// round, well over the tolerance to a millionth of it, and either way about the two united are
+/// their volumes together.
+#[test]
+fn a_foot_lapping_the_line_a_round_leaves_it_along_stands_on_the_round() {
+    use cad_kernel::build::prism;
+    use std::f64::consts::PI;
+    let r = 1.5;
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let side = Profile {names:vec![],origin:[0.;3],normal:[0.,-1.,0.],loops:vec![vec![
+        line([-r,0.,-10.],[10.,0.,-10.]),line([10.,0.,-10.],[10.,0.,0.]),line([10.,0.,0.],[0.,0.,0.]),
+        ProfileEdge::Arc {frame:Frame::new([0.,0.,-r],[0.,-1.,0.],[1.,0.,0.]),r,span:Some([PI/2.,PI])},
+        line([-r,0.,-r],[-r,0.,-10.])]]};
+    let base = prism(&side,-10.,0.).unwrap();
+    for w in [1e-2,3e-3,1e-3,8e-4,6e-4,5e-4,4e-4,3e-4,2e-4,1e-4,1e-5] {
+        let foot = Profile {names:vec![],origin:[0.;3],normal:[0.,0.,1.],loops:vec![vec![
+            line([-w,4.,0.],[4.,4.-w,0.]),line([4.,4.-w,0.],[4.,6.,0.]),line([4.,6.,0.],[-w,4.,0.])]]};
+        let wedge = prism(&foot,0.,2.).unwrap();
+        let want = volume(&base)+volume(&wedge);
+        for (a,b) in [(&base,&wedge),(&wedge,&base)] {
+            let out = combined(a,b,Op::Union,0.).unwrap_or_else(|e| panic!("{w}: {e}"));
+            out.check(1e-7).unwrap();
+            assert!((volume(&out)-want).abs() <= 1e-9*want,"{w}: {} against {want}",volume(&out));
+        }
+    }
 }

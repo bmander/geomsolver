@@ -53,25 +53,29 @@ impl<'a> P<'a> {
         }
         let (body, body_span) = self.expr_until_word("over")?;
         if !self.peek_word("over") {
-            self.fail("an integral runs `over p`, or `over (p, t)` with `t` the tangent");
+            self.fail("an integral runs `over p`, `over (p, t)` with `t` the tangent, or `over (p, t, \
+                       kappa)` with `kappa` the curvature");
             return None;
         }
         self.i += 1;
-        let (point, tangent) = if self.eat_p('(') {
+        let (point, tangent, curvature) = if self.eat_p('(') {
             let p = self.ident()?;
             if !self.want_p(',') {
                 return None;
             }
             let t = self.ident()?;
+            let k = if self.eat_p(',') { Some(self.ident()?) } else { None };
             if !self.want_p(')') {
                 return None;
             }
-            (p, Some(t))
+            (p, Some(t), k)
         } else {
-            (self.ident()?, None)
+            (self.ident()?, None, None)
         };
-        if tangent.as_ref().is_some_and(|t: &Name| t.text == point.text) {
-            self.fail("the point and its tangent need names of their own");
+        let names: Vec<&str> = [Some(&point), tangent.as_ref(), curvature.as_ref()]
+            .into_iter().flatten().map(|n: &Name| n.text.as_str()).collect();
+        if (1..names.len()).any(|i| names[..i].contains(&names[i])) {
+            self.fail("the point, its tangent and its curvature need names of their own");
             return None;
         }
         if !self.want_p(')') {
@@ -81,6 +85,7 @@ impl<'a> P<'a> {
             coef,
             point,
             tangent,
+            curvature,
             body,
             body_span,
             span: Span::new(lo, self.prev_hi()),

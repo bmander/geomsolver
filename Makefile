@@ -98,9 +98,9 @@ test-times:
 	CARGO="$(CARGO)" scripts/test-times.sh
 
 # The slow tier as well (tests of twenty seconds to a few minutes, `feature = "slow"`): the gear
-# pair's whole-member verifications and, with `OCCT=1`, a native tooth space. CI runs it every
+# pair's whole-member verifications and, with `OCCT=1`, the OCCT oracles. CI runs it every
 # night (.github/workflows/slow.yml); run it, or that workflow by hand, before a change to the
-# gear example or the native export lands, not on every edit.
+# gear example or the export lands, not on every edit.
 test-slow: all
 	$(CARGO) test --manifest-path rust/Cargo.toml --features cad-kernel/slow,gcs-core/slow,gcs-cli/slow$(if $(filter 1,$(OCCT)),$(comma)gcs-cli/occt,)
 

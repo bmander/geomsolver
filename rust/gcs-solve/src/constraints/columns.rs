@@ -1191,6 +1191,14 @@ impl Constraint {
     /// every kind that reads none.  What `Sketch::add` lifts, and what `validate` asks to be on a
     /// view.
     pub fn lifted_points(&self, sk: &Sketch) -> Vec<usize> {
+        // an energy over a free curve in space reads the curve's ends there (#138)
+        if self.kind == CKind::Stationary {
+            let i = self.args[0].ent().i();
+            return match sk.hung(i) {
+                Some(_) => sk.curves[i].args.iter().map(|p| p.i()).collect(),
+                None => Vec::new(),
+            };
+        }
         if !self.reads_space() {
             return Vec::new();
         }
@@ -1347,8 +1355,8 @@ impl Constraint {
         lifted_ends(sk, e.i())
     }
 
-    /// The axes whose place this reads (`CKind::place_slots`), which `Sketch::add` frees and
-    /// `Sketch::remove` holds again once nothing reads them.
+    /// The axes whose place this reads (`CKind::place_slots`), which is what makes them unknowns
+    /// (`Sketch::placed_axes`).
     pub fn axes_placed_by(&self) -> impl Iterator<Item = usize> + '_ {
         self.kind.place_slots().iter().filter_map(|&i| match self.args.get(i)? {
             Arg::Ent(r) if r.kind == EntKind::Axis => Some(r.i()),

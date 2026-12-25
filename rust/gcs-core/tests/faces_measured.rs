@@ -1,4 +1,4 @@
-//! **What a face measures** (#993, [0.302]): `radius(a)` and `area(a)` in a set of faces' condition,
+//! **What a face measures** (#993, [0.318]): `radius(a)` and `area(a)` in a set of faces' condition,
 //! compared with a number.  Asked of `faces_queried`'s block, drawn and given by a file: 40 × 30 ×
 //! 20, drilled through along z by a hole of radius 6.
 use std::f64::consts::PI;

@@ -137,7 +137,8 @@ pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body
                 continue;
             }
             let ax = sk.axes[joint.axis as usize].clone();
-            for q in ax.a.into_iter().chain(ax.d) {
+            let a = ax.a.into_iter().filter(|_| sk.axis_placed(joint.axis as usize));
+            for q in a.collect::<Vec<_>>().into_iter().chain(ax.d) {
                 sk.params[q as usize].fixed = true;
             }
             sk.motions.push(MotionE { def: MotionDef::Guided { guide, frame: f as u32,
@@ -429,14 +430,27 @@ pub(super) fn declared_of(d: &crate::ir::Decl) -> Option<&str> {
     declared(d.angular_span.as_ref().and_then(|s| s.over.as_ref()))
 }
 
-/// The one parameter the document declares, where it declares one: what a reading at an instant
-/// (`x at(under: f) τ`), which names none, reads a frame the drawing moves over (#398 F).
-pub(super) fn sole(sk: &Sketch) -> Option<String> {
-    let mut names = sk.parameters.keys();
-    match (names.next(), names.next()) {
-        (Some(n), None) => Some(n.clone()),
-        _ => None,
+/// The one parameter declared where a reading at an instant (`x at(under: f) τ`) stands, `st`:
+/// it names none, and reads a frame the drawing moves over that one (#398 F).  Of the innermost
+/// instance around it whose body declares any, else of the document; another instance's own
+/// (`cup.v`) is none of its.
+pub(super) fn sole(sk: &Sketch, map: &SourceMap, st: &Statement) -> Option<String> {
+    if sk.parameters.is_empty() {
+        return None;
     }
+    let mut bodies: Vec<_> = map.instances.iter()
+        .filter(|i| i.drawn && st.path.starts_with(&i.path.0)).collect();
+    bodies.sort_by_key(|i| std::cmp::Reverse(i.path.0.len()));
+    for body in bodies.iter().map(|i| i.prefix.as_str()).chain([""]) {
+        let mut names = sk.parameters.keys()
+            .filter(|n| n.strip_prefix(body).is_some_and(crate::syntax::is_name));
+        match (names.next(), names.next()) {
+            (Some(n), None) => return Some(n.clone()),
+            (None, _) => {}
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// **A frame the drawing moves a motion node reads**, through relatives and inverses: the

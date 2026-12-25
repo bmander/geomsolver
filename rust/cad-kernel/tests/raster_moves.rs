@@ -1,0 +1,61 @@
+//! **A ball-end mill's moves cut one after another** (#931): where one slide ends and the next begins
+//! the ball of the one touches the half cylinder of the other all round a circle, the two of one
+//! radius, and the solid left between them is cut again on the pass beside.
+use cad_kernel::build::{prism,revolve,Profile,ProfileEdge};
+use cad_kernel::geom::{tolerance,Frame,V};
+use cad_kernel::props::volume;
+use cad_kernel::sweeps::cut_from;
+use cad_kernel::topo::Brep;
+use cad_kernel::trajectory::{Piece,Pose,Screw,Trajectory};
+use cad_kernel::util::space::{norm,sub};
+use std::f64::consts::{FRAC_PI_2,PI,TAU};
+
+/// The stock, 100 by 80 by 20, its top at nought.
+fn stock() -> Brep {
+    let q: [V;4] = [[0.,0.,-20.],[100.,0.,-20.],[100.,80.,-20.],[0.,80.,-20.]];
+    let edges = (0..4).map(|k| ProfileEdge::Line {a:q[k],b:q[(k+1)%4]}).collect();
+    prism(&Profile {names:vec![],origin:q[0],normal:[0.,0.,1.],loops:vec![edges]},0.,20.).unwrap()
+}
+
+/// A ball-end mill of radius 3, 30 long, its tip at `tip`.
+fn mill(tip: V) -> Brep {
+    let at = |x: f64,z: f64| [tip[0]+x,tip[1],tip[2]+z];
+    let line = |a,b| ProfileEdge::Line {a,b};
+    let edges = vec![ProfileEdge::Arc {frame:Frame::new(at(0.,3.),[0.,-1.,0.],[1.,0.,0.]),r:3.,span:Some([-FRAC_PI_2,0.])},
+        line(at(3.,3.),at(3.,30.)),line(at(3.,30.),at(0.,30.)),line(at(0.,30.),at(0.,0.))];
+    revolve(&Profile {origin:tip,normal:[0.,1.,0.],loops:vec![edges],names:vec![]},tip,[0.,0.,1.],TAU).unwrap()
+}
+
+/// `blank` cut by the mill run through `tips`, its moves one path.
+fn run(blank: &Brep,tips: &[V],tol: f64) -> Brep {
+    let (mut pose,mut roll,mut pieces) = (Pose {r:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],p:[0.;3]},0.,vec![]);
+    for w in tips.windows(2) {
+        let d = sub(w[1],w[0]);
+        let l = norm(d);
+        let twist = Screw {origin:[0.;3],axis:d.map(|x| x/l),ratio:0.,advance:TAU};
+        pieces.push(Piece {over:[roll,roll+l],path:Trajectory::Placed {twist,at:pose.then(twist.pose(-roll))}});
+        (roll,pose) = (roll+l,pose.then(twist.pose(l)));
+    }
+    let path = Trajectory::pieces(pieces,1e-9,100.).unwrap();
+    cut_from(blank,&mill(tips[0]),&path,[0.,roll],0.03,tol).unwrap_or_else(|e| panic!("{tips:?}: {e:?}"))
+}
+
+/// **Two passes of two slides each, move by move, are the part the one path leaves.** The path is
+/// built a pass at a time (`swept::raster`), its slides sewn and never met in a Boolean; here each
+/// move is cut from what the one before left. Along the second pass's joint the ball of the earlier
+/// cut and the next slide's half cylinder leave an edge side by side, less than the tolerance apart
+/// and no way apart, and were taken in the wrong order round it.
+#[test]
+fn two_passes_cut_move_by_move_are_the_path_cut_at_once() {
+    let z = |x: f64,y: f64| -5.+4.*(PI*x/50.).sin()*(PI*y/40.).sin();
+    let at = |x: f64,y: f64| [x,y,z(x,y)];
+    let tips = [[75.,8.,5.],at(75.,8.),at(80.,8.),at(85.,8.),at(85.,10.),at(80.,10.),at(75.,10.),[75.,10.,5.]];
+    let blank = stock();
+    let tol = tolerance(blank.size());
+    let whole = run(&blank,&tips,tol);
+    let mut left = blank;
+    for w in tips.windows(2) { left = run(&left,w,tol); }
+    left.check(tol).unwrap();
+    let (v,want) = (volume(&left),volume(&whole));
+    assert!((v-want).abs() <= 1e-9*want,"{v} move by move, {want} at once");
+}

@@ -10,7 +10,7 @@ mod highlight;
 use crate::style::Style;
 use crate::syntax::Span;
 pub use parser::parse;
-pub use render::{fills, named_view, plane_across, plane_named, render, Model};
+pub use render::{fills, named_view, plane_across, plane_named, render, render_sheet, Model, Rendered};
 pub use compile::{colours, compile, compile_objects, compile_with, Compiled, Loaded};
 pub use highlight::highlight;
 
@@ -19,6 +19,17 @@ pub struct Error {
     pub span: Span,
     pub message: String,
 }
+
+/// What a drawing that compiles is still told: it is drawn as written, and nothing is refused.
+#[derive(Clone, Debug)]
+pub struct Warning {
+    pub code: &'static str,
+    pub span: Span,
+    pub message: String,
+}
+
+/// A view whose geometry does not lie within its sheet (#1373).
+pub const OFF_SHEET: &str = "D002";
 
 #[derive(Clone, Debug, Default)]
 pub struct Document {

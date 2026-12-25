@@ -10,7 +10,7 @@ use gcs_core::program::Code;
 use std::f64::consts::PI;
 
 use crate::common::linked::build as elaborated;
-use crate::common::rounds::{exact, exported, exported_volume, inset, kinds, square_run};
+use crate::common::rounds::{composite, exact, exported, exported_volume, gauss_legendre, inset, kinds, square_run};
 use crate::common::{close, text::solved};
 
 /// A box 50 × 25 × 10 drawn on the top plane, its sides `ab`, `bc`, `cd`, `da`, its caps `near`
@@ -408,6 +408,115 @@ fn a_rim_running_on_into_a_lug_in_two_pieces_is_its_section_along_the_side() {
             close(volume(Some("round(r: 2mm)")), plain - 6.7 * square_run(2.0));
             close(volume(Some("chamfer(d: 2mm)")), plain - 6.7 * 2.0);
         }
+    }
+}
+
+/// A plate `length` long and 10 tall whose side `top` (`y = 7.5`) runs on tangent at its right end
+/// into the side of a lug of `radius`, centred below that end and standing to `tall`; its other end
+/// slopes away.  Its rim along `sides` rounded `r`, or left (`None`), `second` unioned into a solid
+/// of `first`.
+fn plate_and_raised_lug([first, second]: [&str; 2], [length, radius, tall]: [f64; 3], round: Option<(f64, &str)>)
+    -> String {
+    format!("unit mm\nuse std\nuse std.solids\nuse std.solids (union)\nuse std.rounds (round)\n\
+             in std.top {{\n  a := point\n  b := point\n  c := point\n  d := point\n  \
+             fix((-{length}, 7.5)) a\n  fix((0, 7.5)) b\n  fix((0, -7.5)) c\n  fix((-{length}, -9)) d\n  \
+             f := (top := line(a, b)) -> line(b, c) -> line(c, d) -> (end := line(d, a)) -> close\n  \
+             o := point\n  fix((0, {cy})) o\n  rim := circle(center: o) hint(r: {radius})\n  \
+             radius({radius}mm) rim\n}}\n\
+             plate := solid(std.solids.Prism(f, from: 0mm, to: 10mm))\n\
+             lug := solid(std.solids.Prism(face(rim), from: 0mm, to: {tall}mm))\n\
+             body := solid({first})\n{second} union body\npart := solid(body)\n{}",
+            round.map_or_else(String::new, |(r, sides)| format!("part.body.plate.near round(r: {r}mm) {sides}\n")),
+            cy = 7.5 - radius)
+}
+
+/// The volume of `part`, built and exported.
+fn raised_lug_volume(src: &str) -> f64 {
+    let e = solved(src);
+    assert!(e.diags.is_empty(), "{:?}", e.diags);
+    props::volume(&exported(&e, "part"))
+}
+
+/// The area of a square edge's section, what a ball of `r` rolled in it leaves, from a side in to
+/// `w` off it.
+fn within_section(r: f64, w: f64) -> f64 {
+    let w = w.clamp(0.0, r);
+    let u = r - w;
+    r * w - 0.5 * (PI / 2.0 * r * r - u * (r * r - u * u).max(0.0).sqrt() - r * r * (u / r).asin())
+}
+
+/// What the ball of `r` takes along the side `top` of `plate_and_raised_lug`: its section, `r` less
+/// the ball's height, over the plate outside the lug's circle — where the lug stands it is not cut.
+fn beside_raised_lug(length: f64, radius: f64, r: f64) -> f64 {
+    // (the circle's distance off the side reaches `r` at `x`, past which the whole section stands)
+    let full = (radius * radius - (radius - r) * (radius - r)).sqrt().min(length);
+    composite(&gauss_legendre(20), 0.0, full, 8, &|x| within_section(r, radius - (radius * radius - x * x).sqrt()))
+        + (length - full) * square_run(r)
+}
+
+/// **A side running on tangent into a lug that stands proud** (#952): the lug's side ends, over the
+/// plate, at the edge it stands on the plate's top in, reflex from the material the ball is in.  The
+/// field carried the lug's cylinder down past that edge through the plate, so near the plate's far
+/// end it found no centre of the ball under the lug's rim, and read what the ball leaves as taken:
+/// "its exact construction disagrees with the field" where the steps toward a centre strayed over
+/// the lug, and "leaves out what the field reads" where the ball stood exactly `r` from the rim.
+/// Past such an edge the lug bounds nothing (`conditions::faces_apart`).  Along the tangent side
+/// alone, over several lugs; and all round the plate where the ball in its corner touches the rim
+/// from below (centre `(-4.5, 6, 8.5)`, the rim's circle right over it), which is that side's
+/// section, the end's likewise clipped by the lug, and what both take at the corner once.
+#[test]
+fn a_rim_beside_a_lug_standing_proud_is_the_balls_section_outside_the_lug() {
+    for (length, radius, tall, r) in [(8.8, 9.85, 13.99, 2.64), (6.7, 7.5, 13.0, 2.0), (12.0, 7.5, 10.5, 1.0)] {
+        for order in [["lug", "plate"], ["plate", "lug"]] {
+            let volume = |round| raised_lug_volume(&plate_and_raised_lug(order, [length, radius, tall], round));
+            close(volume(Some((r, "part.body.plate.top"))), volume(None) - beside_raised_lug(length, radius, r));
+        }
+    }
+}
+
+/// The same all round the plate, the ball in its corner touching the lug's rim from below (its
+/// centre at `(-4.5, 6, 8.5)`, the rim's circle right over it).  The three sides' sections meet at
+/// the corners in mitres, so what is taken is the section's depth at the distance off the nearest
+/// side, over the plate outside the lug's circle: along each line `x` between the places the
+/// nearest side changes in closed form, and across them by quadrature, clear of the end's edge,
+/// where the depth goes as a square root.
+#[test]
+fn a_ball_in_a_corner_its_radius_under_a_lugs_rim_is_built() {
+    let (length, radius, r): (f64, f64, f64) = (6.0, 7.5, 1.5);
+    // the sides' distances at `(x, y)`: the tangent side's, the end's, the slope's
+    let lean = (1.5 / length).atan();
+    let off = |x: f64, y: f64| [7.5 - y, x + length, (y + 7.5 - 1.5 / length * x) * lean.cos()];
+    let slope = [-1.0, 0.0, lean.cos()];
+    let depth = |d: f64| if d < r { r - (r * r - (r - d.max(0.0)).powi(2)).sqrt() } else { 0.0 };
+    let along = |x: f64, y0: f64, y1: f64| -> f64 {
+        let at = off(x, y0);
+        let mut cuts = vec![y0, y1];
+        for i in 0..3 {
+            for j in 0..i {
+                cuts.push(y0 + (at[j] - at[i]) / (slope[i] - slope[j]));
+            }
+        }
+        cuts.retain(|y| y.is_finite() && (y0..=y1).contains(y));
+        cuts.sort_by(f64::total_cmp);
+        cuts.windows(2).map(|w| {
+            let mid = off(x, 0.5 * (w[0] + w[1]));
+            let k = (0..3).min_by(|&i, &j| mid[i].total_cmp(&mid[j])).unwrap();
+            if slope[k] == 0.0 {
+                return (w[1] - w[0]) * depth(mid[k]);
+            }
+            (within_section(r, off(x, w[1])[k]) - within_section(r, off(x, w[0])[k])) / slope[k]
+        }).sum()
+    };
+    let line = |x: f64| {
+        let rim = (radius * radius - x * x).max(0.0).sqrt();
+        along(x, -7.5 + 1.5 / length * x, -rim) + along(x, rim, 7.5)
+    };
+    let rule = gauss_legendre(20);
+    let taken = composite(&rule, 0.0, r.sqrt(), 64, &|s| 2.0 * s * line(s * s - length))
+        + composite(&rule, r - length, 0.0, 256, &line);
+    for order in [["plate", "lug"], ["lug", "plate"]] {
+        let volume = |round| raised_lug_volume(&plate_and_raised_lug(order, [length, radius, 13.0], round));
+        close(volume(Some((r, "part.body.plate"))), volume(None) - taken);
     }
 }
 

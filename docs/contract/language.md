@@ -19,7 +19,8 @@ is its component's `preview` block (the plate's in `vtwin/components/frame.sv`);
 has a top-level `.sv`. Each of the engine's part files (`engine/*.sv` but its table) previews its
 part about the world's origin as `engine.sv` places it, solid included (`tests/engine.rs`).
 Source edits add geometry inside the preview, reusable definitions outside.
-Hosts look for modules beside the model, then its ancestors, then the library.
+Hosts look for modules beside the model, then its ancestors, then the library, however the
+model's path is spelled (architecture.md, **CLI**).
 `web/tools/copy-examples.js` packages sources for static hosts; live files override them.
 
 **Nothing is imported bare unless the `use` names it (Solvent §14.4, [0.30], [0.48], #94):** a
@@ -69,7 +70,7 @@ through the words it uses in turn, a cycle ending it), so the instance stands in
 `d.std.D` written would make it, and the application reads the alias as an instance's datum
 (`Lookup::instance_datum`); E111 for an instance whose body reads none is said at the use's word
 (`Walk::resolve`), and `WordUse` names the instance as written beside the sets (`sets`), so the
-culprit reads `d seats(…) b`. `std.place.seats` and `std.place.raised` are the words;
+culprit reads `d seats(…) b`. `std.place.seats`, `stands` and `raised` are the words;
 `tests/frame_datums.rs` (`a_relation_word_over_an_instance_reads_its_frame_and_places_it`) is the
 gate. A point standing in space is E040 at the operand, or at the use where the operand is a word's
 body's — a relation that cannot settle says first why an operand whose name is found names nothing
@@ -164,8 +165,8 @@ by index (`judge_rings`; an instance's entity argument or a use's operand is jud
 written, `next.u` a turn, and a body reading the formal is not judged again: `WordState::arguments`,
 #226), E022 a ring in a ring, E023
 what a ring cannot turn (`rings.rs`). The ring's own turn is gauged outside (`hub horizontal
-tip[0]`). `std.shapes.Polygon`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor are
-rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
+tip[0]`). `std.shapes.Polygon` and `Hex`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor
+are rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
 **A block's word may be a name** ([0.182], #598): `ring := Disc(…)` is a definition like any
 (`defines` reads it before any keyword), and a statement opening with the word reads it as that
 name where `words::opens_block` says no block opens — the next token `.`, `:=`, or a constraint
@@ -319,7 +320,7 @@ against something drawn is E103, something drawn compared as a number E103, a na
 nothing E101. A switch is `when flag == 1`, never `repeat flag` — the count of zero or one named its
 copies (`sm[0]`), a `when` keeps the name (`sm`).
 
-**A `when` asks nothing of faces ([0.301], #993).** `a meets b`, `a parallel l`, `a perpendicular l`
+**A `when` asks nothing of faces ([0.316], #993).** `a meets b`, `a parallel l`, `a perpendicular l`
 and `in` ask only of faces, and `a == b` does where either name is a face's or a set of them's
 (`Walk::asks_faces`, over `Cond::compared`): each is a **set of faces'** to ask (*A set of faces*,
 below), and a `when` that does is **E100** at its condition, once, naming the set to write. So one
@@ -457,25 +458,26 @@ none (#993)**: `a.side`, or any step past a whole face's name, on either side of
 naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
 and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
-**Of every face of a set ([0.303], #993).** `every b in S.faces: COND` is a condition of a set of faces
-(`Cond::Every`, read by `parse_face_condition_in` alone, `every` a word only before a name).  **It is
-one read, whatever it runs over** (`FaceRead::Every`, `flatten/every.rs`): what each name of `COND`
-stands for is found once for the face the set asks of, and `EveryRead::decide` goes over `S` to the
-first face that breaks it, the one rule at the seed and where the drawing solves.  So a set keeps a
-record a face and never a pair, `S`'s faces once for them all (`Expansion::every`), and its time is a
-pass over `S` a face: 406 faces against 406 is half a second.  It is asked of one face of `S` first
-as any condition is (`values::every`, `decide`), which is where a mistake in it is said, over an
-empty `S` of the set's own face.  **It runs over what the body has** (`Reading::there`): a face a
-Boolean ate is listed by `part.faces` and passed over.  Where a solid it reads is not built it comes to what its faces are taken to
-be, one by one, as a pair is (`FaceRead::Fixed`).  `S` waits as a set's own faces do: on a set not
-made (E003 where it is the set itself), on a solid whose faces are not named
-(`Heard::unnamed`).  `.faces` is one spelling, the set's own first statement's: `S` alone is points wherever a
-name is bound over it (E103), and a set of points stating `parallel` or `perpendicular` of its own
-point is E040 at the set (`program::lying_points`, `SetLit::lies`): a set's body is otherwise read
-only where the set is used.  What a statement selects (W120) reads no pair of it.  Gate:
-`tests/faces_every.rs`.
+**Of every face of a set ([0.319], #993).** `every b in S.faces: COND` is a condition of a set of
+faces (`Cond::Every`, read by `parse_face_condition_in` alone, `every` a word only before a name).
+**It is one read, whatever it runs over** (`FaceRead::Every`, `flatten/every.rs`): what each name of
+`COND` stands for is found once for the face the set asks of, and `EveryRead::decide` goes over `S`
+to the first face that breaks it, the one rule at the seed and where the drawing solves.  So a set
+keeps a record a face and never a pair, `S`'s faces once for them all (`Expansion::every`), and its
+time is a pass over `S` a face: 406 faces against 406 is half a second, since a face's area and
+radius are read off the body once each (`BodyFaces`): a radius read afresh made it 95 s.  It is
+asked of one face of `S` first as any condition is (`values::every`, `decide`), which is where a
+mistake in it is said, over an empty `S` of the set's own face.  **It runs over what the body has**
+(`Reading::there`): a face a Boolean ate is listed by `part.faces` and passed over.  Where a solid
+it reads is not built it comes to what its faces are taken to be, one by one, as a pair is
+(`FaceRead::Fixed`).  `S` waits as a set's own faces do: on a set not made (E003 where it is the set
+itself), on a solid whose faces are not named (`Heard::unnamed`).  `.faces` is one spelling, the
+set's own first statement's: `S` alone is points wherever a name is bound over it (E103), and a set
+of points stating `parallel` or `perpendicular` of its own point is E040 at the set
+(`program::lying_points`, `SetLit::lies`): a set's body is otherwise read only where the set is
+used.  What a statement selects (W120) reads no pair of it.  Gate: `tests/faces_every.rs`.
 
-**What a face measures ([0.302], #993).** `radius(a)` and `area(a)` in a set of faces' condition,
+**What a face measures ([0.318], #993).** `radius(a)` and `area(a)` in a set of faces' condition,
 compared as numbers are.  `area` is read only there (`expr::OF_FACES`, `parse_face_condition_in`):
 elsewhere the name is `std.measures`' word or a function's.  A comparison that measures faces is one
 read (`FaceRead::Measured`), kept as the comparison itself, the document's numbers written in it
@@ -488,7 +490,7 @@ the comparison false, whichever it is**, `!=` with the rest, its dimensions chec
 `not (…)` of it holds.  One comparison is one truth: no third value is kept.  Gate:
 `tests/faces_measured.rs`.
 
-**A set of faces ([0.301], #993).** `top := { a | a in part.faces; a perpendicular std.z }` is a
+**A set of faces ([0.316], #993).** `top := { a | a in part.faces; a perpendicular std.z }` is a
 statement of its own (`StmtKind::Faces`, `syntax::FaceSet`), told from a set of points by its first
 statement alone (`words::faces_at`, asked by the parser, the notation and every lookahead), its other
 statements kept as conditions' text, as a `when`'s is, so the notation lowers none of them.
@@ -506,7 +508,7 @@ term over its own faces, made without it, whose faces those are (`Read::only_of`
 when no more is to be named is of a solid made with it, **E003** (`elaborate::made_with`); sets of
 one another are E003 (`last_queries`); a region over the faces of a body made with it is E041
 (`solid::faces::reads_itself`, a body's own readers exempt as `without` takes them out), which
-overflowed the stack through 0.300.
+overflowed the stack through 0.315.
 **It is read as the faces in it, wherever a path is** (`queries::Read`, in `resolve::rewrite`): one
 face as that face's own path, so nothing downstream tells the set from the path (the recognisers
 included); several as `Seg::Faces`, and past the resolver `model::Named::Set`, a face each path
@@ -634,6 +636,14 @@ judged over the compiled structure of those rows (`System::structure`,
   — a lift only where nothing else built is — and a plane's says to build it over axes of its own
   held to what they run along (#819).
 
+  **Two rows of the language's own are counted only where the statements leave open what they
+  find** ([0.271], `parts::stands_over`): a placed instance's frame held square (`Chart::square`),
+  which `part.std.top aligned std.top` states already, and the third row of a control point of a
+  sheet's curve drawn in a plane (`rail := skin at v`), which says that the curve lies there.
+  Each was a false E109, the first on every part placed by two of its axes inside a component.
+  Gates: `parts::a_part_placed_by_two_axes_in_a_component_states_nothing_twice`,
+  `sheets_over_curves::a_component_draws_a_sheets_curve_in_a_plane_of_its_own`.
+
 Each fault is said once a definition and statement (`said`, keyed by the statement and not its
 text, which differs by instance), against the first instance it is found in.  **Innermost first**
 (#819): the rows an inner part's matching leaves unmatched are said there and are no rows of the
@@ -704,6 +714,19 @@ names the interface, and nothing handed on carries more. A member missing at the
 reads silenced (`read_through`); a relation reading one is not stated. Text faults are
 `interfaces::check` (E071/E001/E101/E003). `hypoid.sv`'s `Gear`, `Trace`, `BlankDesign`;
 `tests/interfaces.rs` is the gate.
+
+**`private` (§13.3)** says who may name a member, never what an instance may read of its arguments
+([0.272], #1392). `Walk::private_names` keys each private member by its absolute name to the
+component it is private to, and `Lookup::private` judges a reference by **each name it goes
+through**, as `Lookup::named` resolves it: where a name is an alias (a formal, a group's member, a
+block's variable) the reader is handed what it stands for, judged where that was written
+(`check_aliases`), and answers past it for the names it reads itself (`Scope::shut`). So
+`Tip({o: o})` hands on a private `o`, a layout handed on keeps its private members, and `t.row.q` is
+E101 outside `row`'s component whatever `q` is. A reference the walk writes itself to a name it has
+found (a group written in place, a symmetric family's first instance, a face a block walks, a
+frame's datums) is read in `Scope::absolute`, which no reader answers for (`Scope::found`): never
+the document's root standing in for one. A message says a hidden key by `keys::said`.
+`tests/private_arguments.rs` is the gate.
 
 **Closed components:** model dependencies enter through arguments. Definitions and built-ins stay
 callable. **A definition's standard datums are those of the frame it stands in** ([0.167], #524):
@@ -957,7 +980,8 @@ joined only by its side, abutting a shoulder, is placed by its frame.  A plane o
 frame is: the hypoid pair's `gear_member := {ax: gear_cone.ax, …}` hands out an axis and is no port
 (`a_part_joined_only_by_a_side_it_frames_from_its_datums_stands_in_a_frame_of_its_own`). The ports,
 mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`, `std.keys`,
-`std.splines`), a
+`std.splines`,
+`std.threads`, `std.seals`), a
 catalogue's row in only where two sources of its standard agree on it; `tests/ports.rs`
 is the gate, and `shaft_drive/drive.sv` the experiment the plan names.  **A port's frame is stated over
 its `u` and `v`, never its normal** (`std.ports`' `FrameOn`, `seats_in`, `abuts`): `views::place`
@@ -1095,15 +1119,27 @@ before ports 0.9 s to 0.4 s.
   module it reads, which is linted as a document of its own), and never by `elaborate`: only
   `solventc --lint` adds the warnings, which fail nothing.  `tests/drift.rs` holds each pattern to
   one document that trips it and one that does not, and holds the corpus (`rust/examples`,
-  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W204, W206),
-  each of which the language can say another way today: an instance names what a parent reads of
+  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W202, W204,
+  W206), each of which the language can say another way today: a component called for what it states
+  is a relation word, or an instance with a name whose members the caller relates (`standoff.boss
+  union body`, in `solid_tray.sv`), an instance names what a parent reads of
   its instance as a group of aliases (`HypoidPair`'s `gear_member := {ax: gear_cone.ax, …}`,
   `Tooth`'s `left` and `right`), or the parent reads it off a member one level down
   (`inlet.tbore.center`, a set's `flank.apex`).  The list is empty.  The rest are said, not held:
-  W201 waits on a word's unlabelled measure (#463), W202 on `Standoff` (the motion components are
-  words since #464, `rolls` since #562), W203 on a word that may leave a number to the solve
+  W201 stands 369 times in 87 documents, W203 waits on a word that may leave a number to the solve
   (`std.motion.Screw`'s pitch, a joint's ratio: a word's parameter left out is E040); W205 is a
   heuristic, since a flag chooses a model as often as a picture.
+- **A solid said to be a part and used as a tool is said by the lint** (#1056; `program::cutters`,
+  **W208**).  A part is what nothing else is made of (`model::objects`), so a leftover cutter is
+  exported and a part that came to notch another is not; `construction` on a solid says it is
+  neither, and there is no other word for a cutter or a part.  Named, each at the statement that
+  makes it, once: a solid only cut with that is made `of` a material; one of a block's copies only
+  cut with, where another copy is a part; and a worked solid (a body with material taken or added)
+  only cut with, where an instance of its definition drawn beside it makes a part.  A definition of
+  a bare shape is a rod in one place and a bore in another, and a gear is a part of a gearbox and
+  the shaper inside its ring's definition, so neither is named.  Read of the solids' terms,
+  building none, so a leftover cutter with no copy to tell it by is `--interference`'s to find.
+  `tests/cutters.rs`.
 - **A call is the entities by position and the numbers by label** (Solvent §4.1,
   `flatten::check_call`).  `Cylinder(swing, side, top, piv, rod, across, dir: dir, fw: fw, o_s: o_s,
   o_t: o_t)`: an argument bound by position must fill an *entity* formal and must stand before every

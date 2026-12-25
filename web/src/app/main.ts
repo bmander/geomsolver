@@ -86,6 +86,7 @@ import { Command, Words } from './words.js';
 import { WordBox, fitsSelection, hitNamed } from './wordbox.js';
 import { BuildBar, clock } from './build-bar.js';
 import type { Judging } from './claim-judging.js';
+import { InterferencePanel } from './interference-panel.js';
 import type { Scenario, ScenarioAnswer } from '../core/program.js';
 import { bindScenarioCard, refreshScenarioCard } from './scenario-card.js';
 import { Tool } from './view.js';
@@ -447,7 +448,7 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
     null,
     { label: 'Cut', key: '⌘x', onClick: () => report(view.cutSelected(), 'cut'),
       title: 'Take the selection out of the sketch and onto the clipboard' },
-    { label: 'Copy', key: '⌘c', onClick: () => report(view.copySelected(), 'copied'),
+    { label: 'Copy', key: '⌘c', onClick: () => report(view.copySelected(), 'copied', view.clipboard?.left),
       title: 'The selection, the points that define it, and every constraint that stays inside' },
     { label: 'Paste', key: '⌘v', onClick: () => report(view.pasteClipboard(), 'pasted'),
       title: 'A copy of the clipboard, nudged clear and selected, joined to nothing' },
@@ -504,6 +505,9 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
   ['Solution', [
     { label: 'Solve', onClick: () => { view.solveNow(); reportSolve(); } },
     { label: 'Diagnose…', onClick: () => void showDiagnosis() },
+    { label: 'Check interference…', onClick: () => interference.open(),
+      title: 'Check every pair of the solids shown for material they share, where the drawing '
+           + 'stands or over a parameter it declares. What `solventc --interference` reports' },
     null,
     { label: 'Animate DOF', onClick: () => {
       if (!view.startAnimation()) toast('no remaining internal DOF to animate');
@@ -729,7 +733,7 @@ const planeBar = new PlaneBar(document.getElementById('plane-bar') as HTMLElemen
 view.onHeld = () => planeBar.refresh();
 planeBar.refresh();
 view.onChanged = () => {
-  refresh(); refreshProgram(); outline.refresh(); sectionBar.refresh();
+  refresh(); refreshProgram(); outline.refresh(); sectionBar.refresh(); interference.refresh();
 };
 view.onPicked = refreshHeld;
 // the source changed without the drawing's structure doing so — a drag wrote its seeds back, or a
@@ -737,9 +741,10 @@ view.onPicked = refreshHeld;
 view.onProgram = () => { refreshProgram(); outline.refresh(); };
 view.onLoad = () => { if (resetProgramFiles()) leaveExample(); };
 view.onDragFrame = refreshStatus;
+const interference = new InterferencePanel(document.getElementById('interference') as HTMLElement, view);
 const timeline = new Timeline(document.getElementById('timeline') as HTMLElement, view);
 // a constraint reading the parameter says the value it has at the instant shown (`t = 72°`)
-view.onTimeline = () => { timeline.refresh(); refresh(); };
+view.onTimeline = () => { timeline.refresh(); interference.refresh(); refresh(); };
 timeline.refresh();
 view.onStatus = toast;
 view.onBuilds = (rows) => { buildBar.update(rows); outline.paint(); };

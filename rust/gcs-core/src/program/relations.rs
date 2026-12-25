@@ -149,6 +149,10 @@ pub(crate) fn settle(
                      the curve"
                 )));
             }
+            if word == "touches" && traced_line {
+                return Err((w.word.span, "`touches` holds a free curve drawn in a plane at a \
+                    corner on a line: a free curve in space takes none yet".to_string()));
+            }
             // a circle under an affine map is an ellipse (#357): carried by two pairs only
             if word == "mapped" && pairs == 3 && a == EntKind::Circle && b == EntKind::Circle {
                 return Err((w.word.span, "under a map of three pairs a circle is an ellipse, \
@@ -320,10 +324,18 @@ fn say_once(diags: &mut Vec<Diag>, span: Span, stmt: StmtId, message: String) {
 /// applied as a gauge, taken as a region's term, or refused, and no id. The steps below, in the
 /// order each may end it.
 pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
+    cx.came_to = Default::default();
+    let id = settled(cx, r, st);
+    super::set_uses::record(cx, r, id);
+    id
+}
+
+/// `constrain`, but for what it came to recorded against the set's use that stated it.
+fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
     // a point a frame carries (#383): its `under:` and `seen_from:` read as the one motion node
     // the carried point's slot names
     if let Some(carried) = carried_motion(cx, r, st) {
-        return carried.and_then(|r| constrain(cx, &r, st));
+        return carried.and_then(|r| settled(cx, &r, st));
     }
     // a rate's relation is no row of the drawing, but what its family integrates by (#339 D3) —
     // but for a rate of a contact, which is a row like any other (#365)
@@ -355,7 +367,7 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
                 let mut on = w.clone();
                 on.word.text = "coincident".to_string();
                 let r = Relation { form: crate::syntax::RelationForm::Written(on), ..r.clone() };
-                return constrain(cx, &r, st);
+                return settled(cx, &r, st);
             }
             Shape::PlaneSide => {
                 let m = "a point in a plane is `p coincident P`; behind its normal, `p \
@@ -382,7 +394,7 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
             return None;
         }
         let lowered = side_of_plane(r, w);
-        return constrain(cx, &lowered, st);
+        return settled(cx, &lowered, st);
     }
     if solid_word(cx, r, st) {
         return None;
@@ -437,8 +449,13 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     } else {
         super::reading::Reader::Drawn
     };
+    let measured = r.form.written().is_some_and(|w| w.word.text == "length");
     let r = match r
-        .resolve(&|r| cx.res.entity(&cx.sk, r).map(|e| e.kind))
+        .resolve(&|o| cx.res.entity(&cx.sk, o).map(|e| match cx.sk.hung_curve(e) {
+            // a free curve in space is measured as the curve it is (#138)
+            Some(_) if measured => EntKind::Curve,
+            _ => e.kind,
+        }))
     {
         Ok(r) => r,
         Err(why) => {
@@ -475,6 +492,7 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     // a predicate, true of that point, where the same words said of it directly ask nothing
     // (E061)
     if (touch || from_set) && along.is_none() && drawn_on(&cx.sk, ckind, &args) {
+        cx.came_to = super::set_uses::CameTo::Drawn;
         return None;
     }
     // a curve standing for a surface (a prism's side generating, `CurveE::extrusion`) is met in
@@ -547,7 +565,12 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
             cx.map.record(st, super::source_map::Made::Con(id));
         }
     }
-    region_or_row(cx, &r, st, c, term_name)
+    let sought = c.kind == CKind::PointOnSpline && left_out[2];
+    let done = region_or_row(cx, &r, st, c, term_name);
+    if sought {
+        cx.sought.extend(done);
+    }
+    done
 }
 
 /// **A point a frame carries** (#383): `X coincident(under: f, seen_from: g, t == τ) x` is the
@@ -588,7 +611,7 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     }
     // the instant is the frame's value
     let value = drawn_in.and_then(|_| super::motions::value_of(&cx.sk, &cx.res, under_ref));
-    let sole = super::motions::sole(&cx.sk);
+    let sole = super::motions::sole(&cx.sk, &cx.map, st);
     let m = match super::motions::reading(&mut cx.sk, &cx.res, under_ref, seen_ref.as_ref(),
                                           sole.as_deref()) {
         Ok(m) => m,
@@ -856,7 +879,7 @@ fn as_written(r: &Ref) -> String {
 /// over the roll, the region's term (`RegionShape::Swept`).  `under:` names a frame, or a line it
 /// turns about (`motions::reading`).  The term, or why not and where — at `under:` where the
 /// reading is refused, else the statement.
-fn swept_term(cx: &mut Elab<'_>, s: &Swept)
+fn swept_term(cx: &mut Elab<'_>, s: &Swept, st: &Stmt)
     -> Result<(usize, crate::model::RegionTerm), (Option<Span>, String)> {
     let Swept { point: p, face: x, under, seen, key, ends, patch } = s;
     // a body, or a face's material side, swept: no patch, whatever the operand names
@@ -890,7 +913,7 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept)
         return Err((None, format!("`({}, {})` is no interval of angles stated: a roll's ends are \
                                    numbers no unknown reads", lo.0, hi.0)));
     };
-    let sole = super::motions::sole(&cx.sk);
+    let sole = super::motions::sole(&cx.sk, &cx.map, st);
     let m = super::motions::reading(&mut cx.sk, &cx.res, under, seen.as_ref(), sole.as_deref())
         .map_err(|message| (Some(under.span), message))?;
     let shape = crate::model::RegionShape::Swept { motion: m as u32, roll: [a, b],
@@ -905,7 +928,7 @@ fn face_or_ends(cx: &mut Elab<'_>, r: &Relation, st: &Stmt, shape: &Shape) -> bo
     let Some(w) = r.form.written() else { return false };
     let probes = &cx.probes;
     let term = match shape {
-        Shape::Swept(s) => swept_term(cx, s),
+        Shape::Swept(s) => swept_term(cx, s, st),
         Shape::Outside { point, of } => {
             let Some(t) = outside_term(probes, *point, *of) else { return false };
             Ok(t)
@@ -1529,6 +1552,8 @@ pub(super) fn tangents_at(sk: &Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
             CKind::CurvePlace => sk.places_holding(at, on).any(reads),
             _ => sk.holding(at, on).is_some_and(reads),
         };
+        // a free curve's own ends are on it with no contact to say so
+        let held = held || sk.free_curve_end(on, at).is_some();
         let Some(site) = map.site_of_constraint(c.id).filter(|_| !held) else { continue };
         let name = |e: EntRef| {
             let written = |n: &String| format!("`{}`", super::source_map::public_path(n));
@@ -2005,6 +2030,10 @@ pub(super) fn ent_arg(
 ) -> Result<CArg, (Code, String)> {
     let e = found.ok_or_else(|| (Code::E101, format!("no such entity: `{}`", r.root.text)))?;
     let e = follow(sk, e, &r.path).map_err(|m| (Code::E040, m))?;
+    let e = match (kind, sk.hung_curve(e)) {
+        (SpecKind::Curve, Some(i)) => EntRef::new(EntKind::Curve, i),
+        _ => e,
+    };
     if !crate::constraints::kind_matches(kind, e.kind) {
         return Err((
             Code::E040,
