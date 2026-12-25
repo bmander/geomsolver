@@ -502,6 +502,9 @@ impl Face {
     }
 }
 
+/// How many edges or faces a boundary is read on every core from (`par::over`).
+const MANY: usize = 32;
+
 /// How `Brep::check` opens a refusal of an edge used as often each way, but more than once: the
 /// boundary is no manifold there (two pieces touching along it, or a face kept twice).
 const NOT_MANIFOLD: &str = "not a manifold: ";
@@ -534,6 +537,9 @@ pub struct Brep {
     nets: std::sync::Arc<std::sync::OnceLock<Option<Box<Brep>>>>,
     /// The balls rolled along its creases, every copy's too.
     rolls: Rolls,
+    /// Its box (`bounds`), read once, every copy's too: a slot given it as an `Editor` finishes it
+    /// and taken from it as it is changed (`unshare`), so one being changed is read as it stands.
+    boxed: Option<std::sync::Arc<std::sync::OnceLock<Box3>>>,
 }
 
 /// **What was made of a boundary once and kept** (`Brep::kept_of`), by all that was asked: the ball
@@ -561,6 +567,7 @@ impl Clone for Brep {
             uses:std::sync::OnceLock::new(),
             nets:self.nets.clone(),
             rolls:self.rolls.clone(),
+            boxed:self.boxed.clone(),
         }
     }
 }
@@ -609,6 +616,19 @@ pub(crate) enum Margin {
     Whole,
 }
 
+/// The box `reached` by a face's loops on `s` (`Margin::None`), widened by `Margin::Whole`.
+pub(crate) fn holding(s: &Surface,reached: [[f64;2];2]) -> [[f64;2];2] {
+    let periods = s.periods();
+    std::array::from_fn(|k| {
+        let [lo,hi] = reached[k];
+        let grow = (hi-lo)/16.+crate::util::part::PART*(1.+lo.abs().max(hi.abs()));
+        match periods[k] {
+            Some(p) if hi-lo+2.*grow >= p => [lo,lo+p],
+            _ => [lo-grow,hi+grow],
+        }
+    })
+}
+
 impl Brep {
     /// Start building a new [`Brep`] with an [`Editor`].
     pub fn editor() -> Editor { Editor::new() }
@@ -651,14 +671,16 @@ impl Brep {
     pub fn connected_shells(&self) -> Vec<Vec<FaceId>> { shell::connected_shells(self) }
     /// Drop cached per-edge adjacency (called by [`Editor`] whenever edges or loops change).
     pub(super) fn invalidate_uses(&mut self) { self.uses.take(); self.rolls = Rolls::default(); }
-    /// Forgets what was kept of this boundary (`uses`, `nets`, `rolls`): it is being changed in
-    /// place.
+    /// Forgets what was kept of this boundary (`uses`, `nets`, `rolls`, `boxed`): it is being
+    /// changed in place.
     pub(super) fn forget(&mut self) { self.uses.take(); self.unshare(); }
     /// A copy to be changed in place: it shares nothing kept of this boundary, being another.
     fn apart(&self) -> Brep { let mut b = self.clone(); b.unshare(); b }
-    /// Parts it from what its copies keep of the boundary they share with it (`nets`, `rolls`): it
-    /// is being changed, its adjacency not.
-    pub(super) fn unshare(&mut self) { self.nets = Default::default(); self.rolls = Rolls::default(); }
+    /// Parts it from what its copies keep of the boundary they share with it (`nets`, `rolls`,
+    /// `boxed`): it is being changed, its adjacency not.
+    pub(super) fn unshare(&mut self) { self.nets = Default::default(); self.rolls = Rolls::default(); self.boxed = None; }
+    /// Its change done: what is kept of it from here on is of it as it stands.
+    pub(super) fn settle(&mut self) { self.unshare(); self.boxed = Some(Default::default()); }
     /// What is `asked` of this boundary (`Rolls`), made the first time it is asked; a refusal is not
     /// kept, and says who asked. Made from no warm start (`warm::fresh`): whichever thread asks
     /// first, after whatever it was asked before, makes the same to the last bit, and is left as one
@@ -679,7 +701,10 @@ impl Brep {
     }
     /// Update each face's origin in place without altering topology or geometry.
     pub fn rename_faces(&mut self,mut f: impl FnMut(FaceId,&mut FaceOrigin)) {
+        // (its box is what it was: no point of it moves)
+        let boxed = self.boxed.take();
         self.unshare();
+        self.boxed = boxed;
         for (i,face) in self.faces.iter_mut().enumerate() { f(FaceId::new(i),&mut face.name); }
     }
     /// A boundary holding only the faces listed in `faces` (in that order), compacted to the edges
@@ -701,7 +726,7 @@ impl Brep {
         let history = if self.history.len() == self.faces.len() {
             faces.iter().map(|&f| self.history[f.index()].clone()).collect()
         } else { Vec::new() };
-        Brep {vertices,edges,faces:kept_faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history,uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Rolls::default()}
+        Brep {vertices,edges,faces:kept_faces,given:Vec::new(),shells:Vec::new(),lumps:Vec::new(),history,uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Rolls::default(),boxed:Some(Default::default())}
     }
     /// A boundary holding only the faces matching `keep`, compacted to the edges and vertices they
     /// use (keeping any known meetings).
@@ -767,7 +792,10 @@ impl Brep {
     /// Attach verified shells and lumps in place without dropping cached adjacency (crate-internal;
     /// callers outside the crate use [`Editor::set_shells`]).
     pub(crate) fn set_certified_shells(&mut self,shells: Vec<Shell>,lumps: Vec<Lump>) {
+        // (its box is what it was: no point of it moves)
+        let boxed = self.boxed.take();
         self.unshare();
+        self.boxed = boxed;
         // (what the kernel computed: one that does not hold is left uncertified, never recorded)
         if shell::verify_shells(self,&shells,&lumps).is_err() { debug_assert!(false,"shells computed inconsistently"); return }
         self.shells = shells;
@@ -945,10 +973,15 @@ impl Brep {
     /// is analytic: its vertices, each edge's `Curve::bounds`, and where a face may bulge past its
     /// edges, its surface's `bounds_over` the parameters its loops reach. What a `through:` cutter
     /// spans and a tool is culled by, so a sample between a curve's extremes is never its edge.
+    /// Read once (`boxed`): its size is asked by every Boolean, round and check it goes through.
     pub fn bounds(&self) -> Box3 {
-        let mut b = self.edge_bounds();
-        for f in self.faces.iter().filter(|f| !f.loops.is_empty()) { widen(&mut b,f.surface.bounds_over(|| self.parameters(f,Margin::Step))); }
-        b
+        let read = || {
+            let mut b = self.edge_bounds();
+            let faces = crate::util::par::over(MANY,&self.faces,|f| if f.loops.is_empty() { EMPTY } else { f.surface.bounds_over(|| self.parameters(f,Margin::Step)) });
+            for f in faces { widen(&mut b,f); }
+            b
+        };
+        match &self.boxed { Some(b) => *b.get_or_init(read),None => read() }
     }
     /// A box about the boundary's vertices and edges (`bounds` less what a face's surface bulges
     /// past them): read in a pass over the edges' own curves, never a surface inverted — what a
@@ -998,16 +1031,7 @@ impl Brep {
         match margin {
             Margin::None => {}
             Margin::Step => for k in 0..2 { lo[k] -= step[k]; hi[k] += step[k]; },
-            Margin::Whole => {
-                let periods = f.surface.periods();
-                for k in 0..2 {
-                    let grow = (hi[k]-lo[k])/16.+crate::util::part::PART*(1.+lo[k].abs().max(hi[k].abs()));
-                    match periods[k] {
-                        Some(p) if hi[k]-lo[k]+2.*grow >= p => hi[k] = lo[k]+p,
-                        _ => { lo[k] -= grow; hi[k] += grow; }
-                    }
-                }
-            }
+            Margin::Whole => return holding(&f.surface,[[lo[0],hi[0]],[lo[1],hi[1]]]),
         }
         [[lo[0],hi[0]],[lo[1],hi[1]]]
     }
@@ -1045,7 +1069,7 @@ impl Brep {
         let (vertices,vertex_at) = kept(std::mem::take(&mut self.vertices),&held);
         let edges = edges.into_iter().map(|e| Edge {v:e.v.map(|v| VertexId(vertex_at[v.index()])),..e}).collect();
         for c in self.faces.iter_mut().flat_map(|f| f.loops.iter_mut().flatten()) { c.edge = EdgeId(edge_at[c.edge.index()]); }
-        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps,history:self.history,uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Rolls::default()}
+        Brep {vertices,edges,faces:self.faces,given:self.given,shells:self.shells,lumps:self.lumps,history:self.history,uses:std::sync::OnceLock::new(),nets:Default::default(),rolls:Rolls::default(),boxed:Some(Default::default())}
     }
 
     /// **Every place `check` would refuse at `tol` by its measures, and by how much** (#942): each
@@ -1122,16 +1146,19 @@ impl Brep {
     /// `check`, each face `settled` marks (one carried whole from a solid checked before, #589)
     /// read for its loops' ends and its edges' uses alone: its geometry is what was checked.
     pub(crate) fn check_settled(&self,tol: f64,settled: &[bool]) -> Result<(),super::KernelError> {
+        // (the edges' ends and the faces read on every core, the first refusal in order the check's)
+        let off = crate::util::par::over(MANY,&self.edges,|e| [0,1].map(|k| self.vertex_off(e,k,tol)));
         for (i,e) in self.edges.iter().enumerate() {
             if let EdgeCurve::Curve(_) = &e.curve {
                 for k in 0..2 {
-                    let Some((d,held)) = self.vertex_off(e,k,tol) else { continue };
+                    let Some((d,held)) = off[i][k] else { continue };
                     if d > held { return Err(KernelError::failed(format!("edge {i}: its {} vertex is {d:e} off its curve",["first","last"][k]))) }
                 }
                 if !(e.t[1] > e.t[0]) { return Err(KernelError::failed(format!("edge {i}: its parameters do not increase"))) }
             }
         }
-        for (fi,f) in self.faces.iter().enumerate() {
+        let faces: Vec<(usize,&Face)> = self.faces.iter().enumerate().collect();
+        crate::util::par::over(MANY,&faces,|&(fi,f)| {
             if f.loops.is_empty() { return Err(KernelError::failed(format!("face {fi} ({}) has no loop",f.name))) }
             let settled = settled.get(fi) == Some(&true);
             for (li,l) in f.loops.iter().enumerate() {
@@ -1189,7 +1216,8 @@ impl Brep {
                     return Err(KernelError::failed(format!("face {fi} ({}): loop {li} turns the wrong way ({area:e} in its parameters)",f.name)))
                 }
             }
-        }
+            Ok(())
+        }).into_iter().collect::<Result<(),_>>()?;
         // (the uses counted off the kept adjacency, as an editor keeps them)
         let uses = self.use_counts();
         for (i,(e,u)) in self.edges.iter().zip(&uses).enumerate() {

@@ -173,6 +173,12 @@ impl SourceMap {
         self.by_name.get(n).copied()
     }
 
+    /// The hidden points sets are read at (`flatten::is_probe`): a region solid's, an envelope's,
+    /// held where the elaboration put them and named by keys no document writes.
+    pub(crate) fn probes(&self) -> BTreeSet<EntRef> {
+        self.by_name.iter().filter(|(k, _)| crate::flatten::is_probe(k)).map(|(_, &e)| e).collect()
+    }
+
     /// Every pair of faces read apart where the drawing is seeded, `apart`'s and `pruned`'s
     /// alike (`flatten::read_apart`): the statement, the solid, the faces and their layer.
     pub(crate) fn read_apart(&self)

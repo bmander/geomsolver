@@ -34,6 +34,13 @@ pub fn map<T: Sync,R: Send>(items: &[T],f: impl Fn(&T) -> R + Sync) -> Vec<R> {
     indices(items.len(),|i| f(&items[i]))
 }
 
+/// `map` of `many` items or more, and fewer read one after another: a small solid's faces are read
+/// sooner than the threads are woken. Each from no warm start either way, so an answer is the same
+/// beside however many others it was asked.
+pub(crate) fn over<T: Sync,R: Send>(many: usize,items: &[T],f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    if items.len() < many { items.iter().map(|x| super::warm::fresh(|| f(x))).collect() } else { map_in_order(items,f) }
+}
+
 /// **`map`, its work charged as one item after another charges it**: read on every core, and
 /// where the caller's meter is passed among them (`util::meter`) — at whichever item the threads
 /// reached first, and so at a point that differs from run to run — the meter put back where it
@@ -48,6 +55,12 @@ pub(crate) fn map_in_order<T: Sync,R: Send>(items: &[T],f: impl Fn(&T) -> R + Sy
     m.restore(&mark);
     // each item from no warm start, as `indices_with` reads one thread's
     items.iter().map(|x| super::warm::fresh(|| f(x))).collect()
+}
+
+/// Whether `f` holds of every item, **each of them asked** whatever the others answer: what is
+/// charged to the meter and kept by a cache does not depend on which was read first.
+pub(crate) fn all_in_order<T: Sync>(items: &[T],f: impl Fn(&T) -> bool + Sync) -> bool {
+    map_in_order(items,f).into_iter().all(|held| held)
 }
 
 /// `f(0), f(1), …, f(n - 1)`, in that order, spread over the cores as `map` is.
