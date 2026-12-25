@@ -1268,9 +1268,11 @@ fn touching_pieces_share_a_line_only_with_material_identity() {
     .unwrap();
     let contacts = |tool: &cad_kernel::topo::Brep| {
         let env = Envelope::new(tool, &path, [0., 1.], 12).unwrap();
+        // Between two caps: one of a piece also meets its own moving edge.
         env.cap_seeds(&[])
             .into_iter()
             .filter(|s| norm(s.point) < 1e-10)
+            .filter(|s| s.sides.iter().all(|h| matches!(h.generator, Generator::Start(_))))
             .count()
     };
     // The moving pieces leave an exposed crease between two start

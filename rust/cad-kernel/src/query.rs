@@ -65,9 +65,18 @@ pub enum Feature { Face { face: usize,uv: Uv },Edge { edge: usize,t: f64 } }
 pub struct Nearest { pub signed: f64,pub feature: Feature,pub at: V }
 
 /// **The feet of a point last read against a solid's faces and edges** (`Located::nearest_warm`),
-/// from which the next point's are read on by Newton.
+/// from which the next point's are read on by Newton, each with the point it was read for and its
+/// distance: a distance changes by no more than the point moves, so one far enough is not read
+/// again (lean/FootGap.lean).
 #[derive(Clone,Debug,Default)]
-pub(crate) struct Feet { faces: Vec<Option<Uv>>,edges: Vec<Option<f64>> }
+pub(crate) struct Feet { faces: Vec<Option<Foot<Uv>>>,edges: Vec<Option<Foot<f64>>> }
+
+#[derive(Clone,Copy,Debug)]
+struct Foot<T> { at: T,from: V,d: f64 }
+impl<T> Foot<T> {
+    /// How far from `p` at least what was read stands.
+    fn gap(&self,p: V) -> f64 { self.d-distance(self.from,p) }
+}
 
 /// How small a Newton step along a curve is settled at (`curve_foot`), in tolerances: a
 /// thousandth, its foot then as good as the curve's point is.
@@ -1901,7 +1910,7 @@ impl crate::util::isolate::Function for Implicit<'_> {
         let (x,d) = self.curve.d1(t);
         form(self.surface,x).map_or((f64::NAN,f64::NAN),|(f,g)| (f,dot(g,d)))
     }
-    fn value(&self,t: f64) -> Iv { form(self.surface,self.curve.enclose([[t,t]]).at).map_or(Iv::ANY,|(f,_)| f) }
+    fn value(&self,t: f64) -> Iv { form(self.surface,self.curve.place([[t,t]])).map_or(Iv::ANY,|(f,_)| f) }
     fn slope(&self,a: f64,b: f64) -> Iv {
         let e = self.enclosed(a,b);
         form(self.surface,e.at).map_or(Iv::ANY,|(_,g)| crate::enclose::dot3(g,e.d[0]))
@@ -2015,7 +2024,7 @@ impl Meeting<'_> {
         let mid = 0.5*(lo+hi);
         let pm = at(Iv::point(mid));
         let (Some(um),Some(vm)) = (pm[0].bounds(),pm[1].bounds()) else { return false };
-        let value = sub3(self.curve.enclose([[mid,mid]]).at,self.surface.enclose([um,vm]).at);
+        let value = sub3(self.curve.place([[mid,mid]]),self.surface.place([um,vm]));
         let all = at(Iv::new(lo,hi));
         let (Some(ua),Some(va)) = (all[0].bounds(),all[1].bounds()) else { return false };
         let (c,s) = (self.curve.enclose([[lo,hi]]),self.surface.enclose([ua,va]));
@@ -2070,8 +2079,10 @@ impl crate::util::isolate::System<3> for Meeting<'_> {
     }
     fn value(&self,x: [f64;3]) -> [Iv;3] {
         let n = natural_box(&self.range,&x.map(|y| [y,y]));
-        let (c,s) = self.enclosures(n);
-        crate::enclose::sub3(c.at,s.at)
+        let [t,u,v] = n;
+        let c = self.edge.as_ref().map_or_else(||self.curve.place([t]),|e|e.over(t).at);
+        let s = self.wall.as_ref().map_or_else(||self.surface.place([u,v]),|w|w.over([u,v]).at);
+        crate::enclose::sub3(c,s)
     }
     fn over(&self,bx: &[[f64;2];3]) -> ([Iv;3],[[Iv;3];3]) {
         let n = natural_box(&self.range,bx);
@@ -2099,7 +2110,7 @@ impl crate::util::isolate::System<3> for Meeting<'_> {
         let n = natural_box(&self.range,bx);
         let Some(uv) = crate::enclose::net_box(net,[n[1],n[2]]) else { return false };
         use crate::enclose::{dot3,sub3};
-        let gap = sub3(self.curve.enclose([n[0]]).at,net.enclose(uv).at);
+        let gap = sub3(self.curve.place([n[0]]),net.place(uv));
         !(dot3(gap,gap)-Iv::point(d*d)).has_zero()
     }
     /// The surface's normal at the box's middle, and two tangents: what a curve all but tangent to
@@ -2884,6 +2895,8 @@ pub struct Located<'a> {
     size: f64,
     /// The box its faces' boxes fill: past it no face stands. Read the first time it is asked for.
     whole: std::sync::OnceLock<([f64;3],[f64;3])>,
+    /// Each face's parameter box, as its loops reach (`parameters`).
+    reached: Vec<std::sync::OnceLock<[[f64;2];2]>>,
     /// Each face's parameter box, grown (`grown_parameters`), and each sheet's face's surface cut
     /// down to it (`read_surface`), each read the first time it is asked for; no cut where the face
     /// is no sheet's or the box is the whole net.
@@ -2943,14 +2956,23 @@ fn regular_growth(surface: &Surface,inner: [[f64;2];2],mut grown: [[f64;2];2]) -
     grown
 }
 
+/// A face still to be read by `Located::nearest_foot`, the greatest the one that may stand nearest.
+struct Closest { gap: f64,face: usize,tiled: bool }
+impl Ord for Closest {
+    fn cmp(&self,o: &Self) -> std::cmp::Ordering { o.gap.total_cmp(&self.gap).then(o.face.cmp(&self.face)) }
+}
+impl PartialOrd for Closest { fn partial_cmp(&self,o: &Self) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } }
+impl PartialEq for Closest { fn eq(&self,o: &Self) -> bool { self.cmp(o).is_eq() } }
+impl Eq for Closest {}
+
 impl<'a> Located<'a> {
     /// A located boundary that keeps its own copy.
     pub fn owned(b: Brep,tol: f64) -> Located<'static> { Located::owned_within(b,Tol::new(tol)) }
     /// `owned` of a tolerance made (`Tol`): what the layer calls, its own in hand.
     pub(crate) fn owned_within(b: Brep,tol: Tol) -> Located<'static> {
-        let (tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole,grown,cut,indexed) = { let l = Located::within(&b,tol);
-            (l.tol,l.coarse,l.drawn,l.rungs,l.space,l.tiles,l.seams,l.edge_space,l.size,l.whole,l.grown,l.cut,l.indexed) };
-        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole,grown,cut,indexed}
+        let (tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole,reached,grown,cut,indexed) = { let l = Located::within(&b,tol);
+            (l.tol,l.coarse,l.drawn,l.rungs,l.space,l.tiles,l.seams,l.edge_space,l.size,l.whole,l.reached,l.grown,l.cut,l.indexed) };
+        Located {b:std::borrow::Cow::Owned(b),tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole,reached,grown,cut,indexed}
     }
     pub fn new(b: &'a Brep,tol: f64) -> Located<'a> { Located::within(b,Tol::new(tol)) }
     /// `new` of a tolerance made (`Tol`): what the layer calls, its own in hand.
@@ -2968,7 +2990,7 @@ impl<'a> Located<'a> {
         let seams = b.faces().iter().map(Face::seams).collect();
         let edge_space = (0..b.edges().len()).map(|_| std::sync::OnceLock::new()).collect();
         let (grown,cut) = ((0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect());
-        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole:std::sync::OnceLock::new(),grown,cut,
+        Located {b:std::borrow::Cow::Borrowed(b),tol,coarse,drawn,rungs,space,tiles,seams,edge_space,size,whole:std::sync::OnceLock::new(),reached:(0..b.faces().len()).map(|_| std::sync::OnceLock::new()).collect(),grown,cut,
             indexed:std::sync::OnceLock::new()}
     }
 
@@ -3069,11 +3091,14 @@ impl<'a> Located<'a> {
     pub(crate) fn grown_parameters(&self,fi: usize) -> [[f64;2];2] {
         *self.grown[fi].get_or_init(|| {
             let f = &self.b.faces()[fi];
-            let grown = super::meeting::within_domain(&f.surface,self.b.parameters(f,Margin::Whole));
+            let grown = super::meeting::within_domain(&f.surface,super::topo::holding(&f.surface,self.parameters(fi)));
             if !matches!(f.surface,Surface::BSpline(..)) { return grown }
-            regular_growth(&f.surface,self.b.parameters(f,Margin::None),grown)
+            regular_growth(&f.surface,self.parameters(fi),grown)
         })
     }
+    /// The box of face `fi`'s parameters its loops reach, as sampled (`Brep::parameters`), read
+    /// once: every face of another solid it is met with seeds its search from it.
+    pub(crate) fn parameters(&self,fi: usize) -> [[f64;2];2] { *self.reached[fi].get_or_init(|| self.b.parameters(&self.b.faces()[fi],Margin::None)) }
 
     /// **The surface face `fi`'s crossings are read on** (#1013): a sheet's net cut down to the
     /// face's grown parameter box (`grown_parameters`; `Net::segment`: the same surface at the same
@@ -3127,6 +3152,9 @@ impl<'a> Located<'a> {
 
     /// Edge `e`'s box in space (`edge_box`).
     fn edge_box(&self,e: usize) -> ([f64;3],[f64;3]) { *self.edge_space[e].get_or_init(|| edge_box(&self.b,e,self.size)) }
+
+    /// The solid's size (`Brep::size`).
+    pub(crate) fn size(&self) -> f64 { self.size }
 
     /// The box the faces' boxes fill.
     fn whole(&self) -> ([f64;3],[f64;3]) {
@@ -3400,10 +3428,29 @@ impl<'a> Located<'a> {
         // face's normal says)
         let mut best: Option<(f64,Feature,V,Option<bool>)> = None;
         let mut seen: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
-        for fi in only.map_or(0..self.b.faces().len(),|i| i..i+1) {
+        // The faces nearest by their boxes first. A box bounds its face and the edges about it, so
+        // once one stands beyond the nearest found, so does all that is left.
+        // Where many points are asked for (`feet`), a face reached goes back at its tiles' distance
+        // (`patch_gap`), its foot looked for once no other face stands nearer.
+        let mut near: std::collections::BinaryHeap<_> = only.map_or(0..self.b.faces().len(),|i| i..i+1)
+            .map(|fi| {
+                // (an edge stands off its face's surface by its tolerance at most)
+                let read = feet.as_deref().and_then(|w| w.faces[fi]).map_or(0.,|h| {
+                    h.gap(p)-self.b.faces()[fi].loops.iter().flatten().map(|c| self.b[c.edge].tol()).fold(tol,f64::max)
+                });
+                (fi,gap(self.face_box(fi),p).max(read))
+            })
+            .map(|(fi,gap)| Closest {gap,face:fi,tiled:feet.is_none() || only.is_some()})
+            .filter(|b| b.gap <= reach).collect();
+        while let Some(Closest {gap:g,face:fi,tiled}) = near.pop() {
+            if best.as_ref().is_some_and(|b| g > b.0) { break }
+            if !tiled {
+                let g = self.patch_gap(fi,p).max(g);
+                if g <= reach { near.push(Closest {gap:g,face:fi,tiled:true}) }
+                continue
+            }
             let f = &self.b.faces()[fi];
-            if gap(self.face_box(fi),p) > reach { continue }
-            let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h)).filter(|&uv| {
+            let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h.at)).filter(|&uv| {
                 // (a foot stands square to the surface, `p` off it along its normal alone, or on
                 // the rim of a patch's domain with `p` beyond it: the patch's nearest point there)
                 let (q,su,sv) = f.surface.d1(uv);
@@ -3416,9 +3463,9 @@ impl<'a> Located<'a> {
                 })
             });
             let uv = warm.unwrap_or_else(|| self.uv(fi,p));
-            if let Some(w) = feet.as_deref_mut() { w.faces[fi] = Some(uv) }
             let q = f.surface.point(uv);
             let d = distance(p,q);
+            if let Some(w) = feet.as_deref_mut() { w.faces[fi] = Some(Foot {at:uv,from:p,d}) }
             // (warm, the foot's parameters in hand: held by the winding of the face's loops drawn
             // in them where every edge's box stands farther than `face_place`'s near reading, as
             // there; nearer, by `face_place` itself, the edges measured — beside a concave run of
@@ -3444,12 +3491,14 @@ impl<'a> Located<'a> {
                 let g = gap(self.edge_box(ei),p);
                 if g > reach || best.as_ref().is_some_and(|b| g >= b.0) { continue }
                 let e = &self.b.edges()[ei];
-                let warm = match (&e.curve,feet.as_deref().and_then(|w| w.edges[ei])) {
-                    (EdgeCurve::Curve(curve),Some(h)) => curve_foot(curve,e.t,p,h,tol),
+                let last = feet.as_deref().and_then(|w| w.edges[ei]);
+                if last.zip(best.as_ref()).is_some_and(|(h,b)| h.gap(p) > b.0+tol) { continue }
+                let warm = match (&e.curve,last) {
+                    (EdgeCurve::Curve(curve),Some(h)) => curve_foot(curve,e.t,p,h.at,tol),
                     _ => None,
                 };
                 let (t,d) = warm.unwrap_or_else(|| self.nearest(c.edge.raw(),p));
-                if let Some(w) = feet.as_deref_mut() { w.edges[ei] = Some(t) }
+                if let Some(w) = feet.as_deref_mut() { w.edges[ei] = Some(Foot {at:t,from:p,d}) }
                 if d <= reach && best.as_ref().is_none_or(|b| d < b.0) {
                     let q = match &e.curve {
                         EdgeCurve::Curve(curve) => curve.point(t),
