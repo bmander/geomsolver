@@ -1216,7 +1216,7 @@ impl Sheet {
             }
             Run::Spline {..} => for i in (0..r.len()-2).step_by(3) { include(&mut b,lo(i)); include(&mut b,hi(i)); },
             // (a piece at a time, each piece's box kept: `ranges` over a whole turn holds the poses'
-            // products of any two instants, and the tapered thread's walls were boxed 3 m across,
+            // products of any two instants, and the tapered thread's walls were boxed up to 2.7 m across,
             // #1121)
             Run::Carried(_) | Run::Contact(_) => {
                 let spans = &self.stations.spans;

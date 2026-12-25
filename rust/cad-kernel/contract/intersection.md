@@ -556,8 +556,8 @@ both hands' twice-cut threads one volume.
 piece of its stations at a time (`posed_piece`), each halved while its enclosure stands past points
 read on it, its middle carried along its path as one polynomial and only what the section reaches
 about it turned in intervals.  Its numbers' ranges over the whole roll taken at once hold the
-products of any two poses, and the tapered thread's walls, some twenty millimetres across, were
-boxed two metres across.  Such a box holds every point and says nothing: the judge of a built sweep
+products of any two poses, and the tapered thread's walls over a radian, none past 36 mm across,
+were boxed 77 mm to 2.7 m across.  Such a box holds every point and says nothing: the judge of a built sweep
 (`swept::closed::judge`) spread its grid over the empty space about the solid and read either side
 of each face a quarter of a millimetre off it, both in proportion to the solid's box.
 

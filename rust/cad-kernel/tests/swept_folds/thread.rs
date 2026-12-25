@@ -152,7 +152,7 @@ fn a_face_out_of_its_place_is_read() {
 
 /// **A wall's box holds it and little more** (#1121): each candidate sheet of a radian's roll boxed
 /// about every point of it, no more than three times across what its points are. Its poses' ranges
-/// over the roll taken together, the walls were boxed two metres across, and the judge of the built
+/// over the roll taken together, the walls were boxed up to 2.7 m across, and the judge of the built
 /// solid read its grid in the empty space about it and its faces a quarter of a millimetre off.
 #[test]
 fn a_walls_box_holds_it_and_little_more() {
