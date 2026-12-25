@@ -4,7 +4,7 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.303] Keys for shafts up to 500 mm** (#904 C10). `std.keys` holds the rest of DIN 6885-1's
+**[0.305] Keys for shafts up to 500 mm** (#904 C10). `std.keys` holds the rest of DIN 6885-1's
 rows, `key14x9` to `key100x50`, for shafts past 44 mm and up to 500. They are read from ISO/R 773,
 whose table two published tables of DIN 6885-1 agree with in every row, [0.293]'s included.
 

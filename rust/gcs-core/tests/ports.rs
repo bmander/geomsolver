@@ -240,7 +240,7 @@ fn keyed_volumes([b, h, t1, t2]: [f64; 4], r: f64, l: f64, shaft: f64, hub: f64,
 }
 
 /// **A key takes its way in the shaft and in the hub** (#904 C10): one in a shaft of 20 mm, and
-/// one past the rows [0.293] had, in a shaft of 180 ([0.303]).
+/// one past the rows [0.293] had, in a shaft of 180 ([0.305]).
 #[test]
 fn a_key_seated_in_its_shaft_cuts_its_way_there_and_in_the_hub() {
     let large = KEYED.replace("ax, r: 10mm", "ax, r: 90mm").replace("ax, r: 20mm", "ax, r: 140mm")
