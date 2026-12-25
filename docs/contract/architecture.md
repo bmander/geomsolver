@@ -459,7 +459,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   verdict — `claim theorem`, `claim refuted`, `claim independent` — the one that holds as well as
   the one that does not (#904 B10, `a_claim_that_holds_is_said`), as one over values, over
   measurements or about solids is said either way.
-  **`--no-check` judges no claim about solids** (`DiagnoseOptions::solid_claims` false, as the
+  **`--no-check` judges no claim about solids**, a curve said to lie on a face (#1394) counted with
+  them (`DiagnoseOptions::solid_claims` false, as the
   page's diagnosis leaves them to its worker): no solid is built for one, and where their
   verdicts would be the report says how many were left, in the core's words
   (`report::solid_claims_unjudged_text`; `solidClaimsUnjudged` in `--json`), so a run that judged

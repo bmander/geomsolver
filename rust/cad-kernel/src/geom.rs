@@ -254,6 +254,9 @@ impl Rigid {
     }
     pub fn vector(&self,v: V) -> V { [dot(self.r[0],v),dot(self.r[1],v),dot(self.r[2],v)] }
     pub fn point(&self,p: V) -> V { add(self.vector(p),self.t) }
+    /// Whether it reflects: an improper motion, which turns a right-handed frame left-handed and
+    /// moves a B-rep by `Brep::reflected`.
+    pub fn reflects(&self) -> bool { dot(self.r[0],cross(self.r[1],self.r[2])) < 0. }
     /// The motion undone.
     pub fn inverse(&self) -> Rigid {
         let r: [[f64;3];3] = std::array::from_fn(|i| std::array::from_fn(|j| self.r[j][i]));
@@ -2545,7 +2548,8 @@ impl Curve {
     /// its parameter its own — a circle's or an ellipse's frame made right-handed by its normal,
     /// which its points do not read, and a traced intersection between its two surfaces
     /// reflected.  Refused for a loft's or a family's rail and rim, as their surfaces are.
-    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
+    #[doc(hidden)]
+    pub fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
         Ok(match *self {
             Curve::Line {..} | Curve::BSpline(_) => self.moved(m),
             Curve::Circle(f,r) => Curve::Circle(f.moved(m).rehanded(false).0,r),

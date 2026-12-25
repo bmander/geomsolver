@@ -20,7 +20,8 @@ pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,colou
     let name = sk.solid_name(body.index);
     let mut staged = output::Staged::new();
     if let Some(path) = step {
-        let text = brep::export::step_coloured(&exact,&name,colour,tolerance,&say)?;
+        let marks = brep::export::marks(sk,body.index)?;
+        let text = brep::export::step_marked(&exact,&marks,&name,colour,tolerance,&say)?;
         let file = staged.file(path,"step").map_err(|e| ExportRefusal::at(Stage::Step,e))?;
         std::fs::write(&file,text.as_bytes()).map_err(|e| ExportRefusal::at(Stage::Step,format!("{path}: {e}")))?;
         // a build with the kernel reads the file back by it, as a consumer's reader would, when
@@ -53,6 +54,10 @@ pub fn export(sk: &Sketch,body: &Body,step: Option<&str>,stl: Option<&str>,colou
     for said in brep::export::empty_pieces_said(sk,body.index) {
         for path in step.into_iter().chain(stl) { super::progress::note(&format!("{path}: {said}")); }
     }
+    // and a mark the STEP file does not carry (#1394)
+    if let Some(path) = step {
+        for unmarked in brep::export::unmarked(sk,&[body.index]) { super::progress::note(&format!("{path}: {unmarked}")); }
+    }
     // the run's pictures read this build of the body (#592)
     if let Some(seen) = seen { brep::export::supply(seen,body.index,&exact); }
     Ok(())
@@ -79,6 +84,8 @@ pub fn export_assembly(sk: &Sketch,objects: &[usize],name: &str,path: &str,toler
     stage("staged the STEP output");
     staged.commit().map_err(|e| (None,ExportRefusal::at(Stage::Written,e)))?;
     super::mark(Stage::Written);
+    // a mark no part of it carries (#1394)
+    for unmarked in brep::export::unmarked(sk,objects) { super::progress::note(&format!("{path}: {unmarked}")); }
     // a sliver a part holds (#836), or an empty piece of it (#993), said against the file
     for said in beside { super::progress::note(&format!("{path}: {said}")); }
     Ok(())

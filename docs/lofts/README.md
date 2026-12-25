@@ -68,7 +68,7 @@ statement, the face carried whole, `f := prof mapped(…) in n`.*
   corners of each walk must not stand in a line.
 - **Guide rails are a profile held to rails, not `corner coincident rail`.** The blade already
   reached its rails corner by corner at L0; what was missing is a section *drawn once* and held to
-  them, which `Similar` and `Affine` say. A station still stands on a guide (`OnLine`) or on its
+  them, which `Similar` and `Affine` say. A station still stands on a guide (`On`) or on its
   rails (`Across`).
 - **Mixed kinds are not said.** An arc edge lofted with a line edge is exactly a rational
   quadratic edge (the line read with the arc's weights), its middle control point on a rail from
@@ -347,7 +347,8 @@ is written in one plane's block); an arc walked end to start in a chain; Frenet'
 volume `solid(a[, b], along: g)` gave it.** What is lost until L8 is pairing two sketches drawn
 apart. The station words are `std.stations`' (`rust/lib/std/stations.sv`): `OnLine`, `OnArc`,
 `OnSpline`, `On`, `Screwed` and `OnHelix`, moved from `l0/lofts.sv` (removed) and `l0/pending.sv`;
-the L0 programs read them from `std` now. The four lofts, off the B-rep
+the L0 programs read them from `std` now. (`OnLine` is retired since 0.314: `On` stands on a line and
+integrates nothing there, #367.) The four lofts, off the B-rep
 (`rust/gcs-core/tests/loft.rs`):
 
 | example | what runs | closed form (mm³) | walls |

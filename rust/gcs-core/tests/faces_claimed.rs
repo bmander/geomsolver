@@ -1,0 +1,96 @@
+//! **A claim over a set of faces** (#993, [0.320]), `claim every b in S.faces: COND`, asked of
+//! `faces_queried`'s block, drawn and given by a file: 40 × 30 × 20, drilled through along z by a
+//! hole of radius 6.
+use gcs_core::program::{judge_faces, FacesJudged};
+use gcs_core::report::{face_claim_text, face_claims_json};
+
+use crate::common::linked::solving;
+use crate::faces_queried::{one, read, DRAWN, GIVEN};
+
+const SETS: &str = "bores := { a | a in part.faces; radius(a) > 0mm }\n\
+                    flats := { a | a in part.faces; a perpendicular std.z }\n";
+
+/// Each claim of `body` with `more`, judged where it solves, as it is said.
+fn judged(body: &str, more: &str) -> Vec<(FacesJudged, String)> {
+    let (_, e, d) = read(body, &format!("{SETS}{more}"));
+    assert!(d.is_empty(), "{more}: {d:?}");
+    let e = solving(e);
+    e.face_claims.iter().map(|c| judge_faces(&e.sketch, &e.map, c)).map(|j| {
+        let said = face_claim_text(e.sketch.units, &j);
+        (j, said)
+    }).collect()
+}
+
+/// Held and refuted, of a set and of a solid's faces, the face that breaks it named with what it
+/// measures.
+#[test]
+fn a_claim_is_judged_of_every_face_of_a_set() {
+    for body in [DRAWN, GIVEN] {
+        for (cond, holds, said) in [
+            ("every b in bores.faces: radius(b) >= 6mm", true, "holds of one face"),
+            ("every b in bores.faces: radius(b) >= 6.5mm", false, "of one face: radius(b) = 6 mm"),
+            ("every b in flats.faces: area(b) > 1000mm^2 and b perpendicular std.z", true,
+             "holds of 2 faces"),
+            // a plane has no radius, so the comparison does not hold of it
+            ("every b in part.faces: radius(b) >= 3mm", false,
+             "(and 5 faces more), of 7 faces: it has no radius(b)"),
+            ("every b in part.faces: radius(b) >= 3mm or not (b in bores)", true, "holds of 7 faces"),
+            ("every b in part.faces: b in flats or every c in flats.faces: area(b) < area(c)", true,
+             "holds of 7 faces"),
+        ] {
+            let all = judged(body, &format!("claim {cond}\n"));
+            let [(j, text)] = &all[..] else { panic!("{cond}: {} claims", all.len()) };
+            assert_eq!(j.holds, Ok(holds), "{text}");
+            assert!(text.starts_with(&format!("claim {cond} — ")) && text.ends_with(said), "{text}");
+        }
+    }
+    let said = &judged(DRAWN, "claim every b in bores.faces: radius(b) >= 6.5mm\n")[0].1;
+    assert!(said.contains("refuted by `part.drill.hole`"), "{said}");
+}
+
+/// Written before the sets and the solid it is of; of no face; where the drawing solves, and not
+/// where it is seeded; and as JSON.
+#[test]
+fn a_claim_is_judged_where_the_drawing_solves() {
+    let j = judged(DRAWN, "claim every b in late.faces: b == part.near\n\
+        late := { a | a in flats.faces; a == part.near }\n");
+    assert_eq!((&j[0].0.holds, j[0].0.of), (&Ok(true), 1));
+    // the empty set is warned of where it is written, and the claim holds of it, said
+    let (_, e, _) = read(DRAWN, &format!("{SETS}none := {{ a | a in flats.faces; radius(a) > 0mm }}\n\
+        claim every b in none.faces: area(b) > 1mm^2\n"));
+    let e = solving(e);
+    let j = judge_faces(&e.sketch, &e.map, &e.face_claims[0]);
+    assert_eq!((&j.holds, j.of), (&Ok(true), 0));
+    assert!(face_claim_text(e.sketch.units, &j).ends_with("holds: there is no face to ask it of"));
+    let (_, mut e, _) = read(DRAWN, &format!("{SETS}claim every b in bores.faces: radius(b) >= 5mm\n"));
+    let r = (0..e.sketch.params.len()).find(|&i| (e.sketch.params[i].value - 6.0).abs() < 1e-9);
+    e.sketch.params[r.unwrap()].value = 2.0;
+    let j = judge_faces(&e.sketch, &e.map, &e.face_claims[0]);
+    assert_eq!((&j.holds, &j.broken[..]), (&Ok(false), &["part.drill.hole".to_string()][..]));
+    let json = face_claims_json(e.sketch.units, &[j]).dump(None);
+    for w in ["\"holds\":false", "\"broken\":[\"part.drill.hole\"]", "\"value\":2"] {
+        assert!(json.replace(": ", ":").contains(w), "{w} in {json}");
+    }
+}
+
+/// What it is not, each refused once; and the containment `every` beside it, as it was.
+#[test]
+fn what_a_claim_over_faces_is_not() {
+    for (claim, code, words) in [
+        ("claim every b in bores: radius(b) >= 3mm", "E001", "each of a set's faces, `claim every b in \
+                                                              S.faces:"),
+        ("claim every b in nought.faces: area(b) > 1mm^2", "E101", "nought"),
+        ("claim every b in l.faces: area(b) > 1mm^2", "E103", "is no such set"),
+        ("claim every b in bores.faces: area(b)", "E103", "expected a comparison"),
+        ("claim every b in bores.faces: length(l) > 1mm", "E107", "`length(l)`"),
+        ("claim every b in bores.faces: radius(b) > 1rad", "E103", "Length"),
+    ] {
+        let src = format!("l := line(p, t)\n{SETS}{claim}\n");
+        if code == "E001" {
+            let (_, errs) = gcs_core::syntax::parse(&format!("use std.solids\n{src}"));
+            assert!(errs.iter().any(|e| e.message.contains("claim every b in S.faces")), "{errs:?}");
+            continue;
+        }
+        one(&src, code, &[words]);
+    }
+}
