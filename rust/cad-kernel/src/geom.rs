@@ -2573,7 +2573,8 @@ impl Curve {
     /// its parameter its own — a circle's or an ellipse's frame made right-handed by its normal,
     /// which its points do not read, and a traced intersection between its two surfaces
     /// reflected.  Refused for a loft's or a family's rail and rim, as their surfaces are.
-    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
+    #[doc(hidden)]
+    pub fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
         Ok(match *self {
             Curve::Line {..} | Curve::BSpline(_) => self.moved(m),
             Curve::Circle(f,r) => Curve::Circle(f.moved(m).rehanded(false).0,r),

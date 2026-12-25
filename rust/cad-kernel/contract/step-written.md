@@ -395,3 +395,17 @@ Gate: `step_rewrite::lumps_and_voids_are_written_as_the_solids_they_are` (a bloc
 holding an island, a block with two spherical voids, two blocks apart: their solids, voids and
 turned shells counted, verified, and read back the same body twice over), and OCCT's
 `void_ap214.step` in `every_solid_read_is_written_again`.
+
+## A part's marks are written beside its solid, as curves of its shape
+
+**Gate:** `step_marks::a_parts_marks_are_written_as_curves_of_its_shape`,
+`step_marks::a_file_is_held_to_its_marks`, `step_marks::a_mark_a_file_would_only_fit_is_refused`.
+
+A `step::Mark` is a named stretch of a line, a circle, an ellipse or a B-spline carried with a part: a
+score, a bend. `write_marked`, and a `Product`'s `marks` in `write_assembly`, write a part's marks as
+one `GEOMETRIC_CURVE_SET` in a `GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION`, in the part's
+own context and related to its B-rep's representation by a `SHAPE_REPRESENTATION_RELATIONSHIP`: each a
+`TRIMMED_CURVE` between two parameters, named, or a whole conic the conic itself. The solid's entities
+are what they are without, and a part with no marks has none of this. Any other curve, which a file
+would state only fitted, is refused by name. The file is held to its marks (`step_check::verify_marks`,
+`verify_assembly`): each part's, in order, by name, curve and trims, and no set of curves besides.
