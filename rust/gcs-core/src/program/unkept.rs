@@ -66,3 +66,23 @@ pub(super) fn unions(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
     }
     out
 }
+
+/// Each union joined after its body's cuts, reading the body's own faces, that fills what one takes
+/// (W123, #993, `solid::refilled`), at the statement that wrote it.
+pub(super) fn refilled(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag> {
+    let mut out = Vec::new();
+    for body in 0..sk.solids.len() {
+        let Ok(filled) = crate::solid::refilled(sk, body) else { continue };
+        for f in filled {
+            let Some(site) = map.joined.get(&(body, f.union)) else { continue };
+            let (b, x, cuts) = (sk.solid_name(body), sk.solid_name(f.union), listed(sk, &f.cuts));
+            let (is, them) = if f.cuts.len() == 1 { ("is", "it takes") } else { ("are", "they take") };
+            let message = format!("`{x}` is drawn over `{b}`'s own faces, so it is joined after \
+                {cuts} {is} cut, and fills some of what {them}: draw it over the faces of a solid \
+                `{b}` is made of, and it is cut too");
+            let (span, stmt, message) = place.said(Some(site), message);
+            out.push(Diag::new(Code::W123, span, stmt, message));
+        }
+    }
+    out
+}

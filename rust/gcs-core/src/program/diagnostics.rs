@@ -149,6 +149,9 @@ pub enum Code {
     /// a drawn point a set's `p in a` asks a solid's faces of that is on none of them where the
     /// drawing is solved, so its block is made of none (#993)
     W122,
+    /// a union that reads its body's own faces, so is joined after the cuts, filling what one takes
+    /// (#993)
+    W123,
     /// The drift lint (#462, `program::drift`): advisory, asked for and never raised by
     /// elaboration.  The `W2xx` block is ours, as the `E1xx` one is.
     ///
@@ -230,6 +233,7 @@ impl Code {
             Code::W120 => "W120",
             Code::W121 => "W121",
             Code::W122 => "W122",
+            Code::W123 => "W123",
             Code::W201 => "W201",
             Code::W202 => "W202",
             Code::W203 => "W203",
@@ -246,6 +250,7 @@ impl Code {
         match self {
             Code::W110 | Code::W112 | Code::W113 | Code::W114 | Code::W115 | Code::W116
             | Code::W117 | Code::W118 | Code::W119 | Code::W120 | Code::W121 | Code::W122
+            | Code::W123
             | Code::W201
             | Code::W202 | Code::W203 | Code::W204 | Code::W205 | Code::W206
             | Code::W207 | Code::W208 => Severity::Warning,
@@ -306,6 +311,6 @@ impl Diag {
 // Object file schema.
 crate::choice!(Code { E001, E002, E003, E004, E015, E020, E021, E022, E023, E031, E040, E041, E060, E061,
     E062, E065, E067, E070, E071, E072, E080, E081, E082, E100, E101, E102, E103, E104, E105, E106,
-    E107, E108, E109, E111, E112, W110, W112, W113, W114, W115, W116, W117, W118, W119, W120, W121, W122,
+    E107, E108, E109, E111, E112, W110, W112, W113, W114, W115, W116, W117, W118, W119, W120, W121, W122, W123,
     W201, W202, W203, W204, W205, W206, W207, W208, N080 });
 crate::record!(Diag { code, span, stmt, message, cause });

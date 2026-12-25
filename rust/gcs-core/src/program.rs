@@ -132,6 +132,8 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     diags.extend(solids::arcs_turned_in(sk, map, &place));
     // a union a body keeps none of, its cuts taking all it would add (#961)
     diags.extend(unkept::unions(sk, map, &place));
+    // one joined after the cuts, filling one (#993)
+    diags.extend(unkept::refilled(sk, map, &place));
     for i in 0..sk.envelopes.len() {
         // a set's envelope has no side to read after the solve: its contacts are its rows (#283)
         if sk.envelopes[i].surface.is_none() { continue; }

@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.345] A union that fills a cut is said** (#993). A union drawn over its own body's faces
+(`p distance(<= 6mm, side: outside) part.low.near`) acts on the body the other terms make, so it is
+joined after the cuts, and fills a hole it meets. The order is as it was; the statement is now
+warned, W123, naming the cut and the way out: draw it over the faces of a solid the body is made of
+(`low.near`, or `bracket.faces` on a body a file gives), and it is cut too. A round's own fill, and a
+set that reads the cut's faces, say what they mean and are not warned of. Through 0.344 nothing was
+said.
+
 **[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
 on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
 draws the sheet, and of a meshing the path of contact. It runs past the roll its `over` states, as a

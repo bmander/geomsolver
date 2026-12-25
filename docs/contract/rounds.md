@@ -14,7 +14,12 @@ own faces under its route, `FacePath`; a body a file gives, each of its B-rep's,
 `parser/definitions.rs`); `A.body` in a body statement is the solid a face path is of. **The
 stratum** (F6): a body's terms that read its faces (`faces::readers_of`: a region over them, or a
 body standing on one, [0.198], [sets.md](sets.md)'s shell) are left out of the
-boundary they read and applied last by the field (`document.rs`: fills, then cuts). A face path
+boundary they read and applied last by the field (`document.rs`: fills, then cuts). A **union** among
+them that no entry recognises (`lowering::face_name`), and that reads none of a cut's faces, is
+**W123** at its statement where it shares material with that cut (`solid::refilled`, #993): the order
+is the rule and is kept, and `raised union part` over `part.low.near` fills the hole `drill cut part`
+made, where over `low.near` it is cut too. Settled by a vertex or an edge's middle of one inside the
+other, or by the arrangement of the two alone; `tests/refilled_union.rs` is the gate. A face path
 is matched against `solid::exact`'s names (`BodyFaces` is built from `exact::build`, shifted to its
 origin; cached in `Caches::faces`); one naming nothing holds nowhere, and a region over it is
 `RegionField::empty`, no term of a body. A block over a solid's faces whose path names none the
