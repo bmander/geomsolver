@@ -329,6 +329,16 @@ fn a_rim_on_a_side_cut_from_one_sheet_rolls_round_it() {
     let side = grid_sheet(&net,&[0.,0.5,1.],&[0.,1.],&["east".into(),"west".into()],[true,false]).unwrap();
     let ends = [face(&disc([0.;3],[0.,0.,-1.],big)).unwrap(),face(&disc([0.,0.,h],[0.,0.,1.],big)).unwrap()];
     let cylinder = sewn(&[side,ends[0].clone(),ends[1].clone()],tolerance(2.*h)).unwrap();
+    // (a run along the one half's rim goes on past it, round the other's too)
+    let named = |n: &str| cylinder.faces().iter().position(|f| f.name == n).unwrap();
+    let (east,west) = (named("east"),named("west"));
+    let of = |f: usize| cylinder.faces()[f].loops.iter().flatten().map(|c| c.edge).collect::<Vec<_>>();
+    let top = (0..cylinder.faces().len()).filter(|&f| f != east && f != west).find(|&f| of(f).iter().all(|&e|
+        cylinder.edges()[e.index()].v.iter().all(|v| cylinder.vertices()[v.index()].p[2] > h/2.))).unwrap();
+    let rim = |f: usize| of(f).into_iter().filter(|e| of(top).contains(e)).map(|e| e.index()).collect::<Vec<_>>();
+    let tol = tolerance(cylinder.size());
+    assert_eq!(cad_kernel::fillet::sheet_past(&cylinder,&rim(east),[&[east],&[top]],tol),Some([east,west]));
+    assert_eq!(cad_kernel::fillet::sheet_past(&cylinder,&[rim(east),rim(west)].concat(),[&[east,west],&[top]],tol),None);
     let round = roll(&cylinder,[0.,big,h],r,tolerance(cylinder.size())).unwrap();
     assert!(!round.concave);
     let out = combined(&cylinder,&round.piece,Op::Cut,0.).unwrap();

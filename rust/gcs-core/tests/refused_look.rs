@@ -5,7 +5,7 @@
 //! it reads a sweep, so the searches follow the facets drawn; a field read in closed form is read
 //! exactly, as ever.  And the refusal is known before the refinement starts, so it is said first
 //! (`Sketch::field_meshed_ahead`).
-use gcs_core::solid::{ApproximationPolicy, DrawnFrom, MaterialField, Query, Resolution, Source, Want};
+use gcs_core::solid::{ApproximationPolicy, DrawnFrom, FieldMesher, MaterialField, Query, Resolution, Source, Want};
 
 use crate::common::{ent, text::solved};
 
@@ -230,5 +230,61 @@ fn the_nearest_face_and_edge_read_by_their_boxes_are_the_scans() {
                            scan.map(|(e, x, d)| (e, x.map(f64::to_bits), d.to_bits())), "{name}: point {k} {p:?}");
             }
         }
+    }
+}
+
+/// A plate 60 by 60 by 20, its top edge at x = 30 rounded to 5, or a wall ten thick and 50 high
+/// standing on that end of it with the corner between them filled to 5; and a cylinder at `x`, cut
+/// from it or joined to it, rounded to 2 where it meets the plate's top.
+fn round_across_a_round(x: f64, r: f64, wall: bool, word: &str) -> String {
+    let block = |n: &str, x0: f64, x1: f64| {
+        let at = [(x0, -30.), (x1, -30.), (x1, 30.), (x0, 30.)];
+        let points: String = at.iter().enumerate()
+            .map(|(i, (x, y))| format!("  {n}{i} := point\n  fix(({x}, {y})) {n}{i}\n")).collect();
+        let sides: String = (0..4).map(|i| format!("  {n}s{i} := line({n}{i}, {n}{})\n", (i + 1) % 4)).collect();
+        format!("{points}{sides}  {n}f := face({n}s0, {n}s1, {n}s2, {n}s3)\n")
+    };
+    let (walled, top) = if wall { (block("w", 20., 30.), 40.) } else { (String::new(), 35.) };
+    let edge = if wall {
+        "wa := solid(std.solids.Prism(wf, from: 0mm, to: 50mm))\np0 := solid(base)\nwa union p0\n\
+         p0.wa.ws3 round(r: 5mm) p0.base.near\n"
+    } else { "p0 := solid(base)\np0.base.near round(r: 5mm) p0.base.bs1\n" };
+    format!("unit mm\nuse std\nuse std.solids\nuse std.solids (cut, union)\nuse std.rounds (round)\n\
+        in std.top {{\n{}{walled}  kc := point\n  fix(({x}, 0)) kc\n\
+        \x20 kk := circle(center: kc) hint(r: {r})\n  radius({r}mm) kk\n  kf := face(kk)\n}}\n\
+        base := solid(std.solids.Prism(bf, from: 0mm, to: 20mm))\n\
+        bo := solid(std.solids.Prism(kf, from: 10mm, to: {top}mm))\n{edge}\
+        part := solid(p0)\nbo {word} part\npart.bo round(r: 2mm) part.p0.base.near\n", block("b", -30., 30.))
+}
+
+/// **A refused round leaves its body's picture** (#961): the hole at 20 and the boss by the wall at
+/// 10 are refused, and each is drawn from its field; the others were refused, are built since, and
+/// have fields to mesh all the same.  Each is meshed to a closed surface, and none was: two feature
+/// curves met where neither ended, or one ran over itself, and what could not be protected apart
+/// was not drawn at all.  A hole's floor met by two edges down its wall; a rim met twice by one
+/// crease, the second time cut where the first had left it (a chord across the hole); a boss's foot
+/// whose crease came round to where it began past a corner; a wall's edges running on down the
+/// plate's side flush with it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, five bodies meshed from fields that search: make test-slow")]
+fn a_refused_rounds_body_is_drawn_where_its_edges_cross() {
+    for (x, r, wall, word) in [(20., 8., false, "cut"), (17.5, 8., false, "cut"), (17.001, 8., false, "union"),
+                               (8., 6., true, "union"), (10., 6., true, "union")] {
+        let what = format!("{word} at {x}, wall {wall}");
+        let e = solved(&round_across_a_round(x, r, wall, word));
+        let i = e.map.ent_named("part").unwrap().i();
+        let surface = FieldMesher::new(&e.sketch, i).unwrap().finish().unwrap_or_else(|why| panic!("{what}: {why}"));
+        let mut edges = std::collections::BTreeMap::new();
+        for t in &surface.triangles {
+            for j in 0..3 { *edges.entry((t[j], t[(j + 1) % 3])).or_insert(0) += 1; }
+        }
+        assert!(edges.iter().all(|(&(a, b), &n)| n == 1 && edges.get(&(b, a)) == Some(&1)), "{what}: not closed");
+        let field = MaterialField::read(&e.sketch, i, 1e-10).unwrap();
+        // nine vertices in ten, not each: a few stand off the field, up to 0.3 here and 0.08 at a
+        // hole at 18, which was always drawn, where the mesher's reading of it (`cached`) is off it
+        let read: Vec<f64> = surface.vertices.iter().step_by(surface.vertices.len() / 200 + 1)
+            .map(|&v| field.query(v, &mut Query::at(v)).value.abs()).collect();
+        let on = read.iter().filter(|&&off| off < 0.01).count();
+        assert!(10 * on > 9 * read.len(), "{what}: {on} of {} vertices on the surface", read.len());
     }
 }
