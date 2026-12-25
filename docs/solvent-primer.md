@@ -3062,7 +3062,7 @@ A component that repeats its scores, itself repeated, has them by two indices
 sides of a face given by corners are its straight runs in order, `body.close0`, `body.close1`, … —
 name the edges and the sides have your names. A set of faces on one surface is a face here:
 `wall := { a | a in body.faces; p in a }`, `score in wall`. On one of several surfaces a curve is
-claimed, `claim every q in score: q in flats`, and not stated (0.335). On a body a file gives a line is claimed so
+claimed, `claim every q in score: q in flats`, and not stated (0.340). On a body a file gives a line is claimed so
 and not yet stated.
 
 A line drawn or held in another plane beside the face is E040, saying how far off; draw it in a view on the

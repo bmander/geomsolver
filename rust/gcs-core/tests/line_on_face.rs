@@ -277,6 +277,56 @@ fn a_curve_is_claimed_on_a_set_of_faces() {
     refused(&plate(&format!("{flats}score in flats\n")), "E040", "the faces of `flats` lie on more than one surface", "flats");
 }
 
+/// A line two faces' planes share, half on the top of one box and half on the front of the other:
+/// on neither alone and never off them both, so it is not refuted, and not said to hold.
+#[test]
+fn a_curve_passing_between_two_faces_along_their_line_is_undecided() {
+    let doc = |end: &str| format!("unit mm
+use std
+use std.solids
+use std.solids (cut, union)
+in std.top {{
+  a := point
+  b := point
+  c := point
+  d := point
+  fix((0, -20)) a
+  fix((30, -20)) b
+  fix((30, 20)) c
+  fix((0, 20)) d
+  low := solid(std.solids.Prism(face(a, b, c, d, -> close), from: 0mm, to: 3mm))
+  m := point
+  n := point
+  k := point
+  l := point
+  fix((30, 0)) m
+  fix((60, 0)) n
+  fix((60, 20)) k
+  fix((30, 20)) l
+  high := solid(std.solids.Prism(face(m, n, k, l, -> close), from: 0mm, to: 10mm))
+}}
+high union low
+in std.front {{
+  p := point
+  q := point
+  h := point
+  fix((0, 3)) p
+  fix({end}) q
+  fix((30, 3)) h
+  score := line(p, q)
+}}
+both := {{ a | a in low.faces; h in a }}
+claim every r in score: r in both
+");
+    let v = verdict(&doc("(60, 3)"));
+    assert_eq!(v.holds(), None, "{}", line(&v));
+    assert!(v.off.clone().unwrap_err().contains("along a line their surfaces share"), "{:?}", v.off);
+    // held where it keeps to one of them, and refuted once it runs off both
+    assert_eq!(verdict(&doc("(25, 3)")).holds(), Some(true));
+    let off = verdict(&doc("(67, 3)")).off.unwrap().expect("off the faces");
+    assert!((off.by - 7.0).abs() < 1e-6, "{off:?}");
+}
+
 #[test]
 fn what_is_no_curve_on_a_face_is_refused_by_name() {
     refused(&plate("score in body.far"), "E040", "`body.far` lies 3 mm off it", "in");

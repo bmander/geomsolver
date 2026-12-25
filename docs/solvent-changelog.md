@@ -4,7 +4,7 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.335] A curve claimed on faces of several surfaces** (#1394). `flats := { a | a in body.faces;
+**[0.340] A curve claimed on faces of several surfaces** (#1394). `flats := { a | a in body.faces;
 a perpendicular std.z }`, `claim every q in score: q in flats`, holds where the curve is on one of the
 set's faces, whatever surface each lies on, and refuted says how far off the nearest it comes. Through
 0.327 it was E040, "`flats` has no one side", which is what a point's `.side` asks for. Stated,
