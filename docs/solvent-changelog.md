@@ -4,6 +4,10 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.344] A set said by a block alone.** `solid({ p | repeat a in kept { p in a.side } })` is the points
+within every face of `kept`, where through 0.343 it was E040, "states no number for `inside` to bound",
+unless a bound stood beside the block too (#993).
+
 **[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
 on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
 draws the sheet, and of a meshing the path of contact. It runs past the roll its `over` states, as a

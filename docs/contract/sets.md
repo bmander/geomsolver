@@ -359,6 +359,9 @@ field's, which a face kept within a ball, a torus, a cylinder, a cone or its con
 as the shapes' own do (`region::general`), else the box of the bodies it reads grown by its own
 diagonal — so a region reaching past that is cut off there and the gate refuses it.
 `tests/face_edits.rs` (brep-bench's `edit/` cases, to closed forms) is the gate.
+What a set's blocks bound is bounds of the set as its own statements' are (`BodyShape::blocks`,
+[0.344]): `{ p | repeat a in kept { p in a.side } }` is a region with no other line, and outside it is
+a union, as of any several (`face_edits::a_set_said_by_a_block_alone_is_its_bounds`).
 
 **A drawn face's prism is a primitive of a region** (#1056): `some h: p in sec at(along: n) h` in a
 set no entry of `solid::defined` recognises is the prism over `sec` (`bounded::Shape::Prism`), kept
