@@ -1,6 +1,13 @@
 # Solvent: language changelog
 
-What each draft of the [specification](../solvent-spec.md) changed, newest first. A **[0.n]**
+What each draft of the [specification](../solvent-spec.md) changed, newest first. A **[0.334] `-> tangent` between two arcs.** An S-bend is a chain: `line(a, b) -> tangent arc ->
+tangent arc(sense: cw) -> tangent line(c, d)`. Between two arcs the word is the tangency at the
+point they share, what `a tangent(at: p) b` has said since 0.224 — their centres and the corner on
+one line — in a chain, between names (`a -> tangent b`) and half and half, where it was refused.
+One arc may turn inside the other or beside it: both are roots, and the hint picks. `a tangent(at:
+end) b` says the same at the first arc's own end (#952).
+
+**[0.n]**
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
