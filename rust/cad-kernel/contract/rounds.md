@@ -23,6 +23,16 @@ edge), and a run that ends lays each sheet's strip on the sheet extended as far 
 sheet run on along its tangents, below), the faces' meeting past the ends read on those, not on a
 net held at its edge.
 
+## Rounds taken together over a corner left sharp meet there
+
+**Gate:** `rounds_meeting::rounds_over_a_crowns_edges_run_on_over_its_sharp_uprights_until_they_meet`.
+
+Each run is cut off by the face it ends on, which is where the solid's own material ends: so runs of
+one body whose edges end on a corner left sharp, taken from it one after another, meet over the
+sharp edge, whatever their radii (issue #1065's item 8: NIST CTC-05's crown rounded along its walls
+and its flat). The solid is what the two faces' bodies, each rounded alone where no run ends on the
+other's face, have in common.
+
 ## A run that rolls past a sheet's edge rolls on the sheet run on along its tangents
 
 **Gate:** `net_ends::a_rim_rolled_past_the_edge_of_its_sheet_is_its_closed_form`,
@@ -865,7 +875,8 @@ thousandth of a square millimetre (before, a lens of 5.2e-7 between the two curv
 ## A ball rolls on against a sharp edge beside the run where the face beyond turns back over it
 
 **Gate:** `lip_overruns::a_ball_wider_than_the_wall_under_a_boss_rolls_on_against_its_lip`,
-`lip_overruns::a_ball_rolls_against_a_lip_to_the_end_that_cuts_it_off`.
+`lip_overruns::a_ball_rolls_against_a_lip_to_the_end_that_cuts_it_off`,
+`lip_overruns::an_edge_run_on_past_its_end_holds_no_ball_in_mid_run`.
 
 **Where a side's face has a sharp edge beside the run and the face beyond turns back toward the
 ball** — the material going on past the edge, so the edge is a lip: reflex to a ball inside the
@@ -881,7 +892,8 @@ the radius — and the contact is the point of the lip nearest it. The lip's con
 side's own surface, so the piece is built as the side's own (no face beyond laid, no meeting given
 the Booleans) and the lip's edges are held by the ball (`holds_ball`). A stretch runs to an
 end a face cuts off, the ball rolling on past it against the lip's curve run on (a line's or a
-conic's, which is itself past its edge's end); at an end where the run goes on, tangent or turning
+conic's, which is itself past its edge's end) and from the edge's end to the canal's alone: a line
+that crosses the run again far from its edge holds nothing there; at an end where the run goes on, tangent or turning
 at a shallow crease, it is none, nor is one from end to end of the run, whose face holds the ball
 nowhere: a ball wider than its face there is refused as before. Before, benchy's hawse
 mouths' lips were rounded 0.003 for the ball to roll on.

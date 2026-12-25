@@ -19,9 +19,11 @@ pub(super) enum CameTo {
 }
 
 /// The relation `r`, stated as the row `id` or as `cx.came_to`, recorded against the set's use its
-/// body stated it for.  A point a solid's set is read at is no point of the drawing.
+/// body stated it for.  A point a solid's set is read at is no point of the drawing, and a curve laid
+/// on a face (#1394) puts none of its points on a set: the curve is what the statement draws.
 pub(super) fn record(cx: &mut Elab<'_>, r: &Relation, id: Option<u32>) {
-    let Some(u) = r.used.as_ref().filter(|_| !r.claim && !r.initially) else {
+    let laid = r.word.as_ref().is_some_and(|w| w.laid.is_some());
+    let Some(u) = r.used.as_ref().filter(|_| !r.claim && !r.initially && !laid) else {
         return;
     };
     let Some(p) = cx.res.entity(&cx.sk, &u.point).filter(|e| e.kind == EntKind::Point) else {

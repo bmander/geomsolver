@@ -125,8 +125,10 @@ fn de_boor<C: Coef>(p: usize,knots: &[f64],span: usize,t: S<C>,pole: &dyn Fn(usi
     for r in 1..=p {
         for j in (r..=p).rev() {
             let i = span-p+j;
-            let den = knots[i+p+1-r]-knots[i];
-            let alpha = if den > 0. { (t-c(knots[i]))/c(den) } else { c(0.) };
+            // Keep the subtraction inside the coefficient arithmetic:
+            // a rounded knot difference is not an interval enclosure.
+            let hi = knots[i+p+1-r];
+            let alpha = if hi > knots[i] { (t-c(knots[i]))/S::constant(C::of(hi)-C::of(knots[i])) } else { c(0.) };
             // (`d₀ + α (d₁ − d₀)`, not `(1 − α) d₀ + α d₁`: read in intervals the second widens by the
             // poles' size times `α`'s width, the first by their difference's — on a spline all but
             // straight, of many knots, the one the other's width over a thousand)
@@ -142,9 +144,9 @@ fn de_boor<C: Coef>(p: usize,knots: &[f64],span: usize,t: S<C>,pole: &dyn Fn(usi
 /// interpolate. Read so, a spline of many spans is enclosed over a part of one in a polynomial of
 /// its own, by Horner's rule, where de Boor's rule run in series of models carries each step's
 /// product through every coefficient (`bspline`, a hundred times the work).
-fn powers(p: usize,knots: &[f64],span: usize,m: f64,pole: &dyn Fn(usize) -> [f64;4]) -> Vec<[Iv;4]> {
+fn powers(p: usize,knots: &[f64],span: usize,m: f64,pole: &dyn Fn(usize) -> [Iv;4]) -> Vec<[Iv;4]> {
     (0..=p).map(|k| {
-        let mut d: Vec<[Iv;4]> = (0..=p).map(|j| pole(span-p+j).map(Iv::point)).collect();
+        let mut d: Vec<[Iv;4]> = (0..=p).map(|j| pole(span-p+j)).collect();
         for r in 1..=p {
             for j in (r..=p).rev() {
                 let i = span-p+j;
@@ -167,7 +169,8 @@ fn spans(b: &BSpline) -> &Vec<Vec<[Iv;4]>> {
         let w = |i: usize| b.weights.as_ref().map_or(1.,|w| w[i]);
         (p..b.poles.len()).map(|s| powers(p,&b.knots,s,0.5*(b.knots[s]+b.knots[s+1]),&|i| {
             let (q,w) = (b.poles[i],w(i));
-            [q[0]*w,q[1]*w,q[2]*w,w]
+            let weighted = |x| if w == 1. { Iv::point(x) } else { Iv::point(x).times(w) };
+            [weighted(q[0]),weighted(q[1]),weighted(q[2]),Iv::point(w)]
         })).collect()
     })
 }
@@ -248,7 +251,8 @@ pub fn net<C: Coef>(n: &Net,u: S<C>,v: S<C>) -> Option<S3<C>> {
                 de_boor(n.dv,&n.vknots,sv,pv,&|j| {
                     let w = n.weights.as_ref().map_or(1.,|w| w[i][j]);
                     let p = n.poles[i][j];
-                    [c(p[0]*w),c(p[1]*w),c(p[2]*w),c(w)]
+                    let weighted = |x| if w == 1. { c(x) } else { S::constant(C::of(x).scaled(w)) };
+                    [weighted(p[0]),weighted(p[1]),weighted(p[2]),c(w)]
                 })
             };
             let h = de_boor(n.du,&n.uknots,su,pu,&row);

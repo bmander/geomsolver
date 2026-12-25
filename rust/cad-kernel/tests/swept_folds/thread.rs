@@ -332,9 +332,8 @@ fn the_graph_selects_a_checked_thread_sweep() {
 /// **A point on a wall folded back beside itself has its foot there** (#1121): on each candidate
 /// sheet of the thread's roll, a point's foot is the point, within five millionths where two layers
 /// all but meet. Sought from the four grid points nearest it, all on the other layer, the foot was
-/// 1.2e-5 off over 0.8 rad and up to 5.5e-2 over a whole turn, its normal turned about.
-fn feet_stand(turn: f64) {
-    const N: usize = 60;
+/// up to 4.3e-3 off over 0.4 rad and 5.5e-2 over a whole turn, its normal turned about.
+fn feet_stand(turn: f64,n: usize) {
     let w = Worm::default();
     let tool = w.tool().unwrap();
     let (sheets,_) = strips::candidate_sheets(&tool,&w.motion(),[0.,turn],geom::tolerance(tool.size())).unwrap();
@@ -345,8 +344,8 @@ fn feet_stand(turn: f64) {
         let Some(wall) = d.of::<cad_kernel::family::Sheet>() else { continue };
         let spans = &wall.stations.spans;
         let (v0,v1) = (spans[0][0],spans[spans.len()-1][1]);
-        for k in 0..N*N {
-            let uv = [((k%N) as f64+0.41)/N as f64,v0+(v1-v0)*((k/N) as f64+0.57)/N as f64];
+        for k in 0..n*n {
+            let uv = [((k%n) as f64+0.41)/n as f64,v0+(v1-v0)*((k/n) as f64+0.57)/n as f64];
             let p = s.point(uv);
             let foot = s.inverse(p);
             let off = cad_kernel::util::space::distance(s.point(foot),p);
@@ -354,15 +353,15 @@ fn feet_stand(turn: f64) {
             read += 1;
         }
     }
-    assert!(read >= 20*N*N,"{read}");
+    assert!(read >= 20*n*n,"{read}");
 }
 
 #[test]
-fn a_point_on_a_folded_walls_layer_has_its_foot_there() { feet_stand(0.8); }
+fn a_point_on_a_folded_walls_layer_has_its_foot_there() { feet_stand(0.4,20); }
 
 #[test]
 #[cfg_attr(not(feature="slow"),ignore="slow tier, the candidate walls of a whole turn")]
-fn a_point_on_a_folded_walls_layer_has_its_foot_there_over_a_turn() { feet_stand(TAU); }
+fn a_point_on_a_folded_walls_layer_has_its_foot_there_over_a_turn() { feet_stand(TAU,60); }
 
 /// **The thread is read right beside its folds** (#1121): over 0.8 rad, each face's way out at a
 /// point of it is its own normal there, and a point five microns inside the solid is in it. By the

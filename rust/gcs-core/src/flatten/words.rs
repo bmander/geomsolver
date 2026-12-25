@@ -595,6 +595,7 @@ impl<'a> Walk<'a> {
             args: crate::syntax::written_parts(&used.args, false).0.join(", "),
             sets: Vec::new(),
             through: Vec::new(),
+            laid: None,
             span: at,
         };
         self.words.applying.push((k, outer));
