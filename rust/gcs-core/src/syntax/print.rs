@@ -570,11 +570,14 @@ fn write_decl(out: &mut String, d: &Decl) {
         return;
     }
     // and so is a solid placed at one (#391 S2): `tool at(under: m) θ`
-    if let Some(Sweep::Placed { motion, at }) = &d.sweep {
+    if let Some(Sweep::Placed { motion, at, along }) = &d.sweep {
         if let Some(Kid::Ref(tool)) = d.children.first().and_then(|k| k.first()) {
             write_ref(out, tool);
-            out.push_str(&format!(" at{} {}", frames_text(motion.as_ref(), d.seen_from.as_ref()),
-                                  dim(at)));
+            let frames = match motion.as_ref().filter(|_| *along) {
+                Some(l) => format!("({}: {})", super::SLID_ALONG, super::ref_text(l)),
+                None => frames_text(motion.as_ref(), d.seen_from.as_ref()),
+            };
+            out.push_str(&format!(" at{frames} {}", dim(at)));
             write_class(out, d);
             return;
         }
@@ -656,7 +659,8 @@ fn frames_text(under: Option<&Ref>, seen_from: Option<&Ref>) -> String {
 }
 
 /// ` at τ`, or ` at(under: m, seen_from: g) τ` — an instant as its arguments hold it (#391 S2):
-/// the frames by their labels, the roll the relation's number.
+/// the frames by their labels, the roll the relation's number — or ` at(along: l) d`, the line
+/// and the length (#1056).
 pub(crate) fn instant_text(args: &[OpArg]) -> String {
     let frame = |label: &str| args.iter().find_map(|a| match a {
         OpArg::Named(n, Arg::Ref(r)) if n.text == label => Some(r),
@@ -666,6 +670,9 @@ pub(crate) fn instant_text(args: &[OpArg]) -> String {
         OpArg::Dim(t, _) => Some(t.as_str()),
         _ => None,
     }).unwrap_or_default();
+    if let Some(l) = frame(super::SLID_ALONG) {
+        return format!(" at({}: {}) {roll}", super::SLID_ALONG, super::ref_text(l));
+    }
     format!(" at{} {roll}", frames_text(frame("under"), frame("seen_from")))
 }
 
@@ -826,7 +833,8 @@ fn sweep_parts(s: &Sweep) -> Vec<String> {
     match s {
         // a reading at an instant or over an interval is no `solid(…)`'s (#391 S2): `write_decl`
         // writes it whole
-        Sweep::Swept { .. } | Sweep::Rolled { .. } | Sweep::Placed { .. } => Vec::new(),
+        Sweep::Swept { .. } | Sweep::Rolled { .. } | Sweep::Placed { .. }
+            | Sweep::Mirrored { .. } => Vec::new(),
         // a region's operand is the set the flattener applied to its probe: nothing to print
         Sweep::Body | Sweep::Region { .. } => Vec::new(),
         // a given body is the module's, written nowhere but its `use`
@@ -1259,7 +1267,8 @@ fn write_written(out: &mut String, w: &Written) {
     // operand it reads
     let instant = w.word.text == "coincident" && w.args.iter().any(|a| matches!(a, OpArg::Dim(..)));
     let of_instant = |a: &OpArg| matches!(a, OpArg::Dim(..))
-        || matches!(a, OpArg::Named(n, _) if n.text == "under" || n.text == "seen_from");
+        || matches!(a, OpArg::Named(n, _) if n.text == "under" || n.text == "seen_from"
+                                          || n.text == super::SLID_ALONG);
     let args: Vec<OpArg> = w.args.iter().filter(|a| !(instant && of_instant(a))).cloned().collect();
     let (parts, hints) = written_parts(&args, w.word.text == "mapped");
     // an operand written as its rate is printed so (#339 D2)
@@ -1474,6 +1483,11 @@ pub fn operator_text(kind: CKind, args: &[Option<Arg>]) -> String {
         out.push_str(e);
     }
     if stated {
+        // a slide's length and the line it is along (#1056), as the elaborator wrote its roll
+        if let (Some(length), [under]) = (super::slide_length(&roll), &instant[..]) {
+            roll = length.to_string();
+            instant = vec![under.replacen("under", super::SLID_ALONG, 1)];
+        }
         let frames = match instant.is_empty() {
             true => String::new(),
             false => format!("({})", instant.join(", ")),

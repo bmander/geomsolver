@@ -318,8 +318,10 @@ impl System {
                 }
             }
         }
-        // a drawing that says no bound has no root to search for: its block stands
-        if !p.bounded {
+        // a drawing that says no bound has no root to search for: its block stands — but one a
+        // chain's joint is of, which has one root (0.273): a line started at the side the walk
+        // turns back on shortens to a point between its two arcs, and stops there (#373)
+        if !p.bounded && (ok || !self.runs_on(sk, b)) {
             return ok;
         }
         let s = p.search.get_or_insert_with(|| Search::new(self, sk));
@@ -347,6 +349,17 @@ impl System {
             z[c] = first[k];
         }
         false
+    }
+
+    /// Whether one of block `b`'s statements is a chain's joint, the walk running on through it.
+    fn runs_on(&self, sk: &Sketch, b: &SolveBlock) -> bool {
+        use crate::constraints::CKind;
+        let own: std::collections::BTreeSet<u32> =
+            b.instances.iter().map(|&(k, i)| self.blocks[k].cids[i]).collect();
+        sk.constraints.iter().any(|c| {
+            matches!(c.kind, CKind::RunsOn | CKind::RunsOn3 | CKind::TangentArcsAt)
+                && own.contains(&c.id)
+        })
     }
 
     /// **A block is torn at its unknowns** (#283): a number the drawing declares unknown

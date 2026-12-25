@@ -17,7 +17,7 @@ length := 30mm
 half := 10mm
 
 component Transition(g: line, up: axis, half: Length, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   in st.n {
     h := half * (1 - s)
     r := half * s

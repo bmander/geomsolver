@@ -76,6 +76,7 @@ mod net_pieces;
 mod par;
 mod patch_layers;
 mod pinch_points;
+mod placed_images;
 mod planar;
 mod raster_moves;
 mod rational;

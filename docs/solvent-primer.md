@@ -140,6 +140,7 @@ claim CONSTRAINT                        judged, never solved for                
 claim { DECL* CONSTRAINT* }             a claim with witnesses of its own              (1.11)
 claim CONDITION                         a comparison of the document's values, judged  (1.11)
 claim length(l) <= 96"                  a measurement of the solved drawing compared   (1.11)
+claim every b in S.faces: CONDITION     a condition of each face of a set or a solid   (1.11)
 fix((E, E[, E])) REF | fix(MEMBER == E, ...) REF   hold an entity's own numbers      (1.4)
 ccw(a, b, c) | cw(a, b, c)              choose a root; adds no equation              (1.5)
 K minimizes E | K maximizes E           a free curve's energy                        (1.10)
@@ -326,7 +327,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 |---|---|---|
 | `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line, an arc, a spline or a curve over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment, or `(t >= 0)`, a ray; a point to what a line, circle or arc sweeps about an axis, `p coincident(about: ax) l` |
 | `distance` | infix | two points (length; with `along:`, an **ordinate**: signed from the first to the second along an axis, a line, or the view's own `u`/`v`, `right`/`left`/`up`/`down` with the sign said); a point and a line, or two lines (a magnitude, `side:` picks the side); two concentric circles or arcs; a point and a plane (`along: u`/`v`/`n`); two planes (along the first's normal) |
-| `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
+| `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side, alone or beside `at: p1`; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
 | `curvature` | infix | spline or curve and a circle/arc: the osculating circle there |
 | `horizontal`, `vertical` | prefix | a line. Between two points they are `std.place`'s words (1.9): `use std.place (horizontal)`, then `a horizontal b` |
@@ -360,9 +361,12 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `l1 angle(30, sense: cw) l2` | 30° clockwise: `angle(-30)` said openly |
 | `l1 angle(l3, l4) l2` | angle `l1 → l2` equals angle `l3 → l4` |
 | `l1 angle(l3, l4, sense: cw) l2` | it equals the **mirror image** of `l3 → l4` |
+| `l1 coincident l2` | both on one endless line, wherever along it and whichever way each runs |
 | `length(40) a` | 40 along arc `a`, counter-clockwise from `start` to `end` |
 | `l tangent(side: left) c` | the circle's centre is left of `l` |
+| `l tangent(at: p1, side: left) c` | touching at `l`'s own end, already on `c`, with the centre left of `l`: which of the two tangents, with no `ccw` |
 | `p distance(5, along: n) P` | `p` is 5 along plane `P`'s normal, in space |
+| `p distance(5) std.y` | 5 from the axis's line, square to it, in space whatever view `p` is in; an axis has no `side:` |
 
 - **A distance from a line is a magnitude**: a negative value is refused and the side is `side:`. A
   component that must work either way takes a `Side` formal (`s: Side`, called `Part(…, s: right)`)
@@ -395,8 +399,8 @@ sweep passed in.
 
 **A place bounded** says which part of it a point is on: `p coincident(t in (0, 1)) k` is the arc `k`
 and not the rest of its circle, `(t in (0.3, 0.7)) s` the middle of a spline, `(t >= 0) l` a ray, a
-curve's `t` in its own parameter (`t in (0deg, 90deg)`). It is a bound (below): no equation, it chooses
-the root, and where none meets it the solve fails (`bound broken: …`). In a set's body it makes the
+curve's `t` in its own parameter (`t in (0deg, 90deg)`), a curve traced in space with it, and an
+envelope's or a meshing's its roll (1.15). It is a bound (below): no equation, it chooses the root, and where none meets it the solve fails (`bound broken: …`). In a set's body it makes the
 set: `{ p | p coincident(t in (0, 1)) k }`, which a point is `in` and, of an arc, a line touches.
 
 **Tangency trap.** If the contact point is already held on the circle, state the tangency *at* it:
@@ -426,8 +430,9 @@ their places in space; no selector is needed:
 |---|---|
 | `a coincident b` | the same point in space |
 | `a distance(30) b` | the true length |
-| `a distance(5) l`, `l1 distance(17.5) l2` | to the infinite line; along the common perpendicular |
+| `a distance(5) l`, `a distance(5) std.y`, `l1 distance(17.5) l2` | to the infinite line, or the axis; along the common perpendicular |
 | `a coincident l`, `a coincident c` | on the line's extension; on the circle in its own view |
+| `l1 coincident l2` | both on one endless line in space |
 | `l1 angle(90deg) l2` | the **unsigned** angle, strictly between 0° and 180° (say `parallel` for 0°); `angle(90deg, about: a)` the turn about `a` |
 | `parallel`, `perpendicular`, `equal` | directions, and true lengths |
 | `a midpoint l`, `a symmetry(l) b` | the midpoint in space; a half turn about the line — or about an axis, `a symmetry(std.z) b`, wherever the points are drawn |
@@ -1240,7 +1245,8 @@ it stands in the world (0.238); placed by mates in a frame of its own it may dec
 in the frame's own datums. `mapped(…, mirror: true)` (1.5) still mirrors one profile within a
 drawing, a loft's handed section.
 
-**A named thing mirrored** (0.238). One point, line, spline or sheet needs no component:
+**A named thing mirrored** (0.238, 0.310). A thing already drawn, a point, a line, an arc, a
+circle, a spline, a sheet, a solid or an instance, needs no second call:
 `starboard := port mirrored(front)` is its image in the world's datum plane, over the images of its
 points, with no unknown and no row of its own; both are drawn. A point `fix` holds on the mirror is
 its own image, so a hull's two sides share their stem and a level's face closes there:
@@ -1250,7 +1256,27 @@ port := spline(waterline)                 // a sheet over a block's curves
 starboard := port mirrored(front)
 ```
 
-Anything else named (a circle, a face, a solid) is E112, as it is written in a plane's block.
+**An instance mirrored by name is the image of what it drew** (0.310), what it was given included, so
+one given points of the drawing has its other hand, which no call can make:
+
+```
+left := Panel(sill, plate)                // hung between two points: no closed instance
+right := left mirrored(side)              // its points, lines, arcs, circles, sheets and solids
+brace := line(left.nose, right.nose)
+```
+
+`right.nose` and `right.body` are the images of `left.nose` and `left.body`, under the same names. A
+solid's image is the solid as the whole document leaves it, whatever cuts it and wherever the
+statement stands; a feature's image is a feature, and no part of its own. `C(…) mirrored(side)`
+places one closed instance as its mirror image; `right := left mirrored(side)` draws a second thing
+beside the first. Where a call is refused for what it was given, name the instance and mirror the
+name.
+
+What has no image by name (a face, a plane, a curve with a rule of its own) is E112 when it is what
+is mirrored, and is not under an image's name: read `left.f` and mirror what is made of it. So are a
+mirrored instance's own members, and any image written in a plane's block. A swept body's image is
+its build reflected; the image of a sweep itself cuts no other body yet, so mirror the body it is
+cut from.
 
 ### 1.9 Modules, relation words and previews
 
@@ -1276,16 +1302,16 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
 | `std.panels` | `Developable`, `Development` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
-| `std.stations` | `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
+| `std.stations` | `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
 | `std.gears` | functions of numbers (1.6): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)`, a helical gear's transverse pressure angle |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
 | `std.bearings` | ISO 15 bearings with their ports: the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`, `Held` |
 | `std.retaining` | DIN 471/472 rings with their ports: the rows `din471_17`, `din471_20`, `din471_25`, `din472_24`, `Ring` |
-| `std.keys` | DIN 6885-1 parallel keys with their ports, for shafts past 6 mm and up to 44: the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `Key` |
-| `std.splines` | ISO 4156 involute splines (side fit, 30° flat root) with their ports: `Spline`, `Toothed` |
-| `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, `m3` to `m30`, `bsa`, `pedal` |
-| `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 50 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
+| `std.keys` | DIN 6885-1 parallel keys with their ports, for shafts past 6 mm and up to 500: the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `key14x9`, `key16x10`, `key18x11`, `key20x12`, `key22x14`, `key25x14`, `key28x16`, `key32x18`, `key36x20`, `key40x22`, `key45x25`, `key50x28`, `key56x32`, `key63x32`, `key70x36`, `key80x40`, `key90x45`, `key100x50`, `Key` |
+| `std.splines` | ISO 4156 involute splines (side fit) with their ports: `Spline`, 30° flat root; `FormSpline`, its form one of `flat30`, `fillet30`, `fillet37_5`, `fillet45`; `Toothed`, `FormToothed` |
+| `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, ISO 262's sizes `m3` to `m64` and their fine pitches (`m10x1_25`), each with its deviations `e`, `f` and `g`, `bsa`, `pedal` |
+| `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 400 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
 
 **The figures of `std.shapes` name their outlines.** A `CenteredRectangle` (corners `a` … `d`, edges
 `ab` … `da`) and a `Hex` (corners `v[i]`, edges `e[i]`; 0.301) each give the closed chain `loop`, a
@@ -1330,7 +1356,8 @@ fitted to (`spindle_j := {host: spindle}`). A key is seated in its shaft and its
 the hub by the same words: `k := std.keys.Key(std.keys.key6x6, d: 20mm, L: 25mm, through: 32mm)`,
 `k.seat seats_in st.seat`, `k.way grooves bore` (`bore := {host: hub}`). So is a spline: `s := std.splines.Spline(m: 1mm,
 Z: 19, d: 20mm, L: 20mm, through: 32mm, es: 0mm)`, `s.seat seats_in st.seat`, `s.way grooves bore`; and
-a thread: `t := std.threads.Thread(std.threads.m20, L: 80mm, through: 40mm, hand: 1)`,
+a thread: `t := std.threads.Thread(std.threads.m20, L: 80mm, through: 40mm, hand: 1)`, with
+`es: -std.threads.m20.g` for a rod cut 6g,
 `t.seat seats_in st.seat`, `t.way grooves bore`; and a shaft seal, `s := std.seals.LipSeal(std.seals.seal20x35x7)`, pressed into
 a housing's face by `s.seat seats_in st.seat`. `shaft_drive/drive.sv` places its seven bearings and
 rings so.
@@ -1660,7 +1687,7 @@ read an unknown, nor a value written over one (E040: a relation claims what the 
 
 **A claim over measurements** (#940). A comparison may measure the solved drawing —
 `length(l)` (a line's, an arc's, a circle's or a curve's), `radius(c)`, `distance(a, b)` (two
-points, or a point from a line produced) and `angle(l1, l2)` (two lines' directions, 0° to 180°),
+points, or a point from a line produced or an axis) and `angle(l1, l2)` (two lines' directions, 0° to 180°),
 in space — beside the document's numbers: `claim length(post_line) <= 96"` (a post cut from an 8'
 board), `claim distance(a, b) <= 8ft and angle(rafter, joist) >= 20deg`. What it measures is where
 the solve put the geometry, so it is judged after the solve, at the pose the drawing solved to:
@@ -1672,6 +1699,15 @@ the measure (a point's length), is E101; an unknown read beside it is E040, as i
 values. In a component's body it is judged once per instance, by the instance's names
 (`length(short.post)`). A bound on a relation stays the solve's (`claim a distance(<= 96) b` is
 E040): a claim compares the measurement.
+
+**A claim over a set of faces** (0.320). `claim every b in bores.faces: radius(b) >= 3mm` says a
+condition of each face of the set `bores`, or of a solid (`part.faces`) or a path (`part.drill.faces`):
+any condition a set of faces asks (`radius`, `area`, `parallel`, `meets`, `in`). It is judged where the
+drawing solved. The CLI names the face that refutes it, counts the rest and says what it measures:
+`refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b) = 2.5 mm`; `--json` has them as
+`faceClaims`, and `--no-check` leaves them out, for they build the solid. A plane has no radius, so
+`claim every b in part.faces: radius(b) >= 3mm` is refuted by one: claim it of the holes,
+`bores := { a | a in part.faces; radius(a) > 0mm }`. Over an empty set it holds, and says so.
 
 Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
 an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at
@@ -2029,6 +2065,11 @@ std.y) centre`, not a `seats` with a `turn: -90deg` that is no number of the des
 right handed. By its z and its x it is `seats(turn: 0deg, up: …, east: …)`. The two directions
 are to be square: where they are not, `z` is kept and the part's y is `y`'s part square to it.
 
+**A frame from two lines** that meet is `P := plane(u: a, v: b)`: its origin where they cross, its
+right along `a`. **A part stood on a line with a heading** is either word above with the line for a
+direction: `part seats(turn: 0deg, up: l, east: std.x) p` stands its z along `l`, with its x where
+`std.x` falls square to it, and `part stands(z: l, y: b) p` names its y instead.
+
 **A part at a point and a heading in another frame** is `seats` with that frame's datums: its
 origin on a point drawn in the frame, its `up` and `east` the frame's. Within a part, those are the
 body's own `std`, so a part seated in a part composes the two placements, with no `cos`, no `sin`
@@ -2120,7 +2161,11 @@ drawing; it means what its uses say:
   the set `q` stands on is drawn, in `q`'s plane or in space, with nothing more to write. So an
   ellipse is its construction with a point on it, and `{ p | p distance(30mm) c; p distance(30mm)
   d }` is the circle two spheres meet in. `ccw(a, b, p)` or a bound beside the equality (`p in near`)
-  makes it an arc. The body may put a point on a spline or a traced curve, or measure from a cone.
+  makes it an arc. The body may put a point on a spline or a traced curve, draw an arc or stand
+  an axis (0.324), or measure from a cone, or meet an envelope or a meshing (0.327): `{ p | p
+  coincident(t in (-30deg, 30deg)) flank }` is a generated flank's section in the view `q` is drawn
+  in. Without the interval it runs on past the envelope's `over`; one that comes to a cusp there, as
+  an involute does at its base circle, is not drawn, so end it short of the cusp.
   A second piece needs a point of its own; `solventc` says where one is, how long
   each curve is, and why a set is not drawn (a place where branches cross).
 - **So is a surface** (0.284): with `q` in space, `q in S` draws the sphere, the cylinder or the cone
@@ -2134,7 +2179,7 @@ back):
 - `ball := std.sets.Ball(c, r: 12mm)`, within `r` of `c`; its surface `std.sets.Sphere(c, r: 12mm)`,
   the one surface of the library, `boundary(ball)` by another name: `k on_sphere(view: v) s` puts
   circle `k` drawn in `v` on a sphere (a relation word, `use std.sets (on_sphere)`).
-- `shaft := std.sets.Cylinder(ax, r: 8mm)`, within `r` of the line; `shaft.about distance(shaft.r)
+- `shaft := std.sets.Cylinder(ax, r: 8mm)`, within `r` of the line or axis (`std.y`); `shaft.about distance(shaft.r)
   l` states a touch directly (the line is `.about`, since `axis` is an element's word).
 - `rod := std.sets.Rod(ax, r: 5mm)`: a cylinder cut square at the ends of its axis's segment.
 - `gc := std.sets.Cone(gax, half: 60deg)`: apex at the line's start, opening toward its end, the
@@ -2536,9 +2581,9 @@ of the geometry it was given (`rim.r`).
   needs no formal for it; an `axis` formal is for an `up` the call chooses.
 
 **Where the section stands, and what it is**, are constraints in the component: a station word of
-`std` for the plane square to the guide at `s` — `std.stations.OnLine(g, up: up, s: s)` on a line,
-`std.stations.OnArc` an arc, `std.stations.OnSpline` a spline, `std.stations.On` any of a line, an
-arc, a spline or a traced curve — then the section drawn `in st.n`, its sizes and turns reading `s`.
+`std` for the plane square to the guide at `s` — `std.stations.On(g, up: up, s: s)` on a line,
+an arc, a spline or a traced curve, `std.stations.OnArc` and `std.stations.OnSpline` on one kind,
+their `v` held along `up` throughout — then the section drawn `in st.n`, its sizes and turns reading `s`.
 `On`'s `v` leans toward `up` where the family is drawn (the middle of its interval) and from there
 its frame turns only as the guide makes it: with `up` the normal of the guide's plane its `v` stays
 along `up`, and along a guide in space its plane stays square to the guide.
@@ -2953,7 +2998,8 @@ Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everyth
 `v1` keeps four freedoms (where its origin sits, how its axes turn); hold them as anything else.
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
 or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
-On a face a revolution sweeps the plane touches it where you clicked.
+On a face a revolution sweeps the plane touches it where you clicked. The cut ends of a partial turn,
+a loft's ends and a drafted side are held the same way.
 
 A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
 same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
@@ -2981,9 +3027,10 @@ two walls is on the edge between them. Sketch on a cap: a plane does not touch a
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
 drafted prism's straight side, which leans, where the prism stands to one side of its face's plane.
-And a **point** is put on a prism's curved side, `boundary(boss.rim.side)`, or on what a spline
-sweeps about an axis, as it is on a loft's wall: at a place on the curve the solve finds. A plane
-does not touch one of those yet.
+A prism's side over a circle or an arc, `boundary(boss.rim.side)`, is the cylinder it is: a point
+stands on it, a plane touches it by the same two statements and a claim reads it (0.317). A
+**point** alone is put on its side over a spline, or on what a spline sweeps about an axis, as it is
+on a loft's wall: at a place on the curve the solve finds. A plane does not touch one of those yet.
 
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
@@ -2991,7 +3038,7 @@ A side is named as the solid names it, through a chain or another component's lo
 Refused (E040): the bare face (write `boundary(….side)`), a `Through` cutter's caps (its ends are
 known only once the drawing is solved), an edge with no name, the ends of a whole turn, a curved
 side drafted or one either side of its face's plane, a wall of a family run over a chain, a tangency
-to a family's wall, a curved side or what a spline sweeps, or a claim of one; and the faces of a
+to a family's wall, a side over a spline or what one sweeps about an axis, or a claim of one; and the faces of a
 motion's sweep.
 
 #### Rounds and chamfers
@@ -3159,6 +3206,7 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `a parallel std.z` in a set | face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
 | `p in a` in a set | the drawn point `p` is on face `a` (0.291) |
 | `radius(a) == 3mm`, `area(a) > 100mm^2` in a set | what face `a` measures: the radius of a cylinder or a sphere, any face's area (0.318). A plane, a cone or a torus has no one radius and is chosen by no comparison of it, `!=` included |
+| `every b in flats.faces: area(b) <= area(a)` in a set | the condition holds with `b` each face of the set `flats` in turn, `a` among them: here `a` is the largest (0.319). `.faces` is written, `flats` alone being points; a face a Boolean ate is passed over; in `and` and `or` it goes in parentheses |
 | `when a meets b { … }` | E100: a `when` asks nothing of faces; name the set and `repeat` over it (0.316) |
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |
 
@@ -3589,6 +3637,19 @@ placed := tool at(under: ax) 90deg             // the tool turned so
 swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: ax) t })
 ```
 
+**A slide is by a length [0.313].** `x at(along: l) d` is `x`, a solid, a frame or a point, slid the
+length `d` along a line or an axis `l`, from where it is drawn. It takes no frame and adds no
+unknown, so it is how one part is said many times:
+
+```sv
+repeat 150 as i { course := one.body at(along: std.z) 7mm * i }   // one brick, 150 courses
+floor2 := std.top at(along: std.z) 2.7m                           // a plane, to draw in
+X := x at(along: rafter) 400mm                                    // a point up a drawn line
+```
+
+Each `course[i]` is a use of the one part in a cut list and an assembly. `d` may be negative, and a
+number that is no length is E103. `along:` stands alone: `under:` and `seen_from:` read a roll.
+
 **Riding.** Draw a part in the frame that carries it, and readings at a roll need no
 `under:`. `in` blocks nest; what is declared in nested blocks rides on every frame of the path and
 is drawn in the innermost one with axes (a view, usually), and a frame declared in a block rides
@@ -3630,6 +3691,7 @@ n := std.front at(under: screw) 140deg          // a frame: the plane carried, o
 indexed := tool at(under: indexing) 90deg       // a solid: one copy at that roll
 X := x at(under: screw) 40deg                   // a point: one of its own, held there
 P coincident x at(under: screw) 40deg           // ... or a point drawn elsewhere, held there
+stacked := brick at(along: std.z) 7mm           // slid by a length: no frame, no roll
 ```
 
 **Over an interval**, `over t in (a, b)` names the interval of the roll a reading runs over: after
@@ -3706,7 +3768,9 @@ what is stated at `M`. A plane sliding along its own normal relative to a turn s
 helicoid: `spiral_bevel/phillips.sv`'s rack, `std.sets.HalfSpace(P, L, d: 0mm)` under
 `slide, seen_from: pinion_turn`. The `at:` relations read the place of the `coincident` holding `M`, which must
 be stated: each is that contact's frame at `M` — its normal, a plane or a line square to it, a
-section's second order — read by the one kernel a rate of a contact is. A set's envelope is only held to: it has no chart
+section's second order — read by the one kernel a rate of a contact is. **A bare contact is not
+held to the roll `over` states**, and may be met past it: end it with `M coincident(t in (-30deg,
+30deg)) pinion_flank`, `t` the roll in degrees, as a pin `t == 10deg` is. A set's envelope is only held to: it has no chart
 after the solve.
 
 **A point a frame carries**: `X coincident(under: m, t == τ) x` is `x` as the moving frame sees it,

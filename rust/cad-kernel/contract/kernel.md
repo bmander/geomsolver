@@ -183,6 +183,17 @@ matches a `Node`; nothing is written as JSON and read back.  A profile stays as 
 match.  Every writer writes its points through one `recipe::Writer` (millimetres, about the world's
 origin or `cad::recipe_about`'s), which returns the numbers themselves.
 
+## A placement that reflects gives the solid's image
+
+**Gate:** `placed_images::a_reflecting_placement_is_the_solids_image`,
+`placed_images::a_body_is_cut_by_an_image`.
+
+`Node::Placed` takes any rigid matrix, one of determinant −1 included (`Rigid::reflects`): its solid
+is `Brep::placed`, the source moved, or reflected into a B-rep of its own hand (`Brep::reflected`).
+The plan asks a reflected source whole, since the solids a region is asked within are moved and not
+reflected, and a sweep behind a reflection is fused by none of its rules (`Plan::fused`): it is
+built and then reflected.
+
 ## A kernel error has a kind
 
 **Gate:** `brep::an_edge_used_twice_each_way_touches_and_one_used_once_is_open`.

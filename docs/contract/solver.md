@@ -545,7 +545,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   starts with its points scattered about what the blocks before it placed, at their size, and its
   axes turned (a fixed `rng::Rng` stream per start) — each a DogLeg, else followed along the
   Newton homotopy `r(z) = (1 − t) r(start)` (`follow_block`, `HOMOTOPY_STEPS`); a drawing stating
-  no bound and no orientation has no root to search for. Constants read off the pose
+  no bound and no orientation has no root to search for.  A block that comes to
+  no root and holds a chain's joint (`RunsOn`, `RunsOn3`, `TangentArcsAt`) is searched for all the
+  same, the joint having one root (#373): a line tangent to two arcs, started on the side the walk
+  turns back on, shortens to a point between them and stops there (`tests/runs_on.rs`, the loft's
+  section drawn on a plane the same solve turns). Constants read off the pose
   (`CKind::reads_pose`) are refreshed before each block (`refresh_consts`) and put back for the
   polish. A steered solve whose crossings leave a bound or a stated orientation broken runs the
   pass from its start (not under `BlockMode::Off`). **A drawing is judged at its own size**: a failed document solve ending more

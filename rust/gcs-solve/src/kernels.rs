@@ -169,6 +169,12 @@ pub enum K {
     // a point on the surface a straight or a round edge makes turned about an axis (#373)
     PointOnTurnedLine,
     PointOnTurnedRound,
+    // two lines on one line, in a plane and in space (#904 B5)
+    LineOnLine,
+    LineOnLine3,
+    // a point's distance from an axis's line in space (#904 B1), and free
+    PointAxisDistance,
+    PointAxisDistanceFree,
     // two arcs running on into one another at the end they share
     TangentArcsAt,
     // a line and an arc running on into one another, in space and in a plane
@@ -176,7 +182,7 @@ pub enum K {
     RunsOn,
 }
 
-pub const N_KERNELS: usize = 117;
+pub const N_KERNELS: usize = 121;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -3768,12 +3774,46 @@ fn across<T: Num>(w: V3<T>, e: V3<T>, k: &[f64]) -> [T; 2] {
     [vdot(c, cst3(k, 0)) / le, vdot(c, cst3(k, 3)) / le]
 }
 
+/// Columns of `point_axis_distance`: (X, a, d), K = (r): `point_line3` over an axis, whose direction
+/// is `d` itself and not `B − A`: `|(X − a) × d| / |d| − r`, a length, degree 1.
+fn point_axis_distance_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    [point_axis_gap(v) - T::cst(k[0])]
+}
+
+/// (X, a, d, b), K = (m, c): the same, r = m·b + c.
+fn point_axis_distance_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    [point_axis_gap(v) - free_num(v[9], k)]
+}
+
+fn point_axis_gap<T: Num>(v: &[T]) -> T {
+    let (w, e) = (vsub(vec3(v, 0), vec3(v, 3)), vec3(v, 6));
+    vlen(vcross(w, e), 0.0) / vlen(e, MIN_LINE_LEN)
+}
+
 fn point_on_axis_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
     across(vsub(vec3(v, 0), vec3(v, 3)), vec3(v, 6), k)
 }
 
 fn point_on_line3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
     across(vsub(vec3(v, 0), vec3(v, 3)), vsub(vec3(v, 6), vec3(v, 3)), k)
+}
+
+/// Columns of `line_on_line`: (A, B, P, Q), two numbers each: how far each end of the second line
+/// stands from the first's infinite extension, `point_on_line`'s row for each.
+fn line_on_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 2] {
+    let at = |i: usize| [v[2 * i], v[2 * i + 1], T::cst(0.0)];
+    let e = vsub(at(1), at(0));
+    let le = vlen(e, MIN_LINE_LEN);
+    [2, 3].map(|i| vcross(e, vsub(at(i), at(0)))[2] / le)
+}
+
+/// Columns of `line_on_line3`: (A, B, P, Q), K = (e₁, e₂) across the first line as it stood when
+/// compiled or refreshed: `point_on_line3`'s two rows for each end of the second.
+fn line_on_line3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 4] {
+    let (a, e) = (vec3(v, 0), vsub(vec3(v, 3), vec3(v, 0)));
+    let [p0, p1] = across(vsub(vec3(v, 6), a), e, k);
+    let [q0, q1] = across(vsub(vec3(v, 9), a), e, k);
+    [p0, p1, q0, q1]
 }
 
 fn equal_length3_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
@@ -4157,6 +4197,10 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("tangent_line_circle3", tangent_line_circle3_rows, n_res: 3, n_par: 16, degree: 1, n_const: 1),
     num_kernel!("point_on_turned_line", point_on_turned_line_rows, n_res: 1, n_par: 18, degree: 1, n_const: 0),
     num_kernel!("point_on_turned_round", point_on_turned_round_rows, n_res: 1, n_par: 16, degree: 1, n_const: 0),
+    num_kernel!("line_on_line", line_on_line_rows, n_res: 2, n_par: 8, degree: 1, n_const: 0),
+    num_kernel!("line_on_line3", line_on_line3_rows, n_res: 4, n_par: 12, degree: 1, n_const: 6),
+    num_kernel!("point_axis_distance", point_axis_distance_rows, n_res: 1, n_par: 9, degree: 1, n_const: 1),
+    num_kernel!("point_axis_distance_free", point_axis_distance_free_rows, n_res: 1, n_par: 10, degree: 1, n_const: 2),
     num_kernel!("tangent_arcs_at", tangent_arcs_at_rows, n_res: 1, n_par: 6, degree: 0, n_const: 1),
     num_kernel!("runs_on3", runs_on3_rows, n_res: 2, n_par: 18, degree: 0, n_const: 1),
     num_kernel!("runs_on", runs_on_rows, n_res: 1, n_par: 8, degree: 0, n_const: 1),

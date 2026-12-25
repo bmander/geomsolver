@@ -33,7 +33,7 @@ use std.place (coords)
 
 hand := 1
 component BladeSection(g: line, up: axis, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   c := 40mm * (1 - 0.6 * s)
   t := 6mm * (1 - 0.7 * s)
   beta := (70 - 40 * s) * 1deg

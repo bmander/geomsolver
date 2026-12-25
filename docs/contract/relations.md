@@ -45,6 +45,14 @@ came from.
   language holds to a direction unasked runs its way — `axes_along`'s intrinsic row and `std.motion`'s
   joint words are sensed `same`.  No number, so no dimension and no callout.
   `tests/axis_sense.rs` is the gate, the kernels' rows in `jacobians.rs`.
+- **Two lines `coincident` are on one endless line** ([0.311], #904).  `a coincident b` is
+  `LineOnLine` (`LineOnLine3` across views): both ends of `b` on `a`'s infinite extension, a
+  `PointOnLine`'s rows for each, so either may run either way, be any length and touch the other or
+  not; there is no `sense:`.  Lines that share an end point state the far end alone, a
+  `PointOnLine` (`program::relations::joined`), the shared one's row being identically zero.  It
+  reads `a` by its direction (`direction_lines`; `b`'s ends are held to `a`'s line whatever `b`'s
+  length), adds no number and no callout, and is
+  `commutative`.  `tests/collinear.rs` is the gate, the kernels' rows in `jacobians.rs`.
 - **A turn is read about an axis named** ([0.174], #558).  `angle(θ, about: a)` is
   `CKind::AngleAbout` (`l1, l2, about, theta, sense`) and `perpendicular(sense:, about: a)`
   `CKind::PerpendicularAbout` (`l1, l2, about, sense`), settled by `infix_op` where `about:` is
@@ -61,6 +69,12 @@ came from.
   `about`".  Neither kind is `commutative` (swapped, each is its mirror); `graft` and the file
   carry the axis as any entity slot, and `print` writes `about:` last.  `tests/angle_about.rs` is
   the gate, the kernels' rows in `jacobians.rs`.
+- **`side:` beside `at:` is an orientation** ([0.312], #904).  `l tangent(at: p1, side: left) c`
+  is flattened to two statements (`flatten/expand.rs`'s `turned`): the tangency at the end, its one
+  row, and `ccw(l.p1, l.p2, c.center)`, `cw` for `right`, under the statement's own span — so it is
+  a stated root like any `ccw`, in a component, a block or a traced body, and the row is not the
+  signed one, which at a point held on the round is a double root.  The model holds no slot for it.
+  A claim with both is E040 at `side`.  `tests/tangent_side.rs` is the gate.
 - **A selector says what it means, or it is refused** (Solvent §9.2). `CKind::words(slot)` is the
   vocabulary a `Str` slot takes (`at: start|end`, `at: p1|p2`) and `constraints::ALONG` the one
   table `along:` is read by (choice and message).  A key naming no slot, a word outside a slot's
@@ -124,7 +138,7 @@ came from.
   place a slot is spelled, read by both printers, as `hint_of` is for the clause around it.
   **The shape is the library's**: every user-facing kind has one or two entity slots, always first
   in spec order, with `Symmetric` the single three-slot exception.  Several kinds share a word —
-  **`coincident` is nineteen kinds, `distance` nine, `tangent` fifteen** (twins in space included; a set's uses besides) — and `horizontal`/`vertical` are
+  **`coincident` is twenty-one kinds, `distance` nine, `tangent` fifteen** (twins in space included; a set's uses besides) — and `horizontal`/`vertical` are
   two each with the *fixity* doing the work.  **Over an envelope in space** (#283, [0.90]) a point
   is `coincident`, and at a point held there a line or an axis `tangent` or `perpendicular`, a
   plane `tangent` and a circle or arc `curvature` — each a `Rate` of the contact, its word
@@ -505,7 +519,15 @@ constant. Of a spline or a curve it is `CurvePlace`, whose slot is the **contact
 as a rate's is (`Constraint::tangent_at`) but of the *last* contact holding the point there
 (`Sketch::places_holding`), so a point where a curve crosses itself has two places bounded apart. It is
 steered by moving that place and its point with it (`bounds::along`), never the point alone, which the
-reading does not see. Its ends are numbers in the curve's parameter, read as a pin is
+reading does not see. A curve traced in space ([0.325]) is a `CurvePlace` too, its slot the first of
+the contact's two, its point moved in its own axes (its chart's, its view's) and read in no plane
+(`reading::in_space`); a surface's place is two numbers, refused by name
+(`relations::traced_contact`). An envelope's and a meshing's are `CurvePlace`s of the contact's `t`
+([0.326]; `Constraint::reads_place`: the last of an envelope's place, the first of a meshing's), and a
+prism's generated side's the curve's own (`Constraint::placed_on`), held to no interval but the one
+stated. Steered, the whole place moves with its point: an envelope's to the nearest there at that
+roll (`held::at_roll`), a meshing's walked along its path of contact from where it stands
+(`constraints::place_at_roll`), since a seed taken afresh may be another contact. Its ends are numbers in the curve's parameter, read as a pin is
 (`place_number`). Printed `t in (a, b)`; lifted as the one statement, contact and bound
 (`lift::to_program`). A number in `coincident`'s parentheses no slot reads is E040
 (`Written::assemble`), never dropped. `tests/bounded_places.rs`.
