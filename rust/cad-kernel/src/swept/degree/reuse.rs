@@ -150,6 +150,25 @@ impl Envelope<'_> {
         Ok(hits)
     }
 
+    /// Whether the source holds a whole ball about p at the pose of one of
+    /// the crossings found ahead of it, and so covers whatever is there.
+    /// Its mesh is asked, which stands off it by no more than its sag. See
+    /// `held` in lean/TraceVisibility.lean.
+    pub(super) fn within(&self, p: V, dir: V, radius: f64, forward: &[Forward]) -> bool {
+        let Some(source) = self.meshed() else { return false };
+        let radius = radius.max(8. * self.source_threshold());
+        // A pose that holds p is left ahead of it.
+        let ahead = forward.iter().flat_map(|f| &f.attempts).filter_map(|(_, h)| *h);
+        ahead.filter(|h| h.distance > radius && dot(h.normal, dir) > 0.).any(|h| {
+            self.pose(h.args[2]).is_some_and(|m| source.holds(m.inverse().point(p), radius))
+        })
+    }
+
+    pub(super) fn meshed(&self) -> Option<&crate::swept::member::Solid> {
+        let mesh = || crate::swept::member::Solid::new(self.tool, 0.02, 1.).ok();
+        self.meshed.get_or_init(mesh).as_ref()
+    }
+
     pub(super) fn midpoints(
         &self,
         p: V,
@@ -338,6 +357,32 @@ impl Envelope<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_pose_holds_is_inside_the_sweep() {
+        let tool = crate::build::block([-1.; 3], [1.; 3]).unwrap();
+        let path = Trajectory::bezier_tumble(
+            [0.; 3],
+            [[0.; 3], [1., 0., 0.], [2., 1., 2.], [3., 1., 2.]],
+            [1., -0.7, 0.4],
+        )
+        .unwrap();
+        let env = Envelope::new(&tool, &path, [0., 1.], 32).unwrap();
+        let (mut held, mut clear) = (0, 0);
+        for i in 0..64 {
+            let p = [(i % 4) as f64 - 0.8, (i / 4 % 4) as f64 * 0.8 - 1.1, (i / 16) as f64 - 0.7];
+            let d = unit([0.18, 1., -0.12]);
+            let mut forward = Forward::default();
+            env.forward_events(p, d, &mut forward).unwrap();
+            let inside = env.contains(p).unwrap();
+            if env.within(p, d, 1e-3, &[forward]) {
+                assert!(inside, "{p:?} is held and not inside");
+                held += 1;
+            }
+            clear += !inside as usize;
+        }
+        assert!(held > 4 && clear > 4, "{held} held, {clear} clear");
+    }
 
     #[test]
     fn forward_replay_matches_full_traversal() {

@@ -153,7 +153,7 @@ const CELL: f64 = 2.;
 
 impl Core {
     fn new(env: &Envelope) -> Option<Self> {
-        let source = crate::swept::member::Solid::new(env.tool, 0.02, 1.).ok()?;
+        let source = env.meshed()?;
         let (low, high) = env.tool.bounds();
         let size = [0, 1, 2].map(|k| ((high[k] - low[k]) / CELL).ceil().max(1.) as usize);
         let deep = crate::util::par::indices(size[0] * size[1] * size[2], |i| {

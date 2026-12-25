@@ -593,6 +593,8 @@ fn trace(
         key.sort();
         groups.entry(key).or_insert_with(Vec::new).push([a, b]);
     }
+    // Made here, where every core is free to help.
+    timed("mesh", || env.meshed().is_some());
     let mut known = BTreeMap::<_, Vec<Seam>>::new();
     let mut traces = Vec::new();
     let mut junction_errors = 0;

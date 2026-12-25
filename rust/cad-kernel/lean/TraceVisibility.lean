@@ -72,6 +72,14 @@ theorem skew (c k : R) (lower : -1 < c) (upper : c ≤ 1) (weight : 4*k = 1+c) :
   have h₂ := OrderedRing.mul_nonneg p (show 0 ≤ 1+c by grind)
   grind
 
+-- A mesh stands off its source by at most a sag. A point it puts deeper
+-- than that and a radius has the source about it for the whole radius, so
+-- a pose that holds it covers whatever a probe within the radius could show.
+theorem held (mesh source sag radius reach there : R)
+    (stands : source ≤ mesh + sag) (deep : mesh < -(radius + sag))
+    (near : reach ≤ radius) (lipschitz : there ≤ source + reach) :
+    there < 0 := by grind
+
 -- In the overlap of two swept components, crossing the two outward
 -- sheets in succession takes the degree from two to one to zero.
 -- Count the distant events backwards starting from the exterior.

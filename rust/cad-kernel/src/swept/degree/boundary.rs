@@ -332,6 +332,10 @@ impl Envelope<'_> {
         {
             return Ok(Some(seam));
         }
+        // What is ahead can already hold everything the probes would see.
+        if self.within(point, d, 10. * eps, &forward) {
+            return Ok(None);
+        }
         for _ in 0..3 {
             let across = scale(cross(d, tangent), eps * cosine);
             let mut masks = [0u8; 2];
