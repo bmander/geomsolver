@@ -742,6 +742,7 @@ component Boss() {{
   body := solid(std.solids.Prism(d.f, from: 0mm, to: 3mm))
   in std.front {{ z := point hint((26, 2)) }}
   z in boundary(body.rim.side)
+  z distance(2mm, along: v) std.front.origin
 }}
 left := Boss()
 right := Boss() mirrored(side)

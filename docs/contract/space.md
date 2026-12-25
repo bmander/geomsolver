@@ -59,7 +59,7 @@ rows; no plane–plane angle yet); `fix(origin == (x, y, z)) P`. A plane's child
 `hint(dir: up)` an axis, a line `p1`→`p2` in space, `P.n`; `turn: θ, about: g` turns it
 (`KidSeed::dir`, `syntax::DirRef`; `Deferred::Dir`, `entities::direction_of`, read again after
 `views::place` where it reads what that places, `crosses_views`); never written back. The loft
-station `std.stations.OnLine` seeds `n` so (drafted in `docs/lofts/l0/stations/lofts.sv`);
+station `std.stations.On` seeds `n` so (drafted in `docs/lofts/l0/stations/lofts.sv`);
 `tests/seeds.rs` is the gate.
 An origin already on one axis is placed in fewer rows than three (`P.origin coincident
 std.front`), or the structural count sees a redundancy. W113 warns of two planes lying on one
@@ -278,14 +278,18 @@ Lowering is a representation, never a meaning: the solutions are the same either
 `AxisE { d, a }`: a unit direction (`axis_unit`, intrinsic, held like `quat_unit` when `fix`
 holds all three) and the point nearest the origin (`axis_foot`, `a·d = 0`, intrinsic too).
 **Where it stands is an unknown only where something says so** (#87, `Sketch::placed_axes`): a
-relation that reads it (`CKind::place_slots`: `PointOnAxis`, `AxisCoincident`, `PlaneAxis`), or a
+relation that reads it (`CKind::place_slots`: `PointOnAxis`, `PointAxisDistance`, `AxisCoincident`, `PlaneAxis`), or a
 `fix` of any of its three numbers — `fix(origin == (x, y, z)) t`, and std's axes. Of any other axis
 the place is no unknown (`Sketch::free_mask`) and its foot compiles no row (`Constraint::rows_in`),
 so an axis read only as a direction counts two freedoms and not four. It is read off the drawing
 each time and kept nowhere: `Param::fixed` of a place says a hold was stated, and nothing else. A
 part of the drawing asked about alone keeps the rest of the statements carried
 (`Sketch::keep_rows`), so what they place is still placed (`tests/axis.rs`, `tests/bare_plane.rs`). `t coincident s` between axes is `AxisCoincident` (4 rows, either sense); `l coincident t`, a
-line on an axis, is `LineOnAxis` (both ends, 4 rows, places the axis); `p symmetry(t) q`, the
+line on an axis, is `LineOnAxis` (both ends, 4 rows, places the axis); `p distance(d) t` is
+`PointAxisDistance` ([0.323], #904 B1), `PointLine3`'s magnitude over the axis's place and direction,
+in space whatever the point is drawn in, and it places the axis
+(`axis::a_point_stands_a_distance_from_an_axis`, `a_distance_from_an_axis_places_it`);
+`p symmetry(t) q`, the
 mirror in an axis (Solvent [0.220]), is `SymmetricAxis` — `program::relations::settle` takes
 `Symmetric` there when the parenthesised entity is an axis — the half turn about its line,
 `symmetric3`'s three rows over the axis's place and direction rather than a line's ends

@@ -526,7 +526,7 @@ fn a_cube_trimmed_by_its_midsphere_is_built_exactly() {
 /// and area within a part in 1e12, written and meshed closed.
 #[test]
 fn a_groin_vault_is_built_exactly() {
-    use crate::common::{close,dof,solid_named,solved};
+    use crate::common::{dof,solid_named,solved};
     let e = fixtures::example("groin_vault.sv").unwrap();
     let sk = solved(&e);
     assert_eq!(dof(&mut sk.clone()),0);

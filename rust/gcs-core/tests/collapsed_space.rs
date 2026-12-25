@@ -44,6 +44,35 @@ fn a_line_held_at_a_point_is_not_square_in_space() {
     }
 }
 
+/// **Nor does it lie along another** (#904 B5): `la coincident lb` across views (`LineOnLine3`)
+/// reads its first line's direction, so a line held at a point *of* `lb`, where nothing else
+/// fights, ends `COLLAPSED` with the relation named.  Written second its ends are held to `lb`,
+/// which has a direction, and are on it: no row holds for want of one.  With a length it lies
+/// along `lb` either way.
+#[test]
+fn a_line_held_at_a_point_is_not_along_another_in_space() {
+    let drawn = |second: &str| format!("unit mm\nuse std\n\
+        in std.side {{\n  lb := line(hint((0, 0)), hint((0, 10)))\n  fix((0, 0)) lb.p1\n  \
+        fix((0, 10)) lb.p2\n}}\nin std.front {{\n  la := line(hint((0, 4)), hint((1, 6)))\n  \
+        fix((0, 4)) la.p1\n  {second}\n}}\n");
+    for (stmt, ends) in [("la coincident lb", false), ("la coincident lb", true),
+                         ("lb coincident la", true)] {
+        let mut e = read(&format!("{}{stmt}\n", drawn(if ends { "length(3mm) la" }
+                                                      else { "la.p2 coincident la.p1" })));
+        assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::LineOnLine3), "{stmt}");
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+        if ends {
+            assert!(r.success && d.collapsed.is_empty(), "{stmt}: {r:?} {d:?}");
+        } else {
+            assert!(!r.success && r.status == COLLAPSED, "{stmt}: {r:?}");
+            assert_eq!(d.collapsed.len(), 1, "{stmt}: {d:?}");
+        }
+    }
+    let mut e = read(&format!("{}lb coincident la\n", drawn("la.p2 coincident la.p1")));
+    assert!(solve(&mut e.sketch, SolveOpts::default()).success);
+}
+
 /// The controls: a line of the front view with a length, one end held, square to the side
 /// view's line and along a vertical one, solves as it did, nothing collapsed.
 #[test]
