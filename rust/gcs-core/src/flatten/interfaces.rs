@@ -36,6 +36,29 @@ pub(super) enum Member {
     Group(Option<Rc<Shape>>),
 }
 
+impl Shape {
+    /// The shape its member `name` has, a group of an interface's.
+    pub fn group(&self, name: &str) -> Option<Rc<Shape>> {
+        self.members.iter().find_map(|(n, m)| match m {
+            Member::Group(Some(s)) if n == name => Some(s.clone()),
+            _ => None,
+        })
+    }
+
+    /// The path of every number it asks for, its groups' of an interface's own among them.
+    pub fn numbers(&self, under: &str, out: &mut std::collections::BTreeSet<String>) {
+        for (name, m) in &self.members {
+            match m {
+                Member::Number(_) => {
+                    out.insert(format!("{under}{name}"));
+                }
+                Member::Group(Some(s)) => s.numbers(&format!("{under}{name}."), out),
+                Member::Entity(_) | Member::Set | Member::Group(None) => {}
+            }
+        }
+    }
+}
+
 impl Member {
     /// What a member of this kind is called where it is missing or wrong: `a line`, `a Length`.
     fn a(&self) -> String {

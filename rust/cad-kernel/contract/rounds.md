@@ -125,11 +125,13 @@ cubics both ways, the arc fitted and every stretch doubled from 64, was 257 × 6
 
 **Gate:** `brep::a_rounds_piece_gives_its_canals_contacts`,
 `family_rounds::a_rounds_piece_gives_its_contact_with_a_sheet`,
-`family_rounds::a_smooth_creases_piece_gives_its_contact_with_a_sheet`.
+`family_rounds::a_smooth_creases_piece_gives_its_contact_with_a_sheet`,
+`family_rounds::a_smooth_creases_piece_gives_where_its_canal_crosses_a_side_past_it`.
 
 **A round's piece gives the Booleans its contacts** (`fillet::canal_given`, `Brep::given`): the
-canal touches each face it rounds along its contact and meets that face's surface nowhere else — the
-ball lies on one side of the surface where it touches it, every section an arc of the ball — so the
+canal touches each face it rounds along its contact and, rolling on that face all along, meets its
+surface nowhere else — the ball lies on one side of the surface where it touches it, every section
+an arc of the ball — so the
 piece carries each contact as the canal's whole meeting with the face's surface (a
 `topo::Given`), where that surface is analytic or a drafted curve's side, or where the contact lies
 on it all along, read at the contact's knots and thrice between (`lies_on`): a sheet the run is
@@ -138,7 +140,13 @@ transom, splines and lines swept straight, against the round of its side was sea
 two touch a hundredth of a millimetre at a time, minutes on end or not at all by the last digits of
 its walls. A canal rolled along a smooth crease (`smooth::roll_on`) gives its contact with each
 face it runs along the same way, a stretch of the contact a face, a sheet's as a plane's: a
-gunwale's rim round a hull's sheets was refused for the one it had not given. Every arrangement lays its operands' given
+gunwale's rim round a hull's sheets was refused for the one it had not given. A side going on
+tangent from one face into another takes the ball off the first's surface, and that surface, going
+on past the seam, may run into the ball where the second bends away from it: there the canal crosses
+it, and the meeting given is the contact and those crossings (`fillet::past::crossed`), each a cubic
+within half the tolerance of both from the seam to where the canal's boundary crosses the
+surface; where a section crosses it twice, that surface's meeting is not given and is searched as any
+other is. Every arrangement lays its operands' given
 meetings with no search (`arrange_phases`), and its result, a trim's and a split's cells hand them
 on while a face of theirs still lies on the canal (`boolean::given_on`), as `glued` and `Brep::join`
 do, and `Brep::moved` and `Brep::reflected` carry them with the faces (an affine image's are
@@ -439,7 +447,9 @@ rolled 57 on to a cap 20 into the bow).
 
 **Gate:** `seams_apart::a_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
 `seams_apart::a_notch_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
-`seams_apart::a_foot_whose_crease_runs_up_a_housings_seam_is_rounded`.
+`seams_apart::a_foot_whose_crease_runs_up_a_housings_seam_is_rounded`,
+`seams_apart::a_closed_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
+`seams_apart::a_closed_foot_whose_ball_runs_off_the_body_is_refused`.
 
 **Where four faces of a side meet tangent at a point beside a crease, the crease may pass it on one
 side and the ball's contact on the other** (#948 item 4): a housing's wall, the round of its upright
@@ -457,8 +467,43 @@ run on past the cut.
 `roll_on` builds a crease this way where a face cuts it off at both ends: first where the ball
 stands on another face than the crease's own over an end — rolled on the crease's own there, the
 ball ran on a surface past its face's edge, and what it added was 0.8% too much with nothing said —
-and otherwise where the crease's own construction refuses it. **Not built this way:** a crease that
-closes or comes to nothing, a side in pieces of one surface, a contact crossing a seam past an end's
+and otherwise where the crease's own construction refuses it.
+
+**A crease that closes round a loop is walked from over the middle of its first edge back to there**
+(a pin square out of the wall, its foot's contact alone reaching round the corner): its canal is
+seamed where it starts, with no cap; a side of one face is a ring between the crease and the
+contact; and on a side of several, a loop that lies within another on one face is a hole in it.
+It is walked so first where the ball stands on another face than the crease's own over the middle of
+one of its edges: rolled on the crease's own, the pin's foot was 1.7% too much with nothing said.
+**Whatever built it is held to the body** (`smooth::on_body`): nothing is cut off a loop, so its
+contacts lie on the body's faces all the way round (or, a convex one's, over a hole in them, below),
+or the round is refused — a ball reaching below
+the wall's foot, or a crease that touches a seam without crossing it, whose contact went on over the
+wall's surface run on past the seam (a hole's rim there 3% too small).
+
+**A smooth concave crease's round lies on faces that are there** (`smooth::over_no_edge`, #948): an edge of a
+side's faces, no tangent seam, that runs into the strip between the crease and a contact is a face
+ending under the ball, and refused as such, whichever construction built the piece — a pocket in the
+wall beside a boss's foot was rolled over as if the wall were whole. Read between the
+crease's two ends alone, and of no edge of a face it ends at: past them the ball rolls on for what
+cuts it off to take, off the body's own end where a face meets the run at a shallow crease. Gate:
+`seams_apart::a_pocket_under_the_ball_between_its_creases_ends_is_refused`.
+
+**Such a crease convex and open, its round over a hole in its side is the edge rounded and then
+bored** (#948; Benchy's hawse holes through its well's rim): it takes material off, and over the hole
+there is none to take. **A crease whose contact crosses no seam apart from it refuses the same
+hole**, a plain straight edge among them, the ball having no wall to touch (`holds_ball`). The
+difference is known, and a refusal the side it errs on. Gate:
+`rolled_on_seams::an_open_convex_rim_rolled_over_a_hole_in_its_side_is_the_rim_rounded_and_then_bored`.
+
+**One that closes round a loop may leave the body over a hole alone** (`smooth::filled`, #948): a
+contact off the body's faces stands, in the open, inside a loop of a face of its side that runs the
+other way round than the face's outline, does not go round the surface, and falls into the material
+at every edge. A wall that ended (a slot cut on down through the foot), a boss's foot, a post
+standing in the hole and a surface run on past a seam are none of these, and are refused as before.
+Gate: `rolled_on_seams::a_closed_convex_rim_rolled_over_a_hole_in_its_side_is_the_rim_rounded_and_then_bored`.
+
+**Not built this way:** a crease that comes to nothing, or touches a seam without crossing it, a side in pieces of one surface, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before.
 
 **A crease may run up a seam itself to that point** (the boss's side in line with the wall's edge):
@@ -502,11 +547,14 @@ the ball, integrated apart from the kernel.
 
 ## A lowered chain that crosses itself is unioned there
 
-**Gate:** `run_ends::a_chain_of_runs_crossing_itself_is_their_union`.
+**Gate:** `run_ends::a_chain_of_runs_crossing_itself_is_their_union`,
+`run_ends::two_runs_either_side_of_a_short_one_are_unioned_where_they_cross`.
 
 **A piece is glued to its chain only where it crosses no piece the chain holds** (`recipe`'s
-`crosses`: other than one it is joined to, or one joined to the same piece); one that does starts a
-chain of its own, unioned with the first. A chain is glued at shared sections alone, so one coming
+`crosses`: other than one it is joined to, or one joined to the same corner's or rolled piece, each
+in its own section of it); one that does starts a chain of its own, unioned with the first. Two
+runs joined to one run are read against each other: where it is shorter than their sections are
+deep nothing keeps them apart, and a plate's long sides' rounds meet past its short end's. A chain is glued at shared sections alone, so one coming
 back through itself lay twice over what the two share, no solid: the rims of a boat's well, a
 corner's ball each side of its ramp's foot and none where they cross at the stem.
 
@@ -531,7 +579,8 @@ rolled round the loop takes as much as it takes from the pocket cut whole, to 1e
 **Gate:** `run_ends::a_rim_rounded_to_a_spline_wall_is_its_closed_form`,
 `run_ends::a_rim_rounded_to_a_sheet_is_its_closed_form`,
 `run_ends::an_inside_edge_ending_on_a_spline_wall_is_its_closed_form`,
-`run_ends::an_inside_edge_ending_on_a_sheet_is_its_closed_form`.
+`run_ends::an_inside_edge_ending_on_a_sheet_is_its_closed_form`,
+`brep_offset::a_round_ending_on_a_sheets_offset_is_cut_off_at_it`.
 
 **A run that ends on a face whose surface bounds no solid in closed form** (#1154 item 1): a spline
 extrusion, a sheet, an offset. A plane's half-space or a cylinder's, a cone's or a sphere's solid
@@ -557,7 +606,14 @@ half its size either way, and laid as one face — on the swept surface itself, 
 the net's. The piece is split by it (`boolean::split`), and the cells on the run's side of its
 normal are kept. The gates check this against closed forms: an L's inside edge ending on the same
 spline wall, and ending on the same bicubic sheet, each the corner the round fills integrated out
-to the wall, to 1e-9. Any other surface still cuts nothing off ("cuts nothing off yet").
+to the wall, to 1e-9. **A sheet's offset** (a hull's inside, drawn in by its shell) cuts a run off as
+the sheet does, the sheet's net laid the offset's distance off it (`sheet_net` says how far), and
+the end it leaves is one surface with the wall it ended at (`ssi::same_within`: two offsets of one
+net as far off it). A face with no name is no piece of another with none (`end_at`): a body's
+unnamed walls were read as one face, and a round between two of them as ending on its own side.
+`brep_offset::a_round_ending_on_a_sheets_offset_is_cut_off_at_it`, against the closed form of the
+corner between a plane and a parabola's parallel. Any other surface still cuts nothing off ("cuts
+nothing off yet").
 
 ## A run ending at a shallow crease is carried on until its section clears the face, and never further than its spine
 

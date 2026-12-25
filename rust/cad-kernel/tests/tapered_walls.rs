@@ -142,3 +142,34 @@ fn a_section_closed_otherwise_is_refused() {
     let apart = loft(&waist(4.,0.),&waist(0.,12.)).unwrap_err().to_string();
     assert!(apart.contains("into parts apart from each other"),"{apart}");
 }
+
+/// **Curved sides that close on each other are refused by name**: a quarter ring thinned to nothing at
+/// 12, its inner arc run out to its outer one.
+#[test]
+fn a_ring_thinned_to_an_arc_is_refused() {
+    let stations = Arc::new(Stations::new(vec![[0.,1.]],vec![NODES.map(|t| (t+1.)/2.)]).unwrap());
+    let build = |thin: f64| {
+        // the numbers of each side at `s`, the inner radius running from 6 to `thin`
+        let side = |k: usize,s: f64| -> Vec<f64> {
+            let (z,out,inner) = (12.*s,10.,6.+(thin-6.)*s);
+            match k {
+                0 => vec![0.,0.,z,out,0.,0.,0.,out,0.,PI/2.],
+                1 => vec![0.,out,z,0.,inner,z],
+                2 => vec![0.,0.,z,0.,inner,0.,inner,0.,0.,PI/2.],
+                _ => vec![inner,0.,z,out,0.,z],
+            }
+        };
+        let walls = ["outer","up","inner","down"].iter().enumerate().map(|(k,name)| {
+            let run = if k%2 == 0 { Run::Round } else { Run::Line };
+            let nodes = stations.at[0].iter().map(|&s| side(k,s)).collect();
+            Wall {sheet:Arc::new(Sheet::new(run,stations.clone(),nodes,false).unwrap()),name:name.to_string()}
+        }).collect();
+        cad_kernel::family(&[walls],1e-9,None)
+    };
+    // left a millimetre wide it is built: π/4 · 12 (100 − (36 + 54 + 81)/3)
+    let open = build(9.).unwrap();
+    open.check(tolerance(open.size())).unwrap();
+    near(volume(&open),PI/4.*12.*(100.-57.),"the ring left open");
+    let said = build(10.).unwrap_err().to_string();
+    assert!(said.contains("`outer`") && said.contains("`inner`") && said.contains("curved: only straight sides close in one edge"),"{said}");
+}

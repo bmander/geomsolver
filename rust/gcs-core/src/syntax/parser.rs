@@ -89,9 +89,6 @@ struct P<'a> {
     /// The rates read in a relation's parentheses (#645), `angle(rate(m over u), l)`: handed to
     /// the relation as its operands' are.
     arg_rates: Vec<crate::syntax::RateOf>,
-    /// How many face families have been read: the next one's instance is keyed by it (`#f0`,
-    /// `#f1`), not by where it stands, so an edit that moves it keeps its name.
-    families: u32,
     /// The operand of a `solid(…)` written in place (#737), hoisted before the declaration is
     /// read (`statements::hoist_in_place`, where `next_id` is in hand) and taken by the
     /// declaration's child parser when it reaches the token the operand stood at (#745).
@@ -165,7 +162,6 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
         in_preview: false,
         in_in: 0,
         arg_rates: Vec::new(),
-        families: 0,
         hoisted: None,
         faces: None,
         in_place: Vec::new(),
@@ -264,7 +260,6 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         in_preview: false,
         in_in: 0,
         arg_rates: Vec::new(),
-        families: 0,
         hoisted: None,
         faces: None,
         in_place: Vec::new(),
@@ -387,6 +382,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         module: None,
         set: None,
         symmetric: Vec::new(),
+        number: None,
     });
     let errs = std::mem::take(&mut st.errs);
     (p, errs)
@@ -700,13 +696,13 @@ impl<'a> P<'a> {
     }
 
     /// The source from here up to what ends it outside every bracket — `stop`, a closing bracket
-    /// or the line's end (`words::level_end`) — as written, trimmed; `what` is said where nothing
-    /// is written.
+    /// (a brace as well, where a block written on one line ends) or the line's end
+    /// (`words::level_end`) — as written, trimmed; `what` is said where nothing is written.
     pub(super) fn raw_until(&mut self, stop: impl Fn(&Tok) -> bool, what: &str)
         -> Option<(String, Span)> {
         let from = self.here().lo as usize;
         // a scan begun past the tokens ends where it began
-        self.i = level_end(&self.t, self.i, self.t.len(), Brackets::Expr, stop).max(self.i);
+        self.i = level_end(&self.t, self.i, self.t.len(), Brackets::All, stop).max(self.i);
         let text = self.text_from(from).trim().to_string();
         if text.is_empty() {
             self.fail(what);

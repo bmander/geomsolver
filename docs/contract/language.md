@@ -19,7 +19,8 @@ is its component's `preview` block (the plate's in `vtwin/components/frame.sv`);
 has a top-level `.sv`. Each of the engine's part files (`engine/*.sv` but its table) previews its
 part about the world's origin as `engine.sv` places it, solid included (`tests/engine.rs`).
 Source edits add geometry inside the preview, reusable definitions outside.
-Hosts look for modules beside the model, then its ancestors, then the library.
+Hosts look for modules beside the model, then its ancestors, then the library, however the
+model's path is spelled (architecture.md, **CLI**).
 `web/tools/copy-examples.js` packages sources for static hosts; live files override them.
 
 **Nothing is imported bare unless the `use` names it (Solvent §14.4, [0.30], [0.48], #94):** a
@@ -440,6 +441,21 @@ by `perpendicular`, a component's `std.z` its frame's, a line drawn as the direc
 a line seeded leaning read where it solves, a turned face that changes no block said nothing of,
 and a pin seeded off its plate whose `not (g meets f) and f parallel std.z` turns where it solves).
 
+**A point on a face ([0.291], #993).** `p in a`, `p` a drawn point and `a` a face a block runs
+over, holds where `p` is on `a`: the notation of sets, asked, and the way a face with no name to
+write — one of a body a file gives — is chosen.  It is `Cond::In`, told from a face among named
+ones by what its left names (`values::decide`, `Names::through`: a face there is still asked among
+the others), and it is read as a direction is: the point's place drawn where the faces are named
+(`flatten::Drawn::Point`, in `Directions`), the face in the layer the block's use stands in
+(`Layered::faces`), a `Truth::Read` (`FaceRead::Through`), decided again where the drawing solves,
+and E080 where it still turns.  On is within `ON_FACE`, 1e-5, of the body's size of the face, edges
+its own (`ListedFaces::through`): the figures a report prints a place to, so a point copied off
+`--where` is on its face; a point on an edge is on both its faces, and a statement that means one
+says so with another condition.  **A selection of nothing is said**: a point on none of the faces a
+statement asked it of, where the drawing is solved, is **W122** there, with how far the nearest is
+(`at_solve::off_every_face`) — never where a block was made by it (`p not in a`), nor where a face
+is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.
+
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
 to, and stops every body (`Walk::overflowed`); the elaborator builds nothing of the expansion
@@ -550,6 +566,14 @@ judged over the compiled structure of those rows (`System::structure`,
   — a lift only where nothing else built is — and a plane's says to build it over axes of its own
   held to what they run along (#819).
 
+  **Two rows of the language's own are counted only where the statements leave open what they
+  find** ([0.271], `parts::stands_over`): a placed instance's frame held square (`Chart::square`),
+  which `part.std.top aligned std.top` states already, and the third row of a control point of a
+  sheet's curve drawn in a plane (`rail := skin at v`), which says that the curve lies there.
+  Each was a false E109, the first on every part placed by two of its axes inside a component.
+  Gates: `parts::a_part_placed_by_two_axes_in_a_component_states_nothing_twice`,
+  `sheets_over_curves::a_component_draws_a_sheets_curve_in_a_plane_of_its_own`.
+
 Each fault is said once a definition and statement (`said`, keyed by the statement and not its
 text, which differs by instance), against the first instance it is found in.  **Innermost first**
 (#819): the rows an inner part's matching leaves unmatched are said there and are no rows of the
@@ -620,6 +644,19 @@ names the interface, and nothing handed on carries more. A member missing at the
 reads silenced (`read_through`); a relation reading one is not stated. Text faults are
 `interfaces::check` (E071/E001/E101/E003). `hypoid.sv`'s `Gear`, `Trace`, `BlankDesign`;
 `tests/interfaces.rs` is the gate.
+
+**`private` (§13.3)** says who may name a member, never what an instance may read of its arguments
+([0.272], #1392). `Walk::private_names` keys each private member by its absolute name to the
+component it is private to, and `Lookup::private` judges a reference by **each name it goes
+through**, as `Lookup::named` resolves it: where a name is an alias (a formal, a group's member, a
+block's variable) the reader is handed what it stands for, judged where that was written
+(`check_aliases`), and answers past it for the names it reads itself (`Scope::shut`). So
+`Tip({o: o})` hands on a private `o`, a layout handed on keeps its private members, and `t.row.q` is
+E101 outside `row`'s component whatever `q` is. A reference the walk writes itself to a name it has
+found (a group written in place, a symmetric family's first instance, a face a block walks, a
+frame's datums) is read in `Scope::absolute`, which no reader answers for (`Scope::found`): never
+the document's root standing in for one. A message says a hidden key by `keys::said`.
+`tests/private_arguments.rs` is the gate.
 
 **Closed components:** model dependencies enter through arguments. Definitions and built-ins stay
 callable. **A definition's standard datums are those of the frame it stands in** ([0.167], #524):
@@ -821,9 +858,17 @@ the component's file (the root's worked out so far, where the call is the root's
 component the root's), and the body's own numbers it reads in turn, which hide those
 constants.  A number that does not work out — one over an unknown not affine, one reading what
 the body cannot reach — is E103 where it is read, naming the component and why; the body says
-its own fault where it is walked.  It is recorded in `Expansion::values` by the instance's walk,
-not the reader's.  `tests/instance_numbers.rs` is the gate
+its own fault where it is walked.  **One read through a group the instance is handed on
+as** ([0.281], #1056) is a definition of the body writing the calls too: `Walk::handed_reads` asks
+of each call what its component's body reads past the group formal (`Walk::group_reads`: written,
+through a name for it, handed on to a component in turn, or asked for by the formal's interface),
+and each path that names a number of the instance (`offers`) is worked out for the argument, where
+it is said if it is not.  A number of the taker read from outside waits for those it reads so
+(`Walk::member_reads`) and no other, so `Post(w: g.lift)` beside `g := G(p)` is no cycle.  It is
+recorded in `Expansion::values` by the instance's walk, not the reader's.  `tests/instance_numbers.rs` is the gate
 (`a_number_a_body_defines_is_read_from_outside_it`,
+`an_instance_handed_on_as_a_group_carries_the_numbers_its_body_defines`,
+`a_number_worked_out_from_an_instance_handed_on_is_read_from_outside`,
 `what_a_call_reads_is_worked_out_before_its_numbers_are_read`,
 `a_path_reads_through_instances_nested_in_one`,
 `a_modules_component_is_read_from_the_document_that_calls_it`).
@@ -864,7 +909,10 @@ out a datum itself (`od := {at: std.top, …}`) or a plane an instance of the bo
 joined only by its side, abutting a shoulder, is placed by its frame.  A plane only, as a port's
 frame is: the hypoid pair's `gear_member := {ax: gear_cone.ax, …}` hands out an axis and is no port
 (`a_part_joined_only_by_a_side_it_frames_from_its_datums_stands_in_a_frame_of_its_own`). The ports,
-mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`); `tests/ports.rs`
+mates and catalogues are Solvent (`std.ports`, `std.bearings`, `std.retaining`, `std.keys`,
+`std.splines`,
+`std.threads`, `std.seals`), a
+catalogue's row in only where two sources of its standard agree on it; `tests/ports.rs`
 is the gate, and `shaft_drive/drive.sv` the experiment the plan names.  **A port's frame is stated over
 its `u` and `v`, never its normal** (`std.ports`' `FrameOn`, `seats_in`, `abuts`): `views::place`
 reads a plane's normal off its axes and never solves for it, so a statement over a normal leaves
@@ -1031,7 +1079,7 @@ before ports 0.9 s to 0.4 s.
   (`std`: `std.StandardDatums`, `std.FrameDatums`, `std.Turned`), in the Makefile's `RUST_SRC`,
   and **the rest of it is modules under `std`** ([0.195]), `rust/lib/std/*.sv`, each linked by its
   own `use` and nothing more: `std.place` (the placement words), `std.shapes`, `std.sets`,
-  `std.rounds`, `std.panels`, `std.stations`, `std.motion` and ([0.199]) `std.solids`.  No name
+  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids` and ([0.283]) `std.gears`.  No name
   is defined in two of them, and `library::home(under, name)` says which module under a path
   defines a name, by what a `use` may import (`program::defines`), over the library linked once
   and kept — read only to word a refusal: `std.Sphere` (`resolve_named`), `use std (horizontal)`

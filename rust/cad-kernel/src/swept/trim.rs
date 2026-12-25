@@ -116,8 +116,9 @@ pub enum Reach {
     Turned { o: V,z: V,inner: f64,r: f64,span: [f64;2],lean: [f64;2] },
     /// **One sector of that cylinder (or ring)**: the part between the half-planes through its axis
     /// at `from` and `from + pitch` radians about `z` from the unit `x` square to it — where a sweep
-    /// a turn about the axis carries onto itself `count` times is wanted one copy at a time, its
-    /// sides standing where the sweep is not.
+    /// a turn about the axis carries onto itself `count` times is wanted one copy at a time: its
+    /// sides standing where the sweep is not, or, where the copies overlap, across their walls, each
+    /// side the other turned a pitch.
     Sector { o: V,z: V,x: V,inner: f64,r: f64,span: [f64;2],lean: [f64;2],from: f64,pitch: f64 },
     /// **The ball of radius `r` about `o`, less the ball of radius `inner`** (#1040): a motion that
     /// holds `o` still — two turns about axes meeting there, a bevel pair's — keeps every point's

@@ -274,7 +274,9 @@ stated tolerance (0.01 mm when no length follows; a bare number is in the docume
 `mm`, `cm`, `m`, `in`, `thou` name their own; it is a physical length, so a document in inches is
 held to the same 10 µm). Without it every export keeps the gross bars and is byte-identical to
 phase 2: the corpus's goldens and recorded volumes are of that export, and a finer fit costs time
-nobody asked for. Asking for a tolerance is what exporting for fabrication means. Every bar is
+nobody asked for. Asking for a tolerance is what exporting for fabrication means. (Since #699 a file
+of a swept body is held to 10 µm unasked, `brep::export::held_to`; a build that writes none keeps the
+gross bars.) Every bar is
 stated once, in `solid::export::Tolerance`:
 
 - **Distance:** a fitted sheet within `tol/2` of every withheld contact (the fit share); the STL's

@@ -40,10 +40,11 @@ impl Interval {
         let midpoint = self.midpoint();
         (midpoint - self.lower).max(self.upper - midpoint)
     }
-    fn at_least(self, gap: f64) -> Option<bool> {
-        if self.upper < gap {
+    /// Whether every length in it is `gap` or more, or every one less, `gap` met to `slack` under.
+    fn at_least(self, gap: f64, slack: f64) -> Option<bool> {
+        if self.upper < gap - slack {
             Some(false)
-        } else if self.lower > gap || (self.lower == self.upper && self.lower == gap) {
+        } else if self.lower >= gap - slack {
             Some(true)
         } else {
             None
@@ -102,10 +103,22 @@ pub struct GeometricEvidence {
     pub(super) predicate: Predicate,
     pub(super) measurement: Measurement,
     pub(super) nearest: Option<Nearest>,
+    /// How far under the spacing asked a measurement still meets it (`clear::slack`).
+    pub(super) slack: f64,
+    /// Where the faceting left it undecided: how near the surfaces it was read again (`finer`), or
+    /// why it could not be.
+    pub(super) finer: Option<Result<f64, String>>,
 }
 impl GeometricEvidence {
+    /// Whether it was read again finer near the closest approach, the faceting having left it
+    /// undecided (#904 A17): how far what was read may stand from the two surfaces, together, or
+    /// why neither could be read finer.  `None` where the faceting decided it.
+    pub fn finer(&self) -> Option<Result<f64, &str>> {
+        self.finer.as_ref().map(|r| r.as_ref().map(|e| *e).map_err(String::as_str))
+    }
     pub fn predicate_name(&self) -> &'static str {
         match self.requirement {
+            _ if self.requirement.pressed().is_some() => "depth",
             SolidRequirement::Clear { .. } => "disjointness",
             _ => "containment",
         }
@@ -116,8 +129,17 @@ impl GeometricEvidence {
     pub fn measurement(&self) -> &Measurement {
         &self.measurement
     }
+    /// What was measured: the middle of where it may lie, or, of a clearance below none, the
+    /// deepest point found, no point being less deep than that and the deepest maybe deeper.
     pub fn measured(&self) -> Option<f64> {
-        self.measurement.interval().map(Interval::midpoint)
+        let read = if self.requirement.pressed().is_some() { Interval::upper } else { Interval::midpoint };
+        self.measurement.interval().map(read)
+    }
+    /// How far what was measured may be off.
+    pub fn tolerance(&self) -> Option<f64> {
+        let (i, at) = (self.measurement.interval()?, self.measured()?);
+        let midpoint = i.midpoint();
+        Some(if at == midpoint { i.uncertainty() } else { (at - i.lower()).max(i.upper() - at) })
     }
     /// Where it was measured, and between which faces.
     pub fn nearest(&self) -> Option<&Nearest> {
@@ -137,7 +159,11 @@ impl GeometricEvidence {
         let required = self.predicate.holds();
         let spacing = match self.requirement.gap() {
             None => Some(true),
-            Some(gap) => self.measurement.interval().and_then(|i| i.at_least(gap.value())),
+            // decided as it is read (`pressed`)
+            Some(_) if self.requirement.pressed().is_some() => Some(true),
+            Some(gap) => {
+                self.measurement.interval().and_then(|i| i.at_least(gap.value(), self.slack))
+            }
         };
         match (required, spacing) {
             (Some(false), _) | (_, Some(false)) => Some(false),
@@ -172,10 +198,10 @@ impl Verdict {
         self.evidence.as_ref().ok().map(|e| &e.measurement)
     }
     pub fn measured(&self) -> Option<f64> {
-        self.measurement()?.interval().map(Interval::midpoint)
+        self.evidence.as_ref().ok()?.measured()
     }
     pub fn tolerance(&self) -> Option<f64> {
-        self.measurement()?.interval().map(Interval::uncertainty)
+        self.evidence.as_ref().ok()?.tolerance()
     }
     pub(crate) fn into_evidence(self) -> Result<GeometricEvidence, String> {
         self.evidence

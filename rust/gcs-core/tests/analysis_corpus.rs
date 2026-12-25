@@ -13,6 +13,7 @@ use gcs_core::model::{
 };
 use gcs_core::program::Elaborated;
 use gcs_core::units::Dim;
+use gcs_core::brep::geom::V;
 use std::f64::consts::PI;
 
 use crate::common::{at, ent};
@@ -65,13 +66,14 @@ macro_rules! case {
     };
 }
 
-pub const CASES: [Case; 10] = [
+pub const CASES: [Case; 11] = [
     case!(cantilever, "beam", Solid, (6.0, 0)),
     case!(column, "strut", Solid, (4.0, 0)),
     case!(lame, "tube", Solid, (3.0, 72)),
     case!(kirsch, "plate", Plane, (8.0, 180)),
     case!(plate_modes, "plate", Solid, (20.0, 0)),
     case!(nafems_le1, "membrane", Plane, (40.0, 120)),
+    case!(nafems_le10, "plate", Solid, (100.0, 72)),
     case!(nafems_fv32, "membrane", Plane, (150.0, 0)),
     case!(cantilever_frame, "arm", Frame, (0.0, 0)),
     case!(column_frame, "strut", Frame, (0.0, 0)),
@@ -321,7 +323,33 @@ fn nafems_le1(case: &Case, e: &Elaborated) -> Vec<Answer> {
     assert!((load(e, "le1", LoadKind::Pressure) + pull).abs() < 1e-9 * pull, "pulled outward");
     let target = from_si(e, closed::LE1_SYY_D, Dim::PRESSURE);
     let safety = property(case, e, Property::Yield) / target;
-    vec![answer("le1", Output::Safety, None, safety, about(0.03), EXACT)]
+    vec![answer("le1", Output::Safety, None, safety, about(0.03), EXACT),
+         answer("le1", Output::Stress, None, target, about(0.03), EXACT)]
+}
+
+/// The thick plate: LE1's ellipses, its thickness and its pressure the benchmark's, D on the
+/// pressed face, and the waist its outer wall is held along at half its depth.
+fn nafems_le10(case: &Case, e: &Elaborated) -> Vec<Answer> {
+    let x = exact(case, e);
+    let length = |v: f64| from_si(e, v, Dim::LENGTH);
+    let [dx, thickness, dz] = extent(&x);
+    let [(a, b), (c, d)] = closed::LE1_ELLIPSES;
+    let near = |got: f64, want: f64| (got - length(want)).abs() < 1e-9 * got;
+    assert!(near(dx, c) && near(dz, d) && near(thickness, closed::LE10_THICKNESS));
+    let area = PI / 4.0 * (length(c) * length(d) - length(a) * length(b));
+    assert!((volume(&x) - area * thickness).abs() < 1e-9 * area * thickness, "two exact ellipses");
+    let press = from_si(e, closed::LE10_PRESSURE, Dim::PRESSURE);
+    assert!((load(e, "le10", LoadKind::Pressure) - press).abs() < 1e-9 * press, "pressed");
+    let place = |p: &str| e.sketch.world_point(ent(e, p).i());
+    let at = |p: V, x: f64, y: f64, z: f64| {
+        let want = [length(x), -length(y), length(z)];
+        (0..3).all(|k| (p[k] - want[k]).abs() < 1e-9 * dx)
+    };
+    let t = closed::LE10_THICKNESS;
+    assert!(at(place("d"), a, t, 0.0), "D on the pressed face: {:?}", place("d"));
+    assert!(at(place("e0"), c, t / 2.0, 0.0) && at(place("e3"), 0.0, t / 2.0, d), "the waist");
+    let target = from_si(e, closed::LE10_SYY_D, Dim::PRESSURE);
+    vec![answer("le10", Output::Stress, None, target, about(0.03), EXACT)]
 }
 
 fn nafems_fv32(case: &Case, e: &Elaborated) -> Vec<Answer> {
@@ -409,7 +437,9 @@ fn each_case_claims_its_own_answer() {
                 let w = side * a.reference;
                 got.is_some_and(|g| (g - w).abs() <= a.figures * w.abs())
             };
-            assert!(near(b.lo, a.within[0]) && near(b.hi, a.within[1]),
+            // a bracket about a compression is written from its other side
+            let [lo, hi] = if a.reference < 0.0 { [a.within[1], a.within[0]] } else { a.within };
+            assert!(near(b.lo, lo) && near(b.hi, hi),
                     "{}: {:?} claims [{:?}, {:?}] about {} by {:?}", case.name, a.output, b.lo,
                     b.hi, a.reference, a.within);
             assert!(b.holds(a.reference), "{}: {a:?}", case.name);

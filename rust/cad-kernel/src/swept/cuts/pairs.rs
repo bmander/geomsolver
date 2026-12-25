@@ -134,7 +134,7 @@ impl<'a> Chart<'a> {
             }
         };
         if trivial(self.carrier,w,&z,read,ctx.roll) { return None }
-        let eqs = Eqs {a:self.surface,w,tool:read.brep,path:ctx.swept.path,roll:ctx.roll,inset:0.};
+        let eqs = Eqs {a:self.surface,w,tool:read.brep,path:ctx.swept.path,roll:ctx.roll};
         let (z,x) = pull(&eqs,z,ctx.tol,&|_| Vec::new())?;
         let [lo,hi] = ctx.located[self.face.0].parameter_box(self.face.1);
         if within(&eqs,&z,[lo,hi],read).is_some() || trivial(self.carrier,w,&z,read,ctx.roll) { return None }

@@ -192,10 +192,10 @@ class StepTests(unittest.TestCase):
             step.write_text("old step")
             stl.write_text("old stl")
             result = subprocess.run([str(CLI), str(RUST/"examples/solid_generating_sweep.sv"),
-                "--solid", "removal.body", "--step", str(step), "--stl", str(stl), "--no-diagnose"],
-                text=True, capture_output=True)
+                "--solid", "removal.body", "--step", str(step), "--stl", str(stl), "--no-diagnose",
+                "--kernel", "occt"], text=True, capture_output=True)
             self.assertEqual(result.returncode, 1, result.stdout+result.stderr)
-            self.assertIn("native CAD boundary construction for continuous motion sweeps", result.stderr)
+            self.assertIn("has swept cuts, which only the core's kernel builds", result.stderr)
             self.assertEqual(step.read_text(), "old step")
             self.assertEqual(stl.read_text(), "old stl")
 

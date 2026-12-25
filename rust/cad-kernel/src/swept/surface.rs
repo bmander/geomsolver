@@ -301,7 +301,7 @@ impl RevolvedSurface {
         Ok(RingFrame {center:add(self.origin,scale(self.axis,axial)),radius,radial:scale(radial,1./radius),axis:self.axis})
     }
 
-    fn full(&self) -> Self { Self {v_domain:[0.,1.],..self.clone()} }
+    pub(crate) fn full(&self) -> Self { Self {v_domain:[0.,1.],..self.clone()} }
     /// The revolution's unit axis direction.
     pub fn axis_direction(&self) -> [f64;3] { self.axis }
 

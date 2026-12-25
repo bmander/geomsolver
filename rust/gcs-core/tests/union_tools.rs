@@ -489,3 +489,88 @@ fn a_balls_fitted_tube_is_cut_beside_a_generating_sweep() {
     near(union,turn,1e-7);
     assert!(union < alone-0.01,"{union} against {alone}");
 }
+
+/// `rolled_tori`'s tori parted enough that each builds alone — the second at 2.6, its tube 0.4 — past
+/// a thinner post, which the crease between them is carried through and which stands clear of where they
+/// would leave a second piece of it: written as one tool within a drum about their axis (radius `r`,
+/// heights `low` to 3.5) that trims it (`common`) or bores it (`cut`), or each torus so trimmed or
+/// bored and its sweep cut in turn.
+fn rolled_tori_within(word: &str,r: f64,low: f64,long: bool) -> String {
+    let text = rolled_tori(long).replace("fix((4, 2.4)) tc2","fix((4, 2.6)) tc2")
+        .replace(&fixtures::tools::skew_post(4.),&fixtures::tools::post(4.1,0.15,0.5,2.5));
+    assert!(text.contains("(4, 2.6)") && text.contains("(4.1, 0.5)"));
+    let (head,tail) = text.split_at(text.find("construction removal :=").unwrap());
+    let within = |name: &str,of: &str| format!("construction {name} := solid({of})\ndrum {word} {name}\n");
+    let drum = format!("\
+in std.front {{
+  private n0 := point
+  private n1 := point
+  private n2 := point
+  private n3 := point
+  fix((3, {low})) n0
+  fix(({x}, {low})) n1
+  fix(({x}, 3.5)) n2
+  fix((3, 3.5)) n3
+  private nb := line(n0, n1)
+  private nw := line(n1, n2)
+  private nt := line(n2, n3)
+  private na := line(n3, n0)
+}}
+construction drum := solid(std.solids.Revolution(face(nb, nw, nt, na), about: na))
+",x=3.+r);
+    match long {
+        false => format!("{head}{drum}{}{}",within("trimmed","lump"),tail.replace("p in lump at(","p in trimmed at(")),
+        true => format!("{head}{drum}{}{}{}",within("first","tool"),within("second","bead"),
+            tail.replace("p in tool at(","p in first at(").replace("p in bead at(","p in second at(")),
+    }
+}
+
+/// **A union within an intersection or a cut distributes** (#699 A): `(A ∪ B) ∩ C` is
+/// `(A ∩ C) ∪ (B ∩ C)` and `(A ∪ B) − C` is `(A − C) ∪ (B − C)`. The rolled tori trimmed by a drum
+/// whose lower end cuts the first across its middle, and bored by one: read whole, the crease
+/// between them is carried into the post (T2, which refused the body before), so each trimmed torus
+/// is its own sweep. The post keeps what the long form leaves it, each STL held to the field of the
+/// sweep as it is written; and what that field, the set as defined, holds of a grid over the post,
+/// apart from every construction, within a part in five hundred.
+#[test]
+fn a_union_within_an_intersection_or_a_cut_is_swept_by_its_members() {
+    for (word,r,low) in [("common",1.6,2.),("cut",0.7,0.5)] {
+        let text = rolled_tori_within(word,r,low,false);
+        let (union,long) = (fixtures::read(&text),fixtures::read(&rolled_tori_within(word,r,low,true)));
+        let a = admit(&union,"part").unwrap_or_else(|e| panic!("{word}: {e}"));
+        assert_eq!(a.sweeps().len(),2,"{word}: one sweep a torus");
+        assert!(a.sweeps().iter().all(|s| matches!(s.class,Class::Generating) && s.name == "removal"));
+        let built = exported(&union,"part");
+        near(built,exported(&long,"part"),1e-7);
+        let field = gcs_core::solid::MaterialField::read(&union.sketch,fixtures::solid(&union,"part"),1e-10).unwrap();
+        // (cells of one volume each: even in the radius squared, the angle and the height)
+        let (n,m,l,rr) = (24,24,192,0.15f64);
+        let at = |i: usize,of: usize| (i as f64+0.5)/of as f64;
+        let kept = (0..n*m*l).filter(|k| {
+            let (rho,w) = (rr*at(k%n,n).sqrt(),2.*PI*at(k/n%m,m));
+            field.side([4.1+rho*w.cos(),rho*w.sin(),0.5+2.*at(k/n/m,l)]) < 0.
+        }).count();
+        near(built,2.*PI*rr*rr*kept as f64/(n*m*l) as f64,2e-3);
+        stepped_as_exported(&text,"part");
+    }
+}
+
+/// A member the bound leaves nothing of sweeps nothing (#699 A): a third torus above the drum's top
+/// is no sweep of the body's, which is built as it is without it.
+#[test]
+fn a_member_a_bound_empties_is_left_out() {
+    let text = rolled_tori_within("common",1.6,2.,false);
+    let third = text.replace("construction lump := solid(tool)","\
+in std.front {
+  private tc3 := point
+  fix((4, 4.5)) tc3
+  private ring3 := circle(center: tc3) hint(r: 0.3)
+  radius(0.3mm) ring3
+}
+construction bead3 := solid(std.solids.Revolution(face(ring3), about: taxis))
+construction lump := solid(tool)
+bead3 union lump");
+    let (two,three) = (fixtures::read(&text),fixtures::read(&third));
+    assert_eq!(admit(&three,"part").unwrap_or_else(|e| panic!("{e}")).sweeps().len(),2);
+    near(exported(&three,"part"),exported(&two,"part"),1e-9);
+}

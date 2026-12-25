@@ -1895,12 +1895,13 @@ pub(crate) fn sheet_side(s: &Surface,x: V) -> f64 {
 /// **`piece` kept on one side of a sheet** — the side `keep` (a sign) of its normal `S_u × S_v`
 /// (`sheet_side`): split by the sheet's exact net (`Surface::sheet_net`) over the parameters the
 /// piece's box reaches, grown by half its size either way (`boolean::split`), the face on the
-/// sheet's own surface where their parameters are one (a spline swept along a line), and the cells
-/// on that side united. Refused for a surface with no such net.
+/// sheet's own surface where their parameters are one (a spline swept along a line), a sheet's
+/// offset by the net's sheet moved onto it, and the cells on that side united. Refused for a
+/// surface with no such net.
 pub fn kept_by_sheet(piece: &Brep,surface: &Surface,keep: f64,floor: f64) -> Result<Brep,KernelError> {
     let (lo,hi) = piece.bounds();
     if !lo[0].is_finite() { return Err(KernelError::failed("a piece of nothing cut off at a sheet")) }
-    let net = surface.sheet_net().ok_or_else(|| KernelError::failed(format!("a {} cuts nothing off yet",surface.kind())))?;
+    let (net,off) = surface.sheet_net().ok_or_else(|| KernelError::failed(format!("a {} cuts nothing off yet",surface.kind())))?;
     // the parameters the piece's box, grown, reaches: its corners' and its vertices' feet
     let grow = 0.5*distance(lo,hi);
     let corners = (0..8).map(|i: usize| [0,1,2].map(|k| if i>>k&1 == 1 { hi[k]+grow } else { lo[k]-grow }));
@@ -1924,6 +1925,11 @@ pub fn kept_by_sheet(piece: &Brep,surface: &Surface,keep: f64,floor: f64) -> Res
         let mut ed = sheet.edit();
         ed.set_face_surface(FaceId::new(0),surface.clone());
         sheet = ed.finish();
+    }
+    if off != 0. {
+        let moved = sheet.faces()[0].surface.parallel(off,0.).and_then(super::geom::Offset::surface)
+            .ok_or_else(|| KernelError::failed("a sheet's offset is no surface"))?;
+        sheet = super::offset::moved_face(&sheet,moved,off);
     }
     let tol = tolerance(piece.size()).max(floor);
     let cells = super::boolean::split(piece,&sheet,tol)?;

@@ -123,11 +123,12 @@ fn every_dimension_is_drawn() {
     let mut drawn: Vec<CKind> = sk_kinds(&all_dimensions());
     drawn.sort();
     drawn.dedup();
-    // a relation in space states a number of no one view, and has no figure on one
+    // a relation in space states a number of no one view, and has no figure on one; a contact's
+    // place bounded (#109) is where along its curve, no dimension of it
     // a free curve's length is drawn from a document, where its curve has an energy to give it a
     // shape (`a_free_curves_length_is_drawn`)
     let mut want: Vec<CKind> = ALL_KINDS.iter().copied()
-        .filter(|k| k.has_dimension() && !k.spatial() && *k != CKind::CurveLength)
+        .filter(|k| k.has_dimension() && !k.spatial() && !k.places() && *k != CKind::CurveLength)
         .collect();
     want.sort();
     assert_eq!(drawn, want, "the fixture is missing a dimensioned kind");
@@ -841,10 +842,13 @@ o := point
 /// has given it a shape.
 #[test]
 fn a_free_curves_length_is_drawn() {
-    let mut sk = examples::example("catenary").expect("the catenary");
-    assert!(solve(&mut sk, SolveOpts::default()).success);
-    let id = sk.constraints.iter().find(|c| c.kind == CKind::CurveLength).expect("its length").id;
-    let ks = layout(&sk, 1.0);
-    let k = ks.iter().find(|k| k.id == id).expect("a callout for the rope's length");
-    sane(k);
+    // a rope's, and a strip's, whose shape is solved with its direction (#136)
+    for key in ["catenary", "strip"] {
+        let mut sk = examples::example(key).expect(key);
+        assert!(solve(&mut sk, SolveOpts::default()).success);
+        let id = sk.constraints.iter().find(|c| c.kind == CKind::CurveLength).expect("its length").id;
+        let ks = layout(&sk, 1.0);
+        let k = ks.iter().find(|k| k.id == id).expect("a callout for the curve's length");
+        sane(k);
+    }
 }

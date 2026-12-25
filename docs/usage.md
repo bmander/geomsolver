@@ -134,13 +134,15 @@ views. Open them from `File ▸ Open examples…`, or render a sheet with
 ```sh
 build/solventc rust/examples/solid_flange.sv --solid flange --stl flange.stl
 build/solventc rust/examples/solid_flange.sv --solid flange --step flange.step --stl flange.stl
-build/solventc part.sv --step part.step --tolerance 0.01mm   # within a stated fabrication bar
+build/solventc part.sv --step part.step --tolerance 0.01mm   # within a stated fabrication bar (swept cuts are held to 0.01mm unasked)
 build/solventc part.sv --gltf part.glb                       # every face a named node
 build/solventc bot.sv --step-assembly bot.step               # every part, as one STEP assembly
+build/solventc kit.sv --flat out                             # each flat part's outline, as DXF
 ```
 
 `--build` builds every body and writes no file: a check builds none, so a body its own statements
-leave no material passes it, and is met first by the export that refuses it. Each empty one is said
+leave no material passes it, and is met first by the export that refuses it. The check says that it
+built none, in a note (`notes` in `--json`). Each empty one is said
 with the statement that emptied it (`` `body` (part.sv:16:1) is empty: `q common body` leaves no
 material ``), a cutter's too, which would have cut nothing, and so is each that does not build. The
 exit is 1 where there is one; `build` in `--json`.
@@ -165,6 +167,43 @@ built once and placed where each instance stands. A part a closed instance makes
 its instance's frame. A mirrored instance is a part of its own. `--solid NAME` after it narrows
 the file to the objects under that name. The core's kernel writes it; `--kernel occt` writes one
 solid at a time.
+
+`--flat DIR` (#1393) writes each part cut from sheet as its exact flat outline, for a laser, a
+waterjet or a router: one DXF file a part in `DIR`, which is made if it is not there.
+
+```
+  flat parts in out: 2 files, 3 objects (length × width × thickness, mm)
+    2 × body: 60 × 40 × 3 — body.dxf — one.body, two.body; turned over: two.body
+    1 × washer: 30 × 30 × 2 — washer.dxf — washer
+```
+
+* **Which parts.** A flat part is two parallel plane faces with every other face square to them.
+  Where more than one pair will do (a plain board has three), it lies on the pair nearest
+  together. A board drilled only in its edge is flat only the way the drill goes, so it is
+  written on edge, and its line says `thicker than it is wide`. Any other part (pocketed,
+  chamfered, drafted, bent, drilled both ways) is named with the reason, the flat ones are
+  written still, and the exit is 1. `--solid NAME` after it narrows it to the objects under that
+  name.
+* **How many, and called what.** Parts are named and counted as `--parts` has them: one file a
+  definition, the quantity printed. `--parts` counts as one the parts called alike with one box
+  and one volume; where two such have different outlines (a hole moved along), each outline is a
+  file of its own. A mirrored pair is one file, the outline turned over for the objects listed.
+* **The file.** ASCII DXF of AutoCAD 2000, in the document's unit, `$INSUNITS` set to it. Outer
+  contours are on layer `OUTER` (colour 7) and holes on `INNER` (colour 1), so inner cuts can go
+  first. The outline is seen from the part's own top (else its front, else its right), turned so
+  that its length runs along x with its corner at the origin. It is the part's true size: kerf and
+  nesting are the cutting software's.
+* **Lines and curves.** A contour of lines and arcs is one closed `LWPOLYLINE`, its arcs true arcs
+  (bulges); a round hole is a `CIRCLE`. A spline or an ellipse is never broken into chords: a
+  whole ellipse is an `ELLIPSE`, and a contour with a spline or part of an ellipse in it is a run
+  of `LINE`, `ARC`, `ELLIPSE` and `SPLINE` entities that meet end to end. A curve with no closed
+  form (a trace) is a spline within 1e-6 mm of it, as in the STEP file, and the report says so.
+* **File names.** The part's name, with a copy's index after a dash (`post[1].body` is
+  `post-1.body.dxf`). Parts that would share a file are each named for their first object, then
+  numbered; names differing only in case count as shared. A file of the same name is written
+  over, and nothing else in `DIR` is touched, so a renamed part's old file stays until it is deleted.
+
+`flat` in `--json` lists the parts, each with its file, and the parts refused with why.
 
 ### Compiled and solved modules
 
@@ -230,9 +269,9 @@ by default (`SOLVENT_EXAMPLE_SECONDS`). Missing stages run in the browser.
 
 ### Multiple outputs
 
-One run can write many outputs. Each `--stl`, `--step`, `--step-assembly`, `--gltf` and `--png` is an output of its
-own, and every one of them reads the run's single build of a solid. So a part that takes minutes
-to shape is shaped once however many files are made of it:
+One run can write many outputs. Each `--stl`, `--step`, `--step-assembly`, `--flat`, `--gltf` and
+`--png` is an output of its own, and every one of them reads the run's single build of a solid.
+So a part that takes minutes to shape is shaped once however many files are made of it:
 
 ```sh
 build/solventc bot.sv --stl wheel.stl --solid wheel --stl frame.stl --solid frame \

@@ -12,6 +12,10 @@ use super::{orientations, BlockMode, SolveOpts, SolveResult, BOUND_BROKEN, ORIEN
 /// How many bounds one solve steers, each once (`System::steer`).
 const STEER_ROUNDS: usize = 4;
 
+/// How many of the places a choice's point aims at it is led to (`System::led`): the mirror, and
+/// farther.
+const AIMS: usize = 2;
+
 /// How far past its edge, as a fraction of the drawing's extent, a bound still holds: the
 /// solve's own relative tolerance, so a bound the solution stands on holds.
 const STEER_TOL: f64 = 1e-6;
@@ -122,6 +126,25 @@ impl Choice {
         }
     }
 
+    /// Its point stood where the choice holds, for the rest of the drawing to follow
+    /// (`System::led`): where it is, if it holds as the drawing stands, else carried across to
+    /// the `nth` of where it aims.  The point, or `None` where there is no such place.
+    fn led(&self, sk: &mut Sketch, nth: usize, free: &std::collections::BTreeSet<u32>)
+        -> Option<usize> {
+        let tol = bound_tol(sk);
+        let (now, aims) = match self {
+            Choice::Bound(ci) => {
+                let c = &sk.constraints[*ci];
+                (c.reading(sk), bound_reading(sk, c, tol)?.aims)
+            }
+            Choice::Orientation(k) => {
+                (orientations::reading(sk, k, free), orientations::aims(sk, k, tol, free))
+            }
+        };
+        let aim = if self.holds(sk) { now? } else { *aims.get(nth)? };
+        self.across(sk, aim, free)
+    }
+
     /// Whether it holds on the drawing as it stands.
     pub(super) fn holds(&self, sk: &Sketch) -> bool {
         let tol = bound_tol(sk);
@@ -173,6 +196,9 @@ pub(super) fn across(
     free: &std::collections::BTreeSet<u32>,
 ) -> Option<usize> {
     let c = sk.constraints[ci].clone();
+    if c.kind == crate::constraints::CKind::CurvePlace {
+        return along(sk, &c, aim, free);
+    }
     // the point operands, last first, then the other operands' points — a cone's angle is
     // between two lines, and the point it measures is the end of the second
     let is_point = |e: &EntRef| e.kind == crate::model::EntKind::Point;
@@ -183,6 +209,65 @@ pub(super) fn across(
         points.extend(sk.children(e).into_iter().rev().filter(is_point));
     }
     carry(sk, &points, &|sk: &Sketch, _| c.reading(sk), reads_angle(&c), aim, free)
+}
+
+/// Carry a contact to the place `aim` of its curve (#109), or the end of it nearer: its parameter
+/// there, and its point on the curve at it — which is what a seed there would have been, a contact
+/// with none written starting where the curve is nearest its point.  `None` where the parameter
+/// does not move, or the point is not where the curve can be read in its view.
+fn along(
+    sk: &mut Sketch,
+    c: &Constraint,
+    aim: f64,
+    free: &std::collections::BTreeSet<u32>,
+) -> Option<usize> {
+    let (at, on, t) = (c.args[0].ent().i(), c.args[1].ent(), c.args[2].param());
+    let spline = on.kind == crate::model::EntKind::Spline;
+    let (a, b) = match spline {
+        true => crate::curve::domain(sk, on.i()),
+        false => sk.curve_domain(on.i()),
+    };
+    let aim = aim.clamp(a.min(b), a.max(b));
+    // a place tied to an unknown is where the unknown puts it (#75)
+    let (of, m, plus) = sk.tied_to(t);
+    if !free.contains(&of) || m == 0.0 {
+        return None;
+    }
+    sk.params[of as usize].value = (aim - plus) / m;
+    sk.params[t as usize].value = aim;
+    sk.settle_turns();
+    let (x, y) = match spline {
+        true => crate::curve::point_at(sk, on.i(), aim),
+        false => sk.curve_point(on.i(), aim),
+    };
+    let own = [sk.points[at].x, sk.points[at].y];
+    if sk.points[at].z.is_none() && x.is_finite() && y.is_finite() {
+        for (i, v) in own.into_iter().zip([x, y]).filter(|(i, _)| free.contains(i)) {
+            sk.params[i as usize].value = v;
+        }
+        let group = sk.twin_group(at).into_iter().map(|t| (t, sk.lift_of(t))).collect::<Vec<_>>();
+        stand(sk, at, &group);
+    }
+    Some(at)
+}
+
+/// Point `q`'s twins (§6.7), each brought to where it is seen in the twin's plane, and every lift
+/// among them.
+fn stand(sk: &mut Sketch, q: usize, group: &[(usize, Option<usize>)]) {
+    let at = sk.world_point(q);
+    for &(t, lift) in group {
+        if t != q {
+            let (u, v) = sk.on_view_sheet(at, sk.plane_of(t));
+            for (i, x) in sk.own_params(EntRef::point(t)).into_iter().zip([u, v]) {
+                sk.params[i as usize].value = x;
+            }
+        }
+        if let Some(k) = lift {
+            for (x, v) in sk.lifts[k].x.into_iter().zip(at) {
+                sk.params[x as usize].value = v;
+            }
+        }
+    }
 }
 
 /// Carry the first of `points` with a coordinate the solve moves to where `reading` (asked of
@@ -209,22 +294,7 @@ pub(super) fn carry(
     // among them, found once
     let group: Vec<(usize, Option<usize>)> =
         sk.twin_group(q.i()).into_iter().map(|t| (t, sk.lift_of(t))).collect();
-    let place = |sk: &mut Sketch| {
-        let at = sk.world_point(q.i());
-        for &(t, lift) in &group {
-            if t != q.i() {
-                let (u, v) = sk.on_view_sheet(at, sk.plane_of(t));
-                for (i, x) in sk.own_params(EntRef::point(t)).into_iter().zip([u, v]) {
-                    sk.params[i as usize].value = x;
-                }
-            }
-            if let Some(k) = lift {
-                for (x, v) in sk.lifts[k].x.into_iter().zip(at) {
-                    sk.params[x as usize].value = v;
-                }
-            }
-        }
-    };
+    let place = |sk: &mut Sketch| stand(sk, q.i(), &group);
     let extent = sk.extent();
     // a length's reading to the drawing's size, an angle's to the tolerance itself
     let (tol, h) = (STEER_TOL * if angle { 1.0 } else { extent }, 1e-7 * extent);
@@ -349,6 +419,9 @@ impl System {
                 self.resync(sk); // back in step with the pose kept
             }
         }
+        if let Some(again) = self.led(sk, opts, &origin, &free) {
+            res = again;
+        }
         // named where it is reported (`Diagnosis::bounds_violated`, `orientations_violated`),
         // not here — every bound, one that steers nothing included
         let broken = if !bounds_hold(sk) {
@@ -364,5 +437,56 @@ impl System {
             res.message = newton::status_message(status).to_string();
         }
         res
+    }
+
+    /// **The rest of a figure follows the point a choice carries** (#1056).  A point carried
+    /// across alone is brought back by what is tied to it — the corner level with it, still on the
+    /// old side — and the block it is solved in may have one root, the choice having been made
+    /// where that other corner was.  So where a bound or a stated orientation is broken still, the
+    /// points of those broken are stood where each holds (`Choice::led`) and **held there** while
+    /// the drawing is solved as near as it comes, and then let go and solved from what that came
+    /// to: from where the solve began, then from its solution.  Kept only where it solves and
+    /// every choice holds; `None`, the drawing as it stood, where none does or none was broken.
+    fn led(
+        &mut self,
+        sk: &mut Sketch,
+        opts: SolveOpts,
+        origin: &[f64],
+        free: &std::collections::BTreeSet<u32>,
+    ) -> Option<SolveResult> {
+        let choices: Vec<Choice> = choices_broken(sk, free).into_iter().map(|(c, _)| c).collect();
+        if choices.is_empty() {
+            return None;
+        }
+        let kept = sk.get_x();
+        for from in [origin, &kept] {
+            for nth in 0..AIMS {
+                let mut held = sk.clone();
+                held.set_x(from);
+                let Some(points) = choices.iter().map(|c| c.led(&mut held, nth, free))
+                    .collect::<Option<Vec<usize>>>()
+                else {
+                    continue;
+                };
+                let stood: Vec<usize> =
+                    points.into_iter().flat_map(|q| held.twin_group(q)).collect();
+                for t in stood {
+                    let lift = held.lift_of(t).map(|k| held.lifts[k].x);
+                    for i in held.own_params(EntRef::point(t)).into_iter()
+                        .chain(lift.into_iter().flatten()) {
+                        held.params[i as usize].fixed = true;
+                    }
+                }
+                let _ = System::new(&held).solve_unsteered(&mut held, opts);
+                sk.set_x(&held.get_x());
+                let again = self.solve_unsteered(sk, opts);
+                if again.success && choices_broken(sk, free).is_empty() {
+                    return Some(again);
+                }
+            }
+        }
+        sk.set_x(&kept);
+        self.resync(sk); // back in step with the pose kept
+        None
     }
 }

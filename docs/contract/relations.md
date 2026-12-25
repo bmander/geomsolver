@@ -384,6 +384,10 @@ came from.
   overlapping on one line.  `render_flat` refuses it.  `tests/corner_rounds.rs` is the gate: the
   slot's pocket to `rounds/slot.sv`'s longhand to 1e-9 in volume, drafted and with its solid
   round, the inside fillet drawn from its end, the star handle at DOF 0 on one root.
+  **A solve written back leaves the corner's name**: a side's end the round takes is seeded from the
+  corner and has no pose to record (`edit::seeds::rounded_ends`), so `line(a, b)` stays as written
+  and a side with one rounded end records the other beside the name
+  (`corner_rounds::a_solve_written_back_keeps_the_corners_named`).
 - **A round's side may be an arc** (#962, [0.224]): `A -> round(r: R) B` where either side, or
   both, is an arc the chain declares.  The construction is one for every pair: **the round is the
   circle of radius `R` tangent to both sides inside the corner**, its centre on each side's offset
@@ -438,8 +442,10 @@ came from.
   source writes, read along the page's words `u` and `v`); a step with neither is E040.
   **Seeds follow the walk**: every point minted with no seed is recorded (`Deferred::Scattered`),
   and once the relations are stated `entities::walk_seeds` sets each such corner a step places
-  from its line's start or the view's origin, in statement order, twice round — over a page or a
-  coordinate ordinate only, and never over a number naming an unknown, whose provisional zero
+  from its line's start or the frame's origin, in statement order, twice round — along the
+  directions its frame has in the view (`bends::Way`): the page's, or the lines of axes turned in
+  it (`from: tilted.axes`), read where the walk has put what they stand on.  An ordinate read in
+  space, its frame not drawn in the line's view, is not walked, and never over a number naming an unknown, whose provisional zero
   would collapse the line.  **It goes on through an arc** touching the runs either side of it, a
   link or a corner round (#338, `program::bends`): the arc's far end, centre and radius follow from
   where the run before ends and which way it goes, the stated radius, the arc's turn (a round's
@@ -471,3 +477,17 @@ marked with `syntax::WITHIN` (a selector no source can spell, so a bound written
 `coincident(in: (a, b))` is never read as one), which `settle` reads as `LineFraction`: a bound, so a branch choice outside a
 set's body and never a row; inside one the interval is dropped from the row and read by the
 recogniser. Both kinds are undrawn (`callout::undrawn!`); `LineFraction` has its free twin.
+
+**A contact's place bounded on an arc, a spline or a curve, and one-sided** (#109, [0.286];
+`CKind::places`). `OpArg::Within`'s `cmp` is `In`, or `Ge`/`Le` with no `hi` (`t >= 0`). The bound is
+emitted **after** its contact. Of an arc it is `ArcFraction`, geometry as `LineFraction` is: the
+bearing about the centre over the turn, cut opposite the arc's middle so a point past an end reads
+past it; an arc drawn from its end swaps its ends and its plane's axes in the columns, never a
+constant. Of a spline or a curve it is `CurvePlace`, whose slot is the **contact's own unknown**, shared
+as a rate's is (`Constraint::tangent_at`) but of the *last* contact holding the point there
+(`Sketch::places_holding`), so a point where a curve crosses itself has two places bounded apart. It is
+steered by moving that place and its point with it (`bounds::along`), never the point alone, which the
+reading does not see. Its ends are numbers in the curve's parameter, read as a pin is
+(`place_number`). Printed `t in (a, b)`; lifted as the one statement, contact and bound
+(`lift::to_program`). A number in `coincident`'s parentheses no slot reads is E040
+(`Written::assemble`), never dropped. `tests/bounded_places.rs`.
