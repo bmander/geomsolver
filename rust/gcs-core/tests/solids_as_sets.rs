@@ -325,6 +325,54 @@ fn a_face_is_a_set_where_no_sweep_says_it() {
     }
 }
 
+/// **A prism ends where the set says** (#1056): a face slid along its normal and stopped by planes
+/// through drawn points, square to a drawn line that leans to the face — no length stated and no
+/// longer prism named to be cut — is built exactly, its sides named by the face's edges and its
+/// ends by their sets.
+#[test]
+fn a_prism_ends_at_planes_that_lean_to_its_section() {
+    // `l` runs back from the front plane and down, two for one
+    let src = format!("{RECT}use std.sets (HalfSpace)\nin std.side {{\n  r := point\n  \
+        q := point hint((-40, -20))\n  fix((0, 0)) r\n  fix((-40, -20)) q\n  l := line(r, q)\n}}\n\
+        holed := face(ab, bc, cd, da, holes: hole)\ntop := std.sets.HalfSpace(q, l, d: 0mm)\n\
+        under := std.sets.HalfSpace(r, l, d: 0mm)\n\
+        both := solid({{ p | some h: p in holed at(along: n) h; p in top; p not in under }})\n\
+        one := solid({{ p | some h: p in holed at(along: n) h; p in top; \
+        p distance(>= 0mm, along: n) holed }})\n\
+        called := solid({{ p | p in std.solids.Prism(holed, from: 0mm, to: 200mm); p in top }})\n\
+        use std.rounds (round)\n\
+        eased := solid({{ p | some h: p in holed at(along: n) h; p in top; p not in under }})\n\
+        eased.ab round(r: 2mm) eased.bc\n");
+    let e = solved(&src);
+    let area = 2400.0 - 25.0 * PI;
+    // the ends 100 apart along (2, 1), so 50 along the normal wherever it is measured; from the
+    // face itself, 50 and half the height, whose mean is 20
+    for (name, want) in [("both", 50.0 * area), ("one", 60.0 * area), ("called", 60.0 * area)] {
+        let v = volume(&e, name);
+        assert!((v - want).abs() < 1e-9 * want, "{name}: {v} for {want}");
+    }
+    // rounded by the sides' names: the corner less its quarter disc, the length of the edge
+    let want = 50.0 * (area - (4.0 - PI));
+    assert!((volume(&e, "eased") - want).abs() < 1e-6 * want, "{} for {want}", volume(&e, "eased"));
+    assert_eq!(faces(&e, "both"), ["ab", "bc", "cd", "da", "hole", "top", "under"]);
+}
+
+/// A face taken away is the prism over it, and one within a ball is a common of the two: the same
+/// construction, held to its closed form.
+#[test]
+fn a_face_is_a_primitive_of_a_region() {
+    let e = solved(&format!("{RECT}bored := solid({{ p | some h: p in sec at(along: n) h; \
+        p not in {{ q | some h: q in hole_f at(along: n) h }}; p distance(>= 0mm, along: n) sec; \
+        std.origin distance(<= 30mm, along: std.x) p; p distance(<= 7mm, along: n) sec }})\n\
+        eighth := solid({{ p | some h: p in sec at(along: n) h; p in std.sets.Ball(a, r: 20mm); \
+        p distance(>= 0mm, along: n) sec }})\n"));
+    // kept short of the hole's middle, so half of it is taken
+    let want = 7.0 * (1200.0 - 12.5 * PI);
+    assert!((volume(&e, "bored") - want).abs() < 1e-9 * want, "{}", volume(&e, "bored"));
+    let want = 4.0 / 3.0 * PI * 8000.0 / 8.0;
+    assert!((volume(&e, "eighth") - want).abs() < 1e-6 * want, "{}", volume(&e, "eighth"));
+}
+
 /// **The retired spellings** are refused where they are read, naming the set they say from the
 /// document's own arguments.
 #[test]

@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
+seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
+(§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile
+moves the cam's control points. A closed spline is cut with across its seam; past an open one's end
+there is no cut; a corner in its knots is E080. A profile now reads up to 127 coordinates, its tool's
+and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
+plane" (#70).
+
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
