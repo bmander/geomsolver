@@ -12,21 +12,32 @@
  * Another reads the load scenarios (a `scenario` job, `scenario-view.ts`): every scenario's
  * answers and the picture of the one chosen, a level at a time, coarsest first, each posted as it
  * is read — its arrays' buffers handed over rather than copied — and a newer job ending it
- * between levels. */
+ * between levels.
+ *
+ * Another checks the solids shown for shared material when a person asks (an `interference` job,
+ * `interference.ts`): a solid built or a pair measured at a time (`InterferenceCheck`), saying
+ * where it stands and what it has found so far. */
 import { ClaimJudge, solidClaims } from '../core/claims.js';
+import { InterferenceCheck } from '../core/interference.js';
+import { objects } from '../core/mesh.js';
 import { install, receive } from '../core/modules.js';
+import { stand } from '../core/parameters.js';
 import { Document, type ScenarioLevels } from '../core/program.js';
 import { initCore } from '../core/wasm.js';
 import { BuildWork, type BuildAsk, type BuildReply } from './build-work.js';
 import { unpairedClaims, type ClaimFrame, type ClaimJob } from './claim-judging.js';
+import {
+  askOf, unpairedSolids, type InterferenceFrame, type InterferenceJob,
+} from './interference.js';
 import { buffers, drawnIndex, typed, type ScenarioFrame, type ScenarioJob } from './scenario-view.js';
 
 /** The least time between two progress reports while judging. */
 const FRAME_MS = 120;
 
 const scope = globalThis as unknown as {
-  onmessage: ((ev: MessageEvent<BuildAsk | ClaimJob | ScenarioJob>) => void) | null;
-  postMessage(message: BuildReply | ClaimFrame | ScenarioFrame, transfer?: Transferable[]): void;
+  onmessage: ((ev: MessageEvent<BuildAsk | ClaimJob | ScenarioJob | InterferenceJob>) => void) | null;
+  postMessage(message: BuildReply | ClaimFrame | ScenarioFrame | InterferenceFrame,
+              transfer?: Transferable[]): void;
 };
 const ready = initCore();
 let latest = 0;
@@ -48,7 +59,7 @@ scope.onmessage = (ev) => {
   // message arrives, in the page's order, whatever then becomes of the job
   if (job.kind === 'build' && !receive(job.drawing, (refused) =>
     scope.postMessage({ id: job.id, key: job.job.key, refused }))) return;
-  if ((job.kind === 'claims' || job.kind === 'scenario')
+  if ((job.kind === 'claims' || job.kind === 'scenario' || job.kind === 'interference')
       && !receive(job, (error) => scope.postMessage({ id: job.id, error }))) return;
   if (job.kind === 'build' || job.kind === 'drop') {
     // a core that will not start refuses the build aloud rather than leaving the page waiting
@@ -61,6 +72,11 @@ scope.onmessage = (ev) => {
   if (job.kind === 'cancel') return;
   if (job.kind === 'claims') {
     ready.then(() => judge(job)).catch((e) => scope.postMessage({ id: job.id, error: String(e) }));
+    return;
+  }
+  if (job.kind === 'interference') {
+    ready.then(() => interference(job))
+      .catch((e) => scope.postMessage({ id: job.id, error: String(e) }));
     return;
   }
   ready.then(() => scenarios(job))
@@ -102,6 +118,38 @@ async function scenarios(job: Extract<ScenarioJob, { kind: 'scenario' }>): Promi
     }
   } finally {
     levels.dispose();
+  }
+}
+
+/** **Check every pair of the solids asked for shared material**, a step at a time, saying where it
+ *  stands and what it has found so far at most every `FRAME_MS`, and all of it once it is done. */
+async function interference(job: Extract<InterferenceJob, { kind: 'interference' }>): Promise<void> {
+  await pause();
+  if (job.id !== latest) return;
+  install(job.modules);
+  const doc = Document.read(job.text);
+  let check: InterferenceCheck | null = null;
+  try {
+    doc.sketch.setX(job.x);
+    const why = unpairedSolids(job.solids, objects(doc.sketch))
+      ?? (job.stand && stand(doc.sketch, job.stand.name, job.stand.at));
+    if (why) throw new Error(why);
+    check = InterferenceCheck.create(doc.sketch, askOf(job));
+    let shown = -Infinity;
+    for (;;) {
+      const now = performance.now();
+      if (now - shown > FRAME_MS) {
+        scope.postMessage({ id: job.id, progress: check.progress(), found: check.found() });
+        shown = now;
+      }
+      await pause();
+      if (job.id !== latest) return;
+      if (check.step()) break;
+    }
+    scope.postMessage({ id: job.id, progress: check.progress(), found: check.found(), done: true });
+  } finally {
+    check?.dispose();
+    doc.dispose();
   }
 }
 

@@ -194,12 +194,11 @@ impl Sketch {
     /// **Axis `of` reflected in the world** ([0.238]): its direction and its place with the
     /// mirrored number of each negated, `m` the world's axis square to the mirror.
     pub fn reflected_axis(&mut self, of: usize, m: usize, beside: bool, name: &str) -> usize {
-        let AxisE { d, a, placed, ref class } = self.axes[of];
+        let AxisE { d, a, ref class } = self.axes[of];
         let class = class.clone();
         let mut dir = d.map(|p| self.params[p as usize].value);
         dir[m] = -dir[m];
         let k = self.axis(dir, name);
-        self.axes[k].placed = placed;
         self.axes[k].class = class;
         for (p, q) in self.axes[k].a.into_iter().zip(a) {
             self.params[p as usize].fixed = self.params[q as usize].fixed;

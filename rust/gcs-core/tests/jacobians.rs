@@ -84,12 +84,11 @@ fn all_constraints(seed: u32) -> Sketch {
     sk.set_plane(kas, Some(pc));
     sk.set_plane(kae, Some(pc));
     let ka = EntRef::arc(sk.arc(cpc, kas, kae, "ka"));
-    // and two axes, their directions knocked off the unit sphere — the first placed, so its
-    // point is free and read, the second read only as a direction
+    // and two axes, their directions knocked off the unit sphere — the first placed by the rows below
+    // that read where it is, so its point is free, the second read only as a direction
     let dir = |rng: &mut Rng| [rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0), rng.uniform(-1.0, 1.0)];
     let ra = sk.axis(dir(&mut rng), "ra");
     let rb = sk.axis(dir(&mut rng), "rb");
-    sk.place_axis(ra);
     for k in sk.axes[ra].d.into_iter().chain(sk.axes[ra].a).chain(sk.axes[rb].d) {
         sk.params[k as usize].value = rng.uniform(-1.5, 1.5);
     }
@@ -170,6 +169,7 @@ fn all_constraints(seed: u32) -> Sketch {
             trim: None,
             extrusion: false,
             length: None,
+            turns: None,
             pegs: Vec::new(),
             slides: Vec::new(),
         });
@@ -419,6 +419,11 @@ fn all_constraints(seed: u32) -> Sketch {
         // where a point stands along a line, a fraction of its run: a contact's interval (#645)
         Constraint::new(CKind::LineFraction, vec![e(qe), e(me1), Arg::Num(0.4)]),
         Constraint::new(CKind::LineFraction, vec![e(s3), e(me2), Arg::Num(0.7)]),
+        // and round an arc, and along a spline, the place its contact's (#109)
+        Constraint::new(CKind::ArcFraction, vec![e(qe), e(ka), Arg::Num(0.4)]),
+        Constraint::new(CKind::ArcFraction, vec![e(s3), e(ka), Arg::Num(0.7)]),
+        Constraint::new(CKind::CurvePlace, vec![e(pe), e(spe),
+            Arg::Seed { value: 0.5, pinned: false }, Arg::Num(0.3)]),
         // a point on what an edge makes turned about an axis (#373): a line, a circle and an arc,
         // about an axis and about a drawn line
         Constraint::new(CKind::PointOnTurnedLine, vec![e(qe), e(me1), e(axis_a)]),
@@ -479,6 +484,9 @@ fn all_constraints(seed: u32) -> Sketch {
         fx(CKind::ArcLength, vec![e(ae)], "3 * al + 1", 7.5),
         // where on a line a point stands, written free (#645)
         fx(CKind::LineFraction, vec![e(qe), e(me1)], "2 * lf - 0.1", 0.4),
+        fx(CKind::ArcFraction, vec![e(qe), e(ka)], "2 * af - 0.1", 0.4),
+        fx(CKind::CurvePlace, vec![e(pe), e(spe), Arg::Seed { value: 0.5, pinned: false }],
+           "2 * cp - 0.1", 0.4),
         fx(CKind::SplineLength, vec![e(spwe)], "2 * sl + 3", 30.0),
     ];
     // the two intrinsic PointOnCircle constraints the arc brought with it stay in the sketch

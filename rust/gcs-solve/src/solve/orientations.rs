@@ -6,7 +6,7 @@
 
 #[allow(unused_imports)]
 use crate::fmath::Det;
-use crate::model::{orientation, EntRef, Sketch};
+use crate::model::{orientation_xy, EntRef, Sketch};
 
 use super::bounds::{bound_tol, carry};
 
@@ -18,10 +18,55 @@ pub fn triangle(sk: &Sketch, key: &str) -> Option<[usize; 3]> {
     p.iter().all(|&i| i < sk.points.len()).then_some(p)
 }
 
-/// How far apart points `a` and `b` stand, as the orientation reads them (`point_xy`).
-fn apart(sk: &Sketch, a: usize, b: usize) -> f64 {
-    let ((ax, ay), (bx, by)) = (sk.point_xy(a), sk.point_xy(b));
-    (bx - ax).dhypot(by - ay)
+/// **The plane triangle `t` is read in** (#109): the one its points are drawn in — each there, or
+/// by a twin of its own (§6.7) — `Some(None)` the page.  A point standing in space (a contact on
+/// a set) has no plane to say, and is read at its foot on that one.  `None` where no point of it
+/// is drawn, or two are in planes apart: nothing says which way is round.
+pub fn plane(sk: &Sketch, t: [usize; 3]) -> Option<Option<usize>> {
+    let drawn: Vec<usize> = t.into_iter().filter(|&p| sk.points[p].z.is_none()).collect();
+    let there = |p: usize, pl: Option<usize>| {
+        sk.plane_of(p) == pl || pl.is_some_and(|pl| sk.twin_in(p, pl).is_some())
+    };
+    drawn.iter().map(|&p| sk.plane_of(p)).find(|&pl| drawn.iter().all(|&q| there(q, pl)))
+}
+
+/// Triangle `t`'s points in the plane it is read in (`plane`), each where it stands there.
+fn placed(sk: &Sketch, t: [usize; 3]) -> Option<[(f64, f64); 3]> {
+    let pl = plane(sk, t)?;
+    Some(t.map(|p| {
+        if sk.points[p].z.is_none() && sk.plane_of(p) == pl {
+            sk.point_xy(p)
+        } else {
+            sk.on_view_sheet(sk.world_point(p), pl)
+        }
+    }))
+}
+
+/// Twice triangle `t`'s signed area in the plane it is read in, positive counter-clockwise;
+/// `None` where it is read in none.
+pub fn turn(sk: &Sketch, t: [usize; 3]) -> Option<f64> {
+    let [a, b, c] = placed(sk, t)?;
+    Some(orientation_xy(a.0, a.1, b.0, b.1, c.0, c.1))
+}
+
+/// Every parameter `turn` reads: the points' coordinates, and where one stands out of the plane
+/// the triangle is read in, what places that plane and its own frame.
+pub(super) fn params(sk: &Sketch, t: [usize; 3]) -> Vec<u32> {
+    let mut read: Vec<u32> = t.into_iter().flat_map(|p| sk.point_all_params(p)).collect();
+    let pl = plane(sk, t).flatten();
+    if t.into_iter().any(|p| sk.points[p].z.is_some() || sk.plane_of(p) != pl) {
+        let own = t.into_iter().filter_map(|p| {
+            sk.points[p].chart.map(|f| f as usize).or_else(|| sk.plane_of(p))
+        });
+        let frames: std::collections::BTreeSet<usize> = own.chain(pl).collect();
+        read.extend(frames.into_iter().flat_map(|f| sk.frame_params(f)));
+    }
+    read
+}
+
+/// How far apart `a` and `b` stand.
+fn apart(a: (f64, f64), b: (f64, f64)) -> f64 {
+    (b.0 - a.0).dhypot(b.1 - a.1)
 }
 
 /// **Whether the stated orientation `key` holds** on the drawing (§9.6): what the steering, the
@@ -32,10 +77,11 @@ fn apart(sk: &Sketch, a: usize, b: usize) -> f64 {
 /// key the record does not state, or one naming no triangle of the sketch.
 pub fn holds(sk: &Sketch, key: &str, tol: f64) -> Option<bool> {
     let sign = *sk.orientations.get(key)?;
-    let [a, b, c] = triangle(sk, key)?;
-    let longest = apart(sk, a, b).max(apart(sk, b, c)).max(apart(sk, c, a));
+    let t = triangle(sk, key)?;
+    let Some([a, b, c]) = placed(sk, t) else { return Some(false) };
+    let longest = apart(a, b).max(apart(b, c)).max(apart(c, a));
     // twice the area over the longest side: the least of the triangle's three heights
-    let height = if longest > 0.0 { orientation(sk, a, b, c) / longest } else { 0.0 };
+    let height = if longest > 0.0 { turn(sk, t)? / longest } else { 0.0 };
     Some(sign.signum() as f64 * height > tol)
 }
 
@@ -53,13 +99,21 @@ pub fn broken(sk: &Sketch) -> Vec<String> {
         .collect()
 }
 
+/// How long the side of triangle `t` through the two points other than `q` is; `None` where they
+/// stand on one another and draw no line.
+fn base_of(sk: &Sketch, t: [usize; 3], q: usize) -> Option<f64> {
+    let at = placed(sk, t)?;
+    let mut others = (0..3).filter(|&k| t[k] != q).map(|k| at[k]);
+    let base = apart(others.next()?, others.next()?);
+    (base > 0.0).then_some(base)
+}
+
 /// The height of point `q` of triangle `t` over the line through the other two, signed by the
 /// way the triangle turns in the key's order: what carrying `q` across that line reverses.
 /// `None` where the other two stand on one another and draw no line.
 fn height_of(sk: &Sketch, t: [usize; 3], q: usize) -> Option<f64> {
-    let others: Vec<usize> = t.iter().copied().filter(|&p| p != q).collect();
-    let base = apart(sk, others[0], others[1]);
-    (base > 0.0).then(|| orientation(sk, t[0], t[1], t[2]) / base)
+    let base = base_of(sk, t, q)?;
+    Some(turn(sk, t)? / base)
 }
 
 /// The point of triangle `t` a solve carries: the last of the three in the key's order with a
@@ -82,6 +136,14 @@ pub(super) fn line_of(
     Some([others.next()?, others.next()?])
 }
 
+/// The height of the point of the stated orientation `key` a solve carries (`carried`) over the
+/// line through the other two, as `across` reads it.
+pub(super) fn reading(sk: &Sketch, key: &str, free: &std::collections::BTreeSet<u32>)
+    -> Option<f64> {
+    let t = triangle(sk, key)?;
+    height_of(sk, t, carried(sk, t, free)?)
+}
+
 /// Where the point of the stated orientation `key` a solve carries is carried to (`across`),
 /// nearest first, as the drawing stands: its mirror in the line through the other two, where that
 /// is on the stated side by more than the solve's tolerance, then half that line's length onto
@@ -89,15 +151,16 @@ pub(super) fn line_of(
 /// one of a sliver whose least height is another's, has no mirror that holds.  Empty where no
 /// point of it moves, or the other two stand on one another and draw no line.  `tol` is the
 /// solve's own, `bound_tol(sk)`.
-fn aims(sk: &Sketch, key: &str, tol: f64, free: &std::collections::BTreeSet<u32>) -> Vec<f64> {
+pub(super) fn aims(sk: &Sketch, key: &str, tol: f64, free: &std::collections::BTreeSet<u32>) -> Vec<f64> {
     let (Some(t), Some(&sign)) = (triangle(sk, key), sk.orientations.get(key)) else {
         return Vec::new();
     };
     let Some(q) = carried(sk, t, free) else { return Vec::new() };
-    let Some(h) = height_of(sk, t, q) else { return Vec::new() };
+    let (Some(h), Some(base)) = (height_of(sk, t, q), base_of(sk, t, q)) else {
+        return Vec::new();
+    };
     let s = sign.signum() as f64;
-    let others: Vec<usize> = t.iter().copied().filter(|&p| p != q).collect();
-    let far = s * (0.5 * apart(sk, others[0], others[1])).max(h.abs());
+    let far = s * (0.5 * base).max(h.abs());
     let mut out = Vec::new();
     if -s * h > tol {
         out.push(-h);

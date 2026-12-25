@@ -491,14 +491,13 @@ pub struct CircleE {
 
 
 /// An axis: a unit direction `d` and the point `a` on it nearest the world origin, six Params.
-/// `|d| = 1` is an intrinsic row (`Sketch::axis`); `a·d = 0` is another, minted only once a
-/// relation reads where the axis is (`placed`) — an axis read only as a direction leaves `a` fixed
-/// and no freedom of it counted.
+/// `|d| = 1` and `a·d = 0` are its own rows (`Owner::Axis`).  Where it stands is a freedom only
+/// where something says so (`Sketch::placed_axes`): of an axis read only as a direction no
+/// equation mentions `a`, which is then no unknown, nor `a·d = 0` a row.
 #[derive(Clone, Debug)]
 pub struct AxisE {
     pub d: [u32; 3],
     pub a: [u32; 3],
-    pub placed: bool,
     pub class: Classes,
 }
 
@@ -691,7 +690,7 @@ pub fn article(word: &str) -> String {
 
 // Object file schema.
 crate::record!(ArcE { center, start, end, radius, class, round });
-crate::record!(AxisE { d, a, placed, class });
+crate::record!(AxisE { d, a, class });
 crate::record!(Chart { u, v, o, origin, normal, planar, place, square, along, stands_at });
 crate::record!(CircleE { center, radius, class, round });
 crate::choice!(EntKind { Point, Line, Circle, Arc, Spline, Frame, Curve, Face, Solid, Surface, Motion,

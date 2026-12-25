@@ -191,6 +191,14 @@ pub enum CKind {
     /// of its run, bounded — `p coincident(t in (0, 1)) line(a, b)` is the point on the line and
     /// this within `(0, 1)`: the segment.  A bound and never a row.
     LineFraction,
+    /// **Where a point stands round an arc** (#109): its bearing as a fraction of the arc's turn,
+    /// bounded — `p coincident(t in (0, 1)) k` is the point on the arc's circle and this within
+    /// `(0, 1)`: the arc, its ends with it.  A bound and never a row.
+    ArcFraction,
+    /// **Where along a spline or a curve a contact stands** (#109): the place of the contact
+    /// holding the point on it, shared as a rate's is, bounded — `p coincident(t in (0.2, 0.4)) s`.
+    /// A bound and never a row.
+    CurvePlace,
     /// **A point on the surface a straight edge makes turned about an axis** (#373): `p
     /// coincident(about: ax) l`, a cone, or the cylinder or the plane it is where the edge runs
     /// along the axis or square to it.  `ax` is a line or an axis in the edge's plane; the edge is
@@ -361,8 +369,8 @@ pub enum CKind {
     /// Intrinsic, minted by `Sketch::axis` and nowhere else.
     AxisUnit,
     /// **A placed axis's point held at the foot of the perpendicular from the origin**: `a·d = 0`,
-    /// so it cannot slide along the axis.  Intrinsic, minted by `Sketch::place_axis` once a
-    /// relation reads where the axis is.
+    /// so it cannot slide along the axis.  Intrinsic, minted by `Sketch::axis`, and a row only
+    /// where something says where the axis is (`Sketch::placed_axes`).
     AxisFoot,
     /// A plane's origin on one of its axes: two rows, minted with the plane (`Sketch::push_plane`)
     /// and nowhere else, never serialized — a plane's axes pass through its origin.  The
@@ -519,7 +527,7 @@ impl FamilyKernel {
 }
 
 /// Every concrete constraint type, in the order the registry lists them.
-pub const ALL_KINDS: [CKind; 99] = [
+pub const ALL_KINDS: [CKind; 101] = [
     CKind::Coincident,
     CKind::Distance,
     CKind::Midpoint,
@@ -614,6 +622,8 @@ pub const ALL_KINDS: [CKind; 99] = [
     CKind::PlaneTangentRound,
     CKind::PlaneSupportsCorner,
     CKind::LineFraction,
+    CKind::ArcFraction,
+    CKind::CurvePlace,
     CKind::PointOnTurnedLine,
     CKind::PointOnTurnedRound,
     CKind::SymmetricAxis,
@@ -859,6 +869,8 @@ impl CKind {
             CKind::PlaneTangentRound => "PlaneTangentRound",
             CKind::PlaneSupportsCorner => "PlaneSupportsCorner",
             CKind::LineFraction => "LineFraction",
+            CKind::ArcFraction => "ArcFraction",
+            CKind::CurvePlace => "CurvePlace",
             CKind::PointOnTurnedLine => "PointOnTurnedLine",
             CKind::PointOnTurnedRound => "PointOnTurnedRound",
             CKind::RegularWithin => "RegularWithin",
@@ -1082,6 +1094,11 @@ impl CKind {
                 ("lambda", S::Param),
             ],
             CKind::LineFraction => &[("p", S::Point), ("line", S::Line), ("t", S::Ratio)],
+            CKind::ArcFraction => &[("p", S::Point), ("arc", S::Arc), ("t", S::Ratio)],
+            // the point, what its contact holds it on and that contact's place, then the number
+            CKind::CurvePlace => {
+                &[("p", S::Point), ("on", S::Carrier), ("t", S::Param), ("place", S::Ratio)]
+            }
             CKind::PointOnTurnedLine => {
                 &[("p", S::Point), ("line", S::Line), ("about", S::Direction)]
             }
@@ -1260,6 +1277,7 @@ impl CKind {
             // a rate's slot is its contact's place (#365)
             | CKind::Rate
             | CKind::RateDistance
+            | CKind::CurvePlace
             // a place on an envelope: along a meridian (a fraction of a line, an angle, a length
             // along a generator), round an axis, and a roll — read as numbers
             | CKind::PointOnEnvelope
@@ -1289,7 +1307,7 @@ impl CKind {
     /// everything else in the parentheses" is not a rule imposed on the library; it is a
     /// description of it, with one exception the parentheses absorb.  `None` is a constraint
     /// nobody writes: `DragTarget` is internal and `soft`, `Lift`, `AxisUnit` and `AxisFoot` are
-    /// intrinsic (`Sketch::lift_point`, `Sketch::axis`, `Sketch::place_axis`).
+    /// intrinsic (`Sketch::lift_point`, `Sketch::axis`).
     ///
     /// Several kinds share a word, and that is where the saving is: **`coincident` is nineteen
     /// kinds, `distance` nine, `tangent` thirteen**, and `horizontal`/`vertical` are a line's
@@ -1332,7 +1350,7 @@ impl CKind {
                 ("tangent", Infix)
             }
             // where on a line a point of it is, read by a contact over an interval (#645)
-            CKind::LineFraction => ("coincident", Infix),
+            CKind::LineFraction | CKind::ArcFraction | CKind::CurvePlace => ("coincident", Infix),
             CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => ("coincident", Infix),
             // a development's own row, minted with its laid rail
             CKind::DevelopedLength => return None,
@@ -1503,7 +1521,7 @@ impl CKind {
     }
 
     /// The slots naming axes whose place in space this reads, not only their direction: an axis
-    /// has a place only while something reads it (`Sketch::place_axis`).
+    /// has a place only while something reads it (`Sketch::placed_axes`).
     pub fn place_slots(self) -> &'static [usize] {
         match self {
             CKind::PointOnAxis | CKind::LineOnAxis | CKind::PlaneAxis => &[1],
@@ -1664,6 +1682,9 @@ impl CKind {
                 | CKind::RegularWithin
                 // where on a line a point stands, a contact's interval (#645)
                 | CKind::LineFraction
+                // and round an arc, or along a curve (#109)
+                | CKind::ArcFraction
+                | CKind::CurvePlace
         )
     }
 
@@ -1673,6 +1694,12 @@ impl CKind {
     /// by: it is a verdict, `BOUND_BROKEN` where it does not hold, and steers nothing.
     pub fn steers(self) -> bool {
         self.boundable() && !self.searched()
+    }
+
+    /// Whether this kind bounds a contact's place, `p coincident(t in (a, b)) k`, stated beside
+    /// the contact (#645, #109).
+    pub fn places(self) -> bool {
+        matches!(self, CKind::LineFraction | CKind::ArcFraction | CKind::CurvePlace)
     }
 
     /// Whether this kind's residual is read by a search: a flank's least area factor within its
@@ -1881,6 +1908,8 @@ impl CKind {
             | CKind::PlaneSupportsCorner
             | CKind::DevelopedLength
             | CKind::LineFraction
+            | CKind::ArcFraction
+            | CKind::CurvePlace
             // a point on a surface of revolution: a crossing, no contact
             | CKind::PointOnTurnedLine
             | CKind::PointOnTurnedRound
@@ -2009,6 +2038,8 @@ impl CKind {
             CKind::PlaneTangentRound => K::PlaneTangentRound,
             CKind::PlaneSupportsCorner => K::PlaneSupportsCorner,
             CKind::LineFraction => K::LineFraction,
+            CKind::ArcFraction => K::ArcFraction,
+            CKind::CurvePlace => K::CurvePlace,
             CKind::PointOnTurnedLine => K::PointOnTurnedLine,
             CKind::PointOnTurnedRound => K::PointOnTurnedRound,
             CKind::Rate | CKind::RateDistance => {
@@ -2142,6 +2173,8 @@ impl CKind {
             CKind::SplineLength => return None,
             CKind::CurveLength => K::RadiusFree,
             CKind::LineFraction => K::LineFractionFree,
+            CKind::ArcFraction => K::ArcFractionFree,
+            CKind::CurvePlace => K::CurvePlaceFree,
             CKind::Stationary | CKind::CurveTouchesLine => return None,
             CKind::ParallelDistance => K::ParallelDistanceFree,
             CKind::PointLineDistance => K::PointLineDistanceFree,
@@ -2288,6 +2321,7 @@ impl CKind {
                 | CKind::PlaneTangentRound
                 | CKind::PlaneSupportsCorner
                 | CKind::LineFraction
+                | CKind::ArcFraction
                 | CKind::PointOnTurnedLine
                 | CKind::PointOnTurnedRound
                 | CKind::PointOnAxis
@@ -2329,7 +2363,7 @@ crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Hor
     PointOnSpline, SplineTangentLine, SplineCurvature, PointAlongLine, PointAlongArc, Ordinate, Level,
     PointOnCurve, PointOnExtrusion, CurveTangentLine, CurveCurvature, PointOnEnvelope, PointOnMeshing, Rate,
     RateDistance, CarriedPoint, CarriedPointIn, DevelopedLength, PlaneTangentLine, PlaneTangentRound,
-    PlaneSupportsCorner, LineFraction, PointOnTurnedLine, PointOnTurnedRound, RegularWithin, Deflection,
+    PlaneSupportsCorner, LineFraction, ArcFraction, CurvePlace, PointOnTurnedLine, PointOnTurnedRound, RegularWithin, Deflection,
     Integral, PointOnTraced, TangentCircleAt,
     TangentCirclesAt, Project, Lift, ChartLift, Coincident3, Distance3, PointLine3, LineLine3, Angle3,
     Perpendicular3, Parallel3, AngleAbout, PerpendicularAbout, PointOnPlane, PointOnCircle3, PointOnLine3,

@@ -186,12 +186,30 @@ fn whose(c: &Curve) -> &'static str {
         _ => "a face family's" }
 }
 
-/// **`c` over `[t0, t1]` as the cubic through it**, fitted within `FIT` (a curve no entity of the
+/// The spline through `f` over `[0, 1]` and how far it misses: the cubic within `FIT`, and where
+/// none of `fit_curve`'s spans is (a helix of thirty turns and more), the quintic, which wants far
+/// fewer; the cubic again where neither is.
+fn smooth(f: &dyn Fn(f64) -> V) -> Option<(super::nurbs::BSpline,f64)> {
+    let cubic = super::nurbs::fit_curve(f,3,8,FIT)?;
+    if cubic.1 <= FIT { return Some(cubic) }
+    match super::nurbs::fit_curve(f,5,8,FIT) { Some(q) if q.1 <= FIT => Some(q),_ => Some(cubic) }
+}
+
+/// **`c` over `[t0, t1]` as the spline through it** (`smooth`), fitted within `FIT` (a curve no entity of the
 /// standard writes: a family's rail or rim, an affine image, a screwed sheet's cut, a turned
 /// contact's meridian), its knots the curve's own parameters, and how far it was measured off;
 /// refused naming `whose` it is.
-fn fitted(o: &mut Out,c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(usize,f64),KernelError> {
-    let (fit,miss) = match super::nurbs::fit_curve(&|f| c.point(t0+(t1-t0)*f),3,8,FIT) {
+fn fitted(o: &mut Out,c: &Curve,t: [f64;2],whose: &str) -> Result<(usize,f64),KernelError> {
+    let (fit,miss) = fitted_spline(c,t,whose)?;
+    let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
+    Ok((spline(o,fit.degree,&ids,&fit.knots,None),miss))
+}
+
+/// The spline `fitted` writes: `c` over `[t0, t1]` within `FIT`, its knots the curve's own
+/// parameters, and how far it was measured off; what any other file that has no entity for a curve
+/// (a DXF outline's) writes of it too. Refused naming `whose` it is.
+pub fn fitted_spline(c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(super::nurbs::BSpline,f64),KernelError> {
+    Ok(match smooth(&|f| c.point(t0+(t1-t0)*f)) {
         Some((mut fit,err)) if err <= FIT => { for k in &mut fit.knots { *k = t0+(t1-t0)**k; } (fit,err) }
         // (a curve that turns at its breaks — a family's rail at its stations' joints — fitted
         // stretch by stretch between them, the stretches joined in value)
@@ -200,9 +218,7 @@ fn fitted(o: &mut Out,c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(usize,f
             _ => return Err(KernelError::failed(format!("{whose} {} is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}",c.kind()))),
         },
         None => return Err(KernelError::failed(format!("{whose} {} could not be fitted (it is degenerate)",c.kind()))),
-    };
-    let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
-    Ok((spline(o,fit.degree,&ids,&fit.knots,None),miss))
+    })
 }
 
 /// `c` over `[t0, t1]` as cubics fitted between its breaks (`Curve::breaks`), joined where they
@@ -1170,7 +1186,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             }
             // a loft's rail: the cubic through it, fitted within `FIT`, its parameter the rail's
             Curve::Defined(d) if let Some(&crate::blend::Iso {blend: ref bl,u}) = d.of::<crate::blend::Iso>() => {
-                let (fit,err) = match super::nurbs::fit_curve(&|v| bl.d1([u,v]).0,3,8,FIT) {
+                let (fit,err) = match smooth(&|v| bl.d1([u,v]).0) {
                     Some((fit,err)) if err <= FIT => (fit,err),
                     Some((_,err)) => return Err(KernelError::failed(format!("a loft's rail is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}"))),
                     None => return Err(KernelError::failed("a loft's rail could not be fitted (it is degenerate)")),

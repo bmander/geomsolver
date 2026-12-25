@@ -43,7 +43,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   is, by the same machinery (`solve/orientations.rs` over `bounds::carry`, the Newton crossing
   `across` is): `orientations::holds` is the verdict — the triangle's least height (twice its
   signed area over its longest side), signed by its turn, holds only beyond `bound_tol`, so three
-  points the drawing puts on one line turn neither way and break it; `cross_bounds` carries the
+  points the drawing puts on one line turn neither way and break it; **the triangle is read in the
+  plane its points are drawn in** (`orientations::plane`: each there, or by a twin), a point in space
+  (a tangency's contact on a set) at its foot there, and one with no such plane is E040
+  (`apply_gauge`; #109, `tests/bounded_sets.rs`) — never a space point's world x and y beside a
+  drawn one's coordinates; `cross_bounds` carries the
   point of a broken one on the seeds (the last of the three, in the key's order, with a coordinate
   the solve moves; its twins and lifts with it) to its mirror in the line through the other two,
   or half that line's length onto the stated side, and `program::elaborate` elaborates again from
@@ -54,7 +58,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   after the bounds (a `Choice`, one budget of `STEER_ROUNDS`), from the start and then the
   solution, kept only where it solves and holds, and where crossing one point at a time leaves
   one broken — a figure turned over, its orientations broken together — the block search runs
-  as for a bound; still broken, `success` false, status **`ORIENTATION_BROKEN`** (7, "a stated orientation
+  as for a bound; still broken, **the rest of the figure follows the point carried** (#1056,
+  `System::led`: a corner level with another is brought back by it, and is solved in a block of
+  one root): each broken choice's point, bound or orientation, is stood where it holds and held
+  there, the drawing solved as near as it comes and then let go and solved, kept only where it
+  solves and every choice holds (`a_figure_follows_the_corner_a_choice_carries`); still broken,
+  `success` false, status **`ORIENTATION_BROKEN`** (7, "a stated orientation
   does not hold"; a broken bound is said first), `Diagnosis::orientations_violated` (keys; report
   `orientationsViolated`), the CLI's `orientation broken: ccw(a, b, x)`
   (`report::orientation_text`).  `PlanSolver::solve` replays a stated choice as stated over its
@@ -78,10 +87,18 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A contact's place may be shared** (#70 part 2): `t == s` over a declared unknown (`param s:
   Angle hint(318)`, or an unbound formal) is `syntax::Arg::Tie` seeded by the declaration
   (flattener; a `hint(t:)` beside it is refused in `assemble`), then
-  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name (`Sketch::shared`, a
-  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise, and
-  for a name a dimension also reads: `Fault::Place`). `remove` retires it with its last owner;
-  `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
+  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name for every contact on that
+  curve (E040 otherwise). **A name is one unknown, whoever reads it** (#75, #243, [0.270]): places
+  stand in `Sketch::free_vars` beside the numbers ([numbers.md](numbers.md)), and a name may be
+  both, whichever came first, scaled as the place is and kept while either reads it; the two must
+  be one kind of number, a curve's own running number or a bare one (`constraints::place_reads`,
+  `Fault::Place`, E040). `expr::free_param` allocates and revives them, `expr::evaluate` retires
+  them, and `Part` follows and pairs them by name, so a part that reaches one reader of a name
+  reaches them all. Which are places, and along what, is read off the contacts (`Sketch::places`),
+  never kept; `free_numbers` are the rest and those a number is read of too. A component's formal
+  that is only a place is an unbound formal as any is (`parts::instances`), no freedom of the
+  definition's own (E108). `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`.
+  `tests/shared_contact.rs`.
   **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
   `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out
   from the unknown, folded into its column as a ring's copy is (`Sketch::derived`), so any number
@@ -621,6 +638,22 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   pass on an unsettled DogLeg: a failure from the start, kept if it succeeds; a limit stop from
   the stop, kept if it converges (status 0), else from the start, kept if it settles, else the
   first pass that settled, else the stop bit for bit. Drags (`retry` off) never see it.
+  **A failure the pass leaves is tried a part at a time** (`parts_then_polish`, method `parts`):
+  what the start settles already is held (`settled_at`: a block whose rows are met there and read
+  only what is settled, in solve order), the rest falls into the connected components of its
+  equations and unknowns, each is minimised alone from where it was drawn — by blocks where whole
+  it comes to no root — and the whole system from there; kept only where it succeeds. Two chain
+  pipes through a hull, a cabin and a hull's own drawing are tied only by their frames' origins,
+  which stand from the start, and minimised at once they share a trust region that steps each no
+  further than the worst allows: every part added to an assembly so cost the others their
+  iterations, and a boat whose parts each solved in tens of steps failed at a hundred.
+  `block_solve::parts_tied_by_what_the_seeds_settle_are_solved_as_each_is_alone` is the gate.
+  **And as soon as the whole is slow** (`System::whole_or_parts`): a document's whole-system
+  DogLeg not come out in `PATIENCE` (25) iterations gives way to the parts, kept where they settle,
+  and runs from the start to its limit only where they do not, or the drawing is one part; where
+  that fails too, what the parts came to is the rescue's and is not solved for again.  A boat
+  of a hull, a cabin and fittings ran the whole to its limit twice, then its parts in the time of
+  one of those iterations, at every solve its elaboration makes.
   **Only a settled solve is an answer** (#449): a recovery of a failed document solve
   (`RECOVERIES`, `System::recompiled`) is kept only where it settles — a remesh
   (`recompiled`'s `nearer`) also where it ends nearer to holding, still a failure, so that what is

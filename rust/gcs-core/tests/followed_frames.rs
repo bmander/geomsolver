@@ -281,6 +281,11 @@ fn a_tool_placed_under_a_coupler_stands_where_the_coupler_puts_it() {
     let c = midpoint(90.0);
     assert!(material(&e, "placed", c)[1] < -0.999);
     assert!(material(&e, "placed", midpoint(0.0))[0] > 0.5);
+    // which a part drawn beside it over a number of its own leaves the only one
+    let e = solved(&four_bar("component Cup() {\n  param v: Scalar over (0, 1)\n  in std.top { p := \
+        fix((0, 0)) point }\n}\ncup := Cup()\nplaced := ball at(under: coupler.axes) 90deg\n"));
+    assert!(e.sketch.parameters.contains_key("cup.v"));
+    assert!(material(&e, "placed", c)[1] < -0.999);
 }
 
 /// An RSSR linkage — a spatial four-bar: the crank `a`–`b` turns about `z` in the top view, driven

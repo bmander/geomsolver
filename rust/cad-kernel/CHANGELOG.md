@@ -8,6 +8,35 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point's foot on a sheet's offset is a foot: Newton's method that ran
+  out of steps gave where it stood, and a round's spine through such a
+  point folded back on itself.
+- Two rounds whose rims end at one corner, each leaving it along the
+  other's wall, meet there at any radius: a root read a hair along one
+  rim was taken to the corner on that rim alone.
+- The mitre of two rounds tangent to one ledge ends at the corner where
+  their feet cross: it stopped short of it, and their union was refused.
+- Two faces' pieces round the same edges, apart by less than those were
+  merged at, are one piece: a face lapping by a micrometre the line a
+  round leaves it along was refused.
+- A piece every point of which lies within the tolerance of a face it is
+  no part of is placed by the side of it it stands on.
+- A refused Boolean's operands are written (`swept::dump`) where a face
+  is a sheet's offset.
+- A solid walled by spline sheets that meet along sharp edges is shrunk,
+  hollowed and shelled, each wall swept as a slab run on past its edges:
+  a hull's inside was refused.
+- A round that ends on a sheet's offset is cut off at it, and two offsets
+  of one sheet as far off it are one surface.
+- A round between two faces with no names is no longer taken to end on
+  one of its own sides.
+- The round of a smooth crease gives the Booleans where its canal crosses
+  a side's surface again past the face: the transom's plane beyond a
+  hull's corner was searched, and refused.
+- A body grown, shrunk or hollowed by a recipe's node is made once however
+  many bodies are built on it.
+- A lowered region's two runs either side of one shorter than they are deep are
+  unioned where they cross, not glued twice over.
 - A hypoid gear's tooth space is cut again, and faster: a foot on a face
   family's wall is no longer left at a corner of its domain while the wall
   comes nearer along an edge, and a face read at many points near its edges
@@ -22,6 +51,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A contact curve's fold is followed to where it leaves the curve, where
   the curve runs nearly along its own instant: a spiroid worm of a small
   taper was refused there ("the fold of a contact curve not followed").
+- A tapered worm cuts a face gear at more numbers than one worm's: a
+  contact that runs over the worm's end within the ring is followed on over
+  the corner of its tooth, a stretch of its edge is read against the ring all
+  along, and a wall begun where a fold enters it begins there to the
+  rounding. Tapers of 2.5 and 6.5 degrees, a ring of 42 to 50 and a thread
+  angle of 25 were each refused. So were teeth cut to points, neighbouring
+  spaces running into one another: they are cut a sector at a time.
 - A generating sweep's fold (row E3) is read in closed form at each
   contact, not by differences of its neighbours' contacts: the same
   admissions, and a contact whose neighbour could not be read is asked too.
@@ -205,6 +241,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the two surfaces stand well apart there; it was refused as a touch.
 - A thin part whose two faces draw the same diagonals, a lens thinner
   than the bar, is meshed closed: sides of it were split on one side only.
+- Whether a surface's contact folds over a stretch of a motion can be
+  proved: no fold, a contact past one, or undecided
+  (`swept::envelope::unfolded::folds`).
 
 ## [0.42.2] - 2026-12-22
 

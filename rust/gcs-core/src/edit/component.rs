@@ -448,13 +448,13 @@ fn formal_type(name: &str, st: &Stmt, values: &Values) -> Result<(String, bool),
 /// The document's own values, worked out as far as they go: which type a formal standing for one
 /// is written with (`Length`, `Scalar`, `Torque`) — or the type an input declared, `Int` among
 /// them.
-struct Values {
+pub(super) struct Values {
     env: BTreeMap<String, crate::expr::Aff>,
     typed: BTreeMap<String, syntax::Ty>,
 }
 
 impl Values {
-    fn new(prog: &Program, units: crate::units::Units) -> Values {
+    pub fn new(prog: &Program, units: crate::units::Units) -> Values {
         let mut env = BTreeMap::new();
         let mut typed = BTreeMap::new();
         let params: Vec<&syntax::ParamDecl> = prog
@@ -491,6 +491,11 @@ impl Values {
             }
         }
         Values { env, typed }
+    }
+
+    /// What each value that can be worked out is.
+    pub fn dims(&self) -> impl Iterator<Item = (&str, crate::units::Dim)> {
+        self.env.iter().map(|(n, a)| (n.as_str(), a.dim))
     }
 
     /// The type's word, or why a component could not be handed the value: one of a dimension no
@@ -565,7 +570,7 @@ fn indented(s: &str, pad: &str) -> String {
 
 /// Where the definition goes, and the text that puts it there: after the document's last own
 /// component; else before its preview; else above its first statement (below `unit` and `use`).
-fn definition_at(prog: &Program, text: &str, def: &str) -> (usize, String) {
+pub(super) fn definition_at(prog: &Program, text: &str, def: &str) -> (usize, String) {
     let root = prog.root();
     let own = prog
         .components
