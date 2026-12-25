@@ -9,8 +9,8 @@
 //! mesh: of the facet or of one near it, and of the triangle, not of its plane.
 //! (Of the facet alone would be another thing: beside a pole, and wherever a chart turns fast, the
 //! surface over a facet's parameters lies along its neighbours, 16 sags off the facet itself on a
-//! ball.) The stretch of a face between an edge and the chord it is sampled by is over no triangle,
-//! and is not said.
+//! ball.) The strip of a face between an edge and the chord it is sampled by is over no triangle: it
+//! is held apart, as two triangles of parameters that cover it (`rim`).
 //!
 //! **The bound.** Over a piece of the triangle with corners `uᵢ`, a point `u = Σ λᵢ uᵢ` has
 //!
@@ -37,11 +37,13 @@
 //! about a curve that is no conic).
 use crate::enclose::{c3,sub3,Enclosed,I3};
 use crate::geom::{Surface,Uv,V};
-use crate::mesh::{charted,Facet,Mesh};
+use crate::mesh::{charted,Charts,Chord,Facet,Mesh};
 use crate::topo::Brep;
 use crate::util::interval::{Iv,Num};
 use crate::util::space::{closest_on_triangle,distance};
 use crate::KernelError;
+
+mod rim;
 
 /// How far the surface over a facet stands from it.
 #[derive(Clone,Copy,Debug,PartialEq)]
@@ -55,7 +57,17 @@ pub enum Stray {
 impl Stray {
     /// The bound, where there is one.
     pub fn proved(self) -> Option<f64> { match self { Stray::Proved(d) => Some(d),Stray::Open(_) => None } }
+    /// Both held: the greater, or the first with no bound.
+    fn and(self,b: Stray) -> Stray {
+        match (self,b) { (Stray::Proved(a),Stray::Proved(b)) => Stray::Proved(a.max(b)),(Stray::Open(_),_) => self,_ => b }
+    }
 }
+
+/// The strip of a face between a chord of its boundary and the edge (`rim`): the face, the use the
+/// chord samples (its loop and its place in it), the stretch of the edge, and how far the surface
+/// over the strip stands from the mesh.
+#[derive(Clone,Copy,Debug)]
+pub struct Rim { pub face: u32,pub coedge: [usize;2],pub t: [f64;2],pub stray: Stray }
 
 /// A mesh's facets' distances from their surfaces (`strays`).
 #[derive(Clone,Debug,Default)]
@@ -67,8 +79,18 @@ pub struct Strays {
     /// Those of the triangles the mesh leaves out, two of whose corners are one point (a pole's),
     /// each with its face.
     pub dropped: Vec<(u32,Stray)>,
+    /// Those of the strips between the faces' edges and their chords.
+    pub rims: Vec<Rim>,
     /// The pieces read for them all.
     pub pieces: usize,
+}
+
+impl Strays {
+    /// **How far any point of the solid's faces stands from the mesh**: the greatest of them all, or
+    /// a kind that has no bound where there is one.
+    pub fn most(&self) -> Stray {
+        self.of.iter().copied().chain(self.dropped.iter().map(|x| x.1)).chain(self.rims.iter().map(|r| r.stray)).fold(Stray::Proved(0.),Stray::and)
+    }
 }
 
 /// A bound is as close as is worth reading when it is this many times a distance read, or less.
@@ -81,22 +103,22 @@ const MOST: [usize;4] = [64,512,1024,1024];
 /// A facet is read until its bound is within `CLOSE` of its own distance or of the mesh's sag, so
 /// the greatest is about as close as can be said and the rest are said no closer than it asks.
 pub fn strays(b: &Brep,bar: f64,angular: f64) -> Result<(Mesh,Strays),KernelError> {
-    let (mesh,charts,dropped) = charted(b,bar,angular)?;
+    let (mesh,Charts {of:charts,dropped,chords}) = charted(b,bar,angular)?;
     // the triangles each point is a corner of
     let mut about: Vec<Vec<u32>> = vec![Vec::new();mesh.pts.len()];
     for (i,t) in mesh.tris.iter().enumerate() { for &v in t { about[v as usize].push(i as u32); } }
     let place = |t: [u32;3]| t.map(|i| mesh.pts[i as usize]);
     let enough = CLOSE*mesh.sag;
-    let of = |f: &Facet| {
-        let s = &b.faces()[f.face as usize].surface;
-        let (mut near,mut corners) = (Vec::new(),f.at.to_vec());
+    // the triangle `uv` of a face's parameters against the triangle `own`, and those about it
+    let held = |s: &Surface,uv: [Uv;3],own: [u32;3]| {
+        let (mut near,mut corners) = (Vec::new(),own.to_vec());
         let (mut best,mut pieces) = (Stray::Open(s.kind()),0);
-        let [us,vs] = [0,1].map(|k| [0,1,2].map(|c| f.uv[c][k]));
+        let [us,vs] = [0,1].map(|k| [0,1,2].map(|c| uv[c][k]));
         let span = |x: [f64;3]| [x[0].min(x[1]).min(x[2]),x[0].max(x[1]).max(x[2])];
         let over = s.enclose([span(us),span(vs)]).at.map(|x| [x.lo()-enough,x.hi()+enough]);
         for most in MOST {
-            let to: Vec<[V;3]> = std::iter::once(place(f.at)).chain(near.iter().map(|&i: &u32| place(mesh.tris[i as usize]))).collect();
-            let (read,n) = stray_within(s,f.uv,&to,enough,most);
+            let to: Vec<[V;3]> = std::iter::once(place(own)).chain(near.iter().map(|&i: &u32| place(mesh.tris[i as usize]))).collect();
+            let (read,n) = stray_within(s,uv,&to,enough,most);
             pieces += n;
             best = match (best,read) { (Stray::Proved(a),Stray::Proved(b)) => Stray::Proved(a.min(b)),(_,b) => b };
             // (no bound to one facet is none to any)
@@ -113,19 +135,38 @@ pub fn strays(b: &Brep,bar: f64,angular: f64) -> Result<(Mesh,Strays),KernelErro
         }
         (best,pieces)
     };
-    const RUN: usize = 256;
-    let read = |facets: &[Facet]| -> Vec<(Stray,usize)> {
-        crate::util::par::indices(facets.len().div_ceil(RUN),|k| {
-            facets[k*RUN..((k+1)*RUN).min(facets.len())].iter().map(of).collect::<Vec<_>>()
-        }).into_iter().flatten().collect()
+    let of = |f: &Facet| held(&b.faces()[f.face as usize].surface,f.uv,f.at);
+    // a chord's strip against the facet of its face that stands on the chord, or another on it, or
+    // (the facet dropped at a pole, or halved) one at an end of it
+    let rim = |c: &Chord| {
+        let on = |v: u32| about[v as usize].iter().copied();
+        let own = on(c.at[0]).filter(|&i| mesh.tris[i as usize].contains(&c.at[1]))
+            .min_by_key(|&i| (mesh.of[i as usize] != c.face,i)).or_else(|| on(c.at[0]).chain(on(c.at[1])).next());
+        let Some(own) = own else { return (Stray::Open("chord"),0) };
+        let face = &b.faces()[c.face as usize];
+        match rim::cover(b,face,c) {
+            Err(kind) => (Stray::Open(kind),0),
+            Ok(tris) => tris.into_iter().map(|uv| held(&face.surface,uv,mesh.tris[own as usize]))
+                .fold((Stray::Proved(0.),0),|m,x| (m.0.and(x.0),m.1+x.1)),
+        }
     };
+    const RUN: usize = 256;
+    let read = |facets: &[Facet]| over(facets,RUN,&of);
     let facets: Vec<Facet> = charts.iter().zip(&mesh.tris).zip(&mesh.of)
         .map(|((&uv,t),&face)| Facet {face,uv,at:*t}).collect();
-    let (kept,lost) = (read(&facets),read(&dropped));
-    let pieces = kept.iter().chain(&lost).map(|x| x.1).sum();
+    let (kept,lost,rims) = (read(&facets),read(&dropped),over(&chords,RUN,&rim));
+    let pieces = kept.iter().chain(&lost).chain(&rims).map(|x| x.1).sum();
     let strays = Strays {of:kept.into_iter().map(|x| x.0).collect(),
-        uv:charts,dropped:dropped.iter().zip(lost).map(|(f,x)| (f.face,x.0)).collect(),pieces};
+        uv:charts,dropped:dropped.iter().zip(lost).map(|(f,x)| (f.face,x.0)).collect(),
+        rims:chords.iter().zip(rims).map(|(c,x)| Rim {face:c.face,coedge:c.coedge,t:c.t,stray:x.0}).collect(),pieces};
     Ok((mesh,strays))
+}
+
+/// `f` of every item, on every core, `run` of them at a time.
+fn over<T: Sync>(items: &[T],run: usize,f: &(dyn Fn(&T) -> (Stray,usize) + Sync)) -> Vec<(Stray,usize)> {
+    crate::util::par::indices(items.len().div_ceil(run),|k| {
+        items[k*run..((k+1)*run).min(items.len())].iter().map(f).collect::<Vec<_>>()
+    }).into_iter().flatten().collect()
 }
 
 /// Whether a triangle's box meets the box `over`.

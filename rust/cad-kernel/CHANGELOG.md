@@ -333,6 +333,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   (`swept::envelope::unfolded::folds`).
 - How far a mesh stands from its solid is bounded by proof, beside the sag
   measured, facet by facet (`facets::strays`, not yet on the public surface).
+- That bound covers the strips between a face's edges and the chords they
+  are sampled by, and a gap no two solids' faces are nearer than is proved
+  from it (`apart::faces_gap`, not yet on the public surface).
 - A point's foot on a spline curve beside a corner of it is on the arm it is
   nearest: it was read down one arm alone.
 - A meeting that turns a corner on a creased B-spline sheet, a plane cutting
