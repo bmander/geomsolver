@@ -570,7 +570,8 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     rolled_or_apart(b,m,crease,r,tol).map_err(|e| match thin::wall(b,m,&chain,r,tol) {
         Some(thin::Thin {at,face,thick}) => e.saying(|_| format!("the ball of {}, of radius {r}, is larger than the wall at {at:.4?} can \
             hold: behind `{}` it is {} thick at the most, and the ball is {} across",m.names,b.faces()[face].name.joined(),
-            (1e3*thick).round()/1e3,2.*r)).at(Witness::Point(at)).of(About::Face(face)),
+            (1e3*thick).round()/1e3,2.*r)).at(Witness::Point(at)).of(About::Face(face))
+            .being(crate::Kind::Impossible),
         None => e,
     })
 }

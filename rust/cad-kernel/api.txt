@@ -1451,6 +1451,7 @@ variant cad_kernel::IntervalError::Overflow
 variant cad_kernel::Join::Round
 variant cad_kernel::Join::Sharp
 variant cad_kernel::Kind::Failed
+variant cad_kernel::Kind::Impossible
 variant cad_kernel::Kind::NotManifold
 variant cad_kernel::Kind::Open
 variant cad_kernel::Kind::Refused

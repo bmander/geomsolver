@@ -248,7 +248,7 @@ pub struct Caches {
     /// Each region solid's lowering (`solid::lowering::lowered`, #194), against its own terms and
     /// the stratum it reads: the recipe and the exact boundary each ask it, and its gate reads the
     /// field.
-    pub(crate) lowering: Memo<Result<Rc<Vec<crate::solid::lowering::Piece>>, String>>,
+    pub(crate) lowering: Memo<Result<Rc<Vec<crate::solid::lowering::Piece>>, crate::solid::lowering::Refusal>>,
     /// The latest constructions a lowering's gate built and meshed (`solid::lowering::gated`),
     /// each against the recipe node it was built from (and the stratum a rolled one rolls
     /// against, by identity): the regions a round makes for each order of the faces it names,

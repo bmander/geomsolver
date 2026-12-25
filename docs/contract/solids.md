@@ -1047,7 +1047,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   `Sketch::field_meshed_ahead`: the `Unbuilt` the evaluation will carry, from what it asks first —
   validation and the routes' refusals — never the mesh): the refinement is what such a look waits
   on, and a slow one is then told from a hang with its cause known at once
-  (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  `--where` says it too,
+  (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  **And whether the shape can
+  exist at all** (#961, `Unbuilt::impossible`, `lowering::Refusal`): true only where the refusal
+  shows it cannot — the kernel's `Kind::Impossible`, a ball wider than its wall
+  (`round_lowering::a_round_wider_than_its_wall_is_refused_by_the_wall`), or a corner tighter than a
+  round's ball (`tight_corners::the_corner_example_is_its_closed_form`) — and such a refusal is the
+  one said, whatever else of the solid is refused; anything else is a shape not finished
+  (`refused_look::a_solid_whose_round_is_refused_is_drawn_in_bounded_time`).  `--where` says it too,
   before the measures (#996: a casting's measures waited minutes on a stand-in said nowhere), and
   where the stand-in could not be made says why rather than that the name measures nothing; and
   the time is the stand-in's — `progress::Work::stand_in`, `meshed part from its material field,

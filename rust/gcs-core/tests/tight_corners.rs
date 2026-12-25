@@ -98,7 +98,7 @@ fn treated(outline: &[[f64; 2]], corners: &[f64], r: f64, flat: bool) -> (f64, f
 fn regions_refused(src: &str) -> Vec<String> {
     let e = solved(src);
     (0..e.sketch.solids.len()).filter_map(|i| match gcs_core::solid::lowering::lowered(&e.sketch, i) {
-        Some(Err(why)) => Some(why),
+        Some(Err(e)) => Some(e.why),
         _ => None,
     }).collect()
 }
@@ -128,7 +128,11 @@ fn the_corner_example_is_its_closed_form() {
     assert_eq!(kinds(&b), [("cylinder", 8), ("plane", 11), ("sphere", 4)].into());
     let under = src.replace("\nr := 5mm", "\nr := 4mm");
     close(props::volume(&exported(&solved(&under), "plate")), tray_volume(&RECT, &[5.0; 4], 4.0, false));
-    let why = refusal(&solved(&src.replace("\nr := 5mm", "\nr := 6mm")), "plate");
+    let over = solved(&src.replace("\nr := 5mm", "\nr := 6mm"));
+    let why = refusal(&over, "plate");
+    // what is drawn of it is of no shape there is (#961)
+    let ahead = over.sketch.field_meshed_ahead(ent(&over, "plate").i()).expect("not built");
+    assert!(ahead.impossible, "{ahead}");
     assert!(why.contains("past `pocket.sw`, of radius 5mm where the round runs and tighter than the ball"), "{why}");
 }
 

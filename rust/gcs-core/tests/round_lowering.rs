@@ -1635,7 +1635,9 @@ fn a_round_wider_than_its_wall_is_refused_by_the_wall() {
         part := solid(p0)\n\
         bo cut part\n\
         part.bo round(r: 2mm) part.p0\n");
-    let why = e.sketch.field_meshed_ahead(ent(&e, "part").i()).expect("no ball of 2 stands in a wall of 2").why;
+    let why = e.sketch.field_meshed_ahead(ent(&e, "part").i()).expect("no ball of 2 stands in a wall of 2");
+    assert!(why.impossible, "{why}");
+    let why = why.why;
     assert!(why.contains("it is 2 thick at the most, and the ball is 4 across"), "{why}");
     let at = why.split("larger than the wall at [").nth(1).and_then(|x| x.split(']').next()).unwrap_or_else(|| panic!("{why}"));
     let p: Vec<f64> = at.split(", ").map(|x| x.parse().unwrap()).collect();

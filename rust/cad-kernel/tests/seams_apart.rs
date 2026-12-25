@@ -360,6 +360,8 @@ fn a_mouth_whose_wall_is_thinner_than_the_ball_is_refused_by_the_wall() {
             let whole = named(combined(&beside_a_round(false),&prism(&plan,0.,35.).unwrap(),Op::Cut,0.).unwrap());
             let e = roll(&whole,[x-8.,0.,20.],2.,tolerance(whole.size())).err().unwrap_or_else(|| panic!("at {x}: built"));
             assert!(e.msg.contains(&format!("it is {thick} thick at the most, and the ball is 4 across")),"at {x}, turned {turn}: {e}");
+            // (shown to be no shape at all, not one left unfinished)
+            assert_eq!(e.kind,cad_kernel::Kind::Impossible,"at {x}, turned {turn}");
             let Some(cad_kernel::error::Witness::Point(p)) = e.witness else { panic!("at {x}: no place: {e}") };
             assert!((p[0]-x-8.).abs() < 1e-3 && p[1].abs() < 0.1,"at {x}, turned {turn}: {p:?}");
         }

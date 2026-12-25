@@ -46,6 +46,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A convex round whose ball is wider than the wall behind its edge is refused
   by that wall, with its place and thickness, where it was said to "roll off
   its offsets' meeting".
+- `Kind::Impossible`: a refusal that shows no such shape exists, said today of
+  a round whose ball is wider than its wall; one this kernel could not finish
+  is `Failed` still. **Breaking:** `Kind` and `KernelError` are
+  `#[non_exhaustive]`: a match on a kind needs an arm for the rest, a pattern
+  over an error's fields a `..`, and an error is made by `KernelError::new`.
 
 ## [0.43.0] - 2026-12-25
 

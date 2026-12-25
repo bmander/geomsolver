@@ -138,6 +138,8 @@ fn a_solid_whose_round_is_refused_is_drawn_in_bounded_time() {
     let e = solved(&slotted_bracket(true));
     let i = ent(&e, "bracket.body").i();
     let ahead = e.sketch.field_meshed_ahead(i).expect("the field is to be meshed");
+    // a fill the kernel could not finish is never said to be impossible
+    assert!(!ahead.impossible, "{ahead}");
     let (clock, cpu) = (std::time::Instant::now(), thread_seconds());
     let solid = e.sketch.evaluated_solid(i, ApproximationPolicy::Mesh).expect("drawn from its field");
     // the thread's own time where the system keeps it, so a loaded machine is not read as a slow

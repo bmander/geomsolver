@@ -109,13 +109,18 @@ pub struct Unbuilt {
     pub from: DrawnFrom,
     pub why: String,
     pub more: usize,
+    /// Whether `why` shows that no such shape exists (`lowering::Refusal`): what is drawn is then of
+    /// no shape there is, where else it is a look at one the core could not finish (#961).
+    pub impossible: bool,
 }
 
 impl Unbuilt {
-    /// The first of `reasons` and how many follow it; `None` where there is none to give.
-    fn of(from: DrawnFrom, reasons: Vec<String>) -> Option<Unbuilt> {
+    /// The first of `reasons` that shows no such shape exists, else the first, and how many others
+    /// there are; `None` where there is none to give.
+    fn of(from: DrawnFrom, mut reasons: Vec<super::lowering::Refusal>) -> Option<Unbuilt> {
         let more = reasons.len().checked_sub(1)?;
-        Some(Unbuilt { from, why: reasons.into_iter().next()?, more })
+        let said = reasons.swap_remove(reasons.iter().position(|r| r.impossible).unwrap_or(0));
+        Some(Unbuilt { from, why: said.why, more, impossible: said.impossible })
     }
 }
 
@@ -374,7 +379,7 @@ impl EvaluatedSolid {
             }
         };
         let why = why.filter(|_| !super::sheet::is_band(sk, si))
-            .map(|why| Unbuilt { from: DrawnFrom::Facets, why, more: 0 });
+            .map(|why| Unbuilt { from: DrawnFrom::Facets, why, more: 0, impossible: false });
         let origin = WorldPoint(frame_origin(sk, si, unit));
         let csg = resolve_at(sk, si, unit, origin.0);
         let mut terms = vec![&csg.term];
