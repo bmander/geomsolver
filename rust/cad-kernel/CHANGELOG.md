@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Two walls that cross in two lines, an operand's own edge beside each,
+  meet on both edges: only the first was taken for their meeting, and "a
+  shell of the arrangement is kept on one side of a plane and dropped on
+  another".
 - An edge measured off its own faces and crossed steeply a micrometre
   from its end is crossed there, as every edge beside it is, and not at
   the end: "a plane's pieces do not close".

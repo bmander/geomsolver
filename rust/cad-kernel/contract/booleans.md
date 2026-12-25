@@ -750,7 +750,11 @@ corner on it, not six micrometres along where the plane and the cylinder come ne
 crossing a face's surface beside such an edge crosses it there** (`on_settled`): the pocket's rim
 meets the groove's side where the plate's top cuts that side, a line crossing the rim's circle at the
 corner and again 22 micrometres on, and a second vertex laid there left both walls standing on an edge
-too short to order them round (`grazed_walls::`, below). A touch no operand has an edge at (a plane
+too short to order them round (`grazed_walls::`, below). **Each of their meeting's
+curves is settled so, on an edge of its own** (`grazed_walls::two_walls_crossing_at_two_corners_meet_at_both`):
+two round walls crossing a few micrometres deep meet in two lines, and the clipped pocket's two
+corners stand beside one each. The first alone settled, the groove's wall passed through that corner
+and by the other, and the strip between the two did not close. A touch no operand has an edge at (a plane
 grazing the middle of a round wall) is not placed by this: the surfaces' closed form places it
 (intersection.md, "A wall touches a plane or another wall at the reach an edge lies on it at"). Of a
 circle it does not hold: a torus of a tube 4 mm round stands within that reach of the plane it lies on

@@ -1955,10 +1955,18 @@ impl<'a> Arrangement<'a> {
     /// Surfaces `i` and `j`'s meeting settled on `c`, an edge of operand `s` through the points `at`
     /// which lies on both, where the two touch along it and it is not their meeting as found
     /// (`seamed`).
+    ///
+    /// **Each edge of theirs, not the first alone** (#976): two walls crossing a few micrometres deep
+    /// meet in two lines, and a strip of a third wall between may have an edge beside each. Settling
+    /// the first gives the two surfaces' meeting (`Shared::settle`), which is no caller's own given
+    /// meeting and leaves its other curves to be settled; stopped there, a groove's wall ran through
+    /// the strip's one corner and 0.7 micrometres past its other, and the strip closed at neither.
+    /// (An edge no curve still unsettled is beside settles nothing more.)
     fn seam(&mut self,s: Side,i: usize,j: usize,c: &super::geom::Curve,at: &[V]) {
         use super::geom::Curve;
         let tol = self.tol;
-        if self.shared.given(i,j) { return }
+        let settled = self.shared.settled(i,j).to_vec();
+        if self.shared.given(i,j) && settled.is_empty() { return }
         let (a,b) = (self.shared.surface(i).clone(),self.shared.surface(j).clone());
         let touching = |p: &V| norm(crate::util::space::cross(a.gradient(*p),b.gradient(*p))) < super::ssi::SHALLOW;
         if !at.iter().all(touching) { return }
@@ -1966,7 +1974,8 @@ impl<'a> Arrangement<'a> {
         // which of the curves found are the edge: each point of it nowhere parted from that curve
         let is_edge = |k: &Curve| k.kind() == c.kind()
             && at.iter().all(|&p| touching_between(&a,&b,p,k.point(k.inverse(p)),tol));
-        let (beside,kept): (Vec<Curve>,Vec<Curve>) = found.into_iter().partition(is_edge);
+        let (beside,kept): (Vec<Curve>,Vec<Curve>) = found.into_iter().partition(|k| !settled.contains(k) && is_edge(k));
+        if beside.is_empty() && !settled.is_empty() { return }
         if matches!(&beside[..],[k] if at.iter().all(|&p| distance(k.point(k.inverse(p)),p) <= tol.length())) { return }
         if super::debug() { eprintln!("brep: an edge of {} near {:?} is the meeting of the two surfaces touching along it, for {} found",s.name(),at[2],beside.len()) }
         self.shared.settle(i,j,c.clone(),kept);
