@@ -407,7 +407,7 @@ export function selectRow(v: SketchView, row: Row, add = false): void {
   } else {
     const ent = row.ents[0] && entOf(v, row.ents[0]);
     if (!ent) return;
-    v.selected = toggled(v.selected, ent, add);
+    v.selectWith(toggled(v.selected, ent, add), add ? v.selectedSets : []);
   }
   v.onSelect();
   v.draw();
@@ -434,7 +434,8 @@ export function selectionRow(v: SketchView): { row: Row; above: Row[] } | null {
 /** What is selected, as rows name it — read once, then asked of every row (`rowSelected`). */
 export function selectedKeys(v: SketchView): Set<string> {
   return new Set([...v.selected.map((p) => refKey(p.ref)),
-                  ...v.selectedSolids.map((s) => `solid:${s.index}`)]);
+                  ...v.selectedSolids.map((s) => `solid:${s.index}`),
+                  ...v.selectedSets.filter((s) => s.named).map((s) => `set:${s.set}`)]);
 }
 
 /** Whether a row stands for something selected — the rows the tree marks current. */

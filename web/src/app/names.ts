@@ -18,13 +18,13 @@
 import type { Mark } from './editor.js';
 import { markOf } from './occurrences.js';
 import { partition } from '../core/program.js';
-import type { Occurrence, Symbols } from '../core/program.js';
+import type { Occurrence, SetUse, Symbols } from '../core/program.js';
 import type { Row } from '../core/outline.js';
 import { partOf } from '../core/outline.js';
 import type { Primitive } from '../core/model.js';
 import { entOf, isHidden, selectedKeys, setRowHidden, walk } from './hidden.js';
-import { samePick } from './view.js';
-import type { SketchView, SolidPick } from './view.js';
+import { samePick, sameSet } from './view.js';
+import type { SetPick, SketchView, SolidPick } from './view.js';
 
 /** Whether `part` is the end of `path` by whole names: `mid` and `t0.mid` of `t0.mid`, not `0.mid`
  *  nor `t1.mid`. */
@@ -38,8 +38,27 @@ function pathName(index: Symbols, k: number): string {
   return s.parent < 0 ? s.name : `${pathName(index, s.parent)}.${s.name}`;
 }
 
-/** The key a selection holds a row's entity or body by (`hidden.selectedKeys`). */
+/** A set a point is put on, as a row beside the outline's: it makes nothing the outline lists, and
+ *  is named and selected as what does.  `set` is it as a statement names it (`boundary(k)`). */
+type SetRow = Row & { set: string };
+
+/** A row per set the document names, however many uses it has. */
+function setRows(uses: readonly SetUse[]): SetRow[] {
+  const rows = new Map<string, SetRow>();
+  for (const { set, name, made } of uses) {
+    if (name === null) continue;
+    rows.set(set, { label: name, kind: 'entity', path: name, ...(made ? { span: made } : {}),
+                    ents: [], children: [], set });
+  }
+  return [...rows.values()];
+}
+
+const setOf = (row: Row): string | undefined => (row as Partial<SetRow>).set;
+
+/** The key a selection holds a row's entity, set or body by (`hidden.selectedKeys`). */
 function keysOf(row: Row): string[] {
+  const set = setOf(row);
+  if (set !== undefined) return [`set:${set}`];
   return row.solid !== undefined ? [`solid:${row.solid}`] : row.ents.map((e) => e.join(':'));
 }
 
@@ -55,9 +74,11 @@ export class Names {
   /** The named rows by the keys a selection holds them by. */
   private byKey = new Map<string, Row[]>();
 
-  constructor(readonly text: string, readonly index: Symbols, readonly outline: readonly Row[]) {
+  constructor(readonly text: string, readonly index: Symbols, readonly outline: readonly Row[],
+              readonly sets: readonly SetUse[] = []) {
     const defs = index.occurrences.filter((o) => o.def);
-    for (const [row] of walk(outline)) {
+    const rows = [...walk(outline)].map(([row]) => row);
+    for (const row of [...rows, ...setRows(sets)]) {
       // an anonymous row is called by nothing the text could name
       if (!row.path) continue;
       const s = this.symbolOf(row, defs);
@@ -130,20 +151,27 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V): void {
   else m.set(k, [v]);
 }
 
-/** **Workspace to text**: every place the text names what is selected — an entity, a body. */
+/** **Workspace to text**: every place the text names what is selected — an entity, a set,
+ *  a body. */
 export function selectionMarks(v: SketchView, names: Names): Mark[] {
-  if (!v.selected.length && !v.selectedSolids.length) return [];
+  if (!v.selected.length && !v.selectedSolids.length && !v.selectedSets.length) return [];
   return names.marksOf(selectedKeys(v));
 }
 
 /** What selecting rows selects: an entity row's entities, an instance's every member, a solid
- *  row's body — entities where any are named, else bodies, as the workspace holds one kind of
- *  selection at a time — and the rows that stand for them.  A module's datums are no one thing. */
+ *  row's body, a set's row the set — entities and sets where any are named, else bodies, as the
+ *  workspace holds bodies apart from the rest — and the rows that stand for them.  A module's datums are no one thing. */
 function picked(v: SketchView, rows: readonly Row[]):
-    { rows: Row[]; ents: Primitive[]; solids: SolidPick[] } {
+    { rows: Row[]; ents: Primitive[]; sets: SetPick[]; solids: SolidPick[] } {
   const kept = rows.filter((r) => r.kind !== 'datums');
-  const ents = new Set<Primitive>(), solids: SolidPick[] = [];
+  const ents = new Set<Primitive>(), sets: SetPick[] = [], solids: SolidPick[] = [];
   for (const r of kept) {
+    const set = setOf(r);
+    if (set !== undefined) {
+      const pick = v.setPick(v.setUses().findIndex((u) => u.name !== null && u.set === set));
+      if (pick) sets.push(pick);
+      continue;
+    }
     const part = r.kind === 'instance' ? partOf(r)
       : { ents: r.ents, solids: r.solid === undefined ? [] : [r.solid] };
     for (const ref of part.ents) {
@@ -155,23 +183,24 @@ function picked(v: SketchView, rows: readonly Row[]):
       if (pick && !solids.some((x) => samePick(x, pick))) solids.push(pick);
     }
   }
-  return { rows: kept, ents: [...ents], solids };
+  return { rows: kept, ents: [...ents], sets, solids };
 }
 
 /** **Text to workspace**: select what `rows` stand for, showing a hidden one first, since what is
  *  selected is drawn — as a click on its row in the outline does.  Whether anything changed:
  *  rows that stand for nothing to select, or for what is selected already, leave it alone. */
 export function selectRows(v: SketchView, rows: readonly Row[]): boolean {
-  const { rows: kept, ents, solids } = picked(v, rows);
-  if (!ents.length && !solids.length) return false;
-  const unchanged = ents.length
+  const { rows: kept, ents, sets, solids } = picked(v, rows);
+  if (!ents.length && !sets.length && !solids.length) return false;
+  const unchanged = ents.length || sets.length
     ? !v.selectedSolids.length && v.selected.length === ents.length
-      && ents.every((p) => v.selected.includes(p))
-    : !v.selected.length && v.selectedSolids.length === solids.length
+      && ents.every((p) => v.selected.includes(p)) && v.selectedSets.length === sets.length
+      && sets.every((s) => v.selectedSets.some((x) => sameSet(x, s)))
+    : !v.selected.length && !v.selectedSets.length && v.selectedSolids.length === solids.length
       && solids.every((p) => v.selectedSolids.some((x) => samePick(x, p)));
   if (unchanged) return false;
   for (const r of kept) if (isHidden(v, r)) setRowHidden(v, r, false);
-  if (ents.length) v.selected = ents;
+  if (ents.length || sets.length) v.selectWith(ents, sets);
   else v.pickSolids(solids);
   return true;
 }

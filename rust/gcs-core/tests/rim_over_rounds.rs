@@ -33,13 +33,14 @@ fn block(outline: &[[f64; 2]], ru: f64, rim: &str) -> String {
     let names: Vec<String> = (0..outline.len()).map(|k| format!("q{k}")).collect();
     s + &format!("  outline := face({}, -> close)\n}}\n\
         stock := solid(std.solids.Prism(outline, from: -20mm, to: 20mm))\npart := solid(stock)\n\
-        repeat f in part.stock {{ repeat g in part.stock {{ when f parallel std.z and g parallel std.z \
-        and f != g {{\n  vs := f round(r: {ru}mm) g }} }} }}\nwhole := solid(part)\n{rim}\n", names.join(", "))
+        sides := {{ f | f in part.stock.faces; f parallel std.z }}\n\
+        repeat f in sides {{\n  vs := f round(r: {ru}mm) sides }}\nwhole := solid(part)\n{rim}\n", names.join(", "))
 }
 
 /// Both rims rounded `r`: each face square to the uprights (the caps and the fills' caps on them).
 fn both_rims(r: f64) -> String {
-    format!("repeat a in whole {{ when a parallel std.x and a parallel std.y {{ a round(r: {r}mm) whole }} }}")
+    format!("caps := {{ a | a in whole.faces; a parallel std.x; a parallel std.y }}\n\
+             repeat a in caps {{ a round(r: {r}mm) whole }}")
 }
 
 /// The outline's area, its perimeter, and how many of its corners are convex and reflex.
@@ -176,8 +177,9 @@ fn a_rim_wider_than_the_uprights_is_refused_naming_their_radius() {
 #[test]
 fn uprights_and_a_rim_in_one_statement_are_refused_at_the_reflex_corner() {
     for outline in [ELL, TAB] {
-        let src = block(outline, 1.5, "").replace("  vs := f round(r: 1.5mm) g } } }\nwhole := solid(part)\n",
-            "  f round(r: 1.5mm) g } } }\npart.stock.far round(r: 1.5mm) part.stock\n");
+        let src = block(outline, 1.5, "").replace("  vs := f round(r: 1.5mm) sides }\nwhole := solid(part)\n",
+            "  f round(r: 1.5mm) sides }\npart.stock.far round(r: 1.5mm) part.stock\n");
+        assert!(src.contains("part.stock.far"));
         let e = solved(&src);
         assert!(e.diags.iter().all(|d| d.code != Code::E080), "{:?}", e.diags);
         let why = refused(&e, "part");
