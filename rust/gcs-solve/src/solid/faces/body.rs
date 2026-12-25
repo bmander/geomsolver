@@ -6,7 +6,7 @@ use crate::brep::query::{Located, Place};
 use crate::brep::topo::EdgeCurve;
 use crate::model::{FaceRef, Sketch};
 use crate::fmath::Det;
-use crate::space::{add, distance, dot, lerp, norm, scale, sub};
+use crate::space::{add, cross, distance, dot, lerp, norm, scale, sub};
 use std::collections::BTreeSet;
 use std::f64::consts::PI;
 use super::{cached, readers_of, without, FacePath};
@@ -105,12 +105,16 @@ pub struct BodyFaces {
     chains: Vec<usize>,
     /// Each face's surface (`same_surface`), as the first face on it: read once, when first asked.
     surfaces: std::sync::OnceLock<Vec<usize>>,
+    /// Each face's area (`patch_area`), read once each.
+    areas: Vec<std::sync::OnceLock<f64>>,
+    /// Each patch's radius, once it is asked (`patch_radius`).
+    radii: Vec<std::sync::OnceLock<Option<f64>>>,
     /// Each face's surface's pieces and the edges round them all (`patch_rim`), read once each.
     rims: Vec<std::sync::OnceLock<(Vec<usize>, Vec<u32>)>>,
     /// The faces each path read so far names, caps taken in (`faces`): a face's reading is
     /// asked by every round over it, and a top with the caps of a plate's pockets is a walk over
     /// every one of their edges (#994).
-    named: std::sync::Mutex<std::collections::BTreeMap<Vec<String>, Vec<usize>>>,
+    named: std::sync::Mutex<std::collections::BTreeMap<crate::model::Named, Vec<usize>>>,
     /// The written terms of the body as its build made them, where it was built so (#996): what
     /// the body's own build goes on from to make its rounds (`solid::exact`), rather than make
     /// the stratum again.
@@ -228,9 +232,11 @@ impl BodyFaces {
         let caps = vec![false; loc.b.faces().len()];
         let mut faces = BodyFaces { loc, mm, origin, paths, caps, convex: Vec::new(), size, edges, bounding,
             reach, shells, seams: Vec::new(), chains: Vec::new(), surfaces: Default::default(),
-            rims: Vec::new(),
+            areas: Vec::new(), radii: Vec::new(), rims: Vec::new(),
             named: Default::default(), stratum: None, id: next_id() };
         faces.seamed();
+        faces.areas = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
+        faces.radii = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
         faces.rims = vec![std::sync::OnceLock::new(); faces.loc.b.faces().len()];
         faces.convex = vec![std::sync::OnceLock::new(); faces.loc.b.edges().len()];
         faces
@@ -438,14 +444,14 @@ impl BodyFaces {
         (v, fi, b.edges()[e as usize].point(t, b.vertices()))
     }
 
-    /// The faces a reference names, by its path (`FacePath::matches`).  The path alone is read:
+    /// The faces a reference names, by its path (`FacePath::named_by`).  The path alone is read:
     /// the caller holds `f` to be a face of the solid this body is (`reading`, `one_body`), since
     /// another solid's path may name some other face here (#961).
     pub fn faces(&self, f: &FaceRef) -> Vec<usize> {
         if let Some(fs) = self.named.lock().ok().and_then(|m| m.get(&f.path).cloned()) {
             return fs;
         }
-        let fs = (0..self.paths.len()).filter(|&i| self.paths[i].matches(&f.path)).collect();
+        let fs = (0..self.paths.len()).filter(|&i| self.paths[i].named_by(&f.path)).collect();
         let fs = self.with_caps(fs);
         if let Ok(mut m) = self.named.lock() {
             m.insert(f.path.clone(), fs.clone());
@@ -1313,6 +1319,43 @@ impl BodyFaces {
     pub fn sphere(&self, fi: usize) -> Option<(V, f64)> {
         let crate::brep::geom::Surface::Sphere(f, r) = &self.loc.b.faces()[fi].surface else { return None };
         Some((self.back(f.o), r / self.mm))
+    }
+
+    /// The radius of face `fi`'s patch (model units), where its surface is a cylinder or a sphere,
+    /// however the surface is made: a circle swept along its axis and a line turned about one it
+    /// runs along are cylinders, a circle turned about its own diameter a sphere.
+    pub fn patch_radius(&self, fi: usize) -> Option<f64> {
+        *self.radii[fi].get_or_init(|| self.radius_of(fi))
+    }
+
+    fn radius_of(&self, fi: usize) -> Option<f64> {
+        use crate::brep::geom::{Curve, Surface};
+        let near = 1e-9 * self.loc.b.size();
+        let r = match &self.loc.b.faces()[fi].surface {
+            Surface::Cylinder(_, r) | Surface::Sphere(_, r) => *r,
+            Surface::Extrusion(f, c) => match &**c {
+                Curve::Circle(at, r) if norm(cross(at.z, f.z)) <= 1e-9 => *r,
+                _ => return None,
+            },
+            Surface::Revolution(f, c) => {
+                // how far `p` stands off the axis
+                let off = |p: V| norm(cross(sub(p, f.o), f.z));
+                match &**c {
+                    Curve::Line { p, d } if norm(cross(*d, f.z)) <= 1e-9 => off(*p),
+                    Curve::Circle(at, r) if off(at.o) <= near && dot(at.z, f.z).abs() <= 1e-9 => *r,
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+        Some(r.abs() / self.mm)
+    }
+
+    /// The area of face `fi`'s patch (model units), read off its own loops.
+    pub fn patch_area(&self, fi: usize) -> f64 {
+        *self.areas[fi].get_or_init(|| {
+            crate::brep::props::area(&self.loc.b, &self.loc.b.faces()[fi]) / (self.mm * self.mm)
+        })
     }
 
     /// Face `fi`'s torus, where it lies on one: a point of its axis, the axis's unit direction, the
