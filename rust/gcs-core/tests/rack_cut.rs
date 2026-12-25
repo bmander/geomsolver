@@ -617,3 +617,96 @@ fn a_pinion_a_full_depth_rack_undercuts_is_cut_with_its_fillets() {
     let at_base = (0..4000).map(|k| k as f64 * 1e-4).find(|a| field.side([base * a.cos(), 3., base * a.sin()]) < 0.).unwrap();
     assert!(widest.0 < base && widest.1 > at_base + 1e-3, "undercut: {:.4} rad at {:.3}, {at_base:.4} at the base circle", widest.1, widest.0);
 }
+
+/// The rack-cut space with a disc of radius 20 and a flank of two lines, 20° to radius 21 and 5°
+/// beyond, so that only the outer line reaches what of the blank stands past 21.4; `thin` draws a
+/// solid 0.2 mm thick there, `rim`, between two of the nine heights the blank was once asked at.
+fn thin_rimmed(thin: &str) -> String {
+    let flank = "t2 := point hint((21, 1.93))
+t3 := point hint((24, 2.2))
+t4 := point hint((24, -2.2))
+t5 := point hint((21, -1.93))
+fix((18, -0.842856)) t0
+fix((18, 0.842856)) t1
+fix((21, 1.934766)) t2
+fix((24, 2.197232)) t3
+fix((24, -2.197232)) t4
+fix((21, -1.934766)) t5
+}
+tooth := face(t0, t1, t2, t3, t4, t5, -> close)";
+    let between = |from: &str, to: &str| {
+        let a = SPACE.find(from).unwrap();
+        SPACE[a..a + SPACE[a..].find(to).unwrap() + to.len()].to_string()
+    };
+    SPACE.replace("radius(22mm) c\n", "radius(20mm) c\n")
+        .replace(&between("blank := solid(", "to: 0))\n"), &format!("body := solid(std.solids.Prism(disc, from: -6mm, to: 0))
+c2 := circle(center: o) hint(r: 21.6)
+radius(21.6mm) c2
+outer := face(c2)
+rim := solid(std.solids.Prism(outer, from: -2.25mm, to: -2.05mm))
+{thin}blank := solid({{ p | p in body or p in rim }})
+"))
+        .replace(&between("t2 := point", "tooth := face(t0, t1, t2, t3, -> close)"), flank)
+}
+
+/// `src`'s `gear`, exact, or why not, beside the field it is judged by.
+fn exact_and_field(src: &str) -> (Result<gcs_core::brep::Brep, String>, gcs_core::solid::MaterialField) {
+    use gcs_core::brep::{export, sweep::Say};
+    let mut e = build(src);
+    let r = gcs_core::solve::solve(&mut e.sketch, gcs_core::solve::SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    let gear = e.map.ent_named("gear").unwrap().i();
+    let say = Say { stage: &|_: &str| {}, mark: &|_| {} };
+    (export::exact(&e.sketch, gear, None, None, &say).map(|x| x.solid).map_err(|r| r.message),
+        gcs_core::solid::MaterialField::read(&e.sketch, gear, 1e-10).unwrap())
+}
+
+/// **A flange thinner than any spacing of heights is cut with the disc it stands on** (#699): its
+/// solid is the field's all round the rim, where the sheet once ended inside the flange and the cut
+/// was refused.
+#[test]
+fn a_flange_thinner_than_the_heights_a_flank_was_asked_at_is_cut() {
+    use gcs_core::brep::query::{Located, Place};
+    let (exact, field) = exact_and_field(&thin_rimmed(""));
+    let exact = exact.unwrap_or_else(|why| panic!("{why}"));
+    let solid = Located::new(&exact, 1e-7);
+    let (mut held, mut cut) = (0, 0);
+    for k in -200..=200 {
+        let a = k as f64 * 0.02 / 21.5;
+        // (the front view is the world's x and z, its normal against y)
+        let q = [21.5 * a.cos(), 2.15, 21.5 * a.sin()];
+        let value = field.side(q);
+        if value.abs() < 1e-3 { continue }
+        assert_eq!(solid.solid_place(q) == Place::In, value < 0., "{a:.4} rad round the flange the field reads {value:.4}");
+        if value < 0. { held += 1 } else { cut += 1 }
+    }
+    assert!(held > 100 && cut > 100, "{held} places of the flange kept and {cut} cut");
+}
+
+/// **A thin hoop standing clear of the disc is not left whole without a word** (#699).  On one
+/// spoke across from the cut, it came out whole, written to STEP with nothing said, where the rack
+/// takes a gap from it.  The sheet parts it now, and the space is two pieces, the disc's and the
+/// hoop's, which the split's contract refuses by name (one removed cell a placement).
+#[test]
+fn a_hoop_thinner_than_the_heights_a_flank_was_asked_at_is_not_left_whole() {
+    let (exact, field) = exact_and_field(&thin_rimmed("c4 := circle(center: o) hint(r: 21.4)
+radius(21.4mm) c4
+inner := face(c4)
+hole := solid(std.solids.Prism(inner, from: -3mm, to: -1mm))
+hole cut rim
+q0 := point
+q1 := point
+q2 := point
+q3 := point
+fix((-21.45mm, -1mm)) q0
+fix((-19mm, -1mm)) q1
+fix((-19mm, 1mm)) q2
+fix((-21.45mm, 1mm)) q3
+arm := face(q0, q1, q2, q3, -> close)
+spoke := solid(std.solids.Prism(arm, from: -2.25mm, to: -2.05mm))
+").replace("p in body or p in rim", "p in body or p in spoke or p in rim"));
+    // the hoop is cut at the space's middle and stands a radian round from it
+    assert!(field.side([21.5, 2.15, 0.]) > 0.1 && field.side([21.5 * 1f64.cos(), 2.15, 21.5 * 1f64.sin()]) < 0.);
+    let why = exact.err().expect("two removed cells are refused");
+    assert!(why.contains("removed 2 cells for 1 placements"), "{why}");
+}

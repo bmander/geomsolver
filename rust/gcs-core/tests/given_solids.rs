@@ -37,7 +37,7 @@ fn read(text: &str) -> Brep {
 
 /// `text`'s solid made solid `name` of `sk`.
 fn given(sk: &mut Sketch,text: &str,name: &str) -> usize {
-    sk.solid(SolidDef::Given(Arc::new(Given::new(read(text),digest(text)))),name)
+    sk.solid(SolidDef::Given(Arc::new(Given::new(read(text),digest(text))),Default::default()),name)
 }
 
 /// Solid `i`'s export (`brep::export::exact`, then `step`, which runs `step_check`) read back
@@ -224,7 +224,7 @@ fn a_void_and_a_placed_solid_stand_where_the_file_puts_them() {
     for units in ["mm","cm"] {
         let mut sk = Sketch::new();
         sk.units = gcs_core::units::Units::with_length(units).unwrap();
-        let p = sk.solid(SolidDef::Given(Arc::new(Given::new(moved.clone(),7))),"block");
+        let p = sk.solid(SolidDef::Given(Arc::new(Given::new(moved.clone(),7)),Default::default()),"block");
         let mm = sk.units.mm_per();
         let block = sk.evaluated_solid(p,gcs_core::solid::ApproximationPolicy::Report).unwrap_or_else(|e| panic!("{e}"));
         let b = block.world_bounds();
@@ -245,7 +245,7 @@ fn another_file_in_its_place_is_evaluated_again() {
     let report = gcs_core::solid::ApproximationPolicy::Report;
     let was = sk.evaluated_solid(i,report).unwrap_or_else(|e| panic!("{e}")).volume();
     assert!(near(was,8000.-4./3.*PI*64.,1e-9));
-    sk.solids[i].def = SolidDef::Given(Arc::new(Given::new(read(DRILLED),digest(DRILLED))));
+    sk.solids[i].def = SolidDef::Given(Arc::new(Given::new(read(DRILLED),digest(DRILLED))),Default::default());
     let now = sk.evaluated_solid(i,report).unwrap_or_else(|e| panic!("{e}")).volume();
     assert!(near(now,DRILLED_VOLUME,1e-9),"{now}");
 }
@@ -261,13 +261,13 @@ fn what_a_given_body_cannot_be_is_refused() {
     let lobe = Profile {origin:[0.;3],normal:[0.,0.,1.],names:vec![],
         loops:vec![vec![ProfileEdge::Line {a:[0.,0.,0.],b:[20.,0.,0.]},ProfileEdge::Spline(Arc::new(bump))]]};
     let mut sk = Sketch::new();
-    let i = sk.solid(SolidDef::Given(Arc::new(Given::new(prism(&lobe,0.,10.).unwrap(),1))),"lobe");
+    let i = sk.solid(SolidDef::Given(Arc::new(Given::new(prism(&lobe,0.,10.).unwrap(),1)),Default::default()),"lobe");
     let why = gcs_core::solid::SpatialField::read(&sk,i,1e-10).err().expect("no field of an extruded spline");
     assert!(why.starts_with("`lobe`: ") && why.contains("extrusion surface"),"{why}");
     // it is meshed and measured all the same
     let v = sk.evaluated_solid(i,gcs_core::solid::ApproximationPolicy::Report).unwrap_or_else(|e| panic!("{e}")).volume();
     assert!(v > 0.,"{v}");
-    let e = sk.solid(SolidDef::Given(Arc::new(Given::new(Brep::default(),2))),"nothing");
+    let e = sk.solid(SolidDef::Given(Arc::new(Given::new(Brep::default(),2)),Default::default()),"nothing");
     let refused = export::exact(&sk,e,None,None,&QUIET).err().expect("an empty body is not written");
     assert!(refused.message.contains("`nothing` is empty"),"{}",refused.message);
 }
@@ -286,7 +286,7 @@ fn a_given_body_is_held_to_its_measured_tolerances() {
     let b = ed.finish();
     b.check(1e-7).expect("the B-rep is sound to its tolerances");
     let mut sk = Sketch::new();
-    let i = sk.solid(SolidDef::Given(Arc::new(Given::new(b.clone(),3))),"bracket");
+    let i = sk.solid(SolidDef::Given(Arc::new(Given::new(b.clone(),3)),Default::default()),"bracket");
     let out = exported_reads_back(&sk,i,&b);
     assert!(untouched(&out,&b));
 }
@@ -303,7 +303,7 @@ fn a_sliver_a_files_body_holds_is_said_as_the_files() {
     let slab = Profile {origin:[0.;3],normal:[0.,0.,1.],names:vec![],
         loops:vec![(0..4).map(|k| ProfileEdge::Line {a:corners[k],b:corners[(k+1)%4]}).collect()]};
     let mut sk = Sketch::new();
-    let given = sk.solid(SolidDef::Given(Arc::new(Given::new(prism(&slab,0.,5e-3).unwrap(),4))),"bracket");
+    let given = sk.solid(SolidDef::Given(Arc::new(Given::new(prism(&slab,0.,5e-3).unwrap(),4)),Default::default()),"bracket");
     let part = sk.solid(SolidDef::Body {stock:given as u32,on:vec![],through:vec![],bound:vec![]},"part");
     for i in [given,part] {
         let exact = export::exact(&sk,i,None,None,&QUIET).unwrap_or_else(|r| panic!("not built: {}",r.message));

@@ -8,9 +8,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- A point lying on a wall that folds back beside itself has its foot there:
-  it could be up to 0.05 mm off, on the other layer, its normal turned
-  about, and the check of a built sweep refused a solid that was right.
 - A tapered worm's thread swept over a whole turn is built on its exact
   sheets: where a wall touches the path of a vertex, the touch was cut into
   slivers no face filled, and the sweep was refused.
@@ -36,11 +33,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   strips between a face's edges and the chords they are sampled by, and a
   gap no two solids' faces are nearer than is proved from it
   (`apart::faces_gap`, not yet on the public surface).
-- A point near an edge that bends one way and then the other is placed on
-  its right side: a bar sawn aslant read points up to 0.03 of its radius
-  inside it as outside, and a ball smaller than that, standing there, was
-  left out of a cut or counted over in a union, with no refusal. So in every
-  release before this one.
 - A STEP file's edge along a closed spline whose vertices stand either side
   of the point the spline closes at, or both a hair before it, is read as
   the stretch through that point: it was refused as running against its
@@ -54,6 +46,72 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool swept in its own plane cuts the same region wherever it stands: a
   gear with slight undercut, 40 mm from the world's origin, was refused as
   folding back on itself, where at the origin it was built.
+- Exact faces tangent beside an edge that lies off one of them by the
+  tolerance are ordered round it by where they stand: a ball-end mill's
+  pass crossing the last one beside a joint of its moves was refused.
+- An edge crossing a surface a hair from its own end, where the end is not
+  on both of its faces' meetings with it, is cut at the crossing: a ball-end
+  mill's slide refused where it crossed the last one's wall beside a corner.
+- A Boolean of many small cuts takes about half the time: 270 poses of one
+  tool cut from a blank in 3.3 s, where it took 6.0.
+- A point on a B-spline sheet beside a corner it all but folds at is read
+  there: Newton's method came to it and never settled, and a foot elsewhere
+  on the sheet was given, one 10.7 mm off. A face gear hobbed by a worm of
+  25° flanks is cut, where it was refused.
+- The meter counts a curve's crossings of a surface as measured where the
+  surface's enclosure was measured (the wall a tool leaves where it touches
+  its own motion): they were counted proved, by the curve's alone.
+- A Boolean whose faces' meetings are traced gives the same bits on one core,
+  and in WebAssembly, as on several.
+- A rack's sheet is laid as far up its flank as the blank reaches, however thin
+  the blank is there: a flange between the heights the blank was asked at was
+  refused, and a hoop standing off a gear's rim was left whole where the rack
+  should have cut it, with nothing said.
+- A tool slid, turned or screwed through a blank is cut wherever the blank
+  reaches it, however thin the blank is along the tool's path: a wall thinner
+  than a 360th of a slide, or a degree of a turn, was left whole.
+- A point near an edge that bends one way and then the other is placed on
+  its right side: a bar sawn aslant read points up to 0.03 of its radius
+  inside it as outside, and a ball smaller than that, standing there, was
+  left out of a cut or counted over in a union, with no refusal. So in every
+  release before this one.
+- `Brep::placed` moves a solid by a rigid motion, or reflects it where the
+  motion does; `Rigid::reflects` says which.
+- A solid with a wall that runs more than a turn about its axis (what a bar
+  screwed round a rod leaves of its side) is read inside and outside on every
+  turn of it. One turn alone was read, so `solid_place`, `face_place` and the
+  signed distance took points of the solid for points outside it, and a later
+  Boolean could leave a pocket uncut or a union with material twice, with no
+  error, or refuse the cut. So in every release before this one.
+- A sweep whose envelope passes the blank a second time in a thin patch is
+  refused, however fast the patch's contacts run through the roll: it was
+  built without what lies past the patch. Where those contacts are the first
+  patch's, run on past an edge of the sheet that dips into the blank, the
+  sheet is laid wider and holds them.
+- A ball rolled along a whole crease reads a side in pieces of one plane as one
+  face: a boss's foot, or a hole's mouth, over the line between two flush blocks
+  beside a rounded edge is built, where it was refused.
+- A convex round whose ball is wider than the wall behind its edge is refused
+  by that wall, with its place and thickness, where it was said to "roll off
+  its offsets' meeting".
+- A round is the same wherever its solid stands: how near a run's end is
+  taken to stand in its ball's section was read by its distance from the
+  origin, and a rim rounded to its corner's own radius, its top a degree
+  off level, was refused ten metres off.
+- A file's sliver of a face, two loose edges between the same two vertices, keeps its two sides
+  through a cut of the body: they were merged as one edge, and every cut refused.
+- A STEP file whose spline sheet collapses to a pole only within its own
+  tolerance (1e-5) can be cut, joined and written again: it was read, then
+  refused as soon as a body was made of it ("off it, at 1/8 of its
+  degenerate"). One standing farther off than the file's stated uncertainty
+  is refused as it is read.
+- A point lying on a wall that folds back beside itself has its foot there:
+  it could be up to 0.05 mm off, on the other layer, its normal turned
+  about, and the check of a built sweep refused a solid that was right.
+- A STEP file whose edge runs the wrong way round its curve, over the edges it
+  should close a face's boundary with, is refused: half a ball was read as
+  the whole ball so, a frustum as its whole cone and a torus as a solid of
+  no volume.
 
 ## [0.43.0] - 2026-12-25
 

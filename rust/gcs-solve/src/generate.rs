@@ -49,11 +49,14 @@ pub enum Tool {
     Envelope,
     /// A spline of the sheet (#70): its knots and weights, its columns its control points.
     Spline,
+    /// A curve traced from its constraints (#70) — a linkage's coupler curve: its block, its columns
+    /// the geometry and the numbers it is written over.
+    Traced,
 }
 
 impl Tool {
-    const ALL: [Tool; 7] = [Tool::Point, Tool::Line, Tool::Circle, Tool::Arc, Tool::Curve, Tool::Envelope,
-                            Tool::Spline];
+    const ALL: [Tool; 8] = [Tool::Point, Tool::Line, Tool::Circle, Tool::Arc, Tool::Curve, Tool::Envelope,
+                            Tool::Spline, Tool::Traced];
 
     fn code(self) -> f64 {
         Tool::ALL.iter().position(|&t| t == self).unwrap() as f64
@@ -65,7 +68,7 @@ impl Tool {
 
     /// Exact at every order, so the root and the cut are too, to the third (`orders`).
     pub fn analytic(self) -> bool {
-        !matches!(self, Tool::Curve | Tool::Envelope | Tool::Spline)
+        !matches!(self, Tool::Curve | Tool::Envelope | Tool::Spline | Tool::Traced)
     }
 }
 
@@ -114,6 +117,10 @@ pub enum ToolBody<'a> {
     /// Its knots and weights, and whether it comes back to where it started (`closes`); its
     /// columns are the first two a control point.
     Spline { knots: &'a [f64], weights: Option<&'a [f64]>, closed: bool },
+    /// Its block and the numbers it was given, its interval, and how wide its tail is (its block's
+    /// inner unknowns).  Where it is anchored is the drawing's, left blank here and written in
+    /// wherever the profile is read (`posed`).
+    Traced { n_theta: usize, flat: &'a [f64], values: &'a [f64], domain: (f64, f64), n_q: usize },
 }
 
 const DEG: f64 = std::f64::consts::PI / 180.0;
@@ -142,7 +149,8 @@ const MARCH: usize = 32;
 /// advance, law]`.  The laws follow the steps, `[n, end, (len, flat…, n_x, x…, at)…]` (`[0]` for
 /// none), `end` where the outer vector holds the profile's last roll.  A curve tool's body is `[n_theta, lx, ly, x…, y…, n_values, values…, from,
 /// to]`, a generated tool's `[n_theta, n_values, values…, anchor, from, to, len, flat…]`, a
-/// spline's `[n_ctrl, closed, weighted, knots…, weights…]`.
+/// spline's `[n_ctrl, closed, weighted, knots…, weights…]`, a traced curve's `[n_theta, n_values,
+/// values…, from, to, len, home, has_pose, flat…, tail…]`, `len` its block's and its tail's.
 #[derive(Clone, Debug)]
 pub struct Generated {
     pub flat: Vec<f64>,
@@ -157,7 +165,11 @@ impl Generated {
         k.push(sk.curve_home(curve));
         k.push(values.len() as f64);
         k.extend_from_slice(values);
+        let at = k.len();
         k.extend_from_slice(&self.flat);
+        if let Some(anchor) = sk.tool_anchor(curve) {
+            posed(&mut k[at..], &anchor);
+        }
         k
     }
 
@@ -213,6 +225,13 @@ impl Generated {
                 f.extend_from_slice(knots);
                 f.extend_from_slice(weights.unwrap_or(&[]));
             }
+            ToolBody::Traced { n_theta, flat, values, domain, n_q } => {
+                f.extend([n_theta as f64, values.len() as f64]);
+                f.extend_from_slice(values);
+                f.extend([domain.0, domain.1, (flat.len() + n_q) as f64, 0.0, 0.0]);
+                f.extend_from_slice(flat);
+                f.extend(std::iter::repeat_n(0.0, n_q));
+            }
         }
         Generated { flat: f }
     }
@@ -232,6 +251,7 @@ struct View<'a> {
     curve: Option<CurveTool<'a>>,
     inner: Option<Box<InnerTool<'a>>>,
     spline: Option<SplineTool<'a>>,
+    traced: Option<TracedTool<'a>>,
     /// Each `Table` op's motion node and its table, where they are attached (`with_tables`).
     tables: Vec<(usize, &'a [f64])>,
     /// The laws the driven steps read, and where the outer vector holds the profile's last roll.
@@ -262,6 +282,51 @@ struct SplineTool<'a> {
     knots: &'a [f64],
     weights: Option<&'a [f64]>,
     closed: bool,
+}
+
+/// A traced tool: its block with its tail after it, where it is anchored and whether the tail is the
+/// pose it stands in there.
+struct TracedTool<'a> {
+    n_theta: usize,
+    values: &'a [f64],
+    domain: (f64, f64),
+    home: f64,
+    has_pose: bool,
+    flat: &'a [f64],
+}
+
+/// **Where a traced curve is anchored as the drawing now stands** (`Sketch::trace_anchor`): its home,
+/// whether it has a pose there, and its tail, one number an inner unknown of its block — the pose,
+/// or for a body that states a rate the interval its march reaches over.
+pub struct TraceAnchor {
+    pub home: f64,
+    pub has_pose: bool,
+    pub tail: Vec<f64>,
+}
+
+/// Where the anchor of a traced tool stands in a profile's encoding: its home, whether it has a
+/// pose, and its block and tail (`ToolBody::Traced`).
+fn anchor_slot(flat: &[f64]) -> Option<(usize, std::ops::Range<usize>)> {
+    if Tool::of(*flat.get(1)?)? != Tool::Traced {
+        return None;
+    }
+    let (_, at) = laws(flat, ops(flat)?.1)?;
+    let whole = |i: usize| flat.get(i).copied().filter(|v| v.is_finite() && *v >= 0.0).map(|v| v as usize);
+    let at = at + 2 + whole(at + 1)? + 2;
+    let len = whole(at)?;
+    (at + 3 + len <= flat.len()).then_some((at + 1, at + 3..at + 3 + len))
+}
+
+/// A profile's encoding with its traced tool anchored where the drawing now puts it; any other's as
+/// it is.
+pub(crate) fn posed(flat: &mut [f64], anchor: &TraceAnchor) {
+    if let Some((at, body)) = anchor_slot(flat) {
+        flat[at] = anchor.home;
+        flat[at + 1] = f64::from(u8::from(anchor.has_pose));
+        if anchor.tail.len() <= body.len() {
+            flat[body.end - anchor.tail.len()..body.end].copy_from_slice(&anchor.tail);
+        }
+    }
 }
 
 impl SplineTool<'_> {
@@ -312,14 +377,12 @@ pub fn closes(ctrl: &[u32], knots: &[f64], weights: Option<&[f64]>) -> bool {
 }
 
 impl View<'_> {
-    /// The interval a curve, generated or spline tool runs over — where its cuts are looked for.
+    /// The interval a curve, generated, spline or traced tool runs over — where its cuts are looked for.
     fn tool_domain(&self) -> Option<(f64, f64)> {
-        match (&self.curve, &self.inner, &self.spline) {
-            (Some(c), _, _) => Some(c.domain),
-            (_, Some(e), _) => Some(e.domain),
-            (_, _, Some(s)) => Some(s.domain()),
-            _ => None,
-        }
+        self.curve.as_ref().map(|c| c.domain)
+            .or_else(|| self.inner.as_ref().map(|e| e.domain))
+            .or_else(|| self.spline.as_ref().map(SplineTool::domain))
+            .or_else(|| self.traced.as_ref().map(|c| c.domain))
     }
 
     /// Whether the tool stands at `s`: past the end of an open spline there is none, where a formula
@@ -376,16 +439,11 @@ fn ops(flat: &[f64]) -> Option<(Vec<Op>, usize)> {
     Some((ops, at))
 }
 
-fn view(flat: &[f64]) -> Option<View<'_>> {
-    let g = |i: usize| flat.get(i).copied().filter(|v| v.is_finite());
-    let ix = |i: usize| g(i).filter(|&v| v >= 0.0).map(|v| v as usize);
-    let n_theta = ix(0)?;
-    let tool = Tool::of(g(1)?)?;
-    let side = g(2)?;
-    if n_theta + 1 > WIDE {
-        return None;
-    }
-    let (ops, mut at) = ops(flat)?;
+/// The laws the driven steps read and where the profile's last roll stands, written from `at` on,
+/// and where what follows them starts.
+#[allow(clippy::type_complexity)]
+fn laws(flat: &[f64], mut at: usize) -> Option<((Vec<Drive<'_>>, usize), usize)> {
+    let ix = |i: usize| flat.get(i).copied().filter(|v| v.is_finite() && *v >= 0.0).map(|v| v as usize);
     let mut laws = Vec::new();
     let n = ix(at)?;
     let mut end = 0;
@@ -411,6 +469,20 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
             laws.push(Drive { flat: law, x, at: slot });
         }
     }
+    Some(((laws, end), at))
+}
+
+fn view(flat: &[f64]) -> Option<View<'_>> {
+    let g = |i: usize| flat.get(i).copied().filter(|v| v.is_finite());
+    let ix = |i: usize| g(i).filter(|&v| v >= 0.0).map(|v| v as usize);
+    let n_theta = ix(0)?;
+    let tool = Tool::of(g(1)?)?;
+    let side = g(2)?;
+    if n_theta + 1 > WIDE {
+        return None;
+    }
+    let (ops, at) = ops(flat)?;
+    let ((laws, end), mut at) = laws(flat, at)?;
     let curve = if tool == Tool::Curve {
         let (n_t, lx, ly) = (ix(at)?, ix(at + 1)?, ix(at + 2)?);
         at += 3;
@@ -457,6 +529,21 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
     } else {
         None
     };
+    let traced = if tool == Tool::Traced {
+        let (n_t, nv) = (ix(at)?, ix(at + 1)?);
+        let values = flat.get(at + 2..at + 2 + nv)?;
+        at += 2 + nv;
+        let (domain, len) = ((g(at)?, g(at + 1)?), ix(at + 2)?);
+        let (home, has_pose) = (g(at + 3)?, g(at + 4)? != 0.0);
+        let body = flat.get(at + 5..at + 5 + len)?;
+        at += 5 + len;
+        if 1 + n_t + nv > tape::MAX_VARS || n_t > n_theta {
+            return None;
+        }
+        Some(TracedTool { n_theta: n_t, values, domain, home, has_pose, flat: body })
+    } else {
+        None
+    };
     // the tables a frame the drawing moves is read from, after everything else
     let mut tables = Vec::new();
     if ops.iter().any(|o| matches!(o, Op::Table { .. })) {
@@ -468,7 +555,7 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
             at += 2 + len;
         }
     }
-    Some(View { n_theta, tool, side, ops, curve, inner, spline, tables, laws, end })
+    Some(View { n_theta, tool, side, ops, curve, inner, spline, traced, tables, laws, end })
 }
 
 /// The motion nodes a profile's `Table` ops read (#398 F): what `with_tables` attaches, in order.
@@ -634,7 +721,7 @@ impl Pose {
 }
 
 /// The tool at `s` (a jet): the point and its tangent `T'(s)`, in the tool's own placement.
-fn tool(v: &View, outer: &[f64], s: Jet, ts: &mut tape::Scratch) -> Option<([Jet; 2], [Jet; 2])> {
+fn tool(v: &View, outer: &[f64], s: Jet, ts: &mut Work) -> Option<([Jet; 2], [Jet; 2])> {
     let th = |k: usize| outer.get(1 + k).copied();
     let delta = s.shift(-s.0[0]);
     // a series of derivatives at `s₀` read along `s(ε)`: the point and its tangent
@@ -667,8 +754,8 @@ fn tool(v: &View, outer: &[f64], s: Jet, ts: &mut tape::Scratch) -> Option<([Jet
             x[0] = s.0[0];
             x[1..1 + c.n_theta].copy_from_slice(outer.get(1..1 + c.n_theta)?);
             x[1 + c.n_theta..n_vars].copy_from_slice(c.values);
-            let sx = tape::eval_series_flat(c.x, n_vars, &x[..n_vars], ts);
-            let sy = tape::eval_series_flat(c.y, n_vars, &x[..n_vars], ts);
+            let sx = tape::eval_series_flat(c.x, n_vars, &x[..n_vars], &mut ts.tape);
+            let sy = tape::eval_series_flat(c.y, n_vars, &x[..n_vars], &mut ts.tape);
             Some(along([sx.c, sy.c]))
         }
         // its Taylor series in its own roll, exact to the third (its tool being analytic)
@@ -682,13 +769,20 @@ fn tool(v: &View, outer: &[f64], s: Jet, ts: &mut tape::Scratch) -> Option<([Jet
         }
         // its basis over the span `s` stands on, exact to the third
         Tool::Spline => Some(along(v.spline.as_ref()?.at(outer.get(1..)?, s.0[0])?)),
+        // its block solved there, its orders the implicit function's, exact to the third
+        Tool::Traced => {
+            let c = v.traced.as_ref()?;
+            let mut io = [0.0f64; tape::MAX_VARS];
+            let io = outer_of(s.0[0], outer.get(1..1 + c.n_theta)?, c.values, &mut io)?;
+            Some(along(crate::locus::tool(c.flat, io, c.home, c.has_pose, ts.key, &mut ts.locus)?))
+        }
     }
 }
 
 /// The tool's point at `s` carried to the roll `pose` stands at, and the envelope function
 /// `F = X_s × X_t` there — along a path where `s` is the jet given and the roll is `t₀ + ε`
 /// (`moving`) or held.
-fn at(v: &View, outer: &[f64], pose: &Pose, moving: bool, s: Jet, ts: &mut tape::Scratch)
+fn at(v: &View, outer: &[f64], pose: &Pose, moving: bool, s: Jet, ts: &mut Work)
     -> Option<([Jet; 2], Jet)>
 {
     let omega = pose.phi.0[1];
@@ -708,7 +802,7 @@ fn at(v: &View, outer: &[f64], pose: &Pose, moving: bool, s: Jet, ts: &mut tape:
 }
 
 /// Newton on `F(s, t) = 0` in `s` from `s`, the roll held at `pose`'s.
-fn root(v: &View, outer: &[f64], pose: &Pose, mut s: f64, ts: &mut tape::Scratch) -> Option<f64> {
+fn root(v: &View, outer: &[f64], pose: &Pose, mut s: f64, ts: &mut Work) -> Option<f64> {
     for _ in 0..NEWTON_MAX {
         let (_, f) = at(v, outer, pose, false, Jet::var(s), ts)?;
         let (r, rs) = (f.0[0], f.0[1]);
@@ -728,7 +822,7 @@ fn root(v: &View, outer: &[f64], pose: &Pose, mut s: f64, ts: &mut tape::Scratch
 /// Where to start the root at roll `t`, chosen by `side`: a line's anywhere, a circle's on the
 /// line from its centre through the instant centre (exact), a curve tool's from a scan of its
 /// interval.
-fn chosen(v: &View, outer: &[f64], t: f64, pose: &Pose, ts: &mut tape::Scratch) -> Option<f64> {
+fn chosen(v: &View, outer: &[f64], t: f64, pose: &Pose, ts: &mut Work) -> Option<f64> {
     match v.tool {
         Tool::Point | Tool::Line => return Some(0.0),
         Tool::Circle | Tool::Arc => {
@@ -744,7 +838,7 @@ fn chosen(v: &View, outer: &[f64], t: f64, pose: &Pose, ts: &mut tape::Scratch) 
             // back into the tool's own placement
             return Some((cs * wy - sn * wx).datan2(cs * wx + sn * wy));
         }
-        Tool::Curve | Tool::Envelope | Tool::Spline => {}
+        Tool::Curve | Tool::Envelope | Tool::Spline | Tool::Traced => {}
     }
     let (a, b) = v.tool_domain()?;
     let mut roots: Vec<f64> = Vec::new();
@@ -790,7 +884,7 @@ fn chosen(v: &View, outer: &[f64], t: f64, pose: &Pose, ts: &mut tape::Scratch) 
 /// The root at roll `t`: for a curve tool chosen at the anchor and carried there by continuity
 /// (resumed from `from`, where this contact last was, when that is near); for a point, line,
 /// circle or arc, whose roots have no branches to lose, chosen in place.
-fn carried(v: &View, outer: &[f64], t: f64, anchor: f64, ts: &mut tape::Scratch, from: Option<(f64, f64)>)
+fn carried(v: &View, outer: &[f64], t: f64, anchor: f64, ts: &mut Work, from: Option<(f64, f64)>)
     -> Option<f64>
 {
     if v.tool == Tool::Point {
@@ -803,7 +897,9 @@ fn carried(v: &View, outer: &[f64], t: f64, anchor: f64, ts: &mut tape::Scratch,
     }
     if let Some((tp, sp)) = from {
         let (a, b) = v.tool_domain()?;
-        if (t - tp).abs() <= 1e-3 * (1.0 + t.abs()) {
+        // a little past the step a third derivative is differenced by (`Read::third`), which its two
+        // sides are carried over
+        if (t - tp).abs() <= 1.01 * THIRD_STEP * (1.0 + t.abs().max(tp.abs())) {
             if let Some(s) = root(v, outer, &here, sp, ts) {
                 if (s - sp).abs() <= 0.05 * (b - a).abs() && v.stands(s) {
                     return Some(s);
@@ -821,6 +917,24 @@ fn carried(v: &View, outer: &[f64], t: f64, anchor: f64, ts: &mut tape::Scratch,
     v.stands(s).then_some(s)
 }
 
+/// The root at roll `t` carried on from the sample before it, `(tp, sp)`, along a sweep: in steps no
+/// longer than a march from the anchor there takes (`carried`), so it is the root that march comes to,
+/// without the scan and the way already walked.  `None` where it would be no shorter, or fails.
+fn onward(v: &View, outer: &[f64], t: f64, anchor: f64, (tp, sp): (f64, f64), ts: &mut Work) -> Option<f64> {
+    if v.tool.analytic() {
+        return None;
+    }
+    let n = ((t - tp).abs() * MARCH as f64 / (t - anchor).abs()).ceil();
+    if !(n <= MARCH as f64) {
+        return None;
+    }
+    let (n, mut s) = (n as usize, sp);
+    for k in 1..=n {
+        s = root(v, outer, &pose(v, outer, tp + (t - tp) * k as f64 / n as f64)?, s, ts)?;
+    }
+    v.stands(s).then_some(s)
+}
+
 /// What one evaluation came to: `C` and its derivatives in the roll (NaN past what was asked or
 /// is exact), and the root.
 #[derive(Clone, Copy, Debug)]
@@ -831,7 +945,7 @@ struct Orders {
 
 /// `C` to its `need`-th derivative (1 to 3) at roll `t`, the root `s0` already found — capped at
 /// the second for a curve tool, whose third would read its tool's fourth.
-fn orders(v: &View, outer: &[f64], t: f64, s0: f64, need: usize, ts: &mut tape::Scratch) -> Option<Orders> {
+fn orders(v: &View, outer: &[f64], t: f64, s0: f64, need: usize, ts: &mut Work) -> Option<Orders> {
     let here = pose(v, outer, t)?;
     let top = if v.tool.analytic() { need.min(3) } else { need.min(2) };
     let x = if v.tool == Tool::Point {
@@ -858,17 +972,41 @@ fn orders(v: &View, outer: &[f64], t: f64, s0: f64, need: usize, ts: &mut tape::
 /// trace's `Seen`, for a curve tool's continuation.
 const SEEN_MAX: usize = 4096;
 
+/// How far along the roll, against its size, a third derivative is differenced.
+const THIRD_STEP: f64 = 1e-3;
+
+/// What an evaluation works in: a formula's tape, and a traced tool's block, whose pose is carried
+/// from one place asked to the next under `key` — the contact's, or one drawing's own (`Work::drawn`).
+struct Work {
+    tape: tape::Scratch,
+    locus: crate::locus::Scratch,
+    key: (usize, usize),
+}
+
+impl Work {
+    fn new() -> Work {
+        Work { tape: tape::Scratch::new(), locus: crate::locus::Scratch::new(), key: (0, 0) }
+    }
+
+    /// For a reading no contact makes: nothing of the last is carried into it.
+    fn drawn(&mut self) {
+        self.key = (0, 0);
+        self.locus.forget_one(self.key);
+    }
+}
+
 thread_local! {
     static SEEN: std::cell::RefCell<std::collections::BTreeMap<(usize, usize), (f64, f64)>> = {
         crate::system::forget_at_compile(forget);
         std::cell::RefCell::new(std::collections::BTreeMap::new())
     };
-    static SCRATCH: std::cell::RefCell<tape::Scratch> = std::cell::RefCell::new(tape::Scratch::new());
+    static SCRATCH: std::cell::RefCell<Work> = std::cell::RefCell::new(Work::new());
 }
 
 /// Forget every remembered root — every compile calls it, as it calls `locus::forget`.
 pub fn forget() {
     SEEN.with(|s| s.borrow_mut().clear());
+    SCRATCH.with(|s| s.borrow_mut().locus.forget());
 }
 
 /// A contact's constants read once: `[anchor, n_values, values…, flat…]` and the roll and
@@ -894,8 +1032,9 @@ impl<const N: usize> Read<'_, N> {
     }
 
     /// The value and orders at this roll, the root carried from what this contact saw last.
-    fn centre(&self, need: usize, ts: &mut tape::Scratch) -> Option<Orders> {
+    fn centre(&self, need: usize, ts: &mut Work) -> Option<Orders> {
         let t = self.outer[0];
+        ts.key = self.key;
         let from = SEEN.with(|s| s.borrow().get(&self.key).copied());
         let s0 = carried(&self.v, self.outer(), t, self.anchor, ts, from)?;
         let o = orders(&self.v, self.outer(), t, s0, need, ts)?;
@@ -911,14 +1050,14 @@ impl<const N: usize> Read<'_, N> {
 
     /// `C'''` where `orders` could not read it exactly: a central difference of the exact `C''`
     /// along the roll — read only by a curvature's Jacobian.
-    fn third(&self, o: &Orders, ts: &mut tape::Scratch) -> Option<[f64; 2]> {
+    fn third(&self, o: &Orders, ts: &mut Work) -> Option<[f64; 2]> {
         if o.c[3].iter().all(|x| x.is_finite()) {
             return Some(o.c[3]);
         }
         let t = self.outer[0];
-        let h = 1e-3 * (1.0 + t.abs());
+        let h = THIRD_STEP * (1.0 + t.abs());
         let mut probe = self.outer;
-        let mut c2 = |t: f64, ts: &mut tape::Scratch| -> Option<[f64; 2]> {
+        let mut c2 = |t: f64, ts: &mut Work| -> Option<[f64; 2]> {
             probe[0] = t;
             let p = &probe[..self.width];
             let s = carried(&self.v, p, t, self.anchor, ts, Some((self.outer[0], o.s)))?;
@@ -932,14 +1071,14 @@ impl<const N: usize> Read<'_, N> {
     /// carried from the centre's: `g[k][axis][j]`.  Central and not forward: a claim is judged by
     /// the rank of a Jacobian these gradients sit in, and a forward difference's error made an
     /// implied row read as independent.
-    fn gradients<const W: usize>(&self, o: &Orders, upto: usize, ts: &mut tape::Scratch) -> Option<[[[f64; W]; 2]; 3]> {
+    fn gradients<const W: usize>(&self, o: &Orders, upto: usize, ts: &mut Work) -> Option<[[[f64; W]; 2]; 3]> {
         let mut g = [[[0.0f64; W]; 2]; 3];
         let mut probe = self.outer;
         let t = self.outer[0];
         for j in (0..self.v.n_theta).filter(|&j| self.v.bears(j, o.s)) {
             let i = 1 + j;
             let h = 1e-5 * self.outer[i].abs().max(1.0);
-            let mut side = |x: f64, ts: &mut tape::Scratch| -> Option<Orders> {
+            let mut side = |x: f64, ts: &mut Work| -> Option<Orders> {
                 probe[i] = x;
                 let p = &probe[..self.width];
                 let s = if self.v.tool.analytic() {
@@ -1009,7 +1148,7 @@ fn evaluated<const W: usize, const N: usize>(consts: &[f64], u: f64, theta: &[f6
 }
 
 /// `val` from what one evaluation came to: the point, `C'`, and the orders asked for.
-fn fill<const W: usize, const N: usize>(val: &mut Val<W>, r: &Read<N>, o: &Orders, need: u8, ts: &mut tape::Scratch) {
+fn fill<const W: usize, const N: usize>(val: &mut Val<W>, r: &Read<N>, o: &Orders, need: u8, ts: &mut Work) {
     val.x = o.c[0][0];
     val.y = o.c[0][1];
     val.dx[0] = o.c[1][0];
@@ -1075,6 +1214,7 @@ pub fn sweep(flat: &[f64], outer: &[f64], anchor: f64, a: f64, b: f64, n: usize)
     let Some(v) = view(flat) else { return Vec::new() };
     SCRATCH.with(|ts| {
         let ts = &mut *ts.borrow_mut();
+        ts.drawn();
         let mut out = Vec::with_capacity(n + 1);
         let mut probe = outer.to_vec();
         let mut last: Option<(f64, f64)> = None;
@@ -1082,7 +1222,9 @@ pub fn sweep(flat: &[f64], outer: &[f64], anchor: f64, a: f64, b: f64, n: usize)
         for k in 0..=n {
             let t = a + (b - a) * k as f64 / n.max(1) as f64;
             probe[0] = t;
-            if let Some(s) = carried(&v, &probe, t, anchor, ts, last) {
+            let s = last.and_then(|l| onward(&v, &probe, t, anchor, l, ts))
+                .or_else(|| carried(&v, &probe, t, anchor, ts, None));
+            if let Some(s) = s {
                 if let Some(o) = orders(&v, &probe, t, s, 1, ts) {
                     point = (o.c[0][0], o.c[0][1]);
                     last = Some((t, s));
@@ -1109,6 +1251,7 @@ pub fn cut_at(flat: &[f64], outer: &[f64], anchor: f64) -> Option<Cut> {
     let v = view(flat)?;
     SCRATCH.with(|ts| {
         let ts = &mut *ts.borrow_mut();
+        ts.drawn();
         let s = carried(&v, outer, outer[0], anchor, ts, None)?;
         let o = orders(&v, outer, outer[0], s, 1, ts)?;
         Some(Cut { c: o.c[0], dc: o.c[1], s })

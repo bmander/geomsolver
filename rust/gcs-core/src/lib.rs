@@ -14,8 +14,9 @@
 //! here under their own names, so `crate::model` and `gcs_core::model` name what they always did.
 pub use gcs_solve::{
     amd, beams, bodies, brep, cgraph, cholesky, clear, clock, complex, constraints, contact_rate,
-    csg, curve, decompose, deformed, developable, delaunay, diagnose, eigen, envelope, expr, extremal, fmath,
-    follow, generate, graft, graph, homotopy, hulls, integral, interior, interval, isolate, json, kernels,
+    csg, curve, decompose, deformed, developable, delaunay, diagnose, eigen, enclosure, envelope, expr,
+    extremal, fmath, follow, generate, graft, graph, homotopy, hulls, integral, interior, interval,
+    isolate, json, kernels,
     linalg, lines, locus, measured, mesh, meter, model, motion, newton, ode, par, path, pcg, plane, prisms,
     progress, rates, rng, roots, semantics, set_trace, solid, solve, space, sparse, system, tape, taylor,
     topology, traced, units, variational, vocab, witness,

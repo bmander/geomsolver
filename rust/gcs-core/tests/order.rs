@@ -651,8 +651,18 @@ fn shuffle_program(text: &str, seed: u32) -> String {
         .root()
         .body
         .iter()
-        .map(|s| text[s.span.lo as usize..s.span.hi as usize].to_string())
+        .map(|s| {
+            let (lo, hi) = (s.span.lo as usize, s.span.hi as usize);
+            if s.chained == gcs_core::syntax::Chained::No {
+                return text[lo..hi].to_string();
+            }
+            // a joint, `l -> tangent k`, is two statements, each a piece of the line they share
+            let lo = text[..lo].rfind('\n').map_or(0, |i| i + 1);
+            let hi = text[hi..].find('\n').map_or(text.len(), |i| hi + i);
+            text[lo..hi].to_string()
+        })
         .collect();
+    lines.dedup();
     let mut rng = Rng::new(seed);
     for i in (1..lines.len()).rev() {
         let j = ((rng.next() * (i + 1) as f64) as usize).min(i);

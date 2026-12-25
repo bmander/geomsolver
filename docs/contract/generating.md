@@ -144,7 +144,7 @@ old outputs; renames are atomic per file, not across files. Native-path tests mu
 mesh defects.
 
 **Planar generation (§6.15.1, #61):** `envelope(tool over t in (a, b), under: m, side:)` over a tool
-of the sheet (point/line/circle/arc/spline/formula curve) and a planar motion (`spins`, a turn about a
+of the sheet (point/line/circle/arc/spline/formula curve/traced curve) and a planar motion (`spins`, a turn about a
 point of a view, is `MotionDef::Turn`, a rotation square to its view in space) is a **curve**
 (`CurveBody::Envelope`, `program/generated.rs`, built with motions after the primitives, before
 constraints): `F = X_s × X_t = 0` in the tool parameter, `C`..`C''` exact by `taylor::Jet`s, `C'''`
@@ -171,7 +171,30 @@ built over the control points its spline had: a paste that loses one leaves the 
 `generation::a_spline_cam_cuts_its_conjugate` (a closed cam of 36 spans, 78 coordinates, against the
 formula it follows), `…::a_straight_spline_cuts_as_its_line`,
 `…::a_contact_on_a_spline_cams_cut_solves_its_control_point`, `…::a_spline_that_cannot_cut_is_refused`.
-A traced curve is still no tool.
+
+**A traced tool (#70):** `generate::Tool::Traced` reads a traced curve by solving its block at the place
+its root stands (`locus::tool`), its point and three derivatives exact by the implicit function; nothing
+is fitted or sampled. It is read on the branch it is drawn on: marched from its home, never solved from
+its seeds at the place. Where it is anchored — its home, and its pose, or for a body that states a rate
+the interval its march reaches over (`Sketch::trace_anchor`, one reading for a contact on the curve and
+for a profile it cuts) — is the drawing's, so the definition leaves it blank and `generate::posed` writes
+it wherever a profile is read (`Sketch::generated_flat`, `Generated::contact_consts`), and a cache of the
+profile is keyed by it. Its poses are carried from one place asked to the next under the contact's own
+key; a drawing's reading starts from none (`Work::drawn`), so what is drawn does not depend on what was
+asked before. A tool whose columns are known only once the drawing's rows are stated — a point followed
+along a parameter, a curve over a number left unknown — leaves its profile **waiting**: a curve of its
+own name, with an empty encoding (`Sketch::curve_ungenerated`), generated with the followed points'
+lowering (`generated::late`), before any relation held to it is stated; a face takes it for a whole loop
+meanwhile, and asks again of the solved curve. A relation held to a profile a followed point cuts is no
+row of that point's march (`Sketch::curve_through_followed`). Pasted, such a profile stays behind with
+the lowering. A profile drawn is one march: each sample's root is carried from the last's, in steps no
+longer than the march from the anchor takes (`generate::onward`), and only where that fails is it sought
+afresh. Gates: `generation::a_traced_coupler_curve_cuts_its_conjugate` (against the linkage solved by
+hand), `…::a_followed_coupler_curve_cuts_its_conjugate`, `…::a_traced_line_cuts_as_its_line`,
+`…::a_curve_traced_from_a_rate_cuts_as_what_it_is`,
+`…::a_contact_on_a_coupler_curves_cut_solves_its_link`,
+`…::a_coupler_curves_cut_is_one_wherever_its_linkage_stands`,
+`…::a_coupler_curves_cut_bounds_a_solid`, `…::a_followed_point_that_does_not_move_cuts_nothing`.
 
 **One engine for a prism's side (#70):** `side := surface(prism, edge: e)` names a prism's side
 too; its `envelope` under a motion keeping the prism's view is built with the drawing
@@ -185,6 +208,17 @@ rounding by `generation::the_kernels_planar_cut_is_the_generated_profiles`; edge
 joint (a round's end) as a convex corner with no fan, `swept_dispatch::a_smooth_joint_of_a_profile_is_a_convex_corner_with_no_fan`; convex corners as
 points over their fans, `generate::cut_at`, Hermite spans, extruded; `Family::in_frame`), else
 traced (`sweep::traced` kept to compare). `tests/extruded_envelope.rs`, `rack_cut.rs`.
+
+**A piece of a profile's cut is left off its sheet by proof, not by samples (#699):** the sheet runs
+over the pieces that reach the blank, and one is left out only where the blank's field proves its
+whole stretch clear (`swept::extruded::reaches`): the field is one-Lipschitz, so a patch of the
+sheet whose middle reads more than the patch reaches from it holds no point of the blank, and one
+not so proven is halved, to the fit's bar. The sheet's ends, and a helical one's rims, are held out
+of the blank the same way. (Asked at nine heights, a hoop standing between two of them kept its
+whole ring where the rack should have cut it, written with nothing said.)
+`swept_rack::a_rack_cuts_a_hoop_thinner_than_any_spacing_of_its_heights`,
+`rack_cut::a_flange_thinner_than_the_heights_a_flank_was_asked_at_is_cut`,
+`…::a_hoop_thinner_than_the_heights_a_flank_was_asked_at_is_not_left_whole`.
 
 **A helical rack's flank is its transverse envelope carried up a helix (#826):** an undrafted prism
 of lines and arcs whose extrusion leans along the rack's slide, under a slide seen from a turn (a
@@ -471,6 +505,18 @@ walk by walk, as F3 was: every walk and every screw's sheet the suite makes writ
 precision before and after, the same to the bit.  (Read through `Twist::body` and `Sinusoid::roots`
 instead, the walk moves by an ulp, and that alone turns three triangles of the whole turn's mesh over
 (`the_wheel_turned_once_leaves_its_shadow_all_round`): the mesher's, F4's to mend.)
+
+**A path through the blank is read by how far off the blank stands (#699):** whether a point of the
+characteristic reaches the blank is asked along its path (`constant_twist::reach`), and between two
+reads the path is proven clear: `dispatch::Blank::clear` says how far about a point none of the
+blank stands (the drawing's, its one-Lipschitz field), and the next read is that far on, the least
+step a 64th of the old one (a degree of turn, or a 360th of a slide). Read at those steps alone, a
+wall thinner than one was passed, the characteristic stopped short of what only that wall reached,
+and it was left whole. What a placement's checks took to be clear a later one must be clear within
+too, to be read alike (`admission::Reads::clear`). A blank that does not say is read by steps. The
+characteristic itself is still read at its rings: a wall thinner than their spacing along the tool
+is passed by. `swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
+`solid_sweeps_examples::a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it`.
 
 **The tool read from its B-rep (#721 F1, #828 F1a; `brep::swept::read`, `Tool::read(&Brep, scale)`):**
 the kernel reads a sweep's tool off the boundary it builds, by its faces' surfaces and the edges
@@ -5005,6 +5051,9 @@ to a Monte Carlo of the definition (the tool's poses over the roll carrying each
 whose motion is no constant twist and which `closed::reads_general` takes — the tool a convex solid
 of revolution, its contact read round the pencil at 65 rolls with the same pieces at each, its
 centre's path coming back nowhere (`patches::admits`) — is the closed class's ("any rigid motion");
+**a path of slides and turns is taken where each piece's own reading of the tool takes it** (`legs`, as
+the build reads it, #880), asked before the pencil, which reads no pin standing square to its path
+(`swept_dispatch::a_pin_along_a_path_of_pieces_is_admitted_to_the_closed_builder`);
 otherwise the first class's refusal stands (a lens rolled with its pole in contact at every time,
 its contact crossing its sharp rim with no fan, keeps `Stationary`; a drafted disc whose path loops
 three times keeps the planar subtraction's `Slabs`); the build carries the blank back into the tool's placing, cuts it there and
@@ -5223,18 +5272,35 @@ a quarter millimetre outside the blank by its first rows, and by length in space
 curve is short in space crowds its rows and the fit's normal turns 90°. The gear's cut and both
 reliefs hold over 0.85 to 1.2.
 
-**A sheet is laid over every contact in the blank, or refused (#699):** the reach's grid
-(`STATIONS` by `REACH_SAMPLES` a piece) finds the band one sheet is laid over, but an envelope can
-pass a blank twice, and a second patch narrower than the grid's cells shows in none of its samples:
-the blank was then split by the first patch alone, and the piece the second would have parted went
-whole to one side, its volume wrong and nothing said. So the grid's cells near the blank with no
-contact in it are halved (`Cutter::held`, to `HALVINGS`), their corners' contacts followed past the
-roll, since a strip a contact's time crosses the whole roll in has none within it at a corner; and the
-fitted sheet must run through every contact found: its foot within twice the error the sheet was
-measured to have at its own withheld contacts, not the gross fit's bar, which can pass a small blank
-whole, and its normal within half a right angle (`sheet::first_off`). One it does not run through
-refuses the cut by name, at the contact ("an envelope passing the blank in two patches"). A patch
-narrower than a halved cell is still not seen, and a sheet over each patch is open.
+**A sheet is laid over every contact in the blank, or refused (#699):** the reach's grid (`STATIONS`
+by `REACH_SAMPLES` a piece) finds the band one sheet is laid over, but an envelope can pass a blank
+twice, and a second patch narrower than the grid's cells shows in none of its samples: the blank was
+then split by the first patch alone, and the piece the second would have parted went whole to one
+side, its volume wrong and nothing said. So the contacts are sought over the cutter and the roll
+together (`Cutter::held`), in cells a station's step by a place's by a step of the roll: a contact
+stands on each edge of a cell along which the outward speed changes sign, and a cell the envelope
+may pass within its own reach of the blank is halved each way, to `HALVINGS`; one with a contact in
+the blank in it or beside it, which the first patch crosses, only to `BESIDE`, as far as tells
+another patch in the same cell. The grid's own places are asked for their contacts besides, two near
+in time crossing no edge. Sought by its times alone, a place of the cutter at a time, a patch was
+passed by whose contacts run through the whole roll within a hair of the cutter, since the grid's
+places there are in contact far from the blank or never, and there was nothing to halve toward; at
+one instant such a patch is as wide as any. The fitted sheet must run through every contact found:
+its foot within four times the error the sheet was measured to have at its own withheld contacts
+(the contacts found are far the denser, and read up to 2.8 of it on a sheet they are all on), never
+past the tolerance the file is held to, and not the gross fit's bar, which can pass a small blank
+whole; and its normal within half a right angle (`sheet::first_off`). Where one is off it and the
+sheet's own edge dips into the blank between two nodes of its grid, the sheet is laid wider
+(`trace::WIDER`) and asked again: its contacts run on past that edge
+(`union_tools::the_rolled_union_cuts_what_its_members_cut_in_turn`, the edge 5.6 µm in). Otherwise
+one it does not run through refuses the cut by name, at the contact ("an envelope passing the blank
+in two patches"). A patch that passes between every edge of the cells so halved is not seen, and a
+sheet over each patch is open.
+(`contact_trace::a_patch_whose_contacts_run_through_the_roll_is_refused`: posts ended 4 µm to 0.1
+past where the envelope comes back, which were exported without the piece it leaves, up to 0.07
+deep, and the same ended 10 µm under it, built to the closed form;
+`contact_trace::a_plain_post_past_a_second_patch_is_not_exported_short`, two of round numbers;
+`contact_trace::a_patch_sharing_a_cell_with_the_first_is_refused_or_held`.)
 (`contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out`: a post the rolled
 torus cuts through once is built to its closed form; run on up to where the envelope comes back, it
 is refused. `contact_trace::a_family_of_posts_is_cut_right_or_refused`: a fixed random family of such
@@ -5257,13 +5323,13 @@ is right where each of these holds, and each is asked, its failure a refusal by 
 |---|---|---|
 | every contact the cutter's grid finds in the blank is on the sheet | `Cutter::held`, `sheet::first_off` | a patch no sheet parts: `contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out` |
 | the sheet's edges stand clear of the blank | the reach's margins, widened | a sheet ending inside: `brep_export::a_sheet_ending_in_the_blank_is_carried_out_of_it`, `hypoid_machine::the_gears_sheet_is_traced_at_every_phase_of_its_stations` (slow) |
-| no sheet passes through a cell of its own split | `sector::split_by`, at `READS` places each way of a sheet's face | a sheet touching the blank between two passes, split along one: `contact_trace::a_sheet_touching_the_blank_between_two_passes_is_refused` |
+| no sheet passes through a cell of its own split | `sector::split_by`, at `READS` places each way of a sheet's face | a sheet touching the blank between two passes, split along one: the kernel's `brep::a_sheet_left_inside_a_cell_of_its_split_is_refused` |
 | each cell is a valid solid | `Brep::check` | a flank inverted onto another across a fan's turn, a split with no cell (#690): the sheet cut into faces, `vthread.sv` in `solid_sweeps_examples` |
 | every sample inside a cell reads one way in the material field | `sector::judge` | a sheet that did not separate it |
 | one removed cell a placement, alike, none a sliver | `solid::contracts::cells` | a meeting missed or traced twice (#695): `object_builder::a_sharp_rims_fan_builds_at_the_displays_samples`, the kernel's `brep::a_trace_keeps_a_sharp_turn_at_its_end` |
 
 The field is asked at a few points a cell, so it cannot find a small part of a cell that should have
-been parted from it: only the first row does, to the grid's halvings.
+been parted from it: only the first row does, to the cells' halvings.
 
 **A traced sheet does not depend on where its cut stands (#904 A4):** a cutter of revolutions'
 reach (`Cutter::reach`) reads its `STATIONS` stations a step apart from the half-plane

@@ -479,9 +479,17 @@ placement carries inside the blank; CLI test readers zero the offset.
   printed text**: a section is within its face by its side (`Written::side`, so `inside` and its lowered
   `coincident(<=)` alike), and the draft by the bound's tree — `Bin(Sub, distance(p, x),
   distance(p, y))` at least a product, either way round, of `distance(p, F)` and a number whose
-  expression is the one call `tan(θ)` (`said::lean_of`).  A number that reads a formal under
-  arithmetic (`-t`, `2 * t`) is no number of the call's, so such a set is left to the elaborator,
-  which reads it in its own scope.  `defined.rs` is what recognises any other set saying the same
+  expression is the one call `tan(θ)` (`said::lean_of`).  **Each number and each name is read
+  where it is written** (#744, [0.309]): what a call gives where the call stands, and a number the
+  family writes itself — a formal under arithmetic (`-t`, `2 * t`), a constant of its file
+  — where the family is (`said::Reads`, `Walk::said_number`), never in the solid's scope,
+  which may call something else by the same name.  A solid standing in another scope than the
+  call (`solid(q.w)`, a set handed to a component) reads what the set names through an alias made
+  there (`Walk::said_elsewhere`, `keys::said_name`) and its numbers there.  A number of the
+  family's that comes to none there — over an unknown — leaves the set to the elaborator, which
+  applies its body in its own scope (`a_familys_numbers_are_read_where_the_family_is`,
+  `a_set_made_elsewhere_keeps_what_it_was_given`, `a_family_under_arithmetic_is_sketched_on`).
+  `defined.rs` is what recognises any other set saying the same
   (a turn under a frame's motion, `under: turn`, among them).  `tests/solids_as_sets.rs` is the
   gate (each word against its set by hand, a set by hand adding nothing to the solve and sketched
   on, a revolution by hand's named side, a draft read off its tree, a through prism bounded by
@@ -712,8 +720,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   and every other word of the diagnosis as it was.  The page's diagnosis does so (`solidClaims:
   false`) and `app/claim-judging.ts` runs a `claims` job in its own instance of the mesh worker —
   the drawing's text, its pose and the claims as the page's core names them
-  (`gcs_sketch_solid_claims_json`; a worker that names others refuses) — a newer drawing or pose
-  ending it at its next pose.  The footer says where it stands (a spinner, the core's words, a bar,
+  (`gcs_elab_claims_json`; a worker that names others refuses) — a newer drawing or pose
+  ending it at its next pose.  A claim over a set of faces (#993, `claim every b in S.faces: …`)
+  builds the solid it is of, so it is judged there too: `program::ClaimsJudge` steps those about
+  solids and then those, one a step, counted together, undecided at a pose the drawing's constraints
+  do not hold at (`tests/faces_claimed.rs`'s
+  `a_page_judges_the_claims_over_faces_after_those_about_solids`).  The footer says where it stands (a spinner, the core's words, a bar,
   a clock); the verdict washes the claim's statement as a claim's does (`.claim-held`,
   `.claim-refuted`, `.claim-undecided`; `Document.spanOfStatement`).  Gates:
   `a_judge_stepped_a_pose_at_a_time_comes_to_the_verdicts`,
@@ -1219,7 +1231,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   `SolidDef::legs` is the one reading: a family over one path is one leg.  `family::march` steps
   each leg over its own part (`leg_part`) — the first from its drawn station, **each later one
   from its first station, its part started where the last leg ended** (`carry_over`: points put
-  at the same place in space, planes in the same pose, radii the same), so the drawing's branch
+  at the same place in space, their lifts on them, planes in the same pose, radii the same: a lift
+  left where the leg was seeded is brought over by the solve, which turned a rated frame 0.02 mm at
+  a bar's corner), so the drawing's branch
   on the first link is carried along the chain — settles the samples across every leg, reads
   only the family's own ends as limits (a joint that will not solve is refused), shifts each
   leg's stations by its index, judges the whole run and densifies leg by leg; the joint station,
@@ -1520,7 +1534,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   arrangement of each with its hole); `hypoid_drive` +0.4 s on 1.0 (its nested bodies built as
   terms, none arranged), `shaft_drive` +0.85 s on 13, `turbine_blade` +0.1 s (its rounded
   stock built), every other example that unions and cuts under 0.05 s.
-  The page does not say it: `solid_diagnostics` is `solventc`'s and a drawing's, as W118 is.
+  `solid_diagnostics` is `solventc`'s and a drawing's; the page says it from a worker, as it does
+  W118 (app.md, "What is warned of the solved drawing").
   `tests/unkept_union.rs` is the gate (the issue's hub either order, the hub reaching into the
   wall either order, flush and a hair wider, proud of a through bore, two cuts together naming
   both and no other union, a common, a web into the wall, run on to a lug and ending in one, a
@@ -1578,16 +1593,19 @@ recipe refuses it once (`cad.rs`: its exact ruled walls are not yet written to S
 refuses it (`field/document.rs`). Its refusals are the panel's, in the core's words, said at the
 solid once (`solid::refusal`); the messages carry no solid name, which `refusal`'s callers add.
 
-**A body a file gives is its B-rep, untouched** (#993 stage 2). `SolidDef::Given(Arc<Given>)`
+**A body a file gives is its B-rep, untouched** (#993 stage 2). `SolidDef::Given(Arc<Given>, Stand)`
 holds a B-rep `brep::step_read` read — millimetres and radians about the world's origin, whatever
-the document's unit — and a digest of the file's text; it is made of nothing in the drawing, has
-no face of the drawing and no frame (`frame_origin` is the world's), and is held sound where it was
+the document's unit — and a digest of the file's text; and
+its `Stand` (stage 5), the frame whose axes the file's are there (the world's where none) and the
+turns of the `ring`s it is in, whose pose is `Sketch::stood`. Each place it stands is one of these
+over the one `Arc<Given>`, so the file is read once. It is made of nothing in the drawing but that
+frame, has no face of the drawing, and is held sound where it was
 read (`validate_at` checks nothing more). `Given::new` names face `k` `#given` and `k`
 (`Given::face_name`, `GIVEN_FACE`, read back by `vocab::given_face`): one segment, distinct, no statement's use and no name a written
 path reaches; the file's own `ADVANCED_FACE` names are dropped, since equal names would make two
 faces one in `from_brep` and drop the edges between them, and face `k` stays face `k`. The recipe
 hands it through as `recipe::Node::Given` — the same faces in the same order, each on its own
-surface, its tolerances as measured, moved only where a recipe is written about another origin —
+surface, its tolerances as measured, moved rigidly to where it stands and where a recipe is written about another origin —
 so `own_exact`, a body's build and `brep::export::exact` take one path, and `solid(bracket)`, a body
 whose stock it is and nothing else, builds to it untouched too; the export's `check`,
 `self_touching`, `pinches` and `step_check` hold it as they hold a built solid, and what they hold

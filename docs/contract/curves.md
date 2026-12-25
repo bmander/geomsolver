@@ -35,7 +35,7 @@ vector still moves `L` — a structural count cannot tell a deck's slide from th
 freedom), and only otherwise does the energy's first statement carry the transversality row
 `H = 0` (`variational::rows`/`kernel`, `KernelKey::Stationary`) — when `stationary_length` finds
 one (`Energy::stationary`); else the length is `unsettled`, stated no row (one sent the solve after
-ever longer ropes) and left a freedom, W114. A held row pressing a curve of held length that is not a peg is E040 (a corner,
+ever longer ropes) and left a freedom, W114. A document already refused has none of this settled: the search may have no end worth waiting for, and no solve reads it (`a_refused_document_shapes_no_free_curve`). A held row pressing a curve of held length that is not a peg is E040 (a corner,
 never a tangency); with the length free it is what sets it. **Held is having no freedom left, not the
 `fix`** (#130): against a curve of held length a row's other geometry is held where no motion the
 rows reading no free curve leave moves it (`Sketch::placed`, a null space where those rows, solved
@@ -301,7 +301,7 @@ The five questions the issue left open are settled so:
    `rate(p over t) parallel l`, or by its word at the point (`g tangent(at: p) l`, `S
    perpendicular(at: p) l`, `S tangent(at: p) P`, `S curvature(at: p) k`), and a `RateDistance` as
    `rate(p over t) distance(d, along: l)`; a rate a defined word states reads as the word (`L
-   reciprocal mesh`, `Constraint::word`).  A claimed word makes what it declares all the same
+   reciprocal mesh`, `SourceMap::word_of`).  A claimed word makes what it declares all the same
    (`flatten::apply`: the `coincident` placing a point the body declares is stated, never claimed)
    and judges the rest.
 The retired kinds, fifteen: `SplineTangentAt`, `CurveTangentAt`, `TracedTangentAt`,

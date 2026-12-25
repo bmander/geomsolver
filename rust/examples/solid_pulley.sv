@@ -13,9 +13,9 @@ groove_half_width := 5mm
 
 // The half-section is an orthogonal contour, symmetric about the radial centerline.
 in std.front {
-  construction centerline spindle := line(std.origin, hint((0, 1)))
+  construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
-  construction centerline mid_axis := line(std.origin, hint((1, 0)))
+  construction mid_axis := line(std.origin, hint((1, 0)))
   fix((1, 0)) mid_axis.p2
   a := point hint((bore_radius, -half_width - hub_extension))
   b := point hint((hub_radius, -half_width - hub_extension))
