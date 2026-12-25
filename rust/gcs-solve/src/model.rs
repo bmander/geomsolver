@@ -28,6 +28,7 @@ mod attitude;
 mod turns;
 mod bindings;
 mod duals;
+mod set_uses;
 mod rates;
 mod caches;
 mod running;
@@ -64,6 +65,7 @@ pub use construction::{ThreePointArc, three_point_arc};
 pub use turns::{Turn, Mirror, Images, Derivation, Tie};
 pub use bindings::{Binding, Bound};
 pub use duals::{Dual, Move, Moves, Toward};
+pub use set_uses::SetUse;
 pub use rates::{RateRow, RateWord};
 pub use caches::Caches;
 pub use running::Running;
@@ -140,6 +142,9 @@ pub struct Sketch {
     /// use made — see `Dual`.  Document state, saved and grafted; its tangent columns are minted
     /// by the rows that read them.
     pub duals: Vec<Dual>,
+    /// Each use of a set that puts a point on it (§6.21, #106), with the rows its body stated:
+    /// what the set is drawn from (`set_trace`).
+    pub set_uses: Vec<SetUse>,
     /// The points drawn in further planes (`point in P, G`, §6.7), each with its **twins**: a
     /// point of its own in each further plane, tied to it in space (`Sketch::tie_twin`,
     /// `hold_twins`).  A reader drawn in a plane reads the point there by its twin
@@ -409,6 +414,7 @@ impl Sketch {
             frames: self.frames.clone(),
             lifts: self.lifts.clone(),
             duals: self.duals.clone(),
+            set_uses: self.set_uses.clone(),
             twins: self.twins.clone(),
             rides: self.rides.clone(),
             curves: self.curves.clone(),
@@ -570,7 +576,7 @@ impl Sketch {
 crate::record!(Declared { dim, seed });
 crate::record!(HeldNumber { param, dim, reads });
 crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs, splines, frames, lifts,
-    duals, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
+    duals, set_uses, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
     solid_claims, solid_bearings, on_faces, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
     orientations, placements, free_vars, ties, held, rates, carried, spline_traced, walked_back, reversed,
     rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,

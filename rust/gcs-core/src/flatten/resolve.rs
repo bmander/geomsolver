@@ -1077,6 +1077,14 @@ fn rewrite_relation(
             fix(l, bad);
         }
     }
+    // the point a set's use puts on it (§6.21), by its absolute name
+    if let Some(u) = rel.used.as_mut() {
+        let root = Scope { prefixes: vec![String::new()], closed: false, ..sc.clone() };
+        if let Some((abs, rest)) = look.find(&u.point, &root) {
+            u.point.root = Name { text: abs, span: u.point.root.span };
+            u.point.path = rest.into_iter().map(|f| Seg::Field(Name::new(f))).collect();
+        }
+    }
     for a in rel.form.canonical_args_mut().iter_mut().flatten() {
         if let crate::syntax::Arg::Ref(r) = a {
             fix(r, bad);
@@ -1352,6 +1360,31 @@ impl<'a> Walk<'a> {
         let face = me.strip_prefix(abs.as_str()).and_then(|f| f.strip_prefix('.'));
         let k = face.and_then(|f| self.faces.index.get(&abs)?.get(f).copied());
         Some(k.is_some_and(|k| listed.paths[k].listed_by(&rest, sc.prefix())))
+    }
+
+    /// The face a path runs on past, as the path has it (`a` of `a.side`): where it names no
+    /// face of its solid, eaten or not, and one of its beginnings is a whole face's name (#993).
+    pub(super) fn past_a_face(
+        &self,
+        r: &Ref,
+        sc: &Scope,
+        alias: &dyn Aliases,
+    ) -> Option<String> {
+        let (abs, rest) = self.look(alias).find(r, sc)?;
+        let paths = &self.faces.given.get(&abs)?.paths;
+        if paths.iter().any(|f| f.matches(&rest)) {
+            return None;
+        }
+        let k = (1..rest.len()).rev().find(|&k| {
+            paths.iter().any(|f| f.segments().count() == k && f.matches(&rest[..k]))
+        })?;
+        let written = crate::syntax::ref_text(r);
+        // the steps past the face are the last ones written, whatever a binder stands for; a formal
+        // given the whole path writes none of them, and the face is said by its own name
+        Some(match written.strip_suffix(&format!(".{}", rest[k..].join("."))) {
+            Some(face) => face.to_string(),
+            None => format!("{}.{}", crate::program::public_path(&abs), rest[..k].join(".")),
+        })
     }
 
     /// What a name stands for, as one absolute name: the entity or face it resolves to,

@@ -46,6 +46,9 @@ pub(super) fn word_operand(i: usize) -> String {
     format!("#word.{i}")
 }
 
+/// The point a set's use puts on it, read by the relations its application made.
+pub(super) const ON_SET: &str = "#on";
+
 /// One of a plane's own axes (`u`, `v`) a plane's tangency is differentiated along.
 pub(super) fn plane_axis(axis: &str) -> String {
     format!("#{axis}")

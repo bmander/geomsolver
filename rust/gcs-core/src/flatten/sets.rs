@@ -504,7 +504,7 @@ impl<'a> Walk<'a> {
                     let abs = su.set().1.to_string();
                     self.enclose(&su, members, &abs, &alias);
                 } else {
-                    self.expand_use(&su);
+                    self.expand_use(&su, &alias);
                 }
                 next.append(&mut self.out);
                 self.aside.held = 0;
@@ -964,7 +964,7 @@ impl<'a> Walk<'a> {
     }
 
     /// One use of one set, `q coincident S`, `q inside S` or `l tangent S` (§6.21).
-    fn expand_use(&mut self, su: &SetUse) {
+    fn expand_use(&mut self, su: &SetUse, alias: &BTreeMap<String, String>) {
         let (k, abs) = su.set();
         let (w, at) = (su.w, su.u.at);
         let word = w.word.text.as_str();
@@ -988,28 +988,46 @@ impl<'a> Walk<'a> {
         }
         let site = self.sets.made[abs].clone();
         let mut body = site.lit.body;
+        // a drawn point in a set that states an equality beside its bounds — a curve and where on
+        // it, an arc — is in it as written ([0.205]); inside it is no side of the equality
+        let equality = |st: &Stmt| {
+            written_of(st).is_some_and(|w| w.dim().is_some() && w.bound().is_none())
+        };
+        let probe = self.look(alias).raw(&w.ops[1 - k], su.u.scope)
+            .is_some_and(|(p, rest)| rest.is_empty() && self.sets.probes.contains(&p));
+        let as_written = side == Some(Cmp::Le) && w.lowered == crate::syntax::Lowered::Set
+            && body.len() > 1 && body.iter().any(equality) && !probe;
         // **inside or outside a set** (§9.6): its body with its one number a bound
-        if let Some(side) = side {
+        if let Some(side) = side.filter(|_| !as_written) {
             if let Err(m) = region_body(&mut body, &site.shape, side, word, at, &name) {
                 self.once(Code::E040, at, m);
                 return;
             }
         }
         let u = &su.u;
-        let app = self.begin(u, &site.scope).of_set();
+        let mut app = self.begin(u, &site.scope).of_set();
         let other = w.ops[1 - k].clone();
         let bound = site.lit.bound.text;
+        let called = if abs.contains('#') { self.set_written(&w.ops[k]) } else { name.clone() };
+        let beside = body.iter().any(|st| !matches!(st.kind, StmtKind::Relation(_)
+            | StmtKind::Param(_) | StmtKind::Group(_) | StmtKind::Decl(_)));
         // a tangency: the body at a contact on the line, then differentiated along it; else the
         // body at the point — differentiated already where the use is in a body being
         // differentiated (a tangency there was refused above)
         let walks = if tangent {
             self.bind_to_use(&app, keys::LINE, other, u);
             self.contact(&app, u.st, &bound, at, u.path);
+            let inside = app.scope().clone();
+            self.puts_on(&mut app, called, local(&bound, at), &inside, beside);
             let toward = AlongBy::Line(local(keys::LINE, at));
             let key = app.prefix().to_string();
             let made = Some(key.clone());
             vec![Pass::Itself, Pass::Along(Along { point: local(&bound, at), toward, key, made })]
         } else {
+            // out of a set is no set of its own
+            if side != Some(Cmp::Ge) && !u.rel.claim && u.rel.used.is_none() {
+                self.puts_on(&mut app, called, other.clone(), u.scope, beside);
+            }
             self.bind_to_use(&app, &bound, other, u);
             vec![self.inherited_twin(&app, u).into()]
         };
@@ -1240,7 +1258,7 @@ impl<'a> Walk<'a> {
                 }
                 let rel = Relation { form: RelationForm::Written(on), ..rel.clone() };
                 let on = self.set_use_of(su.u.st, &rel, su.u.path, su.u.scope, found);
-                return self.expand_use(&on);
+                return self.expand_use(&on, alias);
             }
             let m = format!("a point at no distance from `{set}` is on its boundary: `p in \
                 boundary({set})`");

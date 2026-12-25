@@ -724,6 +724,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   mirrored publishes its build reflected, which is not the binding's own evaluation, so the
   part is then the first unmirrored object of the binding's; **a mirrored object is a part of its
   own**, its reflection in its solid and its placement proper (STEP places by right-handed axes).
+  **A copy a motion carries is the part it is a copy of** (#1056, `course := one.body at(under:
+  lift) τ`, `SolidDef::Placed`): what its chain of placements ends in (`cad::placed`), used where
+  the motion stands it, so a hundred courses are one part used a hundred times — and one part to the
+  cut list and the colours too (`colours::carried`;
+  `step_assembly::a_copy_a_motion_carries_is_a_use_of_its_part`,
+  `stock::copies_a_motion_carries_are_one_row`).
   Any other object is written where it stands and used at the root's axes.  A part is written
   once however often it is used: each use a next assembly usage occurrence, its shape the
   transformation carrying the child's axes onto its placement, each an item of its
@@ -746,7 +752,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   part's solid's and presented; `step_check::colours` reads each part's colour from a file
   (`each_part_is_written_in_its_colour_and_read_back_so`, `a_colour_not_the_parts_is_refused`).
   **A part's colour is one rule for the page and the file** (`colours.rs`, #676/#677): a part is
-  a solid's binding (`model::Binding`'s key), else the solid; its colour is the drawing's `fill`
+  a solid's binding (`model::Binding`'s key), else the solid, a carried copy's the solid it is a copy
+  of; its colour is the drawing's `fill`
   (`drawing::fills`/`drawing::colours`: a rule outside every sheet naming an object, a scope of
   objects or a solid one is made of, every object of that part taking it, later rules over
   earlier) and otherwise the palette's (`colours::palette`: twelve muted colours, indexed by a

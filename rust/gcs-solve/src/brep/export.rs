@@ -559,9 +559,11 @@ pub fn prebuild(sk: &Sketch, i: usize) {
 /// copy's), and the objects of one binding one part, built once — its representative's
 /// (`Sketch::bound`), named for the first object it is — and used where each instance stands. A
 /// solid a closed instance made is written in its instance's frame (`Sketch::binding_pose`) and
-/// used placed by that frame; a mirrored one is its own part, its reflection in its solid and its
-/// placement proper; any other is written where it stands, and used at the root's axes. A part has
-/// its objects' marks (`marks`), and objects of one binding marked otherwise are parts apart. Each part
+/// used placed by that frame; an object that is another solid carried by a motion (`x at(under: m) τ`,
+/// #1056) is that solid's part, used where the motion stands it; a mirrored one is its own part, its
+/// reflection in its solid and its placement proper; any other is written where it stands, and used at
+/// the root's axes. A part has its objects' marks (`marks`), and objects of one part marked otherwise
+/// are parts apart. Each part
 /// built is given to `built`, as the world has it, and coloured `colour` of the first object it is
 /// built for (by its solid's index; the objects of one part are one colour). A refusal says which
 /// solid's build refused.
@@ -575,16 +577,20 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
     let frame = |i: usize| sk.solids[i].binding.as_ref().and(sk.binding_pose(i))
         .filter(|b| (norm(b.u)-1.).abs() <= 1e-9 && (norm(b.v)-1.).abs() <= 1e-9 && dot(b.u,b.v).abs() <= 1e-9)
         .map(|b| Frame {o:b.o.map(|x| x*mm),x:b.u,y:b.v,z:b.normal()});
+    // each object as the solid it is and the motion carrying that (millimetres): itself, or what a
+    // chain of placements ends in, which every copy of it shares
+    let carried: Vec<(usize,Option<super::geom::Rigid>)> = objects.iter().map(|&i| cad::placed(sk,i).ok().flatten()
+        .map_or((i,None),|(inner,pose)| (inner,Some(super::sweep::sector::placed(pose,mm))))).collect();
     // each object's part — the solid it is built as: an unmirrored object of a binding its
     // representative's, whose build as the world has it is the binding's own evaluation unless
     // the representative is mirrored; then the first such object's
-    let reps: Vec<Option<usize>> = objects.iter().map(|&i| sk.bound(i)
+    let reps: Vec<Option<usize>> = carried.iter().map(|&(i,_)| sk.bound(i)
         .filter(|b| b.mirror.is_none() && b.rep != i && frame(i).is_some() && frame(b.rep).is_some()).map(|b| b.rep)).collect();
     let unmirrored = |j: usize| sk.solids[j].binding.as_ref().is_none_or(|b| b.mirror.is_none());
     let source = |k: usize| match reps[k] {
         Some(r) if unmirrored(r) => r,
-        Some(r) => objects[reps.iter().position(|&x| x == Some(r)).unwrap_or(k)],
-        None => objects[k],
+        Some(r) => carried[reps.iter().position(|&x| x == Some(r)).unwrap_or(k)].0,
+        None => carried[k].0,
     };
     // what the source calls each solid, as a reader writes it (`p[0].body`, a ring's copy)
     let named = |i: usize| sk.solid_name(i);
@@ -605,11 +611,19 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
             products.push(Product {name:path,solid:None,colour:None,marks:Vec::new()});
         }
     }
-    // each object's marks, where its instance has them, and as a part's are compared: named from
+    // where each object uses its part: its instance's frame, or that of the solid it carries as the
+    // motion stands it; none where the part is written as it stands
+    let used = |k: usize| {
+        let (inner,moved) = &carried[k];
+        let stands = frame(*inner);
+        match moved { Some(m) => Some(stands.unwrap_or(Frame::WORLD).moved(m)),None => stands }
+    };
+    // each object's marks, where its part has them, and as a part's are compared: named from
     // the instance (`score` for `p.score`), to a nanometre
-    let marked = |i: usize| -> Result<Vec<Mark>,(usize,ExportRefusal)> {
+    let marked = |k: usize| -> Result<Vec<Mark>,(usize,ExportRefusal)> {
+        let i = objects[k];
         let marks = marks(sk,i).map_err(|e| (i,e))?;
-        let Some(f) = frame(i) else { return Ok(marks) };
+        let Some(f) = used(k) else { return Ok(marks) };
         let back = f.unplacing();
         Ok(marks.into_iter().map(|m| Mark {curve:m.curve.moved(&back),..m}).collect())
     };
@@ -629,7 +643,7 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
     let mut parts: Vec<(usize,usize,usize)> = Vec::new();
     for (k,&i) in objects.iter().enumerate() {
         let source = source(k);
-        let marks = marked(i)?;
+        let marks = marked(k)?;
         let alike = parts.iter().filter(|p| p.0 == source).find(|p| same(&products[p.2].marks,p.1,&marks,i)).map(|p| p.2);
         let part = match alike {
             Some(p) => p,
@@ -652,7 +666,7 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         };
         let name = named(i);
         let parent = name.rsplit_once('.').map_or(0,|(g,_)| group(&groups,g));
-        uses.push(Usage {parent,child:part,name,placement:frame(i).unwrap_or(Frame::WORLD)});
+        uses.push(Usage {parent,child:part,name,placement:used(k).unwrap_or(Frame::WORLD)});
     }
     (say.stage)(&format!("the assembly: {} parts, {} sub-assemblies, {} objects placed",parts.len(),groups.len(),objects.len()));
     Ok(Assembly {products,uses})

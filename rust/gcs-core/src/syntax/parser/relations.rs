@@ -211,6 +211,7 @@ impl<'a> P<'a> {
             class_span,
             word: None,
             along: None,
+            used: None,
             space: false,
             initially: false,
             within: Vec::new(),

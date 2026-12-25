@@ -814,3 +814,45 @@ in std.front {{
     }
     refused(&plate("claim score in body.abc"), "E040", "`ab`, `bc`, `cd`, `da`", "body.abc");
 }
+
+/// A mark is of the solid it is stated of: a copy a motion carries (#1056) is the same solid with
+/// none, so a part of its own; and what lays the curve there is no set the drawing draws.
+#[test]
+fn a_carried_copy_of_a_marked_part_is_not_marked() {
+    let doc = |said: &str| format!("unit mm
+use std
+use std.solids
+use std.motion (slides)
+in std.top {{
+  a := point
+  b := point
+  c := point
+  d := point
+  fix((0, 0)) a
+  fix((60, 0)) b
+  fix((60, 40)) c
+  fix((0, 40)) d
+  body := solid(std.solids.Prism(face(a, b, c, d, -> close), from: 0mm, to: 3mm))
+}}
+lift := frame
+lift slides(360mm) std.z
+up := body at(under: lift) 7deg
+v := plane(u: hint(dir: (1, 0, 0)), v: hint(dir: (0, 1, 0))) hint(origin: (0, 0, 9))
+in v {{
+  p := point
+  q := point
+  fix((5, 5)) p
+  fix((55, 5)) q
+  score := line(p, q)
+}}
+{said}
+");
+    let (_, sk, v) = judged(&doc("score in body.near"));
+    assert_eq!(v[0].holds(), Some(true), "{}", line(&v[0]));
+    assert!(sk.set_uses.is_empty());
+    let a = assembly(&sk);
+    let ((one, marks), (two, none)) = (ends(&a, "body"), ends(&a, "up"));
+    assert!(one != two && marks.len() == 1 && none.is_empty());
+    assert_eq!(a.uses.iter().find(|u| u.name == "up").unwrap().placement.o, [0.0, 0.0, 7.0]);
+    refused(&doc("score in up.near"), "E040", "what a motion sweeps is not", "up.near");
+}
