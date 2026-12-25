@@ -48,6 +48,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool swept in its own plane cuts the same region wherever it stands: a
   gear with slight undercut, 40 mm from the world's origin, was refused as
   folding back on itself, where at the origin it was built.
+- A thread swept under two turns whose boundary is refused as left open is
+  read once more by finer chords along its faces' edges: a slight worm was
+  refused that is built so.
 
 ## [0.43.0] - 2026-12-25
 
