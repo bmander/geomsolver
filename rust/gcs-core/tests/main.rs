@@ -59,6 +59,7 @@ mod catenary;
 mod chain;
 mod chain_edges;
 mod choice;
+mod certified;
 mod claim;
 mod claim_witness;
 mod clockwise_arc;

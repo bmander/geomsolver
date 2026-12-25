@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.346 — December 2026**
+**Specification, Draft 0.347 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3297,6 +3297,14 @@ A claim MUST be judged. At a solution, diagnosis classifies each claim as exactl
 * **violated** — the claim does not hold at this solution;
 * **consuming** — the claim holds, but its rows add rank: only the pose satisfies it, and
   enforcing it would have removed a freedom. The claim claims too much.
+
+**Certified. [0.347]** Whether a claim holds, and what rank it adds, are read in floating point, to
+a tolerance. A theorem MAY besides be **certified to X**: near the drawn pose there is one at which
+every equation the claim rests on holds exactly, and at it the claim's residual is at most `X` times
+its own size, to the power of length it carries (a residual of angles is its own number). `X` MUST
+be proved, rounding included, and rounded up wherever it is shown; an implementation that cannot
+prove one MUST say only *theorem*. The numbers a drawing states are taken as the implementation
+holds them. Where the drawing has freedoms left, the margin is that of the pose drawn.
 
 A claim MUST NOT introduce unknowns: a relation whose signature carries a solver-owned
 parameter (a curve contact's `t`) is an error as a claim (**E040**), since its unknown would
