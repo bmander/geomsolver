@@ -21,6 +21,9 @@ use gcs_core::newton::Method;
 use gcs_core::solve::{Drag, SolveOpts};
 use gcs_core::system::System;
 
+#[path = "bench/documents.rs"]
+mod documents;
+
 const METHODS: [Method; 2] = [Method::DogLeg, Method::Lm];
 
 /// The heap's bytes held and the most held since `PEAK` was last reset: what the analysis bench
@@ -224,8 +227,7 @@ fn bench_delaunay(only: Option<&str>) {
 fn bench_meshing() {
     use gcs_core::constraints::CKind;
     println!("\n== a point on a meshing (spiral_bevel/contact.sv): µs an evaluation ==");
-    let (prog, errs, _) =
-        gcs_core::library::parse_linked(include_str!("../../../examples/spiral_bevel/contact.sv"));
+    let (prog, errs, _) = gcs_core::library::parse_linked(documents::CONTACT);
     assert!(errs.is_empty(), "{errs:?}");
     let sk = gcs_core::program::elaborate(&prog).sketch;
     let c = sk.constraints.iter().find(|c| c.kind == CKind::PointOnMeshing).expect("a contact");
@@ -286,8 +288,7 @@ fn bench_scrub() {
 /// each thing it draws of it.
 fn bench_rounded() {
     println!("\n== a body rounded all over (rounds/bores.sv): ms ==");
-    let (prog, errs, _) =
-        gcs_core::library::parse_linked(include_str!("../../../examples/rounds/bores.sv"));
+    let (prog, errs, _) = gcs_core::library::parse_linked(documents::BORES);
     assert!(errs.is_empty(), "{errs:?}");
     let t0 = Instant::now();
     let mut sk = gcs_core::program::elaborate(&prog).sketch;
@@ -313,15 +314,7 @@ fn bench_rounded() {
 /// to read beside the time).  A round adds its own Booleans and not the body's again.
 fn bench_casting() {
     println!("\n== a casting built a rung at a time (rounds/casting.sv): ms and Booleans ==");
-    let text = include_str!("../../../examples/rounds/casting.sv");
-    let (head, rounds) = text.split_once("// the rounds, one a statement\n").expect("the rounds");
-    let (plain, _) = head.split_once("// the cored hole").expect("the cored hole");
-    let rounds: Vec<&str> = rounds.lines().filter(|l| !l.trim().is_empty()).collect();
-    let mut rungs = vec![("as drawn".to_string(), plain.to_string()), ("cored".to_string(), head.to_string())];
-    for k in 1..=rounds.len() {
-        rungs.push((format!("{k} round(s)"), format!("{head}{}\n", rounds[..k].join("\n"))));
-    }
-    for (name, src) in rungs {
+    for (name, src) in documents::casting() {
         let (prog, errs, _) = gcs_core::library::parse_linked(&src);
         assert!(errs.is_empty(), "{errs:?}");
         let counted = gcs_core::brep::Context::new();
@@ -349,8 +342,7 @@ fn bench_casting() {
 /// heap's peak above what was held before it.  `npm run bench` reads the same through wasm.
 fn bench_analysis() {
     println!("\n== a solid read a level at a time (engine/conrod.sv, `fired`): s and MB ==");
-    let (prog, errs, _) =
-        gcs_core::library::parse_linked(include_str!("../../../examples/engine/conrod.sv"));
+    let (prog, errs, _) = gcs_core::library::parse_linked(documents::CONROD);
     assert!(errs.is_empty(), "{errs:?}");
     let e = gcs_core::program::elaborate(&prog);
     let mut sk = e.sketch.clone();
@@ -371,52 +363,10 @@ fn bench_analysis() {
 /// **A shaper's run of bites** (#589): #585's plus-shaped tool stood at a run of rolls over a whole
 /// turn of a wheel's blank, each copy cut from it, one statement a bite — a step half as fine is
 /// twice the bites, and its build is to cost about twice as much, not four times.
-const BITES: &str = "\
-unit mm
-use std
-use std.place (vertical, coords)
-use std.motion (turns)
-in std.front {
-  construction stem := vertical line(std.origin, hint((0, 10)))
-  length(10mm) stem
-  wc := point hint((-50, 0))
-  std.origin distance(-50mm, along: u) wc
-  construction spindle := vertical line(wc, hint((-50, 10)))
-  length(10mm) spindle
-}
-in std.top {
-  repeat 4 as k {
-    a := point hint((30 * cos(90deg * k) - 4 * sin(90deg * k), 30 * sin(90deg * k) + 4 * cos(90deg * k)))
-    b := point hint((30 * cos(90deg * k) + 4 * sin(90deg * k), 30 * sin(90deg * k) - 4 * cos(90deg * k)))
-    c := point hint((4 * cos(90deg * k + 45deg) * sqrt(2), 4 * sin(90deg * k + 45deg) * sqrt(2)))
-    a coords(du: 30mm * cos(90deg * k) - 4mm * sin(90deg * k), dv: 30mm * sin(90deg * k) + 4mm * cos(90deg * k)) std.top
-    b coords(du: 30mm * cos(90deg * k) + 4mm * sin(90deg * k), dv: 30mm * sin(90deg * k) - 4mm * cos(90deg * k)) std.top
-    c coords(du: 4mm * sqrt(2) * cos(90deg * k - 45deg), dv: 4mm * sqrt(2) * sin(90deg * k - 45deg)) std.top
-  }
-  plus := face(c[0], b[0], a[0], c[1], b[1], a[1], c[2], b[2], a[2], c[3], b[3], a[3], -> close)
-  wo := point
-  wo coincident wc
-  rim := circle(center: wo) hint(r: 40)
-  radius(40mm) rim
-}
-star := solid(plus, from: -10mm, to: 0mm)
-tool_turn := frame
-tool_turn turns(1) stem
-wheel_turn := frame
-wheel_turn turns(-4 / 6) spindle
-blank := solid(face(rim), from: -8mm, to: -2mm)
-wheel := solid(blank)
-repeat round(540deg / step) as j {
-  bite := star at(under: tool_turn, seen_from: wheel_turn) (j * step)
-  bite cut wheel
-}
-";
-
 fn bench_bites() {
     println!("\n== a shaper's run of bites (#589): the wheel's exact build, ms ==");
     for step in [6, 4, 2] {
-        let text = BITES.replace("wheel := solid(blank)", &format!("step := {step}deg\nwheel := solid(blank)"));
-        let (prog, errs, _) = gcs_core::library::parse_linked(&text);
+        let (prog, errs, _) = gcs_core::library::parse_linked(&documents::bites(step));
         assert!(errs.is_empty(), "{errs:?}");
         let mut sk = gcs_core::program::elaborate(&prog).sketch;
         gcs_core::solve::solve(&mut sk, Default::default());

@@ -42,6 +42,18 @@ impl Exact {
             indexed:self.indexed.map(|(o,a,n)| (m.point(o),m.vector(a),n)),swept:self.swept,held:self.held,
             emptied:self.emptied.clone()}
     }
+    /// The body where a placement by `m` (mm) puts it: `moved`, or, where `m` reflects, its image,
+    /// a B-rep of its own hand whose pattern, one sector's, is not kept; `name` its name.
+    fn placed(&self,m: &super::geom::Rigid,name: &str) -> Result<Exact,ExportRefusal> {
+        if !m.reflects() { return Ok(self.moved(m)) }
+        Ok(Exact {solid:imaged(&self.solid,m,name)?,pattern:None,indexed:None,swept:self.swept,held:self.held,
+            emptied:self.emptied.clone()})
+    }
+}
+
+/// Solid `name`, `solid` placed by `m`, moved or reflected (`Brep::placed`).
+fn imaged(solid: &Brep,m: &super::geom::Rigid,name: &str) -> Result<Brep,ExportRefusal> {
+    solid.placed(m).map_err(|e| ExportRefusal::at(Stage::Fuse,format!("`{name}`: {e}")))
 }
 
 /// **What a file of `body` is held to** (#699): the tolerance stated, and where none is, the
@@ -84,8 +96,9 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
     if let Some((inner,pose)) = cad::placed_swept(sk,body).at(Stage::Blank)? {
         let m = super::sweep::sector::placed(pose,cad::millimetres(sk));
         let built = exact(sk,inner,admitted,tolerance,say)?;
-        (say.stage)(&format!("`{}` is `{}` moved",sk.solid_name(body),sk.solid_name(inner)));
-        return Ok(built.moved(&m))
+        let name = sk.solid_name(body);
+        (say.stage)(&format!("`{name}` is `{}` {}",sk.solid_name(inner),if m.reflects() { "reflected" } else { "moved" }));
+        return built.placed(&m,&name)
     }
     // a closed instance's swept body is its binding's representative's build placed (#566): built
     // once for the drawing and the tolerance, and moved where each copy stands, its faces renamed
@@ -1174,7 +1187,11 @@ impl Build {
             State::Cut(prepared,sheets,plan) => State::Finish(super::sweep::cut(sk,body,recipe,&prepared,&sheets,plan,say)?),
             State::Finish(cut) => {
                 let mut built = super::sweep::finish(cut,say)?;
-                if let Some(m) = &self.moved { built = built.moved(m); }
+                match &self.moved {
+                    Some(m) if m.reflects() => built = super::sweep::Built::Whole(imaged(&built.into_solid(),m,&sk.solid_name(self.asked))?),
+                    Some(m) => built = built.moved(m),
+                    None => {}
+                }
                 if !self.part { State::Mesh(built) } else {
                     let solid = built.into_solid();
                     if solid.faces().is_empty() { return Err(emptied(sk,body)) }
@@ -1190,7 +1207,7 @@ impl Build {
                 })?;
                 if let Some(why) = emptied { return Err(empty(&sk.solid_name(body),&why)) }
                 (say.stage)(&format!("`{}` combined from its swept material",sk.solid_name(body)));
-                let solid = match &self.moved { Some(m) => solid.moved(m),None => solid };
+                let solid = match &self.moved { Some(m) => imaged(&solid,m,&sk.solid_name(self.asked))?,None => solid };
                 if self.part { State::Built(solid) } else { State::Mesh(super::sweep::Built::Whole(solid)) }
             }
             State::Mesh(built) => State::Done(display(sk,&built,self.reads.clone())?),
@@ -1299,7 +1316,7 @@ fn supply_one(sk: &Sketch,i: usize) {
     if let Ok(Some((inner,pose))) = cad::placed_swept(sk,i) {
         if sk.is_swept(inner) { supply_one(sk,inner) }
         if let Some(x) = sk.supplied_exact_solid(inner) {
-            let brep = x.brep.moved(&super::sweep::sector::placed(pose,mm));
+            let Ok(brep) = x.brep.placed(&super::sweep::sector::placed(pose,mm)) else { return };
             sk.supply_exact_solid(i,crate::solid::Exact {brep,mm,origin:[0.;3],leading:x.leading.clone(),named:x.named.clone()});
             return
         }

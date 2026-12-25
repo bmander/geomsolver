@@ -504,7 +504,11 @@ impl Lookup<'_> {
                 return self.alias_target(&t, &rest[take..]);
             }
         }
-        Some((abs, rest))
+        // a copy that is another thing by a second name: an image on its mirror ([0.310])
+        match alias.alias(&abs) {
+            Some(t) => self.alias_target(&t, &rest),
+            None => Some((abs, rest)),
+        }
     }
 
     /// **One copy's faces, past a solid** (`flange.drill[1]`, [0.157]): where an index picks no
@@ -1498,7 +1502,8 @@ impl<'a> Walk<'a> {
     /// make the instance holding another's chain, so this runs until nothing more resolves; what
     /// is left names no chain, and says so at the reference.
     pub(super) fn expand_pending(&mut self) {
-        if self.aside.blocks.is_empty() && self.aside.queries.is_empty() {
+        if self.aside.blocks.is_empty() && self.aside.queries.is_empty()
+            && self.aside.claims.is_empty() {
             return;
         }
         while !self.aside.blocks.is_empty() {
@@ -1563,6 +1568,7 @@ impl<'a> Walk<'a> {
         }
         self.settle_queries();
         self.last_queries();
+        self.claim_faces();
         // an expansion refused before it was made leaves its blocks unexpanded, said once
         if self.overflowed {
             for p in std::mem::take(&mut self.aside.blocks) {

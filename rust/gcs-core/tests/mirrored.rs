@@ -552,8 +552,8 @@ fn an_image_takes_no_freedom_and_adds_none() {
 #[test]
 fn what_is_not_mirrored_by_name_is_refused() {
     let doc = |body: &str| format!("unit mm\nuse std\nin std.front {{\n  o := fix((3mm, 4mm)) \
-        point\n  c := radius(2mm) circle(center: o)\n}}\n{body}\n");
-    refused(&doc("d := c mirrored(side)"), "E112", "circle", "c");
+        point\n  c := radius(2mm) circle(center: o)\n  f := face(c)\n}}\n{body}\n");
+    refused(&doc("d := f mirrored(side)"), "E112", "is a face", "f");
     refused(&doc("d := nope mirrored(side)"), "E101", "nope", "nope");
 }
 
@@ -613,4 +613,284 @@ m.within common box
     let corner = (4.0 - std::f64::consts::PI) * 10.0;
     assert!((square - 3200.0).abs() < 1e-6, "{square}");
     assert!((square - one - corner).abs() < 1e-6 && (one - other).abs() < 1e-9, "{one} {other}");
+}
+
+/// **What a component drew over what it was given**: a panel hung between two points of the
+/// drawing, its outline a face with an arc in it, a hole cut from it, and three points of a block.
+const PANEL: &str = "unit mm
+use std
+use std.solids (cut, Prism)
+use std.place (vertical)
+in std.top {
+  sill := fix((20mm, 0mm)) point
+  head := fix((20mm, 60mm)) point
+}
+component Panel(from: Point, to: Point) {
+  in std.top {
+    b := fix((45mm, 0mm)) point
+    s := fix((45mm, 30mm)) point
+    k := fix((35mm, 30mm)) point
+    e := point hint((35, 40))
+    construction up := line(k, e)
+    vertical up
+    edge := line(from, to)
+    top := line(to, e)
+    round := arc(center: k, start: s, end: e)
+    outer := line(b, s)
+    foot := line(from, b)
+    f := face(foot, outer, round, top, edge)
+    h := fix((30mm, 20mm)) point
+    hole := radius(3mm) circle(center: h)
+    repeat(3) as i { p := fix((25mm + 5mm * i, 10mm)) point }
+  }
+  drill := solid(Prism(face(hole), from: -1mm, to: 9mm))
+  body := solid(Prism(f, from: 0mm, to: 8mm))
+  drill cut body
+}
+left := Panel(sill, head)
+";
+
+/// The names of `sk`'s objects, in order.
+fn objects(e: &gcs_core::program::Elaborated, sk: &gcs_core::model::Sketch) -> Vec<String> {
+    let mut out: Vec<String> = gcs_core::model::objects(sk).into_iter()
+        .map(|i| e.map.name_of(EntRef::solid(i)).unwrap().to_string()).collect();
+    out.sort();
+    out
+}
+
+/// **An instance mirrored by name is the image of what it drew** ([0.310], #1056), what it was
+/// given included, so one given points — which a mirrored call cannot be — has its other hand: each
+/// point, arc and circle where its reflection is, no unknown and no row beside the source's own,
+/// and its solid the source's reflected, valid and of its volume, the source's cut in it.
+#[test]
+fn an_instance_is_mirrored_by_name() {
+    let one = read(PANEL);
+    for (word, k) in [("side", 0), ("front", 1), ("top", 2)] {
+        let (e, sk) = solved(&format!("{PANEL}starboard := left mirrored({word})\n\
+            across := line(left.b, starboard.b)\nstep := line(left.p[1], starboard.p[1])\n"));
+        assert_eq!(crate::common::freedoms(&one.sketch), crate::common::freedoms(&sk), "{word}");
+        let at = |n: &str| sk.world_point(crate::common::at_path(&e, n).i());
+        for n in ["edge.p1", "edge.p2", "b", "e", "h", "p[0]", "p[2]", "round.start", "hole.center"] {
+            let mut a = at(&format!("left.{n}"));
+            // one on the mirror is its own image, by a second name
+            let b = match e.map.entity_path(&sk, &format!("starboard.{n}")) {
+                Some(p) => sk.world_point(p.i()),
+                None => a,
+            };
+            a[k] = -a[k];
+            assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-9), "{word} {n}: {a:?} against {b:?}");
+        }
+        // read by a statement, a block's copy by its index too
+        let step = &sk.lines[crate::common::at_path(&e, "step").i()];
+        let (mut p, q) = (sk.world_point(step.p1 as usize), sk.world_point(step.p2 as usize));
+        p[k] = -p[k];
+        assert!((0..3).all(|i| (p[i] - q[i]).abs() < 1e-9), "{word}: {p:?} against {q:?}");
+        let (l, r) = (solid(&e, "left.body"), solid(&e, "starboard.body"));
+        let (left, right) = (sk.exact_solid(l).unwrap(), sk.exact_solid(r).unwrap());
+        assert_eq!(corners(&right), reflected(corners(&left), k), "{word}");
+        right.brep.check(1e-9 * right.brep.size()).unwrap();
+        let (vl, vr) = (props::volume(&left.brep), props::volume(&right.brep));
+        assert!(vr > 0.0 && (vl - vr).abs() <= 1e-9 * vl, "{word}: {vr} against {vl}");
+        let (fl, fr) = (sk.evaluated_solid(l, Policy::Report).unwrap(),
+                        sk.evaluated_solid(r, Policy::Report).unwrap());
+        assert!((fl.volume() - fr.volume()).abs() <= 1e-9 * fl.volume(), "{word}");
+        // the cutter's image is no part, as the cutter is none
+        assert_eq!(objects(&e, &sk), ["left.body", "starboard.body"], "{word}");
+    }
+}
+
+/// An image's arc runs its source's way round: over the same part of the circle, its middle the
+/// source's middle reflected, in each of the three planes.
+#[test]
+fn an_arc_mirrored_by_name_runs_over_its_reflection() {
+    for (word, k) in [("side", 0), ("front", 1), ("top", 2)] {
+        let (e, sk) = solved(&format!("{PANEL}other := left.round mirrored({word})\n"));
+        let points = |n: &str| {
+            let a = sk.arcs[crate::common::at_path(&e, n).i()].clone();
+            [a.center, a.start, a.end].map(|p| sk.world_point(p as usize))
+        };
+        let length = |n: &str| gcs_core::report::positions(&sk, &e.map).into_iter()
+            .find(|(m, _)| *m == format!("{n}.length")).unwrap().1;
+        let (a, b) = (points("left.round"), points("other"));
+        let flat = |mut p: [f64; 3]| { p[k] = -p[k]; p };
+        let near = |p: [f64; 3], q: [f64; 3]| (0..3).all(|i| (p[i] - q[i]).abs() < 1e-9);
+        // the ends may be told either way round, the arc running counter-clockwise in its plane
+        let ends = [flat(a[1]), flat(a[2])];
+        assert!(near(flat(a[0]), b[0]), "{word}");
+        assert!((near(ends[0], b[1]) && near(ends[1], b[2]))
+                || (near(ends[0], b[2]) && near(ends[1], b[1])), "{word}: {ends:?} against {b:?}");
+        let quarter = 5.0 * std::f64::consts::PI;
+        assert!((length("left.round") - quarter).abs() < 1e-9);
+        assert!((length("other") - quarter).abs() < 1e-9, "{word}: {}", length("other"));
+    }
+}
+
+/// **A solid is mirrored by name**, and an image of an image is the solid turned: whatever a
+/// statement after it does to the source is in the image, and a body may be cut by one.
+#[test]
+fn a_solid_is_mirrored_by_name() {
+    let (e, sk) = solved("unit mm
+use std
+use std.solids (cut, union, Prism)
+in std.top {
+  a := fix((5mm, 1mm)) point
+  b := fix((15mm, 2mm)) point
+  c := fix((7mm, 9mm)) point
+  slab := face(a, b, c, -> close)
+  o := fix((8mm, 4mm)) point
+  round := radius(1mm) circle(center: o)
+  bore := face(round)
+  w0 := fix((-20mm, -20mm)) point
+  w1 := fix((20mm, -20mm)) point
+  w2 := fix((20mm, 20mm)) point
+  w3 := fix((-20mm, 20mm)) point
+  wide := face(w0, w1, w2, w3, -> close)
+}
+wedge := solid(Prism(slab, from: 0mm, to: 4mm))
+other := wedge mirrored(side)
+turned := other mirrored(front)
+plate := solid(Prism(wide, from: -2mm, to: 2mm))
+other cut plate
+drill := solid(Prism(bore, from: -1mm, to: 5mm))
+drill cut wedge
+");
+    let made = ["wedge", "other", "turned"].map(|n| sk.exact_solid(solid(&e, n)).unwrap());
+    let volume = |x: &gcs_core::solid::Exact| props::volume(&x.brep);
+    let want = 4.0 * (39.0 - std::f64::consts::PI);
+    let within = |x: f64, w: f64| assert!((x - w).abs() <= 1e-9 * w, "{x} against {w}");
+    made.iter().for_each(|x| {
+        x.brep.check(1e-9 * x.brep.size()).unwrap();
+        within(volume(x), want);
+    });
+    assert_eq!(corners(&made[1]), reflected(corners(&made[0]), 0));
+    assert_eq!(corners(&made[2]), reflected(corners(&made[1]), 1));
+    let plate = sk.exact_solid(solid(&e, "plate")).unwrap();
+    within(volume(&plate), 4.0 * 1600.0 - want / 2.0);
+}
+
+/// An instance standing in a frame that leans, drawn in the frame's own datums, and a point of the
+/// frame itself: each image is the reflection in the world's plane.
+#[test]
+fn what_stands_in_a_frame_is_mirrored_by_name() {
+    let (e, sk) = solved("unit mm
+use std
+use std.solids (Prism)
+use std.place (faces)
+component Tab(h: Length) {
+  in std.top {
+    a := fix((0mm, 0mm)) point
+    b := fix((10mm, 0mm)) point
+    c := fix((4mm, 6mm)) point
+    f := face(a, b, c, -> close)
+  }
+  body := solid(Prism(f, from: 0mm, to: h))
+}
+in (g := frame) {
+  tab := Tab(h: 3mm)
+  loose := fix((1mm, 2mm, 3mm)) point
+}
+g faces(turn: 30deg, lean: 20deg) std.top
+fix(origin == (30mm, 12mm, 4mm)) g
+star := tab mirrored(side)
+stray := loose mirrored(side)
+");
+    let at = |n: &str| sk.world_point(crate::common::at_path(&e, n).i());
+    for (a, b) in [("tab.b", "star.b"), ("tab.c", "star.c"), ("loose", "stray")] {
+        let (a, b) = (at(a), at(b));
+        assert!((a[0] + b[0]).abs() < 1e-9 && (a[1] - b[1]).abs() < 1e-9
+                    && (a[2] - b[2]).abs() < 1e-9, "{a:?} against {b:?}");
+    }
+    let x = ["tab.body", "star.body"].map(|n| sk.exact_solid(solid(&e, n)).unwrap());
+    assert_eq!(corners(&x[1]), reflected(corners(&x[0]), 0));
+}
+
+/// **A call given what a reflection would part it from is refused, and told the form that works**
+/// (E112, [0.310]): mirror what the instance drew.
+#[test]
+fn a_mirrored_call_given_a_point_names_the_form_that_works() {
+    let e = |b: &str| PANEL.replace("left := Panel(sill, head)\n", b);
+    refused(&e("right := Panel(sill, head) mirrored(side)\n"), "E112",
+            "`drawn := C(…)`, then `right := drawn mirrored(side)`", "sill");
+}
+
+/// An instance mirrored by name prints as it is written.
+#[test]
+fn an_instances_image_prints_back() {
+    let e = read(&format!("{PANEL}starboard := left mirrored(side)\n"));
+    let st = e.program.root().body.last().unwrap();
+    let mut printed = String::new();
+    gcs_core::syntax::write_stmt_to(&mut printed, &st.kind).unwrap();
+    assert_eq!(printed, "starboard := left mirrored(side)");
+    // and takes no hint from a solve that moved what it is of: it has no number of its own
+    let free = PANEL.replace("b := fix((45mm, 0mm)) point", "b := point hint((45, 0))");
+    let (prog, _, _) = gcs_core::library::parse_linked(
+        &format!("{free}starboard := left mirrored(side)\n"));
+    let e = gcs_core::program::elaborate(&prog);
+    let mut sk = e.sketch.clone();
+    let b = crate::common::at_path(&e, "left.b").i();
+    let x = sk.point_params(b)[0] as usize;
+    sk.params[x].value += 3.0;
+    let edit = gcs_core::edit::commit_seeds(&e, &sk, &prog);
+    let text = &edit.text;
+    assert!(text.contains("point hint((48") && text.ends_with("starboard := left mirrored(side)\n"),
+            "{text}");
+}
+
+/// **An image is a part of its own in an assembly's file**, written by the export's own recipe with
+/// its source's volume.
+#[test]
+fn a_named_image_is_a_part_of_an_assembly() {
+    let e = read(&format!("{PANEL}starboard := left mirrored(side)\n"));
+    let (a, _) = crate::common::built(&e, "left.body");
+    let (b, _) = crate::common::built(&e, "starboard.body");
+    let (va, vb) = (props::volume(&a.solid), props::volume(&b.solid));
+    assert!(vb > 0.0 && (va - vb).abs() <= 1e-9 * va, "{vb} against {va}");
+    b.solid.check(1e-9 * b.solid.size()).unwrap();
+}
+
+/// **A swept body's image is its exact build reflected**: a rod with a groove a wheel fed along it
+/// leaves, off the mirror's own symmetry, and the image's volume the body's.
+#[test]
+fn a_swept_bodys_image_is_its_build_reflected() {
+    let slide = include_str!("../../examples/solid_sweeps/slide.sv");
+    let mut e = read(&format!("{slide}\nim := rod mirrored(side)\n"));
+    e.sketch = crate::common::solved(&e);
+    let ((a, _), (b, said)) = (crate::common::built(&e, "rod"), crate::common::built(&e, "im"));
+    assert!(said.contains("`im` is `rod` reflected"), "{said}");
+    b.solid.check(1e-9 * b.solid.size()).unwrap();
+    let (va, vb) = (props::volume(&a.solid), props::volume(&b.solid));
+    assert!(va < 1500.0 && (va - vb).abs() <= 1e-9 * va, "{vb} against {va}");
+    let at = |x: &gcs_core::brep::topo::Brep, s: f64| {
+        let mut c: Vec<[i64; 3]> = x.vertices().iter()
+            .map(|v| [s * v.p[0], v.p[1], v.p[2]].map(|x| (x * 1e6).round() as i64)).collect();
+        c.sort();
+        c
+    };
+    assert_eq!(at(&a.solid, -1.0), at(&b.solid, 1.0));
+}
+
+/// **An image and a reading at an instant are each of the other, however deep**: a point and a
+/// solid read at a roll, mirrored, and read again, by name and as members of an instance's image.
+#[test]
+fn an_image_is_of_a_reading_and_a_reading_of_an_image() {
+    let (e, sk) = solved("unit mm\nuse std\nuse std.solids (Prism)\n\
+        component C(x: Point, b: Solid) {\n  y := x at(under: std.z) 90deg\n  \
+        t := b at(under: std.z) 90deg\n}\nx := fix((4mm, 5mm, 6mm)) point\n\
+        in std.top {\n  c := fix((4mm, 5mm)) point\n  disc := radius(2mm) circle(center: c)\n}\n\
+        brick := solid(Prism(face(disc), from: 0mm, to: 2mm))\n\
+        y := x at(under: std.z) 90deg\nz := y mirrored(side)\nw := z at(under: std.z) 90deg\n\
+        v := w mirrored(side)\nturned := brick at(under: std.z) 90deg\n\
+        other := turned mirrored(side)\nagain := other at(under: std.z) 90deg\n\
+        l := C(x, brick)\nr := l mirrored(side)\nq := r.y at(under: std.z) 90deg\n\
+        s := r.t at(under: std.z) 90deg\n");
+    for (name, want) in [("z", [5.0, 4.0, 6.0]), ("w", [-4.0, 5.0, 6.0]), ("v", [4.0, 5.0, 6.0]),
+                         ("q", [-4.0, 5.0, 6.0])] {
+        let p = sk.world_point(e.map.ent_named(name).expect(name).i());
+        assert!((0..3).all(|k| (p[k] - want[k]).abs() < 1e-8), "{name}: {p:?} for {want:?}");
+    }
+    for name in ["again", "s"] {
+        let b = sk.evaluated_solid(solid(&e, name), Policy::Report).unwrap().world_bounds();
+        let (want, got) = ([-6.0, 3.0, 0.0, -2.0, 7.0, 2.0], b.lo.into_iter().chain(b.hi));
+        assert!(got.zip(want).all(|(a, w)| (a - w).abs() < 1e-8), "{name}: {:?} {:?}", b.lo, b.hi);
+    }
 }
