@@ -19,6 +19,13 @@ set's faces, whatever surface each lies on, and refuted says how far off the nea
 come is now the most it comes and not the most at the places looked at: a score 60 mm long over a
 hole of 3 mm radius is 3 mm off, wherever along it the hole is.
 
+**[0.337] `-> tangent` between two arcs.** An S-bend is a chain: `line(a, b) -> tangent arc ->
+tangent arc(sense: cw) -> tangent line(c, d)`. Between two arcs the word is the tangency at the
+point they share, what `a tangent(at: p) b` has said since 0.224 — their centres and the corner on
+one line — in a chain, between names (`a -> tangent b`) and half and half, where it was refused.
+One arc may turn inside the other or beside it: both are roots, and the hint picks. `a tangent(at:
+end) b` says the same at the first arc's own end (#952).
+
 **[0.336] What is made in a moving frame's block is read as that frame sees it.** `in blank { cut :=
 envelope(tool over t in (a, b), under: cutter) }` is what `seen_from: blank` gives: an envelope, a
 meshing, a solid placed or swept, and a face swept in a region, as a point drawn there already was.

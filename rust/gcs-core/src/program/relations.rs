@@ -12,7 +12,7 @@ use super::{Code, Diag, Elab, SourceMap};
 use crate::constraints::{seed_omitted_named, Arg as CArg, CKind, Constraint, SpecKind};
 use crate::ir::{PathStep, Relation, ResolvedRelation, Statement as Stmt};
 use crate::model::{entity_name, EntKind, EntRef, Sketch, Toward};
-use crate::syntax::{Arg, Ref, RelationForm, Span, StmtId};
+use crate::syntax::{Arg, Name, Ref, RelationForm, Seg, Span, StmtId};
 use std::collections::BTreeSet;
 use crate::fmath::Det;
 use crate::{expr, io};
@@ -186,6 +186,20 @@ pub(crate) fn settle(
         let mut along = w.clone();
         along.args.retain(|a| !matches!(a, crate::syntax::OpArg::Named(n, _) if n.text == "at"));
         return Ok((kind, along.assemble(kind)?));
+    }
+    // two rounds touching at an arc's own end (#952): the row reads a point, and the end's word is
+    // that point of the arc written first
+    if kind == CKind::TangentCirclesAt {
+        let mut at = w.clone();
+        for a in &mut at.args {
+            let crate::syntax::OpArg::Named(n, v) = a else { continue };
+            if let (true, Arg::Word(end)) = (n.text == "at", &*v) {
+                let mut point = w.ops[0].clone();
+                point.path.push(Seg::Field(Name { text: end.clone(), span: n.span }));
+                *v = Arg::Ref(point);
+            }
+        }
+        return Ok((kind, at.assemble(kind)?));
     }
     // what a contact holding a point there reads of its place is its frame, a rate of it (#365):
     // the tangent of a curve its rate along the line, written as the tangent it is; a surface's

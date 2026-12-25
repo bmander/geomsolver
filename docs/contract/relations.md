@@ -415,6 +415,15 @@ came from.
   corner and has no pose to record (`edit::seeds::rounded_ends`), so `line(a, b)` stays as written
   and a side with one rounded end records the other beside the name
   (`corner_rounds::a_solve_written_back_keeps_the_corners_named`).
+- **Two arcs tangent at the corner they meet at** (#952, [0.337]): `a -> tangent b` states
+  `TangentCirclesAt` at the corner, the relation `a tangent(at: p) b` states at any point both
+  hold (#962).  `constraints::tangency_at` names the end, `at: end` of the arc written first — an
+  arc's, never a circle's, which has none — and `program::relations::settle` reads that word as the
+  point it is (`a.end`), so a chain's joint, a corner between names (`flatten::threads`) and the
+  app's Tangent (`tangencyAt`) say one row.  The row holds the two centres and the corner on one
+  line and says nothing of which side: one arc inside the other and side by side are two regular
+  roots, full rank at each, and the seed picks.  `threads::two_arcs_are_tangent_at_their_corner`
+  is the gate.
 - **A round's side may be an arc** (#962, [0.224]): `A -> round(r: R) B` where either side, or
   both, is an arc the chain declares.  The construction is one for every pair: **the round is the
   circle of radius `R` tangent to both sides inside the corner**, its centre on each side's offset
