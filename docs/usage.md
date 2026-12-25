@@ -173,6 +173,28 @@ its instance's frame. A mirrored instance is a part of its own. `--solid NAME` a
 the file to the objects under that name. The core's kernel writes it; `--kernel occt` writes one
 solid at a time.
 
+`solventc --diff OLD.step NEW.step` (#1056) says what differs between two STEP files, each a part or
+an assembly, from this program or another: whether a rewrite of a model still makes the same thing.
+
+```
+bodies: 41 the same, 1 moved, 1 reshaped, 1 missing (mm)
+  moved left.wheel: by (0, 12, 0), turned 5°
+  reshaped deck: volume 81200 mm³, was 81350
+  missing right.bracket: at (30, -14, 6), volume 912 mm³
+```
+
+* Two bodies are the same where they are one set of points to a micron, however their faces are
+  split and whichever part of the file they are written as.
+* Bodies are paired by name, then by place. One where it stood under another name is `renamed`;
+  one of the same name and shape elsewhere is `moved`, by how far its centre of mass went and the
+  least angle that turns it so; one of the same name and another shape, a reflection included, is
+  `reshaped`; the rest are `missing` from the new file or `extra` in it. An assembly's body is
+  named by the uses it is within (`left.wheel`).
+* What a file holds beside its solids (loose surfaces, annotation) is not compared, and is listed.
+  A file with a solid the reader does not read is refused, naming it.
+* It exits `0` where nothing differs, `1` where something does and `2` where a file could not be
+  read, as `diff` does. `--json` gives the same as JSON.
+
 `--flat DIR` (#1393) writes each part cut from sheet as its exact flat outline, for a laser, a
 waterjet or a router: one DXF file a part in `DIR`, which is made if it is not there.
 

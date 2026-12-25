@@ -59,6 +59,7 @@ export interface Abi {
   gcs_elab_report(h: number): number;
   gcs_elab_stmt_span(h: number, stmt: number, out: number): number;
   gcs_elab_outline_json(h: number, s: number): number;
+  gcs_elab_sets_json(h: number, s: number): number;
   gcs_elab_part_colours_json(h: number, s: number, p: number, n: number): number;
   gcs_elab_retext(h: number, p: number, n: number): number;
   gcs_elab_commit_seeds(h: number, sk: number): number;
@@ -285,6 +286,8 @@ export interface Abi {
                      tol: number, out: number): number;
   gcs_workspace_panes_at(h: number, az: number, el: number, x: number, y: number,
                          out: number, cap: number): number;
+  gcs_workspace_pick_set(h: number, az: number, el: number, x: number, y: number, tol: number,
+                         out: number): number;
   gcs_workspace_pick_solid_json(h: number, az: number, el: number, x: number, y: number): number;
   gcs_workspace_pick_edge_json(h: number, az: number, el: number, x: number, y: number,
                                tol: number): number;
