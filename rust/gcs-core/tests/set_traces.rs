@@ -527,3 +527,58 @@ fn a_surface_is_in_the_scene_as_triangles() {
     sk.set_hidden([ent(&e, "q")], []);
     assert!(drawn(&sk).is_empty());
 }
+
+/// A line of length `len` from `from`, drawn at the angle `th` and stated tangent to the ellipse of
+/// semi-axes 50 and 40: whether it solves, and where it comes to stand.
+fn touching(from: (f64, f64), len: f64, th: f64) -> Option<f64> {
+    let (x, y) = from;
+    let set = ellipse(30.0, 100.0, "(0, 45)").replace("q := point in std.front hint((0, 45))\nq in S\n", "");
+    let e = crate::common::read(&format!(
+        "{set}u := point in std.front\nfix(({x}, {y})) u\n\
+         v := point in std.front hint(({}, {}))\nu distance({len}mm) v\nl := line(u, v)\nl tangent S\n",
+        x + len * th.cos(), y + len * th.sin()));
+    let mut sk = e.sketch.clone();
+    if !gcs_core::solve::solve(&mut sk, Default::default()).success {
+        return None;
+    }
+    let v = sk.world_point(ent(&e, "v").i());
+    Some((v[2] - y).atan2(v[0] - x))
+}
+
+/// The angle between two lines' ways, either way along.
+fn between(a: f64, b: f64) -> f64 {
+    let half = TAU / 4.0;
+    ((a - b + half).rem_euclid(TAU / 2.0) - half).abs()
+}
+
+/// **A line stated tangent to a set turns to a tangent near it as drawn**: the contact starts where the
+/// traced curve runs along the line, and what the body makes with it.  From the line's middle, 103 of
+/// these 288 did not solve and 64 turned to the farther tangent of the two there are.
+#[test]
+fn a_tangent_line_starts_where_the_set_runs_along_it() {
+    let (mut unsolved, mut farther) = (Vec::new(), 0);
+    for from in [(-80.0, 0.0), (-80.0, 60.0), (0.0, 90.0), (-60.0, -70.0)] {
+        // the two ways out of it that touch the ellipse: its support's distance is the line's
+        let (x, y): (f64, f64) = from;
+        let off = |t: f64| (x * t.sin() - y * t.cos()).powi(2)
+            - (50.0 * t.sin()).powi(2) - (40.0 * t.cos()).powi(2);
+        let step = TAU / 2.0 / 7200.0;
+        let ways: Vec<f64> = (0..7200).map(|k| (k as f64 + 0.5) * step)
+            .filter(|t| off(t - 0.5 * step) * off(t + 0.5 * step) < 0.0).collect();
+        assert_eq!(ways.len(), 2);
+        for len in [60.0, 160.0, 400.0] {
+            for k in 0..24 {
+                let th = TAU * k as f64 / 24.0 + 0.05;
+                let Some(to) = touching(from, len, th) else {
+                    unsolved.push((from, len, k));
+                    continue;
+                };
+                let near = |t: f64| ways.iter().map(|&w| between(w, t)).fold(f64::INFINITY, f64::min);
+                assert!(near(to) < 1e-3, "not a tangent: {from:?} {len} {k}");
+                farther += usize::from(between(to, th) > near(th) + 2e-3);
+            }
+        }
+    }
+    assert!(unsolved.is_empty(), "{unsolved:?}");
+    assert!(farther <= 17, "{farther} turned to the farther tangent");
+}
