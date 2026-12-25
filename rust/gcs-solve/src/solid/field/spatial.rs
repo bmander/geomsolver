@@ -243,6 +243,11 @@ impl SpatialField {
         }
     }
 
+    /// How many pieces leaf `target` has, leaves numbered from `first`; none for no such leaf.
+    pub(crate) fn leaf_pieces(&self,target: usize,first: usize) -> usize {
+        self.find_leaf([0.;3],target,first).map_or(0,|(l,..)| l.piece_count())
+    }
+
     /// `leaf_reading`'s value alone, without the gradient's three further evaluations.
     pub(crate) fn leaf_value(&self,p: [f64;3],op: super::OperandId,first: usize) -> Option<f64> {
         let (l,x,_,negated) = self.find_leaf(p,op.leaf(),first)?;
