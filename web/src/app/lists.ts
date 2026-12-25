@@ -62,19 +62,25 @@ function refreshPicked(): void {
 /** What is picked, in the status line: one thing as its description, several by name. */
 export function refreshHeld(): void {
   const picked = view.selected;
+  const sets = view.selectedSets.map((s) => s.set);
   if (!picked.length) {
     componentEl.textContent = heldLine();
     return;
   }
   const ix = new io.Index(view.sketch);
   // a status line is one line, and several descriptions do not fit across it
-  componentEl.textContent = `${picked.length === 1 ? describeEntity(picked[0], ix)
-    : `${picked.length} components: ${picked.map((e) => ix.name(e)).join(' ')}`}   |   `;
+  const names = [...picked.map((e) => ix.name(e)), ...sets];
+  componentEl.textContent = `${names.length === 1 ? describeEntity(picked[0], ix)
+    : `${names.length} components: ${names.join(' ')}`}   |   `;
 }
-/** The status line for a selection that is not the drawing's: the traced picture, or solids. */
+/** The status line for a selection with no entity in it: the traced picture, sets, or solids. */
 function heldLine(): string {
   const u = view.underlay;
   if (u?.picked) return `image ${u.name} — ${Math.round(u.opacity * 100)}%   |   `;
+  const sets = view.selectedSets.map((s) => s.set);
+  if (sets.length) {
+    return `${sets.length === 1 ? 'set' : `${sets.length} sets:`} ${sets.join(', ')}   |   `;
+  }
   const solids = view.selectedSolids;
   const said = (s: SolidPick) => {
     const { kind, name } = pickName(s);

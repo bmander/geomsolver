@@ -42,11 +42,12 @@ export function seenAt(view: SketchView, x: [number, number, number]): [number, 
           view.cam.originY - dot(up) * view.cam.scale];
 }
 
-/** A click where the eye sees a place in space. */
-export function clickSeen(view: SketchView, x: [number, number, number]): void {
+/** A click where the eye sees a place in space, with modifiers held. */
+export function clickSeen(view: SketchView, x: [number, number, number],
+                          mods: Record<string, boolean> = {}): void {
   const cv = canvasOf(view);
-  cv.fire('pointerdown', pointer(...seenAt(view, x)));
-  cv.fire('pointerup', pointer(...seenAt(view, x)));
+  cv.fire('pointerdown', pointer(...seenAt(view, x), mods));
+  cv.fire('pointerup', pointer(...seenAt(view, x), mods));
 }
 
 /** A double-click at a canvas point. */
