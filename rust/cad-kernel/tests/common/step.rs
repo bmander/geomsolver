@@ -97,7 +97,10 @@ fn spline(e: &mut Ents, poles: &[V]) -> u32 {
 /// poles is, closed by the plane below and two upright planes that meet over `(0.5, 0.5)`. Its two
 /// edges up the net's sides bow in over it by `bow`, half as much near the point, and all three
 /// edges at the point end `short` below it (`step_corner_nets`, and OCCT's reading of it, gcs-cli's `brep_oracle`).
-pub fn horn(bow: f64, short: f64) -> String {
+pub fn horn(bow: f64, short: f64) -> String { horn_off(bow, [0., 0., -short]) }
+
+/// `horn`, its three edges ending at `off` from the net's point.
+pub fn horn_off(bow: f64, off: V) -> String {
     let mut e = Ents::new();
     let (tip, foot): (V, V) = ([0.5, 0.5, 3.], [0.5, 0.5, 0.]);
     let base: [V; 3] = [[4., 0., 0.], [4., 4., 0.], [0., 4., 0.]];
@@ -105,7 +108,7 @@ pub fn horn(bow: f64, short: f64) -> String {
     let rows: Vec<String> = [base, middle, [tip; 3]].iter()
         .map(|r| format!("({})", r.iter().map(|&p| format!("#{}", e.point(p))).collect::<Vec<_>>().join(","))).collect();
     let net = e.add(format!("B_SPLINE_SURFACE_WITH_KNOTS('',2,2,({}),.UNSPECIFIED.,.F.,.F.,.F.,(3,3),(3,3),(0.,1.),(0.,1.),.UNSPECIFIED.)", rows.join(",")));
-    let end: V = [tip[0], tip[1], tip[2] - short];
+    let end: V = std::array::from_fn(|i| tip[i] + off[i]);
     let (a, o, p, q) = (e.vertex(end), e.vertex(foot), e.vertex(base[0]), e.vertex(base[2]));
     let arc = spline(&mut e, &base);
     let arc = e.edge(p, q, arc, true);

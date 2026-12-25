@@ -299,6 +299,7 @@ stating it.
 ## A fitted pcurve stays on its sheet, and the file's check reads every pcurve past the domain as a reader does
 
 **Gate:** `step_corner_nets::curves_beside_a_collapsed_corner_stay_on_the_sheet`,
+`step_corner_nets::a_curve_runs_straight_in_where_its_sheet_is_narrower_than_its_gap`,
 `step_corner_nets::a_curve_off_its_sheet_is_not_verified`,
 `step_corner_nets::a_curve_running_on_past_its_edge_is_verified`,
 `step_corner_nets::a_curve_given_off_its_edge_is_stated`,
@@ -318,6 +319,12 @@ valid; 215: invalid).
   end, and the foot found there is any of them. Fitted to that foot, 5e-4 of the width from where
   the curve came in, a pole lay half the width off (CADGenBench 206, 238 and 242). On the way, a
   rate is read one-sided where the sheet is collapsed (`step::collapsed`), as where a foot has none.
+- **Where the sheet is narrower on the way than the edge stands off it, the curve runs straight in**
+  (`Arrival::narrow`), from as far back as the sheet is thirty times that wide, an eighth of the
+  edge at the most: a foot there is whichever border is the nearer. Fitted to such feet, the curves
+  of 242's fillets swung across the sheet at the point, and OCCT called four faces' wires
+  self-intersecting. There the image is let stand off the edge by four times what the edge
+  stands off its sheet, and the file states what it does.
 - **A curve a file gave is written as it is, and the file states what it stands off its edge by**
   (`step::own_miss`), read at eight places between each two of its knots.
 - **Chords, where no cubic closes in, follow the edge at their quarters**, joined at the edge's own

@@ -573,11 +573,20 @@ fn bezier_pcurve(uv: &dyn Fn(f64) -> super::geom::Uv,duv: &dyn Fn(f64) -> super:
     // (at an end where the sheet is collapsed, the place and rate the pcurve comes in with; none
     // where it is collapsed on the way: `hermite_fit` reads it one-sided there)
     let mut breaks = breaks_of(c,t);
-    let ends = [0,1].map(|k| arrival(uv,surface,&breaks,t[k],t[1-k]));
-    breaks.retain(|b| (0..2).all(|k| ends[k].is_none() || t[k] != *b));
-    let end = |s: f64| (0..2).find(|&k| s == t[k]).and_then(|k| ends[k]);
-    let at = |s: f64| end(s).map_or_else(|| uv(s),|e| e.0);
-    let duv = |s: f64| if let Some(e) = end(s) { e.1 } else if collapsed(surface,uv(s)).is_some() { [f64::NAN;2] } else { duv(s) };
+    let ends = [0,1].map(|k| arrival(uv,surface,c,&breaks,t[k],t[1-k]));
+    breaks.retain(|b| (0..2).all(|k| ends[k].as_ref().is_none_or(|e| t[k] != *b && !e.holds(*b))));
+    breaks.extend(ends.iter().flatten().filter(|e| e.narrow).map(|e| e.x+e.h));
+    let end = |s: f64| ends.iter().flatten().find(|e| s == e.x || e.holds(s));
+    let at = |s: f64| end(s).map_or_else(|| uv(s),|e| e.at(uv,s));
+    let duv = |s: f64| if let Some(e) = end(s) { e.rate(duv,s) } else if collapsed(surface,uv(s)).is_some() { [f64::NAN;2] } else { duv(s) };
+    // (where the sheet is narrower than the edge stands off it, the image is measured from the
+    // edge, within a few of what the edge stands off anyway, and the file states that)
+    let off = |q: [f64;2],s: f64| {
+        let Some(e) = end(s).filter(|e| e.holds(s)) else { return off(q,s) };
+        let d = image_off(surface,q,c.point(s));
+        gap.set(gap.get().max(d));
+        (d-4.*e.off).max(0.)
+    };
     let (poles,knots,miss) = hermite_fit(&at,&duv,&off,t,&breaks,bar)?;
     Some((poles,knots,miss,gap.get()))
 }
@@ -598,24 +607,72 @@ fn image_off(surface: &Surface,q: [f64;2],foot: V) -> f64 {
 /// How far a fitted pcurve may leave its sheet's domain where it is measured, in the domain's width.
 const OUTSIDE: f64 = 1e-6;
 
-/// **Where an edge's pcurve `uv` arrives at its end `x`, and at what rate, where its sheet is
-/// collapsed there** (`None` where it is not): along the row that is one point every parameter
-/// names the end, the foot found there is whichever its search began at, and the pcurve's own is
-/// the limit of its feet on the way, read from the three nearest thousandths of the edge (closer
-/// where it breaks sooner). Fitted to the foot instead, a pcurve arriving at v = 0.99404 was given
-/// 0.99357 at its end and a rate from the jump between them, a pole half the sheet's width off it
-/// (CADGenBench 242's fillets, 206's and 238's alike).
-fn arrival(uv: &dyn Fn(f64) -> super::geom::Uv,surface: &Surface,breaks: &[f64],x: f64,toward: f64) -> Option<([f64;2],[f64;2])> {
+/// **Where an edge's pcurve arrives at its end `x`, and at what rate, where its sheet is collapsed
+/// there**: along the row that is one point every parameter names the end, the foot found there is
+/// whichever its search began at, and the pcurve's own is the limit of its feet on the way. Fitted to
+/// the foot instead, a pcurve arriving at v = 0.99404 was given 0.99357 at its end and a rate from
+/// the jump between them, a pole half the sheet's width off it (CADGenBench 242's fillets, 206's
+/// and 238's alike).
+struct Arrival {
+    /// The end, and how far from it (signed, toward the other) the feet are read.
+    x: f64,h: f64,
+    /// The parameter that is no place at the end, and what it and the other are there and their rates.
+    across: usize,p: [f64;2],d: [f64;2],
+    /// Whether the sheet is narrower on the way than the edge stands off it (`off`, the most), so
+    /// that a foot there is no place either: the pcurve then runs straight in from `x+h`.
+    narrow: bool,off: f64,
+}
+impl Arrival {
+    /// Whether `s` is on the stretch run straight in.
+    fn holds(&self,s: f64) -> bool { self.narrow && (s-self.x)*(self.x+self.h-s) >= 0. && s != self.x+self.h }
+    fn at(&self,uv: &dyn Fn(f64) -> super::geom::Uv,s: f64) -> [f64;2] {
+        if s == self.x { return self.p }
+        let mut q = uv(s);
+        q[self.across] = self.p[self.across]+(s-self.x)*self.d[self.across];
+        q
+    }
+    fn rate(&self,duv: &dyn Fn(f64) -> super::geom::Uv,s: f64) -> [f64;2] {
+        if s == self.x { return self.d }
+        let mut d = duv(s);
+        d[self.across] = self.d[self.across];
+        d
+    }
+}
+
+/// An edge's `Arrival` at its end `x`, `None` where its sheet is not collapsed there: read from the
+/// three nearest thousandths of the edge (closer where it breaks sooner), or, where the sheet is not
+/// yet thirty times as wide there as the edge stands off it, from as far back as it is (at most an
+/// eighth of the edge, and before it breaks).
+fn arrival(uv: &dyn Fn(f64) -> super::geom::Uv,surface: &Surface,c: &Curve,breaks: &[f64],x: f64,toward: f64) -> Option<Arrival> {
     let foot = uv(x);
     let across = collapsed(surface,foot)?;
     let Surface::BSpline(_,n) = surface else { return None };
-    let nearest = breaks.iter().map(|b| (b-x)*(toward-x).signum()).filter(|&d| d > 0.).fold((toward-x).abs(),f64::min);
-    let h = (1e-3*(toward-x).abs()).min(nearest/4.)*(toward-x).signum();
+    let [lo,hi] = n.domain()[across];
+    let way = (toward-x).signum();
+    let nearest = breaks.iter().map(|b| (b-x)*way).filter(|&d| d > 0.).fold((toward-x).abs(),f64::min);
+    let mut h = (1e-3*(toward-x).abs()).min(nearest/4.);
+    let (mut narrow,mut most) = (false,0f64);
+    loop {
+        let q = uv(x+h*way);
+        let (y,su,sv) = surface.d1(q);
+        let (wide,off) = (norm(if across == 0 { su } else { sv })*(hi-lo),distance(y,c.point(x+h*way)));
+        most = most.max(off);
+        if wide >= 30.*off { break }
+        if 1.5*h > nearest.min(0.375*(toward-x).abs())/3. { break }
+        narrow = true;
+        h *= 1.5;
+    }
+    let h = h*way;
     let q = [1.,2.,3.].map(|k| uv(x+k*h));
     let mut p = foot;
-    let [lo,hi] = n.domain()[across];
-    p[across] = (3.*q[0][across]-3.*q[1][across]+q[2][across]).clamp(lo,hi);
-    Some((p,std::array::from_fn(|k| (-3.*p[k]+4.*q[0][k]-q[1][k])/(2.*h))))
+    p[across] = if narrow { 2.*q[0][across]-q[1][across] } else { 3.*q[0][across]-3.*q[1][across]+q[2][across] }.clamp(lo,hi);
+    let mut d = std::array::from_fn(|k| (-3.*p[k]+4.*q[0][k]-q[1][k])/(2.*h));
+    if narrow { d[across] = (q[0][across]-p[across])/h }
+    // (from a border of the sheet the pcurve sets out into it, or along it)
+    for (k,[lo,hi]) in n.domain().into_iter().enumerate() {
+        if p[k] == lo && d[k]*way < 0. || p[k] == hi && d[k]*way > 0. { d[k] = 0. }
+    }
+    Some(Arrival {x,h,across,p,d,narrow,off:most})
 }
 
 /// Which of `surface`'s parameters is no place at `uv`, if one is: a net's rate along it under a
