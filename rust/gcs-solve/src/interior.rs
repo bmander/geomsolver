@@ -1185,11 +1185,3 @@ impl Bar {
         (dm, self.e * da * db / l3)
     }
 }
-
-// Object file schema.
-crate::record!(Bar { a, b, e });
-crate::record!(Beam { a, b, e, g, rho, z });
-crate::choice!(Reads { Displacement, Volume, Mass });
-crate::record!(Spread { beams, force, per_area });
-crate::record!(Structure { dim, nodes, bars, beams, fixed, load, weight, spread, tris, laid, tets, borne, reads,
-    gauge });

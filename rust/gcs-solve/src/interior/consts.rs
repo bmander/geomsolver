@@ -622,8 +622,3 @@ impl Structure {
         r.done().then_some((s, stated, drive))
     }
 }
-
-// Object file schema.
-crate::choice!(Drive { Stated, Sized(a0), Moved(a0) });
-crate::choice!(Mover { Plane(a0), Hull(a0) });
-crate::record!(Sizing { unknowns, sections });

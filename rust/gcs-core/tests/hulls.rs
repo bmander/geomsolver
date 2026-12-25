@@ -275,7 +275,7 @@ fn a_filled_bodys_mesh_is_made_again_where_it_folds() {
 /// **A compiled drawing keeps the meshes its driving rows read**: a region, a solid
 /// stacked over its face, a measure and a filled body, each compiled as it is written and as it is
 /// solved, and read back, hold the rows they were compiled with, to the last number, and the pose
-/// they were made at.  Read back without them, each compile and each reading of the constants made
+/// they were made at: the file holds what each was made from, not the mesh.  Read back without them, each compile and each reading of the constants made
 /// a mesh of its own where the drawing then stood: a panic where the two were of different
 /// lengths, and a filled body never refined past its coarsest.
 #[test]
@@ -297,6 +297,7 @@ fn a_compiled_drawing_keeps_its_rows_meshes() {
         let result = solve(&mut fresh, SolveOpts::default());
         assert!(result.success, "{name}: {}", result.message);
         let bytes = object::compile(e, Some((&fresh, &result))).expect("it compiles");
+        assert!(bytes.len() < 1 << 18, "{name}: {} bytes, a mesh written whole", bytes.len());
         let (back, solved) = object::instantiate(&e.program, &bytes).expect("and is read back");
         let mut solved = solved.expect("with its solution").0;
         for (what, a, b) in [("written", &e.sketch, &back.sketch), ("solved", &fresh, &solved)] {
@@ -314,4 +315,24 @@ fn a_compiled_drawing_keeps_its_rows_meshes() {
         let said = |sk: &mut Sketch| gcs_core::diagnose::diagnose(sk, Default::default()).status;
         assert_eq!(said(&mut fresh), said(&mut solved), "{name}");
     }
+}
+
+/// **A held mesh is made of the drawing's parameters alone**: a bar meshed, moved by a rounding and
+/// meshed again is the mesh the drawing read back makes there, though the bar remembered from
+/// before the move is near enough to be read for it.
+#[test]
+fn a_held_mesh_is_made_of_the_parameters_alone() {
+    let e = crate::common::read(&BAR.replace("SAG", "0.025mm"));
+    let mut sk = e.sketch.clone();
+    assert!(sk.remesh());
+    let mut x = sk.get_x();
+    for v in &mut x {
+        *v *= 1.0 + 1e-13;
+    }
+    sk.set_x(&x);
+    assert!(sk.remesh());
+    let mut back = e.sketch.unremembered();
+    back.set_x(&x);
+    assert!(back.mesh_from(&sk.meshed_from(), &[]), "another mesh at the same parameters");
+    assert!(back.meshed == sk.meshed);
 }

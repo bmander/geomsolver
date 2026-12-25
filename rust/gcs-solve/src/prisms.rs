@@ -1012,6 +1012,9 @@ pub struct Row {
     /// How many times a reading's size its mesh is: a filled body's driving row is solved coarse
     /// first (#567, `bodies::COARSEST`); every other row is at a reading's own.
     pub coarser: f64,
+    /// The drawing's parameters where it was made: with `coarser`, all its mesh is made from
+    /// (`Sketch::meshed_from`).
+    pub at: Vec<f64>,
 }
 
 /// The plane prism `solid`'s face is drawn in (`None` the page), or why a driving row cannot
@@ -1148,7 +1151,8 @@ impl Row {
         let named: Vec<Applied> =
             sc.applied().cloned().chain([Applied::Ent(EntRef::point(at))]).collect();
         let (moved, columns) = moved_with(sk, &named, &region, &mesh, &x, face_plane)?;
-        Ok(Row { structure: s, drive: Drive::Moved(Mover::Plane(moved)), columns, x, coarser: 1.0 })
+        Ok(Row { structure: s, drive: Drive::Moved(Mover::Plane(moved)), columns, x, coarser: 1.0,
+                 at: sk.get_x() })
     }
 
     /// **The row of `mass(m) solid` or `volume(v) solid`** (`reads`), `solid` a prism: its face
@@ -1166,7 +1170,20 @@ impl Row {
         let face_plane = held_plane(sk, solid)?;
         let (region, mesh, s, x) = measured(sk, solid, reads, 1.0)?;
         let (moved, columns) = moved_with(sk, &[], &region, &mesh, &x, face_plane)?;
-        Ok(Row { structure: s, drive: Drive::Moved(Mover::Plane(moved)), columns, x, coarser: 1.0 })
+        Ok(Row { structure: s, drive: Drive::Moved(Mover::Plane(moved)), columns, x, coarser: 1.0,
+                 at: sk.get_x() })
+    }
+
+    /// A digest of all the solver reads of it: its constants, its columns and where it stands.
+    pub fn digest(&self) -> u64 {
+        let mut bytes = Vec::new();
+        for v in self.structure.consts(&[], &self.drive).iter().chain(&self.x) {
+            bytes.extend(v.to_bits().to_le_bytes());
+        }
+        for c in &self.columns {
+            bytes.extend(c.to_le_bytes());
+        }
+        crate::archive::digest_bytes(&bytes)
     }
 
     /// Whether the structure gives a displacement where the drawing stands, or why not — what
@@ -1189,6 +1206,3 @@ impl Row {
 
 
 }
-
-// Object file schema.
-crate::record!(Row { structure, drive, columns, x, coarser });

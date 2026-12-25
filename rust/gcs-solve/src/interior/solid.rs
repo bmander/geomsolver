@@ -488,8 +488,3 @@ impl Borne {
 pub(crate) fn var<const N: usize>(p: [f64; 3], at: usize) -> P<Dual<N>> {
     [Dual::var(p[0], at), Dual::var(p[1], at + 1), Dual::var(p[2], at + 2)]
 }
-
-// Object file schema.
-crate::choice!(Borne { Pressure { facets, p }, Across { facets, force }, Through { elements, force },
-    Body { elements, force } });
-crate::record!(Tet10 { n, e, nu, rho });

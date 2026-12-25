@@ -508,8 +508,3 @@ impl Structure {
         }
     }
 }
-
-// Object file schema.
-crate::choice!(Domain { Tets(a0), Facets(a0) });
-crate::record!(Gauge { parts, lhs, rhs, unknowns, reads });
-crate::record!(Part { domain, integrand, quadratic });
