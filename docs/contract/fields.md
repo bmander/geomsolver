@@ -215,7 +215,14 @@ is a mesher's (`Source::Cached`; `SpatialField::cached`, through `MaterialField:
 `below`): one octree per field and `Resolution`, kept with the field so clones share it, its root
 sixteen of the coarsest wide, each corner the field's exact value held within two roots of zero
 (a gate's `1e30` interpolates to nothing, and a corner past its cell's reach settles the cell
-either way); a reading names no operand, as a sweep's cached one does.  So the searches a
+either way); a reading names no operand, as a sweep's cached one does.  A corner searches only for
+what can decide it (`SpatialField::within`: the value between two numbers, and on its side of them
+past either): a Boolean's second operand is asked no further than the first leaves open, a region's
+terms no further than the first past it, those in closed form first — so a round cut from a body is
+searched for only where it may be nearer than the body's own boundary, not over the whole of it (a
+plate's hole-mouth round the kernel refuses is pictured in about 42 s natively, where it took two and
+a half minutes; `region_signs::a_mesher_searches_for_a_cut_only_near_it`,
+`region_signs::a_field_read_between_two_numbers_is_its_value_there`).  So the searches a
 surface costs follow the octree the facets need — cells a facet wide over a smooth stretch, the
 finest, twice the facet distance, only along a crease — not the refinement's every value, sign
 and difference gradient: a picture of a post whose rim round the kernel refuses took about a

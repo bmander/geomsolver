@@ -169,6 +169,9 @@ impl RegionField {
         }
         (best, true)
     }
+    /// The field at `p` where it is under `hi`, and else a number from `hi` up to it: the terms in
+    /// closed form first, then the searches, none read past the first at `hi` or over it.
+    pub fn value_under(&self, p: P3, hi: f64) -> f64 { self.settled(p, hi).0 }
     /// The value and the term that decides it.
     pub fn value_piece(&self, p: P3) -> (f64, usize) {
         let mut best = (f64::NEG_INFINITY, 0);
