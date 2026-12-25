@@ -231,7 +231,7 @@ impl<'a> Walk<'a> {
                 }
                 // a set of faces: nothing drawn, made once its solid's faces are named (#993)
                 StmtKind::Faces(set) => {
-                    self.faces_met(set, format!("{prefix}{}", set.name.text), scope);
+                    self.faces_met(set, format!("{prefix}{}", set.name.text), scope, path);
                 }
                 // an energy: each integrand with the scope's numbers written in (#121)
                 StmtKind::Minimize(m) => self.walk_minimize(m, st, scope, vals, path),
@@ -1218,6 +1218,11 @@ impl<'a> Walk<'a> {
         // made once in this scope, or not at all (#210): no copy, no prefix, so what
         // it declares is named as if written beside it, and the numbers it defines
         // are its own
+        if b.kind == BlockKind::When {
+            if let Some(m) = self.asks_faces(b, scope) {
+                return self.once(Code::E100, b.head, m);
+            }
+        }
         if b.kind == BlockKind::When && self.sym.is_none()
             && crate::expr::parse_condition_in(&b.count, self.units)
                 .is_ok_and(|c| !c.measures().is_empty() && !c.names_geometry())
@@ -1235,11 +1240,17 @@ impl<'a> Walk<'a> {
             return;
         }
         if b.kind == BlockKind::When {
-            let heard = self.ask_faces(&[&b.count], vals, scope, None);
-            if self.hear(heard, b.head, None) == Some(true) {
-                // a frame of its own over the numbers around it, which it shares (#405)
-                let mut sub = Vals::over(scope.vals.clone());
-                self.body(&b.body, scope, &mut sub, path, depth + 1);
+            let names = Asked::new(self, scope, None);
+            let truth = super::values::decided_all(&[&b.count], vals, scope, self.units, &names);
+            drop(names);
+            match truth {
+                Ok(held) if held.iter().all(super::Truth::value) => {
+                    // a frame of its own over the numbers around it, which it shares (#405)
+                    let mut sub = Vals::over(scope.vals.clone());
+                    self.body(&b.body, scope, &mut sub, path, depth + 1);
+                }
+                Ok(_) => {}
+                Err((code, m)) => self.once(code, b.head, m),
             }
             return;
         }
@@ -1330,7 +1341,7 @@ impl<'a> Walk<'a> {
         };
         let edges: Vec<(&Name, &[super::Link])> =
             links.iter().map(|(v, l)| (*v, l.as_slice())).collect();
-        self.copies(b, st, scope, path, depth, n, &edges, items, &[]);
+        self.copies(b, st, scope, path, depth, n, &edges, items);
     }
 
     /// **How many copies a block whose head measures the solved drawing makes** (#1056), a `when`
@@ -1833,7 +1844,6 @@ impl<'a> Walk<'a> {
         n: usize,
         edges: &[(&Name, &[Link])],
         items: Option<(&Name, &[super::lists::Item])>,
-        skip: &[u32],
     ) {
         // a block's index and its edge or item binder are names of each copy, and one over a name
         // the enclosing scope already has would read two ways in one body (E002): said once per
@@ -1884,10 +1894,6 @@ impl<'a> Walk<'a> {
         };
         let mut ranges: Vec<(usize, usize)> = Vec::new();
         for k in 0..n {
-            // a copy its block's `when` is known to leave out (`adjacent`, #994) is not made
-            if skip.binary_search(&(k as u32)).is_ok() {
-                continue;
-            }
             // each copy a frame of its own — its binder, then what its body defines — over the
             // numbers around the block, shared by every copy and never copied (#405)
             let mut sub = Vals::over(scope.vals.clone());
@@ -2012,6 +2018,11 @@ impl<'a> Walk<'a> {
     /// — would find nothing there.  The multiplicity that a fresh id used to hide is exactly what
     /// `commit_seeds` needs to see: an id reached more than once has no single pose to record.
     pub(super) fn emit(&mut self, kind: StmtKind, st: &Stmt, scope: &Scope, path: &[PathStep]) {
+        if let StmtKind::Decl(d) = &kind {
+            if d.kind == crate::model::EntKind::Solid {
+                self.faces.solids.insert(d.name.key().text.clone());
+            }
+        }
         let stmt = Stmt { id: st.id, kind, span: st.span, chained: st.chained };
         self.out.push((stmt, path.to_vec(), scope.clone()));
     }
@@ -2313,7 +2324,7 @@ impl Walk<'_> {
 impl Walk<'_> {
     /// The solid a face is listed by, its name from that solid and its path, by what the face
     /// stands for (`disc.opening.rim`): the faces the elaborator gave the walk, looked up by name
-    /// (`FaceState::index`), so a `when` costs the same over a body of any size.
+    /// (`FaceState::index`), so a set costs the same over a body of any size.
     pub(super) fn face<'s>(&'s self, abs: &'s str)
         -> Option<(&'s str, &'s str, &'s crate::solid::faces::FacePath, &'s super::Listed)> {
         // a solid's name is a prefix of its faces': each prefix ending at a dot, the shortest
@@ -2327,42 +2338,10 @@ impl Walk<'_> {
         })
     }
 
-    /// **Only the faces that meet** (#994): a block over a solid's faces whose body is one `when`
-    /// that asks, among the conditions it joins by `and`, `v meets y` — `v` what each copy calls
-    /// its face, `y` a face of the same solid read before the block (`std.rounds`' `b` against
-    /// `a`, a corner's `c` against `a`) — makes nothing of a face `meets` reads apart from `y`,
-    /// whatever else it asks.  So it copies only the faces meeting `y`, each under its own index
-    /// as every copy is, read off the solid's `Meets` (O(log n) a face): a body's edges and
-    /// corners are copied, not every pair and three of its faces.  Its first face is copied
-    /// whatever it meets, so a condition that cannot be decided is said as it was.  The rest it
-    /// leaves are `y` by its name from the solid and each face read apart from it, by its place
-    /// in `listed` (ascending) with the layer it was read in: the copies not made, kept as the
-    /// pairs it read apart (`Pruned`, `Walk::prune`), read again where the drawing solves as
-    /// every pair `meets` reads apart is.  `None` where the block is not so, `y` is not read so
-    /// (no face, of another solid — refused where it is asked — or of a boundary that cannot
-    /// say), or every face meets it: every face is copied.
-    pub(super) fn adjacent(&self, p: &Pending, solid: &str, listed: &[String])
-        -> Option<(String, Vec<(u32, u32)>)> {
-        let StmtKind::Block(b) = &p.st.kind else { return None };
-        let over = b.over.as_ref()?;
-        let [only] = &b.body[..] else { return None };
-        let StmtKind::Block(when) = &only.kind else { return None };
-        if when.kind != BlockKind::When || b.joint.is_some() {
-            return None;
-        }
-        let var = over.var.text.as_str();
-        let cond = crate::expr::parse_condition_in(&when.count, self.units).ok()?;
-        let other = met_by(&cond, var)?;
-        // the use a copy stands in is read off its prefix up to the block's own key (`use_key`),
-        // so every copy reads its pair in the layer the first does
-        let sc = self.pending_scope(p);
-        self.apart_from(other, &sc, &Self::copy_prefix(&sc, p.st.id.0), solid, listed)
-    }
-
-    /// **The pairs a block over a solid's faces read apart and made no copy of, kept** (#994):
-    /// `face` and `apart` as `adjacent` gives them, of the block at `at` over `listed` — one
-    /// `Pruned`, its list of faces the one every block listing them alike shares, and none where
-    /// the same is kept already.
+    /// **The faces a set left out unasked, being apart from the one it asks `meets` of, kept**
+    /// (#994): `face` and `apart` as `apart_from` gives them, of the set met under `at` over
+    /// `listed` — one `Pruned`, its list of faces the one every set listing them alike shares, and
+    /// none where the same is kept already.
     pub(super) fn prune(&mut self, at: Span, solid: &str, face: String, listed: &[String],
         apart: Vec<(u32, u32)>) {
         self.faces.selecting.entry(at).or_default().asked = true;
@@ -2440,7 +2419,7 @@ impl Walk<'_> {
             k => format!("{k} {many}"),
         };
         // each pair reached both ways, each three in its six orders, as `std.rounds`' words reach
-        // them: the copies whose `when` will hold
+        // them: the copies whose set will hold
         (format!("{head}, of which {} and {} meet each other",
                  count(pairs, "pair meets", "pairs meet"), count(threes, "three", "threes")),
          Some(2 * pairs + 6 * threes))
@@ -2468,7 +2447,7 @@ pub(super) struct Bound<'b> {
     pub face: &'b str,
 }
 
-/// What a `when` asks of names that are not numbers (#267), answered by the walk as it stands
+/// What a `when` or a set of faces asks of names that are not numbers (#267), answered by the walk as it stands
 /// where the block is met: the aliases made so far — a face a copy runs over among them — read
 /// only for the names a condition asks of (`resolve::Lazy`).
 pub(super) struct Asked<'w, 'a> {
@@ -2486,7 +2465,7 @@ pub(super) struct Asked<'w, 'a> {
     pub(super) reads: std::cell::RefCell<Vec<super::FaceRead>>,
     /// Every direction, and every point, asked of that the walk was not given.
     pub(super) wanted: std::cell::RefCell<Vec<String>>,
-    /// Whether a `when` held a face against a direction of a solid whose boundary was not built
+    /// Whether a set held a face against a direction of a solid whose boundary was not built
     /// where the drawing stood (#948): its E103 deferred, read again where it solves.
     pub(super) unread: std::cell::Cell<bool>,
     /// Each solid `meets` was asked of whose boundary is not built where the drawing stands, and
@@ -2700,7 +2679,12 @@ impl super::values::Names for Asked<'_, '_> {
     }
 
     fn past(&self, name: &str) -> Option<String> {
-        self.ask(name, |r, sc, alias| self.walk.past_a_face(r, sc, alias))
+        let past = self.ask(name, |r, sc, alias| self.walk.past_a_face(r, sc, alias))?;
+        // a set's own name for its face is what it is said by
+        Some(match &self.bound {
+            Some((b, _)) if past == b.face => b.name.to_string(),
+            _ => past,
+        })
     }
 
     fn running(&self, name: &str) -> bool {

@@ -19,7 +19,7 @@ const PART_RETIRED: &str = "`part` is retired (#562): every definition is held t
 
 /// What a `when` is, said where one is written otherwise (#210).
 const WHEN: &str = "a `when` is decided by comparing numbers, or names: `when d > 0mm { … }`, \
-                    `when b != a { … }`";
+                    `when p != q { … }`";
 
 /// What `P::hoist_in_place` made (#745): the reference its host reads it by, the faces a call
 /// holds (each held by the call already), and the statement itself, minted but held by nothing
@@ -2554,10 +2554,10 @@ impl<'a> P<'a> {
                     (Some(EdgesOf { var, chain: self.refr()?, zip: Vec::new() }), None)
                 }
             };
-            // a filter on the copies is a `when` in the body (#267): `when b != a { … }`
+            // a filter on the copies is a set's (#993)
             if matches!(self.peek(), Some(Tok::Ident(w)) if w == "if") {
-                self.fail("which copies make anything is a `when` in the body: \
-                           `repeat b in B { when b != a { … } }`");
+                self.fail("which faces a block runs over is a set's to say: \
+                           `others := { b | b in B.faces; b != a }`, then `repeat b in others { … }`");
                 self.skip_block();
                 return None;
             }

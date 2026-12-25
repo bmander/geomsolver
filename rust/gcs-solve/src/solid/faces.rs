@@ -375,7 +375,7 @@ fn layer_bodies(sk: &Sketch, body: usize) -> Vec<usize> {
 /// **A body's listed faces read layer by layer** ([0.149], #879): which faces meet (`Meets`) and
 /// how each lies (`Lays`) is a question of the layer asked in (`Layers::layer`).  The faces `ab`
 /// and `bc` of a box meet where a round of their edge reads them, and no longer where a round over
-/// that round's face reads them: read off the top alone, the first round's `when b meets a` came
+/// that round's face reads them: read off the top alone, the first round's `b meets a` came
 /// out false once the second stood over it, and the round was not made.
 #[derive(Clone, Debug)]
 pub struct Layered {

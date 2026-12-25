@@ -1435,8 +1435,8 @@ impl<'a> Walk<'a> {
 
     /// The faces a set-aside block runs over (#183 F4), where it runs over a solid's (`repeat a
     /// in pad.boss`) and the elaborator has named that solid's: each a reference to the face
-    /// (`pad.boss.near`), as `faces_named` lists them.  Which copies make anything is a `when`'s
-    /// in the body (#267).  With them the solid, and why there are none where its path names no
+    /// (`pad.boss.near`), as `faces_named` lists them.  Which faces it runs over is a set's to
+    /// say (#993).  With them the solid, and why there are none where its path names no
     /// face of it (W116, `names_no_face`), as the `Listing` it runs over.
     fn face_links(
         &self,
@@ -1503,11 +1503,6 @@ impl<'a> Walk<'a> {
                 });
             let Some((i, (walks, over))) = found else { break };
             let p = self.aside.blocks.remove(i);
-            // a block over faces copies only those meeting the face its `when` asks of (#994)
-            let adjacent = match (&walks, &over) {
-                (Ok(_), Some(o)) if o.nothing.is_none() => self.adjacent(&p, &o.solid, &o.faces),
-                _ => None,
-            };
             // and what a statement's blocks over faces run over said, as the first is expanded
             if let (Ok(_), Some(o)) = (&walks, &over) {
                 if !o.faces.is_empty() && !self.faces.tally.contains_key(&p.at) {
@@ -1517,15 +1512,6 @@ impl<'a> Walk<'a> {
                     self.faces.tally.insert(p.at, Tally { said, will, made: 0 });
                 }
             }
-            // the copies it leaves out, by place, and the pairs they would have read apart kept
-            let skip: Vec<u32> = match (adjacent, &over) {
-                (Some((face, apart)), Some(o)) => {
-                    let skip = apart.iter().map(|&(k, _)| k).collect();
-                    self.prune(p.at, &o.solid, face, &o.faces, apart);
-                    skip
-                }
-                _ => Vec::new(),
-            };
             if let Some(o) = over {
                 // a block over a solid's faces names it however they were named: the
                 // elaborator names them again where its solids now give them otherwise ([0.149])
@@ -1534,21 +1520,20 @@ impl<'a> Walk<'a> {
                     // said at the document's statement it was met under (a round's, not the
                     // word's block), however many copies reach it
                     Some(m) => self.once(Code::W116, p.at, m),
-                    // and what it ran over, for what its `when`s select to be read (#962)
-                    None if !o.faces.is_empty() => {
-                        let blocks = &mut self.faces.selecting.entry(p.at).or_default().blocks;
-                        let block = (o.solid, o.called, o.faces);
-                        if !blocks.contains(&block) {
-                            blocks.push(block);
-                        }
+                    // a set chosen under the statement stands for what it is chosen of, already
+                    // recorded (`make_set`), and each face in it is a copy made
+                    None if o.within => {
+                        self.faces.selecting.entry(p.at).or_default().made += o.faces.len();
                     }
+                    // and what it ran over, for what its sets select to be read (#962)
+                    None if !o.faces.is_empty() => self.ran_over(p.at, o),
                     None => {}
                 }
             }
             match walks {
                 Ok(walks) => {
                     let (at, before) = (p.at, self.emitted());
-                    self.expand_edges(p, walks, &skip);
+                    self.expand_edges(p, walks);
                     self.projection(at, self.emitted().saturating_sub(before));
                     if self.overflowed {
                         break;
@@ -1670,7 +1655,7 @@ impl<'a> Walk<'a> {
     /// One block over a chain's edges — or several chains' and faces', in step: a copy per link,
     /// made into a vector of their own and spliced in where the walk met the block, so the
     /// statements stand in source order.
-    fn expand_edges(&mut self, p: Pending, walks: Vec<(Vec<Link>, bool)>, skip: &[u32]) {
+    fn expand_edges(&mut self, p: Pending, walks: Vec<(Vec<Link>, bool)>) {
         let Some(at) = self.take_placeholder(&p) else { return };
         let StmtKind::Block(b) = &p.st.kind else { return };
         let Some(over) = &b.over else { return };
@@ -1736,7 +1721,7 @@ impl<'a> Walk<'a> {
         let edges: Vec<(&Name, &[Link])> =
             vars.iter().zip(&walks).map(|(v, (l, _))| (v, l.as_slice())).collect();
         let n = walks[0].0.len();
-        self.copies(&b, &p.st, &p.scope, &p.path, p.depth, n, &edges, None, skip);
+        self.copies(&b, &p.st, &p.scope, &p.path, p.depth, n, &edges, None);
         let made = std::mem::replace(&mut self.out, outer);
         self.aside.held = 0;
         self.out.splice(at, made);

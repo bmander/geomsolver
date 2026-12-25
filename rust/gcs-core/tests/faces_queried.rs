@@ -102,7 +102,6 @@ fn a_set_is_a_rounds_operand() {
         "part round(r: 1mm) { a | a in part.faces; p in a }\n".to_string(),
         format!("{wall}repeat f in wall {{ f round(r: 1mm) part }}\n"),
         format!("{wall}repeat f in wall.faces {{ f round(r: 1mm) part.faces }}\n"),
-        format!("{wall}repeat f in part {{ when f in wall {{ f round(r: 1mm) part }} }}\n"),
         format!("{wall}flat := {{ a | a in part.faces; a not in wall; a perpendicular std.z }}\n\
                  wall round(r: 1mm) flat\n"),
         format!("{wall}rest := {{ a | a in part.faces; a not in wall }}\n\
@@ -265,11 +264,9 @@ fn what_a_set_of_faces_is_not() {
         "E101", &["`nought` is not a number"]);
     one("wall := { a | a in part.faces; p in a }\nq := point hint((1mm, 1mm, 1mm))\nq in wall.near\n",
         "E101", &["`wall` is a set of faces, and has no `near`"]);
-    // asked of a face by its name before it is made: a set reads the sets after it, a `when` none
-    let late = "wall := { a | a in rest.faces }\nwhen part.near in wall { }\n\
-        rest := { a | a in part.faces; a perpendicular std.z }\n";
-    let d: Vec<Diag> = read(DRAWN, late).2;
-    assert!(d.len() == 1 && d[0].message.contains("`wall`, which is made after it"), "{d:?}");
+    // no `when` asks of one, before it is made or after
+    one("when part.near in rest { }\nrest := { a | a in part.faces; a perpendicular std.z }\n",
+        "E100", &["`chosen := { a | a in X.faces; part.near in rest }`"]);
 }
 
 /// **Decided where the drawing solves**: the flats of a block held square to an axis seeded leaning
@@ -318,4 +315,18 @@ fn a_round_in_a_block_over_faces_is_not_said_to_make_nothing() {
     // and one over faces that meet in no edge still is
     one("sides := { a | a in part.faces; a perpendicular std.x }\n\
          repeat f in sides { f round(r: 1mm) sides }\n", "W120", &["`sides`", "meet nowhere"]);
+}
+
+/// **A set in a block is one for each copy**, and empty in some of them is an answer: one the
+/// document writes that no copy puts a face in is said once, as any empty set is, and a word's own
+/// (the third faces `std.rounds` looks for at a corner) never.
+#[test]
+fn a_set_in_a_block_is_said_empty_where_every_copy_leaves_it_so() {
+    let over = |cond: &str| format!("repeat a in part {{\n  s := {{ b | b in part.faces; {cond} }}\n  \
+        repeat b in s {{\n    m := point\n    fix((0mm, 0mm, 0mm)) m\n  }}\n}}\n");
+    let (_, _, d) = read(DRAWN, &over("a perpendicular std.z; b == a"));
+    assert!(d.is_empty(), "{d:?}");
+    one(&over("b != a; b == a"), "W116", &["`s` holds none of the faces of `part`"]);
+    let (_, _, d) = read(DRAWN, "part.near round(r: 1mm) part.south\n");
+    assert!(d.is_empty(), "{d:?}");
 }
