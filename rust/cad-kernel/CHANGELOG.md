@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A traced meeting with a sheet on either side (an extrusion, a
+  revolution, a blend, a family's wall, a net, an offset) is enclosed with
+  a proof, as one of two analytic surfaces is: a search through it was
+  read by the trace's own error bound, measured. So is a piece of any
+  trace a rounding or two long.
+- A rational spline, curve or net, is enclosed as closely across a knot
+  as many times over as its degree as beside it, where it is smooth there
+  (an ellipse's quarters): its rate held values no point near it has.
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.

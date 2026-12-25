@@ -166,7 +166,9 @@ it covers whole read off their Bézier forms blossomed once for the curve and ke
 `enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`); a stretch a rounding
 past a curve's domain read as the curve is there, clamped, its derivative with nought; a rational
 one, or one of a higher degree, by de Boor's algorithm in intervals span by span, the hull over the
-spans; lines, conics, quadrics, the torus, extrusions, revolutions, blends and their carries, a face
+spans — a rational one's quotient taken span by span and the hull after, across a few, since at a
+knot as many times over as the degree the homogeneous rates step where the curve's own need not
+(`enclosures::a_rational_splines_smooth_knot_is_enclosed_as_beside_it`), a rational net's alike; lines, conics, quadrics, the torus, extrusions, revolutions, blends and their carries, a face
 family's runs by their own formulas in intervals; affine images through the map; **a sheet's
 offset** (`enclose::offset_enclosed`): the sheet's point and its unit normal from the sheet's
 partials where `S_u × S_v` stays off nought — and there its partials by Weingarten's, `N_u` the part
@@ -192,8 +194,17 @@ normal stands within `κℓ` of its value there, so the meeting's tangent within
 sin θ)` about its own; turned to the piece's chord it climbs it at `c` at least, so the arc reaches
 the plane through the piece's end within `|chord| / c ≤ ℓ` and, the system of both surfaces and that
 plane having no singular Jacobian there, reaches it at the end itself — the arc in the ball, its
-tangent in the cone, its point by the mean value; halved where `ℓ` is not shown, and only where no
-certificate holds (a sheet, a touch) by its own error bound, measured and said so (`Patch::proved`).
+tangent in the cone, its point by the mean value; halved where `ℓ` is not shown; a piece a rounding
+or two long, whose ends say nothing of a chord, in the ball its rate cannot leave; **where one of its
+surfaces is a sheet**, whose normals' turning has no closed bound (`enclose::sheets`), in the
+parameters of both: the Krawczyk operator over a box about its ends' feet, landing inside it at every
+height along the piece at once, shows one arc there and no other, its normals those the two
+surfaces' enclosures give over the box — a box past a sheet's edge, or past a crease the piece ends
+on, read on the sheet carried on from there, the arc within it where its parameter runs one way
+between two ends within (`traced_meeting::a_trace_on_a_sheet_is_proved`); a stretch on a sheet
+proved whole or measured whole; and only where no certificate holds (a touch, a sheet whose own
+enclosure is not proved: a family's contact wall) by its own error bound, measured and said so
+(`Patch::proved`).
 Each is held to samples of itself over random boxes
 (`enclosures::every_kind_of_curve_is_held_by_its_enclosure`,
 `…::every_kind_of_surface_is_held_by_its_enclosure`). No reading depends on a bound written by hand
