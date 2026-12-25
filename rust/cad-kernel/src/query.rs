@@ -3067,11 +3067,15 @@ impl<'a> Located<'a> {
     /// The parameters of a point of face `fi`'s surface, on the branch of its periods its loops
     /// are drawn on.
     pub fn uv(&self,fi: usize,p: V) -> Uv {
-        let f = &self.b.faces()[fi];
-        let bx = self.drawn(fi).1;
-        let mid = [(bx[0][0]+bx[1][0])/2.,(bx[0][1]+bx[1][1])/2.];
-        unwrap(self.foot(fi,p,mid,None),mid,f.surface.periods())
+        self.unwrapped(fi,self.foot(fi,p,self.middle(fi),None))
     }
+    /// The middle of the box of face `fi`'s loops in its parameters.
+    fn middle(&self,fi: usize) -> Uv {
+        let bx = self.drawn(fi).1;
+        [(bx[0][0]+bx[1][0])/2.,(bx[0][1]+bx[1][1])/2.]
+    }
+    /// Parameters of face `fi`'s surface on the branch of its periods nearest its loops' middle.
+    fn unwrapped(&self,fi: usize,uv: Uv) -> Uv { unwrap(uv,self.middle(fi),self.b.faces()[fi].surface.periods()) }
 
     /// **Whether parameters `uv` lie within face `fi`'s loops**, drawn as `drawn` holds them, on any
     /// branch of its surface's periods the loops reach: a wall running more than a turn about its
@@ -3499,7 +3503,11 @@ impl<'a> Located<'a> {
                 continue
             }
             let f = &self.b.faces()[fi];
-            let warm = feet.as_deref().and_then(|w| w.faces[fi]).and_then(|h| f.surface.foot_from(p,h.at)).filter(|&uv| {
+            // (a cone's or a torus's two feet, one each side of its axis, are closed forms: read from
+            // no foot before, which may be either's)
+            let across = f.surface.feet(p)[1];
+            let known = feet.as_deref().filter(|_| across.is_none()).and_then(|w| w.faces[fi]);
+            let warm = known.and_then(|h| f.surface.foot_from(p,h.at)).filter(|&uv| {
                 // (a foot stands square to the surface, `p` off it along its normal alone, or on
                 // the rim of a patch's domain with `p` beyond it: the patch's nearest point there)
                 let (q,su,sv) = f.surface.d1(uv);
@@ -3521,15 +3529,22 @@ impl<'a> Located<'a> {
             // the boundary the drawing's chords bulge past the edge by their sag, and a foot a hair
             // past it, held, read a point beyond the edge inside the solid, #880 N8)
             // (read only for a foot nearer than any found)
-            let held = || if feet.is_some() {
+            let run_on = feet.is_some();
+            let held = |uv: Uv,q: V| if run_on {
                 let near = self.coarse.max(2.*self.drawn(fi).0.sag());
                 if f.loops.iter().flatten().all(|c| self.edge_gap(c.edge.raw(),q) > near) {
                     self.wound(fi,uv)
                 } else { self.face_place(fi,q) == Place::In }
             } else { self.face_place(fi,q) == Place::In };
-            if d <= reach && best.as_ref().is_none_or(|b| d < b.0) && held() {
+            // (a face trimmed away from the nearest point of its cone or torus may hold the foot
+            // across the axis, the next nearest)
+            let next = across.map(|uv| { let q = f.surface.point(uv); (self.unwrapped(fi,uv),q,distance(p,q)) });
+            for (uv,q,d) in std::iter::once((uv,q,d)).chain(next) {
+                if d > reach || best.as_ref().is_some_and(|b| d >= b.0) { break }
+                if !held(uv,q) { continue }
                 let n = f.surface.normal(uv).map(|n| if f.reversed { scale(n,-1.) } else { n });
                 best = Some((d,Feature::Face {face:fi,uv},q,n.map(|n| dot(sub(p,q),n) >= 0.)));
+                break
             }
             for c in f.loops.iter().flatten() {
                 let ei = c.edge.index();

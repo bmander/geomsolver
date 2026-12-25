@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The nearest point of a cone's or a torus's face
+  (`Located::nearest_feature`, and the signed distance) is sought on both
+  sides of the axis: a face trimmed away from its surface's nearest point
+  (a spindle torus's lemon) was read at its edges, too far.
 - A solid with a wall that runs more than a turn about its axis (what a bar
   screwed round a rod leaves of its side) is read inside and outside on every
   turn of it. One turn alone was read, so `solid_place`, `face_place` and the
