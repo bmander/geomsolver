@@ -919,6 +919,14 @@ fn winds(sides: &[[[f64; 2]; 2]], q: [f64; 2]) -> bool {
     n != 0
 }
 
+/// Whether they do about it or its like a period or two away: a foot on a cylinder or a torus is
+/// found in whichever turn its seed was, and the trims may be written in another.
+fn winds_in_turns(s: &Surface, sides: &[[[f64; 2]; 2]], q: [f64; 2]) -> bool {
+    let turns = |p: f64| (-2..=2).map(|k| k as f64 * p).collect();
+    let shifts = s.periods().map(|p| p.map_or(vec![0.], turns));
+    shifts[0].iter().any(|u| shifts[1].iter().any(|v| winds(sides, [q[0] + u, q[1] + v])))
+}
+
 /// A face tiled by the squares of a quadtree of its parameters whose middles its loops wind
 /// about: split to 0.1 mm everywhere and to `bar` along the loops. Its rim is ragged by `bar`.
 fn tiled(b: &Brep, i: usize, bar: f64) -> mesh::Mesh {
@@ -1328,12 +1336,14 @@ fn one_face(shell: &Solid, sweep: &Sweep, n: usize, which: &str) -> Result<(), S
         }
         let Some(&all) = sum.last() else { continue };
         let sides = trims(&shell.b, f);
+        let surface = &shell.b.faces()[f].surface;
         let rows = par::indices(n, |i| {
             let mut g = Rng::of(12, i as u64);
             let x = g.next() * all;
             let k = tris[sum.partition_point(|&y| y < x).min(tris.len() - 1)];
             let (_, x, _, uv) = shell.sample_uv(k, &mut g);
-            (x, uv, winds(&sides, uv) && shell.trimmed(f as u32, x), sweep.phi(x, f64::MIN))
+            let kept = winds_in_turns(surface, &sides, uv) && shell.trimmed(f as u32, x);
+            (x, uv, kept, sweep.phi(x, f64::MIN))
         });
         let mut rows: Vec<_> = rows.into_iter().filter(|r| r.2).collect();
         println!("  face {f} {}", name(f));
@@ -1362,7 +1372,8 @@ fn boundary(shell: &Solid, sweep: &Sweep, n: usize) {
         let (f, x, m, uv) = shell.sample_uv(picks[i], &mut Rng::of(4, i as u64));
         // held to the trims in space, and by its own parameters: a foot can run on to another
         // layer of a folded surface, past the trims and yet near the face
-        let kept = shell.trimmed(f, x) && winds(&sides[f as usize], uv);
+        let surface = &shell.b.faces()[f as usize].surface;
+        let kept = shell.trimmed(f, x) && winds_in_turns(surface, &sides[f as usize], uv);
         let (d, t) = sweep.phi(x, f64::MIN);
         (f, x, d, t, kept, if kept { proved(sweep, x, d, m) } else { None })
     });
