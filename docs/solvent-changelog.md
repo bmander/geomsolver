@@ -36,6 +36,11 @@ std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face wi
 chosen by no comparison of it, `radius(a) != 3mm` included; `not (radius(a) == 3mm)` holds of it.
 Through 0.316 `radius(a)` there was E107 and `area(a)` an unknown function (#993).
 
+**[0.317] A plane touches a prism's round side** (#162). Over a circle or an arc,
+`v tangent(at: m) boundary(boss.rim.side)` holds `v` to the side at `m`, as on any cylinder, and
+`claim q in boundary(boss.rim.side)` is read; both were E040, where 0.280 let a point alone be put
+there. In the workspace, Constrain to plane takes the side. Over a spline it is still a point alone.
+
 **[0.316] Sets of faces.** `top := { a | a in part.faces; a perpendicular std.z }` is the set of the
 faces of `part` of which its conditions hold, and is read wherever a path naming faces is: `top
 round(r: 1mm) part`, `repeat a in top`, `a not in top`, `q distance(<= 1mm) top`, a `face`
@@ -68,6 +73,14 @@ there is no cut; a corner in its knots is E080. A profile now reads up to 127 co
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
 
+**[0.313] A thing slid along a line, by a length** (#1056). `x at(along: l) d` is `x`, a solid, a
+frame or a point, where a slide of the length `d` along the line or axis `l` puts it: `repeat 150 as
+i { course := one.body at(along: std.z) 7mm * i }` is a stack of one brick, each course a copy of
+the one part, with no frame and so no unknown. It is `at(under: f) τ` of a frame that slides along
+`l` (§6.14), its instant said as the length it is, where through 0.312 a frame that `slides(360mm)`
+had to be declared and the length written in degrees. A number that is no length is E103; `along:`
+beside `under:` or `seen_from:` is E001.
+
 **[0.312] Which side a line touches a round on, at its own end** (#904 B6). `l tangent(at: p1,
 side: left) c` is the tangency at `l.p1` and the centre on `l`'s left: `at:` states the equation and
 `side:` the orientation, `ccw(l.p1, l.p2, c.center)`, or `cw` for `right`. Alone, `side:` is the
@@ -78,6 +91,14 @@ a drawing wrote the `ccw` itself.
 ends of `b` on the endless line through `a`: two equations, whichever way each runs, and the two need
 not touch. Two that share an end state the far end's alone. It may be claimed, and between lines of
 two views it is said in space. Through 0.301 it was E040, and a drawing said it of each end.
+
+**[0.310] What an instance drew, and a solid, mirrored by name** (#1056). `right := left
+mirrored(side)` takes an instance or a solid the body has, and an arc or a circle, beside the point,
+the line, the spline and the sheet of [0.238]. An instance's image is the image of what it drew,
+what it was given included, so `left := Panel(sill, plate)`, hung between points of the drawing, has
+its other hand: `right.nose` and `right.body` are the reflections of `left`'s, with no unknown and
+no row. Through 0.309 each was E112. `Panel(sill, plate) mirrored(side)`, a call given an entity, is
+E112 still, and its message names the form that works.
 
 **[0.308] The four forms of a spline** (#904 C10). `std.splines` holds the rest of ISO 4156's basic
 racks: `FormSpline(std.splines.fillet45, m: 1mm, Z: 19, …)` takes its form first, as a key takes its
