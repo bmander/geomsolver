@@ -59,7 +59,8 @@ pub fn render(sk: &Sketch, width_px: f64) -> String {
 
     // each set a point is put on (#106), where the plane it is drawn in puts it on the page; one
     // in space is in no view
-    let sets: Vec<Vec<(f64, f64)>> = crate::overview::sets_drawn(sk);
+    let sets: Vec<Vec<(f64, f64)>> =
+        crate::overview::sets_drawn(sk).into_iter().map(|(_, _, pts)| pts).collect();
 
     let mut b = geo;
     for p in sets.iter().flatten() {

@@ -2603,7 +2603,8 @@ impl<'w, 'a> Asked<'w, 'a> {
             _ => None,
         }).map(|face| (face, &self.root));
         // a set's own name for the face it asks of is that face, whatever else is called so
-        let own = every.or_else(|| self.bound.as_ref().and_then(|b| match name.strip_prefix(b.name)? {
+        let own = every.or_else(|| self.bound.as_ref().and_then(|b| match name
+            .strip_prefix(b.name)? {
             rest if rest.is_empty() || rest.starts_with('.') => {
                 Some((format!("{}{rest}", b.face), &self.root))
             }
