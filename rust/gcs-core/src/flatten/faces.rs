@@ -523,6 +523,7 @@ impl Walk<'_> {
         self.plane_of_face(&plane_key, edges, at, public_path(&face_abs), used);
         let plane = local(plane_key.clone(), at);
         let p = local("p", at);
+        let mut stands = &face_abs; // whose privacy the set reads by: the face's, or its edge's
         let body = match face.as_str() {
             "near" | "far" => {
                 // which end is nearer the viewer is the ordinates', where both are numbers here
@@ -558,6 +559,7 @@ impl Walk<'_> {
                     return Err(format!("`{said}` is a curved side, and a curved face is not yet a \
                                         set: sketch on a flat one"));
                 }
+                stands = &e.abs;
                 let e_ref = Ref::dotted(&e.abs, at);
                 // square to the edge and along the face's plane: the side's own normal, and its
                 // image's beside it, which is read by the same name (`resolve`)
@@ -595,7 +597,7 @@ impl Walk<'_> {
                 vec![relation("level", vec![p, start], level, at)]
             }
         };
-        Ok(Carrier::Set(site(body, *stmt, at, &reading(sc, &face_abs))))
+        Ok(Carrier::Set(site(body, *stmt, at, &reading(sc, stands))))
     }
 
     /// `#image` where what is named `abs` is read from outside the mirrored instance whose body
