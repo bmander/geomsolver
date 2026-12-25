@@ -71,6 +71,66 @@ fn the_transition_eases_into_its_bend() {
     theorems(&mut e, 1);
 }
 
+/// **A wall swept on an integrated curve is a solid's like any other** (#339 D6): a plate 5 thick
+/// with `clothoid.sv`'s transition for an edge, its volume the Fresnel spiral's area, by quadrature
+/// here; the same read back from its own STEP file; and its material field the distance along the
+/// spiral's normal, both sides of the wall.
+#[test]
+fn a_plate_with_a_transition_for_an_edge_is_built_and_exported() {
+    use gcs_core::brep::{export, props, step_read};
+    let text = concat!(include_str!("../../examples/rates/clothoid.sv"), "
+use std.solids
+in std.front {
+  low := point
+  fix((80mm, -30mm)) low
+  a := point hint((0, 0))
+  a coincident(t == 0mm) transition
+  b := point hint((70, 20))
+  b coincident(t == L) transition
+  down := line(b, low)
+  back := line(low, a)
+  outline := face(transition from a to b, down, back)
+}
+plate := solid(std.solids.Prism(outline, from: 0mm, to: 5mm))
+");
+    let e = determined(text);
+    let turn = |s: f64| s * s / 5000.0;
+    // twice the area: the spiral's part by Simpson's rule, then the edge `down`; `back` ends at o
+    let part = |s: f64| {
+        let ((x, y), t) = (fresnel(50.0, s), turn(s));
+        x * t.sin() - y * t.cos()
+    };
+    let n = 400;
+    let h = 80.0 / n as f64;
+    let spiral = (0..=n).map(|i| match i {
+        i if i == 0 || i == n => 1.0,
+        i if i % 2 == 1 => 4.0,
+        _ => 2.0,
+    } * part(h * i as f64)).sum::<f64>() * h / 3.0;
+    let end = fresnel(50.0, 80.0);
+    let volume = 2.5 * (spiral - 30.0 * end.0 - 80.0 * end.1).abs();
+    let (exact, said) = crate::common::built(&e, "plate");
+    let v = props::volume(&exact.solid);
+    assert!((v - volume).abs() < 1e-7 * volume, "{v} against {volume}\n{said}");
+    let (step, said) = crate::common::saying(|say| export::step(&exact, "plate", None, say));
+    let read = step_read::read(&step.unwrap_or_else(|r| panic!("{r:?}\n{said}")))
+        .unwrap_or_else(|r| panic!("{r}"));
+    assert_eq!(read.len(), 1);
+    let v = props::volume(&read[0].brep);
+    assert!((v - volume).abs() < 1e-7 * volume, "read back, {v} against {volume}");
+    let body = fixtures::solid(&e, "plate");
+    let field = gcs_core::solid::MaterialField::read(&e.sketch, body, 1e-10).unwrap();
+    let y = if field.value([40.0, 2.5, -5.0]) < 0.0 { 2.5 } else { -2.5 };
+    // clear of the plate's corners, where a straight edge is nearer than the wall
+    for s in [10.0, 25.0, 40.0, 55.0, 70.0] {
+        let ((px, pz), t) = (fresnel(50.0, s), turn(s));
+        for d in [-1.5, 0.0, 1.5] {
+            let f = field.value([px - d * t.sin(), y, pz + d * t.cos()]);
+            assert!((f - d).abs() < 1e-6, "{f} at {s}, {d} off the wall");
+        }
+    }
+}
+
 /// **`chain.sv`**: the flow is shot to `b` — `c` the root of `c sinh(50/c) = 75`, `v = −75` —
 /// and is the catenary, and the free curve of the same length between the same points is the
 /// same curve.

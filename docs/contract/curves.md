@@ -402,7 +402,10 @@ the pieces and on twice them; and
 `helical_contact.sv` (D5), a contact line marched by its sliding on a member's flank, stated as the
 rate of the contact carried back by the member's turn (`rate(X over phi) perpendicular NL`, no
 observer on a rate), its line and its flank to the closed forms at 1e-11 on 2 and on 16 pieces, and
-`spherical_contact.sv`, the same with the shafts meeting, its flank the spherical involute.  A
+`spherical_contact.sv`, the same with the shafts meeting, its flank the spherical involute. An
+integrated curve bounds a face as any curve does: a plate with the clothoid for an edge is built,
+written to STEP and read back at the spiral's own area, its material field the distance to the wall
+(`a_plate_with_a_transition_for_an_edge_is_built_and_exported`).  A
 fold is refused *early*, by the march's own error, and twice the
 pieces do not always bring it nearer: where a front closes on a point or a concave waist the place
 is not monotone in the pieces (the antipode 78.06 / 78.25 / 78.17 on 16 / 32 / 64, the waist
