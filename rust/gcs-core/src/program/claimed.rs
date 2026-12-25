@@ -167,8 +167,8 @@ pub fn length(sk: &Sketch, e: EntRef) -> Option<f64> {
 
 /// **What a measurement comes to** on `sk` (`expr::Measure`): its value in the document's units
 /// — a length (`length`) in space; a circle's or an arc's radius; the distance between two
-/// points, or from a point to a line produced; the angle between two lines' directions, 0° to
-/// 180° — beside its dimension (`Measure::dim`).  Each name is read in the first of `prefixes`
+/// points, or from a point to a line produced or an axis; the angle between two lines' directions,
+/// 0° to 180° — beside its dimension (`Measure::dim`).  Each name is read in the first of `prefixes`
 /// that has it.
 pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure, args: &[String])
     -> Result<(f64, Dim), String>
@@ -188,9 +188,16 @@ pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure,
             _ => return Err(format!("{}, and a radius is a circle's or an arc's", what(0))),
         },
         (Measure::Distance, [a, b]) => {
+            // from a line produced, or an axis's line
             let from_line = |p: EntRef, l: EntRef| {
-                let [x, y] = ends(sk, l);
-                let d = space::sub(y, x);
+                let (x, d) = if l.kind == EntKind::Axis {
+                    let r = &sk.axes[l.i()];
+                    let read = |k: [u32; 3]| k.map(|q| sk.params[q as usize].value);
+                    (read(r.a), read(r.d))
+                } else {
+                    let [x, y] = ends(sk, l);
+                    (x, space::sub(y, x))
+                };
                 let len = space::norm(d);
                 let q = space::sub(sk.world_point(p.i()), x);
                 if len == 0.0 { space::norm(q) } else { space::norm(space::cross(d, q)) / len }
@@ -199,10 +206,10 @@ pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure,
                 (EntKind::Point, EntKind::Point) => {
                     space::distance(sk.world_point(a.i()), sk.world_point(b.i()))
                 }
-                (EntKind::Point, EntKind::Line) => from_line(*a, *b),
-                (EntKind::Line, EntKind::Point) => from_line(*b, *a),
+                (EntKind::Point, EntKind::Line | EntKind::Axis) => from_line(*a, *b),
+                (EntKind::Line | EntKind::Axis, EntKind::Point) => from_line(*b, *a),
                 _ => return Err(format!("{} and {}: a distance is between two points, or from \
-                                         a point to a line", what(0), what(1))),
+                                         a point to a line or an axis", what(0), what(1))),
             }
         }
         (Measure::Angle, [a, b]) => {

@@ -319,6 +319,9 @@ that face's own surface, between the run, the contact and the edges up from the 
 cylinder whose side is the rational circle carried up in two faces is the analytic cylinder's
 rounded rim to 5e-11 (`sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_round_it`).
 
+A caller that names one of those faces alone asks first whether the run goes on past it
+(`fillet::sheet_past`: the face it is on and the one it runs on to), since what is built is along all of them.
+
 ## A ball whose radius varies along the edge has its centre in the plane square to the edge there
 
 **Gate:** `varying_rounds::a_cubes_edge_rounded_by_a_growing_radius_is_its_sections`,

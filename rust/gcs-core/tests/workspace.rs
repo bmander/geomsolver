@@ -775,8 +775,16 @@ fn an_assembly_on_its_parts_draws_its_datums_the_size_of_its_objects() {
     sk.set_hidden(hidden, []);
     let (width, _) = sizes(sk);
     assert!((width - 13.0).abs() < 1e-6, "{width}");
-    // with no object built, the workspace again
+    // with no object shown, the workspace again
     sk.set_kinds(gcs_core::model::Kinds::ALL.without(gcs_core::model::Kinds::OBJECTS), []);
     let (width, _) = sizes(sk);
     assert!(width >= 125.0 - 1e-9, "{width}");
+    // before a host has built the disc (#668), sized off the drawing it is made from, 40 across
+    let mut fresh = build(KINDS);
+    let sk = &mut fresh.sketch;
+    sk.supply_objects(true);
+    assert_eq!(sk.object_jobs().len(), 1);
+    sk.on_parts = true;
+    let (_, axis) = sizes(sk);
+    assert!((axis - 20.0).abs() < 1e-9, "{axis}");
 }

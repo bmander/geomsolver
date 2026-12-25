@@ -68,23 +68,25 @@ fn a_facets_bound_is_never_under_what_is_sampled() {
     }
 }
 
-/// **A kind with no proved bound says so by its name**: a cylinder over a trace no curvature bounds, a
-/// contact's wall (its root and its rates are held by a miss measured) and a pipe about a curve that
+/// **A kind with no proved bound says so by its name**: a cylinder over a trace that comes to a
+/// touch, a contact's wall (its root and its rates are held by a miss measured) and a pipe about a curve that
 /// is no conic have none, whatever their facet.
 #[test]
 fn a_surface_with_no_proved_enclosure_is_named() {
     let spline = crate::enclosures::surfaces().into_iter().find_map(|(what,s,_)| match s {
         Surface::Extrusion(_,c) if what == "an extrusion" => Some(c),_ => None }).unwrap();
-    // two equal cylinders crossing: their trace runs through the points they touch at
+    // two equal cylinders crossing: their trace runs through the points they touch at,
+    // the first of them its first (the facets each reach it)
     let ring: Vec<V> = (0..=48).map(|k| { let t = std::f64::consts::TAU*k as f64/48.; [2.*t.cos(),2.*t.sin(),2.*t.sin()] }).collect();
-    let across = Frame::about([0.,0.,0.],[1.,0.,1.]);
-    let traced = Traced::new(Surface::Cylinder(Frame::WORLD,2.),Surface::Cylinder(across,2f64.sqrt()),ring,true);
+    let across = Frame::about([0.,0.,0.],[0.,1.,0.]);
+    let traced = Traced::new(Surface::Cylinder(Frame::WORLD,2.),Surface::Cylinder(across,2.),ring,true);
+    assert!(traced.pts.iter().all(|&p| traced.a.implicit(p).abs() < 1e-12 && traced.b.implicit(p).abs() < 1e-12));
     for (what,s,kind) in [
         ("a pipe about a spline",Surface::Tube(Frame::WORLD,spline,0.1),"tube"),
         ("a contact's wall",Surface::Defined(Frame::WORLD,DefinedSurface::new(crate::exact_runs::contact_wall())),"family"),
         ("a trace that touches",Surface::Extrusion(Frame::about([0.,0.,0.],[0.,0.,1.]),Arc::new(Curve::Traced(Arc::new(traced)))),"extrusion"),
     ] {
-        let uv = [[0.1,0.],[0.4,0.],[0.2,0.3]];
+        let uv = [[0.,0.],[0.4,0.],[0.2,0.3]];
         assert_eq!(stray(&s,uv,&[uv.map(|p| s.point(p))],0.).0,Stray::Open(kind),"{what}");
     }
 }
@@ -168,4 +170,86 @@ fn a_wall_that_slides_past_its_facets_sides_is_bounded_by_its_sag() {
     }
     println!("a trochoid's wall: at most {:.3} times the farthest sample",worst.0);
     assert!(worst.0 <= 1.5,"{} said, {} sampled",worst.1,worst.2);
+}
+
+/// Solids whose faces end on every kind of edge: a circle, an ellipse, a trace of two cylinders and of
+/// a cone's slanted bore, and a spline's.
+fn edged() -> Vec<(&'static str,cad_kernel::topo::Brep)> {
+    use cad_kernel::boolean::combined;
+    use cad_kernel::{cone,disc,ellipsoid,prism,sphere,square,Op};
+    let pin = |o: V,axis: V,r: f64,h: f64| prism(&disc(o,axis,r),0.,h).unwrap();
+    let cut = |a,b: &_| combined(&a,b,Op::Cut,0.).unwrap();
+    vec![
+        ("a drilled block",cut(prism(&square([0.,0.,0.],[0.,0.,1.],3.),0.,4.).unwrap(),&pin([0.5,0.,-1.],[0.,0.,1.],1.2,7.))),
+        ("a pin drilled across",cut(pin([0.,0.,0.],[0.,0.,1.],2.,8.),&pin([-4.,0.3,4.],[1.,0.,0.],1.1,9.))),
+        ("a pin cut on the slant",cut(pin([0.,0.,0.],[0.,0.,1.],2.,8.),&prism(&square([0.,0.,6.],[0.3,0.,1.],5.),0.,6.).unwrap())),
+        ("a cone drilled on the slant",cut(cone([0.,0.,0.],[0.,0.,1.],3.,1.5,5.).unwrap(),&pin([-5.,0.2,1.5],[1.,0.,0.2],0.7,12.))),
+        ("a ball drilled off its middle",cut(sphere([0.,0.,0.],[0.,0.,1.],2.).unwrap(),&pin([0.7,0.2,-3.],[0.,0.1,1.],0.6,6.5))),
+        ("an ellipsoid sliced",cut(ellipsoid([0.,0.,0.],[0.,0.,1.],[1.,0.,0.],[6.,4.,3.]).unwrap(),&prism(&square([0.,0.,1.],[0.2,0.1,1.],9.),0.,9.).unwrap())),
+    ]
+}
+
+/// **The strip of a face between its edge and the chord it is sampled by is held**: over every chord
+/// of every face, no point of the surface between the two, sampled, is farther from the mesh than
+/// its strip's bound; and the greatest bound is near what is sampled.
+#[test]
+fn the_strip_between_an_edge_and_its_chord_is_held() {
+    for (what,b) in edged() {
+        for bar in [0.1,0.004] {
+            let (m,s) = strays(&b,bar,0.35).unwrap();
+            let all: Vec<[V;3]> = m.tris.iter().map(|t| t.map(|i| m.pts[i as usize])).collect();
+            let (mut said,mut found,mut ran) = (0f64,0f64,std::collections::BTreeMap::new());
+            for r in &s.rims {
+                let f = &b.faces()[r.face as usize];
+                let c = &f.loops[r.coedge[0]][r.coedge[1]];
+                let e = &b.edges()[c.edge.index()];
+                let at = |t: f64| c.pcurve.at(t,e,&f.surface,b.vertices());
+                let Stray::Proved(d) = r.stray else { panic!("{what} at {bar}: {} beside a {}: {:?}",f.surface.kind(),e.curve.kind(),r.stray) };
+                said = said.max(d);
+                let (p,q) = (at(r.t[0]),at(r.t[1]));
+                for i in 0..=8 {
+                    let x = i as f64/8.;
+                    let on = at(r.t[0]+x*(r.t[1]-r.t[0]));
+                    for y in [0.,0.5,1.] {
+                        let uv = std::array::from_fn(|k| on[k]+y*(p[k]+x*(q[k]-p[k])-on[k]));
+                        let pt = f.surface.point(uv);
+                        let off = all.iter().map(|t| distance(pt,closest_on_triangle(pt,t[0],t[1],t[2]).0)).fold(f64::INFINITY,f64::min);
+                        assert!(off <= d+1e-12,"{what} at {bar}: a {} beside a {}: {off} sampled, {d} said",f.surface.kind(),e.curve.kind());
+                        found = found.max(off);
+                    }
+                }
+                *ran.entry((r.face,r.coedge)).or_insert(0.) += r.t[1]-r.t[0];
+            }
+            // every use of every edge, end to end
+            for (fi,f) in b.faces().iter().enumerate() { for (li,l) in f.loops.iter().enumerate() { for (ci,c) in l.iter().enumerate() {
+                let e = &b.edges()[c.edge.index()];
+                let whole = e.t[1]-e.t[0];
+                assert!((ran[&(fi as u32,[li,ci])]-whole).abs() <= 1e-9*whole.max(1.),"{what}: an edge of face {fi} is not all read");
+            } } }
+            println!("{what} at {bar}: sag {}, strips {said} said, {found} sampled, facets and all {:?}, {} strips",m.sag,s.most(),s.rims.len());
+            assert!(said <= 1.5*found.max(m.sag),"{what} at {bar}: {said} said, {found} sampled, sag {}",m.sag);
+        }
+    }
+}
+
+/// **A flat face's strip is said though its facets stand on it**: a pin's cap is a disc, each facet of
+/// it flat, and what it is off its mesh by is its circle's rise over a chord, `r (1 - cos(h/2))`:
+/// said by the strip, never under it and near it.
+#[test]
+fn a_flat_faces_strip_is_its_edges_rise_over_the_chord() {
+    use cad_kernel::{disc,prism};
+    let r = 2.;
+    let pin = prism(&disc([0.3,-0.2,0.1],[0.6,0.,0.8],r),0.,1.).unwrap();
+    let (m,s) = strays(&pin,0.05,0.5).unwrap();
+    let mut read = 0;
+    for x in &s.rims {
+        if !matches!(pin.faces()[x.face as usize].surface,Surface::Plane(_)) { continue }
+        for (i,d) in s.of.iter().enumerate() { if m.of[i] == x.face { assert!(d.proved().unwrap() < 1e-12) } }
+        let rise = r*(1.-(0.5*(x.t[1]-x.t[0])).cos());
+        let said = x.stray.proved().unwrap();
+        assert!(said >= rise && said <= 1.4*rise,"{said} said of {rise}");
+        assert!(rise > 1e-3);
+        read += 1;
+    }
+    assert!(read > 20,"{read} strips");
 }
