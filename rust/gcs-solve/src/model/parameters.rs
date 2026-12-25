@@ -330,6 +330,12 @@ impl Sketch {
         self.arc_turned_back(i) || self.arc_reversed(i)
     }
 
+    /// How arc `i` was said to run: clockwise (`reversed`), and walked from its end by a chain
+    /// (`walked_back`).
+    pub fn arc_runs(&self, i: usize) -> (bool, bool) {
+        (self.arc_reversed(i), self.walked_back.contains(&(i as u32)))
+    }
+
     /// **Whether arc `i` runs against the way it is drawn** (#528): from its drawn end to its drawn
     /// start.  One said to turn clockwise does, drawn from its end; and in a plane one a chain
     /// walks from its end runs the other way from what it says — the counter-clockwise arc

@@ -93,6 +93,39 @@ fn the_gesture_imports_the_word_it_writes() {
     assert!(out.text.contains("use std.solids (union, common)\n"), "{}", out.text);
 }
 
+/// **An instance stands for no solid** (#49, item 6): `p in x`, `x` an instance, is refused naming
+/// the solid it holds — its `body` where it has one, its solids by name where it has others — once,
+/// at the operand, whatever set the relation is a term of.
+#[test]
+fn an_instance_where_a_solid_is_wanted_names_the_solid_in_it() {
+    let doc = |rest: &str| format!("unit mm\nuse std\nuse std.solids\n\
+        component Cup(o: point) {{\n  k := radius(4mm) circle(center: o)\n\
+        {S}bore := solid(std.solids.Prism(face(k), from: 1mm, to: 4mm))\n\
+        {S}body := solid(std.solids.Prism(face(k), from: 0mm, to: 4mm))\n}}\n\
+        component Pair(o: point) {{\n  k := radius(4mm) circle(center: o)\n\
+        {S}low := solid(std.solids.Prism(face(k), from: 0mm, to: 1mm))\n\
+        {S}high := solid(std.solids.Prism(face(k), from: 2mm, to: 3mm))\n}}\n\
+        component Rim(o: point) {{ k := radius(4mm) circle(center: o) }}\n\
+        in std.top {{\n  o := point\n  fix((0, 0)) o\n}}\n\
+        cup := Cup(o)\npair := Pair(o)\nrim := Rim(o)\n{rest}", S = "  ");
+    let said = |rest: &str| {
+        let (e, said) = lenient::read(&doc(rest));
+        assert!(!e.ok(), "{rest}");
+        assert_eq!(said.len(), 1, "said once: {said:?}");
+        said.concat()
+    };
+    let cup = said("s := solid({ p | p in cup })\n");
+    assert!(cup.contains("`cup` is an instance of a component, not a solid: its solid is \
+        `cup.body`"), "{cup}");
+    let pair = said("s := solid({ p | p in cup.body; p not in pair })\n");
+    assert!(pair.contains("name one of its solids, `pair.high`, `pair.low`"), "{pair}");
+    let rim = said("s := solid({ p | p in cup.body; p in rim })\n");
+    assert!(rim.contains("`rim` is an instance of a component, which is no point, set or solid \
+        itself"), "{rim}");
+    let (e, said) = lenient::read(&doc("s := solid({ p | p in cup.body; p not in pair.high })\n"));
+    assert!(e.ok(), "{said:?}");
+}
+
 /// One solid within another is what holds of every point of it: `claim every q in a: q in b`,
 /// judged as the solid claims are, and the claim word it was refused naming it.
 #[test]

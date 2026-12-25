@@ -79,8 +79,8 @@ impl<'a> Placing<'a> {
 /// document's statement that used it), so a round's piece refused deep in an export (`` `b.#…
 /// filled`: its exact construction disagrees with the field ``) is said at its round, and a
 /// chamfer read over a body that round left unbuilt is said there too (#948).  A solid is named
-/// by its key or as the document calls it (`Sketch::solid_name`): copies a name goes by alike (a
-/// block's within a block's copy) are made by one statement, so placed there; a name solids made
+/// by its key or as the document calls it (`Sketch::solid_name`): copies a name goes by alike (what
+/// one use of a word makes more than once) are made by one statement, so placed there; a name solids made
 /// apart go by (two rounds over one body each make a `filled[3]`) places none, so a refusal calls
 /// such a solid by its key (`Sketch::solid_said`).  `None` where the message names no solid, or
 /// none the document holds.
@@ -131,10 +131,13 @@ fn backticked(message: &str) -> Vec<(usize, &str, bool)> {
 }
 
 /// The innermost solid a refusal's chain names (`refusal_cause`), as a name picks one
-/// (`Sketch::solid_called`), and where its words begin.
+/// (`Sketch::solid_called`) or by its key (`solid_said`), and where its words begin.
 fn chained_cause(sk: &Sketch, message: &str) -> Option<(usize, usize)> {
     backticked(message).into_iter().rev().filter(|n| n.2)
-        .find_map(|(open, name, _)| Some((sk.solid_called(name).ok()?, open)))
+        .find_map(|(open, name, _)| {
+            let keyed = sk.solids.iter().position(|s| s.name == name);
+            Some((keyed.or_else(|| sk.solid_called(name).ok())?, open))
+        })
 }
 
 /// What each solid is built on, which of them are refused (in their own words), and which of

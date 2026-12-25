@@ -203,10 +203,10 @@ fn asserting(c: &Component, out: &mut Vec<Diag>) {
         StmtKind::Param(d) if d.bound() => {}
         StmtKind::Block(b) if b.image.is_some() => public = true,
         StmtKind::Decl(_) | StmtKind::Chain(_) | StmtKind::Instance(_) | StmtKind::Param(_)
-        | StmtKind::Set(_) | StmtKind::Faces(_) | StmtKind::Derived(_) => public = true,
+        | StmtKind::Set(_) | StmtKind::Faces(_) => public = true,
         StmtKind::Relation(_) | StmtKind::Measured(_) | StmtKind::Minimize(_)
         | StmtKind::Branch(_) | StmtKind::SolidRel(_) | StmtKind::ValueClaim(_) => states = true,
-        StmtKind::Block(_) | StmtKind::ClaimOver(_) | StmtKind::Group(_) | StmtKind::Style(_)
+        StmtKind::Block(_) | StmtKind::ClaimOver(_) | StmtKind::Group(_)
         | StmtKind::Unit(_) | StmtKind::Scenario(_) => {}
         StmtKind::Beam(_) => public = true,
     });

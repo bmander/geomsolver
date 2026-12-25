@@ -1042,3 +1042,50 @@ fn an_edge_standing_still_on_a_profiles_plane_until_its_end_is_found_where_it_cr
     let (t,touch) = found[0];
     assert!(!touch && (t-a).abs() <= 1e-6,"found at {t}, crossing at {a}");
 }
+
+/// **A trace's stretch cut a rounding from one of its own points is proved**: the sliver between is
+/// shorter than a chord's direction can be read, and the stretch was said measured for it, however
+/// finely it was cut. Each holds the trace sampled over it.
+#[test]
+fn a_trace_cut_a_rounding_from_its_own_point_is_proved() {
+    // a pin of radius 1 across one of radius 2
+    let ring: Vec<V> = (0..=48).map(|k| { let t = std::f64::consts::TAU*k as f64/48.; [(4.-t.cos()*t.cos()).sqrt(),t.cos(),t.sin()] }).collect();
+    let tr = Traced::new(Surface::Cylinder(Frame::WORLD,2.),Surface::Cylinder(Frame::about([0.;3],[1.,0.,0.]),1.),ring,true);
+    let at: Vec<f64> = (1..48).map(|j| tr.parameter_of(j)).collect();
+    let c = Curve::Traced(Arc::new(tr));
+    for j in at { for off in [1e-15,1e-14,2e-13,1e-12,1e-9] { for w in [[j-0.1,j+off],[j-off,j+0.1],[j-off,j+off],[j-0.1,j-off]] {
+        let e = c.enclose([w]);
+        assert!(e.proved,"{w:?}");
+        for i in 0..=8 {
+            let (p,d) = { let t = w[0]+(w[1]-w[0])*i as f64/8.; (c.point(t),c.tangent(t)) };
+            for k in 0..3 {
+                assert!(e.at[k].lo() <= p[k] && p[k] <= e.at[k].hi(),"{w:?}: {p:?} in {:?}",e.at);
+                assert!(e.d[0][k].lo() <= d[k] && d[k] <= e.d[0][k].hi(),"{w:?}: {d:?} in {:?}",e.d[0]);
+            }
+        }
+    } } }
+}
+
+/// **A rational spline smooth across a knot is enclosed as closely there as beside it**: an
+/// ellipse's four quarters meet at knots as many times over as its degree, where its homogeneous
+/// rates step and its own does not. A stretch across one is read quarter by quarter, its rate no
+/// wider than twice the same stretch's within a quarter — it was as wide over a millionth as over a
+/// tenth — as a curve and as the side of a cone's net on it.
+#[test]
+fn a_rational_splines_smooth_knot_is_enclosed_as_beside_it() {
+    use cad_kernel::enclose::Enclosed;
+    let c = crate::brep::ellipse_spline(3.,2.);
+    let poles = c.poles.iter().map(|&[x,y,_]| vec![[x,y,0.],[1.5*x,1.5*y,4.]]).collect();
+    let weights = c.weights.as_ref().unwrap().iter().map(|&w| vec![w,w]).collect();
+    let net = cad_kernel::nurbs::Net::of(2,1,c.knots.clone(),vec![0.,0.,1.,1.],poles,Some(weights));
+    let wide = |d: [cad_kernel::util::interval::Iv;3]| d.iter().map(|x| x.hi()-x.lo()).fold(0.,f64::max);
+    for h in [1e-2,1e-4,1e-6] {
+        for knot in [0.25,0.5,0.75] {
+            let curve = |t: f64| wide(c.enclose([[t-h,t+h]]).d[0]);
+            let side = |t: f64| wide(net.enclose([[t-h,t+h],[0.3,0.3+h]]).d[0]);
+            for (what,at,beside) in [("curve",curve(knot),curve(knot-3.*h)),("net",side(knot),side(knot-3.*h))] {
+                assert!(at < 2.*beside+1e-9,"{what} at {knot} ± {h}: {at:e} across, {beside:e} beside");
+            }
+        }
+    }
+}
