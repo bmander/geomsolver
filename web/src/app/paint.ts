@@ -13,7 +13,7 @@ import { tellDimension } from './dimension.js';
 import { shows } from './hidden.js';
 import { paintFrame, paintUnderlay } from './underlay.js';
 import { sweepsRegion } from './view.js';
-import type { SketchView } from './view.js';
+import type { Hit, SketchView } from './view.js';
 
 export const COL = {
   bg: '#fafafa',
@@ -42,11 +42,16 @@ const EDGE_ON = 12;
  *  dimmed round the part. */
 export const DIMMED = 0.3;
 
+/** Whether a slot of a word is armed that would not take `hit`: it is dimmed, so what the slot would
+ *  take stands out. */
+export function unwanted(v: SketchView, hit: Hit): boolean {
+  return v.tool === 'word' && !!v.wordPick && !v.wordPick.accepts(hit);
+}
+
 /** The alpha an entity is drawn at: dimmed while a part is open that did not make it, or while a
  *  word's slot is armed that would not take it. */
 export function alphaOf(v: SketchView, ent: Primitive): number {
-  // a slot of a word armed: what it would not take is dimmed, so what it would stands out
-  if (v.tool === 'word' && v.wordPick && !v.wordPick.accepts({ kind: 'entity', ent })) return DIMMED;
+  if (unwanted(v, { kind: 'entity', ent })) return DIMMED;
   return v.inside && !v.inside.ents.has(ent) ? DIMMED : 1;
 }
 

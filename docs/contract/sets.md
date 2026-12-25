@@ -33,7 +33,7 @@ over t in (a, b)]) X` (`over t` where `t` names a declared `param`, none for the
 `coincident` where `X` is a face, or a family's member read at a declared parameter, `some s: p in
 F(…).f at s`), `some h: p in F at(along: n) h` as `p inside F` and `not some …` as `p outside F`,
 a distance from `{ q | q not in S }` as one with `side: inside` from `S`, and `n := x at f`, `f`
-declared `:= frame` or a `frame` formal, as `n := x in f`; `when w not in A` is the condition
+declared `:= frame` or a `frame` formal, as `n := x in f`; `w not in A` in a set of faces is the condition
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
 every diagnosis lands on the source, and the relation read from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
@@ -110,7 +110,7 @@ reads `{ NAME |` after `:=` as a body, not a group) and `component Name(F) := { 
 (`Walk::expand_sets`, rounds, E003 past `MAX_DEPTH`): `q coincident S` walks the body under the
 use's own prefix (`{use scope prefix}#{stmt}.0.`, path + `Instance(stmt)`), the bound name an
 alias of `q`; `l tangent S` declares the contact at the bound name (in space, seeded at `l`'s
-middle), states it `coincident l`, walks the body, then walks it again with `Scope::twin` set —
+middle until it is started on the set, below), states it `coincident l`, walks the body, then walks it again with `Scope::twin` set —
 relations only, each with `Relation::along` (`syntax::Along { point, toward: AlongBy::Line,
 key, made }`, `key` the use's derivative, `made` the prefix its geometry is under; refs resolved
 in `rewrite`).  Every relation made carries
@@ -142,7 +142,12 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
   bound: the march proposes, the predicate disposes.
 
 It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
-entity, and on the sheet (`overview::sets_drawn`), while its point is shown; `report::set_texts` is a
+entity, and on the sheet (`overview::sets_drawn`), while its point is shown, and picked there by the
+set's name (`workspace::pick_set`, [app.md](app.md)): `SetUse::set` is what a statement of the document
+would call it, `boundary(u.k)` for an instance's (`flatten/sets.rs::expand_use`), or what the use wrote
+where it has no name (`unnamed`); a drawing's sketch draws it as `.visible` in its plane, by the scope
+its name is in, and a style naming the set is over it (`drawing/render.rs::sets`), one naming a set drawn
+as no curve refused saying why (`tests/set_sheets.rs`); `report::set_texts` is a
 line a set.  No shape is recognised.  Refused by name: a point with
 twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
 makes an axis, an arc or a frame of its own.
@@ -168,6 +173,14 @@ what the body makes goes with it.  The rules, gated in `tests/set_traces.rs`:
 The size both are measured by is `set_trace::reach`: `Sketch::extent` reads a page, on which a drawing
 going up from it has none.  It is memoised (`Caches::set_sheets`), drawn as `overview::Part::Surface`,
 triangles with a normal at each corner, and is on no sheet: a view shows what it cuts, by a point in it.
+
+**A line's contact starts on the set (#106, [0.279]):** `program::set_uses::start_contacts`, once
+everything is stated and before the solve, reads `S` in the plane `l`'s two ends are drawn in
+(`Local::read_in`: the contact stands in space, held to that plane), traces the piece nearest the
+contact, and starts the contact and all the body makes at the place on it where the curve runs along
+`l`, the nearest `l` (`set_trace::beside_line`).  No plane, a set that is no curve there, or no such
+place: the middle of the line stands.  It moves starts and states nothing, so a `hint` on the line
+chooses the tangent (`a_tangent_line_starts_where_the_set_runs_along_it`).
 
 **What a body reads beside its point is followed with it (#106):** `Local`'s unknowns are, in order,
 the point's numbers, what the body makes (`firm`, what says two places are one), the places on
@@ -504,6 +517,10 @@ functions) — is [some-points-of-sets.md](../some-points-of-sets.md).
 **Faces as sets** (#183 F1, F9): in a set's body a solid and the fields past it are a face
 reference (`model::FaceRef { solid, path, surface }`: `pad.plate.near`, `pad.boss` every face
 `boss` gave `pad`, `block`, `.surface` its whole surface).
+
+**A set whose members are faces** ([0.316], #993), `{ a | a in part.faces; … }`, is
+[language.md](language.md)'s, *A set of faces*: here it is a face reference with several paths
+(`model::Named::Set`).
 
 **Face references as resolved operands** (#188, [0.70]): a face's name is a
 `solid::faces::FacePath` (route through the operands, `document::operand_primitives`, the walk
@@ -936,7 +953,13 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `Walk::lean`) is a side's, its axis `M` not parallel to the plane but at `90deg ± θ` from its
   normal, `+` over ordinates above the face's plane; which way along the plane it leans is the
   material's side of the edge, where `M` starts out (`solid::material_side`). Either side of the
-  plane it is two planes, refused. **What a curve sweeps square to its plane, or a spline about an
+  plane it is two planes, refused. **A prism's side over a circle or an arc** (#162, [0.317],
+  `Walk::round_side`) is `{ p | p coincident(about: M) L }`, the cylinder a revolution's straight
+  edge sweeps: `M` a hidden axis through the centre along the face's normal, `L` a hidden line
+  parallel to it from the arc's start, or from a hidden point of the circle level with its centre.
+  No unknown of a use moves either, so the set is every use's, a plane touches it and a claim reads
+  it. All of it starts where it stands (`planes::round_sides`).  **What a spline sweeps square to
+  its plane, or about an
   axis** (#373, #737, [0.280], `Walk::along_curve`) is read at a place of the use's own, a hidden
   point `C` on the curve and a line `L` from it along the direction swept: `p coincident L`, or
   turned, `p level(L) C` and `p coincident(about: ax) L`. So it too is one use's
@@ -967,7 +990,8 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `a_plane_lies_on_the_end_of_a_turn`, `a_point_on_a_drafted_side_leans_with_it`,
   `a_drafted_side_that_is_no_one_plane_is_refused`,
   `a_point_on_what_a_spline_sweeps_stands_out_as_the_spline_does`,
-  `a_point_on_a_curved_side_is_on_the_curve_carried`, `what_a_curved_side_cannot_say_is_refused`,
+  `a_point_on_a_curved_side_is_on_the_curve_carried`, `a_plane_touches_a_prisms_round_side`,
+  `what_a_curved_side_cannot_say_is_refused`,
   `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
   v1.origin) b0.near.surface` (`at:` takes a path), written by `edit::sketch_on_face` seeded on the numeric twin
@@ -977,7 +1001,14 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   already the solution; with no click, half way round the turn and half way along the edge.  Only a
   flat one (a line square to the axis) has a plane lying on it for `face_plane` to find; a cone's
   tip is refused, no one plane touching it there.  The app offers it as Constrain to plane
-  (app.md).  A plane dropped from a plane states `P distance(d) v` and is sized as an
+  (app.md).  **On a prism's round side** (#162) it touches at the click, out of the material, a
+  hole's side facing its centre (`carrier::walled`).  **On an end or a leaning side** the plane lies
+  on the face, and is found lying there: an end of a partial turn is the profile's plane or it
+  turned as far as the solid goes, a drafted side leans off the normal into the material, a face
+  family's end is the plane its section stands in there (`family::cap`).  Refused, the cause said:
+  an end of a whole turn, a drafted side either side of the face's plane or over a round edge, a
+  prism's side over a spline and a family's wall.
+  A plane dropped from a plane states `P distance(d) v` and is sized as an
   extrusion is (`LiveExtent` kind `offset`, `workspace::offset_handle`/`offset_at`; previewed by
   the constraint's number and a solve, written once by `set_dimension`).  `tests/face_sets.rs`
   and `tests/edit_datums.rs` are the gates.

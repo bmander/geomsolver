@@ -124,7 +124,7 @@ fn a_placed_operands_faces_are_named_as_its_body_names_them() {
     let body = BodyFaces::read(&e.sketch, pad).unwrap();
     let names = |path: &[&str]| body.faces(&FaceRef {
         solid: pad as u32,
-        path: path.iter().map(|s| s.to_string()).collect(),
+        path: gcs_core::model::Named::Path(path.iter().map(|s| s.to_string()).collect()),
         surface: false,
         smooth: false,
     });

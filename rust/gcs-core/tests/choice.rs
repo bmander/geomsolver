@@ -64,8 +64,8 @@ fn an_if_takes_a_condition_and_two_numbers() {
         ("if(n > 2, 1)", "`if` takes a condition and two numbers"),
         ("if(n > 2, 1, 2, 3)", "`if` takes a condition and two numbers"),
         ("if(n > 2)", "`if` takes a condition and two numbers"),
-        ("if(a in B, 1, 2)", "decided by a `when`"),
-        ("if(a meets b, 1, 2)", "decided by a `when`"),
+        ("if(a in B, 1, 2)", "is a set of faces' condition"),
+        ("if(a meets b, 1, 2)", "is a set of faces' condition"),
     ] {
         let e = parse(text).unwrap_err();
         assert!(e.contains(words), "{text}: {e}");
