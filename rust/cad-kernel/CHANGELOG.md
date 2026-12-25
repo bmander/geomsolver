@@ -303,6 +303,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   tolerance or a few off the one through its edges' middles was refused.
 - An edge ending where another edge touches a surface has for its tolerance how far the touch stands off:
   a cube's sides cut by a torus touching its edges were built, and failed `Brep::check`.
+- A crease that closes on one face beside a tangent seam, a boss's foot or a
+  hole's mouth by a plate's rounded edge, is rounded where the ball reaches
+  over the seam and where the crease touches it: both were refused. So is a
+  drum's rim over a hole in its top, as if it were rounded and then bored.
+- A run most of the way round a closed crease, its two ends nearer one another
+  than a cut reaches, is cut between them: either end's cut took the other's.
 
 ## [0.42.2] - 2026-12-22
 
