@@ -1,4 +1,4 @@
-//! **A union joined after the cuts, filling one** (#993, W123): a term that reads the body's own
+//! **A union joined after the cuts, filling one** (#993, W124): a term that reads the body's own
 //! faces acts on the body the others make (`faces::stratum`, rounds.md), so `raised union part`,
 //! `raised` drawn over `part.low.near`, is joined after `drill cut part` has cut — and where the
 //! two share space, the hole is filled there.  Drawn over `low.near`, it is cut like the rest.

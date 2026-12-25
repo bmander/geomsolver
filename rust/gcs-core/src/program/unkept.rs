@@ -68,7 +68,7 @@ pub(super) fn unions(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
 }
 
 /// Each union joined after its body's cuts, reading the body's own faces, that fills what one takes
-/// (W123, #993, `solid::refilled`), at the statement that wrote it.
+/// (W124, #993, `solid::refilled`), at the statement that wrote it.
 pub(super) fn refilled(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag> {
     let mut out = Vec::new();
     for body in 0..sk.solids.len() {
@@ -81,7 +81,7 @@ pub(super) fn refilled(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Dia
                 {cuts} {is} cut, and fills some of what {them}: draw it over the faces of a solid \
                 `{b}` is made of, and it is cut too");
             let (span, stmt, message) = place.said(Some(site), message);
-            out.push(Diag::new(Code::W123, span, stmt, message));
+            out.push(Diag::new(Code::W124, span, stmt, message));
         }
     }
     out

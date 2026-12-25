@@ -2739,7 +2739,7 @@ body's are (`body.bore.hole`).
   read from `low.near`, or from `bracket.faces` on a body a file gives, is joined with the other
   terms and cut like them. One read from `part.low.near` or `part.faces` acts on the body the others
   make, so it is joined **after every cut**, as a round is, and fills what a cut took where they
-  meet: `` warning[W123]: `raised` is drawn over `part`'s own faces, so it is joined after `drill`
+  meet: `` warning[W124]: `raised` is drawn over `part`'s own faces, so it is joined after `drill`
   is cut, and fills some of what it takes `` (0.345). One that reads the cut's own faces
   (`p not in part.drill.hole.side`) fills it by what it says, and is not warned of. `part.faces` is
   for what is rounded.
@@ -2879,7 +2879,7 @@ document's root:
   ```
 
   To draw something over a face, and not round it, choose it of the file's body, `a in bracket.faces`:
-  what is drawn over `part.faces` is joined after every cut (W123, *Bodies*).
+  what is drawn over `part.faces` is joined after every cut (W124, *Bodies*).
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
   far off the nearest is; one on an edge is on both its faces. Name the face itself: `p in a.side`

@@ -16,7 +16,7 @@ stratum** (F6): a body's terms that read its faces (`faces::readers_of`: a regio
 body standing on one, [0.198], [sets.md](sets.md)'s shell) are left out of the
 boundary they read and applied last by the field (`document.rs`: fills, then cuts). A **union** among
 them that no entry recognises (`lowering::face_name`), and that reads none of a cut's faces, is
-**W123** at its statement where it shares material with that cut (`solid::refilled`, #993): the order
+**W124** at its statement where it shares material with that cut (`solid::refilled`, #993): the order
 is the rule and is kept, and `raised union part` over `part.low.near` fills the hole `drill cut part`
 made, where over `low.near` it is cut too. Settled by a vertex or an edge's middle of one inside the
 other, or by the arrangement of the two alone, and asked where a document's warnings are said (`solventc`,

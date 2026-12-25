@@ -1,5 +1,5 @@
 //! A union drawn over its body's own faces is joined after the cuts (rounds.md), so it fills what
-//! one of them takes where the two meet, and the statement that wrote it is told so (#993, W123).
+//! one of them takes where the two meet, and the statement that wrote it is told so (#993, W124).
 //! The body is as the rule makes it.  One drawn over the faces of what the body is made of is cut
 //! too; one that reads the cut's own faces fills it by what it says, and a round's fill is the
 //! edge's: neither is said, nor one clear of every cut.
@@ -15,12 +15,12 @@ const BLOCK: &str = "unit mm\nuse std\nuse std.solids (cut, union)\nuse std.roun
     low := solid(std.solids.Prism(face(south, east, north, west), from: 0mm, to: 10mm))\n\
     drill := solid(std.solids.Prism(face(hole), from: 0mm, to: 30mm))\npart := solid(low)\n";
 
-/// What W123 says of the document, and `part`'s volume.
+/// What W124 says of the document, and `part`'s volume.
 fn said(tail: &str) -> (Vec<String>, f64) {
     let mut e = crate::common::build(&format!("{BLOCK}{tail}"));
     solve(&mut e.sketch, SolveOpts::default());
     let of = program::solid_diagnostics(&e.sketch, &e.map, &e.program).into_iter()
-        .filter(|d| d.code == Code::W123).map(|d| d.message).collect();
+        .filter(|d| d.code == Code::W124).map(|d| d.message).collect();
     let part = e.sketch.solid_called("part").expect("a part");
     let x = e.sketch.exact_solid(part).unwrap_or_else(|m| panic!("the part builds: {m}"));
     (of, gcs_core::brep::props::volume(&x.brep))
@@ -79,7 +79,7 @@ fn no_warning_is_said_where_only_errors_are_asked() {
     let mut e = crate::common::build(&format!("{BLOCK}{}", raised("part.low", true)));
     solve(&mut e.sketch, SolveOpts::default());
     let all = program::solid_diagnostics(&e.sketch, &e.map, &e.program);
-    assert!(all.iter().any(|d| d.code == Code::W123));
+    assert!(all.iter().any(|d| d.code == Code::W124));
     let codes: Vec<&str> = program::solid_errors(&e.sketch, &e.map, &e.program).iter().map(|d| d.code.as_str()).collect();
     assert_eq!(codes, Vec::<&str>::new());
 }

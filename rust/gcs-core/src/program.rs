@@ -74,7 +74,7 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
 }
 
 /// The errors of `solid_diagnostics`, for a caller that says no warning: what only a warning would
-/// come of — a Boolean of a body's members, or of a union and a cut (W119, W123) — is not asked.
+/// come of — a Boolean of a body's members, or of a union and a cut (W119, W124) — is not asked.
 pub fn solid_errors(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
     let mut said = solids_said(sk, map, p, false);
     said.retain(|d| d.severity() == Severity::Error);
