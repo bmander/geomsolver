@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An edge starting a hair outside the sheet it bounds is measured along the
+  sheet's border until its foot moves: two pieces of a face cut there
+  measured more than the face, and a cut body's parts more than the body.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
