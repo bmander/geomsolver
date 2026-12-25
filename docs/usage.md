@@ -150,7 +150,8 @@ with the statement that emptied it (`` `body` (part.sv:16:1) is empty: `q common
 material ``), a cutter's too, which would have cut nothing, and so is each that does not build. The
 exit is 1 where there is one; `build` in `--json`.
 
-`--parts` (#940) prints a cut list: each part — the objects of one binding one part, and objects
+`--parts` (#940) prints a cut list: each part — the objects of one binding one part, the copies of
+one solid that a motion carries (`one.body at(under: lift) 7deg * i`) one part, and objects
 called alike in their components with one box and one volume one part too — how many there are,
 the box it is cut from (its length, width and thickness in the document's unit, square to its own
 faces however it stands, so a rafter pitched at 25° is its board's length) and the objects that
@@ -166,10 +167,33 @@ are it; `cutList` in `--json`:
 for a CAD system to open as an assembly. Each object is a part. A sub-assembly is made for each
 step of the objects' names, so `wheel.hub` is `hub` inside `wheel`. Objects of one binding (closed
 instances of one definition with the same arguments, or the copies of a `ring`) are one part,
-built once and placed where each instance stands. A part a closed instance makes is written in
+built once and placed where each instance stands, and so are the copies of one solid that a motion
+carries (`one.body at(under: lift) 7deg * i`). A part a closed instance makes is written in
 its instance's frame. A mirrored instance is a part of its own. `--solid NAME` after it narrows
 the file to the objects under that name. The core's kernel writes it; `--kernel occt` writes one
 solid at a time.
+
+`solventc --diff OLD.step NEW.step` (#1056) says what differs between two STEP files, each a part or
+an assembly, from this program or another: whether a rewrite of a model still makes the same thing.
+
+```
+bodies: 41 the same, 1 moved, 1 reshaped, 1 missing (mm)
+  moved left.wheel: by (0, 12, 0), turned 5°
+  reshaped deck: volume 81200 mm³, was 81350
+  missing right.bracket: at (30, -14, 6), volume 912 mm³
+```
+
+* Two bodies are the same where they are one set of points to a micron, however their faces are
+  split and whichever part of the file they are written as.
+* Bodies are paired by name, then by place. One where it stood under another name is `renamed`;
+  one of the same name and shape elsewhere is `moved`, by how far its centre of mass went and the
+  least angle that turns it so; one of the same name and another shape, a reflection included, is
+  `reshaped`; the rest are `missing` from the new file or `extra` in it. An assembly's body is
+  named by the uses it is within (`left.wheel`).
+* What a file holds beside its solids (loose surfaces, annotation) is not compared, and is listed.
+  A file with a solid the reader does not read is refused, naming it.
+* It exits `0` where nothing differs, `1` where something does and `2` where a file could not be
+  read, as `diff` does. `--json` gives the same as JSON.
 
 `--flat DIR` (#1393) writes each part cut from sheet as its exact flat outline, for a laser, a
 waterjet or a router: one DXF file a part in `DIR`, which is made if it is not there.

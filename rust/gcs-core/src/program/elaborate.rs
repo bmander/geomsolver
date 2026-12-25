@@ -302,6 +302,7 @@ fn expand(
     cx.map.unread = std::mem::take(&mut expansion.unread);
     cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
+    cx.map.sets = std::mem::take(&mut expansion.sets);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
     cx.map.instances = expansion.instances.iter().filter(|i| !i.drawn || !i.path.is_empty())
@@ -1167,6 +1168,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
     super::set_uses::settle(&mut cx);
+    super::set_uses::start_contacts(&mut cx);
 
     // Roles follow creation provenance, including unnamed children. Referenced geometry
     // belongs to its own declaration, even when a construction component borrows it.

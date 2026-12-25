@@ -123,3 +123,26 @@ pub fn reading(text: &str) -> Result<Reading,Refusal> {
     }).collect::<Result<_,_>>()?;
     Ok(Reading {solids,beside:shapes.beside})
 }
+
+/// **An assembly read** (#1056): each solid the file gives once, in its own representation's space,
+/// and each place its product structure stands one.
+#[derive(Clone,Debug)]
+pub struct Assembly { pub parts: Vec<Given>,pub components: Vec<Component>,pub beside: Vec<Beside> }
+
+/// A solid of an assembly where it stands: which (of `Assembly::parts`), what the assembly calls it
+/// (`wheel.hub`, the uses it is within before it), and the motion, in millimetres, standing it in
+/// the assembly's space.
+#[derive(Clone,Debug,PartialEq)]
+pub struct Component { pub part: usize,pub name: String,pub motion: super::geom::Rigid }
+
+/// `text` read as an assembly (`context::structure`), a file of one product an assembly of its own
+/// solids; refused where `read` would refuse a solid, or where the structure does not say where one
+/// stands.
+pub fn assembly(text: &str) -> Result<Assembly,Refusal> {
+    let file = context::parse(text)?;
+    let s = context::structure(&file)?;
+    if s.solids.is_empty() { return Err(Refusal::new(Why::Empty,None,"the file represents no solid")) }
+    let parts = crate::util::par::indices(s.solids.len(),|k| topology::sound_solid(&file,&s.solids[k])).into_iter().collect::<Result<_,_>>()?;
+    let components = s.stands.into_iter().map(|c| Component {part:c.solid,name:c.name,motion:c.motion}).collect();
+    Ok(Assembly {parts,components,beside:s.beside})
+}
