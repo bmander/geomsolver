@@ -176,13 +176,20 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   at the size it has with the same arrow and number, and closed by a press elsewhere.  The splice
   is `set_sweep`'s or `set_turn`'s, tried first, so what the core would refuse to rewrite is said
   before anything is dragged; its first size is an undo step of its own, and one left at the size
-  it had keeps its text, an expression included.  A closed part's object opens the part instead.
+  it had keeps its text, an expression included.  An extrusion whose ends no one thickness says
+  (`from: -5, to: 2`) opens at the end the click is nearer (`workspace::prism_end_at`, `LiveExtent`
+  kind `end`): that end alone is dragged (`Sketch::set_prism_end`, never onto the other or past it)
+  and written (`set_sweep` given one end), the other keeping its text.  A turn that starts off its
+  face (`from: 10deg, to: 60deg`) opens so too (`workspace::turn_end_at`, the nearer round its axis;
+  kind `turn-end`; `Sketch::set_turn_end`, `edit::set_turn_end`), and one whose end is then written
+  at its face goes on by the one number it has.  A closed part's object opens the part instead.
 - **Revolve** (#162 F3): `Revolution`'s `about:` takes an **axis** lying in the face's plane as well
   as a line drawn there (`SolidDef::Revolve::axis` an `EntRef`; every reader goes through
   `Sketch::revolve_axis`, the axis in the profile plane's coordinates, `None` off the plane, within
-  `AXIS_IN_PLANE`).  `build_solid` refuses E081 only what it can judge (`axis_may_lie_in`: the
-  plane's own axes pass; an axis and plane wholly held are read now); one the solve places is
-  refused where evaluated.  The `revolve` tool (`q`) washes a region; its click waits
+  `AXIS_IN_PLANE`).  `build_solid` judges only what it can (`axis_may_lie_in`: the plane's own axes
+  pass; an axis and plane wholly held are read now).  A line or an axis off the plane makes the
+  region the set says ([0.341], sets.md), and one held square to it is E081 (`square_to`); one the
+  solve places is judged where evaluated.  The `revolve` tool (`q`) washes a region; its click waits
   (`SketchView.pendingRevolve`) for a click on a line or axis (lit under the pointer), or takes one
   already selected, and writes face, `solid(std.solids.Revolution(f, about: …))` (a whole turn) and
   with a body `union` (⌥ `cut`) as one splice (`edit::revolve`, shared with `extrude` by
@@ -958,12 +965,18 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `web/src/test/shown.test.ts`.
 - **An assembly opens on its parts** (#679; `hidden.ts`): a *part* is an instance that makes an
   object, at any depth — the core's outline marks it (`outline::Node::part`, the row's `part`;
-  `an_instance_that_makes_an_object_is_a_part`) — and **what a closed part makes, other than its
+  `an_instance_that_makes_an_object_is_a_part`), or that an object made outside it **is made of**
+  (#668): one making a set the object's set reads, however deep (`SourceMap::made_of`, noted where
+  the walk applies a set at a solid's point), a face it is swept from or reads, or a solid it has
+  as an operand (`outline::made_of`; `an_instance_an_object_outside_is_made_of_is_a_part`,
+  `a_wheel_the_root_grinds_a_drill_with_is_a_part`).  An instance no object reads stays drawn, and
+  so does one giving an object only a point, a line or a plane: a layout is the assembly's own.
+  And **what a closed part makes, other than its
   objects, is not drawn** — its planes, axes, sketches, points, fixed marks and callouts — told the
-  core as hidden is.  The line is *made inside the instance*, not Onshape's *used by an object*:
-  what the root draws is the assembly's own layout and is drawn, a profile the root makes a solid of
-  included, and a document with no part opens as it always did.  **Opening a part** — a double-click
-  on its object (`hidden.partToOpen`; a double-click on the part open, or on an object the root
+  core as hidden is.  The line is still *made inside an instance*, not Onshape's *used by an
+  object*: what the root itself draws is the assembly's own layout and is drawn, a profile the root
+  makes a solid of included, and a document with no part opens as it always did.  **Opening a
+  part** — a double-click on its object (`hidden.partToOpen`; a double-click on the part open, or on an object the root
   made, draws on its face as before), *Open* on its right-click menu or the `open` on its outline
   row, or selecting one of its members' rows — draws its insides and only its own (a part inside it
   stays closed), and **dims the rest of the assembly** rather than hiding it (`DIMMED`: the box's
@@ -973,7 +986,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   and shown by its eye it is drawn (`SketchView.shownRows`, which Inside parts turned on or off lets
   go); View ▸ Show ▸ Inside parts draws every part's insides.  **Shown on its parts**
   (`Sketch::on_parts`), the datums left are drawn small and quiet: a pane is the box of what is
-  shown on it, no narrower than half the objects' largest side (`overview::panes`, `PART_DATUM`)
+  shown on it, no narrower than half the objects' largest side (`overview::panes`, `PART_DATUM`;
+  half the whole drawing's before the first object is built, `drawn_side`, #668)
   rather than the workspace, an axis reaches as far, the box draws them faint (`QUIET`) and labels
   each pane with its plane's name.  Gates:
   `an_assembly_on_its_parts_draws_its_datums_the_size_of_its_objects` (`tests/workspace.rs`) and

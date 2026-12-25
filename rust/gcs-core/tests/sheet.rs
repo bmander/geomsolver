@@ -11,7 +11,8 @@
 
 use gcs_core::callout;
 use gcs_core::program::{elaborate, Elaborated};
-use crate::common::parse_legacy as parse;
+use crate::common::parse;
+use crate::common::pictures::dimensions;
 
 /// Elaborated **and solved** — which is not a convenience here but the point: a generated
 /// dimension is a reading of the drawing, so it says what the geometry came to and not what a
@@ -70,7 +71,8 @@ fn made(e: &Elaborated, unit: f64) -> Vec<callout::Callout> {
 
 #[test]
 fn a_sheet_can_ask_for_its_own_dimensions() {
-    let e = read(&format!("{PART}dimensions(body) in std.front\n"));
+    let mut e = read(PART);
+    dimensions(&mut e, "body", "std.front");
     let cs = made(&e, 0.05);
     let texts: Vec<&str> = cs.iter().map(|c| c.text.as_str()).collect();
     // the two extents, and the hole this view sees square on
@@ -84,7 +86,8 @@ fn a_sheet_can_ask_for_its_own_dimensions() {
 fn a_view_dimensions_what_that_view_sees() {
     // the side view sees the part's depth, and sees the bore edge-on — so it says 40 × 30 and
     // does not invent a diameter for a circle that is not a circle from there
-    let e = read(&format!("{PART}dimensions(body) in std.side\n"));
+    let mut e = read(PART);
+    dimensions(&mut e, "body", "std.side");
     let cs = made(&e, 0.05);
     let texts: Vec<&str> = cs.iter().map(|c| c.text.as_str()).collect();
     assert!(texts.contains(&"40") && texts.contains(&"30"), "the side view's own two: {texts:?}");
@@ -95,7 +98,8 @@ fn a_view_dimensions_what_that_view_sees() {
 fn nothing_is_placed_by_hand_and_nothing_lands_on_the_part() {
     // **the engine that already lays out every stated dimension lays these out too**, which is
     // the whole of "never placed by the LLM": an extent stands off the outline it measures
-    let e = read(&format!("{PART}dimensions(body) in std.front\n"));
+    let mut e = read(PART);
+    dimensions(&mut e, "body", "std.front");
     let cs = made(&e, 0.05);
     let (x0, y0, x1, y1) = e.sketch.drawn_bounds();
     for c in &cs {
@@ -114,7 +118,8 @@ fn a_generated_dimension_is_a_reading_and_not_a_statement() {
     // it adds no equation, no unknown and no freedom — the property that makes a sheet a
     // *report* rather than a second document to keep in step
     let plain = read(PART);
-    let sheet = read(&format!("{PART}dimensions(body) in std.front\n"));
+    let mut sheet = read(PART);
+    dimensions(&mut sheet, "body", "std.front");
     assert_eq!(plain.sketch.params.len(), sheet.sketch.params.len());
     assert_eq!(plain.sketch.constraints.len(), sheet.sketch.constraints.len());
     // its id is past any constraint, so a front end resolving one back to a statement finds
@@ -129,7 +134,8 @@ fn the_sheet_follows_the_drawing() {
     // an edit to the design moves the generated dimensions, because they were never numbers
     // anybody wrote down
     let wider = PART.replace("a distance(60) b", "a distance(75) b");
-    let e = read(&format!("{wider}dimensions(body) in std.front\n"));
+    let mut e = read(&wider);
+    dimensions(&mut e, "body", "std.front");
     let texts: Vec<String> = made(&e, 0.05).into_iter().map(|c| c.text).collect();
     assert!(texts.iter().any(|t| t == "75"), "the sheet says what the part is: {texts:?}");
 }

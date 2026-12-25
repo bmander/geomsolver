@@ -15,6 +15,14 @@ use crate::solid::export::{AtStage,ExportRefusal,Stage,Tolerance};
 /// Whether every sweep of the body was admitted to the planar class.
 pub fn all(prepared: &Prepared) -> bool { prepared.classes.iter().all(|c| matches!(c,Class::Planar(_))) }
 
+/// `tool`, one surface over many faces of its cutter, named by the cut alone that places it
+/// (`cad::SweptCut::key`): no face of it says which of the cutter's made it, which what names one
+/// of them is told (`BodyFaces::unnamed_over`), as it could not be of a face with no name at all.
+pub(super) fn unparted(mut tool: Brep,key: &str) -> Brep {
+    tool.rename_faces(|_,name| *name = crate::brep::topo::FaceOrigin::under(key,""));
+    tool
+}
+
 /// The body: its blank kept in common with each planar sweep's envelope prism, at each placement.
 pub fn cut(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,tolerance: Option<Tolerance>,say: &Say) -> Result<Brep,ExportRefusal> {
     let scale = prepared.field.scale();
@@ -32,7 +40,7 @@ pub fn cut(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,tol
             env.pieces.len(),clock.elapsed()));
         (say.mark)(Stage::Reach);
         for c in recipe.sweeps.iter().filter(|c| c.swept == swept) {
-            let placed = prism.moved(&super::sector::placed(c.pose,scale));
+            let placed = unparted(prism.moved(&super::sector::placed(c.pose,scale)),&c.key);
             solid = crate::brep::boolean::combined(&solid,&placed,Op::Common,0.)
                 .map_err(|e| ExportRefusal::at(Stage::Split,format!("`{}`: kept within `{}`'s envelope: {e}",sk.solids[body].name,sk.solids[swept].name)))?;
         }

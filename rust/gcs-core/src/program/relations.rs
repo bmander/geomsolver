@@ -7,11 +7,12 @@ use super::regions::{
     ends_term, face_term, probe_of, region_term, settled_number, term_name, term_number,
     written_number,
 };
+use super::motions::Seen;
 use super::{Code, Diag, Elab, SourceMap};
 use crate::constraints::{seed_omitted_named, Arg as CArg, CKind, Constraint, SpecKind};
 use crate::ir::{PathStep, Relation, ResolvedRelation, Statement as Stmt};
 use crate::model::{entity_name, EntKind, EntRef, Sketch, Toward};
-use crate::syntax::{Arg, Ref, RelationForm, Span, StmtId};
+use crate::syntax::{Arg, Name, Ref, RelationForm, Seg, Span, StmtId};
 use std::collections::BTreeSet;
 use crate::fmath::Det;
 use crate::{expr, io};
@@ -186,6 +187,20 @@ pub(crate) fn settle(
         along.args.retain(|a| !matches!(a, crate::syntax::OpArg::Named(n, _) if n.text == "at"));
         return Ok((kind, along.assemble(kind)?));
     }
+    // two rounds touching at an arc's own end (#952): the row reads a point, and the end's word is
+    // that point of the arc written first
+    if kind == CKind::TangentCirclesAt {
+        let mut at = w.clone();
+        for a in &mut at.args {
+            let crate::syntax::OpArg::Named(n, v) = a else { continue };
+            if let (true, Arg::Word(end)) = (n.text == "at", &*v) {
+                let mut point = w.ops[0].clone();
+                point.path.push(Seg::Field(Name { text: end.clone(), span: n.span }));
+                *v = Arg::Ref(point);
+            }
+        }
+        return Ok((kind, at.assemble(kind)?));
+    }
     // what a contact holding a point there reads of its place is its frame, a rate of it (#365):
     // the tangent of a curve its rate along the line, written as the tangent it is; a surface's
     // normal (`perpendicular`), a plane or a line touching it (`tangent`), its section's circle
@@ -318,6 +333,29 @@ fn say_once(diags: &mut Vec<Diag>, span: Span, stmt: StmtId, message: String) {
     if !diags.iter().any(|d| d.span == span && d.message == message) {
         diags.push(Diag::within(Code::E040, span, stmt, message));
     }
+}
+
+/// **An instance named where a set or an entity is wanted** (#49, item 6): it stands for no solid
+/// of its own, so the refusal names the ones it holds, `x.body` first where it has one.
+fn whole_instance(cx: &Elab<'_>, o: &Ref) -> Option<String> {
+    let name = &o.root.text;
+    if !o.path.is_empty() || cx.res.lookup(o).is_some()
+        || !cx.map.instances.iter().any(|i| i.prefix.strip_suffix('.') == Some(name)) {
+        return None;
+    }
+    let mut solids = cx.res.solids_in(name);
+    if let Some(body) = solids.iter().position(|s| s == "body") {
+        solids = vec![solids.swap_remove(body)];
+    }
+    let named = |s: &String| format!("`{name}.{s}`");
+    Some(match &solids[..] {
+        [] => format!("`{name}` is an instance of a component, which is no point, set or solid \
+                       itself: name what is meant in it, `{name}.NAME`"),
+        [one] => format!("`{name}` is an instance of a component, not a solid: its solid is \
+                          {}", named(one)),
+        many => format!("`{name}` is an instance of a component, not a solid: name one of its \
+                         solids, {}", many.iter().take(4).map(named).collect::<Vec<_>>().join(", ")),
+    })
 }
 
 /// A relation stated: settled into a constraint and added to the sketch, its id returned — or
@@ -468,7 +506,19 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
                 let here = st.span.lo <= o.span.lo && o.span.hi <= st.span.hi;
                 Some((if here { o.span } else { st.span }, m))
             }));
-            let (span, message) = past.unwrap_or(why);
+            let whole = || r.form.written().and_then(|w| w.ops.iter().find_map(|o| {
+                let here = st.span.lo <= o.span.lo && o.span.hi <= st.span.hi;
+                Some((if here { o.span } else { st.span }, whole_instance(cx, o)?))
+            }));
+            let named = past.is_none().then(whole).flatten();
+            if named.is_some() {
+                // the set it was asked of is refused with it, said once
+                let points = r.form.written().into_iter().flat_map(|w| &w.ops)
+                    .filter_map(|o| cx.res.entity(&cx.sk, o)).filter(|e| e.kind == EntKind::Point);
+                let probes = points.map(|e| e.i()).collect::<Vec<_>>();
+                cx.probes.refused.extend(probes);
+            }
+            let (span, message) = past.or(named).unwrap_or(why);
             cx.diags.push(Diag::within(Code::E040, span, st.id, message));
             return None;
         }
@@ -618,8 +668,9 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     let sole = super::motions::sole(&cx.sk, &cx.map, st);
     let read = match slid {
         Some(_) => super::motions::slide(&mut cx.sk, &cx.res, under_ref),
-        None => super::motions::reading(&mut cx.sk, &cx.res, under_ref, seen_ref.as_ref(),
-                                        sole.as_deref()),
+        None if drawn_in.is_some() => super::motions::at_value(&mut cx.sk, &cx.res, under_ref),
+        None => super::motions::reading(&mut cx.sk, &cx.res, under_ref,
+                                        Seen::from(seen_ref.as_ref()), sole.as_deref()),
     };
     let m = match read {
         Ok(m) => m,
@@ -722,12 +773,12 @@ fn riding_point(cx: &mut Elab<'_>, r: &Relation, w: &crate::syntax::Written, see
     }
     let sk = &mut cx.sk;
     let m = (|| {
-        let s = super::motions::carried(sk, &source)?;
+        let s = super::motions::carried(sk, &cx.res, &source)?;
         let o = match seen_ref {
             Some(g) => super::motions::frame_motion(sk, &cx.res, g, None)?,
-            None => super::motions::carried(sk, &observer)?,
+            None => super::motions::carried(sk, &cx.res, &observer)?,
         };
-        Ok::<_, String>(super::motions::seen(sk, s, o))
+        Ok::<_, String>(super::motions::seen_by(sk, s, o))
     })();
     let m = match m {
         Ok(Some(m)) => m,
@@ -877,7 +928,7 @@ fn traced_contact(cx: &Elab<'_>, kind: CKind, args: &mut Vec<CArg>, left_out: &m
 }
 
 /// `shape` a term of a region solid, held where it is at most nothing.
-fn held(shape: crate::model::RegionShape) -> crate::model::RegionTerm {
+pub(super) fn held(shape: crate::model::RegionShape) -> crate::model::RegionTerm {
     crate::model::RegionTerm::new(shape, crate::syntax::Cmp::Le,
                                   crate::model::TermNumber::stated(0.0))
 }
@@ -945,8 +996,17 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept, st: &Stmt)
         return Err((None, format!("`({}, {})` is no interval of angles stated: a roll's ends are \
                                    numbers no unknown reads", lo.0, hi.0)));
     };
-    let sole = super::motions::sole(&cx.sk, &cx.map, st);
-    let m = super::motions::reading(&mut cx.sk, &cx.res, under, seen.as_ref(), sole.as_deref())
+    // over the declared parameter where the interval's roll is that one, and not where it is the
+    // set's own (`some r in (a, b)`), which moves nothing of the drawing
+    let sole = super::motions::sole(&cx.sk, &cx.map, st)
+        .filter(|o| o.rsplit('.').next() == Some(key.text.as_str()));
+    // the set's solid may stand in a moving frame's block, which sees the face swept (#398 E)
+    let seen = match (seen, cx.probes.seen.get(&point.i())) {
+        (_, Some(Err(why))) => return Err((Some(x.span), why.clone())),
+        (None, Some(Ok(block))) => Seen { by: Some(block), block: true },
+        _ => Seen::from(seen.as_ref()),
+    };
+    let m = super::motions::reading(&mut cx.sk, &cx.res, under, seen, sole.as_deref())
         .map_err(|message| (Some(under.span), message))?;
     let shape = crate::model::RegionShape::Swept { motion: m as u32, roll: [a, b],
                                                    face: face.i() as u32 };

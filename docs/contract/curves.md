@@ -401,7 +401,11 @@ radius, converging in the pieces, and past the waist's radius of curvature refus
 the pieces and on twice them; and
 `helical_contact.sv` (D5), a contact line marched by its sliding on a member's flank, stated as the
 rate of the contact carried back by the member's turn (`rate(X over phi) perpendicular NL`, no
-observer on a rate), its line and its flank to the closed forms at 1e-11 on 2 and on 16 pieces.  A
+observer on a rate), its line and its flank to the closed forms at 1e-11 on 2 and on 16 pieces, and
+`spherical_contact.sv`, the same with the shafts meeting, its flank the spherical involute. An
+integrated curve bounds a face as any curve does: a plate with the clothoid for an edge is built,
+written to STEP and read back at the spiral's own area, its material field the distance to the wall
+(`a_plate_with_a_transition_for_an_edge_is_built_and_exported`).  A
 fold is refused *early*, by the march's own error, and twice the
 pieces do not always bring it nearer: where a front closes on a point or a concave waist the place
 is not monotone in the pieces (the antipode 78.06 / 78.25 / 78.17 on 16 / 32 / 64, the waist
@@ -690,6 +694,19 @@ curve has its Jacobian in the profile's columns against central differences; and
   it, and `substitute` writes the name into dimensions (`expr::Free`).  The curve's anchor
   follows it: `CurveE::home` is `Home::Free(name)`, read by `Sketch::curve_home`, since the
   unknown is allocated after the curve is built.
+- **A body is written over a run as the call gives it** (#339 D6, `program::curves::Run`): a `path`
+  formal is the line, arc or spline given, and a spline as wide as it is.  What its kind alone does
+  not say — which way an arc runs (`Sketch::arc_runs`), a spline's knots and weights — is compiled
+  in, so it is part of the definition's name past its `CurveDef::key` (`over_runs`;
+  `CurveDef::renamed` keeps it when a paste renames the component): two runs share a definition only
+  where they are alike.  An arc is told which way it runs after the curves are built, and drawn from
+  its other end, so `curves::over_turned_arcs` gives each curve over one the definition that reads
+  it so, after `arcs_in_space` and again after the rounds.  A point at a place on a spline is a row
+  over the **whole** spline (`traced::RowKind::Spline`, two coordinates a point here, three in
+  space), since the place runs through its spans; a contact on the sheet reads the one span it is
+  on.  A named chain is refused by name (E040), and so is what is wider than `tape::MAX_VARS`
+  (E103).  Gates: `traced_rates::a_tow_runs_along_a_line_an_arc_or_a_spline`,
+  `a_tow_moves_with_the_run_it_is_written_over`, `curvedef::a_curve_over_a_spline_is_as_wide_as_it`.
 - A **locus** (`locus.rs`) is what a traced point is: the curve is wherever the body's
   constraints put `p`.  The body is lowered once (`program::compile_trace`) through a scratch
   sketch and `Constraint::params_on` — never a second column mapping — into static-kernel rows

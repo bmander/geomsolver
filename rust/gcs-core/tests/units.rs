@@ -11,7 +11,7 @@ use gcs_core::graft;
 use gcs_core::io;
 use gcs_core::model::Sketch;
 use gcs_core::program::elaborate;
-use crate::common::parse_legacy as parse;
+use crate::common::parse;
 use gcs_core::style::Presented;
 use gcs_core::units::{Dim, Units};
 
@@ -323,10 +323,9 @@ fn a_unit_line_says_what_it_will_not_take() {
 /// round trip that dropped either would come back a different document.
 #[test]
 fn a_printed_model_keeps_units_and_omits_the_sheet() {
-    let sk = read(&format!(
-        "unit in\nstyle .construction {{ dash: 2 2 }}\n{PAIR}a distance(2) b\n"
-    ))
-    .expect("elaborates");
+    let mut sk = read(&format!("unit in\n{PAIR}a distance(2) b\n")).expect("elaborates");
+    let dashed = gcs_core::style::Style { dash: Some(vec![2.0, 2.0]), ..Default::default() };
+    sk.set_sheet([("construction".to_string(), dashed)].into());
     let mut p = gcs_core::program::to_program(&sk);
     let text = gcs_core::syntax::render_flat(&mut p).unwrap().to_string();
     assert!(text.contains("unit in"), "{text}");
@@ -432,8 +431,9 @@ fn a_paste_converts_the_lengths_that_are_not_arguments() {
 /// A placement is two world lengths, so it converts with the figure it annotates.
 #[test]
 fn a_paste_converts_a_placement() {
-    let inches =
-        read(&format!("unit in\n{PAIR}a distance(2) b at (3, 1)\n")).expect("elaborates");
+    let mut inches = read(&format!("unit in\n{PAIR}a distance(2) b\n")).expect("elaborates");
+    let id = inches.user_constraints()[0].id;
+    inches.placements.insert(id, (3.0, 1.0));
     let clip = graft::copy(&inches, &inches.primitives());
     assert_eq!(clip.placements.len(), 1, "the placement came along");
 
@@ -521,7 +521,7 @@ fn a_unit_is_stated_once_and_only_in_the_root() {
 #[test]
 fn a_slot_mismatch_is_an_error_and_a_free_name_is_not() {
     let diag = |src: &str| -> Vec<(String, String)> {
-        let (prog, errs) = crate::common::parse_legacy(src);
+        let (prog, errs) = crate::common::parse(src);
         assert!(errs.is_empty(), "{errs:?}");
         let e = gcs_core::program::elaborate(&prog);
         e.diags.iter().map(|d| (d.code.as_str().to_string(), d.message.clone())).collect()

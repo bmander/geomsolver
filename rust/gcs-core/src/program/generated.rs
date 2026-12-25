@@ -165,7 +165,8 @@ fn program_signed(sk: &Sketch, m: usize, inverse: bool, p: &mut Program, depth: 
 
 /// The curve a tool of the sheet cuts under motion `motion`, over the rolls and on the side the
 /// envelope's declaration `d` states.
-fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize) -> Result<CurveE, String> {
+pub(super) fn profile(sk: &mut Sketch, d: &Decl, tool: EntRef, motion: usize)
+    -> Result<CurveE, String> {
     let kind = tool_of(sk, tool)?;
     let span = d.angular_span.as_ref().ok_or("an envelope runs over an interval of the roll")?;
     let (from, to) = (super::bound_angle(sk, &span.from, "envelope roll")?,
@@ -335,9 +336,15 @@ pub(super) fn planar_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut So
             Some([Kid::Ref(r)]) => Some(r),
             _ => None,
         };
-        let built = super::motions::reading_of(sk, res, Some(tool), under, d.seen_from.as_ref(),
-            super::motions::declared_of(d)).and_then(|m| profile(sk, d, tool, m));
-        let rides = observer_path(sk, res, d);
+        let seen = super::motions::seen(sk, res, d);
+        let rides = seen.as_ref().ok().and_then(|s| observer_path(sk, res, *s));
+        let under = seen.and_then(|seen| super::motions::reading_of(sk, res, Some(tool), under,
+            seen, super::motions::declared_of(d)));
+        let built = under.and_then(|m| {
+            let cv = profile(sk, d, tool, m)?;
+            res.profiles.insert(sk.curves.len(), (tool, m));
+            Ok(cv)
+        });
         bind(sk, res, map, st, d, built, diags);
         ride_on(sk, res, d, rides);
     }
@@ -345,8 +352,9 @@ pub(super) fn planar_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut So
 }
 
 /// The frames a reading's observer rides on and is (#383): where what it generates rides.
-pub(super) fn observer_path(sk: &Sketch, res: &Resolver, d: &Decl) -> Option<Vec<u32>> {
-    let g = d.seen_from.as_ref()?;
+pub(super) fn observer_path(sk: &Sketch, res: &Resolver, seen: super::motions::Seen<'_>)
+    -> Option<Vec<u32>> {
+    let g = seen.by?;
     let e = res.lookup(g).and_then(|e| follow_building(sk, res, e, g).ok())?;
     (e.kind == EntKind::Frame).then(|| {
         let mut path = sk.frames[e.i()].rides.clone();
@@ -420,7 +428,9 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
         };
         // the prism the side is of rides as its face's points do (#383)
         let ridden = res.lookup(edge).and_then(|e| follow_building(sk, res, e, edge).ok());
-        let motion = super::motions::reading_of(sk, res, ridden, under, d.seen_from.as_ref(),
+        // one refused is left to the envelope after the solve, which says so
+        let Ok(seen) = super::motions::seen(sk, res, d) else { continue };
+        let motion = super::motions::reading_of(sk, res, ridden, under, seen,
             super::motions::declared_of(d)).ok()
             .map(|m| EntRef::new(EntKind::Motion, m));
         let Some(motion) = motion else { continue };
@@ -429,7 +439,7 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
             continue;
         }
         made.insert(st.id);
-        let rides = observer_path(sk, res, d);
+        let rides = observer_path(sk, res, seen);
         let built = (|| -> Result<CurveE, String> {
             let tool = res.lookup(edge).ok_or_else(|| format!("no such entity: `{}`", edge.root.text))?;
             let tool = follow_building(sk, res, tool, edge)?;
@@ -451,6 +461,7 @@ pub(super) fn extruded_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut 
                 return Err("a prism's side generates in a plane that is fixed, not one solved for".into());
             }
             cv.extrusion = true;
+            res.profiles.insert(sk.curves.len(), (tool, motion.i()));
             Ok(cv)
         })();
         bind(sk, res, map, st, d, built, diags);

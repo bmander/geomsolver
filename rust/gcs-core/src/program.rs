@@ -22,7 +22,9 @@ mod relations;
 mod resolve;
 mod solids;
 mod surfaces;
+mod joint_values;
 mod motions;
+mod moved_points;
 mod envelopes;
 mod generated;
 mod rings;
@@ -97,12 +99,25 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
                 .is_some_and(|p| p.dim != crate::units::Dim::ANGLE) => continue,
             // a frame along a path is read over its path's parameter, which need not reach 0
             crate::model::MotionDef::Guided { .. } => crate::motion::Family::read(sk,i).map(|_| ()),
-            // a frame the drawing moves is read over its parameter, which need not reach 0
-            crate::model::MotionDef::Followed { .. } => crate::motion::Family::read(sk,i).map(|_| ()),
+            // a frame the drawing moves is read over its parameter, which need not reach 0, and so
+            // is what is read through one
+            _ if motions::followed_in(sk, i).is_some() =>
+                crate::motion::Family::read(sk,i).map(|_| ()),
             _ => crate::motion::evaluate(sk,i,0.).map(|_| ()),
         };
         if let Err(message) = read {
             diags.push(refuse(EntRef::new(crate::model::EntKind::Motion, i), message));
+        }
+    }
+    // made in the block of a frame the drawing moves, and seen from the world (#398 E)
+    for (&e, (f, over)) in &map.unseen {
+        if crate::motion::moves(sk, *f, over) {
+            let name = |e: EntRef| map.name_of(e).cloned()
+                .unwrap_or_else(|| crate::model::entity_name(e));
+            let (e_name, f) = (name(e), name(EntRef::frame(*f)));
+            diags.push(refuse(e, format!("`{e_name}` is made in the block of `{f}`, which the \
+                drawing moves as `{over}` runs, and what is made there is not read as `{f}` sees \
+                it yet: name it, `seen_from: {f}`")));
         }
     }
     // a profile cut under a frame the drawing moves, read in its plane (#398 F)
@@ -307,6 +322,10 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
     // through those views stand where they would have.  Once: a seed is where a solve begins,
     // and the solve steers what is left (`System::steer`)
     let mut crossed = BTreeMap::new();
+    // **a round's corner stands where the statements put it** (#904 B14): where nothing seeded a
+    // corner and its turn was read the other way round than the drawing's own rows turn it, the
+    // document is elaborated again with the corner started there (`rounds::placed`) — once
+    let mut corners = None::<Stood>;
     // **a block over a solid's faces** (#183 F4) runs over them once the solid is built: its
     // faces named, and the document elaborated again — with the directions a `when` holds a
     // face against (#763)
@@ -334,9 +353,16 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
     // document elaborated again from the start with that many copies (`counted`)
     let (mut unread, mut reread) = (0, 0);
     loop {
-        match elaborate_in(p, &refused, &crossed, &named, renamed >= FACE_PASSES, pose.as_ref(),
-                           &placing, &carried) {
+        match elaborate_in(p, &refused, &crossed,
+                           corners.as_ref().unwrap_or(&BTreeMap::new()), &named,
+                           renamed >= FACE_PASSES, pose.as_ref(), &placing, &carried) {
             Ok(mut e) => {
+                if corners.is_none() && e.ok() {
+                    let put = rounds::placed(&e);
+                    if !corners.insert(put).is_empty() {
+                        continue;
+                    }
+                }
                 // a part mated by what it made starts solved alone and placed whole (#904 A5),
                 // before its seeds are read against its bounds or the drawing solved for its faces
                 if e.ok() {
@@ -350,7 +376,7 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
                 }
                 if counted::unread(&e, &mut named.counts, unread) {
                     unread += 1;
-                    (pose, again, renamed) = (None, false, 0);
+                    (pose, again, renamed, corners) = (None, false, 0, None);
                     refused.clear();
                     crossed.clear();
                     named.clear();
@@ -376,7 +402,7 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
                     counted::Again::Stands => {}
                     counted::Again::Read => {
                         reread += 1;
-                        (pose, again, renamed) = (None, false, 0);
+                        (pose, again, renamed, corners) = (None, false, 0, None);
                         refused.clear();
                         crossed.clear();
                         named.clear();

@@ -266,9 +266,20 @@ fn a_frame_the_drawing_moves_refuses_what_it_cannot_mean() {
     // a reading over an interval of the roll that names no parameter finds the frame at rest
     let s = said("q := solid({ p | some r in (0deg, 90deg): p in ball at(under: coupler.axes) r })\n");
     assert!(s.len() == 1 && s[0].contains("does not move") && s[0].contains("over t"), "{s:?}");
-    // a point carried is a row, and a row reads no march
-    let s = said("X := point\nX coincident m at(under: coupler.axes) 30deg\n");
-    assert!(s.len() == 1 && s[0].starts_with("E080") && s[0].contains("reads no march"), "{s:?}");
+    // each motion of a path through several is read at the one instant, which is stated: neither
+    // left to the relation nor an unknown
+    let seen = "under: coupler.axes, seen_from: rocking.axes";
+    for tail in [format!("X coincident({seen}) m\n"),
+                 format!("param h: Angle hint(85deg)\nX coincident m at({seen}) h\n")] {
+        let s = said(&format!("rocking := std.Turned(d, c) in std.front\nX := point\n{tail}"));
+        assert!(s.first().is_some_and(|s| s.starts_with("E080") && s.contains("state its number")),
+                "{s:?}");
+    }
+    // past the interval nothing is followed, and an instant is an angle
+    let s = said("X := m at(under: coupler.axes) 400deg\n");
+    assert!(s.len() == 1 && s[0].starts_with("E080") && s[0].contains("400 is past it"), "{s:?}");
+    let s = said("X := m at(under: coupler.axes) 5mm\n");
+    assert!(s.len() == 1 && s[0].starts_with("E103") && s[0].contains("`t` is Angle"), "{s:?}");
     // the roll is an angle
     let s = said("param s: Scalar over (0, 1)\nq := solid({ p | some s: p in ball at(under: coupler.axes) s })\n");
     assert!(s.len() == 1 && s[0].starts_with("E103") && s[0].contains("no angle"), "{s:?}");
@@ -372,4 +383,519 @@ fn a_spatial_linkages_trace_is_its_closed_form() {
     let scene = gcs_core::overview::scene3d(&e.sketch, 1.0);
     assert!(scene.iter().any(|it| it.of.is_some_and(|o| o.kind == EntKind::Curve && o.i() == i)
         && it.pts.len() == pts.len()));
+}
+
+/// The traced body the point of `rssr` is held to through.
+fn body(e: &Elaborated) -> usize {
+    e.map.ent_named("path").filter(|p| p.kind == EntKind::Traced).expect("lowered").i()
+}
+
+/// **The trace the solve holds to is the closed form's at every instant**, read from the drawing's
+/// pose at home and carried: 1e-8 round the whole turn, its rate the closed form's to a
+/// difference.  A point held on it at 200° stands there, and stays as the drawing is followed.
+#[test]
+fn a_point_held_to_a_trace_in_space_is_the_closed_forms() {
+    use gcs_core::traced::{reading, Need};
+    let e = solved(&(rssr() + "y := point hint((10, 10, 20))\ny coincident(t == 200deg) path\n"));
+    let i = body(&e);
+    let mut near = None;
+    let mut at200 = [0.0; 3];
+    for t in 0..=360 {
+        let (want, phi) = coupler_mid(t as f64, near);
+        near = Some(phi);
+        let got = reading(&e.sketch, i, [t as f64, 0.0], Need::Tangent).expect("read");
+        assert!(gcs_core::space::distance(got.position, want) < 1e-8, "at {t}: {got:?} {want:?}");
+        let h = 1e-4;
+        let (a, b) = (coupler_mid(t as f64 - h, near).0, coupler_mid(t as f64 + h, near).0);
+        for k in 0..3 {
+            assert!((got.d[0][k] - (b[k] - a[k]) / (2.0 * h)).abs() < 1e-6, "rate at {t}");
+        }
+        if t == 200 {
+            at200 = want;
+        }
+    }
+    let y = e.map.ent_named("y").unwrap().i();
+    assert!(gcs_core::space::distance(e.sketch.lifted(y), at200) < 1e-8);
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    let f = gcs_core::follow::followed(&e.sketch, "t");
+    let f = f.as_ref().as_ref().expect("followed");
+    assert!(f.singular.is_none() && f.reached() == 360.0);
+    let mut sk = e.sketch.clone();
+    for s in f.stations.iter().step_by(9) {
+        sk.set_x(&s.x);
+        assert!(gcs_core::space::distance(sk.lifted(y), at200) < 1e-7, "at {}", s.at);
+    }
+    // drawn once, as the trace: the curve it was written as is not drawn beside it
+    let drawn = gcs_core::overview::scene3d(&e.sketch, 1.0).iter()
+        .filter(|it| it.of.is_some_and(|x| x.kind == EntKind::Curve
+            || x == gcs_core::model::EntRef::new(EntKind::Traced, i))).count();
+    assert_eq!(drawn, 1);
+}
+
+/// **A number of the linkage solves through its trace in space**: the coupler's length, left
+/// unknown, so the midpoint passes the place the linkage of 55 passes at 90°, on one coordinate.
+#[test]
+fn a_coupler_solves_through_a_trace_in_space() {
+    let want = coupler_at_90();
+    let src = rssr().replace("param t: Angle", "param l: Length hint(54)\nparam t: Angle")
+        .replace(&format!("b distance({L2}) c"), "b distance(l) c");
+    let src = src + &format!("y := point hint(({}, {}, {}))\ny coincident(t == 90deg) path\n\
+                              fix(z == {}) y\n", want[0], want[1], want[2], want[2]);
+    let mut e = solved(&src);
+    let l = e.sketch.params[e.sketch.free_vars["l"] as usize].value;
+    assert!((l - L2).abs() < 1e-7, "the coupler solved to {l}");
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    assert_eq!(d.dof, 0);
+}
+
+fn coupler_at_90() -> [f64; 3] {
+    let mut near = None;
+    let mut at = [0.0; 3];
+    for t in 0..=90 {
+        let (p, phi) = coupler_mid(t as f64, near);
+        (at, near) = (p, Some(phi));
+    }
+    at
+}
+
+/// **Where a trace in space crosses a plane is solved**: a point drawn in the plane and held on
+/// the trace, the instant its own.
+#[test]
+fn a_trace_in_space_crosses_a_plane() {
+    let at = coupler_at_90();
+    let e = solved(&(rssr() + &format!(
+        "level := plane\nfix(origin == (0, 0, {})) level\nfix(dir == (1, 0, 0)) level.u\n\
+         fix(dir == (0, 1, 0)) level.v\nin level {{\n  z := point hint(({}, {}))\n}}\n\
+         z coincident path\n", at[2], at[0] + 1.0, at[1] + 1.0)));
+    let z = e.map.ent_named("z").unwrap().i();
+    assert!(gcs_core::space::distance(e.sketch.lifted(z), at) < 1e-7, "{:?}", e.sketch.lifted(z));
+}
+
+/// A line tangent to the trace where a point is held on it runs along the closed form's rate.
+#[test]
+fn a_line_is_tangent_to_a_trace_in_space() {
+    let e = solved(&(rssr() + "y := point hint((10, 10, 20))\ny coincident(t == 90deg) path\n\
+        z := point hint((12, 12, 22))\nw := line(y, z)\nlength(5) w\npath tangent(at: y) w\n"));
+    let at = |n: &str| e.sketch.lifted(e.map.ent_named(n).unwrap().i());
+    let along = gcs_core::space::sub(at("z"), at("y"));
+    let (_, phi) = coupler_mid(90.0, None);
+    let near = (0..=90).fold(None, |n, t| Some(coupler_mid(t as f64, n).1)).unwrap_or(phi);
+    let h = 1e-4;
+    let (a, b) = (coupler_mid(90.0 - h, Some(near)).0, coupler_mid(90.0 + h, Some(near)).0);
+    let rate = gcs_core::space::sub(b, a);
+    let (nl, nr) = (gcs_core::space::norm(along), gcs_core::space::norm(rate));
+    let off = gcs_core::space::norm(gcs_core::space::cross(along, rate)) / (nl * nr);
+    assert!((nl - 5.0).abs() < 1e-8 && off < 1e-7, "{off}");
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+}
+
+/// A trace in space says its refusals too: the traced point left free by what moves.
+#[test]
+fn a_trace_in_space_that_leaves_its_point_free_is_refused() {
+    let src = rssr().replace(&format!("b distance({L2}) c\n"), "")
+        + "y := point hint((10, 10, 20))\ny coincident(t == 90deg) path\n";
+    let (_, said) = crate::common::lenient::read(&src);
+    assert!(said.iter().any(|m| m.starts_with("E061") && m.contains("free")), "{said:?}");
+}
+
+/// Where the coupler has carried, at `t`, what stood at `x` in the front view when it was drawn, at
+/// `0`: the turn of `b` toward `c`, and `b`'s place.
+fn borne(x: [f64; 2], t: f64) -> [f64; 3] {
+    let (b0, c0) = pins(0.0);
+    let (b, c) = pins(t);
+    let turn = |b: [f64; 2], c: [f64; 2]| (c[1] - b[1]).atan2(c[0] - b[0]);
+    let (s, co) = (turn(b, c) - turn(b0, c0)).sin_cos();
+    let d = [x[0] - b0[0], x[1] - b0[1]];
+    [b[0] + co * d[0] - s * d[1], 0.0, b[1] + s * d[0] + co * d[1]]
+}
+
+fn place(e: &Elaborated, n: &str) -> [f64; 3] {
+    e.sketch.world_point(e.map.ent_named(n).unwrap_or_else(|| panic!("no `{n}`")).i())
+}
+
+/// **A point carried by a frame the drawing moves** (#398 F) stands where the closed form's pose
+/// puts it, round the whole turn, its Jacobian held to differences; and nothing it is written over is
+/// drawn or declared.  Followed, one the coupler holds is set aside (`follow::Still`): the same to
+/// the bit at every station, which marches the linkage at none.
+#[test]
+fn a_point_a_coupler_carries_is_where_its_pose_puts_it() {
+    let at = [0, 40, 90, 200, 330, 360];
+    let src: String = at.iter()
+        .map(|t| format!("m{t} := m at(under: coupler.axes) {t}deg\n")).collect();
+    let mut e = solved(&four_bar(&src));
+    for t in at {
+        let (got, want) = (place(&e, &format!("m{t}")), midpoint(t as f64));
+        assert!(gcs_core::space::distance(got, want) < 1e-8, "at {t}: {got:?} {want:?}");
+    }
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    // one trace a point carried, however many instants it is read at
+    assert_eq!(e.sketch.traced.len(), 1);
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    assert_eq!(d.dof, 0);
+    // none of it is drawn
+    let owned = e.sketch.carried_owned();
+    assert_eq!(owned.len(), 3 + at.len());
+    let drawn = gcs_core::overview::scene3d(&e.sketch, 1.0);
+    assert!(!drawn.iter().any(|it| it.of.is_some_and(|x| owned.contains(&x)
+        || x.kind == EntKind::Traced)));
+    let f = gcs_core::follow::followed(&e.sketch, "t");
+    let f = f.as_ref().as_ref().expect("followed");
+    assert!(f.singular.is_none() && f.reached() == 360.0);
+    let m90 = e.map.ent_named("m90").unwrap().i();
+    let mut sk = e.sketch.clone();
+    for s in &f.stations {
+        sk.set_x(&s.x);
+        assert_eq!(sk.lifted(m90), e.sketch.lifted(m90), "at {}", s.at);
+    }
+}
+
+/// **A point the frame does not hold is carried from where the drawing stands**: the ground's `d`,
+/// taken with the coupler from there, stands elsewhere at each station, so its contact reads the
+/// parameter (`Still::strayed`) and is solved with the march.
+#[test]
+fn a_ground_point_a_coupler_carries_goes_from_where_the_drawing_stands() {
+    let e = solved(&four_bar("n := d at(under: coupler.axes) 90deg\n"));
+    let n = e.map.ent_named("n").unwrap().i();
+    let want = borne([G, 0.0], 90.0);
+    assert!(gcs_core::space::distance(e.sketch.lifted(n), want) < 1e-8);
+    let f = gcs_core::follow::followed(&e.sketch, "t");
+    let f = f.as_ref().as_ref().expect("followed");
+    assert!(f.singular.is_none() && f.reached() == 360.0);
+    // standing at the instant itself, it is carried nowhere
+    let mut sk = e.sketch.clone();
+    f.put(&mut sk, 90.0).unwrap();
+    let there = sk.lifted(n);
+    assert!(gcs_core::space::distance(there, [G, 0.0, 0.0]) < 1e-7, "{there:?}");
+}
+
+/// **In the view it is drawn in, a carried point is its two numbers there**, as one a joint
+/// carries is, so nothing is said twice; and a plane read at an instant is carried whole.
+#[test]
+fn a_point_in_a_view_and_a_plane_are_carried_by_a_coupler() {
+    let e = solved(&four_bar("in std.front {\n  y := point hint((14, 15))\n}\n\
+        y coincident m at(under: coupler.axes) 90deg\n\
+        n := std.front at(under: coupler.axes) 90deg\n"));
+    let want = midpoint(90.0);
+    assert!(gcs_core::space::distance(place(&e, "y"), want) < 1e-8);
+    let y = e.map.ent_named("y").unwrap();
+    let rows: usize = e.sketch.constraints.iter()
+        .filter(|c| c.args.iter().any(|a| matches!(a, gcs_core::constraints::Arg::Ent(x) if *x == y))
+            && c.origin == gcs_core::model::Origin::Stated)
+        .map(|c| c.rows_in(&e.sketch)).sum();
+    assert_eq!(rows, 2);
+    let n = e.sketch.basis(e.map.ent_named("n").unwrap().i());
+    let (o, u) = (borne([0.0, 0.0], 90.0), borne([1.0, 0.0], 90.0));
+    assert!(gcs_core::space::distance(n.o, o) < 1e-8, "{:?} {o:?}", n.o);
+    assert!(gcs_core::space::distance(n.u, gcs_core::space::sub(u, o)) < 1e-8, "{:?}", n.u);
+}
+
+/// **What the drawing leaves free solves through a carried point**: the coupler's length, by the
+/// height its midpoint reaches at 90°; and an instant, by where the point is put, stated over an
+/// unknown or left to the relation.
+#[test]
+fn a_length_and_an_instant_solve_through_a_carried_point() {
+    let want = midpoint(90.0);
+    let src = four_bar(&format!("y := m at(under: coupler.axes) 90deg\nfix(z == {}) y\n", want[2]))
+        .replace("param t: Angle", "param l: Length hint(34)\nparam t: Angle")
+        .replace(&format!("length({L}) coupler_bar"), "length(l) coupler_bar");
+    let e = solved(&src);
+    let l = e.sketch.params[e.sketch.free_vars["l"] as usize].value;
+    assert!((l - L).abs() < 1e-7, "the coupler solved to {l}");
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    let src = four_bar(&format!("y := m at(under: coupler.axes) 2 * h + 10deg\nfix(x == {}) y\n",
+                                want[0]))
+        .replace("param t: Angle", "param h: Angle hint(38deg)\nparam t: Angle");
+    let e = solved(&src);
+    let h = e.sketch.params[e.sketch.free_vars["h"] as usize].value;
+    assert!((h - 40.0).abs() < 1e-7, "the instant solved to {h}");
+    let e = solved(&four_bar(&format!("y := point hint(({}, 0, {}))\n\
+        y coincident(under: coupler.axes) m\nfix(x == {}) y\n",
+        want[0] + 0.5, want[2] + 0.5, want[0])));
+    assert!(gcs_core::space::distance(place(&e, "y"), want) < 1e-7, "{:?}", place(&e, "y"));
+}
+
+/// **A trace is held to over what its point stands on, and none of what hangs on it**: `m` carries
+/// a ball's outline, which says something twice, and the coupler a frame, more numbers than a
+/// curve reads; the crank and the coupler alone place `m`.
+#[test]
+fn what_hangs_on_a_traced_point_is_no_part_of_its_trace() {
+    let e = solved(&four_bar("path := trace(m over t)\nin std.front {\n  y := point hint((14, 15))\n\
+        }\ny coincident(t == 90deg) path\n"));
+    assert!(gcs_core::space::distance(place(&e, "y"), midpoint(90.0)) < 1e-8);
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+}
+
+/// **A gesture beside a carried point writes the gesture alone**, nothing the point is written
+/// over being the document's.
+#[test]
+fn a_gesture_beside_a_carried_point_writes_itself_alone() {
+    use gcs_core::edit;
+    let src = four_bar("y := m at(under: coupler.axes) 90deg\n");
+    let mut e = solved(&src);
+    let sk = e.sketch.clone();
+    let still = edit::reconcile(&mut e, &sk);
+    assert!(still.kind != edit::Kind::Structural && !still.text.contains('#'), "{}", still.text);
+    let mut sk = e.sketch.clone();
+    sk.point3([5.0, 0.0, 5.0], false, "");
+    let drawn = edit::reconcile(&mut e, &sk);
+    assert_eq!(drawn.names, vec!["p0"]);
+    assert!(!drawn.text.contains('#'), "{}", drawn.text);
+}
+
+/// **Made in the block of a frame the drawing moves** (#398 E): what the coupler's block makes is
+/// not read as the coupler sees it yet, and says so, naming what does (`seen_from:`).  In the block of a frame no parameter moves, it is read as before.
+#[test]
+fn what_is_made_in_the_couplers_block_says_it_is_not_seen_from_it() {
+    let disc = "in std.front {\n  k := point\n  fix((0, 30)) k\n  r := circle(center: k)\n  radius(3) r\n}\n\
+                turn := frame\nturn spins(1) a\n";
+    let reading = "p := envelope(r over t, under: turn)";
+    let with_motion = |s: &str| s.replacen("use std\n", "use std\nuse std.motion (spins)\n", 1);
+    let said = |frame: &str| {
+        let e = solved(&with_motion(&four_bar(&format!("{disc}still := std.Turned(a, d) in std.front\n\
+                                           in {frame} {{\n  {reading}\n}}\n"))));
+        gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program).iter()
+            .map(|d| d.message.clone()).filter(|m| m.contains("made in the block")).collect::<Vec<_>>()
+    };
+    let refused = said("coupler.axes");
+    assert!(refused.len() == 1 && refused[0].contains("seen_from: coupler.axes"), "{refused:?}");
+    assert!(said("still.axes").is_empty(), "{:?}", said("still.axes"));
+    // written as it says, it is read
+    let named = with_motion(&four_bar(&format!("{disc}in coupler.axes {{\n  p := envelope(r over t, \
+                                                under: turn, seen_from: coupler.axes)\n}}\n")));
+    let e = solved(&named);
+    let left = gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
+    assert!(left.is_empty(), "{:?}", left.iter().map(|d| &d.message).collect::<Vec<_>>());
+}
+
+/// `extra` beside the four-bar, `turns` and `spins` in hand, a wheel riding on its coupler: turned
+/// about the crank pin, a degree a degree, as the coupler goes.
+fn wheeled(extra: &str) -> String {
+    four_bar(&format!("in coupler.axes {{\n  wheel := frame\n  wheel turns(1) coupler.axes.normal\n\
+                       }}\n{extra}"))
+        .replacen("use std\n", "use std\nuse std.motion (turns, spins)\n", 1)
+}
+
+/// `x` in the front view turned by `t` degrees about `o`, `x` toward `z`.
+fn turned(x: [f64; 2], o: [f64; 2], t: f64) -> [f64; 2] {
+    let ((s, c), d) = (t.to_radians().sin_cos(), [x[0] - o[0], x[1] - o[1]]);
+    [o[0] + c * d[0] - s * d[1], o[1] + s * d[0] + c * d[1]]
+}
+
+/// Where the wheel has carried, at `t`, what stood at `x` when it was drawn: turned about the crank
+/// pin where that was drawn, and then where the coupler has carried it.
+fn wheel_borne(x: [f64; 2], t: f64) -> [f64; 3] {
+    borne(turned(x, pins(0.0).0, t), t)
+}
+
+/// What stands at `x` in the world at `t`, as the rocker's frame sees it from where it was drawn.
+fn as_the_rocker_sees(x: [f64; 3], t: f64) -> [f64; 3] {
+    let d = [G, 0.0];
+    let angle = |t: f64| {
+        let c = pins(t).1;
+        (c[1] - d[1]).atan2(c[0] - d[0]).to_degrees()
+    };
+    let y = turned([x[0], x[2]], d, angle(0.0) - angle(t));
+    [y[0], 0.0, y[1]]
+}
+
+/// **A frame riding on a frame the drawing moves** ([0.348], #398 F) is carried by both: a joint
+/// about an axis of the coupler turns about it where the coupler has gone.  A point, a solid placed
+/// and a solid swept under it, against the closed form.
+#[test]
+fn a_frame_riding_on_a_coupler_turns_as_the_coupler_goes() {
+    let at = [0, 40, 90, 200, 330];
+    let points: String = at.iter().map(|t| format!("c{t} := c at(under: wheel) {t}deg\n")).collect();
+    let e = solved(&wheeled(&format!("{points}placed := ball at(under: wheel) 90deg\n\
+        groove := solid({{ p | some t: p in ball at(under: wheel) t }})\n")));
+    let c0 = pins(0.0).1;
+    for t in at {
+        let (got, want) = (place(&e, &format!("c{t}")), wheel_borne(c0, t as f64));
+        assert!(gcs_core::space::distance(got, want) < 1e-8, "at {t}: {got:?} {want:?}");
+    }
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    let m0 = midpoint(0.0);
+    let there = wheel_borne([m0[0], m0[2]], 90.0);
+    assert!(material(&e, "placed", there)[1] < -0.999);
+    assert!(material(&e, "placed", midpoint(90.0))[0] > 0.5);
+    let family = swept(&e, "groove");
+    for t in (0..=360).step_by(5) {
+        let t = t as f64;
+        let m = family.at(t.to_radians()).unwrap();
+        let (got, want) = (m.point(m0), wheel_borne([m0[0], m0[2]], t));
+        assert!(gcs_core::space::distance(got, want) < 1e-8, "at {t}: {got:?} {want:?}");
+    }
+    // nothing it is written over is drawn, and nothing of it left free
+    let mut sk = e.sketch.clone();
+    assert_eq!(gcs_core::diagnose::diagnose(&mut sk, Default::default()).dof, 0);
+    let named: std::collections::BTreeSet<_> = at.iter()
+        .map(|t| e.map.ent_named(&format!("c{t}")).unwrap()).collect();
+    assert!(e.sketch.carried_owned().is_disjoint(&named));
+    let left = gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
+    assert!(left.is_empty(), "{:?}", left.iter().map(|d| &d.message).collect::<Vec<_>>());
+}
+
+/// **What rides is carried whatever it is**: a frame with no axes in the coupler's block goes as the
+/// coupler does, and a point drawn in the wheel's block is read across frames, its `under:` left
+/// out.
+#[test]
+fn what_a_couplers_block_holds_rides_on_the_coupler() {
+    let e = solved(&wheeled("in coupler.axes {\n  grip := frame\n}\n\
+        held := c at(under: grip) 90deg\n\
+        in wheel {\n  p := point\n  fix((5, 7, 0)) p\n}\n\
+        X := point\nX coincident(t == 90deg) p\n\
+        groove := solid({ p | some t: p in ball at(under: grip) t })\n"));
+    let (_, c90) = pins(90.0);
+    assert!(gcs_core::space::distance(place(&e, "held"), [c90[0], 0.0, c90[1]]) < 1e-8);
+    let p = place(&e, "p");
+    let want = wheel_borne([p[0], p[2]], 90.0);
+    let want = [want[0], p[1], want[2]];
+    assert!(gcs_core::space::distance(place(&e, "X"), want) < 1e-8, "{:?} {want:?}", place(&e, "X"));
+    let m = swept(&e, "groove").at(90f64.to_radians()).unwrap().point(midpoint(0.0));
+    assert!(gcs_core::space::distance(m, midpoint(90.0)) < 1e-8);
+}
+
+/// **A carried point seen from another frame that moves** ([0.348], #398 F): from one the drawing
+/// moves too, from a joint, and from one while a joint carries it; in space, in a view by its two
+/// numbers there, and as a claim.
+#[test]
+fn a_carried_point_is_seen_from_another_moving_frame() {
+    let src = |tail: &str| wheeled(&format!("rocking := std.Turned(d, c) in std.front\n\
+        drum := frame\ndrum spins(1) d\n{tail}"));
+    let at = [0, 40, 90, 200, 330];
+    let points: String = at.iter()
+        .map(|t| format!("m{t} := m at(under: coupler.axes, seen_from: rocking.axes) {t}deg\n"))
+        .collect();
+    let e = solved(&src(&format!("{points}\
+        in std.front {{\n  y := point hint((14, 15))\n}}\n\
+        y coincident m at(under: coupler.axes, seen_from: rocking.axes) 90deg\n\
+        spun := m at(under: coupler.axes, seen_from: drum) 90deg\n\
+        both := c at(under: wheel, seen_from: rocking.axes) 90deg\n\
+        world := m at(under: drum, seen_from: rocking.axes) 90deg\n\
+        claim y coincident m at(under: coupler.axes, seen_from: rocking.axes) 90deg\n")));
+    let near = |n: &str, want: [f64; 3]| {
+        let got = place(&e, n);
+        assert!(gcs_core::space::distance(got, want) < 1e-7, "{n}: {got:?} {want:?}");
+    };
+    for t in at {
+        near(&format!("m{t}"), as_the_rocker_sees(midpoint(t as f64), t as f64));
+    }
+    near("y", as_the_rocker_sees(midpoint(90.0), 90.0));
+    let m = midpoint(90.0);
+    let back = turned([m[0], m[2]], [G, 0.0], -90.0);
+    near("spun", [back[0], 0.0, back[1]]);
+    near("both", as_the_rocker_sees(wheel_borne(pins(0.0).1, 90.0), 90.0));
+    let m = midpoint(0.0);
+    let out = turned([m[0], m[2]], [G, 0.0], 90.0);
+    near("world", as_the_rocker_sees([out[0], 0.0, out[1]], 90.0));
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    let mut sk = e.sketch.clone();
+    let d = gcs_core::diagnose::diagnose(&mut sk, Default::default());
+    assert_eq!(d.dof, 0);
+    // followed, each is where it is at every station
+    let f = gcs_core::follow::followed(&e.sketch, "t");
+    let f = f.as_ref().as_ref().expect("followed");
+    assert!(f.singular.is_none() && f.reached() == 360.0);
+}
+
+/// **What two paths share is no part of how one sees the other**: the wheel seen from the coupler it
+/// rides on is its joint, a turn at a constant rate, and reads no march.  And a frame on what the
+/// parameter does not move is its joint alone, as if no parameter were declared.
+#[test]
+fn a_wheel_seen_from_what_carries_it_is_its_joint() {
+    let e = solved(&wheeled("x := c at(under: wheel, seen_from: coupler.axes) 90deg\n\
+        groove := solid({ p | some t: p in ball at(under: wheel, seen_from: coupler.axes) t })\n"));
+    let (b, c) = pins(0.0);
+    let want = turned(c, b, 90.0);
+    assert!(gcs_core::space::distance(place(&e, "x"), [want[0], 0.0, want[1]]) < 1e-9);
+    assert!(e.sketch.traced.is_empty());
+    let family = swept(&e, "groove");
+    let m0 = midpoint(0.0);
+    let (got, want) = (family.at(90f64.to_radians()).unwrap().point(m0), turned([m0[0], m0[2]], b, 90.0));
+    assert!(gcs_core::space::distance(got, [want[0], 0.0, want[1]]) < 1e-12, "{got:?} {want:?}");
+    assert!(family.instantaneous().is_ok());
+
+    let e = solved(&wheeled("still := std.Turned(a, d) in std.front\n\
+        in still.axes {\n  idler := frame\n  idler turns(1) still.axes.normal\n}\n\
+        x := c at(under: idler) 90deg\n\
+        groove := solid({ p | some t: p in ball at(under: idler) t })\n"));
+    let want = turned(c, [0.0, 0.0], 90.0);
+    assert!(gcs_core::space::distance(place(&e, "x"), [want[0], 0.0, want[1]]) < 1e-9);
+    assert!(e.sketch.traced.is_empty());
+    assert!(swept(&e, "groove").instantaneous().is_ok());
+}
+
+/// **A profile in the plane under a frame riding on the coupler** is cut under both: a roller about
+/// `c` on a wheel spinning about the crank pin, its envelope a radius from where the roller goes.
+#[test]
+fn a_profile_is_generated_under_a_wheel_on_a_coupler() {
+    let extra = |under: &str| format!("in coupler.axes {{\n  spinner := frame\n  spinner spins(1) b\n}}\n\
+        in std.front {{\n  roller := circle(center: m)\n  radius(3mm) roller\n}}\n\
+        profile := envelope(roller over t, under: {under})\n");
+    let e = solved(&wheeled(&extra("spinner")));
+    let i = e.map.ent_named("profile").unwrap().i();
+    let m0 = midpoint(0.0);
+    let centre = |t: f64| wheel_borne([m0[0], m0[2]], t);
+    for j in 0..=360 {
+        let t = j as f64;
+        let (x, z) = e.sketch.curve_point(i, t);
+        let (m, h) = (centre(t), 1e-3);
+        let (fwd, back) = (centre(t + h), centre(t - h));
+        let v = [fwd[0] - back[0], fwd[2] - back[2]];
+        let off = [x - m[0], z - m[2]];
+        let along = (off[0] * v[0] + off[1] * v[1]) / v[0].hypot(v[1]);
+        assert!((off[0].hypot(off[1]) - 3.0).abs() < 1e-6 && along.abs() < 1e-5, "at {t}: {off:?}");
+    }
+    // which the solve holds nothing to
+    let said = crate::common::lenient::read(&wheeled(&format!("{}in std.front {{\n  p := point \
+        hint((30, 20))\n  p coincident profile\n}}\n", extra("spinner")))).1;
+    assert!(said.len() == 1 && said[0].contains("reads no march"), "{said:?}");
+}
+
+/// **What the solve holds reads no march** under a frame riding on the coupler, as under the
+/// coupler: a point on an envelope in space and a meshing are refused naming the coupler, where they
+/// were read as if it stood still.
+#[test]
+fn what_the_solve_holds_under_a_wheel_on_a_coupler_is_refused() {
+    let said = |tail: &str| crate::common::lenient::read(&wheeled(&format!(
+        "wall := surface(ball, meridian)\n{tail}"))).1;
+    let s = said("skin := envelope(wall over t, under: wheel)\nP := point hint((30, 3, 20))\n\
+        P coincident skin\n");
+    assert!(s.len() == 1 && s[0].starts_with("E080") && s[0].contains("`coupler.axes`")
+        && s[0].contains("reads no march"), "{s:?}");
+    let s = said("contact := meshing(wall, wall over t, under: wheel)\n");
+    assert!(s.len() == 1 && s[0].starts_with("E080") && s[0].contains("`coupler.axes`")
+        && s[0].contains("reads no march"), "{s:?}");
+}
+
+/// **A roll of a set's own is not the drawing's parameter**: a face swept over `r` under a frame
+/// riding on the coupler is what the wheel's turn alone sweeps, the coupler where it stands, a
+/// revolution; swept over `t`, it is carried by both.  And on a frame the parameter does not move it
+/// is that revolution over `t` too.
+#[test]
+fn a_face_swept_over_its_own_roll_leaves_the_coupler_standing() {
+    use gcs_core::model::RegionShape;
+    let arm = |roll: &str, at: &str, under: &str| {
+        let e = solved(&wheeled(&format!("still := std.Turned(a, d) in std.front\n\
+            in still.axes {{\n  idler := frame\n  idler turns(1) still.axes.normal\n}}\n\
+            in std.top {{\n  \
+            q0 := point\n  q1 := point\n  q2 := point\n  \
+            fix((20, 0)) q0\n  fix((22, 0)) q1\n  fix((22, 2)) q2\n  \
+            edge := line(q0, q1) -> line(q1, q2) -> line(q2, q0) -> close\n  \
+            sec := face(edge)\n}}\n\
+            arm := solid({{ p | some {roll}: p in sec at(under: {under}) {at} }})\n")));
+        let i = e.map.ent_named("arm").unwrap().i();
+        (e.sketch.solids[i].def.clone(), e)
+    };
+    assert!(matches!(arm("r in (0deg, 90deg)", "r", "wheel").0, SolidDef::Revolve { .. }));
+    assert!(matches!(arm("t in (0deg, 90deg)", "t", "idler").0, SolidDef::Revolve { .. }));
+    let (def, e) = arm("t in (0deg, 90deg)", "t", "wheel");
+    let SolidDef::Region { terms, .. } = def else { panic!("{def:?}") };
+    let m = terms.iter().find_map(|t| match t.shape {
+        RegionShape::Swept { motion, .. } => Some(motion),
+        _ => None,
+    }).expect("a swept face");
+    let got = Family::read(&e.sketch, m as usize).unwrap().at(1.0).unwrap().point([20.0, 0.0, 0.0]);
+    let want = wheel_borne([20.0, 0.0], 1f64.to_degrees());
+    assert!(gcs_core::space::distance(got, want) < 1e-8, "{got:?} {want:?}");
 }

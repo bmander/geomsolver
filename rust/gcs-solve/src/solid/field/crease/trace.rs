@@ -161,7 +161,7 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
     let mut ends = [End::Budget;2];
     // this trace's own path so far, side by side from the start, by where it lies (#996): a walk
     // back onto it is a loop gone round again
-    let mut own = Segments::new(options.step);
+    let mut walk = Segments::new(options.step);
     'direction: for (side,sign) in [(0usize,1f64),(1,-1.)] {
         let (mut p,mut ops,mut tangent) = (p0,first,tangent0.map(|x| x*sign/norm(tangent0)));
         let mut step = options.step;
@@ -196,6 +196,8 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
                 step *= 0.5;
             }
             let Some((q,trial,t,qa,qb)) = next else { break End::Lost };
+            // steps shrunk to nothing: the crease comes to nothing here, and is followed no nearer
+            if distance(q,p) < 1e-4*options.step { break End::Lost; }
             if distance(q,options.centre) > options.radius { break End::Ball; }
             // Both ends on the crease do not make the step one: a crease can run on across a gap
             // the material leaves between them (a blank's edge across a narrow tooth space), so the
@@ -276,7 +278,22 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
                 if let Some((k,next,h)) = on.or(next.filter(|_| met.is_none())) {
                     if handed >= 2 { break End::Handoffs; }
                     handed += 1;
-                    if distance(at,p) > options.tolerance { halves[side].push(at); walked += distance(at,p); p = at; }
+                    // where it is handed on may be a corner others end at, or its own first side does
+                    // (#961: a boss's foot ran on past its corner over the way it had come)
+                    if let Some((k,x)) = meets(existing,index,at,0.25*options.step) {
+                        halves[side].push(x);
+                        break End::Met(k);
+                    }
+                    if let Some(x) = looped(&walk,side,&halves,p0,at,options.step) {
+                        halves[side].push(x);
+                        break End::Looped;
+                    }
+                    if distance(at,p) > options.tolerance {
+                        walk.add_segment(side,halves[side].len(),p,at);
+                        halves[side].push(at);
+                        walked += distance(at,p);
+                        p = at;
+                    }
                     ops = at_ops;
                     ops[k] = next.at_time(h.time());
                     continue;
@@ -305,12 +322,12 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
             // back onto its own path, short of the last few steps: what it was handed on to is a
             // loop it has gone round, and going round again finds nothing more.  It ends where it
             // came back, a point its path then has twice
-            if let Some(x) = looped(&own,side,&halves[side],p0,q,options.step) {
+            if let Some(x) = looped(&walk,side,&halves,p0,q,options.step) {
                 halves[side].push(x);
                 break End::Looped;
             }
             let n = halves[side].len();
-            own.add_segment(side,n,if n == 0 { p0 } else { halves[side][n-1] },q);
+            walk.add_segment(side,n,if n == 0 { p0 } else { halves[side][n-1] },q);
             halves[side].push(q);
             (p,ops,tangent) = (q,trial,t);
             step = (step*1.5).min(options.step);
@@ -326,17 +343,29 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
     Some(Crease {points,closed,operands:first,ends:[ends[1],ends[0]]})
 }
 
-
-/// **Where a walk comes back onto its own path** (#996): the point of `path` (side `side` of a trace,
-/// from `start`; segment `j` from point `j − 1`, the start for the first) nearest `q` where that is
-/// within a quarter of a step, read in `own`, the path's segments by where they lie — but for the
-/// last few, which `q` has only just left.  `None` where it has not come back.
-fn looped(own: &Segments,side: usize,path: &[P],start: P,q: P,step: f64) -> Option<P> {
+/// **Where a walk comes back onto its own path** (#996): the point of `halves` (each side of a
+/// trace, from `start`; segment `j` from point `j − 1`, the start for the first) nearest `q` where
+/// that is within a quarter of a step, read in `walk`, the path's segments by where they lie — but
+/// for the last few of the side walked, and the last step's length of it, which `q` has only just
+/// left (where a crease comes to nothing the steps shrink, and more than a few are near: taken for
+/// a loop, the walk went back over itself there, #961).  `None` where it has not.
+/// On the second side it may be the first it comes to, round a loop the first side left at a corner
+/// this one does not see: a corner coming one way and a hand-off going the other (#961).  It ends
+/// there at the first side's end where that is no more than a step back, else it would run past the
+/// corner by what is left of its step.
+fn looped(walk: &Segments,side: usize,halves: &[Vec<P>;2],start: P,q: P,step: f64) -> Option<P> {
     const RECENT: usize = 4;
-    let at = |j: usize| if j == 0 { start } else { path[j-1] };
-    own.near(q).filter(|&(k,j)| k == side && j+RECENT < path.len())
-        .map(|(_,j)| (j,segment_distance(q,at(j),path[j])))
+    let at = |k: usize,j: usize| if j == 0 { start } else { halves[k][j-1] };
+    let gone = halves[side].len();
+    // the segments of this side a step's length back along it, or further
+    let mut back = distance(q,at(side,gone));
+    let left = (1..gone).rev().find(|&j| { back += distance(at(side,j),at(side,j+1)); back >= step }).unwrap_or(0);
+    let (k,j) = walk.near(q).filter(|&(k,j)| if k == side { j+RECENT < gone && j < left } else { gone > RECENT })
+        .map(|(k,j)| ((k,j),segment_distance(q,at(k,j),halves[k][j])))
         .filter(|&(_,d)| d < 0.25*step)
-        .min_by(|a,b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
-        .map(|(j,_)| closest_on_segment(q,at(j),path[j]))
+        .min_by(|a,b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))?.0;
+    match halves[k].last() {
+        Some(&end) if k != side && distance(q,end) <= step => Some(end),
+        _ => Some(closest_on_segment(q,at(k,j),halves[k][j])),
+    }
 }

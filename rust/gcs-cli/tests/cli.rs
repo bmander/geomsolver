@@ -138,6 +138,30 @@ fn a_refined_mesh_is_written_without_occt() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// `--stl-backend refine` meshes a plate with an arc for an edge: an edge of it was read as ending
+/// short of its corner, beside the others' ends there, and its feature curves could not be protected.
+#[test]
+fn a_plate_with_an_arc_for_an_edge_is_refined() {
+    let dir = std::env::temp_dir().join(format!("solventc-refine-arc-{}",std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (document,output) = (dir.join("plate.sv"),dir.join("plate.stl"));
+    std::fs::write(&document,"unit mm\nuse std\nuse std.solids\nin std.front {\n  o := point\n  fix((0mm, 0mm)) o\n  \
+        e := point\n  fix((60.6mm, 38.9mm)) e\n  far := point\n  fix((80mm, -30mm)) far\n  low := point\n  \
+        fix((0mm, -30mm)) low\n  c := point hint((0, 66))\n  k := arc(c, o, e)\n  radius(66mm) k\n  base1 := line(e, far)\n  \
+        base2 := line(far, low)\n  base3 := line(low, o)\n  sec := face(k, base1, base2, base3)\n}\n\
+        wall := solid(std.solids.Prism(sec, from: 0mm, to: 5mm))\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_solventc"))
+        .args([document.to_str().unwrap(),"--clean","--stl",output.to_str().unwrap(),"--stl-backend","refine","--no-diagnose"])
+        .env_remove("SOLVENT_FEATURES").env_remove("SOLVENT_KERNEL")
+        .output().expect("solventc runs");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(),Some(0),"{stderr}");
+    assert!(stderr.contains("refine: 12 feature curves") && stderr.contains(", 0 disagree"),"{stderr}");
+    gcs_core::mesh::stl_shells(&std::fs::read(&output).unwrap()).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A body whose sweep is outside the generating class is refused before any construction,
 /// with the row it fails and a point, and an earlier output is left as it was: the gear pair
 /// 30 mm off the bevel on a symmetric rack, whose pinion touches the blank twice.
@@ -2322,6 +2346,50 @@ fn building_every_body_names_the_empty_ones() {
     let out = run(&[path,"--build"]);
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.code() == Some(0) && said.contains("build: 2 solids: each holds material"),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// **A piece that holds no point is said** (#993): a region united with a body or cut from it whose
+/// bounds have no point in common changes nothing, and the body is built as though the statement
+/// were not there. `--build` names it and fails; an export and a picture say it against what they
+/// write, the exit unchanged; a piece that holds material says nothing.
+#[test]
+fn a_piece_that_holds_no_point_is_said() {
+    let dir = std::env::temp_dir().join(format!("solventc-empty-piece-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("slab.sv");
+    // the slab over the block's top, within the block's walls: its height, and which of its sides
+    let written = |up: &str| std::fs::write(&source,format!("unit mm\nuse std\nuse std.solids (union)\n\
+        in std.top {{\n  a := point\n  fix((0, 0)) a\n  b := point\n  fix((40, 0)) b\n  c := point\n  \
+        fix((40, 30)) c\n  d := point\n  fix((0, 30)) d\n  south := line(a, b)\n  east := line(b, c)\n  \
+        north := line(c, d)\n  west := line(d, a)\n}}\n\
+        block := solid(std.solids.Prism(face(south, east, north, west), from: 0mm, to: 10mm))\n\
+        slab := solid({{ p | p not in block.near.side; p distance({up}, side: outside) block.near\n\
+        p in block.south.side; p in block.east.side; p in block.north.side; p in block.west.side\n\
+        p {} block.far.side }})\nbody := solid(block)\nslab union body\n",
+        if up == "<= 5mm" { "in" } else { "not in" })).unwrap();
+    let path = source.to_str().unwrap();
+    let [step,png] = ["p.step","p.png"].map(|f| dir.join(f).to_str().unwrap().to_string());
+    let files = [path,"--no-check","--no-progress","--size","120","--solid","body","--step",&step,"--png",&png];
+    let why = "is empty: its bounds have no point in common";
+    written("<= 6mm");
+    let out = run(&[path,"--build"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(1) && said.contains(&format!("`slab` ({path}:19:1) {why}")),"{said}");
+    let out = run(&files);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(),Some(0),"{said}");
+    for file in [&step,&png] {
+        let line = format!("solventc: {file}: `slab` {why}, so it adds nothing to `body` and takes nothing away");
+        assert_eq!(said.matches(&line).count(),1,"{line}: {said}");
+    }
+    written("<= 5mm");
+    let out = run(&[path,"--build"]);
+    let said = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.code() == Some(0) && said.contains("each holds material"),"{said}");
+    let out = run(&files);
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.code() == Some(0) && !said.contains("empty"),"{said}");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
