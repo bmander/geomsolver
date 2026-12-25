@@ -1205,43 +1205,55 @@ fn followed(
             stretch of its interval, `({}, {})`", crate::syntax::num(running.from),
             crate::syntax::num(running.to))));
     }
+    let def = followed_def(sk, &running, swept);
+    let over = crate::model::Running::new(swept, running.dim, from, to);
+    Ok(followed_curve(def, p, over, d.class.clone()))
+}
+
+/// The definition every point traced over the declared parameter `swept`, `running`, shares.
+pub(super) fn followed_def(sk: &mut Sketch, running: &crate::model::Running, swept: &str) -> usize {
     let key = format!("followed:{swept}");
-    let def = match sk.curve_defs.iter().position(|x| x.name == key) {
-        Some(i) => i,
-        None => {
-            sk.curve_defs.push(crate::model::CurveDef {
-                name: key,
-                component: String::new(),
-                port: String::new(),
-                formals: vec![("p".to_string(), EntKind::Point)],
-                columns: Vec::new(),
-                values: Vec::new(),
-                param: swept.to_string(),
-                turns: running.turns(),
-                vars: Vec::new(),
-                body: crate::model::CurveBody::Followed(None),
-                pose_of: Vec::new(),
-                home: false,
-            });
-            sk.curve_defs.len() - 1
-        }
-    };
-    Ok(crate::model::CurveE {
+    if let Some(i) = sk.curve_defs.iter().position(|x| x.name == key) {
+        return i;
+    }
+    sk.curve_defs.push(crate::model::CurveDef {
+        name: key,
+        component: String::new(),
+        port: String::new(),
+        formals: vec![("p".to_string(), EntKind::Point)],
+        columns: Vec::new(),
+        values: Vec::new(),
+        param: swept.to_string(),
+        turns: running.turns(),
+        vars: Vec::new(),
+        body: crate::model::CurveBody::Followed(None),
+        pose_of: Vec::new(),
+        home: false,
+    });
+    sk.curve_defs.len() - 1
+}
+
+/// Point `p` traced over `over`, by the definition `def` of its parameter (`followed_def`).
+pub(super) fn followed_curve(
+    def: usize, p: EntRef, over: crate::model::Running, class: crate::vocab::Classes,
+) -> crate::model::CurveE {
+    let home = crate::model::Home::At(over.from);
+    crate::model::CurveE {
         def: def as u32,
         args: vec![p],
         unknowns: Vec::new(),
         values: Vec::new(),
-        over: crate::model::Running::new(swept, running.dim, from, to),
-        home: crate::model::Home::At(from),
+        over,
+        home,
         pose: Vec::new(),
-        class: d.class.clone(),
+        class,
         trim: None,
         extrusion: false,
         length: None,
         turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
-    })
+    }
 }
 
 /// The curve a declaration draws: its definition (compiled on first use, shared after), the

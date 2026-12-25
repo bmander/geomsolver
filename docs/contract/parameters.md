@@ -338,6 +338,13 @@ where a rule came from.
     Dulmage–Mendelsohn decomposition is no part of the locus, so no row kept reads a number set
     aside; a relation at an instant is stated so, and there is no `when` of one.
     `tests/followed_held.rs`'s `a_ground_solves_so_the_rocker_stands_at_an_angle_at_an_instant`.
+  - **And so is what only hangs on the point** ([0.335], `followed::upstream`): of what is left,
+    the lowering keeps the rows the traced point is worked out from — each number given an equation
+    of its own, the first written first, and the rows followed back from the point through what they
+    read — so a frame on the coupler, or a part drawn about the point that says something twice,
+    neither spends the numbers a curve reads (`tape::MAX_VARS`) nor leaves the body no square
+    system.  A row that says again what the kept ones say is kept, and the body refused.
+    `tests/followed_frames.rs`'s `what_hangs_on_a_traced_point_is_no_part_of_its_trace`.
   - **One solve** (the issue's order question, decided): the locus is anchored where the drawing
     stands, at the instant `t` is held (`Sketch::curve_home`), its pose the drawing's own, so a
     solve holding a relation to the trace solves the drawing there and the trace from there
@@ -715,9 +722,21 @@ where a rule came from.
     in the plane — the same fit, read in `taylor::Jet`, `φ = 2 atan2(z, w)`.  A motion leaving the
     plane (a turn about another axis, the origin off its level) is E080 after the solve
     (`program::solid_diagnostics`), and draws nothing.
-  - **Refused**: a relation the solve holds reading it — a point carried at a roll (E080 in
-    `relations`, `envelope::held` behind it, `motion::unread_march`'s words), a relation held to
-    a profile generated under one (`constraints::validate`); a graft carries none.
+  - **A point carried by one** ([0.335], `program/moved_points.rs`) is written out in what a
+    followed drawing is held to by, since no row reads the march: a **twin** of the point drawn in
+    the frame's own coordinates (`Sketch::draw_held`), tied to it where the drawing stands (so it is
+    carried from there, as a placed solid is by `Track`); the twin's trace in space, lowered
+    (`followed::lower`'s `held`) with the twin's three numbers among its columns, after the free
+    values; and a point on that trace at the instant, which the relation is stated of — three rows
+    in space, and for a point drawn in a view at a stated instant its two there (`CKind::Level`
+    along each of the view's axes), as a joint's `CarriedPointIn` is.  A trace serves every instant
+    one point is read at under one frame.  Every followed point is lowered before any twin is tied
+    (`elaborate::held_to_followed`), so no body is lowered over a tie.  None of it is declared,
+    drawn or reported (`Sketch::carried_owned`, in `undrawn` and past `reconcile`).
+  - **Refused**: a carried point seen from a frame that moves (E080 in `relations`,
+    `envelope::held` behind it, `motion::unread_march`'s words); one at an instant outside the
+    parameter's interval (E080, `motion::past`, a placed solid's words); a relation held to a
+    profile generated under one (`constraints::validate`); a graft carries none.
   - **A trace in space**: `trace(m over t)` of a point in space is no longer E060
     (`entities::drawn_in_planes`): `Sketch::followed_world` is where the drawing puts it at
     `CURVE_STEPS` instants, in the world (`Caches::traced3`, against the march by identity and
@@ -745,9 +764,11 @@ where a rule came from.
     the instant centre (1e-6); an RSSR's coupler midpoint traced in space against its closed form
     (1e-8), drawn in the scene; a point held to it at an instant and at every station of the march,
     the body's place and rate at each degree of the turn, a line tangent to it, where it crosses a
-    plane, and the coupler's length solved through it, their Jacobians against differences; the
-    refusals.
-  - **Not built**: a frame the drawing moves read by a relation the solve holds, a roll through a
+    plane, and the coupler's length solved through it, their Jacobians against differences; a
+    point on the coupler and one on the ground carried to six instants of the turn against the
+    closed form's pose (1e-8), in a view by two rows, a plane whole, and the coupler's length and an
+    instant solved through one; the refusals.
+  - **Not built**: a point carried by one seen from another that moves, a roll through a
     body under one (the whole roll, `solid({ p | some t: p in tool at(under: f) t })` cut from a
     body,
     reads the roll about 0), a frame riding on one, and a

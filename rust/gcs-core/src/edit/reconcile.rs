@@ -41,7 +41,9 @@ fn reconciled(e: &mut Elaborated, sk: &Sketch, prog: &Program) -> Result<Edit, S
     let mut taken = taken_names(prog);
     // a name for each new entity first, so a line drawn between two new points can refer to them
     // what the rounds over points in space are drawn over, declared and held nowhere
-    let rounds = sk.round_owned();
+    // — and what a point a moving frame carries is written over (#398 F)
+    let rounds: std::collections::BTreeSet<_> = sk.round_owned().into_iter()
+        .chain(sk.carried_owned()).collect();
     let minted = new_entities(e, sk, &rounds, &mut taken);
     // **What the sketch holds fixed, walked once**: the naming pass below must know what a gauge
     // will have to name, and `gauges` writes those same holds out as statements further down.

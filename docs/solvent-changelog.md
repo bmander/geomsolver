@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.335] A point carried by a frame the drawing moves.** `y := m at(under: coupler.axes) 90deg`,
+`coupler` placed on a linkage a declared parameter moves, is a point the solve holds to, as one a
+joint carries is: at an instant stated, written over an unknown or solved for, in space or in a view,
+and a plane read at one. A number of the drawing solves through it. Through 0.334 it was E080, and is
+still where it is seen from a frame that moves. A trace is held to over the relations its point
+stands on alone: through 0.334 a frame on the coupler, or a part drawn about the point, could make
+the relation E061 (#398).
+
 **[0.329] A relation holds to a point followed in space.** `path := trace(m over t)` of a point no
 plane holds is a curve in space to every relation: a point on it, at an instant (`y coincident(t ==
 90deg) path`) or where the solve finds it, in space or drawn in a plane, a line tangent there, and a

@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.329 — December 2026**
+**Specification, Draft 0.335 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -508,7 +508,7 @@ e := trace(Unwind(base, datum, phase: a0).p over u in (u0, u1))
 
 **Over a declared parameter [0.142].** `coupler := trace(m over t)` names a point of the drawing itself, `t` a parameter the document declares (`param t: Angle over (a, b)`, §6.3): the curve is where the point stands as the drawing runs over `t`, every relation of the drawing holding at every value of it (§6.3), the drawing followed from the interval's start where it is drawn. Written with no interval it runs over the parameter's; `trace(m over t in (A, B))` runs over a stretch of it, `A < B` within it (**E103** otherwise). It is a curve of the point's view; **[0.150]** a point in space is traced in space, a curve in
 space as a traced body's is, drawn in the workspace and in no view; it is a curve in space to every relation, held to at an instant or where the solve finds **[0.329]**
-(through 0.328 a relation naming it was **E061**, and through 0.149 the trace was **E060**). Where the drawing stops at a singular instant (§6.3) the curve ends there. **[0.144]** A relation may hold to it as to any curve of a view — a point on it at an instant, a line tangent to it, a circle osculating it — and holds at every value of `t`, as every relation does: what moves with `t` (the relations reading it, and every relation joined to them through an unknown of the drawing) places the point at each instant, and a number of the drawing that does not run with `t` — a free value, a declared unknown or an instance's unbound number — may solve through it. **[0.328]** What the relations moving with `t` leave free is no part of the motion: a point on the curve at an instant, tied to a point of the mechanism besides (`swung := line(d, y)`), is placed by the relation holding it there, and the drawing solves through it. Where the traced point itself is left free, or what moves holds what such a curve cannot read yet, a relation naming it is **E061**, saying why (through 0.143 every relation naming it was). A curve over a whole turn of an `Angle` parameter that comes back where it started is closed, as a coupler curve is. A name that is neither a component's formal nor a declared parameter, written with no interval, is **E103**.
+(through 0.328 a relation naming it was **E061**, and through 0.149 the trace was **E060**). Where the drawing stops at a singular instant (§6.3) the curve ends there. **[0.144]** A relation may hold to it as to any curve of a view — a point on it at an instant, a line tangent to it, a circle osculating it — and holds at every value of `t`, as every relation does: what moves with `t` (the relations reading it, and every relation joined to them through an unknown of the drawing) places the point at each instant, and a number of the drawing that does not run with `t` — a free value, a declared unknown or an instance's unbound number — may solve through it. **[0.328]** What the relations moving with `t` leave free is no part of the motion: a point on the curve at an instant, tied to a point of the mechanism besides (`swung := line(d, y)`), is placed by the relation holding it there, and the drawing solves through it. **[0.335]** Nor is what hangs on the traced point and does not place it: a frame on the coupler, a part drawn about the point. Where the traced point itself is left free, or what moves holds what such a curve cannot read yet, a relation naming it is **E061**, saying why (through 0.143 every relation naming it was). A curve over a whole turn of an `Angle` parameter that comes back where it started is closed, as a coupler curve is. A name that is neither a component's formal nor a declared parameter, written with no interval, is **E103**.
 
 **Closed curves [0.37].** A curve run over a whole turn of an `Angle` formal (`over theta in (0, 360)`) that comes back where it started — a crank's coupler curve, a cam's profile — is **closed**. A contact on it has no end to stop at: a parameter carried past the seam wraps round onto the interval and stays free, since the seam is only where the interval was written to begin. A curve that does not come back (an involute unwound a whole turn) is open, and a contact on it is held to its ends.
 
@@ -1846,10 +1846,15 @@ in the plane (§6.15.1) and in space, `seen_from:` on either — and by a placem
 such a frame stands still, as through 0.149 every frame with no joint did. Between the stations of
 the march the frame is fitted, and a reading past what the march reached (a singular instant) is
 refused. A frame with no axes has no pose to move. The parameter is an `Angle` (**E080**
-otherwise: the roll is one). A relation the solve holds reads no march: a point carried by such a
-frame at a roll is **E080**, and a relation held to a profile generated under it is refused naming
-why — it is read after the solve, drawn and swept, and a profile under one that leaves its plane is
-**E080**.
+otherwise: the roll is one). **[0.335]** A point such a frame carries is held to as one a joint
+carries is: `y := x at(under: coupler.axes) 90deg`, `y coincident(under: coupler.axes, t == 90deg) x`,
+at an instant stated, written over an unknown or left to the solve, and a frame read at one
+(`n := std.front at(under: coupler.axes) 90deg`); a number of the drawing that does not run may solve
+through it, as through a trace (§6.5). An instant stated outside the parameter's interval is
+**E080**, as a placement's is. Seen from a frame that moves (`seen_from:`) it is **E080**, as through
+0.334 every such point was, and where what moves is more than such a body reads it is **E061**. A
+relation held to a profile generated under such a frame is refused naming why — it is read after the
+solve, drawn and swept, and a profile under one that leaves its plane is **E080**.
 
 ```
 param t: Angle over (0deg, 360deg)

@@ -792,7 +792,7 @@ fn constraints(
         }
         // a relation held to a point followed along a parameter is stated once the drawing it is
         // followed with is lowered (#398 A, `held_to_followed`)
-        if !followed_operands(cx, r).is_empty() {
+        if !followed_operands(cx, r).is_empty() || super::moved_points::carry(cx, r, st).is_some() {
             on_followed.push(i);
             continue;
         }
@@ -815,18 +815,22 @@ fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
 
 /// **The relations held to a point followed along a parameter** (#398 A), once every other row of
 /// the drawing is stated and the unknowns their numbers read are bound: each followed point they
-/// name lowered to the locus the solve holds to (`followed::lower`), and each relation stated —
-/// or refused (E061), naming why its point could not be lowered.
+/// name lowered to the locus the solve holds to (`followed::lower`), a point a moving frame
+/// carries first traced as one (`moved_points`), and then each relation stated — or refused
+/// (E061), naming why its point could not be lowered.  Every point is lowered before any relation
+/// is stated, so none is lowered over the ties of another's.
 fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
+    use super::moved_points::{self, Carry};
     let mut lowered: BTreeMap<usize, Result<Option<usize>, String>> = BTreeMap::new();
-    let mut arrays = BTreeSet::new();
+    let mut carried: BTreeMap<Carry, (usize, usize)> = BTreeMap::new();
+    let mut ready: Vec<(usize, Option<Carry>)> = Vec::new();
     for &i in on_followed {
         let st = flat.stating[i];
         let StmtKind::Relation(r) = &st.kind else { continue };
         let mut refused = None;
         for e in followed_operands(cx, r) {
             let why = lowered.entry(e.i())
-                .or_insert_with(|| crate::followed::lower(&mut cx.sk, e.i()));
+                .or_insert_with(|| crate::followed::lower(&mut cx.sk, e.i(), false));
             match why {
                 Err(m) => {
                     refused.get_or_insert((e, m.clone()));
@@ -852,7 +856,36 @@ fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
             cx.diags.push(Diag::on(Code::E061, st, message));
             continue;
         }
-        state(cx, r, st, &mut arrays);
+        let carry = moved_points::carry(cx, r, st);
+        if let Some(c) = carry.as_ref().filter(|c| !carried.contains_key(c)) {
+            let curve = moved_points::trace(cx, c);
+            match crate::followed::lower(&mut cx.sk, curve, true) {
+                Ok(t) => {
+                    carried.insert(c.clone(), (t.expect("held in space"), i));
+                }
+                Err(m) => {
+                    cx.diags.push(Diag::on(Code::E061, st, moved_points::refusal(cx, c, &m)));
+                    continue;
+                }
+            }
+        }
+        ready.push((i, carry));
+    }
+    for (c, &(t, i)) in &carried {
+        moved_points::tie(cx, c, t, flat.stating[i]);
+    }
+    let mut arrays = BTreeSet::new();
+    for (i, carry) in ready {
+        let st = flat.stating[i];
+        let StmtKind::Relation(r) = &st.kind else { continue };
+        let Some((c, (t, _))) = carry.and_then(|c| carried.get_key_value(&c)) else {
+            state(cx, r, st, &mut arrays);
+            continue;
+        };
+        let traced = EntRef::new(EntKind::Traced, *t);
+        for r in moved_points::stated(cx, r, c, traced, st) {
+            state(cx, &r, st, &mut arrays);
+        }
     }
 }
 

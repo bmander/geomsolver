@@ -1236,7 +1236,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("  {}", gcs_core::report::meshing_text(&sk, i));
             }
             // each body traced in space, and whether it is regular over its domain (#326)
-            for i in 0..sk.traced.len() {
+            let owned = sk.carried_owned();
+            for i in (0..sk.traced.len()).filter(|&i| {
+                !owned.contains(&gcs_core::model::EntRef::new(gcs_core::model::EntKind::Traced, i))
+            }) {
                 println!("  {}", gcs_core::report::traced_text(&sk, i));
             }
             // each curve whose body states a rate: how far it is integrated (#339 D2)

@@ -3866,11 +3866,14 @@ coupler := std.Turned(b, c) in std.front          // a frame on the coupler
 groove := solid({ p | some t: p in ball at(under: coupler.axes) t })   // the tube about its path
 cut := envelope(roller over t, under: coupler.axes) // what the roller clears, in the plane
 held := ball at(under: coupler.axes) 90deg         // at an instant: the one parameter declared here
+y := m at(under: coupler.axes) 90deg               // a point, which the drawing may be solved through
 ```
 
 The reading must run over the declared parameter (`over t`, an angle); over an interval of the roll
-that names none the frame stands still. Nothing the solve holds reads it: a point carried by it is
-E080, and the envelope is drawn and swept but held to by nothing.
+that names none the frame stands still. A point it carries is a point like any other: `fix(z == 17mm)
+y` solves the coupler's length, and `y coincident(under: coupler.axes) m` with no instant solves the
+instant. Read `seen_from:` another moving frame it is E080. The envelope is drawn and swept but held
+to by nothing.
 
 **A motion's twist is read by rates.** The roll `t` is the slot of the `coincident` holding
 `X`, and `rate(X over t)` is how fast `X` runs a radian of it — the twist there. A rate of a contact

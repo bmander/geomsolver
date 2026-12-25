@@ -191,6 +191,13 @@ fn farthest(blo: V, bhi: V, clo: V, chi: V) -> f64 {
         .sqrt()
 }
 
+/// Why the frame `f` the drawing moves is not read at `t`: it is followed along `over` as far as
+/// `reached`, and `t` is past that.
+pub fn past(f: &str, over: &Running, reached: f64, t: f64) -> String {
+    format!("`{f}` is followed along `{}` from {} to {}, and {} is past it", over.name,
+            crate::vocab::num(over.from), crate::vocab::num(reached), crate::vocab::num(t))
+}
+
 impl Track {
     /// **The track of frame `frame`** along the declared parameter `over`, read off the drawing's
     /// march and remembered against it (`Caches::tracks`): refused where the drawing is not
@@ -378,9 +385,7 @@ impl Track {
         let t = angle * self.rate();
         let slack = 1e-12 * (self.over.to - self.over.from);
         if !(t >= self.over.from - slack && t <= self.reached + slack) {
-            return Err(format!("`{}` is followed along `{}` from {} to {}, and {} is past it",
-                               self.name, self.over.name, crate::vocab::num(self.over.from),
-                               crate::vocab::num(self.reached), crate::vocab::num(t)));
+            return Err(past(&self.name, &self.over, self.reached, t));
         }
         Ok(t.clamp(self.over.from, self.reached))
     }

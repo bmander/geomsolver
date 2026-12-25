@@ -23,6 +23,7 @@ mod resolve;
 mod solids;
 mod surfaces;
 mod motions;
+mod moved_points;
 mod envelopes;
 mod generated;
 mod rings;

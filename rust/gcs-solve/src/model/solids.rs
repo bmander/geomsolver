@@ -616,6 +616,12 @@ impl TracedE {
         (!self.pose.is_empty()).then(|| self.args[0].i())
     }
 
+    /// The point a frame the drawing moves holds and the body traces (`Sketch::draw_held`), where
+    /// it traces one: its three numbers along the frame's axes are columns after the curve's.
+    pub fn held(&self) -> Option<usize> {
+        self.followed().and(self.args.get(1)).map(|p| p.i())
+    }
+
     /// Each formal's interval as written, in order; a curve's second none (`[0, 0]`): what a
     /// contact's constants pack.
     pub fn domain(&self) -> [[f64; 2]; 2] {

@@ -1587,6 +1587,9 @@ fn moving(sk: &Sketch, f: usize) -> Option<held::Moving> {
 /// The points whose lifts a traced body's columns read: its points, its lines' ends, and every
 /// point its motions' axes read.
 pub fn lifted(sk: &Sketch, t: &TracedE) -> Vec<usize> {
+    if t.followed().is_some() {
+        return Vec::new();
+    }
     t.args.iter().flat_map(|e| match e.kind {
         EntKind::Point => vec![e.i()],
         EntKind::Line => {
@@ -1611,6 +1614,8 @@ pub fn columns(sk: &Sketch, t: &TracedE) -> Vec<u32> {
         sk.lifts[k].x.to_vec()
     };
     t.args.iter().flat_map(|e| match e.kind {
+        // a point a moving frame holds is read by its place in it (#398 F)
+        EntKind::Point if t.followed().is_some() => sk.own_params(*e),
         EntKind::Point => lift(e.i()),
         EntKind::Line => {
             let l = &sk.lines[e.i()];
@@ -1629,6 +1634,9 @@ pub fn columns(sk: &Sketch, t: &TracedE) -> Vec<u32> {
 /// The columns' values as the drawing stands, a point not lifted yet read where it is.
 pub fn theta(sk: &Sketch, t: &TracedE) -> Vec<f64> {
     t.args.iter().flat_map(|e| match e.kind {
+        EntKind::Point if t.followed().is_some() => {
+            sk.own_params(*e).into_iter().map(|q| sk.params[q as usize].value).collect()
+        }
         EntKind::Point => sk.lifted(e.i()).to_vec(),
         EntKind::Line => {
             let l = &sk.lines[e.i()];
