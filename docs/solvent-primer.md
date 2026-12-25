@@ -1447,7 +1447,7 @@ p coords(du: 20, dv: 5) P        // 20 along P.u and 5 along P.v from P's origin
 p on_u(d: 20) P                  // on P's u axis, 20 out; on_v
 a skew(theta: 90deg, e: 20mm) b  // two lines crossed: the angle and the common perpendicular
 a turned(theta: 180deg) b        // a the length of b, turned from it
-n square(up: std.z) g            // plane n square to line g, its v along up (up square to g)
+n square(up: std.z) g            // plane n square to line g, facing the way g runs, its v the way up does
 n aligned m                      // plane n's axes along plane m's: a level, a wall moved over
 n leans(by: 4.5deg) m            // m turned about its own u, right handed: a raked window
 n faces(turn: 30deg, lean: 4.5deg) m   // m turned about its v, then leaned about its own u
