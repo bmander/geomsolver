@@ -1373,11 +1373,10 @@ document joins by being there.
   open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
   drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
   follows their order, and with it where along the motion the search stops.
-  *An open defect* (`REFUSED_IN_AN_ORDER`): the order of a body's operands is its statements', and
-  the kernel refuses benchy's `band` with its bounds and rounds in one order (`a bspline's pieces
-  do not close`) and builds it in others.  A refused body has no faces that
-  meet, so the rounds over what is made of it make no copy.  It is said: E080 at the body and N080
-  at each of those rounds, `solventc` failing, and in the page the boat is *not built*.
+  *An open defect* (`PLACED_UNSETTLED`): benchy's planes are placed before the solve by one search
+  over every statement that places one (`views::solve_taken`), which from its seeds never settles,
+  so its parts start where that search gave up and the order of its rows moves that place, by up to
+  13 mm.  Only its starts are not compared: both orders solve to one drawing.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path

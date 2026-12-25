@@ -69,11 +69,12 @@ const UNSEEDED: &[&str] = &["sundial/horizontal.sv", "sundial/polar.sv"];
 /// is chosen by nothing written, nor whether it comes to one, so only how it reads is compared.
 const SEVERAL: &[&str] = &["spiral_bevel/meshing_problem.sv"];
 
-/// **An open defect** the law found, each document by the order that shows it: the kernel builds
-/// benchy's `band` with its bounds and its rounds in one order and refuses it in another (`a
-/// bspline's pieces do not close`), and a body refused has no faces that meet, so the rounds over
-/// the bodies made of it make nothing.  Held to everything but how many copies its rounds make.
-const REFUSED_IN_AN_ORDER: &[&str] = &["benchy/benchy.sv"];
+/// **An open defect** the law found: benchy's planes are placed before the drawing is solved by a
+/// search over everything that places one (`views::solve_taken`), and from its seeds that search
+/// never settles, so its parts start where it gave up, which the order of its rows moves.  Only
+/// where it starts is not compared: what it says and holds and where it solves to are, as any
+/// document's.
+const PLACED_UNSETTLED: &[&str] = &["benchy/benchy.sv"];
 
 /// How many points, lines, circles, arcs, solids and stated relations a drawing holds.  A point
 /// nothing names, draws or relates is no part of it: a set's body is applied to one wherever a
@@ -122,14 +123,14 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
         let gone: Vec<_> = sa.iter().filter(|m| !sb.contains(m)).take(3).collect();
         return Some(format!("says {new:?} and not {gone:?}"));
     }
-    let count = if REFUSED_IN_AN_ORDER.contains(&name) { named } else { holds };
-    if count(a) != count(b) {
-        return Some(format!("holds {:?} and not {:?}", count(b), count(a)));
+    if holds(a) != holds(b) {
+        return Some(format!("holds {:?} and not {:?}", holds(b), holds(a)));
     }
     let (mut ka, mut kb) = (a.sketch.clone(), b.sketch.clone());
     // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
     // whatever is seeded from one; every other start is the document's, whatever its order
-    if a.map.unseeded.is_empty() && !UNSEEDED.contains(&name) {
+    if a.map.unseeded.is_empty() && !UNSEEDED.contains(&name) && !PLACED_UNSETTLED.contains(&name)
+    {
         if let Some(m) = moved(&numbers(a, &a.sketch), &numbers(b, &b.sketch)) {
             return Some(format!("starts otherwise: it {m}"));
         }

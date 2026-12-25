@@ -125,8 +125,12 @@ fn recognised(sk: &Sketch, solid: usize) -> Option<Recognised> {
             Some(Recognised { body, thickness, kept: Some(kept), under })
         }
         SolidDef::Region { terms, .. } => {
-            let [inside, reach] = &terms[..] else { return None };
-            let body = whole(inside, Cmp::Le)?;
+            let [a, b] = &terms[..] else { return None };
+            // the two conditions of the set, whichever is written first (P2)
+            let (body, reach) = match whole(a, Cmp::Le) {
+                Some(body) => (body, b),
+                None => (whole(b, Cmp::Le)?, a),
+            };
             let RegionShape::Measured { of } = &reach.shape else { return None };
             let [(Target::Set { terms: beyond, .. }, c)] = &of[..] else { return None };
             let [beyond] = &beyond[..] else { return None };
