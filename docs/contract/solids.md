@@ -282,7 +282,18 @@ placement carries inside the blank; CLI test readers zero the offset.
   a closed instance's swept body whose motions are the instance's own is its binding's first
   unmirrored solid's build placed, built once a drawing and tolerance (`Sketch::bound_where`,
   `Caches::swept_exact`, `brep::export::exact`;
-  `swept_speed::two_closed_instances_of_a_swept_gear_are_built_once_and_placed`) — a solid redefined where it
+  `swept_speed::two_closed_instances_of_a_swept_gear_are_built_once_and_placed`) —
+  and followed on from there: **a swept solid that only says another is a copy of it** (#668,
+  `Sketch::copied`), whether it is a placement of it (`x in f`, `x at τ`) or a body of its stock and
+  nothing more (`gear := solid(g.gear)`), through as many of these and as many bindings as there are
+  to the one solid the build is of; so nine planets, each made in an instance of its own numbers
+  (unequal keys) about a gear of one binding, turned to its own mesh and carried to its place, are
+  one job to a page (`Sketch::object_jobs`), one part to an assembly and one to the cut list and the
+  palette (a drawing's `fill` stays the one instance's it names, below).  Its faces are named as its own build names them, by the body each was made in, under its
+  own instance's prefix (`model::Naming`), and routed by the steps it is said through.  A mirrored
+  solid ends the chain (it is its own evaluation reflected), and so does a sweep that is no body.
+  A solid with no sweep is its binding's alone: a placement of one names its faces its own, and is
+  its own evaluation (`swept_speed::gears_that_only_say_one_gear_are_one_build`) — a solid redefined where it
   stands (`Sketch::redefine`: `join_body`, `set_prism`, `set_turn`, a stratum's body) loses its
   stamp, a refusal of the representative's is asked of the copy itself, and
   `graft` drops the stamp.  Keyed by provenance, never by content: equal content is the tests'
@@ -760,6 +771,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   cut list and the colours too (`colours::carried`;
   `step_assembly::a_copy_a_motion_carries_is_a_use_of_its_part`,
   `stock::copies_a_motion_carries_are_one_row`).
+  A swept one is followed further, to the solid it is a build of (`Sketch::copied`, #668), by the
+  assembly, the cut list and the palette (`colours::built`) — **never by a drawing's `fill`**, which
+  is a statement about the instance it names: sharing a build moves no stated colour, and a gear
+  that only says another, coloured apart from it, is a part of its own, the one build written in each
+  (`swept_speed::gears_that_only_say_one_gear_are_one_build`).
   Any other object is written where it stands and used at the root's axes.  A part is written
   once however often it is used: each use a next assembly usage occurrence, its shape the
   transformation carrying the child's axes onto its placement, each an item of its
