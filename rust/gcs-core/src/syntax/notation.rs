@@ -563,16 +563,27 @@ impl Lowering<'_> {
     }
 
     /// `every q in A: q in B`, claimed (#783 P3): every point of the solid `A` in `B`, one solid
-    /// within another — the claim the solid claims judge (§9.8, `A inside B`), measured and never
+    /// within another, or of the drawn curve `A` on the face `B` (#1394) — the claim the solid claims judge (§9.8, `A inside B`), measured and never
     /// acting.  Read in a claim only, where it states nothing: a statement that every value of a
     /// running number, or every acceptable part, satisfies something is the tolerances' (#783).
     fn every(&mut self, i: usize, out: &mut Vec<T>) -> usize {
         let t = self.t;
         let end = statement_end(t, i);
-        let shape = "`every` reads one solid within another, claimed: `claim every q in a: q in b`";
+        let shape = "`every` reads one solid within another, or a curve on a face, claimed, `claim \
+            every q in a: q in b`, or asks a condition of each of a set's faces, `claim every b in \
+            S.faces: area(b) >= 1mm^2`, where `S` alone is points";
         if !self.claimed(i) {
-            self.fail(t[i].1, "`every` states what holds of every point of a solid, and is read \
-                in a claim for now: `claim every q in a: q in b`, one solid within another");
+            self.fail(t[i].1, "`every` states what holds of every point of a solid or a curve in a \
+                claim, `claim every q in a: q in b`, and of every face of a set in a set of faces, \
+                `{ a | a in part.faces; every b in S.faces: … }`: a set of points asks neither. A \
+                curve is stated to lie on a face by naming the two, `score in body.far`");
+            return end;
+        }
+        // of a set of faces (#993): a condition, read by the expressions' parser as a set's is
+        let faces = word(t, i + 1).filter(|_| word(t, i + 2) == Some("in"))
+            .and_then(|_| past_ref(t, i + 3)).filter(|&a1| suffix(t, i + 3, a1, "faces"));
+        if faces.is_some() {
+            out.extend(t[i..end].iter().cloned());
             return end;
         }
         let parsed = (|| {

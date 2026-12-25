@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A STEP file's part carries curves beside its solid, a score or a bend
+  line: named, trimmed, and checked in the file as it is written.
 - The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
   apart either side of a corner's fan: the volumes of turned bars, wheels and
   cutters stand within 1e-6 of their closed forms at the default tolerance,

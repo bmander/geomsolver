@@ -159,6 +159,9 @@ impl Out {
         for c in &mut e.measured_claims {
             c.text = self.quoted(&c.text);
         }
+        for c in &mut e.face_claims {
+            c.text = self.quoted(&c.text);
+        }
         e.program = source.clone();
         e
     }

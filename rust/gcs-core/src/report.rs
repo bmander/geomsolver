@@ -209,6 +209,8 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
                     .collect(),
             ),
         ),
+        // each curve said to lie on a face, stated and claimed, read off the exact face (#1394)
+        ("onFaces", Json::Arr(d.on_faces.iter().map(|v| on_face_json(sk.units, v)).collect())),
         ("underParams", ids(&d.under_params)),
         ("structuralUnderParams", ids(&d.structural_under_params)),
         ("components", Json::Arr(components)),
@@ -845,6 +847,53 @@ pub fn measured_claim_text(units: crate::units::Units, c: &crate::program::Measu
         Ok(false) => format!("claim {over}{} — refuted{}: {}", c.text, at.0, reads.join(", ")),
         Err(why) => format!("claim {over}{} — no answer{}: {why}", c.text, at.0),
     }
+}
+
+/// **A claim over a set of faces, judged after the solve** (#993): `claim every b in bores.faces:
+/// radius(b) >= 3mm — refuted by `part.drill.hole` (and 2 faces more), of 4 faces: radius(b) =
+/// 2.5 mm`, each face that breaks it counted and the first said with what it measures.
+pub fn face_claim_text(units: crate::units::Units, c: &crate::program::FacesJudged) -> String {
+    let faces = |n: usize| if n == 1 { "one face".to_string() } else { format!("{n} faces") };
+    match &c.holds {
+        Err(why) => format!("claim {} — no answer: {why}", c.text),
+        Ok(true) if c.of == 0 => format!("claim {} — holds: there is no face to ask it of", c.text),
+        Ok(true) => format!("claim {} — holds of {}", c.text, faces(c.of)),
+        Ok(false) => {
+            let more = match c.broken.len() - 1 {
+                0 => String::new(),
+                n => format!(" (and {} more)", faces(n)),
+            };
+            let reads: Vec<String> = c.reads.iter().map(|(text, v)| match v {
+                Some(v) => value_text(units, text, v),
+                None => format!("it has no {text}"),
+            }).collect();
+            format!("claim {} — refuted by {}{more}, of {}{}{}", c.text,
+                    crate::vocab::face_quoted(&c.broken[0]), faces(c.of),
+                    if reads.is_empty() { "" } else { ": " }, reads.join(", "))
+        }
+    }
+}
+
+/// **`face_claim_text` as JSON** (#993): per claim over a set of faces, in the order walked, its
+/// `claim` as written, `holds` (`null` where it has no answer, said in `why`), how many faces it
+/// was asked `of`, those `broken` by name, what it `reads` of the first of them and its `text`.
+pub fn face_claims_json(units: crate::units::Units, claims: &[crate::program::FacesJudged])
+    -> Json
+{
+    Json::Arr(claims.iter().map(|c| {
+        let mut o = object([
+            ("claim", c.text.as_str().into()),
+            ("holds", c.holds.as_ref().map_or(Json::Null, |h| Json::Bool(*h))),
+            ("of", c.of.into()),
+            ("broken", Json::Arr(c.broken.iter()
+                .map(|f| crate::program::public_path(f).as_str().into()).collect())),
+            ("reads", values_json(units, c.reads.iter()
+                .filter_map(|(n, v)| Some((n, v.as_ref()?))))),
+            ("text", face_claim_text(units, c).into()),
+        ]);
+        if let Err(why) = &c.holds { o.set("why", why.as_str().into()); }
+        o
+    }).collect())
 }
 
 /// **`measured_claim_text` as JSON** (#940): per claim over measurements, in the order walked,
@@ -2229,9 +2278,59 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
     text
 }
 
-/// A point of the world as a report says it: `(12.7, -3.2, 18)`.
+/// **What a curve said to lie on a face came to** (#1394), in one line: a claim answered as every
+/// claim is, and a statement said where the drawing breaks it — where the curve leaves the face,
+/// over which edge, and how far off it comes.
+pub fn on_face_text(units: crate::units::Units, v: &crate::diagnose::FaceVerdict) -> String {
+    let length = |x: f64| format!("{} {}",
+        crate::expr::reading(crate::constraints::SpecKind::Length, x), units.name());
+    let why = match &v.off {
+        Err(why) => return format!("{} — undecided: {}", v.text, crate::vocab::public_words(why)),
+        Ok(None) => return format!("{} — holds", v.text),
+        Ok(Some(off)) => match (off.in_surface, off.partly) {
+            (false, _) => format!("it is off the face's surface by {} at {}", length(off.by),
+                                  point_text(off.at)),
+            (true, false) => format!("no part of it read is on the face: it is {} past its edge \
+                                      at {}", length(off.by), point_text(off.at)),
+            (true, true) => format!("it leaves the face at {}{}, and comes {} off it",
+                point_text(off.at),
+                off.over.as_ref().map_or(String::new(), |f| format!(", over its edge with {f}")),
+                length(off.by)),
+        },
+    };
+    format!("{} — {}: {why}", v.text, if v.on.claim { "refuted" } else { "broken" })
+}
+
+/// `on_face_text`'s, as the JSON reports carry it: a claim's verdict in `solid_claim_json`'s
+/// words, with the place it is off the face.
+pub fn on_face_json(units: crate::units::Units, v: &crate::diagnose::FaceVerdict) -> Json {
+    let off = v.off.as_ref().ok().and_then(Option::as_ref);
+    object([
+        ("stmt", Json::Int(v.on.stmt as i64)),
+        ("statement", v.text.as_str().into()),
+        ("line", on_face_text(units, v).into()),
+        ("claim", v.on.claim.into()),
+        ("verdict", match v.holds() {
+            Some(true) => "holds",
+            Some(false) => "refuted",
+            None => "undecided",
+        }.into()),
+        ("measured", off.map_or(Json::Null, |o| Json::Num(o.by))),
+        ("tolerance", Json::Null),
+        ("nearest", Json::Null),
+        ("at", off.map_or(Json::Null, |o| Json::Arr(o.at.map(Json::Num).to_vec()))),
+        ("over", off.and_then(|o| o.over.clone()).map_or(Json::Null, Json::Str)),
+    ])
+}
+
+/// A point of the world as a report says it: `(12.7, -3.2, 18)` — a number that is rounding
+/// beside the others, `(20, -4.9e-15, 0)`, said as the 0 it is.
 fn point_text(x: [f64; 3]) -> String {
-    let n = |v: f64| crate::expr::reading(crate::constraints::SpecKind::Length, v);
+    let least = 1e-13 * x.iter().fold(0.0_f64, |m, v| m.max(v.abs()));
+    let n = |v: f64| {
+        let v = if v.abs() <= least { 0.0 } else { v };
+        crate::expr::reading(crate::constraints::SpecKind::Length, v)
+    };
     format!("({}, {}, {})", n(x[0]), n(x[1]), n(x[2]))
 }
 
