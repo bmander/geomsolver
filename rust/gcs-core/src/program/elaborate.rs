@@ -822,7 +822,7 @@ fn constraints(
         // a relation held to a point followed along a parameter is stated once the drawing it is
         // followed with is lowered (#398 A, `held_to_followed`), and so is one held to a profile
         // whose tool waits for the rows (#70)
-        if !followed_operands(cx, r).is_empty() || super::moved_points::carry(cx, r, st).is_some() {
+        if !followed_operands(cx, r).is_empty() || super::moved_points::waits(cx, r, st) {
             on_followed.push(i);
             continue;
         }
@@ -879,10 +879,12 @@ fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
 /// same rows are generated first (#70, `generated::late`), or refused (E080), and nothing is held
 /// to one refused.
 fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
-    use super::moved_points::{self, Carry};
+    use super::moved_points::{self, Carry, Plan};
     let mut lowered: BTreeMap<usize, Result<Option<usize>, String>> = BTreeMap::new();
-    let mut carried: BTreeMap<Carry, (usize, usize)> = BTreeMap::new();
-    let mut ready: Vec<(usize, Option<Carry>)> = Vec::new();
+    let mut traced: BTreeMap<Carry, usize> = BTreeMap::new();
+    let mut from: Vec<(Carry, usize)> = Vec::new();
+    let mut known = super::motions::Moved::new();
+    let mut ready: Vec<(usize, Option<Plan>)> = Vec::new();
     let late = std::mem::take(&mut cx.late);
     for l in &late {
         let st = flat.body[l.at];
@@ -903,7 +905,7 @@ fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
             cx.diags.push(Diag::on(Code::E080, st, m));
         }
     }
-    for &i in on_followed {
+    'held: for &i in on_followed {
         let st = flat.stating[i];
         let StmtKind::Relation(r) = &st.kind else { continue };
         let mut refused = None;
@@ -940,34 +942,41 @@ fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
             cx.diags.push(Diag::on(Code::E061, st, message));
             continue;
         }
-        let carry = moved_points::carry(cx, r, st);
-        if let Some(c) = carry.as_ref().filter(|c| !carried.contains_key(c)) {
-            let curve = moved_points::trace(cx, c);
+        let plan = match moved_points::plan(cx, r, st, &mut known) {
+            Ok(plan) => plan,
+            Err(why) => {
+                cx.diags.push(Diag::on(Code::E080, st, why));
+                continue;
+            }
+        };
+        for c in plan.iter().flat_map(Plan::carries).filter(|c| !traced.contains_key(c))
+            .cloned().collect::<Vec<_>>() {
+            let curve = moved_points::trace(cx, &c);
             match crate::followed::lower(&mut cx.sk, curve, true) {
                 Ok(t) => {
-                    carried.insert(c.clone(), (t.expect("held in space"), i));
+                    traced.insert(c.clone(), t.expect("held in space"));
+                    from.push((c, i));
                 }
                 Err(m) => {
-                    cx.diags.push(Diag::on(Code::E061, st, moved_points::refusal(cx, c, &m)));
-                    continue;
+                    cx.diags.push(Diag::on(Code::E061, st, moved_points::refusal(cx, &c, &m)));
+                    continue 'held;
                 }
             }
         }
-        ready.push((i, carry));
+        ready.push((i, plan));
     }
-    for (c, &(t, i)) in &carried {
-        moved_points::tie(cx, c, t, flat.stating[i]);
+    for (c, i) in &from {
+        moved_points::tie(cx, c, traced[c], flat.stating[*i]);
     }
     let mut arrays = BTreeSet::new();
-    for (i, carry) in ready {
+    for (i, plan) in ready {
         let st = flat.stating[i];
         let StmtKind::Relation(r) = &st.kind else { continue };
-        let Some((c, (t, _))) = carry.and_then(|c| carried.get_key_value(&c)) else {
+        let Some(plan) = plan else {
             state(cx, r, st, &mut arrays);
             continue;
         };
-        let traced = EntRef::new(EntKind::Traced, *t);
-        for r in moved_points::stated(cx, r, c, traced, st) {
+        for r in moved_points::stated(cx, r, &plan, &traced, st) {
             state(cx, &r, st, &mut arrays);
         }
     }
@@ -1259,6 +1268,8 @@ fn expressions(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
         post_expr = expr::evaluate(&mut cx.sk);
     }
     let Elab { sk, res, map, diags, swept, .. } = cx;
+    // each motion through a frame the drawing moves, now the rows say which it moves (#398 F)
+    super::motions::settle(sk, res, map, &flat.body, diags);
     // every free curve's energy, once every row it may be held by is stated — a length an
     // unknown sets included (#121, #144)
     variational::settle(sk, map, diags);

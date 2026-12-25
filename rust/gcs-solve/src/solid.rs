@@ -32,7 +32,7 @@ pub(crate) mod exact;
 pub use exact::Exact;
 pub(crate) use exact::build as build_exact;
 pub mod unkept;
-pub use unkept::{unkept, Unkept};
+pub use unkept::{joined_and_cut, unkept, Unkept};
 pub mod refilled;
 pub use refilled::{refilled, Refilled};
 pub(crate) mod field_mesh;

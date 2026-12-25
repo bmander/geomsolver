@@ -13,6 +13,18 @@ over a circle or an arc is a cone, which a point is put on, a plane touches and 
 it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
 a loft's walls stay as they were.
 
+**[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
+turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
+the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there
+at an instant, is carried by both. **This changes what such a document means**: through 0.347 the
+coupler was read as standing still and the wheel's joint alone was read, with no word said. A frame
+with no joint in that block rides on the coupler too. A carried point is read `seen_from:` a frame
+the drawing moves, E080 through 0.347. An instant read by more than one motion is stated by its
+number; one the solve is left to find is E080, as is an envelope in space, a prism's side or a
+meshing the solve holds under such a frame. **A solid stood at a frame's value**, `pin at arm`, or
+slid along a line, in the block of a frame with a value of its own is E080, as a point there is:
+through 0.347 it was built, and took no account of the block's value (#398).
+
 **[0.347] A claim certified.** A claim that holds is a *theorem* by a test in floating point: within
 the solve's tolerance, adding no rank. Now `solventc` also says how far out it can be, proved:
 `claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are

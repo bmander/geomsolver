@@ -6,7 +6,9 @@
 //! else of it — no definition, no argument, no Solvent.  Of the solids sharing a key, the first
 //! by index is evaluated as its own (the *representative*); every other is the representative's
 //! evaluation moved by the motion carrying the representative's frame onto its own, and its faces
-//! renamed from the one instance's names to the other's (`Sketch::bound`).
+//! renamed from the one instance's names to the other's (`Sketch::bound`).  A solid that only says
+//! another — `x in f`, a body of its stock alone — is a copy of it as well, so a copy is followed
+//! through all of them to the one solid they are a build of (`Sketch::copied`).
 
 use super::*;
 use crate::plane::Basis;
@@ -42,14 +44,43 @@ pub struct Binding {
 
 /// A solid read as another's evaluation placed (`Sketch::bound`): the representative, the motion
 /// carrying its own evaluation onto where this one's preimage stands, the reflection a mirrored
-/// one is published by after it (#578), and the prefix its names are rewritten from and to.
+/// one is published by after it (#578), and how its names are rewritten.
 #[derive(Clone, Debug)]
 pub struct Bound {
     pub rep: usize,
     pub raw: Rigid,
     pub mirror: Option<Rigid>,
-    pub from: String,
-    pub to: String,
+    pub names: Naming,
+}
+
+/// **An evaluation's names read as another solid's** (#566): each prefix the first of a pair
+/// rewritten to the second, in turn — an instance's to its copy's — and any other name left as it is
+/// (a face's own `near`, a route).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Naming {
+    pub steps: Vec<(String, String)>,
+    /// The solid's own name, and the steps its faces' routes take before the representative's,
+    /// where it says the representative through others (`Sketch::copied`): `None` for a solid
+    /// that is the representative's own under another instance.
+    pub own: Option<(String, String)>,
+}
+
+impl Naming {
+    fn between(from: &str, to: &str) -> Naming {
+        Naming { steps: vec![(from.to_string(), to.to_string())], own: None }
+    }
+
+    /// Whether every name is left as it is.
+    pub fn still(&self) -> bool {
+        self.own.is_none() && self.steps.iter().all(|(a, b)| a == b)
+    }
+
+    pub fn name(&self, s: &str) -> String {
+        self.steps.iter().fold(s.to_string(), |s, (from, to)| match s.strip_prefix(from.as_str()) {
+            Some(rest) => format!("{to}{rest}"),
+            None => s,
+        })
+    }
 }
 
 impl Bound {
@@ -64,8 +95,7 @@ impl Bound {
     /// representative's refusal falls back to, so the solid is never published unreflected.
     pub fn tried(self, i: usize) -> impl Iterator<Item = Bound> {
         let alone = (self.rep != i && self.mirror.is_some()).then(|| Bound {
-            rep: i, raw: Rigid::identity(), mirror: self.mirror, from: self.to.clone(),
-            to: self.to.clone(),
+            rep: i, raw: Rigid::identity(), mirror: self.mirror, names: Naming::default(),
         });
         std::iter::once(self).chain(alone)
     }
@@ -97,7 +127,77 @@ impl Sketch {
         let raw = if rep == i { Rigid::identity() } else {
             Rigid::between(&self.binding_pose(rep)?, &self.binding_pose(i)?)
         };
-        Some(Bound { rep, raw, mirror, from: from.clone(), to: b.at.clone() })
+        Some(Bound { rep, raw, mirror, names: Naming::between(from, &b.at) })
+    }
+
+    /// **The solid swept solid `i` is a copy of, followed to its end** (#668): its binding's
+    /// representative placed (`bound_where`), and past it, or where it has none, the solid it only
+    /// says — what a placement moves (`x in f`, `x at τ`), a body's stock where the body states
+    /// nothing more — and that one's in turn, so nine planets, each a gear of one binding turned to
+    /// its own mesh in an instance of its own and carried to its own place, are one build.  A swept
+    /// solid's faces are named by the body they were made in through every one of these
+    /// (`brep::export::exact`), so only an instance's names are rewritten.  `None` for a solid that
+    /// is its own.  A solid with no sweep is its binding's alone (`bound`): a placement of one names
+    /// its faces its own.  A mirrored solid is where a chain stops: it is its own evaluation
+    /// reflected, and what says it says that.
+    pub fn copied(&self, i: usize) -> Option<Bound> {
+        let mut found = self.bound_where(i, true);
+        if found.as_ref().is_some_and(|b| b.mirror.is_some()) || !crate::solid::cad::contains_sweep(self, i) {
+            return found;
+        }
+        let mirrored = |j: usize| self.solids[j].binding.as_ref().is_some_and(|b| b.mirror.is_some());
+        let mut route: Vec<String> = Vec::new();
+        let mut said = false;
+        loop {
+            let at = found.as_ref().map_or(i, |b| b.rep);
+            // a representative that is mirrored is read unreflected, and what it says is another's
+            if mirrored(at) { break }
+            let Some((source, pose, step)) = self.said(at).filter(|&(s, ..)| !mirrored(s)) else { break };
+            let next = self.bound_where(source, true);
+            let (mut raw, mut steps) = found.map_or((Rigid::identity(), Vec::new()), |b| (b.raw, b.names.steps));
+            raw = raw.after(&pose);
+            let mut rep = source;
+            if let Some(b) = next {
+                raw = raw.after(&b.raw);
+                // the names nearest the build are read first
+                steps.splice(0..0, b.names.steps);
+                rep = b.rep;
+            }
+            route.extend(step);
+            said = true;
+            found = Some(Bound { rep, raw, mirror: None, names: Naming { steps, own: None } });
+        }
+        if said {
+            if let Some(b) = &mut found {
+                b.names.own = Some((self.solids[i].name.clone(), route.join(".")));
+            }
+        }
+        found
+    }
+
+    /// The body of swept material solid `i` only says, the motion it stands it by, and the step a
+    /// face's route takes through it: what a placement moves, or the stock of a body that states
+    /// nothing more.
+    fn said(&self, i: usize) -> Option<(usize, Rigid, Option<String>)> {
+        let (source, pose, step) = match &self.solids[i].def {
+            SolidDef::Placed { source, motion, at } => {
+                let pose = crate::motion::Family::read(self, *motion as usize).ok()?.at(at.value).ok()?;
+                let m = crate::solid::cad::placement_matrix(pose, 1.0);
+                (*source, Rigid {
+                    r: std::array::from_fn(|i| std::array::from_fn(|j| m[4 * i + j])),
+                    t: std::array::from_fn(|i| m[4 * i + 3]),
+                }, None)
+            }
+            SolidDef::Body { stock, on, through, bound }
+                if on.is_empty() && through.is_empty() && bound.is_empty() => {
+                let (body, stock_) = (&self.solids[i], self.solids.get(*stock as usize)?);
+                let step = (body.name != stock_.name).then(|| crate::solid::step_through(body, stock_));
+                (*stock, Rigid::identity(), step)
+            }
+            _ => return None,
+        };
+        let source = source as usize;
+        crate::solid::cad::swept_body(self, source).then_some((source, pose, step))
     }
 
     /// **The reflection a mirrored solid is published by** (#578): in the plane of the frame its

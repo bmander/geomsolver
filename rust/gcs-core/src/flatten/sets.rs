@@ -1700,8 +1700,11 @@ fn region_body(
         "`{name}` is where several things hold, and what is outside it is where any one fails: a \
          choice of root, not a region `outside` can say"
     );
-    // a bound and a turn are two conditions, and outside them either fails (#109)
-    if shape.turns && side == Cmp::Ge && shape.relations.len() > 1 {
+    // a bound and a turn are two conditions, and outside them either fails (#109); so are a bound
+    // of its own and a side of another set, `{ q | q in U; q distance(<= 5mm) b }`, where turning
+    // the bound alone would keep `q in U`
+    let sided = shape.uses.iter().filter_map(|&i| written_of(&body[i])).any(|w| w.bound().is_some());
+    if side == Cmp::Ge && shape.relations.len() > 1 && (shape.turns || sided && dims.len() == 1) {
         return Err(several());
     }
     // and what a block bounds is as many as it runs over

@@ -457,6 +457,18 @@ export class Document {
     }));
   }
 
+  /** **What is warned of the solved drawing** (`gcs_elab_solved_warnings_json`: one its body's cuts take
+   *  whole, W119, one that fills a cut again, W124), each span brought onto the string.  It makes
+   *  Booleans: a worker's to ask, and only where `mayWarn`. */
+  solvedWarnings(): Diagnostic[] {
+    const at = new Offsets(this.text);
+    return takeJson<Diagnostic[]>(core().gcs_elab_solved_warnings_json(this.h, this.sketch.handle))
+      .map((d) => ({ ...d, lo: at.at(d.lo), hi: at.at(d.hi) }));
+  }
+
+  /** Whether some body has a union and a cut, so `solvedWarnings` has something to ask. */
+  get mayWarn(): boolean { return core().gcs_sketch_may_warn(this.sketch.handle) === 1; }
+
   /** **Each object's colour** (#676, #677): its part's — the drawing's `fill` where `drawing`
    *  (the `.svd` beside the model, the bundle it reads in and the model's path there) names one,
    *  else the palette's, the same for every placement of a part and across a reload and a

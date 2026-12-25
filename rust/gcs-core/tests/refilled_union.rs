@@ -80,6 +80,13 @@ fn no_warning_is_said_where_only_errors_are_asked() {
     solve(&mut e.sketch, SolveOpts::default());
     let all = program::solid_diagnostics(&e.sketch, &e.map, &e.program);
     assert!(all.iter().any(|d| d.code == Code::W124));
+    // the same warning alone, as a page's worker asks it, and the cheap question before it
+    let alone = program::solved_warnings(&e.sketch, &e.map, &e.program);
+    let texts = |ds: &[program::Diag]| ds.iter().filter(|d| d.code == Code::W124).map(|d| (d.span.lo, d.message.clone())).collect::<Vec<_>>();
+    assert_eq!((alone.len(), texts(&alone)), (1, texts(&all)));
+    assert!(program::may_warn(&e.sketch));
+    let plain = crate::common::build(BLOCK);
+    assert!(!program::may_warn(&plain.sketch));
     let codes: Vec<&str> = program::solid_errors(&e.sketch, &e.map, &e.program).iter().map(|d| d.code.as_str()).collect();
     assert_eq!(codes, Vec::<&str>::new());
 }

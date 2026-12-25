@@ -85,6 +85,33 @@ pub fn solid_errors(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> 
     said
 }
 
+/// **The warnings of `solid_diagnostics` alone** (W113, W118, W119, W124): what is said of a drawing
+/// that solved and builds, and is seldom the one meant.  A page's worker asks them once the drawing
+/// has settled: a Boolean may have to be made (`unkept`).  None where `may_warn` is false.
+pub fn solved_warnings(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    let _holding = sk.caches.held.open();
+    let mut diags = warnings(sk, map, &refused::Placing::new(p));
+    crate::modules::localize(p, &mut diags);
+    diags
+}
+
+/// Whether `solved_warnings` could say anything, read off the drawing without a solid made: an arc a
+/// face may turn into, two planes one relation reads that lie on one another, or a body with both a
+/// union and a cut.
+pub fn may_warn(sk: &crate::model::Sketch) -> bool {
+    !sk.arcs.is_empty() || crate::solid::joined_and_cut(sk) || !views::lying(sk).is_empty()
+}
+
+fn warnings(sk: &crate::model::Sketch, map: &SourceMap, place: &refused::Placing) -> Vec<Diag> {
+    let mut diags = views::coplanar(sk, map, place);
+    diags.extend(solids::arcs_turned_in(sk, map, place));
+    // a union a body keeps none of, its cuts taking all it would add (#961)
+    diags.extend(unkept::unions(sk, map, place));
+    // one joined after the cuts, filling one (#993)
+    diags.extend(unkept::refilled(sk, map, place));
+    diags
+}
+
 fn solids_said(sk: &crate::model::Sketch, map: &SourceMap, p: &Program, warned: bool) -> Vec<Diag> {
     // every solid's refusal read over one reading held still (#994): each body's stratum and each
     // solid's key worked out once, not once for each region of a body rounded all over
@@ -111,8 +138,10 @@ fn solids_said(sk: &crate::model::Sketch, map: &SourceMap, p: &Program, warned: 
                 .is_some_and(|p| p.dim != crate::units::Dim::ANGLE) => continue,
             // a frame along a path is read over its path's parameter, which need not reach 0
             crate::model::MotionDef::Guided { .. } => crate::motion::Family::read(sk,i).map(|_| ()),
-            // a frame the drawing moves is read over its parameter, which need not reach 0
-            crate::model::MotionDef::Followed { .. } => crate::motion::Family::read(sk,i).map(|_| ()),
+            // a frame the drawing moves is read over its parameter, which need not reach 0, and so
+            // is what is read through one
+            _ if motions::followed_in(sk, i).is_some() =>
+                crate::motion::Family::read(sk,i).map(|_| ()),
             _ => crate::motion::evaluate(sk,i,0.).map(|_| ()),
         };
         if let Err(message) = read {
@@ -155,14 +184,7 @@ fn solids_said(sk: &crate::model::Sketch, map: &SourceMap, p: &Program, warned: 
     }
     diags.extend(traced::homeless(sk, map, &place));
     diags.extend(views::degenerate(sk, map));
-    diags.extend(views::coplanar(sk, map, &place));
-    diags.extend(solids::arcs_turned_in(sk, map, &place));
-    if warned {
-        // a union a body keeps none of, its cuts taking all it would add (#961)
-        diags.extend(unkept::unions(sk, map, &place));
-        // one joined after the cuts, filling one (#993)
-        diags.extend(unkept::refilled(sk, map, &place));
-    }
+    if warned { diags.extend(warnings(sk, map, &place)); }
     for i in 0..sk.envelopes.len() {
         // a set's envelope has no side to read after the solve: its contacts are its rows (#283)
         if sk.envelopes[i].surface.is_none() { continue; }

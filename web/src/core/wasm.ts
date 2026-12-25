@@ -60,6 +60,8 @@ export interface Abi {
   gcs_elab_stmt_span(h: number, stmt: number, out: number): number;
   gcs_elab_outline_json(h: number, s: number): number;
   gcs_elab_sets_json(h: number, s: number): number;
+  gcs_elab_solved_warnings_json(h: number, s: number): number;
+  gcs_sketch_may_warn(h: number): number;
   gcs_elab_part_colours_json(h: number, s: number, p: number, n: number): number;
   gcs_elab_retext(h: number, p: number, n: number): number;
   gcs_elab_commit_seeds(h: number, sk: number): number;
