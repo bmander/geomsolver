@@ -1427,11 +1427,11 @@ document joins by being there.
   open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
   drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
   follows their order, and with it where along the motion the search stops.
-  *An open defect* (`PLACED_UNSETTLED`): where benchy's house and name plate start still follows the
-  order of its statements, by up to 34 mm: the axes a `raised` mints are seeded by their place in the
-  drawing, and a frame whose normal is stated is placed without the rows that hold its axes to it, so
-  it tilts to what they were seeded at.  Only its starts are not compared: 24 orders of it, each
-  solved from its own start, come to one drawing.
+  *An open defect* (`PLACED_UNSETTLED`): where benchy's house, name plate and hawse pipes start still
+  follows the order of its statements, by up to 61 mm over 24 orders.  The axes a `raised` mints are
+  seeded by their place in the drawing, and a frame whose normal is stated is placed without the rows
+  that hold its axes to it, so it tilts to what they were seeded at.  Only its starts are not
+  compared: the 24 orders, each solved from its own start, come to one drawing.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path
