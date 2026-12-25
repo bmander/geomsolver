@@ -94,3 +94,29 @@ fn a_curve_off_its_sheet_is_not_verified() {
         assert!(e.contains(said), "moved by {by}: {e}");
     }
 }
+
+/// **Only an edge's own stretch of its curve is held to its faces**: a side of the horn on a spline
+/// that runs on past the edge and off the plane beside it (the Benchy's rim, whose deck's edge is a
+/// quarter of a spline round the whole hull). Its curve in the plane follows the edge exactly and
+/// no farther, and the file is verified; so it is with the curve turned and the edge's sense with it.
+#[test]
+fn a_curve_running_on_past_its_edge_is_verified() {
+    let text = horn(1e-3, 1e-8);
+    let head = "= B_SPLINE_CURVE_WITH_KNOTS('',3,(";
+    let line = text.lines().find(|l| l.contains(head)).unwrap();
+    let (left, rest) = line.split_once(head).unwrap();
+    let poles = rest.split(')').next().unwrap();
+    let on: String = (0..3).map(|k| format!("#{} = CARTESIAN_POINT('',({}));\n", 9001 + k, reals(&[0.5, 1. + k as f64, 4.]))).collect();
+    let run_on = |poles: &str| format!("{on}{left}{head}{poles}),.UNSPECIFIED.,.F.,.F.,(4,3,4),(0.,1.,2.),.UNSPECIFIED.);");
+    let along = text.replace(line, &run_on(&format!("{poles},#9001,#9002,#9003")));
+    let back: Vec<&str> = poles.split(',').rev().collect();
+    let edge = text.lines().find(|l| l.contains("EDGE_CURVE") && l.contains(&format!("{},", left.trim()))).unwrap();
+    let against = text.replace(line, &run_on(&format!("#9003,#9002,#9001,{}", back.join(",")))).replace(edge, &edge.replace(".T.", ".F."));
+    for (who, text) in [("along", along), ("against", against)] {
+        let b = &read(&text).unwrap_or_else(|r| panic!("{who}: {r}"))[0].brep;
+        let again = write(b, "horn", 1e-2, Fit::Exact).unwrap();
+        // (the curve in space, and the one in the plane, each run on)
+        assert_eq!(again.matches(",(4,3,4),(0.0,1.0,2.0)").count(), 2, "{who}: not written past its edge");
+        verify(&again, &Solid::of(b)).unwrap_or_else(|e| panic!("{who}: {e}"));
+    }
+}

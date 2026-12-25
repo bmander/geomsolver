@@ -299,7 +299,8 @@ stating it.
 ## A fitted pcurve stays on its sheet, and the file's check reads every pcurve past the domain as a reader does
 
 **Gate:** `step_corner_nets::curves_beside_a_collapsed_corner_stay_on_the_sheet`,
-`step_corner_nets::a_curve_off_its_sheet_is_not_verified`.
+`step_corner_nets::a_curve_off_its_sheet_is_not_verified`,
+`step_corner_nets::a_curve_running_on_past_its_edge_is_verified`.
 
 `Net::point` holds a point at its domain's edge; another reader evaluates the net it was given
 wherever the curve goes, on its end spans' continuation (`Net::d2_continued`). So a fit measured
@@ -314,7 +315,8 @@ valid; 215: invalid).
   has none.
 - **The fit is measured on the continuation, and off the domain nothing is near** (`step::image_off`):
   a piece past the domain is a miss, and is cut again.
-- **`step_check::pcurves` holds the file to it**: every pcurve's image, read past a net's domain on
+- **`step_check::pcurves` holds the file to it**: along the edge's own stretch of its curve (a curve
+  may run on past its edge, and there off the face), every pcurve's image, read past a net's domain on
   its continuation, stands within twice the stated uncertainty of the edge's curve at the same
   parameter, and on a net it stays on the domain within a thousandth of its width. A file that does
   not is refused, naming the edge and the curve. A surface the reader seats by its faces

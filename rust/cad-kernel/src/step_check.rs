@@ -207,7 +207,7 @@ pub fn verify(text: &str,solid: &Solid) -> Result<Verified,KernelError> {
 }
 
 /// **Every curve in a face's parameters the file writes lies on its edge, and on its sheet's
-/// domain** (`step`'s `pcurve_plan`): at eight places between each two of its knots (thirty-two
+/// domain** (`step`'s `pcurve_plan`), along the edge's stretch of its curve: at eight places between each two of its knots (thirty-two
 /// along a line or a conic) its image stands within twice the uncertainty the file states of the
 /// edge's curve at the same parameter, and on a net it leaves the domain by no more than
 /// `OUTSIDE` of its width. The net is read past its domain as a reader reads it, on its end
@@ -228,6 +228,25 @@ fn pcurves(file: &File) -> Result<(),KernelError> {
         let Some(("SURFACE_CURVE" | "SEAM_CURVE",sc)) = v.get(3).and_then(Value::reference).and_then(|r| file.get(r).simple()) else { return Ok(()) };
         let spatial = g.curve(id,sc.get(1).and_then(Value::reference)).map_err(refused)?;
         let (c,rate) = (&spatial.curve,spatial.rate);
+        let end = |k: usize| -> Result<f64,KernelError> {
+            let (_,x) = file.of(v.get(k).and_then(Value::reference),&["VERTEX_POINT"],&format!("the edge #{id}"))?;
+            Ok(c.inverse(g.point(id,x.get(1).and_then(Value::reference)).map_err(refused)?))
+        };
+        // the edge's stretch of its curve, along the curve's own way: round a circle past where it
+        // starts, and past a closed spline's joint in two
+        let (mut a,mut z) = (end(1)?,end(2)?);
+        if v.get(4).and_then(Value::logical) == Some(false) { (a,z) = (z,a) }
+        let stretches = match c {
+            Curve::BSpline(b) => {
+                let [lo,hi] = b.domain();
+                let near = 1e-9*(hi-lo);
+                let shut = crate::util::space::distance(c.point(lo),c.point(hi)) <= 2.*stated;
+                if shut && hi-a <= near { a = lo }
+                if shut && z-lo <= near { z = hi }
+                if a < z { vec![[a,z]] } else if shut { vec![[a,hi],[lo,z]] } else { vec![[z,a]] }
+            }
+            _ => { if z <= a { if let Some(p) = c.period() { z += p } } vec![[a,z]] }
+        };
         for pc in sc.get(2).and_then(Value::list).unwrap_or(&[]).iter().filter_map(Value::reference) {
             let (_,p) = file.of(Some(pc),&["PCURVE"],&format!("the edge #{id}"))?;
             let sheet = g.surface(pc,p.get(1).and_then(Value::reference)).map_err(refused)?;
@@ -236,21 +255,18 @@ fn pcurves(file: &File) -> Result<(),KernelError> {
             let (_,d) = file.of(rep,&["DEFINITIONAL_REPRESENTATION"],&format!("the curve #{pc}"))?;
             let item = d.get(1).and_then(Value::list).and_then(|l| l.first()).and_then(Value::reference);
             let Some(flat) = g.flat(pc,item).map_err(refused)?.scaled(sheet.scale) else { continue };
-            // (a spline's own knots, over all of it: the edge's span; else the edge's ends' on its curve)
-            let at: Vec<f64> = if let Flat::Curve(Curve::BSpline(b)) = &flat {
-                let [a,z] = b.domain();
-                crate::nurbs::distinct(&b.knots).into_iter().map(|k| k.0).filter(|k| (a..=z).contains(k)).collect()
-            } else {
-                let end = |k: usize| -> Result<f64,KernelError> {
-                    let (_,x) = file.of(v.get(k).and_then(Value::reference),&["VERTEX_POINT"],&format!("the edge #{id}"))?;
-                    Ok(c.inverse(g.point(id,x.get(1).and_then(Value::reference)).map_err(refused)?))
-                };
-                let (a,mut z) = (end(1)?,end(2)?);
-                if z <= a { if let Some(p) = c.period() { z += p } }
-                (0..=4).map(|k| (a+(z-a)*k as f64/4.)/rate).collect()
-            };
+            // (its edge's stretch alone, the rest of its curve being no part of the solid, cut at
+            // a spline's own knots)
+            let mut at: Vec<Vec<f64>> = stretches.iter().map(|&[a,z]| (0..=4).map(|k| (a+(z-a)*k as f64/4.)/rate).collect()).collect();
+            if let Flat::Curve(Curve::BSpline(b)) = &flat {
+                let [lo,hi] = b.domain();
+                for s in &mut at {
+                    let [a,z] = [s[0].max(lo),s[s.len()-1].min(hi)];
+                    *s = std::iter::once(a).chain(crate::nurbs::distinct(&b.knots).into_iter().map(|k| k.0).filter(|&k| k > a && k < z)).chain([z]).collect();
+                }
+            }
             let mut off = (0f64,0.);
-            for w in at.windows(2) {
+            for w in at.iter().flat_map(|s| s.windows(2)) {
                 for k in 0..=8 {
                     let t = w[0]+(w[1]-w[0])*((k as f64+0.381966)/8.).min(1.);
                     let q = flat.at(t);
