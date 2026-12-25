@@ -236,9 +236,8 @@ apart) are the gate. Field-path tests sweep a cylinder along its axis instead
 **A motion's sweep is a set** (#737 P4, [0.199], [sets.md](sets.md)): `solid({ p | some t in (a,
 b): p in tool at(under: m, seen_from: g) t })` ([0.205], lowered to `p inside(under: m,
 seen_from: g, over t in (a, b)) tool`) — what the solid `tool` occupies under `m` at some roll
-of the interval — is read by the parser as the motion sweep of the same points
-(`syntax/parser/statements.rs::swept_ahead`/`swept_set`, its body one statement saying a sweep,
-its parts read where they stand, no token rewritten)
+of the interval — is read by the flattener as the motion sweep of the same points
+(`flatten/said.rs::moved`, its body one statement saying a sweep, in place or under a name)
 and built as `SolidDef::Swept` with a stated roll; `over t` reads a declared parameter's interval.
 With no `over` at all, `solid({ p | some t: p in tool at(under: m) t })` is what the tool occupies
 at *any*
@@ -1663,23 +1662,39 @@ laid curves on it to the tolerance between their points.
 **What parts a face has an image on it, and what a cell reads near the boundary is counted last**
 (`strips::images`, `laid_in`, `arranged::Read`, #1121). A wall's rim at an end is imaged on its
 group's posed faces patch by patch, by its feet within the tolerance, each image ending at its
-patch's edge: by the surface's implicit a flank parted into patches reads the whole helicoid, and a
-rim crossing onto the next patch was given no image there. A cut's point is given up as lying
+patch's edge, on it to half what the image's fit is held to (`arranged::FIT`; let run on until it
+stood a tolerance off, no fit could hold it there, and the rim was left its chords, 2.9e-4 off): by
+the surface's implicit a flank parted into patches reads the whole helicoid, and a rim crossing onto
+the next patch was given no image there. A cut's point is given up as lying
 along a meeting given already only where that meeting has an image on both of the cut's faces. A
 point of a cell buried at another instant by less than the tolerance reads `Near`: the boundary
-where no point of its cell reads off it, and it never makes a cell read both ways — the sliver
-between a wall's fold and the cut beside it is buried ever less toward the corner they share. Two
+where another point of its cell reads on it and none off it, and it never makes a cell read both
+ways — the sliver between a wall's fold and the cut beside it is buried ever less toward the corner
+they share. A cell reading `Near` at every point is buried: the wall past its fold is off by the
+sign of `F″`, however shallow, and its neighbours past the cuts, 2e-9 to 9e-8 deep, must be off
+with it. A buried point's witness on a sharp edge is its foot on the turn the edge runs over
+(`topo::nearest_on`): a circle's own reading, held to the edge a turn off, stood at its far end,
+another edge was read nearest, and the cut of two fans was never seeded. Two
 marks are one in a face's parameters by each parameter's own stretch, not the longer of the two
 (`one_in_parameters`). With these the strip road closes the tapered thread turned 0.3 rad, 72
-faces, its volume on the fitted road's as that is refined.
+faces, 0.8 and 1 rad, 71 at a radian (and, run once, 0.5, 0.6, 1.2, 1.5 and 2 rad; 3.1 rad and the
+whole turn it refuses by name), its volume on the fitted road's as that is refined.
 (`swept_candidates::a_walls_rim_is_imaged_across_the_patches_it_crosses`,
-`swept_folds::thread::the_strip_road_closes_a_short_roll`, slow tier)
+`swept_folds::thread::the_strip_road_closes_a_short_roll`,
+`the_strip_road_closes_where_a_cut_crosses_a_rim_beside_a_corner` and
+`the_strip_road_closes_a_radian`, slow tier)
 
 **A meeting's sampled image on a face is read as the pcurve fitted through it** (`arranged::sewn`,
 `Image::Fitted`, #1121): each image given as samples on a face is fitted once (`fitted`), and the
 face's lines are that curve's, a chord halved while its middle stands off the curve by more than
-`SAG` tolerances. If a pcurve misses its tolerance after the permitted halvings, retain
-the original samples. A BVH pairs the overlapping chords for crossing tests.
+`SAG` tolerances. Where the image crosses a line the surface's rates jump over (`creases`: a
+fan's or a wall's `u` where its chain passes from one edge to the next, `Chained`'s breaks) a sample
+is put on the line and the pcurve turns there, its rate on each side that side's (`creased`): a cut
+crossing a fan so was left its five samples, their chords 1.2e-2 off it, and a cell of the worm
+turned from 0.3 to 1.3 rad read both ways
+(`swept_folds::a_cut_crossing_a_fan_where_its_chain_turns_leaves_no_mixed_cell`, slow tier).
+If a pcurve misses its tolerance after the permitted halvings, retain the original samples.
+A BVH pairs the overlapping chords for crossing tests.
 At a transverse crossing of meetings AB and AC, solve A(u) = B(v) = C(w).
 Projection on each surface normal eliminates the two increments in that chart.
 Recover them from the common displacement, then check both curves and their
@@ -5170,6 +5185,16 @@ torus cuts through once is built to its closed form; run on up to where the enve
 is refused. `contact_trace::a_family_of_posts_is_cut_right_or_refused`: a fixed random family of such
 posts, each held to the closed form or refused, 60 of them, and 420 in the slow tier.)
 
+**The reach is read finer where it finds nothing, and its walk is the short way round (#699):** a
+blank small beside the cutter can stand between the grid's contacts, so where none is in it the grid is
+read again twice as fine each way, to `FINEST` times, before the cutter is said not to reach it; where
+the grid finds any, it is as it was. The walk is the complement of the longest stretch of the section's
+loop between one contact and the next round, by its length, whatever face either is on: the loop's
+start may lie among the contacts, and a ring's section is one face, whose first and last contacts then
+span all of it.
+(`contact_trace::a_post_between_the_grids_contacts_is_reached`,
+`contact_trace::a_band_across_the_sections_start_is_walked_the_short_way`.)
+
 **What the split of a blank by its sheets guarantees (#699 E).** The body a blank-scoped sheet leaves
 is right where each of these holds, and each is asked, its failure a refusal by name:
 
@@ -5177,6 +5202,7 @@ is right where each of these holds, and each is asked, its failure a refusal by 
 |---|---|---|
 | every contact the cutter's grid finds in the blank is on the sheet | `Cutter::held`, `sheet::first_off` | a patch no sheet parts: `contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out` |
 | the sheet's edges stand clear of the blank | the reach's margins, widened | a sheet ending inside: `brep_export::a_sheet_ending_in_the_blank_is_carried_out_of_it`, `hypoid_machine::the_gears_sheet_is_traced_at_every_phase_of_its_stations` (slow) |
+| no sheet passes through a cell of its own split | `sector::split_by`, at `READS` places each way of a sheet's face | a sheet touching the blank between two passes, split along one: `contact_trace::a_sheet_touching_the_blank_between_two_passes_is_refused` |
 | each cell is a valid solid | `Brep::check` | a flank inverted onto another across a fan's turn, a split with no cell (#690): the sheet cut into faces, `vthread.sv` in `solid_sweeps_examples` |
 | every sample inside a cell reads one way in the material field | `sector::judge` | a sheet that did not separate it |
 | one removed cell a placement, alike, none a sliver | `solid::contracts::cells` | a meeting missed or traced twice (#695): `object_builder::a_sharp_rims_fan_builds_at_the_displays_samples`, the kernel's `brep::a_trace_keeps_a_sharp_turn_at_its_end` |
@@ -6014,6 +6040,17 @@ grazing meeting nearer in space by the angle's sine — so a coarser tolerance w
 Without it the file states the gross 1e-4 mm and its curves are held to `step::Fit::Exact`, 1e-9
 mm: a document exported with no tolerance asked reads as exactly as the kernel builds
 it (brep.md, "A traced intersection is written as a cubic").
+**A file of a body with swept cuts is held to 10 µm where no tolerance is stated** (#699,
+`brep::export::held_to`): its sheets are fitted, and at the gross bars one could stand 0.25 mm off
+its surface with nothing said. `Tolerance::FABRICATION` is the number and `held_to` the one place it is
+chosen, for the terminal, the page and an assembly's parts alike (`exported`); a stated tolerance wins,
+finer or coarser. The STL is meshed within what its solid was held to (`Exact::held`). It is no
+licence for the STEP's fitted curves, which stay `Fit::Exact`. A static body's surfaces are exact: it
+is held to none, its files as they were. A build that writes no file, a claim's or a picture's, keeps
+the gross bars (`export::exact` given none).
+(`native_sweeps::a_file_of_a_swept_body_is_held_to_ten_micrometres_unasked`,
+`native_sweeps::the_pinion_written_unasked_is_within_ten_micrometres`: 16.9 µm off its crown's inner
+round at the gross bars, where it now measures within 10.)
 **An empty body is refused as one** (#617): a body built with no face is what the document drew,
 not a limit of the encoding, so `brep::export::exact` refuses it, whatever path built it, saying
 which solid is empty and which statement emptied it (`` `shared` is empty: `b common shared` leaves

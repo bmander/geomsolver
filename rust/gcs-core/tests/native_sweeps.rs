@@ -174,3 +174,44 @@ fn the_spaces_converge_on_the_fields_own_measure() {
         assert!((gross - by_fine).abs() < 0.05, "{member}: {gross} against {by_fine}");
     }
 }
+
+/// **What a file is held to where no tolerance is stated** (#699, `export::held_to`): 10 µm for a body with
+/// swept cuts, whose sheets are fitted, and nothing for a static one, whose surfaces are exact; a stated one
+/// wins, finer or coarser.  What is built to be written says what it was held to, and what is built to be
+/// read is held to nothing.
+#[test]
+fn a_file_of_a_swept_body_is_held_to_ten_micrometres_unasked() {
+    use gcs_core::{brep::sweep::Say, solid::export::Tolerance};
+    let e = fixtures::read(&cut(torus(2.), cradle_roll(0.25, Observer::Skew), 75., post(4.3, 0.15, 0.5, 2.)));
+    let body = |name: &str| fixtures::solid(&e, name);
+    let mm = |t: Option<Tolerance>| t.map(|t| t.millimetres);
+    assert_eq!(mm(export::held_to(&e.sketch, body("part"), None)), Some(0.01));
+    assert_eq!(mm(export::held_to(&e.sketch, body("tool"), None)), None);
+    for stated in [1e-4, 0.05] {
+        let t = Some(Tolerance::new(stated).unwrap());
+        assert_eq!(mm(export::held_to(&e.sketch, body("part"), t)), Some(stated));
+    }
+    let say = Say { stage: &|_| {}, mark: &|_| {} };
+    assert_eq!(mm(export::exported(&e.sketch, body("part"), None, None, &say).unwrap().held), Some(0.01));
+    assert_eq!(mm(export::exact(&e.sketch, body("part"), None, None, &say).unwrap().held), None);
+}
+
+/// **The bevel pinion written with no tolerance stated is within 10 µm of its exact surface** (#699): its
+/// STL's points measured against the faces its blank and its sweep make, by the accuracy meter.  At the gross
+/// bars, which such a file was written at, the crown's inner round stood 16.9 µm off.
+#[test]
+fn the_pinion_written_unasked_is_within_ten_micrometres() {
+    use gcs_core::solid::{accuracy::{self, Meter, Options}, agreement};
+    let e = gear::read_as_configured();
+    let body = fixtures::solid(&e, "pair.pinion.body");
+    let (stl, _) = saying(|say| {
+        let exact = export::exported(&e.sketch, body, None, None, say).unwrap();
+        export::stl(&e.sketch, body, &exact, None, say).unwrap()
+    });
+    let meter = Meter::read(&e.sketch, body, Options::in_units(1.)).unwrap();
+    let (vertices, triangles) = agreement::stl_triangles(&stl, 1.).unwrap();
+    let samples = accuracy::mesh_samples(&vertices, &triangles, 2000);
+    let measurements = gcs_core::par::map(&samples, |s| meter.measure(s.position));
+    let (ok, line) = accuracy::within(&meter, &samples, &measurements, 0.01, 1.);
+    assert!(ok, "{line}");
+}

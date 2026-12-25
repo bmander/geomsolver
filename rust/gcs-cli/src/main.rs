@@ -97,7 +97,7 @@ diagnosed, and the report says where it stands.
                         own faces however it stands — with the objects that are it (#940)
     --build             every body built and no file written: which hold no material, each with
                         the statement that emptied it, and which do not build.  A check builds
-                        no solid, so says neither; a cutter that is empty is said too, as it
+                        no solid, and notes that; a cutter that is empty is said too, as it
                         cuts nothing.  The run fails where there is one
     --interference      every pair of the solids shown read for shared material, no claim
                         written: how deep each two overlap and where, deepest first.  Two that
@@ -107,7 +107,8 @@ diagnosed, and the report says where it stands.
     --over NAME[=A..B]  with --interference, the same check as the declared parameter NAME
                         runs over its interval, or from A to B of it (t=680deg..760deg):
                         sampled as a claim over it is, each pair at its worst sample, with the
-                        solids that do not build and the instants not reached
+                        solids that do not build and the instants not reached; with --progress,
+                        each pair is said as it is first found to overlap
     --components        what each component is against the contract for a reusable solve
                         boundary (#452), read through its first instance: asserts only, leaves
                         freedoms, locally determined, branch chosen, and whether it reads the
@@ -122,6 +123,13 @@ diagnosed, and the report says where it stands.
                         each, the objects of one binding one part placed where each instance
                         stands, a sub-assembly each step of their names; --solid narrows it to
                         the objects under a name
+    --flat DIR          write each part cut from sheet as its exact flat outline, for a laser, a
+                        waterjet or a router: a DXF file a part, named and counted as --parts
+                        does, in the document's unit, outer contours on layer OUTER and holes on
+                        INNER.  A flat part is two parallel plane faces with every other face
+                        square to them; any other is named with the reason, and the run fails.
+                        DIR is made if it is not there; --solid narrows it to the objects under
+                        a name
     --kernel NAME       rust (default) or occt: which kernel builds a solid's STEP and STL (rust,
                         the core's own B-rep, a swept body of the generating class included;
                         occt, where the build has it, kept as the oracle: static solids alone,
@@ -171,7 +179,9 @@ diagnosed, and the report says where it stands.
                         surface (default 0.01mm; a bare number is in the document's unit, and
                         mm, um, cm, m, in and thou name their own); a swept body's sheets are
                         refined into it, the STL meshed within it, and --measure judges by it.
-                        Without it the native export keeps its gross bars (no fabrication claim)
+                        Without it a body with swept cuts is held to 0.01mm all the same, its
+                        STEP's curves as near as the kernel fits them; the surfaces of any other
+                        are exact, and its STL is meshed within 0.01mm
     --measure PATH      measure an exported STEP or STL against the solid's exact surface: the
                         solid this run wrote it from, else the one --solid gives before every
                         output (repeatable; STEP requires a native OCCT build)
@@ -200,6 +210,7 @@ Examples:
                                               two solids, each built once
     solventc bot.sv --step-assembly bot.step
                                               every part, as one assembly for a CAD system
+    solventc kit.sv --flat out                each flat part's outline, as DXF, in out/
     solventc part.sv --png top.png --view top --png iso.png --view isometric
                                               two pictures, the solids built once
     solventc part.sv --png cut.png --section front
@@ -386,6 +397,8 @@ enum Writes {
     Export { stl: Option<String>, step: Option<String> },
     /// `--step-assembly PATH` — the objects as one STEP product structure, a part each.
     Assembly(String),
+    /// `--flat DIR` — the parts cut from sheet, each its flat outline as a DXF file in DIR (#1393).
+    Flat(String),
     /// `--gltf PATH` — the object as a viewer opens it, every face named.
     Gltf(String),
     /// `--png PATH` — the objects as the workspace shows them, drawn without a page (#541), from
@@ -408,7 +421,7 @@ impl Output {
     fn paths(&self) -> Vec<&str> {
         match &self.writes {
             Writes::Export { stl, step } => stl.iter().chain(step).map(String::as_str).collect(),
-            Writes::Assembly(p) | Writes::Gltf(p) | Writes::Png(p) => vec![p.as_str()],
+            Writes::Assembly(p) | Writes::Flat(p) | Writes::Gltf(p) | Writes::Png(p) => vec![p.as_str()],
         }
     }
 }
@@ -544,6 +557,10 @@ fn run(argv: &[String], terminal: bool) -> u8 {
             "--step-assembly" => match args.next() {
                 Some(p) => opts.outputs.push(Output::new(Writes::Assembly(p))),
                 None => return misuse("--step-assembly needs a path"),
+            },
+            "--flat" => match args.next() {
+                Some(p) => opts.outputs.push(Output::new(Writes::Flat(p))),
+                None => return misuse("--flat needs a directory"),
             },
             "--gltf" => match args.next() {
                 Some(p) => opts.outputs.push(Output::new(Writes::Gltf(p))),
@@ -711,10 +728,11 @@ fn run(argv: &[String], terminal: bool) -> u8 {
         let flag = match o.writes {
             Writes::Export { .. } => "--stl or --step",
             Writes::Assembly(_) => "--step-assembly",
+            Writes::Flat(_) => "--flat",
             Writes::Gltf(_) => "--gltf",
             Writes::Png(_) => "--png",
         };
-        return misuse(format!("{flag} writes one file, so it takes one document"));
+        return misuse(format!("{flag} writes the solids of one document, so it takes one"));
     }
     let native = opts.outputs.iter().any(|o| match &o.writes {
         Writes::Export { stl, step } =>
@@ -1054,6 +1072,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     // a part that leaves its root to its seeds, read at the solved pose (#461 PT5)
     if opts.lint && !failed && unbuilt.is_empty() {
         invalid.extend(gcs_core::parts::roots(&e, &sk));
+        // a part by what it says and a tool by its use (#1056)
+        invalid.extend(gcs_core::program::cutters(&e, &sk));
     }
     if !opts.json {
         for d in &invalid { say(s, d.span.lo, severity(d.severity()), d.code.as_str(), &d.message); }
@@ -1123,6 +1143,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 for p in gcs_core::diagnose::leaning_views(&sk, d) {
                     println!("  {}", gcs_core::diagnose::leaning_said(&p));
                 }
+            }
+            // each set a point is put on, as the curve it is (#106)
+            for s in gcs_core::report::set_texts(&sk, &|r| e.map.name_of(r).cloned()) {
+                println!("  {s}");
             }
             // each declared parameter: what reads it, and how far the drawing runs over it (#391)
             for p in d.parameters.iter().filter(|p| !p.readers.is_empty()) {
@@ -1280,8 +1304,15 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 (report::interference_text(&sk, &found, &site), report::interference_json(&sk, &found))
             }
             Some(over) => {
-                let found = stretch(&sk, over)
-                    .and_then(|over| gcs_core::clear::interference_over(&sk, &over, &shown));
+                // each pair as it is first found, so a sweep cut short has said it (#1371): on
+                // stderr, as the rest of what is said as the run goes
+                let found = stretch(&sk, over).and_then(|over| {
+                    gcs_core::clear::interference_over(&sk, &over, &shown, &mut |w| {
+                        if opts.say != watch::Say::Nothing {
+                            cad::progress::stage(&report::interference_first_text(&sk, &over, w, &site));
+                        }
+                    })
+                });
                 match found {
                     Ok(found) => (report::interference_over_text(&sk, &found, &site),
                                   report::interference_over_json(&sk, &found)),
@@ -1340,10 +1371,18 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             code = 1;
         }
     }
+    let mut cuts: Vec<Json> = Vec::new();
     for o in &opts.outputs {
         let solid = opts.solid(&o.own);
         match &o.writes {
             Writes::Export { .. } | Writes::Assembly(_) => {}
+            Writes::Flat(dir) => match flat(&sk, opts, dir, solid, solved) {
+                Ok((cut, whole)) => {
+                    if !whole { code = 1; }
+                    cuts.push(gcs_core::flat::json(&sk, &cut));
+                }
+                Err(message) => { eprintln!("solventc: {message}"); code = 1; }
+            },
             Writes::Gltf(path) => {
                 // a named solid, or **every object the document has** — glTF holds a scene, so
                 // unlike an STL it need not be told which one part of an assembly to be
@@ -1455,6 +1494,14 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     if unmeasured {
         code = code.max(1);
     }
+    // a check builds no solid, and says so (#1056): read last, once everything asked has built what
+    // it builds, and never where the run was asked to build, whatever came of it
+    let asked = opts.build || opts.interference || !opts.outputs.is_empty() || !opts.measure.is_empty();
+    let judged = d.as_ref().is_some_and(|d| !d.solid_claims.is_empty());
+    let none_built = (solved && !asked).then(|| report::none_built_text(&sk, judged)).flatten();
+    if let Some(note) = none_built.as_ref().filter(|_| !opts.json) {
+        println!("  note: {note}");
+    }
     (
         code,
         opts.json.then(|| {
@@ -1471,11 +1518,17 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));
             }
+            if !cuts.is_empty() {
+                doc.set("flat", Json::Arr(std::mem::take(&mut cuts)));
+            }
             if let Some(found) = built.take() {
                 doc.set("build", found);
             }
             if let Some(found) = interference.take() {
                 doc.set("interference", found);
+            }
+            if let Some(note) = &none_built {
+                doc.set("notes", Json::Arr(vec![Json::Str(note.clone())]));
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
             if opts.no_check && d.is_some() && !sk.solid_claims.is_empty() {
@@ -2039,6 +2092,48 @@ fn assembly(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, path: &str
     }
 }
 
+/// `--flat DIR` (`gcs_core::flat`): the objects under `solid`, else every object, that are cut from
+/// sheet, each part's outline a file in `dir`, all of them written or none; what was found, and
+/// whether every part was one.  Each part that is not is said, in the core's words.
+fn flat(sk: &Sketch, opts: &Opts, dir: &str, solid: Option<&str>, solved: bool)
+    -> Result<(gcs_core::flat::Cut, bool), String> {
+    if !solved {
+        return Err(format!("{dir}: a flat outline requires a solved model"));
+    }
+    if !cad::rust_kernel() {
+        return Err("--flat reads the core's kernel's solids; --kernel occt writes one solid (--step)".into());
+    }
+    let objects: Vec<usize> = gcs_core::overview::objects(sk).into_iter()
+        .filter(|&i| solid.is_none_or(|n| solid_under(sk, i, n))).collect();
+    if objects.is_empty() {
+        return Err(match solid {
+            Some(n) => format!("no object called `{n}`, or under it, to write"),
+            None => "this document has no solid to write".into(),
+        });
+    }
+    let cut = gcs_core::flat::read(sk, &objects)?;
+    for r in &cut.refused {
+        eprintln!("solventc: {dir}: {}", r.said());
+    }
+    if !cut.parts.is_empty() {
+        std::fs::create_dir_all(dir).map_err(|err| format!("{dir}: {err}"))?;
+        let mut staged = cad::output::Staged::new();
+        for p in &cut.parts {
+            let text = p.dxf(sk).map_err(|why| format!("{dir}: `{}`: {why}", p.name))?;
+            let path = std::path::Path::new(dir).join(&p.file);
+            staged.write(&path.to_string_lossy(), "dxf", text.as_bytes())?;
+        }
+        staged.commit()?;
+        if !opts.json {
+            for line in gcs_core::flat::text(sk, &cut, dir) {
+                println!("  {line}");
+            }
+        }
+    }
+    let whole = cut.refused.is_empty();
+    Ok((cut, whole))
+}
+
 /// **The colour the drawing gives each object** (#677): its `fill` where `--drawing` names a
 /// `.svd`, or unasked one stands beside the document with its stem (`bot.svd` beside `bot.sv`);
 /// a part it leaves is not in it (`colours::palette` colours those).  The drawing's `model` imports and
@@ -2076,17 +2171,40 @@ fn load_beside(path: &str, from: &str) -> gcs_core::drawing::Loaded {
 
 /// The module `name` a document at `source` `use`s: the first of `modules::search_paths` that is
 /// a file — `NAME.sv`, `NAME.step`, `NAME.stp` beside the document, then in each of its
-/// ancestors, never the document itself — else the module library compiled in.  The core opens
-/// no file; this is where one is opened for it, and where it was found is said with its text.
+/// ancestors up to the root, never the document itself — else the module library compiled in.  The
+/// core opens no file; this is where one is opened for it, and where it was found is said with its
+/// text.
 fn beside(name: &str, source: &str) -> Option<gcs_core::modules::Found> {
-    let dir = std::path::Path::new(source).parent().map(|d| d.to_path_buf()).unwrap_or_default();
-    match gcs_core::modules::search_paths(name, source).iter()
-        .map(|rel| dir.join(rel)).find(|p| p.is_file()) {
+    let (dir, path) = whereabouts(source);
+    let own = |p: &std::path::Path| canonical(p).is_some_and(|c| c == path);
+    match gcs_core::modules::search_paths(name, &path).iter()
+        .map(|rel| dir.join(rel)).find(|p| p.is_file() && !own(p)) {
         // one that is there and does not read is said and resolves nothing (E070 at the `use`),
         // rather than a farther file or the library's copy standing in for it
         Some(p) => read_file(&p).map(|t| gcs_core::modules::Found::at(&p.to_string_lossy(), t)),
         None => gcs_core::library::resolve(name).map(Into::into),
     }
+}
+
+/// Where the document typed as `source` is: the directory its modules are looked for from, and its
+/// canonical path, which says how many ancestors that has.  **The spelling decides neither**
+/// (#1391): `child.sv` names no ancestor and has them all the same, and a link to a document is the
+/// document it links to, as a drawing's `model` is (`load_beside`).  The directory is left as it
+/// was typed where that is the document's own, so a path under it is said as the author wrote it.
+/// A document that is not there (a compiled model's, moved without its source) is placed by the
+/// directory it would be in.
+fn whereabouts(source: &str) -> (std::path::PathBuf, String) {
+    let typed = std::path::Path::new(source);
+    let dir = typed.parent().unwrap_or(std::path::Path::new(""));
+    let here = if dir.as_os_str().is_empty() { std::path::Path::new(".") } else { dir };
+    let here = here.canonicalize().unwrap_or_else(|_| here.to_path_buf());
+    let file = typed.canonicalize()
+        .unwrap_or_else(|_| here.join(typed.file_name().unwrap_or_default()));
+    let dir = match file.parent() {
+        Some(p) if p != here => p.to_path_buf(),
+        _ => dir.to_path_buf(),
+    };
+    (dir, file.to_string_lossy().into_owned())
 }
 
 /// A file a document reads (a module, a drawing's model or style), as `modules::decode` reads

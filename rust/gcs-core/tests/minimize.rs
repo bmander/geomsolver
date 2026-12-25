@@ -67,8 +67,12 @@ fn energies_refused() {
     let mm = format!("unit mm\n{ROPE}");
     refused(&mm.replace("p.y over", "atan2(p.y, p.x) * 1deg over"), "E103");
     refused(&mm.replace("p.y over", "p.y + 1 over"), "E103");
-    // and a free curve is drawn in a plane
-    refused(&ROPE.replace("in std.front {\n", "{\n").replace("use std\n", ""), "E0");
+    // between points in space it is a curve there (#138), whose integrand has the space's names
+    let space = "a := point\nb := point\nfix((0, 0, 0)) a\nfix((100, 0, 0)) b\nrope := curve(a, b)\n\
+                 length(150) rope\nrope minimizes integral(p.z over p)\n";
+    assert_eq!(solved(space).sketch.traced.len(), 1);
+    refused(&space.replace("p.z over p", "kappa over (p, t, kappa)"), "E101");
+    refused(&space.replace("p.z over", "p.w over"), "E101");
 }
 
 /// Deleting the rope takes its energy with it, as it takes its length; deleting the energy leaves

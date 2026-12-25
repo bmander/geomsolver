@@ -199,8 +199,17 @@ fn smooth(f: &dyn Fn(f64) -> V) -> Option<(super::nurbs::BSpline,f64)> {
 /// standard writes: a family's rail or rim, an affine image, a screwed sheet's cut, a turned
 /// contact's meridian), its knots the curve's own parameters, and how far it was measured off;
 /// refused naming `whose` it is.
-fn fitted(o: &mut Out,c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(usize,f64),KernelError> {
-    let (fit,miss) = match smooth(&|f| c.point(t0+(t1-t0)*f)) {
+fn fitted(o: &mut Out,c: &Curve,t: [f64;2],whose: &str) -> Result<(usize,f64),KernelError> {
+    let (fit,miss) = fitted_spline(c,t,whose)?;
+    let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
+    Ok((spline(o,fit.degree,&ids,&fit.knots,None),miss))
+}
+
+/// The spline `fitted` writes: `c` over `[t0, t1]` within `FIT`, its knots the curve's own
+/// parameters, and how far it was measured off; what any other file that has no entity for a curve
+/// (a DXF outline's) writes of it too. Refused naming `whose` it is.
+pub fn fitted_spline(c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(super::nurbs::BSpline,f64),KernelError> {
+    Ok(match smooth(&|f| c.point(t0+(t1-t0)*f)) {
         Some((mut fit,err)) if err <= FIT => { for k in &mut fit.knots { *k = t0+(t1-t0)**k; } (fit,err) }
         // (a curve that turns at its breaks — a family's rail at its stations' joints — fitted
         // stretch by stretch between them, the stretches joined in value)
@@ -209,9 +218,7 @@ fn fitted(o: &mut Out,c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(usize,f
             _ => return Err(KernelError::failed(format!("{whose} {} is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}",c.kind()))),
         },
         None => return Err(KernelError::failed(format!("{whose} {} could not be fitted (it is degenerate)",c.kind()))),
-    };
-    let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
-    Ok((spline(o,fit.degree,&ids,&fit.knots,None),miss))
+    })
 }
 
 /// `c` over `[t0, t1]` as cubics fitted between its breaks (`Curve::breaks`), joined where they

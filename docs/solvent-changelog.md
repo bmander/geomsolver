@@ -4,6 +4,201 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
+edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
+bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and
+`hex.p.e[i]`, which `--lint` reported as W204, is `hex.v[i]` and `hex.e[i]`, and `hex.p` is E101. A
+`Polygon`'s outline is the `face` of its edges, `face(poly.e)`, whatever its count.
+
+**[0.300] A part stood by two of its axes.** `std.place` gains `g stands(z, y) p`: `g`'s origin on
+`p`, its z along `z` and its y along `y`, so a crank whose bore is its own y is `shaft stands(z:
+throw, y: std.y) centre`. Through 0.299 it was `seats` with `turn: -90deg`, a number no design has,
+and `0deg` there solved a quarter turn round (#1370). By z and x it is `seats(turn: 0deg, up: …,
+east: …)`, as it was. The language gains no form, and every solved position is unchanged.
+
+**[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
+`clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
+deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,
+`--interference`, leaves out a pair whose claim holds and counts it, over a parameter at every sample.
+Through 0.298 a negative clearance was accepted and refuted by any overlap.
+
+**[0.298] Shaft seals** (#904 C10). `std.seals` holds ISO 6194-1's rotary shaft lip seals for shafts
+up to 50 mm, `LipSeal(std.seals.seal20x35x7)`, its outer face its datum: `s.seat seats_in st.seat`
+stands it in a housing's face and cuts the bore it is pressed in, 0.9 mm deeper than it is wide. It
+is drawn as the room it fills, its lip and case the maker's.
+
+**[0.297] How a material fails.** `iron := material(E: 110GPa, nu: 0.26, tension: 200MPa,
+compression: 700MPa, fails: mohr)` states the criterion a `safety` of what is made of it is read by:
+`vonmises`, which a material that does not say fails by and every material did through 0.296,
+`tresca`, both over the `yield`, or `mohr` (Coulomb and Mohr's) over two new properties, `tension`
+and `compression`. `safety` is written as it was. A strength the criterion reads and the material
+does not state is no answer, and is named; another word is E103.
+
+**[0.296] A component of stress at a point.** `claim stress(d, along: std.z) >= -90MPa` reads the
+normal stress a solid bears at the point `d` in a direction: a pressure, a tension positive, with its
+error beside it as every output's is. `along:` is always written, and the point is a point (E040).
+It is answered over a solid read in its plane or in three dimensions, and has no answer on a sharp
+re-entrant edge or on a frame. It is judged, and drives nothing yet.
+
+An edge drawn parallel to the plane its prism's face is drawn in, and off it, is now itself where a
+scenario names it: `pinned waist along: std.y` holds the points of the plate's middle line, and not
+the wall it runs round, which is what it held through 0.266. An edge in the face's own plane still
+names its wall. A force along such a line has no answer yet, where it was spread over the wall. Two
+requirements of one point inside a region read in its plane, `deflection(q, along: std.x)` and
+`deflection(q, along: std.z)`, are both answered: the second left the region unmeshed.
+
+**[0.295] Screw threads** (#904 C10). `std.threads` holds ISO 68-1's basic profile at ISO 262's
+coarse sizes, `m3` to `m30`, and a bicycle's two, `bsa` and `pedal`: `Thread(std.threads.m20, L:
+80mm, through: 40mm, hand: 1)`, joined as a key is, `t.seat seats_in st.seat` cutting its groove
+round the rod and `t.way grooves bore` the one round the hole, both about one middle and in step.
+`hand: -1` is left-handed. Rod and hole have the one profile: no tolerance class, and no clearance.
+
+**[0.294] Involute splines** (#904 C10). `std.splines` holds ISO 4156's side fit spline of 30° and
+a flat root: `Spline(m: 1mm, Z: 19, d: 20mm, L: 20mm, through: 32mm, es: 0mm)`, joined as a key is,
+`s.seat seats_in st.seat` cutting its teeth in the shaft and `s.way grooves bore` its spaces in the
+hub. Both are cut by the standard's basic rack rolled on the pitch circle, so the root fillets are
+the ones it leaves; the diameters are its table 2's. `es` is the fundamental deviation the fit
+gives the shaft, a number the drawing states: the tolerances are not in the library.
+
+**[0.293] Parallel keys and their keyways** (#904 C10). `std.keys` holds DIN 6885-1's keys for
+shafts past 6 mm and up to 44 (`key2x2` to `key12x8`), each row the shafts it is for, its section
+and how deep its way is in the shaft and in the hub. `Key(size, d: 20mm, L: 25mm, through: 32mm)`
+is the round-ended key and its two ports, joined by the words there are: `k.seat seats_in st.seat`
+seats it in the shaft and cuts its way there, `k.way grooves bore` cuts the hub's. A key in a
+shaft its row is not for is a claim refuted. The rows past 44 mm are left out until a second
+source is read for them.
+
+**[0.292] More sets are drawn from a point on them** (#106). A curve is now followed where the body puts
+its point, or a point of its own, on a drawn spline or curve (`{ p | p coincident s }`, a spline
+raised by 5mm), where it measures from a set by a foot (2mm off a cone), and where the point is drawn
+in a frame with axes of its own. A curve's ends are ends of the set. Through 0.287 each was refused by
+name.
+
+**[0.291] A face chosen by a point on it.** `when p in a { … }`, `p` a drawn point and `a` a face a
+block runs over, is made where the point is on the face, so a face of a body a file gives, which
+has no name to write, is chosen by where it is: `repeat a in part { when p in a { a round(r: 1mm)
+part } }`. A point on none of a solid's faces is W122, with how far off the nearest is. A given
+body's faces are run over as any solid's, by `parallel`, `perpendicular` and `meets` too; through
+0.290 a block over them made nothing and said nothing, so `round(r: 1mm) part` left every edge sharp
+in silence (#993). `p in a` of a point was E103, "names no faces", through 0.290. A path past a face
+(`p in a.side`, `a not in a.side`) is E103: it names no face, and `in` it never held, `not in` it
+always did, with nothing said.
+
+**[0.290] A `when` that measures the drawing.** `when length(wall) > 96in { … }` makes its block
+where the condition holds once the drawing is solved: a splice where a rafter is longer than a board.
+It is read as a measured count is (0.289): solved without the block, decided, and refused (E107)
+where the block itself turns it. 96in measured off a solve is 96in, never more. A condition that also
+asks of faces (`a meets b`) may not measure. Through 0.289 a measurement in a `when` was E107
+(#1056).
+
+**[0.289] A count that measures the drawing.** `repeat ceil(length(rafter) / 7in) as i { … }` makes
+as many copies as the rafter has spacings, where the drawing solves: siding courses up a slope, studs
+along a wall whose length nothing states. A `cycle`'s count and a `ring`'s may measure too. The
+drawing is solved, the count read, and the block made with it; a count its own copies change is E107.
+What stands at the end is written, `floor` for whole spacings only, `ceil` for a last cut piece, `+ 1`
+for one at each end, and 96in over 16in is 6 however the solve rounds. Through 0.266 it was E107. And
+a claim over measurements reads a formal and a name outside its block, `claim length(rail) <= 96in` in
+a component given `rail`, which was E101, "names no geometry here" (#1056).
+
+**[0.288] A marched surface takes as many pieces as hold it** (#379). A body over two formals that
+states a rate is marched on 32 pieces of its second formal, doubled to 64 or 128 until the march
+agrees with the same march on twice as many, and `solventc` says how many: `bore: a surface traced
+in space, marched on 64 pieces from its home at 0 across (0, 3)`. One that 128 do not hold is
+refused, its count named, and nothing reads it. Through 0.287 it was 32 whatever the length, so a
+front over a whole turn stood twenty times further from its curve than half of it.
+
+**[0.287] A set is drawn from a point on it** (#106). Where `q in S` puts a point on a set, or `l
+tangent S` a contact, the curve the set is there is drawn: an ellipse written by its distances, the
+circle a view cuts from a sphere, the curve two spheres meet in. Nothing new is written. The curve is
+followed from the point by the body's own statements: the piece the point stands on, its parameter
+the length from the point, ending where a bound or a turn of the body stops it. Where the way on is
+open (branches cross, the curve comes to a point, a surface only touches the view) it is refused with
+the place, and a set that is a surface is reported so. Through 0.286 only a set whose body is a
+circle's was drawn. A body stating an equality beside a bound, `{ p | p distance(30mm) o; p in near
+}`, is stated of a drawn point as written; `q in S` read the equality as a bound, or was E040.
+
+**[0.286] A place bounded on an arc, a spline and a curve** (#109). `p coincident(t in (a, b)) k`
+held a point on a line within an interval; it does so on an arc (`t in (0, 1)` the arc and its ends,
+where `p coincident k` is its circle), a spline and a curve, alone, in a set's body and for a
+tangency's contact on an arc. The bound may have one side: `p coincident(t >= 0) l` is a ray. Through 0.285
+`t >= 0` was read and dropped, as was a number in `coincident`'s parentheses, `p coincident(5) l`:
+the one is held and the other E040. A broken one is named as written, `bound broken: q coincident(t in (0, 1)) k`.
+
+**[0.285] An arc is a set** (#109). `arc := { p | p coincident c; ccw(b, a, p) }` is the arc of `c` on
+one side of the chord, for a point put in it and for a tangency's contact, `l tangent arc`, in any
+view. A turn is read in the plane its points are drawn in, a point in space at its foot there; with no
+such plane, or two, it is E040. Through 0.266 a point in space was read by its world x and y, so a
+tangent to an arc held in the top view alone and failed in the others. `not in` a disc cut by a turn
+is E040, as outside any conjunction is: the turn was kept, and half the outside lost.
+
+**[0.284] A set that is a surface is drawn from a point on it** (#106). Where `q in S` puts a point in
+space on a surface, or `l tangent S` a contact, the piece of the surface the point stands on is drawn:
+a sphere written by its distance, a cylinder by a foot on its axis, a cone cut by a bound. Nothing new
+is written. It is whole where it closes or its bounds end it, else as far as the drawing reaches, and
+left open where it comes to a point, with the place reported. Before, it was reported as a surface and not
+drawn. The reach is measured in space, for curves too: a drawing standing up from the page was
+read as having no size.
+
+**[0.283] A function of numbers** (#825). `component inv(a: Angle) := tan(a) * 1rad - a` names an
+expression over formals, and `inv(20deg)` is a number wherever one is written: in a value, a
+dimension, a seed, a claim, inline in an argument. A call means what its expression written out there
+would mean, so its body may read the document's unknowns where a dimension may. It is no instance,
+and in no part count. Arguments are given in order or by label and are checked against the formals'
+types; the body's other names are its own file's. `std.gears` is a new module of them: `inv`,
+`involute_angle(base, r)` and `transverse(phi, beta)`. Through 0.282 a component was a body in
+braces or a set, and a formula used twice was written twice or drawn as a component of values.
+
+**[0.281] An instance handed on carries the numbers its body defines** (#1056). A component given an
+instance as a `group` reads `post.top` through the formal, where `top := w + h` is `Post`'s own, as
+it already read the numbers `Post` was called with; it may hand the group on, name it, or be given
+it inside a group written in place, and an interface asking for `top: Length` is met by it. A
+number that does not work out is E103 at the argument. Through 0.280 only the caller could read
+`p.top`: through the group it was E103, "no such entity", and an interface asking for it "has no
+number `top`".
+
+**[0.280] The ends of a turn, a drafted side and a curved one** (#373, #737). A revolution that
+stops short of a whole turn has two faces to draw on: `boundary(part.start.side)` is the plane the
+face is drawn in and `boundary(part.end.side)` the plane it stops in, either way round. A drafted
+prism's flat side is one too, leaning as the solid's does, where the prism stands to one side of its
+face's plane; across it the side is two planes under one name, E040. A point is put on a prism's
+curved side, `q in boundary(boss.rim.side)`, over a circle, an arc or a spline, and on what a spline
+turned about an axis sweeps, at a place on the curve the solve finds: two freedoms are left it. A
+plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
+still is, now for the reason that it stops nowhere.
+
+**[0.277] A face family's set takes a name** (#744). `w := { p | some s: p in Station(g, s: s).f at s }`
+and `body := solid(w)` is the family `solid({ … })` is, as a motion's sweep and every other set
+already was; through 0.276 the set parsed in `solid(…)` alone. An interval of its own, `some s in (0,
+1)`, is E103 naming the declared parameter it runs over.
+
+**[0.276] A free curve in space** (#138). `rope := curve(a, b)` between points no one plane holds is a
+curve in space, and `rope minimizes integral(p.z over p)` hangs it between two posts: its integrand
+reads the point and the tangent in the drawing's own coordinates, `p.x p.y p.z` and `t.x t.y t.z`, and
+the curve finds the plane it hangs in, or lies in none. Points are held to it and lines tangent to it as
+to a curve traced in space. A curve drawn in a plane reads no `z`, and one in space no `kappa` (E101).
+Held geometry pressed against one of held length, and `touches` over one, are E040. Through 0.275 ends
+in space were E060.
+
+**[0.275] An energy reads the curvature** (#136). `strip minimizes integral(kappa^2 over (p, t,
+kappa))` is a springy strip bent between its ends, Euler's elastica: a third name in `over` is the
+curve's signed curvature. Such a curve also has the direction it points in at each end, held where
+the drawing holds it (`strip tangent(at: a) wall`, the ends of a free curve being on it) and
+otherwise free to turn, carrying no moment. Geometry pressing it between its ends is E040. Through
+0.274 an integrand read the point and the tangent alone, a third name was E001, and `tangent(at: a)`
+at a free curve's own end was refused for want of a contact. A canonical name the integral did not
+bind (`p.y` in `integral(p.y over q)`) is E101; it was read as the point.
+
+**[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
+reads what it is given however that is written: a list, a record or a group in place
+(`private row := Row(q: [(0mm, 0mm), (3mm, 0mm)])`), where it was **E101** naming a key the source
+cannot write. A group whose member names private geometry hands it on, `Tip({o: o})`, as `Tip(o)`
+does; read through an untyped group it was **E101** in the body. A private `frame` may be stood in by
+an instance reading `std.front`, a private solid's faces walked and rounded
+(`repeat e in [box.near, box.far] { e round(r: 2mm) box.bc }`), and two private instances of a
+`symmetric` family be one set, each of which was **E101** inside `std` or at the family. And a private instance's arguments
+are reached by its name from inside its component alone: `t.row.q` read outside it is **E101**, where
+it was accepted if what `q` was given is public, or is geometry `q` names itself.
+
 **[0.271] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
 part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on
 its own frame and placed by what it stands on, and a number changed in one moves what it is of.
@@ -43,6 +238,11 @@ the axis. The relation is `q coincident(about: ax) section`, a point against an 
 line or an axis, and may be written with no solid. A plane touches the face as it touches a flat one,
 `v1 tangent(at: v1.origin) boundary(ring.section.side)`. Through 0.265 a revolution's faces were
 E040, "only a prism's faces are sets yet". A partial turn's ends still are.
+
+**[0.263] A tube is one word** (#904 C6). `std.solids.Tube(ax, at: o, r: 14mm, bore: 6mm, from:
+-30mm, to: 45mm)` is the points between two radii of a line, cut square at two ordinates along it
+from a point: a hub, a sleeve, a length of pipe. `bore:` left out is a bar. It is a set of the
+language's own four rows, and through 0.262 a drawing wrote those rows out at each one.
 
 **[0.262] A value ends where its statement does.** `eps := (a + b`, then `- c) / d` on the next
 line, is one value: a line's end inside brackets ends no statement, as it never did a claim's or a

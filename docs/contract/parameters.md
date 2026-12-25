@@ -103,9 +103,9 @@ where a rule came from.
     `envelope(tool over …)` and `meshing(f1, f2 over …)` an `AngularSpan` with `over` set
     (`AngularSpan::running`, the name the model's `Running` takes).  **[0.199]** (#737) a solid
     under a motion is a set, `solid({ p | some t in (a, b): p in tool at(under:, seen_from:) t })`,
-    which the parser reads as the sweep's tokens (`parser/statements.rs::swept_set`): so
-    `Sweep::Swept` (`P::sweep_decl`), with no `over` `Sweep::Rolled`, naming no body (#746), and
-    `solid({ p | some s: p in Comp(…).f at s })` the face family (`P::family`, told by the
+    which the flattener reads as the sweep it says (`flatten/said.rs`, #744):
+    `Sweep::Swept`, with no `over` `Sweep::Rolled`, naming no body (#746), and
+    `solid({ p | some s: p in Comp(…).f at s })` the face family (`said::family`, told by the
     instance written in place); `sweep(…)` itself is E001 naming the set
     (`parser/statements.rs`).  `trace(C(…).p over u in (a, b))` is the traced curve
     (`curve_spec` in the brackets). The printer writes every one so (`print::instant_text`,

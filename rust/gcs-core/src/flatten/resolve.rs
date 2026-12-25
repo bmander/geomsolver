@@ -526,26 +526,62 @@ impl Lookup<'_> {
         self.raw(&named, sc).filter(|(abs, rest)| !rest.is_empty() && self.solids.contains(abs))
     }
 
-    /// Explicit entity arguments grant access to that entity. Passing a layout grants its
-    /// public interface, not access to private members further inside it.
+    /// **The private member `r` names and may not** (§13.3), where it names one: `private` says who
+    /// may name a member, so the reference is judged by each name it goes through, as it is
+    /// resolved (`named`, `alias_target`).  Where a name is an alias — a formal, a group's member,
+    /// a block's variable — the reader is handed what it stands for, which was judged where that
+    /// was written, and answers for the names it reads past it alone — as it does, to begin with,
+    /// for those past where it stands: a word's body applied in a private instance reads its
+    /// operands there.  So geometry handed on is
+    /// read, itself or as a group's member (`{o: o}`), a layout handed on gives its public members
+    /// and no private one further inside it, and what a private instance was given is not reached
+    /// through its name.
     pub(super) fn private(&self, r: &Ref, sc: &Scope, target: &str) -> Option<String> {
-        let alias = self.alias;
-        let mut paths = vec![r.root.text.clone()];
-        for seg in &r.path {
-            let Seg::Field(f) = seg else { break };
-            paths.push(format!("{}.{}", paths.last().unwrap(), f.text));
+        if sc.found || sc.access.is_empty() {
+            return None;
         }
-        let owners =
-            std::iter::successors(Some(target), |name| name.rsplit_once('.').map(|(up, _)| up));
-        for member in owners {
-            let Some(owner) = sc.access.get(member) else { continue };
-            if sc.owner == *owner || sc.owner.starts_with(&format!("{member}.")) { continue; }
-            let granted = paths.iter().any(|p| {
-                sc.prefixes.iter().map(String::as_str).chain((!sc.closed).then_some(""))
-                    .any(|prefix| alias.alias(&format!("{prefix}{p}"))
-                        .is_some_and(|actual| under_member(&actual, member)))
-            });
-            if !granted { return Some(public_path(member)); }
+        let fields: Vec<&str> = std::iter::once(r.root.text.as_str())
+            .chain(r.path.iter().map_while(|seg| match seg {
+                Seg::Field(f) => Some(f.text.as_str()),
+                _ => None,
+            }))
+            .collect();
+        let mut prefixes = sc.prefixes.clone();
+        if !sc.closed {
+            prefixes.push(String::new());
+        }
+        let mut handed: Vec<String> = Vec::new();
+        let mut rest = &fields[..];
+        for _ in 0..MAX_DEPTH {
+            let Some((take, from, to)) = self.handed_at(rest, &prefixes) else { break };
+            // past where it stands, or what it was handed last
+            let name = format!("{from}{}", rest[..take].join("."));
+            if let Some(member) = sc.shut(&name, &[from.trim_end_matches('.').to_string()]) {
+                return Some(public_path(member));
+            }
+            rest = &rest[take..];
+            prefixes = vec![format!("{to}.")];
+            handed.push(to);
+        }
+        sc.shut(target, &handed).map(public_path)
+    }
+
+    /// The first alias `fields` goes through read from one of `prefixes`, the longest name first:
+    /// how many of them name it, the prefix and what it stands for.  `None` where a name declared
+    /// comes first, or none is found.
+    fn handed_at(&self, fields: &[&str], prefixes: &[String]) -> Option<(usize, String, String)> {
+        for take in (1..=fields.len()).rev() {
+            let name = fields[..take].join(".");
+            for p in prefixes {
+                let key = format!("{p}{name}");
+                if self.names.contains(&key) {
+                    return None;
+                }
+                if let Some(to) = self.alias.alias(&key).filter(|to| **to != *key) {
+                    let to = to.into_owned();
+                    return Some((take, p.clone(), to));
+                }
+            }
         }
         None
     }
@@ -1025,6 +1061,14 @@ fn rewrite_relation(
             fix(l, bad);
         }
     }
+    // the point a set's use puts on it (§6.21), by its absolute name
+    if let Some(u) = rel.used.as_mut() {
+        let root = Scope { prefixes: vec![String::new()], closed: false, ..sc.clone() };
+        if let Some((abs, rest)) = look.find(&u.point, &root) {
+            u.point.root = Name { text: abs, span: u.point.root.span };
+            u.point.path = rest.into_iter().map(|f| Seg::Field(Name::new(f))).collect();
+        }
+    }
     for a in rel.form.canonical_args_mut().iter_mut().flatten() {
         if let crate::syntax::Arg::Ref(r) = a {
             fix(r, bad);
@@ -1302,6 +1346,31 @@ impl<'a> Walk<'a> {
         Some(k.is_some_and(|k| listed.paths[k].listed_by(&rest, sc.prefix())))
     }
 
+    /// The face a path runs on past, as the path has it (`a` of `a.side`): where it names no
+    /// face of its solid, eaten or not, and one of its beginnings is a whole face's name (#993).
+    pub(super) fn past_a_face(
+        &self,
+        r: &Ref,
+        sc: &Scope,
+        alias: &dyn Aliases,
+    ) -> Option<String> {
+        let (abs, rest) = self.look(alias).find(r, sc)?;
+        let paths = &self.faces.given.get(&abs)?.paths;
+        if paths.iter().any(|f| f.matches(&rest)) {
+            return None;
+        }
+        let k = (1..rest.len()).rev().find(|&k| {
+            paths.iter().any(|f| f.segments().count() == k && f.matches(&rest[..k]))
+        })?;
+        let written = crate::syntax::ref_text(r);
+        // the steps past the face are the last ones written, whatever a binder stands for; a formal
+        // given the whole path writes none of them, and the face is said by its own name
+        Some(match written.strip_suffix(&format!(".{}", rest[k..].join("."))) {
+            Some(face) => face.to_string(),
+            None => format!("{}.{}", crate::program::public_path(&abs), rest[..k].join(".")),
+        })
+    }
+
     /// What a name stands for, as one absolute name: the entity or face it resolves to,
     /// through every alias — what two names are compared by when a `when` asks if they are
     /// the same (#267).
@@ -1335,7 +1404,7 @@ impl<'a> Walk<'a> {
         let links: Vec<Link> = listed.iter().map(|f| {
             let r = Ref::dotted(&format!("{abs}.{f}"), over.chain.span);
             // an absolute name, read from the document's root
-            Link::Edge(r, Scope::absolute(sc.access.clone()))
+            Link::Edge(r, Scope::absolute())
         }).collect();
         let nothing = links.is_empty().then(|| names_no_face(&abs, &rest, paths)).flatten();
         Some((Ok(vec![(links, false)]), OverFaces { solid: abs, rest, listed, nothing }))
@@ -1353,7 +1422,7 @@ impl<'a> Walk<'a> {
         let sc = self.pending_scope(p);
         let (abs, rest) = self.look(alias).find(&over.chain, &sc)?;
         let list = dotted(abs, rest);
-        let root = Scope::absolute(sc.access.clone());
+        let root = Scope::absolute();
         let keys = self.alias_keys.borrow();
         let links: Vec<Link> = (0..).map(|k| format!("{list}.{k}"))
             .take_while(|k| keys.1.contains_key(k))
@@ -2066,8 +2135,8 @@ impl<'a> Walk<'a> {
             }
             // one written where a formal takes it is a member of the formal, and leaves its call
             // unmade as a group that names nothing does (#317)
-            let (written, formal) = keys::as_given(&key);
-            self.checks.voided.extend(formal.map(str::to_string));
+            self.checks.voided.extend(keys::given_for(&key).map(str::to_string));
+            let written = keys::said(&key);
             self.once(Code::E103, span, format!("group member `{written}` names no value or geometry"));
         }
         // a group formal takes a group or an instance, a set formal a set — a named one or a set
@@ -2081,12 +2150,13 @@ impl<'a> Walk<'a> {
             let target = alias.get(&key);
             if ty == crate::syntax::Ty::Set {
                 if !target.is_some_and(|t| self.sets.made.contains_key(t)) {
-                    self.once(Code::E103, span, format!("`{key}` wants a set"));
+                    self.once(Code::E103, span, format!("`{}` wants a set", keys::said(&key)));
                     self.checks.voided.insert(key.trim_end_matches(keys::GIVEN).to_string());
                 }
             } else if !target.is_some_and(|t| self.group_names.contains(t)) {
                 let key = key.trim_end_matches(keys::GIVEN);
-                self.once(Code::E103, span, format!("`{key}` wants a group or layout instance"));
+                self.once(Code::E103, span, format!(
+                    "`{}` wants a group or layout instance", keys::said(key)));
                 self.checks.voided.insert(key.to_string());
             }
         }

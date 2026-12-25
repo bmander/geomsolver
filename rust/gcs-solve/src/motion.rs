@@ -185,6 +185,13 @@ impl Family {
         self.path().map_err(|_| crate::interval::Error::InvalidBounds)?.inverse_point_speed_bound(point,domain)
     }
 
+    /// Upper bound on the acceleration of inverse(M(t))*point, per radian squared, likewise: what the
+    /// point's path can leave its chord by. None for a motion whose rates' rates no bound reads.
+    pub fn inverse_point_acceleration_bound(&self,point: [f64;3],domain: crate::interval::Interval)
+        -> Result<f64,crate::interval::Error> {
+        self.path().map_err(|_| crate::interval::Error::InvalidBounds)?.inverse_point_acceleration_bound(point,domain)
+    }
+
     /// The same bound over a whole point box, per step: a rotation or screw
     /// moves a point at `|ratio| · distance(point, axis) + |advance|/τ`, the
     /// same forward and inverse; a relative motion `observer⁻¹ ∘ source` moves
