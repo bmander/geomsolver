@@ -153,8 +153,48 @@ fn a_worded_corner_is_the_at_form() {
     }
 }
 
+/// **Two arcs tangent at the corner they meet at** (#952): the one relation `a tangent(at: p) b`
+/// at the point they share, written in a chain, between names, or half and half.  It holds with
+/// one arc inside the other as it does with them side by side, each a regular root of one row —
+/// full rank, nothing said twice — and the drawing's seed says which.
+#[test]
+fn two_arcs_are_tangent_at_their_corner() {
+    let points = |seed: f64| format!(
+        "c1 := point hint(({}, 1))\nc2 := point\nfix((10, 0)) c2\nm := point\nfix((0, 0)) m\n\
+         s := point hint(({}, 1))\ne := point hint((20, 0.5))\n", 4.5 * seed, 8. * seed);
+    let (a, b) = ("arc(center: c1, start: s, end: m)", "arc(center: c2, start: m, end: e, sense: cw)");
+    let rest = "radius(4mm) a\nfix(y == 0mm) e\n";
+    let mut said = Vec::new();
+    for (seed, at) in [(-1., -4.), (1., 4.)] {
+        for joint in [
+            format!("(a := {a}) -> tangent (b := {b})\n"),
+            format!("a := {a}\nb := {b}\na -> tangent b\n"),
+            format!("b := {b}\n(a := {a}) -> tangent b\n"),
+            format!("a := {a}\na -> tangent (b := {b})\n"),
+            format!("a := {a}\nb := {b}\na tangent(at: end) b\n"),
+        ] {
+            let src = format!("{}{joint}{rest}", points(seed));
+            let e = read(&src);
+            let touch = e.sketch.user_constraints().into_iter()
+                .find(|c| c.kind == CKind::TangentCirclesAt).unwrap_or_else(|| panic!("{src}"));
+            assert_eq!(touch.args[2].ent(), ent(&e, "m"), "at the corner: {src}");
+            let mut sk = solved_of(&e.sketch);
+            let c = &sk.points[ent(&e, "c1").i()];
+            let c = (sk.params[c.x as usize].value, sk.params[c.y as usize].value);
+            assert!((c.0 - at).abs() < 1e-9 && c.1.abs() < 1e-9, "{c:?}: {src}");
+            let d = gcs_core::diagnose::diagnose(&mut sk, Default::default());
+            // the arc's free end alone, and every row counted
+            assert_eq!((d.dof, d.numeric_rank, d.shaky), (1, Some(d.structural_rank), 0), "{src}");
+            assert_eq!(d.n_redundant, 0, "{src}");
+            said.push((seed as i64, sk.params.len()));
+        }
+    }
+    said.dedup();
+    assert_eq!(said.len(), 2, "one drawing, however it is written: {said:?}");
+}
+
 /// What cannot meet is refused with the cause: two points named, a kind with no ends, an element
-/// with itself, two arcs said tangent where they already touch, and elements of two bodies.
+/// with itself, two arcs said tangent at an end neither has, and elements of two bodies.
 #[test]
 fn the_refusals() {
     let said = refused("a := point\nb := point\nl1 := line(hint((0, 0)), a)\n\
@@ -165,8 +205,8 @@ fn the_refusals() {
     assert!(said.contains("no ends to thread"), "{said}");
     let said = refused("l := line\nl -> l\n");
     assert!(said.contains("meets itself"), "{said}");
-    let said = refused("j := arc\nk := arc\nj -> tangent k\n");
-    assert!(said.contains("already meet there"), "{said}");
+    let said = refused("j := arc\nk := arc\nj tangent(at: p1) k\n");
+    assert!(said.contains("`tangent` does not relate an arc to an arc"), "{said}");
     let said = refused("component C { l := line\n fix((1, 1)) l.p1 }\nm := line\nx := C()\n\
                         m -> x.l\n");
     assert!(said.contains("not declared in one body"), "{said}");

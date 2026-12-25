@@ -68,6 +68,31 @@ fn a_blanks_features_are_read_by_the_core_kernel() {
     assert!(heights.iter().any(|&(lo, hi)| lo > 0.6 && hi < 1.9), "the cut across the side: {heights:?}");
 }
 
+/// **The features of a plate with sharp corners end at its corners, bit for bit**: no sweep takes any of
+/// it, and each of its edges is a feature whole. Its arc is solved from a hint and meets the plate's base
+/// at 20 degrees. The way in between an edge's two faces comes out of the corner's third, and read out
+/// there the last of the edge was taken for cut away, 0.04 short of the corner.
+#[test]
+fn a_sharp_plates_features_end_at_its_corners() {
+    let plate = |low: &str, rest: &str| read(&format!("unit mm\nuse std\nuse std.solids\nin std.front {{\n  o := point\n  \
+        fix((0mm, 0mm)) o\n  e := point\n  fix((60.6mm, 38.9mm)) e\n  far := point\n  fix((80mm, -30mm)) far\n  {low}\
+        c := point hint((0, 66))\n  k := arc(c, o, e)\n  radius(66mm) k\n  base1 := line(e, far)\n  {rest}\n}}\n\
+        wall := solid(std.solids.Prism(sec, from: 0mm, to: 5mm))\n"));
+    for (corners, e) in [(6, plate("", "base2 := line(far, o)\n  sec := face(k, base1, base2)")),
+        (8, plate("low := point\n  fix((0mm, -30mm)) low\n  ",
+            "base2 := line(far, low)\n  base3 := line(low, o)\n  sec := face(k, base1, base2, base3)"))] {
+        let sk = solved(&e);
+        let wall = ent(&e, "wall").i();
+        let field = gcs_core::solid::MaterialField::read(&sk, wall, gcs_core::solid::cad::AXIS_TOLERANCE).unwrap();
+        let found = blank_features::features(&KernelBlank::of(&sk, wall).unwrap(), &field, 1., 110., 64).unwrap();
+        let mut ends: std::collections::BTreeMap<[u64; 3], usize> = Default::default();
+        for l in &found.lines {
+            for p in [l[0], *l.last().unwrap()] { *ends.entry(p.map(|x| (x + 0.).to_bits())).or_default() += 1; }
+        }
+        assert_eq!(ends.values().copied().collect::<Vec<_>>(), vec![3; corners], "{:?}", ends.keys().map(|k| k.map(f64::from_bits)).collect::<Vec<_>>());
+    }
+}
+
 /// **A body refused exactly is told what writes its field** (#904 A15): the tumbled torus, which
 /// no exact construction builds, is read by its field, and the faceted output the host names
 /// writes that; a static solid has no field to offer.
