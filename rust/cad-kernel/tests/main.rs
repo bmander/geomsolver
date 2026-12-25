@@ -54,6 +54,7 @@ mod drafted_rounds;
 mod ellipsoid;
 mod enclosures;
 mod exact_runs;
+mod facets;
 mod family_nets;
 mod family_rounds;
 mod far_from_origin;
