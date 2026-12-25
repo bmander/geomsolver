@@ -151,9 +151,12 @@ fn every_node_the_kernel_builds_is_occts() {
                     // a refusal by name is the kernel saying what it does not build yet
                     Err(err) if err.msg.contains("not built yet") => { refused.push(format!("{label}: {err}")); continue }
                     // (nor a user of one so refused)
-                    Err(err) if err.msg.contains("not built before") => { *skipped.entry("an operand refused".into()).or_default() += 1; continue }
+                    Err(err) if err.msg.contains("not built before") => {
+                        eprintln!("skipped {label}: {err}");
+                        *skipped.entry("an operand refused".into()).or_default() += 1; continue
+                    }
                     Err(err) if matches!(n,Node::Body(_)) => { failures.push(format!("{label}: {err}")); continue }
-                    Err(err) => { *skipped.entry(err.to_string()).or_default() += 1; continue }
+                    Err(err) => { eprintln!("skipped {label}: {err}"); *skipped.entry(err.to_string()).or_default() += 1; continue }
                 };
                 let tol = 1e-9*b.size().max(1.);
                 if let Err(err) = b.check(tol*10.) { failures.push(format!("{label}: {err}")); continue }
