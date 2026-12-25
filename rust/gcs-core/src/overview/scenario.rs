@@ -300,14 +300,14 @@ fn triangles(sk: &Sketch, solid: usize, keep: impl Fn(&str) -> bool) -> Vec<[V; 
 
 /// Whether the mesh's group `group` (`lug.root`, `pin.bore`, `rod.whole.bigbore`: a primitive's
 /// name, then its face) is a face that path `f` names, by the one rule a body's faces are named
-/// by (`FacePath::matches`): the primitive read by its route from the solid (`routes`,
+/// by (`FacePath::named_by`): the primitive read by its route from the solid (`routes`,
 /// `document::operand_paths`), the longest of the solid's primitives' names the group starts with.
 fn names_group(routes: &BTreeMap<String, String>, f: &FaceRef, group: &str) -> bool {
     let Some((name, route)) = routes.iter().filter(|(name, _)| {
         group.len() > name.len() && group.starts_with(name.as_str())
             && group.as_bytes()[name.len()] == b'.'
     }).max_by_key(|(name, _)| name.len()) else { return false };
-    FacePath::new(route, &group[name.len() + 1..]).matches(&f.path)
+    FacePath::new(route, &group[name.len() + 1..]).named_by(&f.path)
 }
 
 /// **Up to `OVER` places spread over triangles**, and each one's outward normal: their

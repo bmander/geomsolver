@@ -148,7 +148,7 @@ pub enum Code {
     /// relations hold nowhere there, or only turned against an orientation it states, so what is
     /// drawn is no trace of it (#46)
     W121,
-    /// a drawn point a `when p in a` asks a solid's faces of that is on none of them where the
+    /// a drawn point a set's `p in a` asks a solid's faces of that is on none of them where the
     /// drawing is solved, so its block is made of none (#993)
     W122,
     /// The drift lint (#462, `program::drift`): advisory, asked for and never raised by
