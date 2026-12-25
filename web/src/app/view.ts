@@ -22,6 +22,7 @@ import { objects } from '../core/mesh.js';
 import { ObjectBuilds, type BuildRow, type PoolWorker } from './object-builds.js';
 import { pageStore, type SurfaceStore } from './surface-store.js';
 import { coreIdentity } from '../core/wasm.js';
+import { SolvedWarnings } from './solved-warnings.js';
 import { ClaimJudging, type Judging } from './claim-judging.js';
 import { ScenarioReading, type Drawn, type Reading } from './scenario-view.js';
 import type { ScenarioMark } from '../core/scenario.js';
@@ -37,8 +38,8 @@ import type { ShownKind } from '../core/model.js';
 import * as params from '../core/parameters.js';
 import type { March, Parameter } from '../core/parameters.js';
 import { Document, Edit, fromSketch } from '../core/program.js';
-import type { BodyWord, Clip, PartColours, PartDrawing, Region, Scenario, ScenarioAnswer,
-              SetUse } from '../core/program.js';
+import type { BodyWord, Clip, Diagnostic, PartColours, PartDrawing, Region, Scenario,
+              ScenarioAnswer, SetUse } from '../core/program.js';
 import { Method, SolveResult, System } from '../core/system.js';
 import type { Item } from '../core/overview.js';
 import { Motion, WitnessReport, analyze } from '../core/witness.js';
@@ -548,6 +549,8 @@ export class SketchView {
   /** The claims about solids being judged in the background, as the judging moves; null once the
    *  drawing has none. */
   onClaims: (judging: Judging | null) => void = () => {};
+  /** What a worker warns of the solved drawing, as it changes: none while it is asked. */
+  onWarnings: (warnings: Diagnostic[]) => void = () => {};
   /** The load scenarios and the drawing's measures were read again, after a solve (`scenarios`,
    *  `measures`). */
   onScenarios: (scenarios: Scenario[], measures: ScenarioAnswer[]) => void = () => {};
@@ -665,6 +668,8 @@ export class SketchView {
                             pageStore(coreIdentity()));
   /** The claims about solids, judged in a worker: the diagnosis here leaves them out. */
   readonly claims = new ClaimJudging((j) => this.onClaims(j));
+  /** What is warned of the solved drawing, asked in a worker. */
+  readonly solved = new SolvedWarnings((ws) => this.onWarnings(ws), (why) => this.onStatus(why));
   /** The load scenarios' answers and the picture of the one drawn, read in a worker. */
   readonly scenarioRead = new ScenarioReading((r) => this.scenarioArrived(r));
   /** The animation frame the picture's swing is running on, while it is. */
@@ -1419,12 +1424,14 @@ export class SketchView {
   }
 
   /** **Read the drawing again where it stands, off the page's thread**: its objects' exact
-   *  builds, the solid claims' verdicts and the load scenarios' answers with the picture of the
-   *  one drawn.  At the end of an edit and at the release of a drag, which moves the drawing
-   *  without one: a build of what the drawing still reads is asked of no worker again. */
+   *  builds, the solid claims' verdicts, what is warned of the drawing and the load scenarios'
+   *  answers with the picture of the one drawn.  At the end of an edit and at the release of a
+   *  drag, which moves the drawing without one: a build of what the drawing still reads is asked
+   *  of no worker again. */
   readBehind(): void {
     this.builds.start(this.doc);
     this.claims.start(this.doc);
+    this.solved.start(this.doc);
     this.readScenarios();
   }
 

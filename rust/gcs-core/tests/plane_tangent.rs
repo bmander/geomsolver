@@ -85,7 +85,8 @@ fn the_pitch_plane_touches_the_gear_cone_with_no_view() {
     touches(&touched, "std.front", "ga", "gb", "M");
     assert!(determined(&mut touched).expected.is_empty());
     let said: Vec<String> = touched.sketch.user_constraints().iter()
-        .map(|c| io::describe_with(c, &|x| touched.map.name_of(x).cloned())).collect();
+        .map(|c| io::describe_with(c, touched.map.word_of(c.id),
+                                   &|x| touched.map.name_of(x).cloned())).collect();
     assert!(said.contains(&"std.front tangent(at: M) boundary(gc)".to_string()), "{said:?}");
 }
 

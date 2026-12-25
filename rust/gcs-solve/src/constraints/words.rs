@@ -346,14 +346,12 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             // centres and the point on one line, one regular row — a corner round's at its arc's
             // end
             (x, y) if round(x) && round(y) && at_point => CKind::TangentCirclesAt,
-            // two arcs at an end of the first: what a chain's joint writes, never a statement of
-            // its own (`program::relations`)
-            (Arc, Arc) if sel("at").is_some() => CKind::TangentArcsAt,
-            // two round things meeting at a corner already touch there, so a threaded joint's
-            // `at:` naming an end has no regular form to pick — refused, never a silently
-            // degenerate row
-            (x, y) if round(x) && round(y) => match sel("at") {
+            // and an arc's own end is such a point, named by its word: the corner a chain
+            // threads two arcs at (#952), where a joint runs on (`program::relations`). A circle
+            // has no end, and a line's is none of theirs
+            (x, y) if round(x) && round(y) => match sel("at").as_deref() {
                 None => CKind::TangentCircleCircle,
+                Some("start" | "end") if x == Arc => CKind::TangentCirclesAt,
                 Some(_) => return None,
             },
             (Spline, Line) => CKind::SplineTangentLine,
@@ -511,9 +509,10 @@ impl TangentAt {
 /// every `Run`, so a kind given ends says how it runs and a new way stops the build here): a
 /// round end against a straight side first (`TangentArcLine`), then a straight end against a
 /// round side (`TangentLineCircleAt`, a circle or an arc's rim); two straight runs meeting are
-/// collinear (`parallel`).  Two round things already touch where they meet, so there is no
-/// regular form left: `None`, as for every pair it does not name — the caller says why in its
-/// own terms.
+/// collinear (`parallel`).  Of two round things an arc's end is the point both centres stand in
+/// line with (`TangentCirclesAt`, #952), the end of the one written first where both have one:
+/// the row is the same whichever names the point.  Two rims with no end there are `None`, as is
+/// every pair it does not name — the caller says why in its own terms.
 pub fn tangency_at(a: Touch, b: Touch) -> Option<TangentAt> {
     use crate::model::Run;
     let run = |t: Touch| t.kind.and_then(EntKind::ends).map(|e| e.run);
@@ -532,23 +531,13 @@ pub fn tangency_at(a: Touch, b: Touch) -> Option<TangentAt> {
         let ends = k.ends()?;
         let at = k.end_name(side.end?)?;
         let (rank, fits) = match ends.run {
-            Run::Round => (0, straight(other)),
+            Run::Round => (0, straight(other) || round(other)),
             Run::Straight => (1, round(other)),
         };
         fits.then_some((rank, TangentAt { word: "tangent", swap, at: Some(at) }))
     };
     let both = [named(a, b, false), named(b, a, true)];
     both.into_iter().flatten().min_by_key(|(rank, _)| *rank).map(|(_, t)| t)
-}
-
-/// `tangency_at` as a chain's joint asks it, `a -> tangent b`: and two arcs at the end they share
-/// run on into one another there (`CKind::TangentArcsAt`), the first's end naming it.
-pub fn joint_tangency(a: Touch, b: Touch) -> Option<TangentAt> {
-    tangency_at(a, b).or_else(|| {
-        let arc = |t: Touch| t.kind == Some(EntKind::Arc);
-        let at = (arc(a) && arc(b)).then(|| EntKind::Arc.end_name(a.end?))??;
-        Some(TangentAt { word: "tangent", swap: false, at: Some(at) })
-    })
 }
 
 /// **Whether the language itself has a word of this fixity** (§9.9): what a relation word may

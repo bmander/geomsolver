@@ -98,8 +98,8 @@ component Arched(middle: point, r: Length, first: line, last: line, foot: Length
   d := point hint((middle.x - r, middle.y))
   middle distance(-foot, along: v) a
   middle distance(-foot, along: v) b
-  outline := (sill := line(a, b)) -> (leading := line(b, c)) -> tangent ->
-    radius(r) (head := arc(center: middle, start: c, end: d)) -> tangent -> (trailing := line(d, a)) -> close
+  outline := (sill := line(a, b)) -> (leading := line(b, c)) -> tangent
+    radius(r) (head := arc(center: middle, start: c, end: d)) -> tangent (trailing := line(d, a)) -> close
   leading parallel last
   trailing parallel first
 }
@@ -114,8 +114,8 @@ component Pane(sill: point, head: point, half: Length) {
   b right_of(d: half) sill
   c right_of(d: half) head
   d left_of(d: half) head
-  outline := (low := line(a, b)) -> round(r: 0.5mm) -> (right_jamb := line(b, c)) -> round(r: 0.5mm) ->
-    (top := line(c, d)) -> round(r: 0.5mm) -> (left_jamb := line(d, a)) -> round(r: 0.5mm) -> close
+  outline := (low := line(a, b)) -> round(r: 0.5mm) (right_jamb := line(b, c)) -> round(r: 0.5mm)
+    (top := line(c, d)) -> round(r: 0.5mm) (left_jamb := line(d, a)) -> round(r: 0.5mm) close
 }
 
 // a door in a wall, over `stand` on its foot, its jambs beside the wall's two ends
@@ -146,10 +146,10 @@ component Chimney() {
     cap_high := fix((cap_r, chimney_height)) point
     in_c := point hint((3.33, 6.12))
     rim_c := fix((cap_r - chimney_round, chimney_height - cap + chimney_round)) point
-    side := (low := line(foot, foot_edge)) -> (flank := line(foot_edge, neck)) -> tangent ->
+    side := (low := line(foot, foot_edge)) -> (flank := line(foot_edge, neck)) -> tangent
       radius(chimney_round) (under := arc(center: in_c, start: neck, end: turn, sense: cw)) ->
       (rim := arc(center: rim_c, start: turn, end: cap_low)) ->
-      (cap_side := line(cap_low, cap_high)) -> round(r: chimney_round) -> (top := line(cap_high, head)) ->
+      (cap_side := line(cap_low, cap_high)) -> round(r: chimney_round) (top := line(cap_high, head)) ->
       (down := line(head, foot)) -> close
     std.z angle(2deg) flank
     at_roof coincident flank
@@ -233,10 +233,10 @@ component Cabin() {
     over_fs := point hint((22, -9.9))
     over_fp := point hint((22, 9.9))
     over_bp := point hint((-1, 8.6))
-    roof_plan := (over_s := line(over_bs, over_fs)) -> round(r: roof_corner) ->
-      (over_f := line(over_fs, over_fp)) -> round(r: roof_corner) ->
-      (over_p := line(over_fp, over_bp)) -> round(r: roof_corner) ->
-      (over_b := line(over_bp, over_bs)) -> round(r: roof_corner) -> close
+    roof_plan := (over_s := line(over_bs, over_fs)) -> round(r: roof_corner)
+      (over_f := line(over_fs, over_fp)) -> round(r: roof_corner)
+      (over_p := line(over_fp, over_bp)) -> round(r: roof_corner)
+      (over_b := line(over_bp, over_bs)) -> round(r: roof_corner) close
     over_s parallel starboard_top
     over_f parallel front_top
     over_p parallel port_top

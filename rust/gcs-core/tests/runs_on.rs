@@ -172,12 +172,14 @@ fn a_cusp_is_a_corner_and_a_tangency_at_its_point() {
     }
 }
 
-/// Said on its own of two arcs' ends, `tangent` names no walk, and is refused naming both ways.
+/// Said on its own of two arcs' ends, `tangent` names no walk: it holds on both sides, as it does
+/// at their point by name, and the start chooses (#952).
 #[test]
-fn an_end_named_alone_is_refused_between_arcs() {
-    let e = elaborated(&two_arcs("","k1 tangent(at: end) k2\n",5.),"alone");
-    let said: Vec<_> = e.errors().map(|d| d.message.clone()).collect();
-    assert!(said.iter().any(|m| m.contains("`j -> tangent k`") && m.contains("`j tangent(at: P) k`")),"{said:?}");
+fn an_end_named_alone_is_either_side_between_arcs() {
+    for (start,x) in [(5.3,5.),(14.6,15.)] {
+        let e = solved(&two_arcs("","k1 tangent(at: end) k2\n",start));
+        assert!((at(&e,"c2").0-x).abs() < 1e-6,"from {start}: {:?}",at(&e,"c2"));
+    }
 }
 
 /// An orientation said beside a joint and against it leaves nothing that is both.
@@ -355,6 +357,10 @@ fn an_outline_that_loops_at_a_round_is_said() {
     let turns: Vec<f64> = (0..4).map(|i| { let (a,b) = e.sketch.arc_angles(i); (b-a).to_degrees() }).collect();
     assert!(turns.iter().all(|t| (t-270.).abs() < 1e-6),"{turns:?}");
     assert_eq!(said.len(),4,"{said:?}");
+    // and to the page, which asks the warnings alone, where one could be said
+    let alone = program::solved_warnings(&e.sketch,&e.map,&e.program);
+    assert_eq!(alone.iter().filter(|d| d.code == program::Code::W123).count(),4,"{alone:?}");
+    assert!(program::may_warn(&e.sketch));
     assert!(said[0].0.starts_with("(a_br := arc") || said[0].0.starts_with("a_br := arc"),"{said:?}");
     assert_eq!(said[0].1,"the outline crosses itself at `a_br`, which turns 270°: `bottom` and `right`, which it runs \
         between, cross each other.  A side shorter than the rounds at its ends is met this way — give the side more \

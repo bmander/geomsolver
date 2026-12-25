@@ -5,7 +5,7 @@
 //! walk has them all: the slot of one side takes the name of the other's boundary.
 
 use super::*;
-use crate::constraints::{joint_tangency, Touch};
+use crate::constraints::{tangency_at, Touch};
 use crate::model::EntKind;
 use crate::syntax::{Arg, OpArg, RelationForm, Seg, MARKER};
 
@@ -73,8 +73,8 @@ impl Walk<'_> {
             let Some(&(.., p, q)) = met.iter().rev().find(|m| (m.0, m.1) == (x, y)) else {
                 continue;
             };
-            // (a corner is made of lines and arcs alone, and every pair of those has a form)
-            let Some(t) = joint_tangency(p, q) else { continue };
+            // two with ends always have a form (`EntKind::ends`): a line's, or a round's
+            let Some(t) = tangency_at(p, q) else { continue };
             let StmtKind::Relation(r) = &mut self.out[i].0.kind else { continue };
             let RelationForm::Written(w) = &mut r.form else { continue };
             w.word.text = t.word.to_string();

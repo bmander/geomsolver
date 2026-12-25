@@ -153,7 +153,7 @@ fn a_report_of_a_copy_holds_no_key() {
         "repeat 2 as i { a := point\n  b := point\n  fix((10 * i, 0)) a\n  a distance(5) b }\n\
          repeat 1 as i { a := point\n  fix((70, 7)) a }\n"));
     let said: Vec<String> = e.sketch.user_constraints().iter()
-        .map(|c| gcs_core::io::describe_with(c, &|r| e.map.said(r))).collect();
+        .map(|c| gcs_core::io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r))).collect();
     assert_eq!(said, ["a[0] distance(5) b[0]", "a[1] distance(5) b[1]"]);
     let rows = gcs_core::report::positions(&e.sketch, &e.map);
     let at = |name: &str| rows.iter().filter(|(n, _)| n == name).map(|r| r.1).collect::<Vec<_>>();

@@ -652,8 +652,14 @@ impl<'a> Smooth<'a> {
     /// flank's contact hooking near the crest, its neighbour's a hair away — and then the points
     /// no longer run along one curve, a step from one to the next standing several times the
     /// others. So read: and where they do not, read again by walking the curve from `a` in steps
-    /// of a sixty-fourth of the way, each point sought from the one before. None where that does not
-    /// run either.
+    /// of a sixty-fourth of the way, each point sought from the one before; and where that is lost
+    /// too, by walking to each point not found from the nearest that was, on its own curve. None
+    /// where that does not run either.
+    ///
+    /// (A point's search from where it stood can creep: its first whole step passes the point, the
+    /// halved ones each lessen the residual by little, and its steps run out a step from a curve
+    /// smooth all along. The worm offset 29 mm lost one point of seven so, the one nearest an end, at
+    /// an instant its sheet was read at only once it was fitted, and its cut was refused.)
     fn threaded(&self,group: usize,w: &Twist,a: V,b: V,held: Vec<Option<Uv>>,seed: Uv) -> Option<Vec<Uv>> {
         let s = self.group_surface(group).0;
         let even = |uv: &[Uv]| -> bool {
@@ -667,18 +673,35 @@ impl<'a> Smooth<'a> {
                 && pts[1..pts.len()-1].iter().all(|&x| distance(x,a).max(distance(x,b)) <= ab || self.on_group(group,x))
         };
         let n = held.len();
-        let held: Vec<Uv> = held.into_iter().flatten().collect();
+        let found: Vec<(usize,Uv)> = held.iter().enumerate().filter_map(|(i,&u)| Some((i,u?))).collect();
+        let held: Vec<Uv> = found.iter().map(|x| x.1).collect();
         if held.len() == n && even(&held) { return Some(held) }
         const WALK: usize = 64;
-        // (from the chord's point a step from `a`: at `a` itself the fraction has no gradient)
-        let (mut at,_) = foot(s,crate::util::space::add(a,scale(sub(b,a),1./WALK as f64)),seed);
-        let mut out = Vec::with_capacity(n);
-        for k in 1..WALK {
-            let f = k as f64/WALK as f64;
-            at = self.on_curve(group,w,a,b,f,at)?;
-            if (k*(n+1))%WALK == 0 { out.push(at) }
-        }
-        (out.len() == n && even(&out)).then_some(out)
+        let walked = || -> Option<Vec<Uv>> {
+            // (from the chord's point a step from `a`: at `a` itself the fraction has no gradient)
+            let (mut at,_) = foot(s,crate::util::space::add(a,scale(sub(b,a),1./WALK as f64)),seed);
+            let mut out = Vec::with_capacity(n);
+            for k in 1..WALK {
+                let f = k as f64/WALK as f64;
+                at = self.on_curve(group,w,a,b,f,at)?;
+                if (k*(n+1))%WALK == 0 { out.push(at) }
+            }
+            (out.len() == n && even(&out)).then_some(out)
+        };
+        let regained = || -> Option<Vec<Uv>> {
+            if found.len() == n { return None }
+            let out = (0..n).map(|i| {
+                let &(j,mut at) = found.iter().min_by_key(|x| x.0.abs_diff(i))?;
+                let steps = i.abs_diff(j)*WALK.div_ceil(n+1);
+                let place = |k: usize| (k+1) as f64/(n+1) as f64;
+                for k in 1..=steps {
+                    at = self.on_curve(group,w,a,b,place(j)+(place(i)-place(j))*(k as f64/steps as f64),at)?;
+                }
+                Some(at)
+            }).collect::<Option<Vec<_>>>()?;
+            even(&out).then_some(out)
+        };
+        walked().or_else(regained)
     }
 
     /// **Whether `x`, a point of group `group`'s surface, stands on one of its faces** — not on the

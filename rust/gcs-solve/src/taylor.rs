@@ -16,6 +16,7 @@
 //! coefficient to `jac`, the higher ones to differences of `jac` along the path.  A kernel with
 //! no form is named where a curvature against a trace that uses it is refused.
 
+use crate::enclosure::{Row, RangedForm};
 use crate::kernels::{KERNELS, MIN_LINE_LEN};
 
 /// Coefficients kept: the value and four orders.  A curvature's Jacobian reads `C'''`
@@ -212,8 +213,9 @@ pub type JetForm = fn(&[Jet], &[f64], &mut [Jet]);
 pub enum Form {
     /// Affine in its columns: `r₀ = res(z₀)` and `r_k = J·z_k`, with `J` constant.
     Affine,
-    /// Written out over `Jet`s: the residual rows, from the columns and the constants.
-    Jet(JetForm),
+    /// Written out: the residual rows, from the columns and the constants, over `Jet`s and, where
+    /// the kernel reads no value of them, over `Ranged`s (`enclosure`).
+    Rows(JetForm, Option<RangedForm>),
 }
 
 /// Kernel `kid`'s form, as it is registered (`Kernel::form`).
@@ -251,7 +253,7 @@ pub fn residual(kid: usize, v: &[Jet], k: &[f64], r: &mut [Jet], jrow: &mut Vec<
         return false;
     }
     match f {
-        Form::Jet(f) => f(v, k, r),
+        Form::Rows(f, _) => f(v, k, r),
         Form::Affine => {
             // an affine kernel is a handful of columns: its point and residuals on the stack
             const W: usize = 16;
@@ -285,178 +287,180 @@ pub fn residual(kid: usize, v: &[Jet], k: &[f64], r: &mut [Jet], jrow: &mut Vec<
 
 /* -- the nonlinear forms, each beside the `f64` residual it reads ------------------------- */
 
-const TURN: f64 = 2.0 * std::f64::consts::PI;
-
-/// `kernels::wrap_turn` on the constant term: the lap is a constant, so the rest is untouched.
-fn wrap_turn(a: Jet) -> Jet {
-    let a0 = a.0[0];
-    a.shift(-TURN * (a0 * (1.0 / TURN)).round())
+/// `|(x, y)|` held off zero as `kernels::line_len` is: below the floor the length is the floor, a
+/// constant.
+fn line_len<T: Row>(x: T, y: T) -> T {
+    (x * x + y * y).sqrt().floored(MIN_LINE_LEN)
 }
 
-fn dirs(v: &[Jet]) -> (Jet, Jet, Jet, Jet) {
+fn dirs<T: Row>(v: &[T]) -> (T, T, T, T) {
     (v[2] - v[0], v[3] - v[1], v[6] - v[4], v[7] - v[5])
 }
 
-fn dist_sq(v: &[Jet]) -> Jet {
+fn dist_sq<T: Row>(v: &[T]) -> T {
     let (dx, dy) = (v[0] - v[2], v[1] - v[3]);
     dx * dx + dy * dy
 }
 
 /// The free column's value, `m·a + c`.
-fn free_dim(v: &[Jet], k: &[f64], at: usize) -> Jet {
-    (v[at] * k[0]).shift(k[1])
+fn free_dim<T: Row>(v: &[T], k: &[f64], at: usize) -> T {
+    v[at].scaled(k[0]).shift(k[1])
 }
 
-/// The directed angle from the first line's direction to the second's, unwrapped.
-fn bearing_gap(v: &[Jet]) -> Jet {
+/// The first line's direction's cross and dot with the second's: the directed angle between them
+/// is their bearing, unwrapped.
+fn cross_dot<T: Row>(v: &[T]) -> (T, T) {
     let (d1x, d1y, d2x, d2y) = dirs(v);
-    let (dot, cross) = (d1x * d2x + d1y * d2y, d1x * d2y - d1y * d2x);
-    Jet::atan2(cross, dot)
+    (d1x * d2y - d1y * d2x, d1x * d2x + d1y * d2y)
 }
 
-fn angle_gap(v: &[Jet], theta: Jet) -> Jet {
-    wrap_turn(bearing_gap(v) - theta)
+fn angle_gap<T: Row>(v: &[T], theta: T) -> T {
+    let (cross, dot) = cross_dot(v);
+    (T::bearing(cross, dot) - theta).wrapped()
 }
 
-fn parallel_gap(v: &[Jet]) -> Jet {
+fn parallel_gap<T: Row>(v: &[T]) -> T {
     let (d1x, d1y) = (v[2] - v[0], v[3] - v[1]);
     let (wx, wy) = (v[4] - v[0], v[5] - v[1]);
-    (d1x * wy - d1y * wx) / Jet::line_len(d1x, d1y)
+    (d1x * wy - d1y * wx) / line_len(d1x, d1y)
 }
 
-fn point_line_gap(v: &[Jet]) -> Jet {
+fn point_line_gap<T: Row>(v: &[T]) -> T {
     let (dx, dy) = (v[4] - v[2], v[5] - v[3]);
     let (wx, wy) = (v[0] - v[2], v[1] - v[3]);
-    (dx * wy - dy * wx) / Jet::line_len(dx, dy)
+    (dx * wy - dy * wx) / line_len(dx, dy)
 }
 
 /// How far `q` stands from `p` along the line `a → b`, all four in one view: `ordinate_line`'s
 /// columns (p, q, a, b).
-fn ordinate_gap(v: &[Jet]) -> Jet {
+fn ordinate_gap<T: Row>(v: &[T]) -> T {
     let (dx, dy) = (v[6] - v[4], v[7] - v[5]);
-    ((v[2] - v[0]) * dx + (v[3] - v[1]) * dy) / Jet::line_len(dx, dy)
+    ((v[2] - v[0]) * dx + (v[3] - v[1]) * dy) / line_len(dx, dy)
 }
 
-pub(crate) fn ordinate_line(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn ordinate_line<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = ordinate_gap(v).shift(-k[0]);
 }
 
-pub(crate) fn ordinate_line_free(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn ordinate_line_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = ordinate_gap(v) - free_dim(v, k, 8);
 }
 
-fn arc_sweep(v: &[Jet]) -> Jet {
+fn arc_sweep<T: Row>(v: &[T]) -> T {
     crate::kernels::arc_bearings(v).1
 }
 
-pub(crate) fn distance(v: &[Jet], k: &[f64], r: &mut [Jet]) {
-    r[0] = dist_sq(v).shift(-k[0] * k[0]);
+pub(crate) fn distance<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
+    let d = T::cst(k[0]);
+    r[0] = dist_sq(v) - d * d;
 }
 
-pub(crate) fn distance_free(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn distance_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     let d = free_dim(v, k, 4);
     r[0] = dist_sq(v) - d * d;
 }
 
-pub(crate) fn parallel(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
+pub(crate) fn parallel<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
     let (d1x, d1y, d2x, d2y) = dirs(v);
-    r[0] = (d1x * d2y - d1y * d2x) / (Jet::line_len(d1x, d1y) * Jet::line_len(d2x, d2y));
+    r[0] = (d1x * d2y - d1y * d2x) / (line_len(d1x, d1y) * line_len(d2x, d2y));
 }
 
-pub(crate) fn perpendicular(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
+pub(crate) fn perpendicular<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
     let (d1x, d1y, d2x, d2y) = dirs(v);
-    r[0] = (d1x * d2x + d1y * d2y) / (Jet::line_len(d1x, d1y) * Jet::line_len(d2x, d2y));
+    r[0] = (d1x * d2x + d1y * d2y) / (line_len(d1x, d1y) * line_len(d2x, d2y));
 }
 
-pub(crate) fn angle(v: &[Jet], k: &[f64], r: &mut [Jet]) {
-    r[0] = angle_gap(v, Jet::constant(k[0]));
+pub(crate) fn angle<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
+    r[0] = angle_gap(v, T::cst(k[0]));
 }
 
-pub(crate) fn angle_free(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn angle_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = angle_gap(v, free_dim(v, k, 8));
 }
 
-pub(crate) fn equal_angle(v: &[Jet], k: &[f64], r: &mut [Jet]) {
-    r[0] = wrap_turn(bearing_gap(v) - bearing_gap(&v[8..]) * k[0]);
+pub(crate) fn equal_angle<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
+    let ((c12, d12), (c34, d34)) = (cross_dot(v), cross_dot(&v[8..]));
+    // the second is scaled, so it is read on one side of its cut
+    r[0] = (T::bearing(c12, d12) - T::atan2(c34, d34).scaled(k[0])).wrapped();
 }
 
-pub(crate) fn equal_length(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
+pub(crate) fn equal_length<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
     let (d1x, d1y, d2x, d2y) = dirs(v);
     r[0] = d1x * d1x + d1y * d1y - d2x * d2x - d2y * d2y;
 }
 
-pub(crate) fn point_on_line(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
+pub(crate) fn point_on_line<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
     r[0] = point_line_gap(v);
 }
 
-pub(crate) fn point_on_circle(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
+pub(crate) fn point_on_circle<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
     let (ux, uy) = (v[0] - v[2], v[1] - v[3]);
     r[0] = ux * ux + uy * uy - v[4] * v[4];
 }
 
-pub(crate) fn tangent_line_circle(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn tangent_line_circle<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     let (dx, dy) = (v[2] - v[0], v[3] - v[1]);
     let (wx, wy) = (v[4] - v[0], v[5] - v[1]);
-    r[0] = (dx * wy - dy * wx) / Jet::line_len(dx, dy) - v[6] * k[0];
+    r[0] = (dx * wy - dy * wx) / line_len(dx, dy) - v[6].scaled(k[0]);
 }
 
-pub(crate) fn tangent_circle_circle(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn tangent_circle_circle<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     let (ux, uy) = (v[0] - v[3], v[1] - v[4]);
-    let rr = v[2] + v[5] * k[0];
+    let rr = v[2] + v[5].scaled(k[0]);
     r[0] = ux * ux + uy * uy - rr * rr;
 }
 
-pub(crate) fn tangent_arc_line(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
+pub(crate) fn tangent_arc_line<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
     let (dx, dy) = (v[6] - v[4], v[7] - v[5]);
-    r[0] = ((v[0] - v[2]) * dx + (v[1] - v[3]) * dy) / Jet::line_len(dx, dy);
+    r[0] = ((v[0] - v[2]) * dx + (v[1] - v[3]) * dy) / line_len(dx, dy);
 }
 
-pub(crate) fn symmetric(v: &[Jet], _k: &[f64], r: &mut [Jet]) {
+pub(crate) fn symmetric<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
     let (dx, dy) = (v[6] - v[4], v[7] - v[5]);
-    let mx = v[0] + v[2] - v[4] * 2.0;
-    let my = v[1] + v[3] - v[5] * 2.0;
-    let l = Jet::line_len(dx, dy);
+    let mx = v[0] + v[2] - v[4].scaled(2.0);
+    let my = v[1] + v[3] - v[5].scaled(2.0);
+    let l = line_len(dx, dy);
     r[0] = (dx * my - dy * mx) / l;
     r[1] = ((v[2] - v[0]) * dx + (v[3] - v[1]) * dy) / l;
 }
 
-pub(crate) fn parallel_distance(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn parallel_distance<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = parallel_gap(v).shift(-k[0]);
 }
 
-pub(crate) fn parallel_distance_free(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn parallel_distance_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = parallel_gap(v) - free_dim(v, k, 8);
 }
 
-pub(crate) fn point_line_distance(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn point_line_distance<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = point_line_gap(v).shift(-k[0]);
 }
 
-pub(crate) fn point_line_distance_free(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn point_line_distance_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = point_line_gap(v) - free_dim(v, k, 6);
 }
 
-pub(crate) fn point_line_magnitude(v: &[Jet], k: &[f64], r: &mut [Jet]) {
-    r[0] = point_line_gap(v).abs().shift(-k[0]);
+pub(crate) fn point_line_magnitude<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
+    r[0] = point_line_gap(v).magnitude().shift(-k[0]);
 }
 
-pub(crate) fn point_line_magnitude_free(v: &[Jet], k: &[f64], r: &mut [Jet]) {
-    r[0] = point_line_gap(v).abs() - free_dim(v, k, 6);
+pub(crate) fn point_line_magnitude_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
+    r[0] = point_line_gap(v).magnitude() - free_dim(v, k, 6);
 }
 
-pub(crate) fn parallel_magnitude(v: &[Jet], k: &[f64], r: &mut [Jet]) {
-    r[0] = parallel_gap(v).abs().shift(-k[0]);
+pub(crate) fn parallel_magnitude<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
+    r[0] = parallel_gap(v).magnitude().shift(-k[0]);
 }
 
-pub(crate) fn parallel_magnitude_free(v: &[Jet], k: &[f64], r: &mut [Jet]) {
-    r[0] = parallel_gap(v).abs() - free_dim(v, k, 8);
+pub(crate) fn parallel_magnitude_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
+    r[0] = parallel_gap(v).magnitude() - free_dim(v, k, 8);
 }
 
-pub(crate) fn arc_length(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn arc_length<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = (v[6] * arc_sweep(v)).shift(-k[0]);
 }
 
-pub(crate) fn arc_length_free(v: &[Jet], k: &[f64], r: &mut [Jet]) {
+pub(crate) fn arc_length_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = v[6] * arc_sweep(v) - free_dim(v, k, 7);
 }
 

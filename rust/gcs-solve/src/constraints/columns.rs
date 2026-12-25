@@ -83,7 +83,7 @@ impl Constraint {
         // a contact with a traced body: its values, its home and its body (#326)
         if self.kind.traced_contact().is_some() {
             return self.traced_of().and_then(|e| sk.traced.get(e.i()))
-                .map(crate::traced::consts_of).unwrap_or_default();
+                .map(|t| crate::traced::consts_of(sk, t)).unwrap_or_default();
         }
         // a flank's regularity within a blank: the envelope's, the roll's, the regions' terms' and
         // the number (#345)
@@ -337,33 +337,14 @@ impl Constraint {
                 // drawing's lowered as its own (#398 A), anchored where the drawing stands
                 crate::model::CurveBody::Trace(l) | crate::model::CurveBody::Followed(Some(l)) => {
                     let ci = curve.i();
-                    let n_q = l.n_q();
-                    let mut k = Vec::with_capacity(3 + cv.values.len() + l.flat.len() + n_q);
-                    k.push(sk.curve_home(ci));
+                    let anchor = sk.trace_anchor(ci).expect("a block's curve has an anchor");
+                    let mut k = Vec::with_capacity(3 + cv.values.len() + l.flat.len() + anchor.tail.len());
+                    k.push(anchor.home);
                     k.push(cv.values.len() as f64);
                     k.extend_from_slice(&cv.values);
-                    match sk.curve_pose(ci) {
-                        // a body that states a rate runs from its pose, its columns, and its
-                        // march reaches the ends of its interval (#339 D2): the interval rides
-                        // where a pose would
-                        _ if l.states_rate() => {
-                            k.push(0.0);
-                            k.extend_from_slice(&l.flat);
-                            let mut tail = vec![0.0; n_q];
-                            tail[..2].copy_from_slice(&cv.over.span());
-                            k.extend(tail);
-                        }
-                        Some(pose) => {
-                            k.push(1.0);
-                            k.extend_from_slice(&l.flat);
-                            k.extend(pose);
-                        }
-                        None => {
-                            k.push(0.0);
-                            k.extend_from_slice(&l.flat);
-                            k.extend(std::iter::repeat(0.0).take(n_q));
-                        }
-                    }
+                    k.push(f64::from(u8::from(anchor.has_pose)));
+                    k.extend_from_slice(&l.flat);
+                    k.extend(anchor.tail);
                     k
                 }
                 // a generated profile carries the roll its root is chosen at, then the
@@ -397,7 +378,7 @@ impl Constraint {
         let own = match src {
             RateSource::Spline | RateSource::Curve => self.curve_consts(sk, span),
             RateSource::Traced => self.traced_of().and_then(|e| sk.traced.get(e.i()))
-                .map(crate::traced::consts_of),
+                .map(|t| crate::traced::consts_of(sk, t)),
             RateSource::Meshing => self.meshing_parts(sk).map(|p| p.consts(sk, 0)),
             RateSource::Carried => self.motion_parts(sk).map(|p| p.encode()),
             RateSource::Envelope => self.envelope_parts(sk).map(|p| p.consts_at(0)),

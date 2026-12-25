@@ -138,6 +138,30 @@ fn a_refined_mesh_is_written_without_occt() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// `--stl-backend refine` meshes a plate with an arc for an edge: an edge of it was read as ending
+/// short of its corner, beside the others' ends there, and its feature curves could not be protected.
+#[test]
+fn a_plate_with_an_arc_for_an_edge_is_refined() {
+    let dir = std::env::temp_dir().join(format!("solventc-refine-arc-{}",std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (document,output) = (dir.join("plate.sv"),dir.join("plate.stl"));
+    std::fs::write(&document,"unit mm\nuse std\nuse std.solids\nin std.front {\n  o := point\n  fix((0mm, 0mm)) o\n  \
+        e := point\n  fix((60.6mm, 38.9mm)) e\n  far := point\n  fix((80mm, -30mm)) far\n  low := point\n  \
+        fix((0mm, -30mm)) low\n  c := point hint((0, 66))\n  k := arc(c, o, e)\n  radius(66mm) k\n  base1 := line(e, far)\n  \
+        base2 := line(far, low)\n  base3 := line(low, o)\n  sec := face(k, base1, base2, base3)\n}\n\
+        wall := solid(std.solids.Prism(sec, from: 0mm, to: 5mm))\n").unwrap();
+    let result = Command::new(env!("CARGO_BIN_EXE_solventc"))
+        .args([document.to_str().unwrap(),"--clean","--stl",output.to_str().unwrap(),"--stl-backend","refine","--no-diagnose"])
+        .env_remove("SOLVENT_FEATURES").env_remove("SOLVENT_KERNEL")
+        .output().expect("solventc runs");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(),Some(0),"{stderr}");
+    assert!(stderr.contains("refine: 12 feature curves") && stderr.contains(", 0 disagree"),"{stderr}");
+    gcs_core::mesh::stl_shells(&std::fs::read(&output).unwrap()).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A body whose sweep is outside the generating class is refused before any construction,
 /// with the row it fails and a point, and an earlier output is left as it was: the gear pair
 /// 30 mm off the bevel on a symmetric rack, whose pinion touches the blank twice.
@@ -3252,8 +3276,9 @@ fn a_claim_that_holds_is_said() {
             .map(|l| l.trim().to_string()).collect::<Vec<_>>()
     };
     assert!(said("").is_empty());
+    // what holds is said with the margin proved of it
     assert_eq!(said("claim horizontal ab\nclaim vertical ab\nclaim length(36.05551275463989) ac\n"),
-               ["claim theorem: claim horizontal ab", "claim refuted: claim vertical ab",
+               ["claim theorem: claim horizontal ab — certified to 1.0e-16", "claim refuted: claim vertical ab",
                 "claim independent: claim a distance(36.0555) c"]);
     std::fs::remove_dir_all(dir).unwrap();
 }

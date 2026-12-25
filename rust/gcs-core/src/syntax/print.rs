@@ -219,6 +219,7 @@ pub fn render_flat(p: &mut Program) -> Result<&str, PrintError> {
     p.modules.clear();
     p.text = out;
     p.in_blocks.clear();
+    p.frames.clear();
     Ok(&p.text)
 }
 
@@ -1336,7 +1337,7 @@ pub fn operator_text(kind: CKind, args: &[Option<Arg>]) -> String {
         return text;
     }
     // two links a chain runs on through are written as the joint, in the order the walk takes
-    // them: an infix says a tangency that may double back, or none of two arcs (0.273)
+    // them: an infix says a tangency that may double back (0.273)
     if let (CKind::TangentArcsAt | CKind::RunsOn | CKind::RunsOn3,
             [Some(Arg::Ref(a)), Some(Arg::Ref(b)), at]) = (kind, args) {
         let (a, b) = (super::ref_text(a), super::ref_text(b));
@@ -1496,7 +1497,7 @@ fn rate_text(kind: CKind, args: &[Option<Arg>]) -> Option<String> {
 /// direction in the word that named it or as the reference it is, a plane's own word against the
 /// plane its first point is the origin of (`q distance(d, along: u) P`), and a level in its
 /// own word (`a level(up) b`) — the standard library's `a horizontal b` is a word a file must
-/// import, and a constraint written with it says so itself (`Constraint::word`).  The form is
+/// import, and a constraint written with it is described by it (`SourceMap::word_of`).  The form is
 /// the core's and is never written.  `None` for every other kind.
 fn ordinate_text(kind: CKind, args: &[Option<Arg>]) -> Option<String> {
     use crate::constraints::Toward;

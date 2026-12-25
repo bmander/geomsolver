@@ -121,11 +121,7 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
         let mm = cad::millimetres(sk);
         let mut placed = built.moved(&super::geom::Rigid {r:b.raw.r,t:b.raw.t.map(|k| k*mm)});
         placed.solid.rename_faces(|_,name| {
-            if !name.solid.is_empty() {
-                if let Some(rest) = name.solid.strip_prefix(b.from.as_str()) { name.solid = format!("{}{rest}",b.to); }
-            } else if let Some(rest) = name.face.strip_prefix(b.from.as_str()) {
-                name.face = format!("{}{rest}",b.to);
-            }
+            if !name.solid.is_empty() { name.solid = b.names.name(&name.solid); } else { name.face = b.names.name(&name.face); }
         });
         (say.stage)(&format!("`{}` is `{}` placed: one build of their binding",sk.solid_name(body),sk.solid_name(rep)));
         return Ok(placed)
@@ -221,7 +217,7 @@ fn static_part(sk: &Sketch,body: usize,say: &Say) -> Result<Exact,ExportRefusal>
 fn given_read(sk: &Sketch,body: usize) -> Option<(String,bool)> {
     use crate::model::SolidDef;
     let reached = crate::solid::operands_reached(sk,body).ok()?;
-    let given = reached.into_iter().find(|&i| matches!(sk.solids[i].def,SolidDef::Given(_)))?;
+    let given = reached.into_iter().find(|&i| matches!(sk.solids[i].def,SolidDef::Given(..)))?;
     Some((sk.solids[given].name.clone(),sk.given_untouched(body) == Some(given)))
 }
 
@@ -295,16 +291,20 @@ fn mirrored_within(sk: &Sketch,body: usize) -> bool {
 /// (`combine`).
 fn compose(sk: &Sketch,body: usize,tolerance: Option<Tolerance>,say: &Say) -> Result<Exact,ExportRefusal> {
     let started = crate::clock::Instant::now();
-    let (built,emptied) = combine(sk,body,&mut |o| if cad::contains_sweep(sk,o) { Ok(exact(sk,o,None,tolerance,say)?.solid) } else { built_static(sk,o) })?;
+    let (built,emptied) = combine(sk,body,&mut |o,over| if cad::contains_sweep(sk,o) { Ok(exact(sk,o,None,tolerance,say)?.solid) } else { built_static(sk,o,over) })?;
     (say.stage)(&format!("`{}` built from its swept material by this kernel: {:.6} mm³, {} faces ({:?})",sk.solid_name(body),
         super::props::volume(&built),built.faces().len(),started.elapsed()));
     (say.mark)(Stage::Fuse);
     Ok(Exact {solid:built,pattern:None,indexed:None,swept:true,held:tolerance,emptied})
 }
 
-/// A static solid built from its recipe by this kernel.
-fn built_static(sk: &Sketch,o: usize) -> Result<Brep,ExportRefusal> {
-    super::recipe::build(&cad::recipe_static(sk,o).at(Stage::Blank)?.recipe).at(Stage::Blank)
+/// A static solid built from its recipe by this kernel: a late term of a body, `over` it as its other
+/// terms make it.
+fn built_static(sk: &Sketch,o: usize,over: Option<cad::Over>) -> Result<Brep,ExportRefusal> {
+    super::recipe::build(&match over {
+        Some(over) => cad::recipe_over(sk,o,over).at(Stage::Blank)?,
+        None => cad::recipe_static(sk,o).at(Stage::Blank)?.recipe,
+    }).at(Stage::Blank)
 }
 
 /// The body rule over operands `part` builds (millimetres): the stock, plus what is put on it, minus
@@ -315,12 +315,12 @@ fn built_static(sk: &Sketch,o: usize) -> Result<Brep,ExportRefusal> {
 /// round of its edges, acts on the body the rest make, after them, fills then cuts (`faces::stratum`),
 /// and a region that holds nowhere is no operand, as in a static body's recipe (#904 C9): a chamfer's
 /// fill beside its convex edge, which was built and refused.
-fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,ExportRefusal>)
+fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize,Option<cad::Over>) -> Result<Brep,ExportRefusal>)
     -> Result<(Brep,Option<String>),ExportRefusal> {
     no_swept_cut(sk,body)?;
     let solid = &sk.solids[body];
     let crate::model::SolidDef::Body {stock,on,through,bound} = &solid.def else { unreachable!("a composed solid is a body") };
-    let mut built = part(*stock as usize)?;
+    let mut built = part(*stock as usize,None)?;
     if built.faces().is_empty() {
         return Ok((built,Some(format!("its stock `{}` holds no material",sk.solid_name(*stock as usize)))))
     }
@@ -330,10 +330,18 @@ fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,Ex
         return Ok((Brep::default(),Some(format!("`{}` holds nowhere",sk.solid_said(*o as usize)))))
     }
     let [on,cut,on_late,cut_late] = crate::solid::faces::stratum(sk,body,held(on),held(through));
-    for (operands,op,word) in [(&on,Op::Union,"union"),(&cut,Op::Cut,"cut"),(bound,Op::Common,"common"),
-        (&on_late,Op::Union,"union"),(&cut_late,Op::Cut,"cut")] {
-        for &o in operands {
-            let operand = part(o as usize)?;
+    // the body the late terms read, once the rest have made it: each is built against it, a rolled
+    // round's ball or flat along its edges, and the runs of one statement as one, as a static body's
+    // recipe has them (#904) — a crease round a tooth space chamfered whole is one flat, not one a face
+    let own = |v: &[u32]| v.iter().map(|&o| (o,Vec::new())).collect::<Vec<_>>();
+    let [on_late,cut_late] = [on_late,cut_late].map(|v| cad::lumped(sk,body,v));
+    let mut made: Option<std::sync::Arc<Brep>> = None;
+    for (operands,op,word,late) in [(own(&on),Op::Union,"union",false),(own(&cut),Op::Cut,"cut",false),(own(bound),Op::Common,"common",false),
+        (on_late,Op::Union,"union",true),(cut_late,Op::Cut,"cut",true)] {
+        for (o,members) in &operands {
+            let o = *o;
+            if late && made.is_none() { made = Some(std::sync::Arc::new(built.clone())) }
+            let operand = part(o as usize,made.as_ref().map(|made| cad::Over {of:body,made,members}))?;
             let name = sk.solid_name(o as usize);
             // an end all but flush with a face of the body is on it, as the recipe's body has it (#836)
             built = super::boolean::combined_written(&built,None,&operand,op,0.).map(|(b,_)| b)
@@ -380,7 +388,7 @@ fn emptied(sk: &Sketch,body: usize) -> ExportRefusal {
 /// The statement that left solid `body`, known empty, no material, in the document's words.
 fn emptied_by(sk: &Sketch,body: usize) -> Result<String,ExportRefusal> {
     if matches!(sk.solids[body].def,crate::model::SolidDef::Body {..}) && !cad::contains_sweep(sk,body) {
-        if let Some(why) = combine(sk,body,&mut |o| built_static(sk,o))?.1 {
+        if let Some(why) = combine(sk,body,&mut |o,over| built_static(sk,o,over))?.1 {
             return Ok(why)
         }
     }
@@ -419,7 +427,8 @@ impl AllBuilt {
 /// emptiness alone — a cutter with no material cuts nothing, and the part it is of is wrong and says
 /// nothing — and what refuses it is its reader's to say. A swept one is not asked: its reader builds
 /// it whole, and its own evaluation may be a field's. A region they are made of is read so too, by
-/// `empty_pieces`.
+/// `empty_pieces`. An object the exact kernel refuses is said not built as it refuses it, and its
+/// field is not meshed (`Sketch::field_meshed_ahead`, #961).
 pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
     if !crate::solid::EVALUATES {
         let refused = objects.iter().map(|&i| (i,crate::solid::UNEVALUATED.to_string())).collect();
@@ -433,6 +442,9 @@ pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
     supply_exact_where(sk,&|i| asked.contains(&i));
     let mut out = AllBuilt::default();
     for &i in &solids {
+        // (one its field alone is left to is not built, and why is known now: its mesh would add
+        // nothing to say but the minute it takes, and its own refusal in the reason's place)
+        if let Some(u) = sk.field_meshed_ahead(i).filter(|_| asked.contains(&i)) { out.drawn.push((i,u)); continue }
         match sk.evaluated_solid(i,crate::solid::ApproximationPolicy::Mesh) {
             Ok(x) if x.mesh().positions.is_empty() => {
                 out.empty.push((i,emptied_by(sk,i).unwrap_or_else(|_| "it leaves no material".to_string())));
@@ -626,8 +638,9 @@ pub fn prebuild(sk: &Sketch, i: usize) {
 /// the root's axes. A part has its objects' marks (`marks`), and objects of one part marked otherwise
 /// are parts apart. Each part
 /// built is given to `built`, as the world has it, and coloured `colour` of the first object it is
-/// built for (by its solid's index; the objects of one part are one colour). A refusal says which
-/// solid's build refused.
+/// built for (by its solid's index); a gear that only says another (`Sketch::copied`) and is coloured
+/// apart from it is a part of its own, the one build written in each. A refusal says which solid's
+/// build refused.
 pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Tolerance>,colour: &dyn Fn(usize) -> Option<[f64;3]>,
     say: &Say,built: &mut dyn FnMut(usize,&Exact)) -> Result<super::step::Assembly,(usize,ExportRefusal)> {
     use super::step::{Assembly,Mark,Product,Usage};
@@ -639,9 +652,13 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         .filter(|b| (norm(b.u)-1.).abs() <= 1e-9 && (norm(b.v)-1.).abs() <= 1e-9 && dot(b.u,b.v).abs() <= 1e-9)
         .map(|b| Frame {o:b.o.map(|x| x*mm),x:b.u,y:b.v,z:b.normal()});
     // each object as the solid it is and the motion carrying that (millimetres): itself, or what a
-    // chain of placements ends in, which every copy of it shares
-    let carried: Vec<(usize,Option<super::geom::Rigid>)> = objects.iter().map(|&i| cad::placed(sk,i).ok().flatten()
-        .map_or((i,None),|(inner,pose)| (inner,Some(super::sweep::sector::placed(pose,mm))))).collect();
+    // chain of placements ends in, which every copy of it shares; a swept one the solid it is a
+    // copy of however far down it is said (`Sketch::copied`, #668), as the page's one job is
+    let carried: Vec<(usize,Option<super::geom::Rigid>)> = objects.iter().map(|&i| match sk.copied(i) {
+        Some(b) if b.mirror.is_none() && cad::contains_sweep(sk,i) && sk.solids[b.rep].binding.as_ref().is_none_or(|b| b.mirror.is_none()) =>
+            (b.rep,Some(super::geom::Rigid {r:b.raw.r,t:b.raw.t.map(|x| x*mm)})),
+        _ => cad::placed(sk,i).ok().flatten().map_or((i,None),|(inner,pose)| (inner,Some(super::sweep::sector::placed(pose,mm)))),
+    }).collect();
     // each object's part — the solid it is built as: an unmirrored object of a binding its
     // representative's, whose build as the world has it is the binding's own evaluation unless
     // the representative is mirrored; then the first such object's
@@ -653,6 +670,14 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         Some(r) => carried[reps.iter().position(|&x| x == Some(r)).unwrap_or(k)].0,
         None => carried[k].0,
     };
+    // the colour each object is written in: that of the first object which is the same part to a
+    // drawing — a placement or an unmirrored instance of one binding, and not a gear that only
+    // says another (`Sketch::copied`), which a drawing may colour apart
+    let stated: Vec<(usize,bool)> = objects.iter().map(|&i| {
+        let i = cad::placed(sk,i).ok().flatten().map_or(i,|(inner,_)| inner);
+        sk.bound_where(i,true).map_or((i,false),|b| (b.rep,b.mirror.is_some()))
+    }).collect();
+    let colour_of = |k: usize| colour(objects[stated.iter().position(|s| *s == stated[k]).unwrap_or(k)]);
     // what the source calls each solid, as a reader writes it (`p[0].body`, a ring's copy)
     let named = |i: usize| sk.solid_name(i);
     let mut products = vec![Product {name:name.to_string(),solid:None,colour:None,marks:Vec::new()}];
@@ -699,17 +724,20 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
             && x.iter().zip(&y).all(|(p,q)| p.trims.is_some() == q.trims.is_some() && near(&p.numbers,&q.numbers))
     };
     // then the parts, each built once, and each object a use of its part in its group: one binding's
-    // objects are one part where they are marked alike, and a part for each marking where not (its
-    // solid, the first object it is, and its product)
-    let mut parts: Vec<(usize,usize,usize)> = Vec::new();
+    // objects are one part where they are marked and coloured alike, and a part for each marking and
+    // colour where not (its solid, its colour, the first object it is, and its product)
+    let mut parts: Vec<(usize,Option<[u64;3]>,usize,usize)> = Vec::new();
     for (k,&i) in objects.iter().enumerate() {
         let source = source(k);
         let marks = marked(k)?;
-        let alike = parts.iter().filter(|p| p.0 == source).find(|p| same(&products[p.2].marks,p.1,&marks,i)).map(|p| p.2);
+        let colour = colour_of(k);
+        let bits = colour.map(|c| c.map(f64::to_bits));
+        let alike = parts.iter().filter(|p| (p.0,p.1) == (source,bits))
+            .find(|p| same(&products[p.3].marks,p.2,&marks,i)).map(|p| p.3);
         let part = match alike {
             Some(p) => p,
             None => {
-                let made = parts.iter().find(|p| p.0 == source).and_then(|p| products[p.2].solid.clone());
+                let made = parts.iter().find(|p| p.0 == source).and_then(|p| products[p.3].solid.clone());
                 let solid = match made {
                     Some(solid) => solid,
                     None => {
@@ -720,8 +748,8 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
                         match frame(source) { Some(f) => x.solid.moved(&f.unplacing()),None => x.solid }
                     }
                 };
-                products.push(Product {name:named(i),solid:Some(solid),colour:colour(i),marks});
-                parts.push((source,i,products.len()-1));
+                products.push(Product {name:named(i),solid:Some(solid),colour,marks});
+                parts.push((source,bits,i,products.len()-1));
                 products.len()-1
             }
         };
@@ -1248,10 +1276,10 @@ impl Build {
             }
             State::Compose => {
                 let mut parts: Vec<(usize,Option<Brep>)> = self.parts.iter_mut().map(|p| (p.asked,p.take())).collect();
-                let (solid,emptied) = combine(sk,body,&mut |o| match parts.iter_mut().find(|(k,b)| *k == o && b.is_some()) {
+                let (solid,emptied) = combine(sk,body,&mut |o,over| match parts.iter_mut().find(|(k,b)| *k == o && b.is_some()) {
                     Some((_,b)) => Ok(b.take().expect("a part's build")),
                     None if cad::contains_sweep(sk,o) => Err(ExportRefusal::at(Stage::Fuse,"the swept body is used twice")),
-                    None => built_static(sk,o),
+                    None => built_static(sk,o,over),
                 })?;
                 if let Some(why) = emptied { return Err(empty(&sk.solid_name(body),&why)) }
                 (say.stage)(&format!("`{}` combined from its swept material",sk.solid_name(body)));
