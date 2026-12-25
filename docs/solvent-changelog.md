@@ -174,6 +174,15 @@ turned about an axis sweeps, at a place on the curve the solve finds: two freedo
 plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
 still is, now for the reason that it stops nowhere.
 
+**[0.279] A line stated tangent to a set turns to a tangent near it** (#106). The contact of `l tangent
+S` starts where the set, met by the plane `l` is drawn in, runs along `l` as drawn, the nearest it of
+such places, and what `S`'s body makes starts there with it. Nothing new is written; a `hint` on the
+line says which tangent, as it did. Before, the contact started at the middle of the line, on the set or
+not: of 288 starts of a line at an ellipse written by its construction, 103 did not solve and 64 came to
+the farther of the two tangents, where now every one solves and 17 do. A drawing whose line stands
+between two tangents may come to the other one. A contact with no such plane, or on a set that is no
+curve in it, starts at the line's middle still.
+
 **[0.278] Statements in any order.** A statement may stand above anything it reads, in the document,
 a component, a block or a traced body (P2, #61). Through 0.277 some were refused or misread unless
 what they read came first: a solid or an envelope of a set defined below it, a chain given to a face
