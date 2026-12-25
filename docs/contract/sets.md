@@ -110,7 +110,7 @@ reads `{ NAME |` after `:=` as a body, not a group) and `component Name(F) := { 
 (`Walk::expand_sets`, rounds, E003 past `MAX_DEPTH`): `q coincident S` walks the body under the
 use's own prefix (`{use scope prefix}#{stmt}.0.`, path + `Instance(stmt)`), the bound name an
 alias of `q`; `l tangent S` declares the contact at the bound name (in space, seeded at `l`'s
-middle), states it `coincident l`, walks the body, then walks it again with `Scope::twin` set —
+middle until it is started on the set, below), states it `coincident l`, walks the body, then walks it again with `Scope::twin` set —
 relations only, each with `Relation::along` (`syntax::Along { point, toward: AlongBy::Line,
 key, made }`, `key` the use's derivative, `made` the prefix its geometry is under; refs resolved
 in `rewrite`).  Every relation made carries
@@ -168,6 +168,14 @@ what the body makes goes with it.  The rules, gated in `tests/set_traces.rs`:
 The size both are measured by is `set_trace::reach`: `Sketch::extent` reads a page, on which a drawing
 going up from it has none.  It is memoised (`Caches::set_sheets`), drawn as `overview::Part::Surface`,
 triangles with a normal at each corner, and is on no sheet: a view shows what it cuts, by a point in it.
+
+**A line's contact starts on the set (#106, [0.279]):** `program::set_uses::start_contacts`, once
+everything is stated and before the solve, reads `S` in the plane `l`'s two ends are drawn in
+(`Local::read_in`: the contact stands in space, held to that plane), traces the piece nearest the
+contact, and starts the contact and all the body makes at the place on it where the curve runs along
+`l`, the nearest `l` (`set_trace::beside_line`).  No plane, a set that is no curve there, or no such
+place: the middle of the line stands.  It moves starts and states nothing, so a `hint` on the line
+chooses the tangent (`a_tangent_line_starts_where_the_set_runs_along_it`).
 
 **What a body reads beside its point is followed with it (#106):** `Local`'s unknowns are, in order,
 the point's numbers, what the body makes (`firm`, what says two places are one), the places on

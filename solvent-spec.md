@@ -2285,8 +2285,10 @@ drawn (below):
   surface, one condition (the contact's three unknowns against its two rows on `l`, the body's
   rows against the geometry it declares, and the derivatives' against the tangents), the same
   count `distance(r)` from a sphere's centre states, and regular, the contact being an unknown
-  of its own rather than a double root of the line's distance. The contact starts at `l`'s
-  middle. `tangent` to a set from anything but a line or a set is **E040**, and so is a claimed
+  of its own rather than a double root of the line's distance. The contact starts where `S`, met by
+  the plane `l` is drawn in, runs along `l` as drawn, the nearest `l` of such places, and what the
+  body declares starts there with it **[0.279]**; where there is no such plane or no such curve, at
+  `l`'s middle. `tangent` to a set from anything but a line or a set is **E040**, and so is a claimed
   tangency.
 - **A set whose body is a circle's is the circle** **[0.54]**: `k := { p | p coincident P; p
   distance(r) o }` — the two statements in either order and either way round, and nothing else —
