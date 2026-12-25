@@ -3371,7 +3371,7 @@ statements.
 | `solid(sec)` | E080 — "a body is made of solids, and this is a face" |
 | `solid(sec, depth: 3mm)` | E001 — "a solid is the points of a set, and `solid(…)` takes no labels (#737): write `solid(std.solids.Prism(sec, from: -3mm, to: 0))`, with `use std.solids`" |
 | `sweep(ball over t in (0deg, 90deg), under: turn)` | E001 — "`sweep(…)` is retired (#737): a solid is the points of a set, and what this sweeps is `solid({ p \| some t in (0deg, 90deg): p in ball at(under: turn) t })`" |
-| `solid({ p \| p in k })`, `k` an instance | E040 — "`k` is an instance, which is no set of points: say which of its solids, `k.body`" |
+| `solid({ p \| p in k })`, `k` an instance | E040 — "`k` is an instance of a component, not a solid: its solid is `k.body`" |
 | `solid(std.solids.Revolution(sec, about: std.y))`, face on `std.front` | E081 — "`std.y` runs square to the face's plane, and a face turned about it slides on itself and sweeps no volume" |
 | `pin := solid(std.solids.Through(sec))`, cut from nothing | E080 — "`pin` is a prism through everything, which only the bodies it is cut from bound: cut it from one (`pin cut body`), or bound it by two ordinates" |
 | `solid(std.solids.Prism(sec, from: 5mm, to: 0mm))` | E080 — "no point is at least `5mm` and at most `0mm` along the section's normal, so the prism's set is empty: write the lesser ordinate `from:`" |

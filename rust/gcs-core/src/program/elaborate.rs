@@ -468,9 +468,6 @@ fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
             continue;
         }
         res.declared_at.insert(key.clone(), name.span());
-        if kind == EntKind::Solid {
-            res.solids.insert(key.clone());
-        }
         if let StmtKind::Chain(c) = &st.kind {
             res.chains.insert(key.clone(), c.clone());
             if !c.closed {
