@@ -57,6 +57,11 @@ impl FacePath {
         path.len() <= mine.len() && path.iter().zip(&mine).all(|(a, b)| same_step(a.as_ref(), b))
     }
 
+    /// Whether a reference's name names this face (`Named`): its path does, or one of its set's.
+    pub fn named_by(&self, named: &crate::model::Named) -> bool {
+        named.paths().iter().any(|p| self.matches(p))
+    }
+
     /// As written in a path (`plate.near`).
     pub fn text(&self) -> String { self.segments().collect::<Vec<_>>().join(".") }
 }

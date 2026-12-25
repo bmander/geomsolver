@@ -1,4 +1,4 @@
-//! **Faces that meet** (#625): `when a meets b` holds where two faces of a solid share a point of
+//! **Faces that meet** (#625): `a meets b`, asked of a set of faces, holds where two faces of a solid share a point of
 //! its boundary, read where the drawing is seeded, so `A round(r) B` pairs and threes only the
 //! faces that meet — not every two and three of the faces a body lists, which for a web opened by
 //! four turned spokes was past the expansion's limit.  A pair read apart that the solve brings
@@ -39,17 +39,24 @@ fn faces_meet_where_they_share_an_edge_or_a_corner() {
         assert!(d.is_empty(), "{body}: {d:?}");
         made(&e, last)
     };
-    let pairs = "repeat a in block {\nrepeat b in block {\nwhen b != a and b meets a {\n\
-                 m := point\n}\n}\n}\n";
+    let pairs = "repeat a in block {\ns := { b | b in block.faces; b != a; b meets a }\n\
+                 repeat b in s {\nm := point\n}\n}\n";
     assert_eq!(count(pairs, "m"), 24);
-    let threes = "repeat a in block {\nrepeat b in block {\nrepeat c in block {\n\
-                  when b != a and c != a and c != b and b meets a and c meets a and c meets b {\n\
-                  n := point\n}\n}\n}\n}\n";
+    let threes = "repeat a in block {\ns := { b | b in block.faces; b != a; b meets a }\n\
+                  repeat b in s {\n\
+                  t := { c | c in block.faces; c != a and c != b; c meets a; c meets b }\n\
+                  repeat c in t {\nn := point\n}\n}\n}\n";
     assert_eq!(count(threes, "n"), 48);
-    let opposite = "repeat a in block.near {\nrepeat b in block.far {\nwhen a meets b {\n\
-                    o := point\n}\n}\n}\n";
+    let opposite = "component Two(a: face, b: face) {\ns := { x | x in b.faces; a meets x }\n\
+                    repeat x in s {\no := point\n}\n}\nrepeat a in block.near {\n\
+                    t := Two(a, block.far)\n}\n";
     assert_eq!(count(opposite, "o"), 0);
 }
+
+/// A slab on the front plane.
+const SLAB: &str = "in std.front {\nc0 := point\nc1 := point\nc2 := point\n\
+    fix((0, 0)) c0\nfix((9, 0)) c1\nfix((0, 9)) c2\n}\n\
+    slab := solid(std.solids.Prism(face(c0, c1, c2, -> close), from: 0mm, to: 4mm))\n";
 
 /// `meets` asks of faces: a name that is none is E103, one that stands for nothing E101, and
 /// neither makes its block.
@@ -58,16 +65,17 @@ fn meets_is_between_two_faces() {
     let refused = |cond: &str, code: &str, words: &str| {
         let src = format!("unit mm\nuse std\nuse std.solids (cut, union)\nin std.front {{\n\
                            a := point\nfix((0, 0)) a\nb := point hint((3, 0))\n\
-                           when {cond} {{\nq := point hint((8, 3))\n}}\n}}\n");
+                           }}\n{SQUARE}s := {{ f | f in slab.faces; {cond} }}\n\
+                           repeat f in s {{\nq := point\n}}\n", SQUARE = SLAB);
         let (e, d) = read(&src);
         assert!(
             d.iter().any(|m| m.starts_with(code) && m.contains(words)),
             "{cond}: expected {code} saying {words:?}: {d:?}"
         );
-        assert!(e.map.ent_named("q").is_none(), "a refused block makes nothing");
+        assert_eq!(made(&e, "q"), 0, "a refused set makes nothing");
     };
-    refused("a meets b", "E103", "`a` is no face");
-    refused("a meets nothing", "E101", "`nothing` is not a number here");
+    refused("c0 meets f", "E103", "`c0` is no face");
+    refused("f meets nothing", "E101", "`nothing` is not a number here");
     // and the condition reads it as two names, which `decide` refuses
     let mm = Units::with_length("mm").unwrap();
     let c = gcs_core::expr::parse_condition_in("b meets a", mm).unwrap();
