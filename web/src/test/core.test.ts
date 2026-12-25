@@ -1879,12 +1879,16 @@ test('a dimension written as a mixed fraction keeps the way it was written', () 
   // the core's business, this is that the binding reaches it and both halves come back
   const sk = examples.rectFillets();
   const d = sk.constraints.find((c) => c.typeName === 'Distance')!;
-  assert.equal(d.setDimension('d', '3 1/8'), null);
-  assert.ok(Math.abs(num(d.d) - 3.125) < 1e-12);
-  assert.equal(d.expr('d'), '3 1/8', 'the fraction was collapsed to its value');
+  assert.equal(d.setDimension('d', '30 1/8'), null);
+  assert.ok(Math.abs(num(d.d) - 30.125) < 1e-12);
+  assert.equal(d.expr('d'), '30 1/8', 'the fraction was collapsed to its value');
   assert.ok(solve(sk).success);
   // and it reaches the drawing, which is the point of keeping it
-  assert.ok(callouts(sk, 0.1).items.some((k) => k.text === '3 1/8'));
+  assert.ok(callouts(sk, 0.1).items.some((k) => k.text === '30 1/8'));
+
+  // a side shorter than its two fillets has no figure: its line would double back over them
+  assert.equal(d.setDimension('d', '3 1/8'), null);
+  assert.ok(!solve(sk).success);
 
   assert.throws(() => d.setDimension('d', '3 1/0'));
   sk.dispose();

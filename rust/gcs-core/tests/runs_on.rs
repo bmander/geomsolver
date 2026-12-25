@@ -1,7 +1,7 @@
 //! **A chain's `-> tangent` runs on** (spec 0.273): the walk leaves one link in the direction it
 //! enters the next, whatever the seeds say.  Read here off the drawing alone — the direction each
 //! link leaves the shared point in — and never off the row or the orientation that hold it.
-use gcs_core::{constraints::CKind,model::{EntKind,EntRef,Sketch},*};
+use gcs_core::{newton::Method,model::{EntKind,EntRef,Sketch},*};
 
 fn elaborated(source: &str,what: &str) -> program::Elaborated {
     let (mut p,errors) = crate::common::parse(source);
@@ -134,15 +134,13 @@ fn two_arcs(sense: &str,joint: &str,x: f64) -> String {
 /// row with one root (E040 through 0.272).
 #[test]
 fn two_arcs_run_on_whichever_side_they_start() {
-    for joint in ["k1 -> tangent k2\n"] {
-        for (sense,x) in [("",5.),(", sense: cw",15.)] {
-            for start in [5.3,9.,11.,14.6,20.] {
-                let e = solved(&two_arcs(sense,joint,start));
-                let c = at(&e,"c2");
-                assert!((c.0-x).abs() < 1e-6 && (c.1-10.).abs() < 1e-6,"{sense} from {start}: {c:?}");
-                let j = joints(&e.sketch);
-                assert!(j.len() == 1 && (j[0]+1.).abs() < 1e-9,"{sense} from {start}: {j:?}");
-            }
+    for (sense,x) in [("",5.),(", sense: cw",15.)] {
+        for start in [5.3,9.,11.,14.6,20.] {
+            let e = solved(&two_arcs(sense,"k1 -> tangent k2\n",start));
+            let c = at(&e,"c2");
+            assert!((c.0-x).abs() < 1e-6 && (c.1-10.).abs() < 1e-6,"{sense} from {start}: {c:?}");
+            let j = joints(&e.sketch);
+            assert!(j.len() == 1 && (j[0]+1.).abs() < 1e-9,"{sense} from {start}: {j:?}");
         }
     }
 }
@@ -301,14 +299,14 @@ fn a_drag_through_the_turn_back_point_stops_there() {
 
 /// **A dragged rectangle keeps its fillets**: a corner pulled round a circle a fifth of the
 /// drawing across leaves each a quarter turn at every frame.  Through 0.272 one was 270° for seven
-/// of the 24, its line doubled back over it.
+/// of the 25, its line doubled back over it.
 #[test]
 fn a_dragged_rectangle_keeps_its_fillets() {
     let mut sk = examples::rect_fillets(60.,40.,8.,0.);
     assert!(solve::solve(&mut sk,Default::default()).success);
     let (x,y) = sk.point_xy(0);
     let r = 0.2*sk.extent();
-    let mut d = solve::Drag::new(&mut sk,0,x,y,solve::Method::DogLeg,1.,Vec::new(),0.05);
+    let mut d = solve::Drag::new(&mut sk,0,x,y,Method::DogLeg,1.,Vec::new(),0.05);
     for k in 0..=24 {
         let t = std::f64::consts::TAU*k as f64/24.;
         d.move_to(&mut sk,x+r*(t.cos()-1.),y+r*t.sin());

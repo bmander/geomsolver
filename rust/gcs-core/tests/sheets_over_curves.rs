@@ -466,7 +466,7 @@ in lv {{
   sec := side at s
 }}
 ", waters()));
-    let s = e.sketch.params[e.sketch.shared["s"].param as usize].value;
+    let s = e.sketch.params[e.sketch.free_vars["s"] as usize].value;
     // the rails' heights are the waterlines', a cubic over one span: Bernstein's
     let z = |s: f64| {
         let r = 1.0 - s;

@@ -111,6 +111,56 @@ pub fn face_reach(sk: &Sketch, fi: usize) -> Result<([f64; 3], [f64; 3]), String
         }))
 }
 
+/// **Which way the material of a face lies off its straight edge `line`**, the face known by its
+/// boundary's edges alone, outline and holes together, in any order, where they are drawn: the unit
+/// direction square to the edge in the plane's own coordinates.  A ray from the middle of the edge
+/// crosses the rest of the boundary an odd number of times on that side.  `None` where neither side
+/// is it, the edges closing no region as they stand.
+pub fn material_side(sk: &Sketch, edges: &[EntRef], line: usize) -> Option<(f64, f64)> {
+    let l = sk.lines.get(line)?;
+    let [a, b] = [l.p1, l.p2].map(|p| sk.point_xy(p as usize));
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let long = dx.dhypot(dy);
+    if long.is_nan() || long <= 0.0 {
+        return None;
+    }
+    let middle = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
+    let left = (-dy / long, dx / long);
+    // whether the boundary is crossed an odd number of times to the left, and to the right
+    let mut crossed = [false; 2];
+    for &e in edges.iter().filter(|e| !(e.kind == EntKind::Line && e.i() == line)) {
+        let pts = match crate::model::edge_ends(sk, e) {
+            Some((from, to)) => {
+                let (mut pts, mut of) = (Vec::new(), Vec::new());
+                walk_edge(sk, e, from, to, 0, super::REPORT_UNIT, &mut pts, &mut of)?;
+                pts.push(sk.point_xy(to as usize));
+                pts
+            }
+            None => {
+                let mut ring = loop_poly(sk, &[e], &[], None, super::REPORT_UNIT)?.pts;
+                ring.push(*ring.first()?);
+                ring
+            }
+        };
+        let at = |p: &(f64, f64)| {
+            let (x, y) = (p.0 - middle.0, p.1 - middle.1);
+            (x * left.0 + y * left.1, (x * dx + y * dy) / long)
+        };
+        for w in pts.windows(2) {
+            let (p, q) = (at(&w[0]), at(&w[1]));
+            if (p.1 > 0.0) != (q.1 > 0.0) {
+                let out = p.0 - p.1 * (q.0 - p.0) / (q.1 - p.1);
+                crossed[usize::from(out < 0.0)] ^= true;
+            }
+        }
+    }
+    match crossed {
+        [true, false] => Some(left),
+        [false, true] => Some((-left.0, -left.1)),
+        _ => None,
+    }
+}
+
 pub(super) fn loop_poly(sk: &Sketch, edges: &[EntRef], edge_names: &[String], plane: Option<u32>, unit: f64) -> Option<FacePoly> {
     if edges.is_empty() {
         return None;

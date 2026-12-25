@@ -1180,6 +1180,7 @@ impl crate::archive::Wire for (Stroke, &'static str) {
     fn get(r: &mut crate::archive::Reader<'_>) -> Option<Self> {
         Some((r.read()?, *["a", "b", "round", "flat"].get(r.read::<u8>()? as usize)?))
     }
+    crate::whole!();
 }
 
 crate::choice!(Piece { Run(a), Ring(a), Corner(a), Rolled(a), Along { run, beyond } });

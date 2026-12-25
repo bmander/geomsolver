@@ -220,6 +220,10 @@ impl P<'_> {
             self.fail_at(of.span, &format!("`{}` takes {}", output.word(), takes(output)));
             return None;
         }
+        if output.component() && along.is_none() {
+            self.fail_at(of.span, &format!("`{}` takes {}", output.word(), takes(output)));
+            return None;
+        }
         let compare = match self.peek() {
             Some(Tok::EqEq) => {
                 self.i += 1;
@@ -243,6 +247,8 @@ impl P<'_> {
 fn takes(o: Output) -> &'static str {
     if o.counted() {
         "what it is of and which, counted from 1: `mode(B, 1)`"
+    } else if o.component() {
+        "a point and `along:` a direction: `stress(p, along: d)`"
     } else if o.directed() {
         "what it is of, and may take `along:` a direction: `deflection(X, along: d)`"
     } else {

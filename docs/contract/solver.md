@@ -43,7 +43,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   is, by the same machinery (`solve/orientations.rs` over `bounds::carry`, the Newton crossing
   `across` is): `orientations::holds` is the verdict — the triangle's least height (twice its
   signed area over its longest side), signed by its turn, holds only beyond `bound_tol`, so three
-  points the drawing puts on one line turn neither way and break it; `cross_bounds` carries the
+  points the drawing puts on one line turn neither way and break it; **the triangle is read in the
+  plane its points are drawn in** (`orientations::plane`: each there, or by a twin), a point in space
+  (a tangency's contact on a set) at its foot there, and one with no such plane is E040
+  (`apply_gauge`; #109, `tests/bounded_sets.rs`) — never a space point's world x and y beside a
+  drawn one's coordinates; `cross_bounds` carries the
   point of a broken one on the seeds (the last of the three, in the key's order, with a coordinate
   the solve moves; its twins and lifts with it) to its mirror in the line through the other two,
   or half that line's length onto the stated side, and `program::elaborate` elaborates again from
@@ -83,15 +87,18 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A contact's place may be shared** (#70 part 2): `t == s` over a declared unknown (`param s:
   Angle hint(318)`, or an unbound formal) is `syntax::Arg::Tie` seeded by the declaration
   (flattener; a `hint(t:)` beside it is refused in `assemble`), then
-  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name (`Sketch::shared`, a
-  `SharedPlace`: the unknown and its curve) for every contact on that curve (E040 otherwise).
-  **A name a dimension also reads is the same `Param`** (#243, [0.270]), whichever came first
-  (`Sketch::add`, `expr::free_param`), scaled as the place is and kept while either reads it
-  (`Sketch::places`); the two must be one kind of number, a curve's own running number or a bare one
-  (`constraints::place_reads`, `Fault::Place`, E040).  `Sketch::unknown_named` finds either; a
-  component's formal that is only a place is an unbound formal as any is (`parts::instances`), no
-  freedom of the definition's own (E108).  `remove` retires it with its last owner;
-  `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`. `tests/shared_contact.rs`.
+  `Arg::Shared`, which `Sketch::add` turns into one `Param` per name for every contact on that
+  curve (E040 otherwise). **A name is one unknown, whoever reads it** (#75, #243, [0.270]): places
+  stand in `Sketch::free_vars` beside the numbers ([numbers.md](numbers.md)), and a name may be
+  both, whichever came first, scaled as the place is and kept while either reads it; the two must
+  be one kind of number, a curve's own running number or a bare one (`constraints::place_reads`,
+  `Fault::Place`, E040). `expr::free_param` allocates and revives them, `expr::evaluate` retires
+  them, and `Part` follows and pairs them by name, so a part that reaches one reader of a name
+  reaches them all. Which are places, and along what, is read off the contacts (`Sketch::places`),
+  never kept; `free_numbers` are the rest and those a number is read of too. A component's formal
+  that is only a place is an unbound formal as any is (`parts::instances`), no freedom of the
+  definition's own (E108). `graft` and `lift` read `Sketch::owned_arg`, the JSON `"shared"`.
+  `tests/shared_contact.rs`.
   **A place tied to it by a number is derived, never a row** (#75): `t == s + 120deg` (`Arg::Tie`'s
   `m`, `c`; the JSON's `times`, `plus`) owns a `Param` of its own that `Sketch::ties` works out
   from the unknown, folded into its column as a ring's copy is (`Sketch::derived`), so any number
@@ -315,7 +322,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   stationary point of the row, which the raw form left only by shrinking a line, so which way they
   turn is the other rows'.  A line of no length still has no direction (its floored unit is nil,
   so every such row holds there), so the lines a row reads by direction are named
-  (`Constraint::direction_lines`, #496: the three tangencies' line, both of `Parallel`'s and an
+  (`Constraint::direction_lines`, #496: the three tangencies' line and a
+  chain's joint's, `RunsOn` and `RunsOn3`, both of `Parallel`'s and an
   unsensed `Perpendicular`'s, a spline's or a curve's tangent line, a rate's line, a `Level`'s
   along a line, a `PointOnLine`'s, a `Symmetric`'s mirror, and in space both of `Perpendicular3`'s
   and an unsensed `Parallel3`'s (a sensed one reads a nil line at a half turn, #535),

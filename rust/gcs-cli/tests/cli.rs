@@ -2391,6 +2391,10 @@ fn a_plane_reading_is_said() {
         .replace("  claim safety(plate) <= 1.03 * steel.yield / (kt * sigma)\n",
                  "  claim safety(plate) <= 1.03 * steel.yield / (kt * sigma)\n  \
                   claim buckling(plate) >= 1\n");
+    let le1 = concat!(env!("CARGO_MANIFEST_DIR"), "/../examples/analysis/nafems_le1.sv");
+    let stress = String::from_utf8_lossy(&run(&[le1]).stdout).into_owned();
+    let line = stress.lines().find(|l| l.starts_with("  scenario `le1`: stress(d, along: std.z) is "));
+    assert!(line.is_some_and(|l| l.contains("MPa ± ") && l.ends_with(", kept")), "{stress}");
     std::fs::write(&source,kirsch).unwrap();
     let path = source.to_str().unwrap();
     let out = run(&[path]);
