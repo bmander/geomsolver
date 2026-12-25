@@ -6,7 +6,7 @@
 //! cut square to its sweep, a torus whose chart pinches at the middle of its box.
 use cad_kernel::boolean::{combined,Op};
 use cad_kernel::build::{cone,disc,hull,kept,prism,sphere,torus,Profile,ProfileEdge};
-use cad_kernel::geom::{Frame,V};
+use cad_kernel::geom::{Frame,Surface,V};
 use cad_kernel::nurbs::BSpline;
 use cad_kernel::offset::{grown,hollow,normal_sweep,sheet_of,shelled,shrunk,thickened,Join,Side};
 use cad_kernel::props::volume;
@@ -511,6 +511,39 @@ fn an_ellipsoid_cut_aslant_is_thickened() {
         let thick = thickened(&sheet,[a,z],Join::Round).unwrap();
         thick.check(1e-7).unwrap();
         close(&format!("thickened over {a}, {z}"),volume(&thick),want);
+    }
+}
+
+/// **A foot is the sheet's own whatever was asked before it** (#1030): the foot of each point of the
+/// ellipsoid's cut, asked after each other's, is on the sheet, at the point, its normal out of the
+/// ellipsoid. A rational sheet's end spans carried on come round again to the points it holds, and
+/// from a foot across the pole a search settled there, the normal turned over: which points gave
+/// one stood on the order they were asked in.
+#[test]
+fn a_foot_is_the_sheets_own_whatever_was_asked_before_it() {
+    let whole = cad_kernel::build::ellipsoid([0.,0.,3.],[0.,0.,1.],[1.,0.,0.],[5.,4.,6.]).unwrap();
+    let tilt = 0.3f64;
+    let b = kept(&whole,[0.,0.,6.],[tilt.sin(),0.,-tilt.cos()],0.).unwrap();
+    let b = cad_kernel::fit::on_nets(&b);
+    let sheet = b.faces().iter().find_map(|f| if let Surface::BSpline(fr,n) = &f.surface { Some((*fr,n.clone())) } else { None });
+    let (fr,net) = sheet.expect("the ellipsoid's face is its net");
+    let domain = net.domain();
+    let on = |i: usize,j: usize| net.point(2.*PI*i as f64/12.,domain[1][0]+(domain[1][1]-domain[1][0])*(j as f64+1.)/5.);
+    let points: Vec<V> = (0..12).flat_map(|i| (0..5).map(move |j| (i,j))).map(|(i,j)| on(i,j)).collect();
+    for d in [0.,0.5,-0.5] {
+        let moved = Surface::Offset(fr,net.clone(),d);
+        // the ellipsoid's outward normal
+        let out = |p: V| unit([p[0]/25.,p[1]/16.,(p[2]-3.)/36.]);
+        let side = { let (_,u,v) = net.d1(1.,0.); dot(cross(u,v),out(net.point(1.,0.))).signum() };
+        for &a in &points { for &p in &points {
+            let stand = |p: V| add(p,scale(out(p),side*d));
+            moved.inverse(stand(a));
+            let uv = moved.inverse(stand(p));
+            let (_,u,v) = net.d1(uv[0],uv[1]);
+            assert!((0..2).all(|k| uv[k] > domain[k][0]-1e-6 && uv[k] < domain[k][1]+1e-6),"{p:?} after {a:?}, {d} off: {uv:?}");
+            assert!(norm(sub(net.point(uv[0],uv[1]),p)) < 1e-8,"{p:?} after {a:?}, {d} off: {uv:?}");
+            assert!(side*dot(cross(u,v),out(p)) > 0.,"{p:?} after {a:?}, {d} off: turned over");
+        } }
     }
 }
 

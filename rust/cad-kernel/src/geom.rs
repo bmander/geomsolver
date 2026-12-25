@@ -543,6 +543,21 @@ fn offset_jet(n: &std::sync::Arc<super::nurbs::Net>,p: V,d: f64) -> (Uv,[V;6]) {
         let f = on(net_inverse(n,p));
         if beyond(&f) { on(net_search(n,p,false)) } else { f }
     });
+    // **a foot on the sheet itself before one on its continuation, and one by its edge before one
+    // farther on**: a rational sheet's end spans carried on are whole conics, which come round again
+    // to the points the sheet holds, their normals turned over past a pole, and a warm start past it
+    // settles there (an ellipsoid cut aslant, thickened: a corner moved to the wrong side)
+    let past = |uv: Uv| (0..2).any(|k| { let [a,z] = n.domain()[k]; let edge = BESIDE*(z-a); uv[k] < a-edge || uv[k] > z+edge });
+    let foot = if n.weights.is_none() || !past(foot.0) { foot } else {
+        // (the search's foot settled as the rest are, unless that carries it off the sheet)
+        let held = net_search(n,p,false);
+        let settled = on(held);
+        let held = (held,n.d2_continued(held[0],held[1]));
+        let least = off(&foot).0+1e-9*(1.+norm(p));
+        let as_near = |f: &(Uv,[V;6])| off(f).0 <= least && (d == 0. || stands(f));
+        let own = |f: &(Uv,[V;6])| !past(f.0) && as_near(f);
+        if own(&settled) { settled } else if own(&held) { held } else if as_near(&settled) { settled } else { foot }
+    };
     // (a start for the next search, and no answer to one of the sheet's own: the foot of no point)
     put(Kind::Net,key,foot.0,[f64::NAN;3]);
     foot
@@ -1022,10 +1037,12 @@ fn net_settle(n: &super::nurbs::Net,p: V,start: Uv) -> Option<(f64,Uv)> {
 
 /// Gauss–Newton for a sheet's foot of `p` beside a pole, the row of parameter `k` at `at`
 /// collapsed: a step that would cross the row goes halfway to it instead, so the foot is never
-/// held on the row, where the rate along it vanishes and no step moves the other parameter.
+/// held on the row, where the rate along it vanishes and no step moves the other parameter. At the
+/// sheet's other edge it is held: past it the sheet is read at that edge, and a step on from there
+/// moves nothing but the parameter (28 on a net ending at 0.9, given as the foot).
 fn pole_newton(n: &super::nurbs::Net,p: V,mut uv: Uv,k: usize,at: f64) -> Uv {
     let [[u0,u1],[v0,v1]] = n.domain();
-    let ([lo,hi],size) = ([[u0,u1],[v0,v1]][1-k],1.+(u1-u0).abs().max((v1-v0).abs()));
+    let ([lo,hi],[from,to],size) = ([[u0,u1],[v0,v1]][1-k],[[u0,u1],[v0,v1]][k],1.+(u1-u0).abs().max((v1-v0).abs()));
     let on = 1e-13*(1.+dot(p,p).sqrt());
     for _ in 0..60 {
         let (x,xu,xv) = n.d1(uv[0],uv[1]);
@@ -1038,6 +1055,7 @@ fn pole_newton(n: &super::nurbs::Net,p: V,mut uv: Uv,k: usize,at: f64) -> Uv {
         let step = [(a22*b1-a12*b2)/det,(a11*b2-a12*b1)/det];
         let mut next = [uv[0]-step[0],uv[1]-step[1]];
         if (next[k]-at)*(uv[k]-at) <= 0. { next[k] = 0.5*(uv[k]+at); }
+        next[k] = next[k].clamp(from,to);
         next[1-k] = next[1-k].clamp(lo,hi);
         let moved = (next[0]-uv[0]).abs().max((next[1]-uv[1]).abs());
         uv = next;
