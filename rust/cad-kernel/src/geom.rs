@@ -11,6 +11,7 @@ pub use defined::{rigidly,CurveDefinition,Defined,DefinedSurface,Same,SurfaceDef
 pub(crate) use defined::newton;
 
 mod defined;
+mod proved;
 
 pub type V = [f64;3];
 pub(crate) type Uv = [f64;2];
@@ -994,7 +995,9 @@ fn net_search(net: &std::sync::Arc<super::nurbs::Net>,p: V,warmed: bool) -> Uv {
         // 10.7 off it where the search had come within 7e-11 of it, #1104)
         let (d,at) = stood.0.get();
         let gap = crate::util::space::distance(n.point(uv[0],uv[1]),p);
-        if d < gap-1e-12*(1.+norm(p)) { at } else { uv }
+        let found = if d < gap-1e-12*(1.+norm(p)) { (d,at) } else { (gap,uv) };
+        // (and proved the nearest: a foot inside the domain may be a local one, on another fold)
+        proved::nearest(net,p,found,near)
     });
     // this sheet's foot first, the rest after it, the oldest dropped
     if warmed { crate::util::warm::put(crate::util::warm::Kind::Net,key,uv,p); }

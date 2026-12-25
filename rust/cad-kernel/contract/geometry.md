@@ -1007,6 +1007,24 @@ kept, and given where the foot the poles' starts settle on stands farther off (a
 tapered worm's wall was read 10.7 off it, on another part of the wall, the search having stood
 7e-11 from it).
 
+## A sheet's foot is proved the nearest
+
+**Gate:** `net_inverse::a_sheets_foot_is_the_nearest_of_its_feet`.
+
+**A sheet's foot is proved the nearest, to a thousandth of the sheet's size** (`geom::net_search`,
+`NEAR`; `geom::proved`): no point of the sheet is nearer the point asked by more, the size the
+diagonal of the box of its poles. Where the foot stands within that of the nearest span's box, the
+box is the proof; elsewhere the spans whose boxes are nearer are read by their Bézier points. A
+patch comes no nearer than `t` where every Bernstein coefficient of `|A|² − t² w²` is nought or
+more, `A` its points about the point asked in homogeneous coordinates and `w` its weight; one they
+do not settle is halved, and Newton's method started from its corners nearer than the foot. The
+slack ends the halving, so there is no budget and no answer unproved (the first foot settled on
+inside the domain was taken: of points by a folded sheet a third were read on another fold, a fifth
+of its size off at the worst, and the Benchy hull's lip round 21.29 off where its collapsed edge is
+20.53). Within the slack a foot may still be another fold's, one of a point on the sheet among them.
+Gates: also `a_canals_foot_on_its_collapsed_edge_is_found`,
+`a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
+
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
 
 **Gate:** `net_inverse::a_balls_net_offset_is_a_ball`.
