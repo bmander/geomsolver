@@ -217,9 +217,10 @@ impl Constraint {
             CKind::ArcFraction => vec![self.args[2].num()],
             CKind::CurvePlace => vec![self.args[3].num()],
             CKind::Radius => vec![self.args[1].num()],
-            // the word times the radius: the centre stands off the line on the side it names
+            // the word times the radius: the centre stands off the line on the side it names, or with
+            // none on either
             CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
-                vec![self.side().unwrap_or(1.0)]
+                self.side().map(|s| vec![s]).unwrap_or_default()
             }
             CKind::TangentCircleCircle => {
                 vec![if matches!(self.args[2], Arg::Bool(true)) { 1.0 } else { -1.0 }]

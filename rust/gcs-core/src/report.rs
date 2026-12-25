@@ -1969,6 +1969,9 @@ pub fn constraint_from_json(sk: &Sketch, v: &Json) -> Result<Constraint, String>
         return Ok(Constraint::tangent_circle_circle(sk, args[0].ent(), args[1].ent(), None));
     }
     let mut c = Constraint::new(kind, args);
+    if omitted && kind == CKind::TangentLineCircle3 {
+        c = c.on_drawn_side(sk);
+    }
     c.soft = v.get("soft").map(|x| x.as_bool()).unwrap_or(false) || kind.soft_by_default();
     // as in `io::from_json`: a claim that would own an unknown is not one this kind can carry
     c.claim = v.get("claim").map(|x| x.as_bool()).unwrap_or(false) && kind.claimable();

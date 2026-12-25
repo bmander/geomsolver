@@ -3,6 +3,7 @@
 use crate::common::build;
 use gcs_core::diagnose::{diagnose, summary, DiagnoseOptions};
 use gcs_core::model::Sketch;
+use gcs_core::newton::Method;
 use gcs_core::solve::{solve, SolveOpts};
 
 fn radii(sk: &Sketch) -> Vec<f64> {
@@ -67,6 +68,39 @@ fn a_side_no_circle_is_on_is_refused_by_name() {
     let mut sk = e.sketch.clone();
     assert!(solve(&mut sk, SolveOpts::default()).settled());
     assert!((radii(&sk)[0] - 9.0).abs() < 1e-9);
+}
+
+/// **A tangency that names no side is met on either** ([0.361]): the circle stays on the side it is
+/// started on, a held centre is touched from every start, and the statement is written back as it
+/// was.  Left out, the side was `left`: this circle came to a radius of −9 and said *solved*.
+#[test]
+fn a_tangency_that_names_no_side_is_met_on_the_one_it_starts_on() {
+    for h in [0.1, 3.0, 9.0, 40.0] {
+        let src = format!("{HEAD}k := circle(center: a) hint(r: {h})\nl tangent k\n");
+        let e = build(&src);
+        let mut sk = e.sketch.clone();
+        assert!(solve(&mut sk, SolveOpts::default()).settled(), "from {h}");
+        assert!((radii(&sk)[0] - 9.0).abs() < 1e-9, "from {h}: {:?}", radii(&sk));
+        // `c` alone is loose
+        assert_eq!(diagnose(&mut sk, DiagnoseOptions::default()).dof, 2);
+    }
+    for (y, side, want) in [(3.0, "", 7.0), (15.0, "", 11.0), (3.0, "(side: left)", 11.0),
+                            (15.0, "(side: right)", 7.0)] {
+        let e = build(&format!("{HEAD}k := circle(center: c)\nfix(r == 2mm) k\n\
+                                l tangent{side} k\np distance(4mm, along: u) c\n")
+            .replace("hint((20, 3))", &format!("hint((4, {y}))")));
+        let mut sk = e.sketch.clone();
+        assert!(solve(&mut sk, SolveOpts::default()).settled(), "{side} from {y}");
+        let at = sk.point_xy(sk.circles[0].center as usize).1;
+        assert!((at - want).abs() < 1e-9, "{side} from {y}: {at}");
+        // and through the plan, which places the circle in closed form
+        let mut sk = e.sketch.clone();
+        let mut plan = gcs_core::decompose::PlanSolver::new(&sk, false);
+        let r = plan.solve(&mut sk, 1e-9, true, Method::DogLeg);
+        assert!(r.success, "{side} from {y}");
+        let at = sk.point_xy(sk.circles[0].center as usize).1;
+        assert!((at - want).abs() < 1e-7, "{side} from {y}, planned: {at}");
+    }
 }
 
 /// **Where only the number was wrong it alone is changed**: a circle through a point, and an arc

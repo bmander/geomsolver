@@ -16,7 +16,11 @@ came from.
   (a side of `20mm * (1 - s)` past `s = 1`) refuses the station, where its row would square the sign
   away (`tests/face_family.rs`).  Where a sign is arithmetic, use a signed datum ordinate. The
   run, the rise and the directed angle keep their signs and gain `along: right|left|up|down` and
-  `sense: cw|ccw`.  `io::dimension_text` draws the number the statement **makes**.  A component
+  `sense: cw|ccw`.  A line's tangency to a round names its side the same way ([0.361]): with no
+  `side:` it is `|g| − r` (`TangentLineCircleMagnitude`, and `TangentLineCircle3Magnitude` in space;
+  the plan reads the side drawn, `Constraint::drawn_side`), where the side was `left` by default.  A
+  tool that states one with none says the side it is drawn on (`on_drawn_side`), so what the page
+  writes has its `side:`; `tests/radius_sign.rs` is the gate.  `io::dimension_text` draws the number the statement **makes**.  A component
   takes a side as `Ty::Side` — a word in `Scope::sides`, never a ±1 in `vals`.  `cgraph`'s PL edge
   asks `Constraint::signed_gap`: the word where pinned, the *pose* where not. `tests/refusals.rs` is
   the gate.
