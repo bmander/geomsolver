@@ -76,6 +76,26 @@ fn the_least_area_factor_is_the_one_the_admission_samples() {
     }
 }
 
+/// A blank within a cylinder about an axis (#904 B1) is read as one about a line along it: the
+/// cylinder cuts the corner of the flank where its factor was least, and the two agree on what is
+/// left.
+#[test]
+fn a_blank_within_a_cylinder_about_an_axis_reads_as_about_its_line() {
+    let whole = pair(12.5, REGULAR, false);
+    let within = |r: f64, about: &str, axis: &str| {
+        let trimmed = format!("{axis}  trimmed := {{ p | p in pinion_blank.region; \
+                               p distance(<= {r}mm) {about} }}\n  trim := solid(trimmed)\n  {}",
+                              REGULAR.replace("pinion_blank.material", "trim"));
+        reading(&fixtures::gear::read(&whole.replace(&format!("  {REGULAR}"), &trimmed)))
+    };
+    let turned = "  turned := axis hint(dir: (0, 0, 1))\n  pinion_cone.ax coincident turned\n";
+    // 31 mm leaves part of the flank: 30 leaves none of it, and 34 cuts nothing it is read on
+    let (line, axis) = (within(31.0, "pinion_cone.ax", ""), within(31.0, "turned", turned));
+    let uncut = reading(&fixtures::gear::read(&whole));
+    assert!((line - axis).abs() < 1e-9 && line > uncut + 1e-2 && line < 1.0,
+            "{line} {axis} {uncut}");
+}
+
 /// The bound becomes active exactly where the exported flank first folds: the shift at which the
 /// least area factor is nothing, solved; a tenth of a degree above it the bound holds and the
 /// admission admits the pinion; a tenth below, the solve says the bound is broken and the

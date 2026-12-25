@@ -129,7 +129,7 @@ impl Sketch {
                         v.push(*axis);
                     }
                     // a body a file gives is made of nothing in the drawing
-                    SolidDef::Body { .. } | SolidDef::Given(_) => {}
+                    SolidDef::Body { .. } | SolidDef::Mirrored { .. } | SolidDef::Given(_) => {}
                     SolidDef::Region { probe, terms } => {
                         v.push(EntRef::point(*probe as usize));
                         v.extend(terms.iter().flat_map(|t| t.shape.entities()));

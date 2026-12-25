@@ -257,3 +257,224 @@ o distance({v}mm, along: v) q
     broken(&text("t in (0.55, 0.6)", 8.0));
     solved(&text("t in (0.55, 0.6)", 6.0));
 }
+
+/// A spline through space crossing `std.front`'s plane at its ends and its middle, `q` in the
+/// plane `decl` puts it in.
+fn space_spline(decl: &str, rest: &str) -> String {
+    format!("unit mm
+use std
+a := point
+b := point hint((10, 60, 10))
+c := point hint((30, -60, 20))
+d := point hint((40, 0, 30))
+fix((0, 0, 0)) a
+fix((10, 60, 10)) b
+fix((30, -60, 20)) c
+fix((40, 0, 30)) d
+k := spline(a, b, c, d)
+{decl}
+{rest}")
+}
+
+/// A curve traced in space has places as a plane one has, and the interval chooses the crossing
+/// whatever the seed is by: of a point in space, and of one drawn in a view.
+#[test]
+fn an_interval_of_a_curve_in_space_chooses_the_crossing() {
+    let place = |e: &Elaborated| {
+        let w = e.sketch.world_point(e.map.ent_named("q").unwrap().i());
+        assert!(w[1].abs() < 1e-7, "{w:?}");
+        w[0]
+    };
+    for seed in ["1", "20", "39"] {
+        let free = format!("P := plane(u: std.x, v: std.z)\nq := point hint(({seed}, 1, 15))\nq coincident P");
+        let drawn = format!("in std.front {{\n  q := point hint(({seed}, 15))\n}}");
+        for decl in [&free, &drawn] {
+            let x = |bound: &str| place(&solved(&space_spline(decl, &format!("q coincident({bound}) k\n"))));
+            assert!((x("t in (0.3, 0.7)") - 20.0).abs() < 1e-7, "{decl}");
+            assert!(x("t in (0, 0.2)").abs() < 1e-7, "{decl}");
+            assert!((x("t in (0.8, 1)") - 40.0).abs() < 1e-7, "{decl}");
+            assert!((x("t >= 0.8") - 40.0).abs() < 1e-7, "{decl}");
+            assert!(x("t <= 0.2").abs() < 1e-7, "{decl}");
+        }
+        broken(&space_spline(&free, "q coincident(t in (0.1, 0.2)) k\n"));
+    }
+}
+
+/// A stretch of a curve in space is a set as any other.
+#[test]
+fn an_interval_of_a_curve_in_space_makes_a_set() {
+    let decl = "P := plane(u: std.x, v: std.z)\nq := point hint((1, 1, 1))\nq coincident P";
+    let e = solved(&space_spline(decl, "S := { p | p coincident(t in (0.3, 0.7)) k }\nq in S\n"));
+    let w = e.sketch.world_point(e.map.ent_named("q").unwrap().i());
+    assert!((w[0] - 20.0).abs() < 1e-7, "{w:?}");
+}
+
+/// A traced curve's place is its formal, an angle in degrees; a surface's place is two numbers,
+/// and an interval of it is refused by name.
+#[test]
+fn a_traced_bodys_interval_is_along_a_curve() {
+    let text = |over: &str, body: &str, t: &str| format!("unit mm
+use std
+component Coil(o: point, x: line, y: line, z: line, u: Angle, s: Length) {{
+  p := point hint((9mm * cos(u) + s, 9mm * sin(u), u / 36deg * 1mm))
+  o distance(9mm * cos(u) + s, along: x) p
+  o distance(9mm * sin(u), along: y) p
+  o distance(u / 36deg * 1mm, along: z) p
+}}
+o := point
+ex := point hint((1, 0, 0))
+ey := point hint((0, 1, 0))
+ez := point hint((0, 0, 1))
+fix((0, 0, 0)) o
+fix((1, 0, 0)) ex
+fix((0, 1, 0)) ey
+fix((0, 0, 1)) ez
+xl := line(o, ex)
+yl := line(o, ey)
+zl := line(o, ez)
+k := trace(Coil(o, xl, yl, zl{body}).p over {over})
+q := point hint((9, 1, 1))
+P := plane(u: std.x, v: std.z)
+q coincident P
+q coincident({t}) k
+");
+    let turn = |t: &str| {
+        let e = solved(&text("u in (0deg, 720deg)", ", s: 0mm", t));
+        e.sketch.world_point(e.map.ent_named("q").unwrap().i())[2]
+    };
+    // y = 0 at every half turn, 5 mm apart
+    assert!((turn("t in (300deg, 400deg)") - 10.0).abs() < 1e-7);
+    assert!((turn("t in (500deg, 600deg)") - 15.0).abs() < 1e-7);
+    refused(&text("(u in (0deg, 720deg), s in (0mm, 5mm))", "", "t in (0deg, 90deg)"), "E040",
+            "is a surface", "q coincident(t in (0deg, 90deg)) k");
+}
+
+/// A cylinder of radius 5 carried round an axis 30 from its own: its envelope is the cylinders of
+/// 25 and 35 about that axis, and the point `p` stands at y = 10 on one of them, met at the roll
+/// that is its bearing.
+fn annulus(seed: &str, rest: &str) -> String {
+    format!("unit mm
+use std
+use std.sets
+use std.motion (spins, turns)
+o := point hint((0, 0, 0))
+z := point hint((0, 0, 10))
+fix((0, 0, 0)) o
+fix((0, 0, 10)) z
+ax := line(o, z)
+c1 := point hint((30, 0, -5))
+c2 := point hint((30, 0, 5))
+fix((30, 0, -5)) c1
+fix((30, 0, 5)) c2
+cax := line(c1, c2)
+cyl := std.sets.Cylinder(cax, r: 5mm)
+turn := frame
+turn turns(1) ax
+flank := envelope(boundary(cyl) over t in (-30deg, 30deg), under: turn)
+in std.top {{
+  p := point hint(({seed}))
+}}
+fix(y == 10) p
+{rest}
+")
+}
+
+/// **An interval of an envelope's own roll**: `t` in degrees, a pin of it and a bound of it alike,
+/// and past the interval the envelope is read over, which bounds no contact.
+#[test]
+fn an_interval_of_an_envelopes_roll_chooses_where_it_is_met() {
+    let x = |seed: &str, how: &str| {
+        let e = solved(&annulus(seed, &format!("p coincident({how}) flank\n")));
+        at(&e, "p")[0]
+    };
+    let inner = (25f64 * 25.0 - 100.0).sqrt();
+    let outer = (35f64 * 35.0 - 100.0).sqrt();
+    for (seed, near) in [("34, 9", outer), ("20, 9", inner)] {
+        assert!((x(seed, "t in (-30deg, 30deg)") - near).abs() < 1e-7, "{seed}");
+        for behind in ["t in (90deg, 180deg)", "t >= 90deg"] {
+            let got = x(seed, behind);
+            assert!(got < 0.0 && [inner, outer].iter().any(|r| (got + r).abs() < 1e-7), "{seed}: {got}");
+        }
+        broken(&annulus(seed, "p coincident(t in (100deg, 120deg)) flank\n"));
+    }
+    assert!(x("-30, 9", "t in (-30deg, 30deg)") > 0.0);
+    // and pinned: at a roll of 20 degrees, a turn of 20 degrees round
+    let free = annulus("34, 9", "p coincident(t == 20deg) flank\n").replace("fix(y == 10) p\n", "");
+    let p = at(&solved(&free), "p");
+    assert!((p[1].atan2(p[0]).to_degrees() - 20.0).abs() < 1e-7, "{p:?}");
+}
+
+/// A prism's side generating is a curve of its view held to from any other, its place bounded as
+/// a curve's is.
+#[test]
+fn an_interval_of_a_prisms_generated_side_bounds_its_roll() {
+    let text = |how: &str| format!("unit mm
+use std
+use std.solids
+use std.motion (slides, spins)
+in std.front {{
+  o := point
+  s0 := point hint((20, 0))
+  s1 := point hint((20, 10))
+  slide := line(s0, s1)
+  t0 := point hint((18, -0.84))
+  t1 := point hint((18, 0.84))
+  t2 := point hint((24, 3.03))
+  t3 := point hint((24, -3.03))
+  rack_flank := line(t1, t2)
+}}
+fix((0, 0)) o
+fix((20, 0)) s0
+fix((20, 10)) s1
+fix((18, -0.842856)) t0
+fix((18, 0.842856)) t1
+fix((24, 3.026666)) t2
+fix((24, -3.026666)) t3
+tooth := face(t0, t1, rack_flank, t3, -> close)
+rack_tooth := solid(std.solids.Prism(tooth, from: -8mm, to: 2mm))
+turn := frame
+turn spins(1) o
+rack := frame
+rack slides(2 * pi * 20mm) slide
+side := surface(rack_tooth, edge: rack_flank)
+flank := envelope(side over t in (-30deg, 30deg), under: rack, seen_from: turn)
+p := point hint((20, 3, 2))
+fix(z == 1.9, y == 3) p
+p coincident{how} flank
+");
+    let x = |how: &str| at(&solved(&text(how)), "p")[0];
+    assert!((x("") - x("(t in (-30deg, -3deg))")).abs() < 1e-9);
+    broken(&text("(t in (5deg, 30deg))"));
+}
+
+/// A gear flank in mesh with a mismatched pinion's, `Q` a point near where they meet, and `rest`.
+pub fn meshed(rest: &str) -> String {
+    format!("{}\
+generator := line(M, apex)
+apex2 := point hint((44, -87, -44))
+apex2 coincident(t == 1.25) generator
+top2 := point hint((44, -77, -44))
+spine2 := line(apex2, top2)
+spine2 parallel spine
+apex2 distance(10mm) top2
+cutter := std.sets.Cone(spine2, half: 15deg)
+cutting_turn := frame
+cutting_turn turns(-0.5 * 0.995) gear_ax
+pinion_flank := envelope(boundary(cutter) over t in (-40deg, 40deg), under: cutting_turn, seen_from: pinion_turn)
+contact := meshing(pinion_flank, boundary(flank) over t in (-20deg, 20deg), under: gear_turn, seen_from: pinion_turn)
+Q := point hint((1, 47, 1))
+{rest}", crate::meshing::MESH)
+}
+
+/// **An interval of a meshing's phase**: the contact is walked along its path to where the interval
+/// says, and is there the contact a pin of that phase finds.
+#[test]
+fn an_interval_of_a_meshings_phase_says_where_on_the_path_of_contact() {
+    let text = |how: &str| meshed(&format!("Q coincident({how}) contact\n"));
+    let q = |how: &str| crate::meshing::at(&solved(&text(how)), "Q");
+    for (within, at) in [("t in (-1deg, 1deg)", "t == 0deg"), ("t in (5deg, 9deg)", "t == 7deg"),
+                         ("t in (-9deg, -5deg)", "t == -7deg")] {
+        let (a, b) = (q(within), q(at));
+        assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-6), "{within}: {a:?} {b:?}");
+    }
+}
