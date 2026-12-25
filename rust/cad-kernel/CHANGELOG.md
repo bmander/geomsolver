@@ -37,6 +37,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A chamfer along a fitted sheet's edge, a helical tooth's end, is made in
   seconds where it took minutes, and ends where its face does: it ran on
   over the faces cut from the same sheet.
+- A face gear hobbed by a tapered worm is cut where one point of a contact
+  curve was lost between two instants tracked: a worm offset 29 mm was
+  refused ("a contact curve's points lost between two stations").
 
 ## [0.43.0] - 2026-12-25
 

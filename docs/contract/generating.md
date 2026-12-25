@@ -3416,8 +3416,13 @@ apart and join the other way, so a piece stands in other company at one turn tha
 piece whose life ends beyond the reach has no wall there (`Folding::Gone`), one whose life ends within
 it is refused. **A piece is near the reach where any point of it is** (`Smooth::reaching`), read no
 farther apart than half the margin read past the reach: a corner of a stretch within the ring
-between two points read ended its walls open in the blank. Gates:
-`swept_smooth::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
+between two points read ended its walls open in the blank. **A curve's point lost from where it
+stood is sought from its neighbour** (`Smooth::threaded`): the seven points a contact curve is held
+by are each sought from where the station had them, then by a walk from the curve's end, then from
+the nearest of them found; only a curve no way runs along is refused (a worm offset 29 mm, one
+point of seven lost at an instant between two stations). Gates:
+`swept_smooth::a_contact_curve_is_followed_at_any_instant_between_two_stations`,
+`…::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
 `…::a_piece_is_followed_through_the_instant_its_root_is_on_a_vertex`,
 `…::a_piece_with_any_point_within_the_reach_is_read_as_reaching_it`, and whole, against the
 definition, `…::spiroids_off_the_nominal_are_hobbed_as_they_are_defined` (slow tier).
