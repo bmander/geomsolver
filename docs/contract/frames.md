@@ -16,7 +16,9 @@ and itself, and anything drawn (a line, a circle, an arc, a spline, a face, a so
 what its parts ride on, which must agree — `Err` names two parts riding on different paths, and
 `motions::carriers` says it in the document's names.  A motion, an axis, a datum and a curve of
 expressions ride on nothing unless `rides` says so.  `motions::frame_motion` of a frame is the
-chain of its carriers' joints, so `under: planet` is `arm·planet`.  `tests/frames.rs` is the gate
+chain of its carriers' joints, so `under: planet` is `arm·planet`; read over a declared parameter
+that moves a frame of the path with no joint, that frame carries what rides on it as well
+([0.348], [parameters.md](parameters.md), `motions::legs`).  `tests/frames.rs` is the gate
 (`a_planet_drawn_in_its_arm_rides_on_both`).
 
 **`in` nests in `in`** (stage 4): the parser counts the braced bodies that are `in` blocks
@@ -107,6 +109,41 @@ Rolled}::motion` is an `Option`).  `tests/frames.rs` holds the rack and the swep
 the same readings written `under:` (`a_rack_riding_its_frame_cuts_what_the_reading_under_it_cuts`,
 `a_tool_riding_its_frame_is_placed_and_swept_as_under_it`) and the refusals
 (`riding_refuses_what_it_cannot_mean`).
+
+**What is made in a block is read as its frame sees it** ([0.336], `motions::seen`, `Seen`).  The
+parser stamps a reading's declaration with the frames of the `in`s around it
+(`Membership::stands`, put there by `stamp_frame` for a solid, an envelope and a meshing:
+`Decl::reads_motion`), which the flattener scopes as it scopes a membership, an instance's own first;
+they are who sees it, not where it is drawn, so nothing reads them as a path.  The observer is the
+innermost with carriers.  Every reading asks `seen` for it, a region's face by the declaration whose
+probe it is (`Probes::seen`, `elaborate::seen_by_blocks`), and what is made gets the block's path as
+it gets a `seen_from:`'s.
+- **A tool at rest** is read in a block as the inverse of the block's motion, where outside one it
+  is refused for want of an `under:`.
+- **`seen_from:` in a block** names the block's frame, the one thing, or a frame riding on it: a
+  definition's own `seen_from: wheel`, its instance standing in a turning frame, keeps its cut
+  (`a_definitions_own_cut_is_the_same_standing_in_a_moving_frame`).  Another is E080.
+- **Refused**: a tool that rides as the block does (it stands still), a block whose frame has a
+  value (a family's `sweep(sec over s)` drawn there reads none, and is as it was), a meshing whose
+  first flank does not ride on the block's frame.
+- **A frame the drawing moves** has no carrier, and whether it moves is known only once the drawing
+  is followed: `motions::unseen` records a reading over a declared parameter in one's block
+  (`SourceMap::unseen`), and `solid_diagnostics` refuses it, naming `seen_from:`, where
+  `motion::moves` finds the frame moved
+  (`followed_frames::what_is_made_in_the_couplers_block_says_it_is_not_seen_from_it`).
+- **Slid along a line, or stood at a frame's value**, a solid is at no roll (`tool at(along: l) d`,
+  `tool at f`), and is where it is outside a block (`what_is_at_no_roll_reads_no_block`).  A value
+  is how far its own joint has moved ([0.332]) and no instant of the roll: `in blank { s := pin at
+  arm }`, `arm` at 90° and `blank` stating no value, has the pin of (10, 0) at (0, 10), `blank`
+  standing at rest, where `pin at(under: arm, seen_from: blank) 90deg` has it at (10, 0), the two
+  turned alike.  In the block of a frame **with** a value it is refused, as a point is ([0.348],
+  `a_block_that_has_a_value_refuses_a_solid_at_no_roll`).
+- **A point read `under:` a frame** is read from the world in a block as outside one, and
+  `reciprocal`, `Screw` and `claim over` make nothing there: each names its observer
+  (`a_point_read_under_a_frame_in_a_block_is_the_worlds`).
+
+`tests/seen_from_blocks.rs` holds each kind to the same reading written `seen_from:`, pose for pose
+over the roll and riding on the same frames.
 
 **A joint's axis runs the way it is held** ([0.173], #535): `std.motion`'s `turns`, `screws` and
 `slides` write `l coincident(sense: same) f.axis` and `spins` `f.axis parallel(sense: same)

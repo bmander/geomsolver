@@ -122,13 +122,12 @@ component Grub(f: group, rin: Length, rout: Length) {
   // the pocket runs out along the screw, from its left side to its right
   n0 distance(>= 0, along: ax) n1
   cw(f.u.p1, f.u.p2, n2)
-  // **the screw's hole is a solid; its nut's pocket is not, and that is a limit of the language
-  // and not of the design.**  The hole is a turn of the half-section above about the screw's own
-  // line, which lies in this plane — `about:` takes exactly such a line.  The pocket is a *hex*
-  // prism about that same line, and neither sweep reaches it: `from:`/`to:` runs along the
-  // plane's normal and `about:` turns, so nothing here sweeps a section *along* a line lying in
-  // the plane.  So the pocket stays what it has always been, four hidden lines a printer reads,
-  // and it is not part of the body; it comes back when a swept solid does (spec §17).
+  // **the screw's hole is a solid; its nut's pocket is not, and that is the design's to settle.**
+  // The hole is a turn of the half-section above about the screw's own line.  The pocket is a
+  // *hex* prism along that same line: a hexagon drawn in a plane square to it and carried `nutT`.
+  // But a hexagon's width inside a 12 mm flywheel is a void with no way in, and nothing drawn says
+  // which face the nut is put in from.  So the pocket stays four hidden lines a printer reads,
+  // and is not part of the body.
   a0 := point hint(at: f.axes, (rin, 0mm))
   a1 := point hint(at: f.axes, (rout, 0mm))
   bore_f := face(a0, h0, s0, a1, -> close)
