@@ -20,18 +20,18 @@ use gcs_core::system::System;
 const DOC: &str = "\
 use std
 component involute(c: circle, phase: Angle, u: Angle) {
-  p := point(x: c.center.x + c.r * (cos(u + phase) + u * pi / 180 * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u * pi / 180 * cos(u + phase)))
+  p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 
 component unwind(c: circle, datum: line, phase: Angle, u: Angle) {
   t := point hint((c.center.x + c.r * cos(u + phase), c.center.y + c.r * sin(u + phase)))
-  p := point hint((c.center.x + c.r * (cos(u + phase) + 3 * u * pi / 180 * sin(u + phase)), c.center.y + c.r * (sin(u + phase) - 3 * u * pi / 180 * cos(u + phase))))
+  p := point hint((c.center.x + c.r * (cos(u + phase) + 3 * u / 1rad * sin(u + phase)), c.center.y + c.r * (sin(u + phase) - 3 * u / 1rad * cos(u + phase))))
   rad := line(c.center, t)
   s := line(t, p)
   t coincident c
   rad perpendicular s
   datum angle(u + phase) rad
-  t distance(c.r * u * pi / 180) p
+  t distance(c.r * u / 1rad) p
 }
 
 in std.front {
@@ -154,7 +154,7 @@ component wander(c: circle, u: Angle) {
   t := point
   p := point
   t coincident c
-  t distance(c.r * u * pi / 180) p
+  t distance(c.r * u / 1rad) p
 }
 in std.front {
 o := point hint((0, 0))
@@ -317,7 +317,7 @@ component involute(c: circle, datum: line, phase: Angle, u: Angle) {
   t coincident c
   datum angle(u + phase) rad
   rad perpendicular s
-  p distance(-(c.r * u * pi / 180)) rad
+  p distance(-(c.r * u / 1rad)) rad
   ccw(datum.p1, datum.p2, t)
 }
 
@@ -404,14 +404,14 @@ fn the_march_carries_a_branch_past_bad_seeds() {
     let src = "\
 use std
 component limp(c: circle, datum: line, phase: Angle, u: Angle) {
-  t := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30), c.center.y + c.r * sin(u + phase) * max(0, 1 - u / 30)))
-  p := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30), c.center.y + c.r * (sin(u + phase) - u * pi / 90) * max(0, 1 - u / 30)))
+  t := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30deg), c.center.y + c.r * sin(u + phase) * max(0, 1 - u / 30deg)))
+  p := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30deg), c.center.y + c.r * (sin(u + phase) - 2 * u / 1rad) * max(0, 1 - u / 30deg)))
   rad := line(c.center, t)
   s := line(t, p)
   t coincident c
   rad perpendicular s
   datum angle(u + phase) rad
-  t distance(c.r * u * pi / 180) p
+  t distance(c.r * u / 1rad) p
 }
 
 in std.front {
@@ -453,8 +453,8 @@ fn a_malformed_flat_is_nan_not_a_curve() {
 #[test]
 fn an_overconstrained_block_is_refused() {
     let doc = DOC.replace(
-        "  t distance(c.r * u * pi / 180) p",
-        "  t distance(c.r * u * pi / 180) p\n  p coincident datum",
+        "  t distance(c.r * u / 1rad) p",
+        "  t distance(c.r * u / 1rad) p\n  p coincident datum",
     );
     let (prog, errs) = parse(&doc);
     assert!(errs.is_empty());
@@ -477,7 +477,7 @@ component dot(c: circle, u: Angle) {
   p := point hint((1, 1))
   k := circle(center: p) hint(r: 2)
   p coincident c.center
-  radius(5 + u) k
+  radius(5mm + u * 1mm / 1deg) k
 }
 in std.front {
 o := point hint((3, -2))

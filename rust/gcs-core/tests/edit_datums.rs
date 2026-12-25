@@ -479,3 +479,20 @@ fn a_point_put_on_a_face_is_held_to_it() {
     assert!(out.refused.is_some_and(|m| m.contains("names no face")));
     assert_eq!(out.text, e.program.text());
 }
+
+/// **A sketch on the end of a loft along a spline stays where it is clicked**: the end's station
+/// starts on its path, where it is stated. Started where its points were scattered, the solve
+/// swung it into place and carried the sketch 0.15 mm along.
+#[test]
+fn sketching_on_a_splines_loft_end_stays_where_it_is_clicked() {
+    let loft = include_str!("../../../docs/lofts/l0/reducer.sv").replace("guide := line(entry, exit)
+  vertical guide
+  length(length) guide", "p1 := point
+  fix((0mm, 15mm)) p1
+  p2 := point
+  fix((10mm, 30mm)) p2
+  fix((10mm, 45mm)) exit
+  guide := spline(entry, p1, p2, exit)");
+    let (o, n) = lying(&loft, "body", "body.end", Some([13., 45., 2.]));
+    assert!(len(sub(o, [13., 45., 2.])) < 1e-6 && along(n, [0., 1., 0.]), "{o:?} {n:?}");
+}
