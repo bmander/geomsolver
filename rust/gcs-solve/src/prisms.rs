@@ -505,8 +505,7 @@ impl Plated {
                 let faces = body.faces(f);
                 if faces.is_empty() {
                     let name = &sk.solids[self.region.solid].name;
-                    return Err(format!("`{name}.{}` names no face of `{name}`",
-                                       f.path.join(".")));
+                    return Err(format!("`{}` names no face of `{name}`", f.path.said(name)));
                 }
                 let n = self.region.basis.normal();
                 let cap = faces.iter().any(|&fi| {
