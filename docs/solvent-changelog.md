@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.321] A traced curve cuts a profile.** `conj := envelope(path over t in (0deg, 360deg), under:
+cam_a, seen_from: cam_b)` takes a traced curve for its tool (§6.15.1), a component's point, `path :=
+trace(leg.m over u in (0deg, 360deg))`, or a point followed along a declared parameter, `trace(m over
+u)`: a four-bar's coupler curve cuts its conjugate, and a contact on that solves a link left unknown.
+Through 0.320 it was E080, "a traced curve cannot cut yet" (#70).
+
 **[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
 seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
 (§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile

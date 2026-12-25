@@ -3650,13 +3650,16 @@ for an exact export a swept solid may only be `cut`. Exact exports cover the gen
 motion (`wankel/`).
 
 **Envelopes in the plane are curves the solve sees.** Over a tool of the sheet (a point, line,
-circle, arc, spline or formula curve) and a planar motion, `flank := envelope(rack_flank over t in (-25deg,
+circle, arc, spline, formula or traced curve) and a planar motion, `flank := envelope(rack_flank over t in (-25deg,
 25deg), under: rack, seen_from: blank)` is the profile the tool cuts in the moving frame.
 `coincident`, `tangent` and `curvature` hold against it, and the tool's and motion's geometry are
 its columns, so a conjugate is synthesised, not stated (2.11). `side: near|far` picks where a
 circle cuts twice (a cam). **A spline cam** cuts as it is drawn (0.315): `mate := envelope(cam over t
 in (0deg, 360deg), under: cam_a, seen_from: cam_b)` over `cam := spline(…)`, up to about sixty
-control points, closed across its seam or cutting nothing past its ends. A point's envelope is its path: `bore := envelope(apex over t in (0deg,
+control points, closed across its seam or cutting nothing past its ends. **A linkage's coupler curve**
+cuts too (0.321): `path := trace(leg.m over u in (0deg, 360deg))`, or `trace(m over u)` of a linkage drawn
+on the sheet, is a tool like any other, and a point held on what it cuts solves a link left unknown. A
+point's envelope is its path: `bore := envelope(apex over t in (0deg,
 1080deg), under: rotor_turn)` is the epitrochoid, typed nowhere, closed after whole turns and a
 face's loop by itself.
 
