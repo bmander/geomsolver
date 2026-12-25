@@ -797,14 +797,15 @@ impl Sheet {
             let s = self.within(s);
             let j = self.stations.piece(s);
             let nodes = &self.nodes[6*j..6*j+6];
-            let [n,dn] = self.stations.weights(j,s).map(|w| {
-                let mut row: [f64;6] = std::array::from_fn(|k| w[0]*nodes[0][k]);
-                for i in 1..6 {
-                    let node = &nodes[i][..6];
-                    for k in 0..6 { row[k] += w[i]*node[k] }
+            let w = self.stations.weights(j,s);
+            let (mut n,mut dn) = ([0.;6],[0.;6]);
+            for (i,node) in nodes.iter().enumerate() {
+                let node = &node[..6];
+                for k in 0..6 {
+                    let (x,dx) = (w[0][i]*node[k],w[1][i]*node[k]);
+                    if i == 0 { n[k] = x; dn[k] = dx } else { n[k] += x; dn[k] += dx }
                 }
-                row
-            });
+            }
             let a = v3(&n,0);
             let d = sub(v3(&n,3),a);
             let da = v3(&dn,0);

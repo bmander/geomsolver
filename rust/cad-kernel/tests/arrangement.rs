@@ -893,3 +893,88 @@ fn an_edge_crossing_a_given_meeting_steeply_is_read_off_it_with_no_search() {
     close(held[0],4.75,1e-9);
     close(held[1],7.25,1e-9);
 }
+
+/// `(t² + z, t, z)` over `t` in `[−1.25, 1.25]`, its points counted as they are read — but those
+/// its own answers read (`CurveDefinition`).
+#[derive(Clone,Debug)]
+struct Counted { z: f64,read: std::sync::Arc<std::sync::atomic::AtomicUsize> }
+
+impl PartialEq for Counted { fn eq(&self,o: &Counted) -> bool { self.z == o.z } }
+
+impl Counted {
+    const SPAN: [f64;2] = [-1.25,1.25];
+    fn at(&self,t: f64) -> [f64;3] { [t*t+self.z,t,self.z] }
+}
+
+impl cad_kernel::geom::CurveDefinition for Counted {
+    fn kind(&self) -> &'static str { "parabola" }
+    fn whose(&self) -> &'static str { "a parabola's" }
+    fn d2(&self,t: f64) -> ([f64;3],[f64;3],[f64;3]) {
+        self.read.fetch_add(1,std::sync::atomic::Ordering::Relaxed);
+        (self.at(t),[2.*t,1.,0.],[2.,0.,0.])
+    }
+    fn enclose(&self,[t0,t1]: [f64;2]) -> cad_kernel::enclose::Patch<1> {
+        use cad_kernel::util::interval::Iv;
+        let t = Iv::new(t0,t1);
+        cad_kernel::enclose::Patch {at:[t*t+Iv::point(self.z),t,Iv::point(self.z)],d:[[Iv::point(2.)*t,Iv::point(1.),Iv::point(0.)]],proved:true}
+    }
+    fn domain(&self) -> Option<[f64;2]> { Some(Self::SPAN) }
+    fn period(&self) -> Option<f64> { None }
+    fn breaks(&self,_: [f64;2]) -> Vec<f64> { vec![] }
+    fn bounds(&self,[t0,t1]: [f64;2]) -> cad_kernel::geom::Box3 {
+        let far = t0.abs().max(t1.abs());
+        ([self.z,t0,self.z],[far*far+self.z,t1,self.z])
+    }
+    fn speed(&self) -> f64 { 7.25f64.sqrt() }
+    fn inverse(&self,p: [f64;3]) -> f64 {
+        // the nearest of the roots of `2 (t² + z − x) t + t − y`, by Newton from the nearest of many
+        let far = |t: f64| cad_kernel::util::space::distance(self.at(t),p);
+        let mut t = (0..=64).map(|k| -1.25+2.5*k as f64/64.).min_by(|a,b| far(*a).total_cmp(&far(*b))).unwrap();
+        for _ in 0..40 {
+            let (f,d) = (2.*(t*t+self.z-p[0])*t+t-p[1],6.*t*t+2.*(self.z-p[0])+1.);
+            if !(d > 0.) { break }
+            t = (t-f/d).clamp(-1.25,1.25);
+        }
+        t
+    }
+    fn moved(&self,_: &cad_kernel::geom::Rigid) -> cad_kernel::geom::Curve { unreachable!("nothing here is moved") }
+    fn reflected(&self,_: &cad_kernel::geom::Rigid) -> Result<cad_kernel::geom::Curve,cad_kernel::KernelError> { unreachable!("nor reflected") }
+}
+
+/// **A given meeting is sampled once for all the edges read against it** (#1041, direction 2; a
+/// kernel gate with no sweep in it): the sheet `z = x − y²` cuts prisms of 12 and of 96 sides, its
+/// meetings with their top and bottom given as curves that count their readings. Every edge of the
+/// top is read against the sheet, off the one parabola it can meet it on. Sampled again for each,
+/// a side more reads the two parabolas 513 times each; sampled once, it reads them only to see
+/// whether its edges run along them and to polish their own crossings. Each prism is cut in two.
+#[test]
+fn a_given_meeting_is_sampled_once_for_all_the_edges_read_against_it() {
+    use cad_kernel::{boolean::arrangement_given,topo::Given};
+    use cad_kernel::build::{Profile,ProfileEdge};
+    use cad_kernel::geom::{Curve,Defined};
+    use cad_kernel::nurbs::Net;
+    use std::sync::{atomic::{AtomicUsize,Ordering::Relaxed},Arc};
+    // (the sheet's quadratic Bernstein poles across it, at each end along it)
+    let poles = |u: f64| [[u+2.25,-1.5,u],[u-2.25,0.,u],[u+2.25,1.5,u]];
+    let (a,b) = (poles(-3.),poles(3.));
+    let net = Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],(0..3).map(|i| vec![a[i],b[i]]).collect(),None);
+    let sheet = cad_kernel::build::sheet(net).unwrap();
+    let domain = block([-4.,-1.25,-2.5],[4.,1.25,1.]);
+    let readings = |n: usize| {
+        let at = |k: usize| { let th = std::f64::consts::TAU*(k as f64+0.3)/n as f64; [0.5+th.cos(),th.sin(),0.] };
+        let sides = (0..n).map(|k| ProfileEdge::Line {a:at(k),b:at((k+1)%n)}).collect();
+        let solid = prism(&Profile {names:vec![],origin:[0.;3],normal:[0.,0.,1.],loops:vec![sides]},-1.5,0.).unwrap();
+        let read = Arc::new(AtomicUsize::new(0));
+        let given: Vec<Given> = [0.,-1.5].into_iter().map(|z| {
+            let f = solid.faces().iter().find(|f| f.surface.implicit([0.,0.,z]).abs() < 1e-12 && f.surface.implicit([1.,0.3,z]).abs() < 1e-12).unwrap();
+            Given {surfaces:[f.surface.clone(),sheet.faces()[0].surface.clone()],
+                curves:vec![Curve::Defined(Defined::new(Counted {z,read:read.clone()}))],touches:Vec::new()}
+        }).collect();
+        let complex = arrangement_given(&domain,&[&solid,&sheet],&given,1e-9).unwrap_or_else(|e| panic!("not arranged: {e}"));
+        let v = volumes(&complex);
+        assert_eq!(v.len(),4,"the prism in two, and the rest: {v:?}");
+        read.load(Relaxed)
+    };
+    let (few,many) = (readings(12),readings(96));
+    assert!(many-few < 84*513,"{few} readings of the meetings against 12 sides, {many} against 96");
+}
