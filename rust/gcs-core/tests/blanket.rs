@@ -108,9 +108,9 @@ fn an_expansion_past_its_limit_over_faces_says_what_it_ran_over() {
 /// do; nothing is built.
 #[test]
 fn an_expansion_projected_past_its_limit_is_refused_at_once() {
-    let src = polygon(20, "repeat a in whole {\n  repeat b in whole {\n    when b != a and a meets b \
-                           {\n      repeat 2000 as i {\n        q := point hint((i, 0))\n      }\n    \
-                           }\n  }\n}\n");
+    let src = polygon(20, "repeat a in whole {\n  beside := { b | b in whole.faces; b != a; a meets b }\n  \
+                           repeat b in beside {\n    repeat 2000 as i {\n      \
+                           q := point hint((i, 0))\n    }\n  }\n}\n");
     let (e, d) = read(&src);
     assert_eq!(d.len(), 1, "{d:?}");
     let want = "E103: `repeat a in whole { …` over 22 faces of `whole`, of which 60 pairs meet and 40 \

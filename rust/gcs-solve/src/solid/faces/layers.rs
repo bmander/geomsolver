@@ -86,7 +86,7 @@ fn layers_of(sk: &Sketch, b: usize, readers: &BTreeSet<usize>)
             }
         }
         (0..keys.len()).filter(|&v| v != u && refs.iter()
-            .any(|f| f.solid as usize == b && names_use(&f.path, &label[v]))).collect()
+            .any(|f| f.solid as usize == b && f.path.paths().iter().any(|p| names_use(p, &label[v])))).collect()
     }).collect();
     // each use's layer, one above the deepest it names; a use reached again on its own walk names
     // itself through the others

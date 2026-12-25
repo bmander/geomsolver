@@ -47,7 +47,7 @@ fn through(terms: &[RegionTerm]) -> Option<SolidDef> {
 /// inside A`, `p outside A`, `A` a solid named bare — where it is one.
 fn whole(t: &RegionTerm) -> Option<(u32, Cmp)> {
     let RegionShape::FaceSide { face } = &t.shape else { return None };
-    let bare = face.path.is_empty() && !face.surface && !face.smooth;
+    let bare = face.path.is_whole() && !face.surface && !face.smooth;
     (bare && t.hi.is_none() && t.cmp != Cmp::In && stated(t)? == 0.0).then_some((face.solid, t.cmp))
 }
 
