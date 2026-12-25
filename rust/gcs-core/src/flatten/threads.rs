@@ -79,11 +79,8 @@ impl Walk<'_> {
             let Some(&(.., p, q)) = met.iter().rev().find(|m| (m.0, m.1) == (x, y)) else {
                 continue;
             };
-            let Some(t) = tangency_at(p, q) else {
-                self.err(Code::E040, span, "`tangent` does not join an arc to an arc at a corner: \
-                    they already meet there, and there is no regular form left to state".to_string());
-                continue;
-            };
+            // two with ends always have a form (`EntKind::ends`): a line's, or a round's
+            let Some(t) = tangency_at(p, q) else { continue };
             let StmtKind::Relation(r) = &mut self.out[i].0.kind else { continue };
             let RelationForm::Written(w) = &mut r.form else { continue };
             w.word.text = t.word.to_string();

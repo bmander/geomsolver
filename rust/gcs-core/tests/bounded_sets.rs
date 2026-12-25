@@ -115,3 +115,16 @@ fn outside_a_cut_disc_is_no_one_root() {
     let src = format!("{src}q := point in std.front hint((-20, -20))\nq not in arc\n");
     refused(&src, "E040", "where any one fails", "not in");
 }
+
+/// Outside a side of another set and a bound of its own is a choice of root too, for a point as for
+/// two sides: the bound alone was turned round, so a point already outside both was drawn into the
+/// one and the document failed.
+#[test]
+fn outside_a_side_and_a_bound_is_no_one_root() {
+    for set in ["{ p | p in one; p distance(<= 5mm) b }", "{ p | p not in one; p distance(<= 5mm) b }"] {
+        let src = format!("unit mm\nuse std\nin std.front {{\n  a := point\n  b := point\n  \
+            q := point hint((30, 30))\n}}\nfix((0, 0)) a\nfix((2, 0)) b\n\
+            one := {{ p | p distance(<= 5mm) a }}\nlens := {set}\nq not in lens\n");
+        refused(&src, "E040", "`lens` is where several things hold", "not in");
+    }
+}

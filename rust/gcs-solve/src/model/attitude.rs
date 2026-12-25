@@ -90,23 +90,36 @@ impl Sketch {
     /// the frames it rides on, every one once, the frames with no joint left out — what a thing
     /// drawn in the path moves with.  Empty for the world.
     pub fn carriers_of(&self, path: &[u32]) -> Vec<u32> {
-        fn visit(sk: &Sketch, f: u32, depth: usize, out: &mut Vec<u32>) {
+        self.path_of(path, &|f| self.frames[f as usize].joint.is_some())
+    }
+
+    /// The same, of the frames `keep` keeps.
+    fn path_of(&self, path: &[u32], keep: &dyn Fn(u32) -> bool) -> Vec<u32> {
+        fn visit(sk: &Sketch, f: u32, depth: usize, keep: &dyn Fn(u32) -> bool,
+                 out: &mut Vec<u32>) {
             let Some(frame) = sk.frames.get(f as usize) else { return };
             if depth > 64 || out.contains(&f) {
                 return;
             }
             for &g in &frame.rides {
-                visit(sk, g, depth + 1, out);
+                visit(sk, g, depth + 1, keep, out);
             }
-            if frame.joint.is_some() && !out.contains(&f) {
+            if keep(f) && !out.contains(&f) {
                 out.push(f);
             }
         }
         let mut out = Vec::new();
         for &f in path {
-            visit(self, f, 0, &mut out);
+            visit(self, f, 0, keep, &mut out);
         }
         out
+    }
+
+    /// **What `e` rides on, of the frames `keep` keeps** (#398 F): `carriers`, with the frames no
+    /// joint moves that the drawing does among them, where `keep` knows them.
+    pub fn carriers_among(&self, e: EntRef, keep: &dyn Fn(u32) -> bool)
+        -> Result<Vec<u32>, (EntRef, EntRef)> {
+        self.carriers_within(e, true, keep, 0).map(|(c, _)| c)
     }
 
     /// **What `e` rides on** (#383): the jointed frames carrying it, outermost first — a point
@@ -114,18 +127,18 @@ impl Sketch {
     /// on, which must agree: `Err` names two parts that ride on different frames.  A motion, an
     /// axis and a datum ride on nothing.
     pub fn carriers(&self, e: EntRef) -> Result<Vec<u32>, (EntRef, EntRef)> {
-        self.carriers_within(e, true, 0).map(|(c, _)| c)
+        self.carriers_within(e, true, &|f| self.frames[f as usize].joint.is_some(), 0).map(|(c, _)| c)
     }
 
     /// **What `e` rides on as drawn**: its points' paths alone, not the observer a reading gave
     /// what it made — a generating cut rides on its blank, and may still be placed `under:` the
     /// blank's index.
     pub fn drawn_carriers(&self, e: EntRef) -> Result<Vec<u32>, (EntRef, EntRef)> {
-        self.carriers_within(e, false, 0).map(|(c, _)| c)
+        self.carriers_within(e, false, &|f| self.frames[f as usize].joint.is_some(), 0).map(|(c, _)| c)
     }
 
     /// The same, with the part the carriers were found on, for naming a disagreement.
-    fn carriers_within(&self, e: EntRef, made: bool, depth: usize)
+    fn carriers_within(&self, e: EntRef, made: bool, keep: &dyn Fn(u32) -> bool, depth: usize)
         -> Result<(Vec<u32>, EntRef), (EntRef, EntRef)> {
         // what is not built yet — a solid naming one after it, refused where it is built —
         // rides on nothing
@@ -133,13 +146,13 @@ impl Sketch {
             return Ok((Vec::new(), e));
         }
         if let Some(path) = self.rides.get(&e).filter(|_| made || e.kind == EntKind::Point) {
-            return Ok((self.carriers_of(path), e));
+            return Ok((self.path_of(path, keep), e));
         }
         match e.kind {
             EntKind::Frame => {
                 let mut path = self.frames[e.i()].rides.clone();
                 path.push(e.i() as u32);
-                Ok((self.carriers_of(&path), e))
+                Ok((self.path_of(&path, keep), e))
             }
             _ if depth > 64 => Ok((Vec::new(), e)),
             // drawn things ride as their points do, and a face or a solid as its edges
@@ -147,7 +160,7 @@ impl Sketch {
             | EntKind::Solid | EntKind::Surface => {
                 let mut found: Option<(Vec<u32>, EntRef)> = None;
                 for k in self.children(e) {
-                    let (c, at) = self.carriers_within(k, made, depth + 1)?;
+                    let (c, at) = self.carriers_within(k, made, keep, depth + 1)?;
                     match &found {
                         None => found = Some((c, at)),
                         Some((f, _)) if *f == c => {}

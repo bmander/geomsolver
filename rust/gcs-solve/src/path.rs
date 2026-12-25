@@ -118,7 +118,7 @@ impl Path {
                 if t.over.len() != 1 {
                     return Err("a surface is no path: a path is a curve".into());
                 }
-                Ok(Path::Traced { k: crate::traced::consts_of(t),
+                Ok(Path::Traced { k: crate::traced::consts_of(sk, t),
                                   theta: crate::traced::theta(sk, t), domain: t.over[0].pair() })
             }
             EntKind::Curve => {
