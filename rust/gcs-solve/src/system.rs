@@ -12,6 +12,7 @@
 use crate::fmath::Det;
 use crate::constraints::Constraint;
 use crate::diagnose::analysis::Reach;
+use crate::envelope::held::{self, MovedJac};
 use crate::kernels::{self, Kernel, KernelKey};
 use crate::linalg::{rank_and_nullspace_with, rrqr_with, Mat, RankNull, Tol};
 use crate::model::{EntKind, EntRef, Sketch};
@@ -233,6 +234,18 @@ pub struct System {
     kernels: Vec<Kernel>,
     /// Whether each is the interior's (`KernelKey::Interior`): a driven deflection's.
     interior: Vec<bool>,
+    /// Each one's Jacobian at the columns that move alone, where it has one
+    /// (`envelope::held::moved_jac`).
+    moved_jac: Vec<Option<MovedJac>>,
+    /// Whether each one's rows are what its numbers and constants say and nothing else: not one
+    /// that keeps a surface, a mesh or a search between readings, which may start from what it
+    /// kept.
+    plain: Vec<bool>,
+    /// Every start of a block's root search that came to no root (`System::start_key`), since the
+    /// document solve began.
+    pub(crate) rootless: std::collections::BTreeSet<Vec<u64>>,
+    /// How many starts its blocks' root searches have minimised from, since then.
+    pub searched: usize,
     /// Why the last attempt solved on this compile stopped short (`stop_at`), `Stop::Other`
     /// where it did not, or nothing asked.
     pub(crate) stop: Stop,
@@ -478,6 +491,9 @@ pub struct Subset {
     ent_w: Vec<f64>,
     jdata: Vec<f64>,
     v: Vec<f64>,
+    /// Which parameter of each run's instances is among `cols`, for a kernel that differentiates
+    /// those alone (`System::moved_jac`); empty for a run of any other.
+    moved: Vec<Vec<bool>>,
 }
 
 impl Subset {
@@ -961,6 +977,13 @@ impl System {
         }
         let table: Vec<Kernel> = by_kernel.keys().map(|&k| build_kernel(sk, k)).collect();
         let interior = by_kernel.keys().map(|k| matches!(k, KernelKey::Interior { .. })).collect();
+        let plain = by_kernel.keys().map(|k| !matches!(k, KernelKey::Interior { .. }
+            | KernelKey::Regular { .. } | KernelKey::Traced { .. } | KernelKey::Stationary(_)
+            | KernelKey::Rate { .. })).collect();
+        let moved_jac = by_kernel.keys().map(|k| match *k {
+            KernelKey::Envelope { fk, .. } => Some(held::moved_jac(held::Contact::ALL[fk as usize])),
+            _ => None,
+        }).collect();
 
         let mut blocks: Vec<Block> = Vec::new();
         let mut slot_of = BTreeMap::new();
@@ -1072,6 +1095,10 @@ impl System {
             ata: None,
             kernels: table,
             interior,
+            moved_jac,
+            plain,
+            rootless: Default::default(),
+            searched: 0,
             stop: Stop::Other,
             stopped_from: None,
             order: None,
@@ -1335,9 +1362,18 @@ impl System {
             if kn.const_jac.is_some() {
                 continue;
             }
-            gather(&mut v, &self.x, &b.gidx[..b.count * kn.n_par]);
+            let gidx = &b.gidx[..b.count * kn.n_par];
+            gather(&mut v, &self.x, gidx);
             let sz = b.count * kn.n_res * kn.n_par;
-            (kn.jac)(b.count, &v, &b.consts, &mut self.jdata[b.jac_off..b.jac_off + sz]);
+            let j = &mut self.jdata[b.jac_off..b.jac_off + sz];
+            match self.moved_jac[b.kid] {
+                Some(jac) => {
+                    let moved: Vec<bool> =
+                        gidx.iter().map(|&p| self.col_of[p as usize] != -1).collect();
+                    jac(b.count, &v, &b.consts, &moved, j);
+                }
+                None => (kn.jac)(b.count, &v, &b.consts, j),
+            }
         }
     }
 
@@ -1869,6 +1905,7 @@ impl System {
         let ncols = cols.len().max(1) as i64;
         let mut es: Vec<(i64, i32, f64)> = Vec::with_capacity(joff);
         let mut jdata = vec![0.0; joff];
+        let mut moved = Vec::new();
         for &(b, i0, count, out0, joff0) in &runs {
             let blk = &self.blocks[b];
             let kn = self.kernels[blk.kid];
@@ -1883,13 +1920,21 @@ impl System {
             };
             jac_entries(&mut es, kn, gidx, count, out0, joff0, ncols, col);
             fill_const_jac(kn, count, &mut jdata[joff0..]);
+            moved.push(match self.moved_jac[blk.kid] {
+                None => Vec::new(),
+                Some(_) => gidx.iter().map(|&p| {
+                    let mut cs = Vec::new();
+                    fold(&self.col_of, &self.dcols, p, &mut cs);
+                    cs.iter().any(|&(c, _)| local_of(c as usize) >= 0)
+                }).collect(),
+            });
         }
         reads.sort_unstable();
         reads.dedup();
         let Csr { indptr, indices, ent_src, ent_slot, ent_w } = csr_structure(es, rows.len(), ncols);
         let data = vec![0.0; indices.len()];
         Subset { runs, rows, cols: cols.to_vec(), reads, indptr, indices, data, ent_src, ent_slot,
-            ent_w,
+            ent_w, moved,
             jdata, v: Vec::new() }
     }
 
@@ -1911,11 +1956,48 @@ impl System {
         }
     }
 
+    /// **What a minimisation of the subset from `start` (its own columns) depends on, to the bit**:
+    /// every number its rows read, the columns it does not own as `z` has them, their constants,
+    /// their kernels, the units of its rows and columns, and the tolerances.  Two starts of one key
+    /// come to the same place, so a start that came to no root is not tried again
+    /// (`System::rootless`): a steered solve searches the same block once for each place it stands
+    /// a point, from the same scattered starts.  `None` where a row reads more than its numbers
+    /// (`System::plain`).
+    pub(crate) fn start_key(&mut self, s: &mut Subset, z: &[f64], start: &[f64],
+        opts: &crate::solve::SolveOpts) -> Option<Vec<u64>> {
+        if !s.runs.iter().all(|&(b, ..)| self.plain[self.blocks[b].kid]) {
+            return None;
+        }
+        let mut at = z.to_vec();
+        for (&c, &v) in s.cols.iter().zip(start) {
+            at[c] = v;
+        }
+        self.apply_cols(&at, &s.reads);
+        let mut key = vec![opts.tol.to_bits(), opts.acceptance_tol.to_bits(),
+                           opts.max_nfev as u64, opts.max_iter as u64, self.extent.to_bits()];
+        key.extend(s.cols.iter().map(|&c| self.col_scale[c].to_bits()));
+        key.extend(start.iter().map(|v| v.to_bits()));
+        key.extend(s.rows.iter().map(|&r| self.row_scale[r].to_bits()));
+        for &(b, i0, count, _, _) in &s.runs {
+            let blk = &self.blocks[b];
+            let kn = self.kernels[blk.kid];
+            let gidx = &blk.gidx[i0 * kn.n_par..(i0 + count) * kn.n_par];
+            gather(&mut s.v, &self.x, gidx);
+            key.extend([kn.res as usize as u64, count as u64]);
+            // which parameters, and what: two of one value now are not one column
+            key.extend(gidx.iter().map(|&p| p as u64));
+            key.extend(s.v.iter().map(|v| v.to_bits()));
+            let k = &blk.consts[i0 * kn.n_const..(i0 + count) * kn.n_const];
+            key.extend(k.iter().map(|v| v.to_bits()));
+        }
+        Some(key)
+    }
+
     /// Fill `s.data`: the subset's Jacobian at `z` against its columns, each value the whole
     /// system's `compute_csr` makes for that row and column.
     pub fn subset_csr(&mut self, s: &mut Subset, z: &[f64]) {
         self.apply_cols(z, &s.reads);
-        for &(b, i0, count, _, joff0) in &s.runs {
+        for (&(b, i0, count, _, joff0), moved) in s.runs.iter().zip(&s.moved) {
             let blk = &self.blocks[b];
             let kn = self.kernels[blk.kid];
             if kn.const_jac.is_some() {
@@ -1924,7 +2006,11 @@ impl System {
             gather(&mut s.v, &self.x, &blk.gidx[i0 * kn.n_par..(i0 + count) * kn.n_par]);
             let k = &blk.consts[i0 * kn.n_const..(i0 + count) * kn.n_const];
             let sz = count * kn.n_res * kn.n_par;
-            (kn.jac)(count, &s.v, k, &mut s.jdata[joff0..joff0 + sz]);
+            let j = &mut s.jdata[joff0..joff0 + sz];
+            match self.moved_jac[blk.kid] {
+                Some(jac) => jac(count, &s.v, k, moved, j),
+                None => (kn.jac)(count, &s.v, k, j),
+            }
         }
         assemble(&mut s.data, &s.jdata, &s.ent_src, &s.ent_slot, &s.ent_w);
         if self.scaled || self.row_scaled {

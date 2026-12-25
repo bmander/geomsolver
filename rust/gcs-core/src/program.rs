@@ -12,6 +12,7 @@ mod elaborate;
 mod entities;
 mod gauges;
 mod lift;
+mod ordered;
 mod planes;
 mod views;
 mod reading;
