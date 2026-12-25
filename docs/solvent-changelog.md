@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.305] Fine threads, and threads with clearance** (#904 C10). `std.threads` holds every size of
+ISO 262 from 3 mm to 64, coarse (`m36`) and fine (`m10x1_25`, a point in a pitch written `_`), and with
+each its pitch's fundamental deviations from ISO 965-1, `e`, `f` and `g`. `Thread` takes the two its
+parts are cut to, `es` for the rod and `EI` for the hole, none unless said: `es: -std.threads.m20.g`
+is a rod's of class 6g, with the clearance the class leaves it. It says the diameters to turn and
+to bore, `major` and `minor`. The grade, how far below that a part may be, is not drawn.
+
 **[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
 `clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
 deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,

@@ -1280,7 +1280,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.retaining` | DIN 471/472 rings with their ports: the rows `din471_17`, `din471_20`, `din471_25`, `din472_24`, `Ring` |
 | `std.keys` | DIN 6885-1 parallel keys with their ports, for shafts past 6 mm and up to 44: the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `Key` |
 | `std.splines` | ISO 4156 involute splines (side fit, 30° flat root) with their ports: `Spline`, `Toothed` |
-| `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, `m3` to `m30`, `bsa`, `pedal` |
+| `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, ISO 262's sizes `m3` to `m64` and their fine pitches (`m10x1_25`), each with its deviations `e`, `f` and `g`, `bsa`, `pedal` |
 | `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 50 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
 
 **Ports: parts that say how they are joined** (0.217, `docs/ports-plan.md`). A word's operand
@@ -1304,7 +1304,8 @@ fitted to (`spindle_j := {host: spindle}`). A key is seated in its shaft and its
 the hub by the same words: `k := std.keys.Key(std.keys.key6x6, d: 20mm, L: 25mm, through: 32mm)`,
 `k.seat seats_in st.seat`, `k.way grooves bore` (`bore := {host: hub}`). So is a spline: `s := std.splines.Spline(m: 1mm,
 Z: 19, d: 20mm, L: 20mm, through: 32mm, es: 0mm)`, `s.seat seats_in st.seat`, `s.way grooves bore`; and
-a thread: `t := std.threads.Thread(std.threads.m20, L: 80mm, through: 40mm, hand: 1)`,
+a thread: `t := std.threads.Thread(std.threads.m20, L: 80mm, through: 40mm, hand: 1)`, with
+`es: -std.threads.m20.g` for a rod cut 6g,
 `t.seat seats_in st.seat`, `t.way grooves bore`; and a shaft seal, `s := std.seals.LipSeal(std.seals.seal20x35x7)`, pressed into
 a housing's face by `s.seat seats_in st.seat`. `shaft_drive/drive.sv` places its seven bearings and
 rings so.
