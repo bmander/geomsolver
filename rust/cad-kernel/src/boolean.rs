@@ -2609,7 +2609,7 @@ impl<'a> Arrangement<'a> {
                         for p in ends {
                             if m.iter().any(|&q| distance(p,q) <= self.tol.on_curve()) { continue }
                             if held.iter().any(|&(ec,t)| distance(ec.point(t[0]),p) <= spread || distance(ec.point(t[1]),p) <= spread) { continue }
-                            if held.iter().any(|&(ec,t)| super::tolerant::onto_edge(ec,t,p,self.tol).is_some()) { m.push(p) }
+                            if held.iter().any(|&(ec,t)| super::tolerant::onto_edge(ec,t,p,0.,self.tol).is_some()) { m.push(p) }
                         }
                     }
                     (traced,met,true)
@@ -2713,7 +2713,7 @@ impl<'a> Arrangement<'a> {
         sol.faces()[fi].loops.iter().flatten().any(|co| {
             let e = &sol.edges()[co.edge.index()];
             let EdgeCurve::Curve(ec) = &e.curve else { return false };
-            super::tolerant::onto_edge(ec,e.t,p,self.tol).is_some()
+            super::tolerant::onto_edge(ec,e.t,p,0.,self.tol).is_some()
         })
     }
 
@@ -4875,7 +4875,13 @@ fn on_surface(c: &Curve,span: [f64;2],surface: &Surface,t: f64,tol: Tol) -> Opti
 /// the plate's `1.4e-7` higher).
 fn vertices_inside(edges: &[WEdge],cuts: &[Vec<(f64,u32)>],pool: &Pool,gone: &std::collections::BTreeSet<u32>,
     pad: f64,tol: Tol) -> (Vec<Vec<(f64,u32)>>,Vec<(u32,u32)>) {
-    let pad = pad.max(tol.on_curve());
+    // how far each vertex reaches: what it, or an edge ending at it, was measured off its faces (#976:
+    // a pocket's corner ends an edge measured 1.23e-6 off, and stands 1.42e-6 off the line a groove's
+    // wall lays along that edge. Read at `ON_CURVE` tolerances alone, 1.2e-6, the line passed the
+    // corner uncut)
+    let mut own = pool.tols.clone();
+    for e in edges { for v in e.v { let o = &mut own[v as usize]; *o = o.max(e.gap); } }
+    let pad = pad.max(tol.on_curve()).max(own.iter().copied().fold(0.,f64::max)+tol.length());
     // the vertices in order along x: an edge reads those within its box's stretch of x, not every
     // vertex (#589), each in the pool's order
     let mut along: Vec<u32> = (0..pool.pts.len() as u32).collect();
@@ -4893,7 +4899,7 @@ fn vertices_inside(edges: &[WEdge],cuts: &[Vec<(f64,u32)>],pool: &Pool,gone: &st
             if v == e.v[0] || v == e.v[1] || gone.contains(&v) || cuts[we].iter().any(|&(_,w)| w == v) { continue }
             let p = pool.pts[v as usize];
             if (0..3).any(|k| p[k] < lo[k]-pad || p[k] > hi[k]+pad) { continue }
-            match super::tolerant::onto_edge(c,e.t,p,tol) {
+            match super::tolerant::onto_edge(c,e.t,p,own[v as usize],tol) {
                 Some(super::tolerant::Onto::Stretch(t)) => cut.push((t,v)),
                 Some(super::tolerant::Onto::End(k)) => ends.push((v,e.v[k])),
                 None => {}

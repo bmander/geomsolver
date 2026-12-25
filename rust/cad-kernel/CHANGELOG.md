@@ -24,6 +24,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   ends in one edge there: it was given an end face of no area, and written
   to STEP so. A section closed in a way that is no one edge is refused by
   name.
+- A vertex cuts an edge standing as near it as the vertex's own edges were
+  measured off their faces: a pocket's corner a micrometre and a half off a
+  groove's line was passed by, and their cut refused.
 - Two walls that cross in two lines, an operand's own edge beside each,
   meet on both edges: only the first was taken for their meeting, and "a
   shell of the arrangement is kept on one side of a plane and dropped on

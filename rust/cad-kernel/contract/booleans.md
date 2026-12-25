@@ -542,6 +542,24 @@ A vertex is taken onto a given curve only within `ON_CURVE` tolerances (`points_
 meeting smoothly along their shared rail, the sine of their angle nought, took a vertex 3e-3 off
 it).
 
+## A vertex reaches an edge as far as its own edges were measured off
+
+**Gate:** `grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`,
+`grazed_walls::two_corners_a_merged_ones_gap_apart_stay_two`.
+
+**A vertex cuts an edge it stands on within `ON_CURVE` tolerances, or within what it or an edge
+ending at it was measured off and a tolerance, where that is farther** (`boolean`'s
+`vertices_inside`, `tolerant::onto_edge`, #976). An edge standing a gap off its faces ends that far
+off them, so a line laid along it on one of those faces passes its end by as much: a pocket's corner,
+its edge measured 1.23e-6 off, stood 1.42e-6 from the line a groove's wall laid there, past the 1.2e-6
+of `ON_CURVE`, and the line was not cut at it. The reach is measured, not a tolerance widened: a
+vertex whose edges stand on their faces reaches no farther than before.
+
+**It cuts an edge from that far and is never made one with an edge's end from it.** What a vertex was
+measured off says where an edge passes it, not that another vertex is this one: two corners 1.83e-6
+apart, one ending an edge measured 1.82e-6 off, were taken for one, and the two flat ends between them
+coincided (a keyed bore's rim chamfered beside a flat, geomsolver's `curved_ends`).
+
 ## A closed meeting lying within a vertex's reach all round is that vertex
 
 **Gate:** `bored_block_grown::a_bore_grown_past_its_radius_is_measured_by_its_dimple`.
