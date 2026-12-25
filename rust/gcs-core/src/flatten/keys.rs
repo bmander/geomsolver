@@ -131,6 +131,12 @@ pub(super) fn probe(solid: &str) -> String {
 
 const PROBE: &str = "#probe";
 
+/// What the `k`th name a solid's set says is known by where the solid stands in another scope
+/// than the set (`Walk::said_elsewhere`): `{solid}#name{k}`.
+pub(super) fn said_name(solid: &str, k: usize) -> String {
+    format!("{solid}#name{k}")
+}
+
 /// Whether `key` is a probe's (`probe`).
 pub(crate) fn is_probe(key: &str) -> bool {
     key.ends_with(PROBE)
