@@ -3301,8 +3301,9 @@ fn a_claim_that_holds_is_said() {
             .map(|l| l.trim().to_string()).collect::<Vec<_>>()
     };
     assert!(said("").is_empty());
+    // what holds is said with the margin proved of it
     assert_eq!(said("claim horizontal ab\nclaim vertical ab\nclaim length(36.05551275463989) ac\n"),
-               ["claim theorem: claim horizontal ab", "claim refuted: claim vertical ab",
+               ["claim theorem: claim horizontal ab — certified to 1.0e-16", "claim refuted: claim vertical ab",
                 "claim independent: claim a distance(36.0555) c"]);
     std::fs::remove_dir_all(dir).unwrap();
 }

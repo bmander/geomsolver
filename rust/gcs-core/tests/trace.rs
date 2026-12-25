@@ -20,18 +20,18 @@ use gcs_core::system::System;
 const DOC: &str = "\
 use std
 component involute(c: circle, phase: Angle, u: Angle) {
-  p := point(x: c.center.x + c.r * (cos(u + phase) + u * pi / 180 * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u * pi / 180 * cos(u + phase)))
+  p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 
 component unwind(c: circle, datum: line, phase: Angle, u: Angle) {
   t := point hint((c.center.x + c.r * cos(u + phase), c.center.y + c.r * sin(u + phase)))
-  p := point hint((c.center.x + c.r * (cos(u + phase) + 3 * u * pi / 180 * sin(u + phase)), c.center.y + c.r * (sin(u + phase) - 3 * u * pi / 180 * cos(u + phase))))
+  p := point hint((c.center.x + c.r * (cos(u + phase) + 3 * u / 1rad * sin(u + phase)), c.center.y + c.r * (sin(u + phase) - 3 * u / 1rad * cos(u + phase))))
   rad := line(c.center, t)
   s := line(t, p)
   t coincident c
   rad perpendicular s
   datum angle(u + phase) rad
-  t distance(c.r * u * pi / 180) p
+  t distance(c.r * u / 1rad) p
 }
 
 in std.front {
@@ -154,7 +154,7 @@ component wander(c: circle, u: Angle) {
   t := point
   p := point
   t coincident c
-  t distance(c.r * u * pi / 180) p
+  t distance(c.r * u / 1rad) p
 }
 in std.front {
 o := point hint((0, 0))
@@ -317,7 +317,7 @@ component involute(c: circle, datum: line, phase: Angle, u: Angle) {
   t coincident c
   datum angle(u + phase) rad
   rad perpendicular s
-  p distance(-(c.r * u * pi / 180)) rad
+  p distance(-(c.r * u / 1rad)) rad
   ccw(datum.p1, datum.p2, t)
 }
 
@@ -404,14 +404,14 @@ fn the_march_carries_a_branch_past_bad_seeds() {
     let src = "\
 use std
 component limp(c: circle, datum: line, phase: Angle, u: Angle) {
-  t := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30), c.center.y + c.r * sin(u + phase) * max(0, 1 - u / 30)))
-  p := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30), c.center.y + c.r * (sin(u + phase) - u * pi / 90) * max(0, 1 - u / 30)))
+  t := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30deg), c.center.y + c.r * sin(u + phase) * max(0, 1 - u / 30deg)))
+  p := point hint((c.center.x + c.r * cos(u + phase) * max(0, 1 - u / 30deg), c.center.y + c.r * (sin(u + phase) - 2 * u / 1rad) * max(0, 1 - u / 30deg)))
   rad := line(c.center, t)
   s := line(t, p)
   t coincident c
   rad perpendicular s
   datum angle(u + phase) rad
-  t distance(c.r * u * pi / 180) p
+  t distance(c.r * u / 1rad) p
 }
 
 in std.front {
@@ -453,8 +453,8 @@ fn a_malformed_flat_is_nan_not_a_curve() {
 #[test]
 fn an_overconstrained_block_is_refused() {
     let doc = DOC.replace(
-        "  t distance(c.r * u * pi / 180) p",
-        "  t distance(c.r * u * pi / 180) p\n  p coincident datum",
+        "  t distance(c.r * u / 1rad) p",
+        "  t distance(c.r * u / 1rad) p\n  p coincident datum",
     );
     let (prog, errs) = parse(&doc);
     assert!(errs.is_empty());
@@ -477,7 +477,7 @@ component dot(c: circle, u: Angle) {
   p := point hint((1, 1))
   k := circle(center: p) hint(r: 2)
   p coincident c.center
-  radius(5 + u) k
+  radius(5mm + u * 1mm / 1deg) k
 }
 in std.front {
 o := point hint((3, -2))
@@ -579,9 +579,9 @@ fn a_geometric_seeds_mistakes_are_named() {
         ("p := point\n  q := point\n  l := line(p, q) hint(at: c)\n  p coincident c.center\n  q coincident c.center",
          "only a point takes a geometric seed"),
         ("p := point hint(at: zzz)\n  p coincident c.center", "no such entity"),
-        // a point may only seed at one already declared: names enter scope in order
-        ("p := point hint(at: q)\n  q := point\n  p coincident c.center\n  q coincident c.center",
-         "no such entity: `q`"),
+        // two points each seeded at the other start nowhere
+        ("p := point hint(at: q)\n  q := point hint(at: p)\n  p coincident c.center\n  q coincident c.center",
+         "no such entity: `p`"),
     ];
     for (body, want) in cases {
         let src = format!(
@@ -598,6 +598,23 @@ fn a_geometric_seeds_mistakes_are_named() {
             e.errors().map(|d| &d.message).collect::<Vec<_>>()
         );
     }
+}
+
+/// A traced point may start at one written below it (P2, #61; refused through 0.277), as a drawn
+/// one may.
+#[test]
+fn a_geometric_seed_may_name_a_point_below_it() {
+    let [p, q] = ["  p := point hint(at: q)\n", "  q := point hint((3, 4))\n"];
+    let at = |body: String| {
+        let e = crate::common::linked::build(&format!(
+            "use std\ncomponent b(c: circle, u: Angle) {{\n{body}  p coincident c\n  \
+             c.center level(right) p\n  q coincident c.center\n}}\nin std.front {{\n\
+             o := point hint((0, 0))\nbase := circle(center: o) hint(r: 5)\n}}\n\
+             w := trace(b(base).p over u in (0deg, 1deg))\n"));
+        assert!(e.ok(), "{:?}", e.diags);
+        format!("{:?}", e.sketch.curves[0])
+    };
+    assert_eq!(at(format!("{p}{q}")), at(format!("{q}{p}")));
 }
 
 /// Outside a trace block the geometric form means the same place it means inside one (§6.4):

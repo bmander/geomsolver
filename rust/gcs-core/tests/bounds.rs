@@ -101,7 +101,7 @@ fn a_bound_no_root_keeps_fails_the_solve() {
     let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
     assert_eq!(d.bounds_violated.len(), 1);
     let c = e.sketch.constraint(d.bounds_violated[0]).expect("the bound");
-    let said = gcs_core::io::describe_with(c, &|r| e.map.name_of(r).cloned());
+    let said = gcs_core::io::describe_with(c, e.map.word_of(c.id), &|r| e.map.name_of(r).cloned());
     assert_eq!(said, "a distance(>= 10, along: up) p");
     let mut e = solved(&format!("{CROSSING}a distance(>= 4, along: up) p\n"));
     let d = diagnose(&mut e.sketch, DiagnoseOptions::default());

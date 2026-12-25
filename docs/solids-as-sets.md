@@ -90,8 +90,8 @@ regression of one document is `sized_conrod.sv`, 558.8 → 575.0 s (+2.9%), and 
 `engine/conrod.sv`, 90.2 → 80.2 s; none is attributable to the rewrite beyond that spread. A set
 written by hand that says a prism, a drafted prism, a revolution about a line or a prism through
 everything is read by the flattener as the word is (#744), so it adds nothing to the solve either;
-one only the elaborator recognises (a turn under a frame's motion, a number reading a formal under
-arithmetic) adds the region solid's probe point (three fixed parameters) and is recognised from
+one only the elaborator recognises (a turn under a frame's motion, a number of the set's own body,
+`lo := -t`, a family saying another word's set, ordinates along an axis held in space) adds the region solid's probe point (three fixed parameters) and is recognised from
 its terms (`solid/defined.rs`). `tests/solids_as_sets.rs` holds each to the word's bytes. No
 document of the corpus writes such a set by hand, so #744 leaves the comparison above as it was.
 
@@ -121,8 +121,10 @@ What it changed beside: a face family's set may be given a name of its own, as e
 - **Sketching on what a motion sweeps** is still E040, and so is a plane on a
   face family's wall: the carriers a drawn point or plane stands on are written for a prism's caps
   and straight sides, drafted or not, and its round ones (#162), for what a revolution's line, circle or arc sweeps and a partial turn's ends (#373),
-  and for a face family's caps, a point alone on its walls (#243), on a prism's sides over a spline (#737) and
-  on what a spline sweeps (#373) (`flatten/faces.rs`). It is now said as the evaluator's limit, not a rule
+  for a prism's sides over a spline and what a spline sweeps about an axis (#373, #737, #162), and
+  for a
+  face family's caps, a point alone on its walls (#243) (`flatten/faces.rs`). It is now said as the
+  evaluator's limit, not a rule
   of the language.
 - **A union of regions** (`outside` of what is outside several) is read point by point; the
   meridian fold takes no complement yet, so two coaxial balls' union is not exported exactly.

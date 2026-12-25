@@ -338,6 +338,16 @@ pub struct Scratch {
 }
 
 impl Scratch {
+    /// Forget the pose remembered under `key`.
+    pub(crate) fn forget_one(&mut self, key: (usize, usize)) {
+        self.seen.remove(&key);
+    }
+
+    /// Forget every pose remembered.
+    pub(crate) fn forget(&mut self) {
+        self.seen.clear();
+    }
+
     pub fn new() -> Scratch {
         Scratch {
             ts: tape::Scratch::new(),
@@ -723,12 +733,12 @@ fn march(v: &View, s: &mut Scratch, outer: &[f64], from: f64, to: f64, keep_goin
 /// This is the cold form, which starts from the home however often it is called.  A caller that
 /// names a contact (`eval_at`) gets the same walk with a branch it already holds carried into it.
 pub fn eval_flat(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch) -> Val {
-    eval_at(flat, outer, anchor, None, 1, s)
+    eval_at(flat, outer, anchor, None, false, 1, s)
 }
 
 /// `eval_flat`, with the orders in `u` worked out to `need` (`Val::orders`).
 pub fn eval_flat_to(flat: &[f64], outer: &[f64], anchor: Anchor, need: u8, s: &mut Scratch) -> Val {
-    eval_at(flat, outer, anchor, None, need, s)
+    eval_at(flat, outer, anchor, None, false, need, s)
 }
 
 /// `key` is where this contact's constants live: it both *resumes* from the pose remembered
@@ -742,11 +752,16 @@ pub fn eval_flat_to(flat: &[f64], outer: &[f64], anchor: Anchor, need: u8, s: &m
 /// step, for answers a hair from the ones beside them.  What it must not do is take the *hair*
 /// on trust, so `continues` checks the step against the tangent it was predicted by, and
 /// anything that fails falls back to the home and the full march below.
+///
+/// `marched` leaves out the solve from the seeds at the target: the answer is then on the branch the
+/// curve is drawn on, whatever the block's predicates say (`tool`).
+#[allow(clippy::too_many_arguments)]
 fn eval_at(
     flat: &[f64],
     outer: &[f64],
     anchor: Anchor,
     key: Option<(usize, usize)>,
+    marched: bool,
     need: u8,
     s: &mut Scratch,
 ) -> Val {
@@ -769,7 +784,7 @@ fn eval_at(
             }
         }
     }
-    if v.preds.is_empty() {
+    if v.preds.is_empty() && !marched {
         refresh(&v, s, u, outer);
         seed(&v, s);
         if newton(&v, s) {
@@ -1205,8 +1220,30 @@ pub fn kernel_eval_to(consts: &[f64], u: f64, theta_cols: &[f64], need: u8) -> V
                 return seen.val;
             }
         }
-        eval_at(flat, outer, Anchor { u: anchor_u, pose }, Some(key), need, s)
+        eval_at(flat, outer, Anchor { u: anchor_u, pose }, Some(key), false, need, s)
     })
+}
+
+/// **A traced curve as a tool cutting a profile** (#70, `generate::Tool::Traced`): its point and its
+/// first three derivatives at `outer[0]`, exact, or `None` where it has none there.  `flat` is the
+/// block and its tail (`Sketch::trace_tail`), as a contact on the curve carries them.  What was
+/// answered last under `key` is carried on from — a profile's root is looked for step by step — and
+/// anything further off is marched to from the home, as the curve is drawn (`sweep`).
+pub(crate) fn tool(flat: &[f64], outer: &[f64], home: f64, has_pose: bool, key: (usize, usize), s: &mut Scratch)
+    -> Option<[[f64; 4]; 2]>
+{
+    let v = view(flat)?;
+    let tail = &flat[flat.len().checked_sub(v.n_q)?..];
+    let val = if !v.rates.is_empty() {
+        rate_val(flat, &v, outer, home, Some((*tail.first()?, *tail.get(1)?)), 3, false, false).0
+    } else {
+        match s.seen.get(&key) {
+            Some(seen) if seen.outer == outer && seen.val.orders >= 3 => seen.val,
+            _ => eval_at(flat, outer, Anchor { u: home, pose: has_pose.then_some(tail) }, Some(key), true, 3, s),
+        }
+    };
+    (val.ok && val.orders >= 3).then(|| [[val.x, val.dx[0], val.d2[0], val.d3[0]],
+                                         [val.y, val.dy[0], val.d2[1], val.d3[1]]])
 }
 
 /// A contact's constants, read once for both entries: `[anchor u, n_values, values…, has_pose,

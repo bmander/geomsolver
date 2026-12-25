@@ -137,9 +137,8 @@ pub fn compile_objects<'a>(
             if !r.success { return Err(fail(format!("did not solve: {}", r.message))) }
             // a swept object drawn from its exact surface where one builds, as the page draws it
             crate::brep::export::supply_exact(&e.sketch);
-            let refused = crate::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
-            if let Some(d) = refused.into_iter()
-                .find(|d| d.severity() == crate::program::Severity::Error) {
+            let refused = crate::program::solid_errors(&e.sketch, &e.map, &e.program);
+            if let Some(d) = refused.into_iter().next() {
                 return Err(fail(d.message));
             }
             if let Some(at) = &m.at {

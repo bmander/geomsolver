@@ -91,7 +91,7 @@ impl Sketch {
                 MotionDef::Inverse {of} | MotionDef::Driven {of,..} =>
                     vec![EntRef::new(EntKind::Motion,of as usize)],
                 MotionDef::Joint {axis,..} => vec![EntRef::new(EntKind::Axis,axis as usize)],
-                MotionDef::Guided {guide,..} => vec![guide],
+                MotionDef::Guided {ref guide,..} => guide.links.clone(),
                 MotionDef::Followed {frame,..} => vec![EntRef::frame(frame as usize)],
             };
             kids.extend(self.frames.iter().enumerate()
@@ -128,8 +128,10 @@ impl Sketch {
                         v.push(EntRef::face(*face as usize));
                         v.push(*axis);
                     }
-                    // a body a file gives is made of nothing in the drawing
-                    SolidDef::Body { .. } | SolidDef::Mirrored { .. } | SolidDef::Given(_) => {}
+                    SolidDef::Body { .. } | SolidDef::Mirrored { .. } => {}
+                    // a body a file gives is made of nothing in the drawing but the frame it
+                    // stands in, which it rides on; a ring's centre turns it and carries nothing
+                    SolidDef::Given(_, at) => v.extend(at.frame.map(|f| EntRef::frame(f as usize))),
                     SolidDef::Region { probe, terms } => {
                         v.push(EntRef::point(*probe as usize));
                         v.extend(terms.iter().flat_map(|t| t.shape.entities()));

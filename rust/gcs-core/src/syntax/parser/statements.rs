@@ -1260,9 +1260,14 @@ impl<'a> P<'a> {
         let mut annotations = crate::semantics::Annotations::default();
         let mut marked = false;
         loop {
+            // the retired modifier is said and stepped over, so what it stood before is read
+            if self.peek_word("centerline") && self.word_at(self.i + 1).is_some() {
+                self.fail(words::CENTERLINE);
+                self.i += 1;
+                continue;
+            }
             let slot = if self.peek_word("private") { &mut annotations.private }
                 else if self.peek_word("construction") { &mut annotations.roles.construction }
-                else if self.peek_word("centerline") { &mut annotations.roles.centerline }
                 else { break };
             if *slot { self.fail("a geometry modifier may be stated only once"); return None; }
             *slot = true;
@@ -1279,8 +1284,7 @@ impl<'a> P<'a> {
         while let Some(word) = self.modifier_past_name() {
             let slot = match word.as_str() {
                 "private" => &mut annotations.private,
-                "construction" => &mut annotations.roles.construction,
-                _ => &mut annotations.roles.centerline,
+                _ => &mut annotations.roles.construction,
             };
             *slot = true;
             marked = true;
@@ -1328,6 +1332,11 @@ impl<'a> P<'a> {
         let name = self.word_at(self.i)?.to_string();
         if self.t.get(self.i + 1).map(|(t, _)| t) != Some(&Tok::Define) {
             return None;
+        }
+        if self.word_at(self.i + 2) == Some("centerline") && self.word_at(self.i + 3).is_some() {
+            let (_, span) = self.t.remove(self.i + 2);
+            self.t[self.i + 1].1.hi = span.hi;
+            self.errs.push(SynErr { span, message: words::CENTERLINE.into() });
         }
         let word = self.word_at(self.i + 2).filter(|w| words::QUALIFIERS.contains(w))?.to_string();
         let (_, span) = self.t.remove(self.i + 2);
@@ -1492,9 +1501,11 @@ impl<'a> P<'a> {
         self.no_open_joint(joint, "an `in` block");
         let close = self.t.get(self.i.wrapping_sub(1)).map(|(_, s)| *s).unwrap_or_default();
         stamp_frame(&mut body, &plane, &mut self.errs);
+        let block = InBlock { plane, header, close, declares };
+        self.frames.push(block.clone());
         // recorded only where a deletion could reach it: a nested block is already an error
         if !nested {
-            self.in_blocks.push(InBlock { plane, header, close, declares });
+            self.in_blocks.push(block);
         }
         out.extend(body);
         Some(())
@@ -1714,7 +1725,7 @@ impl<'a> P<'a> {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         })
     }
 

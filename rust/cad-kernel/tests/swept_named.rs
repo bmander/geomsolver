@@ -32,15 +32,15 @@ fn cut(beta: f64) -> Fitted {
         Seg {curve:Curve::Line {p:a,d:d.map(|x| x/l)},t:[0.,l],source:0}
     }).collect();
     let program = [PlanarStep::Slide {direction:[0.,1.],advance:2.*PI*rp},PlanarStep::Turn {centre:[0.,0.],ratio:1.},PlanarStep::Relative];
-    let inside = |ps: &[V]| Ok(ps.iter().map(|p| p[0].hypot(p[1]) < rp+0.8 && p[2].abs() < 2.).collect());
+    let near = |p: V| (p[0].hypot(p[1])-rp-0.8).max(p[2].abs()-2.);
     let say = Say {stage:&|_| {},mark:&|_| {}};
     // (a cutter's tag of a prism's side: its loop, from one, over its step)
     let side = |tag: u32| if tag >> 31 == 1 { String::new() } else { format!("side {}",tag & 0xffff) };
     if beta == 0. {
-        sheet("space",&[walk],&[vec![true;4]],[-4.,4.],world,&program,[-60.,60.],&inside,None,&side,&say)
+        sheet("space",&[walk],&[vec![true;4]],[-4.,4.],world,&program,[-60.,60.],&near,None,&side,&say)
     } else {
         let read = Screwed::read(&[walk],normal.z,[-8.,8.],world,&program).expect("a rack's screw");
-        screwed("space",&read,[-60.,60.],&inside,None,&side,&say)
+        screwed("space",&read,[-60.,60.],&near,None,&side,&say)
     }.unwrap_or_else(|why| panic!("{}",why.message))
 }
 

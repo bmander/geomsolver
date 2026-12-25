@@ -1,6 +1,6 @@
 //! **A walk's seeds carry across its fillets** (#338): where a walk of steps (#330) turns through
-//! an arc touching the run before it and the run after it, `step(dv: a) (ab := line) -> tangent ->
-//! radius(r) (f := arc(…)) -> tangent -> step(u: s) (cd := line)` or a corner round's
+//! an arc touching the run before it and the run after it, `step(dv: a) (ab := line) -> tangent
+//! radius(r) (f := arc(…)) -> tangent step(u: s) (cd := line)` or a corner round's
 //! `-> round(r: r) step(u: s) (cd := line)`, the arc's far end follows from what is stated: where
 //! the run before it ends and which way that run goes, the radius, the arc's turn, and which way
 //! the run after it goes, which its step says.  So the end, the centre and the radius start
@@ -161,7 +161,7 @@ pub(super) fn bends(sk: &Sketch, steps: &[usize], scattered: &BTreeSet<usize>,
     let mut touching: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for c in &sk.constraints {
         if c.claim || !matches!(c.kind, CKind::TangentArcLine | CKind::TangentLineCircleAt
-            | CKind::TangentLineCircle | CKind::TangentCircleAt) {
+            | CKind::TangentLineCircle | CKind::TangentCircleAt | CKind::RunsOn) {
             continue;
         }
         let of = |kind: EntKind| c.args.iter().find_map(|a| match a {
@@ -232,6 +232,11 @@ fn run_of(sk: &Sketch, steps: &[usize], start: usize, end: usize) -> Option<Alon
 }
 
 impl Bend {
+    /// The point the walk reaches it at.
+    pub(super) fn start(&self) -> usize {
+        self.start
+    }
+
     /// The end, the centre and the radius put where the walk so far has them.
     pub(super) fn place(&self, sk: &mut Sketch, seeds: &Seeds<'_>, scattered: &BTreeSet<usize>) {
         let (far, s) = (sk.point_xy(sk.lines[self.from].p1 as usize), sk.point_xy(self.start));
