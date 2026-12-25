@@ -344,7 +344,7 @@ radius(150) osc
     let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
     assert_eq!((d.dof, d.status), (0, State::Well), "the crank runs with `t`");
     // one unknown, owned by both contacts
-    let s = e.sketch.shared["s"].param;
+    let s = e.sketch.free_vars["s"];
     let owners = e.sketch.constraints.iter().filter(|c| c.owns(s)).count();
     assert_eq!(owners, 2);
     // the reference: the rod at which the stride's bottom bends at 150, by bisection — the

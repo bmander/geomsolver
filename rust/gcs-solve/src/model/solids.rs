@@ -90,6 +90,14 @@ impl SolidRequirement {
             Self::Fits { gap } | Self::Clear { gap } => Some(gap),
         }
     }
+    /// The gap of a clearance below none (`clear(-0.03mm)`, #539): how near the first solid may
+    /// stand to the second, its distance negative inside it.
+    pub fn pressed(&self) -> Option<f64> {
+        match self {
+            Self::Clear { gap } if gap.value() < 0.0 => Some(gap.value()),
+            _ => None,
+        }
+    }
     /// Checked adapter for callers of the former word/gap API.
     pub(crate) fn from_word(word: crate::constraints::SolidWord, gap: f64) -> Result<Self, String> {
         use crate::constraints::SolidWord as W;

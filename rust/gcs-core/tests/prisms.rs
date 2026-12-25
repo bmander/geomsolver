@@ -185,6 +185,74 @@ fn a_sheet_pulled_answers_to_rounding() {
     }
 }
 
+/// **A stress at a point is a component of the plane's** (#510): in the pulled sheet `σ` along
+/// the pull, nothing across it in the plane, half of `σ` at 45° — at a corner and at a point drawn
+/// inside, to 1e-9 — and across the sheet nothing in plane stress and `νσ` in plane strain, whose
+/// length is held.  Pushed, it is negative.  A point inside that several requirements name is one
+/// node: a second naming once left the region unmeshed.
+#[test]
+fn a_stress_at_a_point_is_a_component_of_the_planes() {
+    let tilted = "tilted := axis\nfix(dir == (1, 0, 1), origin == (0, 0, 0)) tilted\nscenario";
+    let claims: String = ["k", "q"].iter().flat_map(|p| {
+        ["std.x", "std.z", "tilted", "std.y"]
+            .map(|d| format!("  claim stress({p}, along: {d}) >= -1GPa\n"))
+    }).collect();
+    let (s, nu) = (40e3, 0.3);
+    for (plane, across) in [("stress", 0.0), ("strain", nu * s)] {
+        for sign in [1.0, -1.0] {
+            let src = sheet(plane, &claims).replace("scenario", tilted);
+            let src = if sign < 0.0 { src.replace("right -sigma", "right sigma") } else { src };
+            let (got, words) = answers(&crate::common::text::solved(&src));
+            assert!(words.is_empty(), "{words:?}");
+            for (k, g) in got.iter().enumerate() {
+                let want = sign * [s, 0.0, 0.5 * s, across][k % 4];
+                let v = *g.3.as_ref().unwrap();
+                assert!((v - want).abs() <= 1e-9 * s, "{plane}: answer {k} is {v}, not {want}");
+            }
+        }
+    }
+}
+
+/// **A factor of safety is the material's criterion** (#510): a sheet pulled, pushed and sheared
+/// (pulled along it and pushed across alike) reads each criterion's closed form to 1e-9, `safety`
+/// written the same.  Mohr's reads a push three and a half times as kindly as the pull von Mises
+/// judges alike.  A strength the material does not state is named, and the criterion reading it.
+#[test]
+fn a_sheets_safety_is_its_materials_criterion() {
+    let (s, y, t, c) = (40.0f64, 250.0f64, 200.0f64, 700.0f64);
+    let read = |fails: &str, right: &str, top: Option<&str>| {
+        let extra = top.map_or(String::new(), |p| format!("  pressure plate.top {p}\n"))
+            + "  claim safety(plate) >= 0.1\n";
+        let src = sheet("stress", &extra)
+            .replace("yield: 250MPa", fails)
+            .replace("pinned o along: std.z", "pinned plate.low along: std.z")
+            .replace("plate.right -sigma", &format!("plate.right {right}"));
+        let (got, words) = answers(&crate::common::text::solved(&src));
+        assert!(words.is_empty(), "{words:?}");
+        got[0].3.clone()
+    };
+    let mohr = "tension: 200MPa, compression: 700MPa, fails: mohr";
+    let cases = [
+        ("yield: 250MPa", [y / s, y / s, y / (3f64.sqrt() * s)]),
+        ("yield: 250MPa, fails: vonmises", [y / s, y / s, y / (3f64.sqrt() * s)]),
+        ("yield: 250MPa, fails: tresca", [y / s, y / s, y / (2.0 * s)]),
+        (mohr, [t / s, c / s, 1.0 / (s / t + s / c)]),
+    ];
+    for (fails, want) in cases {
+        let loads = [("-sigma", None), ("sigma", None), ("-sigma", Some("sigma"))];
+        for ((right, top), want) in loads.into_iter().zip(want) {
+            let got = read(fails, right, top).unwrap();
+            assert!((got - want).abs() <= 1e-9 * want, "{fails} under {right}: {got}, {want}");
+        }
+    }
+    let why = read("yield: 250MPa, fails: mohr", "-sigma", None).unwrap_err();
+    assert!(why.contains("states no `tension`, and `mohr` reads it"), "{why}");
+    let why = read("tension: 200MPa, fails: mohr", "-sigma", None).unwrap_err();
+    assert!(why.contains("states no `compression`"), "{why}");
+    let why = read("tension: 200MPa, fails: tresca", "-sigma", None).unwrap_err();
+    assert!(why.contains("states no `yield`, and `tresca` reads it"), "{why}");
+}
+
 /// **What has no answer says why** (#510 S2): a sheet its supports leave free to slide (said
 /// once, in the solver's words, as the scenario's word), a material that states no `nu`, a
 /// buckling load (a plate buckles out of its plane), a load across the plane, and a factor of
@@ -239,12 +307,17 @@ scenario hang {
   load g 100N along: std.x
   claim safety(ell) >= 1
   claim deflection(g, along: std.x) >= 0mm
+  claim stress(d, along: std.z) >= -1GPa
+  claim stress(a, along: std.z) >= -1GPa
 }
 ";
     let e = crate::common::text::solved(l);
     let (got, words) = answers(&e);
     assert!(got[0].3.as_ref().unwrap_err().contains("round it"), "{got:?}");
     assert!(got[1].3.as_ref().is_ok_and(|&v| v > 0.0), "{got:?}");
+    // a stress is unbounded at the corner alone: a point off it answers
+    assert!(got[2].3.as_ref().unwrap_err().contains("round it"), "{got:?}");
+    assert!(got[3].3.is_ok(), "{got:?}");
     assert!(words.is_empty(), "the answer says it, not a word: {words:?}");
 }
 
@@ -485,4 +558,33 @@ fn a_regions_mesh_is_made_again_where_it_folds() {
     assert!(solve(&mut sk, SolveOpts::default()).success);
     let r = radius(&sk);
     assert!((r - 19.2259).abs() < 5e-3 * 19.2259, "the hole is {r}");
+}
+
+/// **The error estimated beside a stress covers it** (#510): Kirsch's plate pushed, its material
+/// failing by `vonmises` and by `mohr`, read against a mesh a quarter as coarse, where it has
+/// converged.  By `mohr` it fails at the hole's pole, where the stress is a third of the peak;
+/// there the answer once stood 2.4% off with 0.6% estimated, the ring about the hole meshed no
+/// finer at a reading's size than at twice it (`GRADE`).  Each reading is within 0.5%, and its
+/// error under what is estimated.
+#[test]
+fn a_concentrations_estimate_covers_its_error() {
+    let src = CASES.iter().find(|c| c.name == "kirsch").unwrap().src;
+    let head = &src[..src.find("\nscenario ").unwrap()];
+    for states in ["yield: 250MPa", "tension: 200MPa, compression: 700MPa, fails: mohr"] {
+        let e = crate::common::read(&format!("{}\nscenario push {{\n  plane stress plate\n  \
+            pinned plate.cut_x along: std.z\n  pinned plate.cut_y along: std.x\n  \
+            pinned m along: std.y\n  pressure plate.pulled sigma\n  \
+            claim safety(plate) >= 1\n  claim stress(m, along: std.z) <= 1GPa\n  \
+            claim stress(s, along: std.x) <= 1GPa\n}}\n", head.replace("yield: 250MPa", states)));
+        let sc = &e.scenarios[0].scenario;
+        let (_, read) = gcs_core::diagnose::analysis::scenario_read(&e.sketch, sc);
+        let fine = gcs_core::prisms::read_at(&e.sketch, sc, 0.25);
+        for (k, r) in sc.requirements.iter().enumerate() {
+            let of = |a: &Option<Result<f64, String>>| a.clone().unwrap().unwrap();
+            let (v, w, error) = (of(&read.answers[k]), of(&fine.answers[k]),
+                                 read.errors[k].unwrap());
+            assert!((v - w).abs() <= error, "{states}, {:?}: {v} ± {error}, {w}", r.output);
+            assert!((v - w).abs() <= 5e-3 * w.abs(), "{states}, {:?}: {v}, {w}", r.output);
+        }
+    }
 }
