@@ -1443,8 +1443,8 @@ NAME := trace(Component(ARGS).POINT over FORMAL in (A, B))  an instance written 
   drawing itself goes as the drawing runs over `t` (1.6), over the parameter's interval or a
   stretch of it (`over t in (30deg, 90deg)`), ending where the drawing stops at a singular
   instant. It is a curve of the point's view; a point in space is traced in space, drawn in the
-  workspace and in no view, and held to by nothing yet. A relation holds to a view's trace
-  as to any curve, and a number that does not run with `t` solves through it: the
+  workspace and in no view, and held to as any curve in space is (`y coincident(t == 90deg) path`,
+  `path tangent(at: y) w`). A relation holds to a view's trace as to any curve, and a number that does not run with `t` solves through it: the
   drawing gives the leg `theta: t`, leaves its rod `h` unbound, and `path tangent ground` solves
   the rod (`stride.sv`, `jansen.sv`, `peaucellier.sv`, `dwell.sv`). What moves with `t` must
   place the traced point: a coordinate of it left free is E061, so declare the number to solve

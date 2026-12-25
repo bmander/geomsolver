@@ -722,8 +722,20 @@ where a rule came from.
     (`entities::drawn_in_planes`): `Sketch::followed_world` is where the drawing puts it at
     `CURVE_STEPS` instants, in the world (`Caches::traced3`, against the march by identity and
     the stretch), drawn by
-    `overview::scene3d` and in no view (`followed_points` reads none); held to by nothing yet
-    (`followed::lower`).
+    `overview::scene3d` and in no view (`followed_points` reads none).
+  - **Held to in space** ([0.329]): a relation naming one lowers it to a **traced body**
+    (`followed::lower`'s `space`), the same block a planar one's locus is made of — the rows that
+    move with `t`, the free values their columns — over whatever unknowns move, a point's lift
+    among them.  The body is a `TracedE` whose one argument is the followed curve and whose `pose`
+    is those unknowns; the name reads it, so its contacts are a curve in space's (a point, in space
+    or in a plane, a line tangent, a rate) and it is drawn once, by the march's points
+    (`overview::traced_polyline`).  **It is carried from where the drawing stands**
+    (`traced::Body::posed`, `View::carried`): solved at the home from the pose, both read off the
+    sheet at every compile (`traced::consts_of`), and stepped to a place along its tangent, each
+    correction judged one of the same branch's or the step halved — never solved from seeds, since
+    the drawing is what picks the branch.  The last few readings are kept against every number they
+    read, so a Jacobian marches nothing its residual did.  A graft carries it unlowered, as a
+    planar one's.
   - **Gate**: `tests/followed_frames.rs` — a frame on a four-bar's coupler carrying the coupler's
     midpoint along the closed form (1e-8) and its direction with the coupler's, its rate against a
     difference (1e-5); `MotionBounds` holding every sampled pose of 24 stretches and the speed
@@ -731,12 +743,15 @@ where a rule came from.
     distance against the closed form's (1e-6), cut from a plate; a ball placed at 90°; a roller on
     the coupler, its envelope square to the coupler curve at its radius and on the near side of
     the instant centre (1e-6); an RSSR's coupler midpoint traced in space against its closed form
-    (1e-8), drawn in the scene; the refusals.
+    (1e-8), drawn in the scene; a point held to it at an instant and at every station of the march,
+    the body's place and rate at each degree of the turn, a line tangent to it, where it crosses a
+    plane, and the coupler's length solved through it, their Jacobians against differences; the
+    refusals.
   - **Not built**: a frame the drawing moves read by a relation the solve holds, a roll through a
     body under one (the whole roll, `solid({ p | some t: p in tool at(under: f) t })` cut from a
     body,
-    reads the roll about 0), a frame riding on one, a
-    trace in space held to, and a meshing on one.
+    reads the roll about 0), a frame riding on one, and a
+    meshing on one.
 - **A profile in the plane generated under a drive** (#398 G, [0.155], `generate::Drive`): a
   turn or a slide in a planar envelope's motion whose frame's value reads a declared parameter
   stands at the law's value of the roll, so a cam is cut from its law.

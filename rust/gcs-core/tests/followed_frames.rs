@@ -373,3 +373,117 @@ fn a_spatial_linkages_trace_is_its_closed_form() {
     assert!(scene.iter().any(|it| it.of.is_some_and(|o| o.kind == EntKind::Curve && o.i() == i)
         && it.pts.len() == pts.len()));
 }
+
+/// The traced body the point of `rssr` is held to through.
+fn body(e: &Elaborated) -> usize {
+    e.map.ent_named("path").filter(|p| p.kind == EntKind::Traced).expect("lowered").i()
+}
+
+/// **The trace the solve holds to is the closed form's at every instant**, read from the drawing's
+/// pose at home and carried: 1e-8 round the whole turn, its rate the closed form's to a
+/// difference.  A point held on it at 200° stands there, and stays as the drawing is followed.
+#[test]
+fn a_point_held_to_a_trace_in_space_is_the_closed_forms() {
+    use gcs_core::traced::{reading, Need};
+    let e = solved(&(rssr() + "y := point hint((10, 10, 20))\ny coincident(t == 200deg) path\n"));
+    let i = body(&e);
+    let mut near = None;
+    let mut at200 = [0.0; 3];
+    for t in 0..=360 {
+        let (want, phi) = coupler_mid(t as f64, near);
+        near = Some(phi);
+        let got = reading(&e.sketch, i, [t as f64, 0.0], Need::Tangent).expect("read");
+        assert!(gcs_core::space::distance(got.position, want) < 1e-8, "at {t}: {got:?} {want:?}");
+        let h = 1e-4;
+        let (a, b) = (coupler_mid(t as f64 - h, near).0, coupler_mid(t as f64 + h, near).0);
+        for k in 0..3 {
+            assert!((got.d[0][k] - (b[k] - a[k]) / (2.0 * h)).abs() < 1e-6, "rate at {t}");
+        }
+        if t == 200 {
+            at200 = want;
+        }
+    }
+    let y = e.map.ent_named("y").unwrap().i();
+    assert!(gcs_core::space::distance(e.sketch.lifted(y), at200) < 1e-8);
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    let f = gcs_core::follow::followed(&e.sketch, "t");
+    let f = f.as_ref().as_ref().expect("followed");
+    assert!(f.singular.is_none() && f.reached() == 360.0);
+    let mut sk = e.sketch.clone();
+    for s in f.stations.iter().step_by(9) {
+        sk.set_x(&s.x);
+        assert!(gcs_core::space::distance(sk.lifted(y), at200) < 1e-7, "at {}", s.at);
+    }
+    // drawn once, as the trace: the curve it was written as is not drawn beside it
+    let drawn = gcs_core::overview::scene3d(&e.sketch, 1.0).iter()
+        .filter(|it| it.of.is_some_and(|x| x.kind == EntKind::Curve
+            || x == gcs_core::model::EntRef::new(EntKind::Traced, i))).count();
+    assert_eq!(drawn, 1);
+}
+
+/// **A number of the linkage solves through its trace in space**: the coupler's length, left
+/// unknown, so the midpoint passes the place the linkage of 55 passes at 90°, on one coordinate.
+#[test]
+fn a_coupler_solves_through_a_trace_in_space() {
+    let want = coupler_at_90();
+    let src = rssr().replace("param t: Angle", "param l: Length hint(54)\nparam t: Angle")
+        .replace(&format!("b distance({L2}) c"), "b distance(l) c");
+    let src = src + &format!("y := point hint(({}, {}, {}))\ny coincident(t == 90deg) path\n\
+                              fix(z == {}) y\n", want[0], want[1], want[2], want[2]);
+    let mut e = solved(&src);
+    let l = e.sketch.params[e.sketch.free_vars["l"] as usize].value;
+    assert!((l - L2).abs() < 1e-7, "the coupler solved to {l}");
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    assert_eq!(d.dof, 0);
+}
+
+fn coupler_at_90() -> [f64; 3] {
+    let mut near = None;
+    let mut at = [0.0; 3];
+    for t in 0..=90 {
+        let (p, phi) = coupler_mid(t as f64, near);
+        (at, near) = (p, Some(phi));
+    }
+    at
+}
+
+/// **Where a trace in space crosses a plane is solved**: a point drawn in the plane and held on
+/// the trace, the instant its own.
+#[test]
+fn a_trace_in_space_crosses_a_plane() {
+    let at = coupler_at_90();
+    let e = solved(&(rssr() + &format!(
+        "level := plane\nfix(origin == (0, 0, {})) level\nfix(dir == (1, 0, 0)) level.u\n\
+         fix(dir == (0, 1, 0)) level.v\nin level {{\n  z := point hint(({}, {}))\n}}\n\
+         z coincident path\n", at[2], at[0] + 1.0, at[1] + 1.0)));
+    let z = e.map.ent_named("z").unwrap().i();
+    assert!(gcs_core::space::distance(e.sketch.lifted(z), at) < 1e-7, "{:?}", e.sketch.lifted(z));
+}
+
+/// A line tangent to the trace where a point is held on it runs along the closed form's rate.
+#[test]
+fn a_line_is_tangent_to_a_trace_in_space() {
+    let e = solved(&(rssr() + "y := point hint((10, 10, 20))\ny coincident(t == 90deg) path\n\
+        z := point hint((12, 12, 22))\nw := line(y, z)\nlength(5) w\npath tangent(at: y) w\n"));
+    let at = |n: &str| e.sketch.lifted(e.map.ent_named(n).unwrap().i());
+    let along = gcs_core::space::sub(at("z"), at("y"));
+    let (_, phi) = coupler_mid(90.0, None);
+    let near = (0..=90).fold(None, |n, t| Some(coupler_mid(t as f64, n).1)).unwrap_or(phi);
+    let h = 1e-4;
+    let (a, b) = (coupler_mid(90.0 - h, Some(near)).0, coupler_mid(90.0 + h, Some(near)).0);
+    let rate = gcs_core::space::sub(b, a);
+    let (nl, nr) = (gcs_core::space::norm(along), gcs_core::space::norm(rate));
+    let off = gcs_core::space::norm(gcs_core::space::cross(along, rate)) / (nl * nr);
+    assert!((nl - 5.0).abs() < 1e-8 && off < 1e-7, "{off}");
+    crate::common::fd_jacobian(&e.sketch, 1e-5);
+}
+
+/// A trace in space says its refusals too: the traced point left free by what moves.
+#[test]
+fn a_trace_in_space_that_leaves_its_point_free_is_refused() {
+    let src = rssr().replace(&format!("b distance({L2}) c\n"), "")
+        + "y := point hint((10, 10, 20))\ny coincident(t == 90deg) path\n";
+    let (_, said) = crate::common::lenient::read(&src);
+    assert!(said.iter().any(|m| m.starts_with("E061") && m.contains("free")), "{said:?}");
+}

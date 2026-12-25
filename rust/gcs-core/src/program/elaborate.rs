@@ -818,7 +818,7 @@ fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
 /// name lowered to the locus the solve holds to (`followed::lower`), and each relation stated —
 /// or refused (E061), naming why its point could not be lowered.
 fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
-    let mut lowered: BTreeMap<usize, Result<(), String>> = BTreeMap::new();
+    let mut lowered: BTreeMap<usize, Result<Option<usize>, String>> = BTreeMap::new();
     let mut arrays = BTreeSet::new();
     for &i in on_followed {
         let st = flat.stating[i];
@@ -827,8 +827,21 @@ fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
         for e in followed_operands(cx, r) {
             let why = lowered.entry(e.i())
                 .or_insert_with(|| crate::followed::lower(&mut cx.sk, e.i()));
-            if let Err(m) = why {
-                refused.get_or_insert((e, m.clone()));
+            match why {
+                Err(m) => {
+                    refused.get_or_insert((e, m.clone()));
+                }
+                // in space it is held to, and drawn, as the curve traced in space it is lowered to
+                Ok(Some(t)) => {
+                    let traced = EntRef::new(EntKind::Traced, *t);
+                    let name = cx.map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
+                    cx.sk.traced[*t].name = name;
+                    for x in cx.res.of.values_mut().filter(|x| **x == e) {
+                        *x = traced;
+                    }
+                    cx.map.moved(e, traced);
+                }
+                Ok(None) => {}
             }
         }
         if let Some((e, m)) = refused {

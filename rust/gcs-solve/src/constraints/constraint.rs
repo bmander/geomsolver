@@ -490,7 +490,7 @@ impl Constraint {
         if let Some(c) = self.kind.traced_contact() {
             let t = self.traced_of().and_then(|e| sk.traced.get(e.i()));
             let (n_par, n_const) = t.map_or((0, 0), |t| {
-                (c.lead() + crate::traced::PLACE + t.body.n_theta(), crate::traced::consts_of(t).len())
+                (c.lead() + crate::traced::PLACE + t.body.n_theta(), crate::traced::consts_of(sk, t).len())
             });
             return Key::Traced { contact: c as u8, n_par, n_const };
         }

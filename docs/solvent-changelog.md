@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.329] A relation holds to a point followed in space.** `path := trace(m over t)` of a point no
+plane holds is a curve in space to every relation: a point on it, at an instant (`y coincident(t ==
+90deg) path`) or where the solve finds it, in space or drawn in a plane, a line tangent there, and a
+free value of the drawing solved through it. Through 0.328 a relation naming one was E061 (#398).
+
 **[0.328] A relation at an instant of a followed drawing.** A point on a trace at an instant may be
 tied to the mechanism besides: `y coincident(t == 90deg) path`, `swung := line(d, y)`, `ground
 angle(100deg) swung` solves a number of the drawing so the rocker stands at 100° when `t` is 90°.
