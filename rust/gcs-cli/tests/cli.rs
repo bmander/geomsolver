@@ -3114,6 +3114,42 @@ fn where_reads_a_groups_members() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// A point asked about says where it stands in space beside its own numbers (#904 B9): one drawn in
+/// a plane of the world, one in a turned plane, one in a turned frame and one an instance there draws.  One in the
+/// front plane at the origin is said once, and the table with no name asked has none of them.
+#[test]
+fn where_says_where_a_point_stands() {
+    let dir = std::env::temp_dir().join(format!("solventc-where-world-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("frame.sv");
+    std::fs::write(&source, "unit mm\nuse std\nf := frame\nfix(dir == (0, 1, 0)) f.u\n\
+        fix(dir == (0, 0, 1)) f.v\nfix(origin == (10, 20, 30)) f\n\
+        in f {\n  p := point\n  fix((1, 2, 3)) p\n  g := Peg()\n}\n\
+        leant := plane(u: f.u, v: f.v)\nin leant {\n  q := point\n  fix((4, 5)) q\n}\n\
+        component Peg() {\n  in std.front {\n    tip := point\n    fix((1, 2)) tip\n  }\n}\n\
+        in std.top {\n  t := point\n  fix((6, 7)) t\n}\n\
+        in std.front {\n  r := point\n  fix((8, 9)) r\n}\nout := {eye: p}\n").unwrap();
+    let said = |name: &str| {
+        let out = run(&[source.to_str().unwrap(), "--where", name]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8_lossy(&out.stdout).lines().map(str::trim)
+            .filter(|l| l.contains(" = ")).map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(said("p"), ["p.world.x = 13", "p.world.y = 21", "p.world.z = 32",
+                           "p.x = 1", "p.y = 2", "p.z = 3"]);
+    assert_eq!(said("t"), ["t.world.x = 6", "t.world.y = 7", "t.world.z = 0", "t.x = 6", "t.y = 7"]);
+    assert_eq!(said("q.world"), ["q.world.x = 10", "q.world.y = 24", "q.world.z = 35"]);
+    // in the front of an instance the frame carries: 1 along its x, 2 up its z
+    assert_eq!(said("g.tip"), ["g.tip.world.x = 12", "g.tip.world.y = 21", "g.tip.world.z = 30",
+                               "g.tip.x = 1", "g.tip.y = 2"]);
+    assert_eq!(said("r"), ["r.x = 8", "r.y = 9"]);
+    // by the name asked, where that is another's
+    assert_eq!(said("out.eye.world.y"), ["out.eye.world.y = 21"]);
+    let all = run(&[source.to_str().unwrap(), "--json"]);
+    assert!(!String::from_utf8_lossy(&all.stdout).contains(".world."));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// A claim over the drawing's geometry is said whichever way it is judged (#904 B10): the one the
 /// document implies as a theorem, beside the refuted one and the one only this pose keeps.  A
 /// document with none says nothing of claims.
@@ -3222,4 +3258,34 @@ fn interference_is_followed_over_a_declared_parameter() {
             "{over}: {}", String::from_utf8_lossy(&said.stderr));
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// `--diff`: 0 where nothing differs, 1 where something does, 2 where a file is not read, 64 where
+/// it is not given two.
+#[test]
+fn two_step_files_are_compared() {
+    let dir = std::env::temp_dir().join(format!("solventc-diff-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let block = |to: f64| {
+        let b = gcs_core::brep::build::prism(&gcs_core::brep::build::square([0.;3],[0.,0.,1.],5.),0.,to).unwrap();
+        gcs_core::brep::step::write(&b,"block",1e-7,gcs_core::brep::step::Fit::Exact).unwrap()
+    };
+    std::fs::write(at("old.step"),block(3.)).unwrap();
+    std::fs::write(at("new.step"),block(4.)).unwrap();
+    std::fs::write(at("not.step"),"nothing").unwrap();
+    let said = |args: &[&str]| { let o = run(args); (o.status.code(),String::from_utf8_lossy(&o.stdout).into_owned(),String::from_utf8_lossy(&o.stderr).into_owned()) };
+    let (old,new,not) = (at("old.step"),at("new.step"),at("not.step"));
+    let (code,out,_) = said(&["--diff",&old,&old]);
+    assert_eq!((code,out.as_str()),(Some(0),"no difference: 1 body the same\n"));
+    let (code,out,_) = said(&["--diff",&old,&new]);
+    assert_eq!(code,Some(1));
+    assert!(out.contains("reshaped block: volume 400 mm³, was 300, its centre moved by (0, 0, 0.5)"),"{out}");
+    let (code,out,_) = said(&["--json","--diff",&old,&new]);
+    assert!(code == Some(1) && out.contains("\"reshaped\""),"{out}");
+    let (code,_,err) = said(&["--diff",&old,&not]);
+    assert!(code == Some(2) && err.contains("not.step"),"{err}");
+    assert_eq!(said(&["--diff",&old]).0,Some(64));
+    assert_eq!(said(&["--diff",&old,&new,"--lint"]).0,Some(64));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

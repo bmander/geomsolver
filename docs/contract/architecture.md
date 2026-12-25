@@ -266,6 +266,10 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   repeated block's key (`#53.0.c0.x`) by `public_path` (`c0[0].x`), keeping the key only where two
   copies come to one path, and a line or an arc adds its `length` in space; `--where c0` reaches
   `c0[0]` (`a_report_names_copies_by_their_index_and_lines_by_their_length`).
+  **A point asked about says where it stands** (#904 B9): one drawn in a plane or a spatial frame
+  other than the front at the origin adds `world.x`, `.y`, `.z` beside its own numbers
+  (`Sketch::world_point`) — a reading of the report and no name of the language, given where the
+  point is asked and never in the unasked table (`where_says_where_a_point_stands`).
   **A name that is another's is read through** (#904 B9): `SourceMap::called` keeps the flattener's
   aliases (a group's member naming geometry or a group, a formal and what it was given), and
   `SourceMap::read_through` says what a name asked is, so `--where arm.ends.foot` prints the point
@@ -279,6 +283,9 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   staged and committed together, a part refused is said on stderr in the core's words and fails
   the run, and the parts that are flat are written still
   (`flat_parts_are_written_and_the_rest_refused`).
+  **What two models differ by is the core's** (#1056): `--diff OLD.step NEW.step` prints
+  `differ::text` of `differ::compared` ([solids.md](solids.md)) and exits as `diff` does, 0, 1 or
+  2 (`two_step_files_are_compared`).
   Exit codes 0/1/2 are
   `Diag::severity` and `SolveResult::success`; 64 is the command line itself (`misuse`: the one
   line saying what was wrong, the synopsis and a pointer to `--help`, never the whole of it), and

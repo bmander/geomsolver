@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
+  apart either side of a corner's fan: the volumes of turned bars, wheels and
+  cutters stand within 1e-6 of their closed forms at the default tolerance,
+  where they were 4e-6 to 1e-4 off (a drafted bar screwed across its crease
+  4.4e-6, where it was 1.7e-5).
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.
@@ -286,6 +291,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Whether a surface's contact folds over a stretch of a motion can be
   proved: no fold, a contact past one, or undecided
   (`swept::envelope::unfolded::folds`).
+- How far a mesh stands from its solid is bounded by proof, beside the sag
+  measured, facet by facet (`facets::strays`, not yet on the public surface).
 - A point's foot on a spline curve beside a corner of it is on the arm it is
   nearest: it was read down one arm alone.
 - A meeting that turns a corner on a creased B-spline sheet, a plane cutting

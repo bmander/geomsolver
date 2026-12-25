@@ -547,8 +547,7 @@ k := { q | some s: q in F(s).f at s }
 repeat e in S.ends {
 }
 p distance(in: (1mm, 2mm)) a
-when w not in A {
-}
+closed := { w | w in B.faces; w not in A }
 claim every q in a: q in b
 // p in S, in a comment
 ";
@@ -559,6 +558,7 @@ claim every q in a: q in b
         ("∈", "in"),
         ("∈", "in"),
         ("∃", "some"),
+        ("∈", "in"),
         ("∈", "in"),
         ("∈", "in"),
         ("∉", "not in"),

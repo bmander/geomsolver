@@ -1,4 +1,4 @@
-//! **Which faces of a body meet** (#625): what `when a meets b` reads, so a block over a body's
+//! **Which faces of a body meet** (#625): what `a meets b` reads, so a block over a body's
 //! faces in pairs and threes (`A round(r) B`'s edges and corners) makes copies only for faces
 //! that share a point, and not for every pair and three of the names a body lists.
 use super::{FacePath, ListedFaces};

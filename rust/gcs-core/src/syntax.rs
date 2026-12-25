@@ -28,7 +28,7 @@ pub use crate::model::kind_initial;
 pub use parser::{parse, parse_from, parse_legacy, parse_with_limits, ParseLimits};
 pub(crate) use parser::{reference_at, sweep_of, SweepParts, SWEPT_RETIRED};
 pub use print::{bounded, operator_text, render_flat, write_stmt_to, PrintError};
-pub(crate) use print::{sel_text, written_parts};
+pub(crate) use print::{sel_text, write_faces, written_parts};
 pub use scenario::{Item, ItemKind, LoadText, RequirementText, Scenario};
 pub use symbols::{symbols, Occurrence, Symbol, SymbolKind, Symbols};
 pub use source::{line_col, Module, Name, Program, StmtId, SynErr, Use, MAX_STMTS, MAX_TEXT};
@@ -130,6 +130,22 @@ pub struct SetLit {
 pub struct SetDecl {
     pub name: Name,
     pub lit: SetLit,
+}
+
+/// **A set whose members are faces** (§6.21, #993): `top := { a | a in part.faces; a parallel datum
+/// }`, the faces `of` names — a solid's every face, those of a path, or another such set's — of
+/// which every condition holds, each one a `when` could ask.  It draws nothing: read wherever a
+/// path naming faces is, as the faces in it (`flatten::queries`).
+#[derive(Clone, Debug)]
+pub struct FaceSet {
+    pub name: Name,
+    /// The name each face has in the conditions.
+    pub bound: Name,
+    /// What `.faces` is written past.
+    pub of: Ref,
+    /// The body's other statements, each a condition as written, and where.
+    pub conds: Vec<(String, Span)>,
+    pub span: Span,
 }
 
 /// **A relation stated as its derivative** (§6.21): the flattener's twin of a set's body row for
@@ -470,6 +486,8 @@ pub enum StmtKind {
     Beam(BeamDecl),
     /// `claim torque >= 2Nm` — a claim over the document's values (#596), see `ValueClaim`.
     ValueClaim(ValueClaim),
+    /// `top := { a | a in part.faces; … }` (#993).
+    Faces(FaceSet),
 }
 
 impl StmtKind {
@@ -483,6 +501,7 @@ impl StmtKind {
             StmtKind::Param(d) => Some(&d.name),
             StmtKind::Group(g) => Some(&g.name),
             StmtKind::Set(d) => Some(&d.name),
+            StmtKind::Faces(d) => Some(&d.name),
             StmtKind::Derived(d) => Some(d.name.key()),
             StmtKind::Beam(b) => Some(&b.name),
             StmtKind::Relation(_) | StmtKind::Branch(_) | StmtKind::Block(_) | StmtKind::Style(_)
@@ -1887,8 +1906,9 @@ impl Relation {
 pub struct Used {
     /// The use's own prefix, which its relations and what its body makes share.
     pub key: String,
-    /// The set, as the source calls it.
+    /// The set, as the source calls it, and whether that is no name of it (`SetUse::unnamed`).
     pub set: String,
+    pub unnamed: bool,
     /// The point put on it.
     pub point: Ref,
     /// What its body states that is no relation, if anything: such a set is not its relations.
@@ -2049,6 +2069,9 @@ pub enum Seg {
     /// index is an expression over the counts and binders in scope, and those are not known until
     /// the block is expanded; `flatten` works it out there.  Spec §12.5.
     Index(String),
+    /// The members of a set of faces (#993), as the flattener read them past their solid: what the
+    /// set is called, and each face's path.  Never written by the parser.
+    Faces(String, Vec<Vec<String>>),
     /// A member no declaration makes, as the flattener read it (#188): never written by the
     /// parser, which reads every field as a `Field`.
     Member(Member),
