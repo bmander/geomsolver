@@ -11,6 +11,18 @@ solids of extrusions and whole turns, cut and united; what is not proved is said
 and one line beneath says that each solid's faces are taken as the kernel built them. A claim over a
 sweep is sampled as before. No verdict changes.
 
+**[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
+turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
+the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there
+at an instant, is carried by both. **This changes what such a document means**: through 0.347 the
+coupler was read as standing still and the wheel's joint alone was read, with no word said. A frame
+with no joint in that block rides on the coupler too. A carried point is read `seen_from:` a frame
+the drawing moves, E080 through 0.347. An instant read by more than one motion is stated by its
+number; one the solve is left to find is E080, as is an envelope in space, a prism's side or a
+meshing the solve holds under such a frame. **A solid stood at a frame's value**, `pin at arm`, or
+slid along a line, in the block of a frame with a value of its own is E080, as a point there is:
+through 0.347 it was built, and took no account of the block's value (#398).
+
 **[0.347] A claim certified.** A claim that holds is a *theorem* by a test in floating point: within
 the solve's tolerance, adding no rank. Now `solventc` also says how far out it can be, proved:
 `claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are
@@ -18,6 +30,136 @@ enclosed by interval arithmetic about the solved pose, so the claim is out by no
 where they hold exactly. A claim resting on a spline, a trace or an analysis, or on equations that
 depend on one another, says *theorem* as before. `--json` lists them as `claimsCertified`. No
 verdict changes.
+
+**[0.346] A traced curve cuts a profile.** `conj := envelope(path over t in (0deg, 360deg), under:
+cam_a, seen_from: cam_b)` takes a traced curve for its tool (§6.15.1), a component's point, `path :=
+trace(leg.m over u in (0deg, 360deg))`, or a point followed along a declared parameter, `trace(m over
+u)`: a four-bar's coupler curve cuts its conjugate, and a contact on that solves a link left unknown.
+Through 0.327 it was E080, "a traced curve cannot cut yet" (#70).
+
+**[0.345] A union that fills a cut is said** (#993). A union drawn over its own body's faces
+(`p distance(<= 6mm, side: outside) part.low.near`) acts on the body the other terms make, so it is
+joined after the cuts, and fills a hole it meets. The order is as it was; the statement is now
+warned, W124, naming the cut and the way out: draw it over the faces of a solid the body is made of
+(`low.near`, or `bracket.faces` on a body a file gives), and it is cut too. A round's own fill, and a
+set that reads the cut's faces, say what they mean and are not warned of. Through 0.344 nothing was
+said.
+
+**[0.344] A set said by a block alone.** `solid({ p | repeat a in kept { p in a.side } })` is the points
+within every face of `kept`, where through 0.343 it was E040, "states no number for `inside` to bound",
+unless a bound stood beside the block too (#993).
+
+**[0.343] The faces of a region over a body's faces.** `raised := solid({ p | p distance(<= 6mm,
+side: outside) low.near; p in low.south.side; … })` has faces, each called what the face it lies on
+is: `raised.near`, `raised.south`. So its edges are rounded, `round(r: 1mm) raised`, and those of a
+body it is put on, `part.raised.near round(r: 3mm) part.raised.north`. Through 0.342 every plane of
+it was called `far`, one face, and none was listed: `round(r: 1mm) raised` made nothing and said
+nothing, and a round over the whole body rounded only the edges it shares with the body's other faces
+(#993).
+
+**[0.342] A roll along a path says its unit.** `solid({ p | some t in (0, 1): p in tool at(under:
+along.f) t })`, with `along.f` a frame along a path, is E103 naming what to write, `1rad`; so is
+`tool at(under: along.f) 0.5`. Through 0.327 the bare number was read in degrees, as a turn's is, so
+the tool stopped a 57th of the way along its path and nothing said so (#880).
+
+**[0.341] A face turned about a line off its plane.** `some t in (a, b): p in sec at(under: ax) t`,
+and `std.solids.Revolution(sec, about: ax)`, which is that set, are the solid they say wherever `ax`
+stands but square to the face: built exactly, whole or in part. The face stands clear of
+the plane through `ax` square to its own, on one side of it, since past it the sweep meets itself,
+and one square to `ax` sweeps no volume, each refused saying so. Through 0.340 a line off the face's plane
+was refused, E081 or E080. No syntax is added (#49).
+
+**[0.340] A curve claimed on faces of several surfaces** (#1394). `flats := { a | a in body.faces;
+a perpendicular std.z }`, `claim every q in score: q in flats`, holds where the curve is on one of the
+set's faces, whatever surface each lies on, and refuted says how far off the nearest it comes. Through
+0.327 it was E040, "`flats` has no one side", which is what a point's `.side` asks for. Stated,
+`score in flats` is E040 still, since a curve is laid in one surface. How far off a curve is said to
+come is now the most it comes and not the most at the places looked at: a score 60 mm long over a
+hole of 3 mm radius is 3 mm off, wherever along it the hole is.
+
+**[0.339] A file's body stands where it is read.** `in f { part := solid(bracket) }`, `bracket` a
+STEP file's, stands the body on `f`'s origin and axes, as `fix((1, 2)) p` there is read in them; so a
+component's body reads it in the frame each instance stands in (`Holder() in f`, `Holder()
+mirrored(front)`), and a `ring` turns its copies. Through 0.338 every read but one at the world was
+E106. A body given to a component as an argument, and a set or a body made of it, stand where they
+were made, as they did. A read under a drawn plane, which is no frame, stays E106 (#993).
+
+**[0.338] A joint's `->` stands once, before its words** (#76). `A -> tangent B` and
+`A -> round(r: 2mm) B`; the marker after the words, `A tangent -> B` or `A -> tangent -> B`, is
+refused at that marker with what to write. The three spellings said one thing.
+
+**[0.337] `-> tangent` between two arcs.** An S-bend is a chain: `line(a, b) -> tangent arc ->
+tangent arc(sense: cw) -> tangent line(c, d)`. Between two arcs the word is the tangency at the
+point they share, what `a tangent(at: p) b` has said since 0.224 — their centres and the corner on
+one line — in a chain, between names (`a -> tangent b`) and half and half, where it was refused.
+One arc may turn inside the other or beside it: both are roots, and the hint picks. `a tangent(at:
+end) b` says the same at the first arc's own end (#952).
+
+**[0.336] What is made in a moving frame's block is read as that frame sees it.** `in blank { cut :=
+envelope(tool over t in (a, b), under: cutter) }` is what `seen_from: blank` gives: an envelope, a
+meshing, a solid placed or swept, and a face swept in a region, as a point drawn there already was.
+A tool at rest moves past the block and needs no `under:`. **This changes what such a document
+means**: through 0.335 the block was not read, and the shape was the one seen from the world, with no
+word said. `seen_from:` stays, and beside a block names the block's frame or one riding on it; another
+is E080. A point read `under:` a frame there is the world's, as it was (#398).
+
+**[0.335] A point carried by a frame the drawing moves.** `y := m at(under: coupler.axes) 90deg`,
+`coupler` placed on a linkage a declared parameter moves, is a point the solve holds to, as one a
+joint carries is: at an instant stated, written over an unknown or solved for, in space or in a view,
+and a plane read at one. A number of the drawing solves through it. Through 0.334 it was E080, and is
+still where it is seen from a frame that moves. A trace is held to over the relations its point
+stands on alone: through 0.334 a frame on the coupler, or a part drawn about the point, could make
+the relation E061 (#398).
+
+**[0.333] A rounded corner turns the way its sides meet.** A round's corner turns the way its two
+sides meet there in the solved figure, and a hint chooses the turn only where the statements leave
+both open. Through 0.332 the turn was read where the drawing is seeded, so an outline whose
+ordinates and dimensions place every corner still wanted a hint at each: with none, a round could
+be stated turning the wrong way, and the drawing did not solve (#904).
+
+**[0.332] A joint's value is its movement, and is read** (#398, D). `fix(value == v) f` states how
+far the joint has moved: the angle a turn or a screw has turned, a screw's travel being its advance
+by that, and the length a slide has gone. `a.value` reads it in any dimension, another joint's value
+included, so `fix(value == -0.5 * a.value) b` turns `b` half as far as `a`, the other way, and `a
+turns l`, `a spins o` and `a slides l` leave out the number a value replaces. Joints reading one
+another are solved together where their values are linear in each other (E103 where they are not, or
+settle nothing); a joint stating no value is read where its ratio and advance put it at the roll
+asked, so a train may be written as relations between values or by `ratio:`, which stays.
+
+Through 0.331 a value was the instant of the roll the joint stood at, and `a.value` was E103. The two
+agree at ratio 1. Elsewhere the statement is now an error naming its replacement, and nothing
+changes in silence: `b turns(-0.5) l` with `fix(value == t) b` is E040 (write `b turns l`, `fix(value
+== -0.5 * t) b`), and `f slides(12mm) l` with `fix(value == 360deg * x) f` is E040 (write `f slides
+l`, `fix(value == 12mm * x) f`).
+
+**[0.331] Retaining rings for shafts and bores to 100 mm** (#904 C10). `std.retaining` holds DIN 471's
+rings of normal type for shafts of 8 to 100 mm, `din471_8` to `din471_100`, and DIN 472's for bores of
+10 to 100 mm, `din472_10` to `din472_100`, where it held four rows. Each number is one that two
+published tables of the standard agree in; bores of 78 and 82 mm, where they do not, are left out. A
+row is now the table's own columns, `{d, groove, m, t, band, lug, hole}`, where it stated its eyes' size
+and circle, which the standard does not give, and a negative band in a bore: a ring runs outward or
+inward as its groove is smaller or larger than `d`. A ring's groove is `m` wide, as the standard cuts
+it, where it was as wide as the ring is thick, and the ring stands against its far wall. A document
+that wrote a row of its own restates it.
+
+**[0.330] Bearings for shafts of 10 to 100 mm** (#904 C10). `std.bearings` holds ISO 15's deep-groove
+ball bearings in five series, `b6800` to `b6820`, `b6900` to `b6920`, `b6000` to `b6020`, `b6200` to
+`b6220` and `b6300` to `b6320`, where it held four rows. They are read from Koyo's catalogue
+(CAT.203EX), which a second published table agrees with in every row; 6819, which the catalogue does
+not list, is left out. A row is now what ISO 15 states, `{d, D, B}`: its `balls` and `dw`, the
+maker's and not the standard's, are gone, and a bearing's balls are drawn by a rule from its size. A
+document that wrote a row of its own drops the two.
+
+**[0.329] A relation holds to a point followed in space.** `path := trace(m over t)` of a point no
+plane holds is a curve in space to every relation: a point on it, at an instant (`y coincident(t ==
+90deg) path`) or where the solve finds it, in space or drawn in a plane, a line tangent there, and a
+free value of the drawing solved through it. Through 0.328 a relation naming one was E061 (#398).
+
+**[0.328] A relation at an instant of a followed drawing.** A point on a trace at an instant may be
+tied to the mechanism besides: `y coincident(t == 90deg) path`, `swung := line(d, y)`, `ground
+angle(100deg) swung` solves a number of the drawing so the rocker stands at 100° when `t` is 90°.
+Through 0.327 the relations tying `y` were read as moving with `t`, and the drawing was E061, `y`
+being a number they leave free. Only the traced point left free is E061 now (#398).
 
 **[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
 on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
@@ -72,6 +214,11 @@ where the drawing solved, holds or is refuted there, and names the face that ref
 measures: `refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b) = 2.5 mm`. A plane has
 no radius, so over `part.faces` that claim is refuted by one: name the set. Through 0.319 it was E001,
 `every` in a claim reading one solid within another alone (#993).
+
+A condition of faces names a copy by its index, `a in part.pin[1]`, `b == part.pin[i + 1].k`, as any
+reference does: through 0.319 the `[` was E103. And a path that names no face of its solid is **W116**
+wherever a set or a claim of faces reads it, `not (b in part.dril)`, and in a set of points,
+`{ p | p in part.edges }`: each was silent, and held of nothing or of everything.
 
 **[0.319] Of every face of a set.** A set of faces' condition may ask of every face of another set, or
 of its own: `deck := { a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`, the largest;
@@ -160,6 +307,15 @@ its other hand: `right.nose` and `right.body` are the reflections of `left`'s, w
 no row. Through 0.309 each was E112. `Panel(sill, plate) mirrored(side)`, a call given an entity, is
 E112 still, and its message names the form that works.
 
+**[0.309] A set's numbers and names are read where the set is, in a solid as anywhere** (#744). A
+family of sets in a file of its own reads that file's constants (`p distance(>= -wall, along: n)
+section`, `wall := 7mm` beside it), and a set made in a component and named from outside it,
+`solid(q.w)`, keeps the section, the axis and the numbers it was given there. Until this entry a solid
+of a set that says a prism or a revolution read each again where the solid is written: built without
+a word from the caller's `wall` or `sec` where there was one, E101 where there was not. And a family
+whose numbers are worked from its formals (`-t`, `tan(angle / 2)`) is sketched on and has named
+sides as the word saying the same solid has.
+
 **[0.308] The four forms of a spline** (#904 C10). `std.splines` holds the rest of ISO 4156's basic
 racks: `FormSpline(std.splines.fillet45, m: 1mm, Z: 19, …)` takes its form first, as a key takes its
 size, one of `flat30`, `fillet30`, `fillet37_5` and `fillet45`. `Spline(m: 1mm, Z: 19, …)` is [0.294]'s,
@@ -182,6 +338,7 @@ housing drawn with [0.298] loses that little more at its bore's mouth.
 **[0.305] Keys for shafts up to 500 mm** (#904 C10). `std.keys` holds the rest of DIN 6885-1's
 rows, `key14x9` to `key100x50`, for shafts past 44 mm and up to 500. They are read from ISO/R 773,
 whose table two published tables of DIN 6885-1 agree with in every row, [0.293]'s included.
+
 **[0.303] A curve on a face** (#1394). `score in plate.body.far` puts a drawn line, arc, circle or
 spline on a face of a solid, bounded by the face's edges: a score, a bend line, the outline of a
 weld. It lays the curve in the face's plane, adding no row where the plane it is drawn in holds it

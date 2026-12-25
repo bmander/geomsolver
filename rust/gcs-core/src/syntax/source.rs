@@ -52,6 +52,10 @@ pub struct Program {
     /// body at parse, so nothing but the header and the brace is the block's, and this is
     /// where `edit::remove` finds them when the plane goes.
     pub in_blocks: Vec<InBlock>,
+    /// Every `in` block, wherever it stands — a component's or a block's among them, and once
+    /// `modules::link` has run every module's: what frame a statement's text stands in, for one
+    /// that keeps no word of it (a solid, #993: `flatten::given`).
+    pub frames: Vec<InBlock>,
     /// Optional file-level `preview { … }`. Its statements join the root solve, but are
     /// omitted when the file is imported. The span includes the keyword and braces.
     pub preview: Option<Span>,
@@ -120,6 +124,7 @@ impl Program {
             text: String::new(),
             components: vec![Component::default()],
             in_blocks: Vec::new(),
+            frames: Vec::new(),
             preview: None,
             uses: Vec::new(),
             words: Vec::new(),

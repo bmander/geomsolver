@@ -2042,7 +2042,7 @@ pub fn traced_text(sk: &Sketch, i: usize) -> String {
                        lines_text(on, reach, t.home[0], (domain[0][0], domain[0][1])));
     }
     let what = if t.formals() == 2 { "a surface" } else { "a curve" };
-    let k = crate::traced::consts_of(t);
+    let k = crate::traced::consts_of(sk, t);
     let theta = crate::traced::theta(sk, t);
     let n = 12;
     let grid = |d: [f64; 2], j: usize, n: usize| d[0] + (d[1] - d[0]) * j as f64 / n as f64;

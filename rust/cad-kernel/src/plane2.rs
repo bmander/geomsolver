@@ -219,15 +219,24 @@ impl Edge {
 
     /// **How far the edge reaches along `n`**: the least and the greatest of `n · x` over it — a
     /// line's at its ends, an arc's there or where its circle turns along `n` within its sweep, a
-    /// conic's within its control triangle's corners.
+    /// conic's there or where it runs level across `n`.
     pub fn bounds_along(&self,n: [f64;2]) -> [f64;2] {
         let along = |p: [f64;2]| dot(n,p);
         let span = |a: f64,b: f64| [a.min(b),a.max(b)];
         match *self {
-            // a conic's arc lies within its control triangle
-            Self::Conic {a,m,b,..} => {
-                let [lo,hi] = span(along(a),along(b));
-                [lo.min(along(m)),hi.max(along(m))]
+            // where its rate along `n` is nothing: `(1−t)² w(m−a) + t(1−t)(b−a) + t² w(b−m) = 0`,
+            // `a`, `m`, `b` the control triangle's corners along `n`
+            Self::Conic {a,m,b,w} => {
+                let (x,y,z) = (along(a),along(m),along(b));
+                let [mut lo,mut hi] = span(x,z);
+                if (lo..=hi).contains(&y) { return [lo,hi] }
+                let (p,q,r) = (w*(y-x),z-x,w*(z-y));
+                // in `s = t/(1−t)`, positive over the arc: `r s² + q s + p = 0`
+                let half = -0.5*(q+(q*q-4.*p*r).max(0.).sqrt().copysign(q));
+                for s in [half/r,p/half] {
+                    if s.is_finite() && s > 0. { let v = along(self.at(s/(1.+s))); lo = lo.min(v); hi = hi.max(v) }
+                }
+                [lo,hi]
             }
             Self::Line {..} => span(along(self.at(0.)),along(self.at(1.))),
             Self::Arc {center,radius,start,sweep,..} => {

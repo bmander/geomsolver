@@ -572,7 +572,14 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   and one side of the cutter's axis or the other, and from its own solution and start alone the
   shaft drive written back found its kinks or not by the thirteenth digit of its hints
   (`written_back::a_kink_is_found_by_crossing_one_bound_and_then_the_other`, and in the slow tier
-  `the_shaft_drive_written_back_solves_at_every_last_digit`). Constants read off the pose
+  `the_shaft_drive_written_back_solves_at_every_last_digit`). **Nor is a root that collapses a
+  line a row reads by its direction one of the block's** (`Search::directions`, by
+  `solve::collapsed`'s rule and tolerance, for a line the block places an end of): the rows hold
+  there whatever else, a bound at zero holds at its edge, and the blocks after it, solved off such
+  a figure, come to nothing. The hypoid's pinion cone so stood with its apex and its foot on one
+  point (`written_back::a_block_does_not_rest_on_a_line_of_no_length`). It is asked only where a
+  search is made, so a drawing stating no bound and no orientation is judged whole, at its end, as
+  before; so is a tangency at a cusp. Constants read off the pose
   (`CKind::reads_pose`) are refreshed before each block (`refresh_consts`) and put back for the
   polish. A steered solve whose crossings leave a bound or a stated orientation broken runs the
   pass from its start (not under `BlockMode::Off`). **A drawing is judged at its own size**: a failed document solve ending more
