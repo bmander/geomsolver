@@ -1059,7 +1059,8 @@ impl<'a> Walk<'a> {
         let other = w.ops[1 - k].clone();
         let bound = site.lit.bound.text;
         // named as the document names it anywhere: its own name, or its boundary's
-        let called = match keys::surface_of(abs) {
+        let one = keys::of_one_use(abs).map(|f| (f, true));
+        let called = match one.unwrap_or_else(|| keys::surface_of(abs)) {
             (of, _) if of.contains('#') => (self.set_written(&w.ops[k]), true),
             (of, true) => (format!("boundary({})", public_path(of)), false),
             (of, false) => (public_path(of), false),

@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
+(#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
+holds `v` to the side a spline `s` of a prism's face sweeps, or to what `s` sweeps about an axis:
+both were E040, a point alone being read there. The point the plane touches at is said to be on the
+face, in either order, or it is E040: off the face no one plane touches it. A drafted prism's side
+over a circle or an arc is a cone, which a point is put on, a plane touches and a claim reads, where
+it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
+a loft's walls stay as they were.
+
 **[0.347] A claim certified.** A claim that holds is a *theorem* by a test in floating point: within
 the solve's tolerance, adding no rank. Now `solventc` also says how far out it can be, proved:
 `claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are

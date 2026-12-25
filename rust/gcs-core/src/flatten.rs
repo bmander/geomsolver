@@ -59,7 +59,8 @@ pub(crate) mod said;
 
 pub(crate) use faces::REACH;
 pub(crate) use faces::not_beside;
-pub use faces::{CurvePlace, FaceAxis, FacePlane, RoundSide, StationBeside, Toward as AxisToward};
+pub use faces::{CurvePlace, CurveTouch, FaceAxis, FacePlane, RoundLean, RoundSide, StationBeside,
+                Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
