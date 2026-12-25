@@ -12,6 +12,18 @@ distance(p, std.y) <= 5mm`), and it places an axis that nothing else does. A set
 a cylinder, so `std.sets.Cylinder(std.y, r: 5mm)` needs no line drawn along the axis. Through 0.322
 it was E040, "`distance` does not relate a point to an axis".
 
+**[0.319] Of every face of a set.** A set of faces' condition may ask of every face of another set, or
+of its own: `deck := { a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`, the largest;
+`pilots := { a | a in bores.faces; every b in bores.faces: radius(a) <= radius(b) }`, the smallest holes;
+`every b in part.faces: b == a or not (b meets a) or b parallel std.z`, a face all of whose neighbours
+run along z. It holds over no face, and passes over a face a Boolean ate. Through 0.318 no condition
+compared a face with more than the ones it named (#993).
+
+`.faces` is written wherever faces are meant: `flats` alone is points, those on its faces. So `{ a | a in
+flats; a perpendicular std.z }`, a set of points asked how a face lies, is E040 where it is written,
+naming `flats.faces`. Through 0.318 it was said only where the set was used, and an unused one passed
+in silence.
+
 **[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
 std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is
@@ -1342,7 +1354,6 @@ ordinate being zero. `a level(t) b` is unchanged, the same row with no number, a
 literal zero (`step(v: 0mm)`, back onto the axis) is still its level (§6.6). A document that
 elaborated still does, and every solved position is unchanged.
 
-
 **[0.187] Faces that meet.** A `when` may ask whether two faces share a point: `a meets b`,
 `a` and `b` faces of one solid a face repeat runs over, holds where they share an edge or a corner
 of its boundary as made by the terms that do not read its faces (§12.9). It is decided where the
@@ -1745,6 +1756,7 @@ handed is drawn, with no plane formal, and the plane is read once that point is 
 either is declared. A point standing in space is drawn in no plane, **E040** at the reference.
 Through 0.158 any path in an `in` was **E040** ("`o` is a point, and `in` names a plane"). No
 document changes. (Issue #461.)
+
 **[0.158] An envelope in space generated under a drive, held.** A relation holds to an envelope
 in space (§6.15) generated under a driven frame (§6.14, [0.143]) as to one generated at a constant
 rate, the joint standing at the law's value of the roll: with `tube := envelope(skin over t, under:
@@ -2181,6 +2193,7 @@ into its own body (`std.Helix`, `std.OnHelix`): a traced curve given to a `path`
 on its contact E040, and a step along it E103. `std.On` still held its `v` along `up`, so over
 a twisted guide its plane leaned off square to the tangent: there the plane was held square to
 the tangent and turned by `Minimal`'s rate (0.123 made that `On`). (Issue #363, S1.)
+
 **[0.121] Two formals marched by the method of lines.** A body traced over two formals may state a
 rate along either (§6.5): the first is marched, the second sampled at the Gauss–Lobatto nodes of
 32 pieces of its interval, a rate along it the derivative of the quintic through a piece's nodes,

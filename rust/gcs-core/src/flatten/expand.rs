@@ -1260,7 +1260,8 @@ impl<'a> Walk<'a> {
             return;
         }
         if b.kind == BlockKind::When {
-            let names = Asked::new(self, scope, None);
+            let over = Overs::default();
+            let names = Asked::new(self, scope, None, &over);
             let truth = super::values::decided_all(&[&b.count], vals, scope, self.units, &names);
             drop(names);
             match truth {
@@ -2540,7 +2541,17 @@ pub(super) struct Asked<'w, 'a> {
     pub(super) across: std::cell::RefCell<Option<super::Across>>,
     /// The first set of faces asked for that is not made (#993).
     pub(super) unmade: std::cell::RefCell<Option<String>>,
+    /// The first solid asked for whose faces are not named yet, and are to be.
+    pub(super) unnamed: std::cell::RefCell<Option<String>>,
+    /// Each name an `every` gives a face, with the face by its absolute name, the innermost last.
+    every_of: std::cell::RefCell<Vec<(String, String)>>,
+    /// What each `every` of the set's conditions ranges over, as it is written, by place in
+    /// `FaceState::every`: one list for every face the set asks of.
+    over: &'w Overs,
 }
+
+/// See `Asked::over`.
+pub(super) type Overs = std::cell::RefCell<BTreeMap<String, usize>>;
 
 /// The most aliases a walk may have made for `Asked` to hold each answer to the walk's whole table
 /// under debug assertions: the documents of the suite, but not a body rounded all over, which the
@@ -2548,7 +2559,8 @@ pub(super) struct Asked<'w, 'a> {
 const CHECKED: usize = 512;
 
 impl<'w, 'a> Asked<'w, 'a> {
-    pub(super) fn new(walk: &'w Walk<'a>, scope: &'w Scope, bound: Option<Bound<'w>>) -> Self {
+    pub(super) fn new(walk: &'w Walk<'a>, scope: &'w Scope, bound: Option<Bound<'w>>,
+        over: &'w Overs) -> Self {
         Asked {
             walk,
             scope,
@@ -2563,6 +2575,61 @@ impl<'w, 'a> Asked<'w, 'a> {
             faced: Default::default(),
             across: Default::default(),
             unmade: Default::default(),
+            unnamed: Default::default(),
+            every_of: Default::default(),
+            over,
+        }
+    }
+
+    /// The face whose absolute name is `abs`, as a read keeps it.
+    fn at(&self, abs: &str) -> Option<super::FaceAt> {
+        let (solid, face, path, listed) = self.face(abs)?;
+        Some(super::FaceAt { name: abs.to_string(), solid: solid.to_string(), face: face.to_string(),
+                             layer: listed.layers.layer(self.scope.prefix(), &[path]) })
+    }
+
+    /// What each name of `c` but `inner`, those an `every` binds, stands for.
+    fn stood<'c>(&self, c: &'c crate::expr::Cond, inner: &mut Vec<&'c str>,
+        out: &mut BTreeMap<String, super::every::Stands>) -> Option<()> {
+        use super::{every::Stands, values::Names};
+        use crate::expr::{Ast, Cmp, Cond};
+        let mut one = |n: &str, among: bool, inner: &[&str]| {
+            if inner.contains(&n) || out.contains_key(n) {
+                return Some(());
+            }
+            let stands = self.stands(n);
+            let what = match stands.as_deref().and_then(|s| self.at(s)) {
+                Some(f) => Stands::Face(f),
+                None if among => Stands::Faces(self.over(n).ok()?),
+                None => Stands::Drawn(stands?),
+            };
+            out.insert(n.to_string(), what);
+            Some(())
+        };
+        match c {
+            Cond::And(a, b) | Cond::Or(a, b) => {
+                self.stood(a, inner, out)?;
+                self.stood(b, inner, out)
+            }
+            Cond::Not(a) => self.stood(a, inner, out),
+            Cond::Every { name, of, cond, .. } => {
+                // (what it ranges over is a list, though it hold one face)
+                out.insert(of.clone(), Stands::Faces(self.over(of).ok()?));
+                inner.push(name);
+                let all = self.stood(cond, inner, out);
+                inner.pop();
+                all
+            }
+            Cond::Cmp(Cmp::Eq | Cmp::Ne, Ast::Var(x), Ast::Var(y)) | Cond::Meets(x, y)
+            | Cond::Along(_, x, y) => {
+                one(x, false, inner)?;
+                one(y, false, inner)
+            }
+            Cond::In(x, y) => {
+                one(x, false, inner)?;
+                one(y, true, inner)
+            }
+            Cond::Cmp(..) => c.measures().iter().try_for_each(|(_, of)| one(&of[0], false, inner)),
         }
     }
 
@@ -2589,11 +2656,16 @@ impl<'w, 'a> Asked<'w, 'a> {
     /// `ask` of `name`, through the aliases read lazily.
     fn ask<T: PartialEq + std::fmt::Debug>(&self, name: &str,
         ask: impl Fn(&Ref, &Scope, &dyn super::resolve::Aliases) -> T) -> T {
+        let every = self.every_of.borrow();
+        let every = every.iter().rev().find_map(|(b, face)| match name.strip_prefix(b.as_str())? {
+            rest if rest.is_empty() || rest.starts_with('.') => Some(format!("{face}{rest}")),
+            _ => None,
+        }).zip(self.bound.as_ref()).map(|(face, (_, sc))| (face, sc));
         // a set's own name for the face it asks of is that face, whatever else is called so
-        let own = self.bound.as_ref().and_then(|(b, sc)| match name.strip_prefix(b.name)? {
+        let own = every.or_else(|| self.bound.as_ref().and_then(|(b, sc)| match name.strip_prefix(b.name)? {
             rest if rest.is_empty() || rest.starts_with('.') => Some((format!("{}{rest}", b.face), sc)),
             _ => None,
-        });
+        }));
         let (r, sc) = match &own {
             Some((face, sc)) => (Ref::dotted(face, Span::default()), *sc),
             None => (Ref::dotted(name, Span::default()), self.scope),
@@ -2604,6 +2676,14 @@ impl<'w, 'a> Asked<'w, 'a> {
         }
         found
     }
+}
+
+impl super::every::Pose for Walk<'_> {
+    fn solid(&self, name: &str) -> Option<&crate::solid::faces::Layered> {
+        self.faces.given.get(name)?.read.as_ref().ok()
+    }
+
+    fn drawn(&self, name: &str) -> Option<super::Drawn> { self.faces.directions.get(name).copied() }
 }
 
 impl super::values::Names for Asked<'_, '_> {
@@ -2770,9 +2850,86 @@ impl super::values::Names for Asked<'_, '_> {
         }))
     }
 
+    fn over(&self, of: &str) -> Result<usize, (Code, String)> {
+        if let Some(&k) = self.over.borrow().get(of) {
+            return Ok(k);
+        }
+        let refuse = |why: String| (Code::E103, format!("`every … in {of}` asks of the faces of a \
+            solid, of a path or of a set of faces, and {why}"));
+        if let Some(face) = self.past(of) {
+            return Err(refuse(format!("`{of}` is a path past the face `{face}`")));
+        }
+        let found = self.ask(of, |r, sc, alias| {
+            let look = self.walk.look(alias);
+            let Some((abs, rest)) = look.find(r, sc) else { return Err(look.missing(r, sc)) };
+            Ok((self.walk.listing(&abs, &rest, sc.prefix())
+                    .map(|l| l.faces.iter().map(|f| format!("{}.{f}", l.solid)).collect::<Vec<_>>()),
+                abs))
+        });
+        let (faces, abs) = found?;
+        let Some(faces) = faces else {
+            return Err(refuse(if self.walk.is_face_set(&abs) {
+                self.unmade.borrow_mut().get_or_insert(abs);
+                format!("`{of}` is not made")
+            } else if self.walk.names_solid(&abs) {
+                self.unnamed.borrow_mut().get_or_insert(abs);
+                format!("the faces of `{of}` are not named")
+            } else {
+                format!("`{of}` is no such set")
+            }));
+        };
+        self.faced.set(true);
+        let list = super::every::List::new(faces.iter().filter_map(|f| self.at(f)).collect());
+        let mut lists = self.walk.faces.every.borrow_mut();
+        let k = lists.iter().position(|l| *l == list).unwrap_or(lists.len());
+        if k == lists.len() {
+            lists.push(list);
+        }
+        self.over.borrow_mut().insert(of.to_string(), k);
+        Ok(k)
+    }
+
+    fn bound_to(&self, name: &str, over: usize, k: usize, ask: &mut dyn FnMut()) {
+        let face = self.walk.faces.every.borrow()[over].faces.get(k).map(|f| f.name.clone())
+            .or_else(|| self.bound.as_ref().map(|(b, _)| b.face.to_string())).unwrap_or_default();
+        let (reads, apart) = (self.reads.borrow().len(), self.apart.borrow().len());
+        self.every_of.borrow_mut().push((name.to_string(), face));
+        ask();
+        self.every_of.borrow_mut().pop();
+        self.reads.borrow_mut().truncate(reads);
+        self.apart.borrow_mut().truncate(apart);
+    }
+
+    fn is_bound(&self, name: &str) -> bool {
+        self.bound.as_ref().is_some_and(|(b, _)| b.name == name)
+            || self.every_of.borrow().iter().any(|(n, _)| n == name)
+    }
+
+    fn every(&self, text: &str, bound: &str, over: usize, cond: &crate::expr::Cond) -> Option<bool> {
+        // inside another it is that one's to read, which keeps the whole
+        let mut names = BTreeMap::new();
+        self.stood(cond, &mut vec![bound], &mut names)?;
+        let on = self.at(self.bound.as_ref()?.0.face)?;
+        let mut read = super::every::EveryRead {
+            text: text.to_string(), bound: bound.to_string(), over, cond: cond.clone(), names, on,
+            broke: None,
+        };
+        read.broke = read.decide(&self.walk.faces.every.borrow(), self.walk).ok()?;
+        let held = read.broke.is_none();
+        self.reads.borrow_mut().push(super::FaceRead::Every(read));
+        Some(held)
+    }
+
+    fn count(&self, over: usize) -> usize { self.walk.faces.every.borrow()[over].faces.len() }
+
+    fn fixed(&self, held: bool) { self.reads.borrow_mut().push(super::FaceRead::Fixed(held)); }
+
     fn past(&self, name: &str) -> Option<String> {
         let past = self.ask(name, |r, sc, alias| self.walk.past_a_face(r, sc, alias))?;
-        // a set's own name for its face is what it is said by
+        // a set's own name for its face is what it is said by, as an `every`'s is
+        if let Some((n, _)) = self.every_of.borrow().iter().rev().find(|(_, face)| *face == past) {
+            return Some(n.clone());
+        }
         Some(match &self.bound {
             Some((b, _)) if past == b.face => b.name.to_string(),
             _ => past,

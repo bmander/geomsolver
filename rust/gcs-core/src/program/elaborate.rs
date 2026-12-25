@@ -277,6 +277,7 @@ fn check_text(cx: &mut Elab<'_>) {
     defined_twice(cx.doc, &mut cx.diags);
     words::check(cx.doc, &mut cx.diags);
     crate::flatten::interface_faults(cx.doc, &mut cx.diags);
+    super::lying_points(cx.doc, &mut cx.diags);
 }
 
 /// **Phase 1a: the flattener's expansion**, its diagnostics said and the unknowns the source
@@ -298,6 +299,7 @@ fn expand(
     cx.map.pruned = std::mem::take(&mut expansion.pruned);
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
+    cx.map.every = std::mem::take(&mut expansion.every);
     cx.map.unread = std::mem::take(&mut expansion.unread);
     cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);

@@ -84,6 +84,7 @@ pub(super) fn read_again(sk: &Sketch, map: &SourceMap) -> Vec<Diag> {
         FaceRead::Along(a) => vec![a.solid.as_str()],
         FaceRead::Through(t) => vec![t.solid.as_str()],
         FaceRead::Measured(m) => m.faces.iter().map(|f| f.solid.as_str()).collect(),
+        FaceRead::Every(e) => e.solids(&map.every),
         _ => Vec::new(),
     }).collect();
     let read: Read = meets.union(&lays).filter_map(|&solid| {
@@ -226,6 +227,19 @@ pub(super) fn off_every_face(sk: &Sketch, map: &SourceMap, said: &[Diag]) -> Vec
         }).collect()
 }
 
+/// What an `every` reads where the drawing stands in `sk`.
+struct At<'r, 'm> {
+    sk: &'r Sketch,
+    map: &'r SourceMap,
+    read: &'r Read<'m>,
+}
+
+impl crate::flatten::every::Pose for At<'_, '_> {
+    fn solid(&self, name: &str) -> Option<&Layered> { self.read.get(name) }
+
+    fn drawn(&self, name: &str) -> Option<Drawn> { drawn(self.sk, |n| self.map.ent_named(n), name) }
+}
+
 /// Each solid's faces where the drawing is solved, by its absolute name, where its boundary says:
 /// which meet and how each lies, in each of its layers — a read is asked again in the layer it
 /// was read in (#879).
@@ -271,6 +285,10 @@ fn along(sk: &Sketch, map: &SourceMap, read: &Read) -> Vec<Diag> {
             read.get(at.solid.as_str()).and_then(|r| r.faces(at.layer).measures(&at.face, by))
                 .ok_or("no face")?
         }).unwrap_or(m.held),
+        FaceRead::Every(e) => match e.decide(&map.every, &At { sk, map, read }) {
+            Ok(broke) => broke.is_none(),
+            Err(_) => r.held(),
+        },
         FaceRead::Fixed(held) => *held,
     };
     let turned = map.along.iter().flat_map(|w| {
@@ -278,7 +296,7 @@ fn along(sk: &Sketch, map: &SourceMap, read: &Read) -> Vec<Diag> {
         let made = w.truth.value();
         let again = w.truth.holds(&|k| now[k]) != made;
         w.reads.iter().zip(now).filter(move |(r, now)| again && *now != r.held())
-            .filter_map(move |(r, _)| Some((w.at, said(r)?, (made, w.set.as_str()))))
+            .filter_map(move |(r, _)| Some((w.at, said(r, sk, map, read)?, (made, w.set.as_str()))))
     });
     let turned = turned.map(|(at, (solid, what), made)| (at, solid, (solid, what, made)));
     grouped(turned).into_iter().map(|(at, (solid, what, (made, set)), n)| {
@@ -296,7 +314,8 @@ fn along(sk: &Sketch, map: &SourceMap, read: &Read) -> Vec<Diag> {
 
 /// The solid a read is of, and how it came out where the drawing is seeded and where it solves,
 /// it having come out the other way there: nothing for one no pose changes.
-fn said(r: &FaceRead) -> Option<(&str, String)> {
+fn said<'r>(r: &'r FaceRead, sk: &Sketch, map: &'r SourceMap, read: &Read)
+    -> Option<(&'r str, String)> {
     Some(match r {
         FaceRead::Along(a) => {
             let (seeded, solved) = if a.held { ("", "not ") } else { ("not ", "") };
@@ -321,6 +340,19 @@ fn said(r: &FaceRead) -> Option<(&str, String)> {
                 "`{}`, asked of {}, {seeded} as compared where the drawing is seeded, but {solved} \
                  where it solves", by.text(of),
                 crate::vocab::face_quoted(&format!("{}.{}", face.solid, face.face))
+            ))
+        }
+        FaceRead::Every(e) => {
+            let (seeded, solved) = match e.broke {
+                None => ("holds", "not"),
+                Some(_) => ("does not hold", "does"),
+            };
+            // the face that breaks it, wherever it is broken
+            let broke = e.broke.or_else(|| e.decide(&map.every, &At { sk, map, read }).ok()?)?;
+            (e.on.solid.as_str(), format!(
+                "`{}`, asked of {}, {seeded} where the drawing is seeded, but {solved} where it \
+                 solves (`{}` being {})", e.text, crate::vocab::face_quoted(&e.on.name), e.bound,
+                crate::vocab::face_quoted(&map.every[e.over].faces[broke].name)
             ))
         }
         FaceRead::Meets { solid, faces: [x, y], held, .. } => {

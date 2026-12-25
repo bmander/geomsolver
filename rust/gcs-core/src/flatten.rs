@@ -27,6 +27,7 @@ use std::collections::{BTreeMap, BTreeSet};
 // Expansion state stays here; each private module owns one phase of the walk.
 mod values;
 mod queries;
+pub mod every;
 mod emitted;
 mod expand;
 mod bindings;
@@ -501,6 +502,8 @@ pub struct Expansion {
     /// Every set of faces that read faces along a direction or square to it (#763), where the drawing
     /// is seeded — for the elaborator to decide again where it is solved (`program::at_solve`).
     pub along: Vec<SetRead>,
+    /// The faces each `every b in S` of a set ranged over (#993), what `FaceRead::Every` indexes.
+    pub every: Vec<every::List>,
     /// Every direction a set held a face against that it was not given (#763): for the
     /// elaborator to read off the drawing, and walk again (`Directions`).
     pub directions_wanted: BTreeSet<String>,
@@ -690,13 +693,15 @@ impl MeasuredRead {
 /// seeded: two faces of one solid meeting or not (the solid by its absolute name, the faces by
 /// theirs from it), a face along a direction, a point on a
 /// face, or an answer no pose changes — faces of two solids,
-/// or of a body whose boundary does not say, taken to meet.
+/// or of a body whose boundary does not say, taken to meet — or a condition asked of every face
+/// of a set (`every`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum FaceRead {
     Meets { solid: String, faces: [String; 2], layer: usize, held: bool },
     Along(AlongRead),
     Through(ThroughRead),
     Measured(MeasuredRead),
+    Every(every::EveryRead),
     Fixed(bool),
 }
 
@@ -707,6 +712,7 @@ impl FaceRead {
             FaceRead::Meets { held, .. } | FaceRead::Along(AlongRead { held, .. }) => *held,
             FaceRead::Through(ThroughRead { held, .. })
             | FaceRead::Measured(MeasuredRead { held, .. }) | FaceRead::Fixed(held) => *held,
+            FaceRead::Every(e) => e.broke.is_none(),
         }
     }
 }
@@ -1369,6 +1375,8 @@ struct FaceState {
     selecting: BTreeMap<Span, Selecting>,
     /// See `Expansion::along`.
     along: Vec<SetRead>,
+    /// See `Expansion::every`: added to as a set of faces is asked its conditions.
+    every: std::cell::RefCell<Vec<every::List>>,
     /// The directions drawn, where the elaborator has said (`Directions`).
     directions: Directions,
     /// See `Expansion::directions_wanted`.
@@ -1790,6 +1798,7 @@ impl<'a> Walk<'a> {
             pruned: self.faces.pruned,
             unmade,
             along: self.faces.along,
+            every: self.faces.every.into_inner(),
             directions_wanted: self.faces.wanted,
             unread: self.faces.unread,
             unbuilt: self.faces.unbuilt,
@@ -1806,7 +1815,7 @@ crate::record!(ThroughRead { solid, face, layer, point, held });
 crate::record!(MeasuredRead { cond, faces, held });
 crate::record!(FaceAt { name, solid, face, layer });
 crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Through(a0), Measured(a0),
-    Fixed(a0) });
+    Every(a0), Fixed(a0) });
 crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });

@@ -74,6 +74,8 @@ pub struct SourceMap {
     /// Every set of faces that read faces along a direction where the drawing is seeded (#763), to be
     /// decided again where it is solved (`program::meets`).
     pub(crate) along: Vec<crate::flatten::SetRead>,
+    /// The faces each `every b in S` of those ranged over (#993).
+    pub(crate) every: Vec<crate::flatten::every::List>,
     /// Every set of faces that could not read a solid's faces where the drawing is seeded (#948), by
     /// where its E103 is said, to be read again where it is solved (`program::at_solve`).
     pub(crate) unread: std::collections::BTreeSet<crate::syntax::Span>,
@@ -478,6 +480,6 @@ crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
-    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, sets,
-    holds, chosen,
+    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, every, unread, unbuilt,
+    sets, holds, chosen,
     unseeded, joined; counted });
