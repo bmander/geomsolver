@@ -19,15 +19,23 @@
 //!   lines' far ends; beside an arc, where the sides' offsets by `R` toward the turn cross —
 //!   so the walk's seeds carry across every round of it, and a point held at a fraction of its
 //!   turn starts there.  Only a point nothing seeded is written, and never a held one.
+//! - **A corner nothing seeded turns as the statements put it** (#904 B14): where it was
+//!   scattered says nothing of its turn, so once the document is elaborated the figure is solved
+//!   with its rounds left off, each two sides meeting at their corner (`placed`).  Where a corner
+//!   turns the other way there, or the round stands on another side of an arc, the document is
+//!   elaborated again with the corners started where that solve put them, as a hint would.
+//!   Where every turn is as it was read, or that solve does not settle, the seeds stand.
 //! - A corner its sides run straight through, or fold back on, has nothing to round (E040).
 
 use super::elaborate::Elab;
 use super::entities::Deferred;
 use super::source_map::public_path;
-use super::{Code, Diag};
+use super::{Code, Diag, Elaborated, Stood};
+use crate::constraints::Arg;
 use crate::ir::{Operation, Statement};
 use crate::model::{rounded, EntKind, EntRef, Round, RoundSide, Sketch};
-use std::collections::BTreeSet;
+use crate::solve::{solve, SolveOpts};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Why a round is refused where `what`, one of its two sides, is `is` — no line or arc (#948
 /// says it where the declaration names a curve declared apart from the chain, `names`; here,
@@ -123,6 +131,12 @@ pub(super) fn rounds(
         Deferred::Scattered { point } => Some(*point),
         _ => None,
     }).collect();
+    // before any is seeded from its corner: a point still where it was minted says no turn
+    let noise = |p: &usize| {
+        scattered.contains(p) && cx.sk.point_xy(*p) == super::entities::scatter(*p)
+    };
+    cx.map.loose = (0..found.len()).filter(|&n| reads(&cx.sk, n).iter().any(noise))
+        .map(|n| n as u32).collect();
     for (n, f) in found.iter().enumerate() {
         let sk = &cx.sk;
         let k = &sk.rounds[n];
@@ -227,6 +241,126 @@ pub(super) fn rounds(
         seed(sk, &sk.point_params(p), &[c.0 + r * cos, c.1 + r * sin], held);
     }
     sk.settle_turns();
+}
+
+/// The points round `n`'s turn is read off: its corner — the ends of its two sides there, where
+/// none was written — and for each side the corner a line runs to at its other end, or an arc's
+/// centre.
+fn reads(sk: &Sketch, n: usize) -> Vec<usize> {
+    let k = &sk.rounds[n];
+    let corner = |k: &Round| match k.corner {
+        Some(c) => vec![c],
+        None => vec![sk.side_ends(k.from).1, sk.side_ends(k.to).0],
+    };
+    let far = |e: EntRef, p: u32| match e.kind {
+        EntKind::Arc => vec![sk.arcs[e.i()].center],
+        _ => sk.rounds.iter()
+            .find(|k| sk.side_ends(k.from).1 == p || sk.side_ends(k.to).0 == p)
+            .map_or_else(|| vec![p], corner),
+    };
+    let ends = [far(k.from, sk.side_ends(k.from).0), far(k.to, sk.side_ends(k.to).1)];
+    corner(k).into_iter().chain(ends.into_iter().flatten()).map(|p| p as usize).collect()
+}
+
+/// **Where the statements put the corners nothing seeded** (#904 B14, see the module): the points
+/// each such round's turn is read off, by key with their numbers, where the figure drawn without
+/// its rounds is solved — nothing where no round there turns otherwise than it was read, or where
+/// that figure does not settle.
+///
+/// A round is a corner cut off, and what determines the drawing determines its corners: with the
+/// round's arc and its rows set aside and each side run on to the corner, the rows left place
+/// them, as they did before the corner was rounded.
+pub(super) fn placed(e: &Elaborated) -> Stood {
+    let sk = &e.sketch;
+    if e.map.loose.is_empty() {
+        return Stood::new();
+    }
+    let mut sharp = sk.clone();
+    // what the rounds leave behind them: their arcs, and the points they touched their sides at,
+    // each side's end put on the corner by a row (never the side drawn to another point: one read
+    // in space reads its own ends' points there)
+    let mut off: BTreeSet<u32> = BTreeSet::new();
+    let mut touch: BTreeSet<u32> = BTreeSet::new();
+    let mut tied: BTreeSet<(u32, EntRef)> = BTreeSet::new();
+    let mut met: Vec<(u32, u32)> = Vec::new();
+    for k in &sk.rounds {
+        let (exit, entry) = (sk.side_ends(k.from).1, sk.side_ends(k.to).0);
+        let corner = k.corner.unwrap_or(exit);
+        let arc = &sk.arcs[k.arc as usize];
+        off.insert(arc.radius);
+        off.extend(sk.point_all_params(arc.center as usize));
+        touch.extend([exit, entry]);
+        tied.extend([(corner, k.from), (corner, k.to)]);
+        met.extend([exit, entry].into_iter().filter(|&p| p != corner).map(|p| (p, corner)));
+    }
+    // a row over a round, or a point it touches, is the round's; one holding a corner on a side
+    // that now ends there says nothing
+    let stated = |c: &crate::constraints::Constraint| {
+        let of_round = c.args.iter().any(|a| {
+            matches!(a, Arg::Ent(p) if p.kind == EntKind::Point && touch.contains(&(p.i() as u32)))
+        });
+        let on_side = matches!(&c.args[..], [Arg::Ent(p), Arg::Ent(side)]
+            if p.kind == EntKind::Point && tied.contains(&(p.i() as u32, *side)));
+        c.acts() && !of_round && !on_side
+    };
+    let mut kept: BTreeSet<usize> =
+        (0..sharp.constraints.len()).filter(|&i| stated(&sharp.constraints[i])).collect();
+    for (p, corner) in met {
+        let of = |p: u32| EntRef::point(p as usize);
+        let id = sharp.add_quiet(crate::constraints::Constraint::coincident(of(p), of(corner)));
+        kept.extend(sharp.constraints.iter().position(|c| c.id == id));
+    }
+    let cols: Vec<Vec<u32>> =
+        sharp.constraints.iter().map(|c| crate::boundary::columns(&sharp, c)).collect();
+    kept.retain(|&i| !cols[i].iter().any(|p| off.contains(p)));
+    // of the drawing, what the loose corners stand by: every row reached from them through
+    // numbers nothing holds
+    let points: BTreeSet<usize> =
+        e.map.loose.iter().flat_map(|&n| reads(&sharp, n as usize)).collect();
+    let mut reached: BTreeSet<u32> = points.iter().flat_map(|&p| sk.point_all_params(p)).collect();
+    let derived = sharp.derived();
+    let free = |p: &&u32| !sk.params[**p as usize].fixed;
+    loop {
+        let was = reached.len();
+        for d in &derived {
+            let of: Vec<u32> = d.terms.iter().map(|t| t.0).chain([d.param]).collect();
+            if of.iter().filter(free).any(|p| reached.contains(p)) {
+                reached.extend(of.iter().filter(free));
+            }
+        }
+        for &i in &kept {
+            if cols[i].iter().any(|p| reached.contains(p)) {
+                reached.extend(cols[i].iter().filter(free));
+            }
+        }
+        if reached.len() == was {
+            break;
+        }
+    }
+    kept.retain(|&i| cols[i].iter().any(|p| reached.contains(p)));
+    let kept: BTreeSet<u32> = kept.iter().map(|&i| sharp.constraints[i].id).collect();
+    let mut sharp = crate::boundary::reduced(&sharp, &kept, |_, fixed| fixed);
+    sharp.orientations.retain(|key, _| {
+        crate::decompose::branch_key_points(key).is_none_or(|ps| {
+            ps.iter().flat_map(|&p| sk.point_all_params(p)).all(|q| !off.contains(&q))
+        })
+    });
+    if !solve(&mut sharp, SolveOpts::default()).settled() {
+        return Stood::new();
+    }
+    // how a round stands at its corner: the way it turns, and which side of an arc it is on
+    let stands = |sk: &Sketch, n: u32| {
+        sk.round_at(&sk.rounds[n as usize]).map(|r| (r.turn, r.inside))
+    };
+    let turned = e.map.loose.iter()
+        .any(|&n| stands(&sharp, n).is_some_and(|r| stands(sk, n) != Some(r)));
+    if !turned {
+        return Stood::new();
+    }
+    let keys: BTreeMap<EntRef, &String> = e.map.keys().map(|(k, x)| (x, k)).collect();
+    points.into_iter().map(EntRef::point)
+        .filter_map(|p| Some((keys.get(&p)?.to_string(), super::own_values(&sharp, p))))
+        .collect()
 }
 
 /// Each of `params` written its value in `to`, but a held one: fixed, or carried across in a pass

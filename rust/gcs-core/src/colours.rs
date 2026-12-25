@@ -6,7 +6,8 @@
 //! assembly; so is every copy of a solid a motion carries (`x at(under: m) τ`, #1056).  An object
 //! that is neither is a part of its own.  Its colour is the
 //! drawing's where the drawing beside the model names one (`fill`, `drawing::fills`), and
-//! otherwise the palette's: indexed by a digest of what the part is — its definition and its
+//! otherwise the palette's, which a swept solid that only says another shares with it
+//! (`Sketch::copied`, #668: one build, and no colour anybody stated): indexed by a digest of what the part is — its definition and its
 //! solid's path in the body, not the numbers it was given (`Binding::part`) — so a part keeps
 //! its colour across a reload and a numeric edit, and moved on to the next colour no earlier
 //! part has taken where one has, so that parts differ while there are colours to go round.
@@ -61,6 +62,14 @@ pub fn part(sk: &Sketch, i: usize) -> String {
     }
 }
 
+/// The solid solid `i` is one build with: a swept one's however far down it only says another
+/// (`Sketch::copied`, #668), else the one it is a copy of (`carried`).  What the palette and the
+/// cut list go by; a drawing's `fill` goes by `part`, so sharing a build moves no stated colour.
+pub fn built(sk: &Sketch, i: usize) -> usize {
+    let i = if sk.is_swept(i) { sk.copied(i).map_or(i, |b| b.rep) } else { i };
+    carried(sk, i)
+}
+
 /// What the palette is indexed by: the part less its numbers (`Binding::part`).
 fn steady(sk: &Sketch, i: usize) -> String {
     let i = carried(sk, i);
@@ -90,10 +99,10 @@ pub fn palette(sk: &Sketch) -> BTreeMap<usize, [u8; 3]> {
     let mut of: BTreeMap<String, [u8; 3]> = BTreeMap::new();
     let mut out = BTreeMap::new();
     for i in crate::overview::objects(sk) {
-        let key = part(sk, i);
+        let key = part(sk, built(sk, i));
         let colour = *of.entry(key).or_insert_with(|| {
             if taken.iter().all(|&t| t) { taken = [false; N]; }
-            let first = (digest(&steady(sk, i)) % N as u64) as usize;
+            let first = (digest(&steady(sk, built(sk, i))) % N as u64) as usize;
             let k = (0..N).map(|j| (first + j) % N).find(|&k| !taken[k])
                 .expect("a colour is free: all taken, all were let go");
             taken[k] = true;

@@ -123,7 +123,8 @@ fn a_side_generated_under_a_drive_reads_its_law() {
         e.sketch.lifted(ent(&e, "p").i())
     };
     let src = across(3.).replacen("use std\nuse std.solids\nuse std.motion (slides, spins)\n", "use std\nuse std.solids\nuse std.motion (slides, spins)\nparam t: Angle over (-60deg, 60deg)\n", 1)
-        + "fix(value == 2 * (t / 2)) rack\n";
+        .replacen("rack slides(2 * pi * 20mm) slide", "rack slides slide", 1)
+        + "fix(value == 2 * pi * 20mm * t / 360deg) rack\n";
     let mut e = build(&src);
     assert!(e.ok(), "{:?}", e.diags);
     let flank = ent(&e, "flank").i();

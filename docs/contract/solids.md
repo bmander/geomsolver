@@ -282,7 +282,18 @@ placement carries inside the blank; CLI test readers zero the offset.
   a closed instance's swept body whose motions are the instance's own is its binding's first
   unmirrored solid's build placed, built once a drawing and tolerance (`Sketch::bound_where`,
   `Caches::swept_exact`, `brep::export::exact`;
-  `swept_speed::two_closed_instances_of_a_swept_gear_are_built_once_and_placed`) — a solid redefined where it
+  `swept_speed::two_closed_instances_of_a_swept_gear_are_built_once_and_placed`) —
+  and followed on from there: **a swept solid that only says another is a copy of it** (#668,
+  `Sketch::copied`), whether it is a placement of it (`x in f`, `x at τ`) or a body of its stock and
+  nothing more (`gear := solid(g.gear)`), through as many of these and as many bindings as there are
+  to the one solid the build is of; so nine planets, each made in an instance of its own numbers
+  (unequal keys) about a gear of one binding, turned to its own mesh and carried to its place, are
+  one job to a page (`Sketch::object_jobs`), one part to an assembly and one to the cut list and the
+  palette (a drawing's `fill` stays the one instance's it names, below).  Its faces are named as its own build names them, by the body each was made in, under its
+  own instance's prefix (`model::Naming`), and routed by the steps it is said through.  A mirrored
+  solid ends the chain (it is its own evaluation reflected), and so does a sweep that is no body.
+  A solid with no sweep is its binding's alone: a placement of one names its faces its own, and is
+  its own evaluation (`swept_speed::gears_that_only_say_one_gear_are_one_build`) — a solid redefined where it
   stands (`Sketch::redefine`: `join_body`, `set_prism`, `set_turn`, a stratum's body) loses its
   stamp, a refusal of the representative's is asked of the copy itself, and
   `graft` drops the stamp.  Keyed by provenance, never by content: equal content is the tests'
@@ -457,7 +468,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   { axis, from, to }`: which end is nothing, how far and which way are what the ends evaluate to,
   decided in `program/solids/build.rs`'s `revolve` by `model::turn_between` (the reading
   `defined.rs` shares), so `to: 2 * pi * 1rad` is `to: 360deg` and `from: 0rad` is no end at all; a
-  turn from the greater roll to the lesser is E040, one of nothing E080.  The flattener decides
+  turn from the greater roll to the lesser is E040, one of nothing E080.  One off its face is held
+  to the first where it is made a term of its region (`relations::swept_term`, the same words by
+  `build::runs_back`; `tests/revolve.rs`, `a_turn_off_its_face_written_backwards_is_refused`), and
+  its ends are numbers no unknown reads, so no solve turns one round.  The flattener decides
   nothing on text: it keeps the set only where the same number evaluator reads both ends and
   neither is nothing (`Walk::off_its_face`) — a turn off its face, which no sweep of the
   evaluator's is, so it stays the region it was; the turn gesture takes a number for it and sends
@@ -760,6 +774,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   cut list and the colours too (`colours::carried`;
   `step_assembly::a_copy_a_motion_carries_is_a_use_of_its_part`,
   `stock::copies_a_motion_carries_are_one_row`).
+  A swept one is followed further, to the solid it is a build of (`Sketch::copied`, #668), by the
+  assembly, the cut list and the palette (`colours::built`) — **never by a drawing's `fill`**, which
+  is a statement about the instance it names: sharing a build moves no stated colour, and a gear
+  that only says another, coloured apart from it, is a part of its own, the one build written in each
+  (`swept_speed::gears_that_only_say_one_gear_are_one_build`).
   Any other object is written where it stands and used at the root's axes.  A part is written
   once however often it is used: each use a next assembly usage occurrence, its shape the
   transformation carrying the child's axes onto its placement, each an item of its
@@ -820,6 +839,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   and `Outline::frame` is where the outline was read, so what else lies on the face is one more
   layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
   is one file byte for byte (`a_file_is_the_same_every_time`).
+  **What is marked on a part is of the part** (#1394, `Sketch::marks_on`): on `MARKS` where it lies
+  on the face seen and on `MARKS_FAR` where on the other, as seen through the part, so none is
+  written as if it were on the face in view (`marks_are_on_a_layer_for_each_face`).  Two parts are
+  one file only where their marks lay on each other's with their outlines, and turning over changes
+  a mark's face (`Outline::near`, `far`, read by `carried`): a mirrored pair that is marked is two
+  files (`parts_marked_apart_are_files_apart`, `a_mirrored_pair_that_is_marked_is_two_parts`).  A
+  mark on the cut edge is said, never dropped in silence (`a_mark_no_layer_holds_is_said`).
 - **Two models differ by the bodies that are not one set of points** (`differ.rs`, #1056,
   `solventc --diff`), read from two STEP files as assemblies (`step_read::assembly`).
   **The same where they stand** is told by the volumes, the centres of mass, and each one's
@@ -1047,7 +1073,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   `Sketch::field_meshed_ahead`: the `Unbuilt` the evaluation will carry, from what it asks first —
   validation and the routes' refusals — never the mesh): the refinement is what such a look waits
   on, and a slow one is then told from a hang with its cause known at once
-  (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  `--where` says it too,
+  (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  Asked only whether it builds
+  (`--build`, `export::all_built`), an object so refused is answered with that line and its field is
+  not meshed at all (`refused_look::a_refused_round_is_said_not_built_without_its_field_meshed`).
+  `--where` says it too,
   before the measures (#996: a casting's measures waited minutes on a stand-in said nowhere), and
   where the stand-in could not be made says why rather than that the name measures nothing; and
   the time is the stand-in's — `progress::Work::stand_in`, `meshed part from its material field,
