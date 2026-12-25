@@ -806,7 +806,8 @@ fn sweep_parts(s: &Sweep) -> Vec<String> {
     match s {
         // a reading at an instant or over an interval is no `solid(…)`'s (#391 S2): `write_decl`
         // writes it whole
-        Sweep::Swept { .. } | Sweep::Rolled { .. } | Sweep::Placed { .. } => Vec::new(),
+        Sweep::Swept { .. } | Sweep::Rolled { .. } | Sweep::Placed { .. }
+            | Sweep::Mirrored { .. } => Vec::new(),
         // a region's operand is the set the flattener applied to its probe: nothing to print
         Sweep::Body | Sweep::Region { .. } => Vec::new(),
         // a given body is the module's, written nowhere but its `use`

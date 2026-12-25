@@ -501,7 +501,11 @@ impl Lookup<'_> {
                 return self.alias_target(&t, &rest[take..]);
             }
         }
-        Some((abs, rest))
+        // a copy that is another thing by a second name: an image on its mirror ([0.310])
+        match alias.alias(&abs) {
+            Some(t) => self.alias_target(&t, &rest),
+            None => Some((abs, rest)),
+        }
     }
 
     /// **One copy's faces, past a solid** (`flange.drill[1]`, [0.157]): where an index picks no

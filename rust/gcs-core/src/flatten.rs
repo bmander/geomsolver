@@ -1042,6 +1042,8 @@ struct Walk<'a> {
     /// See `Expansion::reflected`, and each image point made by what it is the image of and the
     /// axis it is reflected along.
     reflected: Vec<Reflected>,
+    /// The prefix of each image an instance has by name (`reflected`), as `instances` has its own.
+    reflected_groups: BTreeSet<String>,
     reflected_points: BTreeMap<(String, u8), String>,
     /// See `Expansion::carried_planes`.
     carried_planes: BTreeMap<String, String>,
@@ -1502,6 +1504,7 @@ impl<'a> Walk<'a> {
             twins: Vec::new(),
             carried_planes: BTreeMap::new(),
             reflected: Vec::new(),
+            reflected_groups: BTreeSet::new(),
             reflected_points: BTreeMap::new(),
             normals: BTreeSet::new(),
             charts: BTreeSet::new(),

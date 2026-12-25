@@ -256,14 +256,35 @@ reading of the body and the body itself take the same image.  Every document tha
 `a_mirrored_component_may_declare_a_plane_of_its_own`,
 `a_round_meets_a_mirrored_solid_where_its_image_is`).
 
-**A named thing mirrored** ([0.238]): `b := a mirrored(front)`, a point, a line, a spline or a sheet
-(`Decl::carried` with the word `syntax::MIRRORED`), is set aside as the walk meets it and written
-out once every name is known (`flatten::reflected`): the declaration of its kind over its points'
-images, a sheet's over its rails' points', each image a point of the document given its
-representative's numbers by `program::mirrors::reflected` (`Mirror::beside`: what it is the image of
-is drawn too), so it adds no unknown and no row.  A point's image is made once, and a point a `fix`
-holds at nothing across the mirror is its own.  E112 for any other kind, in a plane's block, and in
-a body whose datums are not the world's.  Gates: `mirrored::a_point_and_a_line_are_mirrored_by_name`,
+**A named thing mirrored** ([0.238], [0.310]): `b := a mirrored(front)`, a point, a line, an arc, a
+circle, a spline, a sheet, a solid or an instance (`Decl::carried` with the word
+`syntax::MIRRORED`), is set aside as the walk meets it and written out once every name is known
+(`flatten::reflected`): the declaration of its kind over its points' images, a sheet's over its
+rails' points', each image a point of the document given its representative's numbers by
+`program::mirrors::reflected` (`Mirror::beside`: what it is the image of is drawn too), so it adds
+no unknown and no row.  A point's image is made once, and a point a `fix` holds at nothing across
+the mirror is its own.  A point in a frame's own coordinates has the same numbers in the frame's
+image, the third negated (its `u × v` runs the other way from its normal's image).  A circle's image
+is given its radius, and an arc's its radius and its sense: where the image is drawn in the plane
+itself, its axes kept, it runs the other way round (`mirrors::reflected`'s set, read by
+`entities::arcs_in_space`).  **A solid's** is a solid of its own (`Sweep::Mirrored`,
+`model::SolidDef::Mirrored`), evaluated from its source (solids.md). **An instance's image is the
+image of what it drew** (`Walk::reflect_instance`, #1056): each declaration under the instance's
+prefix, and each name under it that reaches one (a formal, a group's member, a chain's end), under
+the image's prefix, a repeated block's copies by their index. It is no instance, so it has no
+arguments to be parted from, no binding and no witness, and is refused of nothing that a mirrored
+call is refused for being given; what has no image by name (a face, a plane, a value) is left out,
+and a reference to it is E101; one that draws a curve with a rule of its own, a surface or an
+envelope is refused whole, a figure less one of its curves being another figure.  It is written once everything under the prefix is (`sheets::waits`),
+an image of an image after the image, and one of a member of an image after that.  What an image
+within is drawn as is what its source is (`mirrors::roles`): scaffolding is scaffolding, and a
+feature's image is construction, no object.  The name in E112 of a mirrored call not closed is this
+form's (`flatten::bound`).  E112 for any other kind, for an instance that is or holds a mirrored
+placement, in a plane's block, and in a body whose datums are not the world's. Gates:
+`mirrored::a_point_and_a_line_are_mirrored_by_name`, `mirrored::an_instance_is_mirrored_by_name`,
+`mirrored::an_arc_mirrored_by_name_runs_over_its_reflection`,
+`mirrored::a_solid_is_mirrored_by_name`, `mirrored::what_stands_in_a_frame_is_mirrored_by_name`,
+`mirrored::a_mirrored_call_given_a_point_names_the_form_that_works`,
 `mirrored::an_image_takes_no_freedom_and_adds_none`,
 `mirrored::what_is_not_mirrored_by_name_is_refused`,
 `sheets_over_curves::a_mirrored_sheet_shares_the_points_held_on_the_mirror`.

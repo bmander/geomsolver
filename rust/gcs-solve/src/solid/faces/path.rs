@@ -349,6 +349,8 @@ fn walk(sk: &Sketch, i: usize, route: &[String], placed: bool)
             }
             Err(format!("`{}` has no operand `{}`", s.name, route.join(".")))
         }
+        SolidDef::Mirrored { .. } => Err(format!("`{}` is a mirror image, whose faces are read \
+            off its source", s.name)),
         SolidDef::Placed { .. } if !placed => Err(format!("`{}` is a placed copy", s.name)),
         SolidDef::Placed { source, motion, at } => {
             let (p, inner) = walk(sk, *source as usize, route, placed)?;

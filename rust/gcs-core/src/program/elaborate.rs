@@ -691,11 +691,12 @@ fn holds(
     cx.diags.extend(views::origins_on_axes(&mut cx.sk, &cx.map));
     views::stand_axes(&mut cx.sk);
     // the images of what is mirrored by name, before a curve over them is asked where it is drawn
-    super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected, &mut cx.diags);
+    let turned = super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected,
+                                           &mut cx.diags);
     entities::splines_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
-    entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, &back, &mut cx.diags);
+    entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, [&back, &turned], &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
     entities::drawn_in_planes(&cx.sk, &cx.map, &mut cx.diags);
     entities::axes_along(&mut cx.sk, deferred);
@@ -1161,6 +1162,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         roles.witness = roles.witness.map(|k| cx.witness_block(StmtId(k), &path));
         cx.sk.roles.insert(entity, roles);
     }
+    super::mirrors::roles(&mut cx.sk, &cx.res, &flat.expansion.reflected);
     // a claim's witnesses (#460), held while the drawing solves: no row of it reads one
     super::witnessed::hold(&mut cx.sk, &cx.map, &mut cx.diags);
     // a dimension a part's own file draws (`Constraint::elsewhere`): its statement, or an

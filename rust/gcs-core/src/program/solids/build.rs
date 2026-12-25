@@ -60,6 +60,11 @@ pub(super) fn build_solid(
         Sweep::Placed { .. } | Sweep::Swept { .. } | Sweep::Rolled { .. } => {
             under_motion(sk, res, map, sweep, d.seen_from.as_ref(), &ops, st, &mut say)?
         }
+        // a mirror image (#1056): beside what it is the image of, no number of its own
+        Sweep::Mirrored { axis } => match &ops[..] {
+            [a] if a.kind == EntKind::Solid => SolidDef::Mirrored { source: a.idx, axis: *axis },
+            _ => return None,
+        },
         // through everything (#737): bounded by no body of its own, but by each it is cut from
         Sweep::Through => SolidDef::Through { face: one_face(&ops, st, &mut say)? },
         Sweep::Depth { depth, .. } => {

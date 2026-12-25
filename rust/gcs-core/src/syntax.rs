@@ -1512,6 +1512,9 @@ impl EaseSpec {
 pub enum Sweep {
     /// A solid placed at one angle of a named rigid motion.
     Placed { motion: Option<Ref>, at: Arg },
+    /// A solid's mirror image (#1056, [0.310]), `b := a mirrored(side)`, along the world's axis
+    /// `axis` — written by the flattener (`flatten::reflected`), never parsed.
+    Mirrored { axis: u8 },
     /// The continuous union of a solid under a finite motion interval: `sweep(tool over t in
     /// (a, b))` (#391 S2).
     Swept { motion: Option<Ref>, from: Arg, to: Arg, over: RunsOver },
@@ -1585,7 +1588,7 @@ impl Sweep {
             Sweep::Prism { from, to, draft } => [from, to].into_iter().chain(draft).collect(),
             Sweep::Depth { depth, draft } => std::iter::once(depth).chain(draft).collect(),
             Sweep::Revolve { from, to, .. } => from.iter_mut().chain(to).collect(),
-            Sweep::Body | Sweep::Through | Sweep::Region { .. }
+            Sweep::Body | Sweep::Through | Sweep::Region { .. } | Sweep::Mirrored { .. }
                 | Sweep::Rolled { .. } | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
         }
     }
@@ -1615,7 +1618,7 @@ impl Sweep {
             Sweep::Revolve { axis, .. } => vec![axis],
             Sweep::Region { probe } => vec![probe],
             Sweep::Prism { .. } | Sweep::Depth { .. } | Sweep::Body | Sweep::Through
-                | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
+                | Sweep::Mirrored { .. } | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
         }
     }
 
@@ -1626,7 +1629,7 @@ impl Sweep {
             Sweep::Revolve { axis, .. } => vec![axis],
             Sweep::Region { probe } => vec![probe],
             Sweep::Prism { .. } | Sweep::Depth { .. } | Sweep::Body | Sweep::Through
-                | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
+                | Sweep::Mirrored { .. } | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
         }
     }
 }

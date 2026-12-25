@@ -1237,7 +1237,8 @@ it stands in the world (0.238); placed by mates in a frame of its own it may dec
 in the frame's own datums. `mapped(…, mirror: true)` (1.5) still mirrors one profile within a
 drawing, a loft's handed section.
 
-**A named thing mirrored** (0.238). One point, line, spline or sheet needs no component:
+**A named thing mirrored** (0.238, 0.310). A thing already drawn, a point, a line, an arc, a
+circle, a spline, a sheet, a solid or an instance, needs no second call:
 `starboard := port mirrored(front)` is its image in the world's datum plane, over the images of its
 points, with no unknown and no row of its own; both are drawn. A point `fix` holds on the mirror is
 its own image, so a hull's two sides share their stem and a level's face closes there:
@@ -1247,7 +1248,27 @@ port := spline(waterline)                 // a sheet over a block's curves
 starboard := port mirrored(front)
 ```
 
-Anything else named (a circle, a face, a solid) is E112, as it is written in a plane's block.
+**An instance mirrored by name is the image of what it drew** (0.310), what it was given included, so
+one given points of the drawing has its other hand, which no call can make:
+
+```
+left := Panel(sill, plate)                // hung between two points: no closed instance
+right := left mirrored(side)              // its points, lines, arcs, circles, sheets and solids
+brace := line(left.nose, right.nose)
+```
+
+`right.nose` and `right.body` are the images of `left.nose` and `left.body`, under the same names. A
+solid's image is the solid as the whole document leaves it, whatever cuts it and wherever the
+statement stands; a feature's image is a feature, and no part of its own. `C(…) mirrored(side)`
+places one closed instance as its mirror image; `right := left mirrored(side)` draws a second thing
+beside the first. Where a call is refused for what it was given, name the instance and mirror the
+name.
+
+What has no image by name (a face, a plane, a curve with a rule of its own) is E112 when it is what
+is mirrored, and is not under an image's name: read `left.f` and mirror what is made of it. So are a
+mirrored instance's own members, and any image written in a plane's block. A swept body's image is
+its build reflected; the image of a sweep itself cuts no other body yet, so mirror the body it is
+cut from.
 
 ### 1.9 Modules, relation words and previews
 

@@ -123,7 +123,7 @@ crate::record!(RunsOver { name, declared });
 crate::record!(EaseSpec { about, along, profile, lengthwise });
 crate::choice!(Sweep { Placed { motion, at }, Swept { motion, from, to, over }, Rolled { motion }, Prism {
     from, to, draft }, Depth { depth, draft }, Through, Revolve { axis, from, to }, Body, Region { probe },
-    Family(a0), Given(a0) });
+    Family(a0), Given(a0), Mirrored { axis } });
 crate::record!(FamilySpec { instance, face, swept, domain, held, legs });
 crate::choice!(Sense { Ccw, Cw });
 crate::choice!(Kid { Ref(a0), Hint(a0), Face { decl, span }, Trim { curve, from, to, span } });
