@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
+(#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
+holds `v` to the side a spline `s` of a prism's face sweeps, or to what `s` sweeps about an axis:
+both were E040, a point alone being read there. The point the plane touches at is said to be on the
+face, in either order, or it is E040: off the face no one plane touches it. A drafted prism's side
+over a circle or an arc is a cone, which a point is put on, a plane touches and a claim reads, where
+it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
+a loft's walls stay as they were.
+
 **[0.354] The modifier `centerline` is retired** (#76). An axis or a centre path is supporting
 geometry, `construction ax := line(a, b)`, and how it is drawn is its drawing's: `style m.ax {
 display: inline; dash: 12 3 2 3 }`. The word written before a declaration is refused with that, and

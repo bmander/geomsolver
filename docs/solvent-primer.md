@@ -3127,9 +3127,11 @@ A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.s
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
 drafted prism's straight side, which leans, where the prism stands to one side of its face's plane.
 A prism's side over a circle or an arc, `boundary(boss.rim.side)`, is the cylinder it is: a point
-stands on it, a plane touches it by the same two statements and a claim reads it (0.317). A
-**point** alone is put on its side over a spline, or on what a spline sweeps about an axis, as it is
-on a loft's wall: at a place on the curve the solve finds. A plane does not touch one of those yet.
+stands on it, a plane touches it by the same two statements and a claim reads it (0.317); drafted,
+it is a cone, and the same is read of it (0.356). On its side over a spline, or on what a spline
+sweeps about an axis, a point stands at a place on the curve the solve finds, and a plane touches it
+at a point said to be there, by the same two statements in either order (0.356). A claim is not read
+of one of those yet.
 
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
@@ -3167,9 +3169,10 @@ face. Mark a drill centre by a small circle.
 
 Refused (E040): a point in the bare face (write `boundary(….side)`), a curve stated in one that is
 not flat (claim it), a `Through` cutter's caps (its ends are known only once the drawing is solved),
-an edge with no name, the ends of a whole turn, a curved side drafted or one either side of its
-face's plane, a wall of a family run over a chain, a tangency to a family's wall, a side over a
-spline or what one sweeps about an axis, or a claim of one; and the faces of a motion's sweep. A
+an edge with no name, the ends of a whole turn, a side over a spline drafted or one either side of
+its
+face's plane, a wall of a family run over a chain, a tangency to a family's wall, or a claim of one,
+of a side over a spline or of what one sweeps about an axis; and the faces of a motion's sweep. A
 mirrored part's curved side is drawn on inside its component.
 
 #### Rounds and chamfers
