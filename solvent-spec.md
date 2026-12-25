@@ -1165,7 +1165,8 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
   in a frame along a path — is swept as a declared parameter of any kind runs, `solid({ p | p
   coincident(over s) sec })`: a face family whose station is the drawing, drawn where the parameter
   stands (its start) and solved again at every other station; a solid swept over a parameter that is
-  no angle is **E103** (the roll is an angle). The instance is never drawn: no stroke, pane or
+  no angle is **E103** (the roll is an angle; under a frame along a path **[0.352]** a `Scalar` is the
+  path's own number, §6.14). The instance is never drawn: no stroke, pane or
   callout of it reaches a page. `s` is **held**, never an unknown of the drawing: the station is
   solved with the drawing at the middle of the interval, and at every other station `s` stands at
   its number and the instance alone is solved again, the drawing held where it stands, each station
@@ -1861,7 +1862,19 @@ frame does, `s` the path's parameter, and a frame drawn off its path is refused 
 solved (**E080**). A relation the solve holds reads no frame along a path (**E080**): draw in it,
 and sweep what is drawn. **[0.342]** A solid under such a frame is read at an angle, a radian for
 each unit of `u` (`some t in (0rad, 1rad)`, `x at(under: f) 0.5rad`), and a number other than 0
-written there with no unit is **E103**.
+written there with no unit is **E103**; **[0.352]** or it is swept over `u` itself, declared: `param
+s: Scalar over (0, 1)` and `solid({ p | some s: p in tool at(under: al.f) s })`. Under any other
+motion the roll is an angle (**E103**).
+
+**[0.351] A chain as a frame's path.** A named open chain of lines and arcs (`route := line(a, b) ->
+tangent bend`) is such a path too. Its number runs from 0 to how many links it has, link `k` while it
+is in `(k, k + 1)` and the fraction of that link past `k`, as a station runs along one (§6.9); a home
+is a place on it, one past its ends **E080**. The frame slides along each line and turns about each
+arc's axis, the rotation-minimising frame. Links that meet at an angle would stand it two ways where
+they meet, and are **E080** naming them and the place, once the drawing has solved; so is a closed
+chain, and `AlongFrenet` along a chain, a line having no centre of curvature. A line given to
+`std.stations.Along` as its path is run along as any path is, though a line is a turn's axis where a
+joint is held about it.
 
 **[0.143] A drive.** A value that reads a declared parameter (`param t: Angle over (a, b)`, §6.3)
 *drives* its frame by it: the value is the frame's **law**, any expression of the parameter — a

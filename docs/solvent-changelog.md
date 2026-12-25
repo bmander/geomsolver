@@ -19,6 +19,19 @@ display: inline; dash: 12 3 2 3 }`. The word written before a declaration is ref
 so is a drawing's `.centerline`, whose built-in dash goes with it; `centerline` alone is a name now.
 Through 0.353 it was a second role beside `construction`, which nothing in the model read.
 
+**[0.352] A solid runs over its path's own number.** Under a frame along a path, `param s: Scalar
+over (0, 1)` serves `solid({ p | some s: p in tool at(under: al.f) s })` as it serves a face drawn in
+the frame. Through 0.351 it was E103, "`s` is no angle", and the number had to be written `(0rad,
+1rad)`, which still reads (#880).
+
+**[0.351] A chain is a frame's path.** `route := bend -> tangent line(k1, k2)` and
+`std.stations.Along(route, up: std.z)` make a frame that runs along the whole chain, its number from 0
+to how many links it has, sliding along the lines and turning round the arcs; a tool cut under it is
+built exactly. Two links that meet at an angle are refused by name, with the place. Through 0.350 a
+chain given to `Along` was four errors from inside the library. **A line given to `Along` is run
+along**: a solid swept under such a frame stood still, and a face drawn in it was refused, the line
+taken for a turn's axis (#880).
+
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
 the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there

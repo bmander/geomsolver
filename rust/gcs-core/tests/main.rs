@@ -57,6 +57,7 @@ mod carried_family;
 mod carried_frame;
 mod catenary;
 mod chain;
+mod chain_frames;
 mod chain_edges;
 mod choice;
 mod certified;
