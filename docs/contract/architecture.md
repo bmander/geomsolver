@@ -182,6 +182,17 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   `foo.sv` saying `use foo` reads the `foo.step` beside it, and a `use` only the document would
   answer is E070, "no module `foo`" (`a_document_is_never_among_its_own_candidates`,
   `a_document_named_like_the_file_it_reads_reads_the_file`).
+  **Every spelling of one file finds the same modules** (#1391).  `search_paths` is a function of
+  text and tries a directory for each part of the path it is given, so a host gives it the
+  document's whole path, not what was typed: the CLI its canonical path (`main::whereabouts`), as
+  a drawing's loader does, the page its path in the project.  The ancestors are then all of them,
+  to the filesystem's root — nothing in Solvent marks where a project ends, and nearest first
+  means a stray file high in the tree answers only a `use` nothing nearer does, though before the
+  library.  A document opened through a symbolic link looks where the file is, and is not its own
+  module under the link's name either.  Paths are said as they were typed: a module's is joined to
+  the directory as typed, except through a link to the file
+  (`every_spelling_of_a_document_finds_the_same_modules`,
+  `a_document_opened_through_a_link_looks_where_it_is`).
   The CLI, a drawing's loader, the `fixtures` crate, the ABI and the examples' gates read a module
   file's bytes through `modules::decode`, given the path they found it at: UTF-8 as it stands, an
   exchange file lossily (its geometry is ASCII; real files carry Latin-1 in their strings),
@@ -244,10 +255,21 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   (`edit::binds` says which; a name none binds is refused), the import's own over
   the run's, a model given values being a snapshot of its own; `Compiled::rebound` is said under
   `drawing compiled` per alias and published as `set` (`a_drawing_gives_its_models_values`).
+  **A drawing that compiles may still be told something** (#1373): `Compiled::warnings`, each a
+  code, a span and the core's words, said on stderr and published in the JSON's `diagnostics`,
+  by the ABI as `warnings` and by the page under the sheet; the SVG and the exit are unchanged.
+  The one there is, D002, is a view whose shown geometry reaches past its paper
+  (`drawing/render.rs`'s `off_sheet`, over the points it strokes and not `sketch_bounds`' box, which
+  is loose in a turned plane), said for a view, a section and a sketch and not of a dimension
+  (`a_view_running_off_its_sheet_is_told_how_far`).  D001 is a drawing refused.
   **A report names a copy as a reference writes it** (#940): `report::positions` publishes a
   repeated block's key (`#53.0.c0.x`) by `public_path` (`c0[0].x`), keeping the key only where two
   copies come to one path, and a line or an arc adds its `length` in space; `--where c0` reaches
   `c0[0]` (`a_report_names_copies_by_their_index_and_lines_by_their_length`).
+  **A point asked about says where it stands** (#904 B9): one drawn in a plane or a spatial frame
+  other than the front at the origin adds `world.x`, `.y`, `.z` beside its own numbers
+  (`Sketch::world_point`) — a reading of the report and no name of the language, given where the
+  point is asked and never in the unasked table (`where_says_where_a_point_stands`).
   **A name that is another's is read through** (#904 B9): `SourceMap::called` keeps the flattener's
   aliases (a group's member naming geometry or a group, a formal and what it was given), and
   `SourceMap::read_through` says what a name asked is, so `--where arm.ends.foot` prints the point
@@ -256,7 +278,14 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   **A cut list is the core's** (#940): `--parts` prints `stock::text` of `stock::cut_list`, each
   part by binding (then alike by name, box and volume), its box `stock::oriented`'s — the
   smallest square to pairs of its largest flat faces' normals or its own axes — published as
-  `cutList` (`tests/stock.rs`).
+  `cutList` (`tests/stock.rs`).  `--flat DIR` writes the flat ones among those parts as DXF, what
+  is flat and what its outline is being `gcs_core::flat`'s ([solids.md](solids.md)).  The files are
+  staged and committed together, a part refused is said on stderr in the core's words and fails
+  the run, and the parts that are flat are written still
+  (`flat_parts_are_written_and_the_rest_refused`).
+  **What two models differ by is the core's** (#1056): `--diff OLD.step NEW.step` prints
+  `differ::text` of `differ::compared` ([solids.md](solids.md)) and exits as `diff` does, 0, 1 or
+  2 (`two_step_files_are_compared`).
   Exit codes 0/1/2 are
   `Diag::severity` and `SolveResult::success`; 64 is the command line itself (`misuse`: the one
   line saying what was wrong, the synopsis and a pointer to `--help`, never the whole of it), and
@@ -271,7 +300,7 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   takes text and has no filesystem** (it runs in wasm).
   `--stl` writes binary STL through `gcs_core::mesh` (`--solid` says which).
   **A run's outputs are a list, and each solid is built once for all of them** (#592): every
-  `--stl`/`--step` pair, `--step-assembly`, `--gltf` and `--png` is an output of its own (`Writes`), and a
+  `--stl`/`--step` pair, `--step-assembly`, `--flat`, `--gltf` and `--png` is an output of its own (`Writes`), and a
   qualifier (`--solid`; `--view`, `--size`, `--hide`, `--zoom` for a picture) belongs to the last output
   before it that it qualifies, or, given before every output, to each output told none of its
   own (`Opts::qualified`).  A `--measure` reads the solid the run wrote its file from.  An option
@@ -314,7 +343,15 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   and each static body they are made of read for its emptiness alone, since a cutter with no
   material leaves its part uncut and says nothing.  The empty ones are named with the statement
   that emptied each, and an object with no exact build with why; the exit is 1 where there is
-  either (`building_every_body_names_the_empty_ones`).  An object drawn from its field or its facet
+  either (`building_every_body_names_the_empty_ones`).  **A region they are made of that holds no
+  point is empty too** (#993, `brep::export::empty_pieces`: "its bounds have no point in common"),
+  asked of those built as the common of their terms, not of a round's pieces: `--build` names it,
+  and each file and picture of a body it is united with or cut from is said against
+  (`empty_pieces_said`), the exit unchanged, since the body is built as though the statement were
+  not there (`a_piece_that_holds_no_point_is_said`).  The check says in one note that it built
+  none and that `--build` checks them (`report::none_built_text`; `notes` in `--json`), where the
+  document has a solid, it solved, and nothing the run was asked built one
+  (`a_check_that_builds_no_solid_says_so`).  An object drawn from its field or its facet
   term, not its exact build — a round its gate refuses, a shell whose cavity no construction
   builds — is in the picture and said against it as not built, in the core's words
   (`EvaluatedSolid::unbuilt`, `report::unbuilt_text`, solids.md; #762), the exit unchanged —
@@ -423,7 +460,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   solver.md), `claim refuted`, `claim independent` — the one that holds as well as
   the one that does not (#904 B10, `a_claim_that_holds_is_said`), as one over values, over
   measurements or about solids is said either way.
-  **`--no-check` judges no claim about solids** (`DiagnoseOptions::solid_claims` false, as the
+  **`--no-check` judges no claim about solids**, a curve said to lie on a face (#1394) counted with
+  them (`DiagnoseOptions::solid_claims` false, as the
   page's diagnosis leaves them to its worker): no solid is built for one, and where their
   verdicts would be the report says how many were left, in the core's words
   (`report::solid_claims_unjudged_text`; `solidClaimsUnjudged` in `--json`), so a run that judged

@@ -27,6 +27,8 @@ pub fn compile(
 pub struct Compiled {
     pub svg: String,
     pub rebound: Vec<(String, Vec<crate::edit::Rebound>)>,
+    /// What the sheet is told though it compiled: a view running off its paper (#1373).
+    pub warnings: Vec<Warning>,
 }
 
 /// **`compile`, with values given for the run** (`solventc drawing.svd --set g_wf=2in`, #940):
@@ -106,11 +108,13 @@ pub fn compile_objects<'a>(
             let (mut p, errs) = crate::syntax::parse(&text);
             if let Some(e) = errs.first() { return Err(fail(e.message.clone())) }
             // the first candidate that is there is the module: one that does not read resolves
-            // nothing, and why is said in place of the `use` it leaves unresolved
+            // nothing, and why is said in place of the `use` it leaves unresolved.  One the host
+            // identifies as the model itself, reached by another name, is not a candidate
             let mut unread = None;
             let errs = crate::modules::link(&mut p, &mut |name| {
                 match crate::modules::search_paths(name, &path).iter()
-                    .find_map(|candidate| Some((candidate, load(candidate, &path)?))) {
+                    .filter_map(|candidate| Some((candidate, load(candidate, &path)?)))
+                    .find(|(_, l)| !matches!(l, Ok((identity, _)) if *identity == path)) {
                     Some((at, Ok((_, t)))) => Some(crate::modules::Found::at(at, t)),
                     Some((_, Err(why))) => {
                         unread.get_or_insert(format!("module `{name}`: {why}"));
@@ -158,7 +162,8 @@ pub fn compile_objects<'a>(
         let e = &solved[key];
         (name.clone(), Model { sketch: &e.sketch, names: &e.map })
     }).collect();
-    Ok(Compiled { svg: render(&doc, &models, sheet)?, rebound: rebounds })
+    let Rendered { svg, warnings } = render_sheet(&doc, &models, sheet)?;
+    Ok(Compiled { svg, rebound: rebounds, warnings })
 }
 
 fn styles(doc: &mut Document, source: &str,

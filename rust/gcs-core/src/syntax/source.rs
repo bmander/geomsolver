@@ -70,6 +70,9 @@ pub struct Program {
     /// The modules linked in, in the order they were resolved.  Each one's text is kept, so a
     /// re-parse of the document (`retext`) can link again without asking the host.
     pub modules: Vec<Module>,
+    /// The numbers of a file each function's call, written out (#825), reads by a name of that
+    /// file (`crate::numbers::Written`).  Empty but in the program `numbers::written_out` makes.
+    pub(crate) written: crate::numbers::Written,
     pub(super) next_stmt: u32,
 }
 
@@ -122,6 +125,7 @@ impl Program {
             words: Vec::new(),
             interfaces: Vec::new(),
             modules: Vec::new(),
+            written: Default::default(),
             next_stmt: 0,
         }
     }
@@ -313,12 +317,17 @@ impl Program {
                 return Err(Some(format!("no module `{path}` is used here: write `use {path}`")));
             }
             let m = self.module_named(path);
-            return find(m, base).ok_or_else(|| Some(match crate::library::home(path, base) {
-                // `std.Sphere`, from before the library's names moved into its modules
-                Some(home) => format!("`{path}` defines no {noun} `{base}`: it is \
-                                       `{home}.{base}`, under `use {home}`"),
-                None => format!("`{path}` defines no {noun} `{base}`"),
-            }));
+            return find(m, base).ok_or_else(|| {
+                let none = format!("`{path}` defines no {noun} `{base}`");
+                Some(match (crate::library::retired(path, base), crate::library::home(path, base)) {
+                    (Some(now), _) => format!("`{path}.{base}` is retired: write {now}"),
+                    // `std.Sphere`, from before the library's names moved into its modules
+                    (None, Some(home)) => {
+                        format!("{none}: it is `{home}.{base}`, under `use {home}`")
+                    }
+                    (None, None) => none,
+                })
+            });
         }
         if let Some(i) = find(from, name) {
             return Ok(i);

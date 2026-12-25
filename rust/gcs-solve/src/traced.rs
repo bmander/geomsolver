@@ -60,7 +60,8 @@ pub enum RowKind {
     Kernel(usize),
     /// A point a motion carries (`screw::Reading::Carried`, its constants the motion's steps).
     Carried,
-    /// A point on a spline over points in space (#363 S3): `X − Σ Rᵢ(u)·Pᵢ`, its columns
+    /// A point on a spline over points in space (#363 S3), or in the plane it is drawn in, two
+    /// coordinates a point (#339 D6): `X − Σ Rᵢ(u)·Pᵢ`, its columns
     /// `[u, P₀ … Pₙ₋₁, X]`, its constants the knot vector and the weights (`spline_res`,
     /// `spline_jets`).
     Spline,
@@ -96,7 +97,8 @@ impl RowKind {
         match self {
             RowKind::Kernel(k) => KERNELS[k],
             RowKind::Carried => screw::kernel(screw::Reading::Carried, n_par, n_const),
-            RowKind::Spline => Kernel { name: "spline_point3", n_res: 3, n_par, n_const,
+            RowKind::Spline => Kernel { name: "spline_point", n_res: spline_dim(n_par, n_const),
+                n_par, n_const,
                 degree: 1, res: spline_res, jac: spline_jac, const_jac: None, form: None },
             RowKind::Number => number_kernel(n_par, n_const),
             RowKind::Curve => Kernel { name: "point_on_drawn", n_res: 3, n_par, n_const,
@@ -139,7 +141,7 @@ impl RowKind {
     /// How it is written in the encoding: a kernel's id, `-1` a carried point, `-2` a point on a
     /// spline, `-3` a placed number, `-4` a point on a curve drawn in a plane, `-5` on a curve
     /// traced in space.
-    fn code(self) -> f64 {
+    pub(crate) fn code(self) -> f64 {
         match self {
             RowKind::Kernel(k) => k as f64,
             RowKind::Carried => -1.0,
@@ -167,24 +169,37 @@ impl Row {
     pub fn n_res(&self) -> usize {
         match self.kind {
             RowKind::Kernel(k) => KERNELS.get(k).map_or(0, |kn| kn.n_res),
-            RowKind::Carried | RowKind::Spline | RowKind::Curve | RowKind::Traced => 3,
+            RowKind::Spline => spline_dim(self.cols.len(), self.consts.len()),
+            RowKind::Carried | RowKind::Curve | RowKind::Traced => 3,
             RowKind::Number => 1,
         }
     }
 }
 
-/* -- a spline over points in space -------------------------------------------------------- */
+/* -- a spline over points in space, or in a plane ----------------------------------------- */
 
-/// A spline row's widths read back: its control points' count, or `None` where the columns and
-/// constants describe no spline (`[u, P×n, X]` and `knots(n + DEGREE + 1) ++ weights(n)`).
-fn spline_shape(n_par: usize, n_const: usize, k: &[f64]) -> Option<usize> {
+/// A spline row's widths read back: how many coordinates its points have, three in space and two
+/// in a plane, or none where the widths are no spline's (`[u, P×n, X]` and
+/// `knots(n + DEGREE + 1) ++ weights(n)`).
+fn spline_dim(n_par: usize, n_const: usize) -> usize {
+    let n = n_const.saturating_sub(crate::curve::DEGREE + 1) / 2;
+    if n_const != 2 * n + crate::curve::DEGREE + 1 {
+        return 0;
+    }
+    [2, 3].into_iter().find(|d| d * (n + 1) + 1 == n_par).unwrap_or(0)
+}
+
+/// A spline row read back: its control points' count and their coordinates', or `None` where the
+/// columns and constants describe no spline.
+pub(crate) fn spline_shape(n_par: usize, n_const: usize, k: &[f64]) -> Option<(usize, usize)> {
     use crate::curve::{knots_valid, weights_valid, DEGREE};
-    let n = n_par.checked_sub(4)? / 3;
-    if 3 * n + 4 != n_par || n_const != 2 * n + DEGREE + 1 {
+    let dim = spline_dim(n_par, n_const);
+    if dim == 0 || k.len() != n_const {
         return None;
     }
+    let n = (n_const - DEGREE - 1) / 2;
     let (knots, weights) = k.split_at(n + DEGREE + 1);
-    (knots_valid(knots, n) && weights_valid(weights, n)).then_some(n)
+    (knots_valid(knots, n) && weights_valid(weights, n)).then_some((n, dim))
 }
 
 /// The rational basis at `u`, on the span `u` falls in: the first control point it reads and
@@ -204,13 +219,15 @@ fn spline_basis(n: usize, k: &[f64], u: f64) -> (usize, [[f64; 4]; crate::curve:
 fn spline_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
     let (n_par, n_const) = crate::kernels::curve_widths(n, v, k);
     for i in 0..n {
-        let (v, k, r) = (&v[i * n_par..(i + 1) * n_par], &k[i * n_const..(i + 1) * n_const],
-                         &mut r[3 * i..3 * i + 3]);
-        let Some(m) = spline_shape(n_par, n_const, k) else { r.fill(f64::NAN); continue };
+        let (v, k) = (&v[i * n_par..(i + 1) * n_par], &k[i * n_const..(i + 1) * n_const]);
+        let d = spline_dim(n_par, n_const);
+        let r = &mut r[d * i..d * (i + 1)];
+        let Some((m, _)) = spline_shape(n_par, n_const, k) else { r.fill(f64::NAN); continue };
         let (first, rb) = spline_basis(m, k, v[0]);
-        for t in 0..3 {
-            let on: f64 = rb.iter().enumerate().map(|(a, w)| w[0] * v[1 + 3 * (first + a) + t]).sum();
-            r[t] = v[1 + 3 * m + t] - on;
+        for t in 0..d {
+            let on: f64 = rb.iter().enumerate()
+                .map(|(a, w)| w[0] * v[1 + d * (first + a) + t]).sum();
+            r[t] = v[1 + d * m + t] - on;
         }
     }
 }
@@ -219,17 +236,18 @@ fn spline_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let (n_par, n_const) = crate::kernels::curve_widths(n, v, k);
     for i in 0..n {
         let (v, k) = (&v[i * n_par..(i + 1) * n_par], &k[i * n_const..(i + 1) * n_const]);
-        let j = &mut j[3 * n_par * i..3 * n_par * (i + 1)];
+        let d = spline_dim(n_par, n_const);
+        let j = &mut j[d * n_par * i..d * n_par * (i + 1)];
         j.fill(0.0);
-        let Some(m) = spline_shape(n_par, n_const, k) else { j.fill(f64::NAN); continue };
+        let Some((m, _)) = spline_shape(n_par, n_const, k) else { j.fill(f64::NAN); continue };
         let (first, rb) = spline_basis(m, k, v[0]);
-        for t in 0..3 {
+        for t in 0..d {
             let row = &mut j[t * n_par..(t + 1) * n_par];
             for (a, w) in rb.iter().enumerate() {
-                row[0] -= w[1] * v[1 + 3 * (first + a) + t];
-                row[1 + 3 * (first + a) + t] = -w[0];
+                row[0] -= w[1] * v[1 + d * (first + a) + t];
+                row[1 + d * (first + a) + t] = -w[0];
             }
-            row[1 + 3 * m + t] = 1.0;
+            row[1 + d * m + t] = 1.0;
         }
     }
 }
@@ -238,16 +256,16 @@ fn spline_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
 /// jet's offset — exact to the third order the basis carries, all the orders a polynomial span
 /// has.
 fn spline_jets(v: &[Jet], k: &[f64], r: &mut [Jet]) -> Option<()> {
-    let m = spline_shape(v.len(), k.len(), k)?;
+    let (m, d) = spline_shape(v.len(), k.len(), k)?;
     let u0 = v[0].0[0];
     let (first, rb) = spline_basis(m, k, u0);
     let du = v[0] - Jet::constant(u0);
-    for (t, out) in r.iter_mut().enumerate().take(3) {
-        let mut acc = v[1 + 3 * m + t];
+    for (t, out) in r.iter_mut().enumerate().take(d) {
+        let mut acc = v[1 + d * m + t];
         for (a, w) in rb.iter().enumerate() {
             let basis = ((Jet::constant(w[3] / 6.0) * du + Jet::constant(w[2] / 2.0)) * du
                 + Jet::constant(w[1])) * du + Jet::constant(w[0]);
-            acc = acc - basis * v[1 + 3 * (first + a) + t];
+            acc = acc - basis * v[1 + d * (first + a) + t];
         }
         *out = acc;
     }
@@ -356,6 +374,20 @@ pub struct Body {
 }
 
 const HEADER: usize = 16;
+/// Where the encoding holds the pieces a marched body is sampled on: negated where they do not
+/// hold its march (`lines::settle`), whose surface is then not read (#379).
+pub(crate) const PIECES_AT: usize = 15;
+
+/// What heads the encoding of a free curve in space, where any other body's formals are counted.
+const HUNG: f64 = -1.0;
+
+/// How many formals an encoding runs over, and how many columns it has past the place.
+fn widths(flat: &[f64]) -> Option<(usize, usize)> {
+    if flat.first() == Some(&HUNG) {
+        return Some((1, crate::extremal::space::OUTER));
+    }
+    view(flat).map(|v| (v.nf, v.n_theta))
+}
 
 /// What a body that states a rate adds (#339 D2, D4): the rows that read a rate, those that hold
 /// at its home alone (`initially { … }`), the interval its curve runs over, which its march
@@ -457,6 +489,21 @@ impl Body {
         Ok(Body { flat: f })
     }
 
+    /// **A free curve in space** (#138): its energy's Lagrangian, `None` until one is stated, read
+    /// by `extremal::space` over its ends' lifts and its length.
+    pub fn hung(lag: Option<&crate::extremal::Lagrangian>) -> Body {
+        let mut flat = vec![HUNG];
+        if let Some(l) = lag {
+            l.write(&mut flat);
+        }
+        Body { flat }
+    }
+
+    /// Whether the body is a free curve's in space.
+    pub fn is_hung(&self) -> bool {
+        self.flat.first() == Some(&HUNG)
+    }
+
     /// Whether the body states a rate (#339 D2).
     pub fn states_rate(&self) -> bool {
         view(&self.flat).is_some_and(|v| !v.rates.is_empty())
@@ -464,12 +511,12 @@ impl Body {
 
     /// How many formals it runs over.
     pub fn n_formals(&self) -> usize {
-        view(&self.flat).map_or(0, |v| v.nf)
+        widths(&self.flat).map_or(0, |w| w.0)
     }
 
     /// How many coordinates of geometry it is written over (its columns past the place).
     pub fn n_theta(&self) -> usize {
-        view(&self.flat).map_or(0, |v| v.n_theta)
+        widths(&self.flat).map_or(0, |w| w.1)
     }
 }
 
@@ -494,6 +541,8 @@ struct View<'a> {
     second: [f64; 2],
     per: [f64; 2],
     pieces: usize,
+    /// Whether those pieces hold its march (`PIECES_AT`).
+    held: bool,
 }
 
 /// Rows as an integrator reads them: a static kernel's, a point a motion carries (#377), a
@@ -553,7 +602,8 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
     let domain = [*flat.get(9)?, *flat.get(10)?];
     let second = [*flat.get(11)?, *flat.get(12)?];
     let per = [*flat.get(13)?, *flat.get(14)?];
-    let pieces = g(15)?;
+    let count = flat.get(PIECES_AT).copied().filter(|v| v.is_finite() && v.fract() == 0.0)?;
+    let (pieces, held) = (count.abs() as usize, count >= 0.0);
     if !(1..=MAX_FORMALS).contains(&nf) || n_q > MAX_Q || n_w > MAX_W || n_rows > MAX_ROWS
         || n_rates > MAX_ROWS || n_init > MAX_ROWS
         || traced + 3 > n_q || nf + n_theta > n_outer || n_outer > 4096 {
@@ -605,7 +655,8 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
                 }
             }
             RowKind::Spline => {
-                spline_shape(n_cols, n_consts, consts)?;
+                // over points in space, where the body is traced
+                spline_shape(n_cols, n_consts, consts).filter(|&(_, d)| d == 3)?;
             }
             RowKind::Number => {
                 if !number_shape(n_cols, consts) {
@@ -617,8 +668,8 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
             }
             RowKind::Traced => {
                 let (_, _, inner) = parts(consts)?;
-                let iv = view(inner)?;
-                if iv.nf != 1 || n_cols != Contact::Point.lead() + PLACE + iv.n_theta {
+                let (nf, n_theta) = widths(inner)?;
+                if nf != 1 || n_cols != Contact::Point.lead() + PLACE + n_theta {
                     return None;
                 }
             }
@@ -638,7 +689,7 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
         return None;
     }
     Some(View { nf, n_outer, n_theta, n_q, traced, w, rows, seeds, rates, init, domain, second,
-                per, pieces })
+                per, pieces, held })
 }
 
 /* -- a number the body places ------------------------------------------------------------- */
@@ -928,6 +979,9 @@ impl Series<'_, '_> {
 /// `need` asks for, and with `grad` its derivative in every column of the place and `θ`.  `home`
 /// is where a march starts.  `None` where the body cannot be solved there.
 pub fn read(flat: &[f64], outer: &[f64], home: &[f64], need: Need, grad: bool) -> Option<Read> {
+    if flat.first() == Some(&HUNG) {
+        return hung_read(&flat[1..], outer, need, grad);
+    }
     let v = view(flat)?;
     if outer.len() != v.n_outer || home.len() < v.nf {
         return None;
@@ -996,6 +1050,41 @@ pub fn read(flat: &[f64], outer: &[f64], home: &[f64], need: Need, grad: bool) -
     Some(Read { frame, grad })
 }
 
+/// A free curve in space read at `outer[0]` of its length (#138): the shape its ends and its
+/// length come to, its derivatives in them exact, a second derivative's by difference.
+fn hung_read(k: &[f64], outer: &[f64], need: Need, grad: bool) -> Option<Read> {
+    use crate::extremal::space;
+    let o: [f64; space::OUTER] = outer.get(1..)?.try_into().ok()?;
+    let (lag, shape) = space::shape_for(k, &o)?;
+    let at = space::at(&lag, &o, &shape, outer[0], grad)?;
+    let zero = [0.0; 3];
+    let mut frame =
+        Frame { x: at.c[0], d: [zero; MAX_FORMALS], dd: [[zero; MAX_FORMALS]; MAX_FORMALS] };
+    frame.d[0] = at.c[1];
+    frame.dd[0][0] = at.c[2];
+    let grad = if grad {
+        let mut g = vec![[zero; SLOTS]; PLACE + space::OUTER];
+        let second = if need >= Need::Curvature {
+            Some(space::bending(&lag, &o, &shape, outer[0])?)
+        } else {
+            None
+        };
+        // the place's second column moves nothing
+        for c in 0..=space::OUTER {
+            let gc = &mut g[if c == 0 { 0 } else { PLACE + c - 1 }];
+            gc[0] = std::array::from_fn(|i| at.g[0][i][c]);
+            gc[1] = std::array::from_fn(|i| at.g[1][i][c]);
+            if let Some(s) = &second {
+                gc[1 + MAX_FORMALS] = s[c];
+            }
+        }
+        Some(g)
+    } else {
+        None
+    };
+    Some(Read { frame, grad })
+}
+
 /// A body that states a rate, read at `outer[0]` (#339 D2): the flow from its home, its frame
 /// and, with `grad`, the frame's derivative in its place and every `θ` column — along the formal
 /// the flow's own higher orders, along a column its sensitivities.
@@ -1050,6 +1139,10 @@ fn rate_read(flat: &[f64], v: &View, outer: &[f64], home: f64, need: Need, grad:
 /// order) is not read.
 fn lines_read(flat: &[f64], v: &View, outer: &[f64], home: f64, need: Need, grad: bool)
     -> Option<Read> {
+    // pieces that do not hold it make a coarse surface, which is not read (#379)
+    if !v.held {
+        return None;
+    }
     let body = v.lines_body();
     let plan = body.plan().ok()?;
     let u = outer[0];
@@ -1165,16 +1258,16 @@ pub(crate) fn frame(cols: &[f64], k: &[f64], slot: usize, second: bool, grad: bo
     -> Option<crate::contact_rate::Read> {
     use crate::contact_rate::Read as Rated;
     let (values, home, flat) = parts(k)?;
-    let v = view(flat)?;
-    if cols.len() != PLACE + v.n_theta || slot >= v.nf {
+    let (nf, n_theta) = widths(flat)?;
+    if cols.len() != PLACE + n_theta || slot >= nf {
         return None;
     }
-    let mut outer = cols[..v.nf].to_vec();
+    let mut outer = cols[..nf].to_vec();
     outer.extend_from_slice(&cols[PLACE..]);
     outer.extend_from_slice(values);
     let need = if second { Need::Curvature } else { Need::Tangent };
     let r = read(flat, &outer, &home, need, grad)?;
-    let surface = v.nf == 2;
+    let surface = nf == 2;
     let derive = |f: Frame<f64>| derived(&f, slot, surface, second);
     if !grad {
         return Some(Rated::value(derive(r.frame)));
@@ -1220,12 +1313,12 @@ fn outer_of(c: Contact, cols: &[f64], values: &[f64], nf: usize) -> Vec<f64> {
 /// describe one or the body cannot be solved there.
 fn residual(c: Contact, cols: &[f64], k: &[f64], out: &mut [f64]) -> Option<()> {
     let (values, home, flat) = parts(k)?;
-    let v = view(flat)?;
-    if cols.len() != c.lead() + PLACE + v.n_theta || out.len() != c.rows()
+    let (nf, n_theta) = widths(flat)?;
+    if cols.len() != c.lead() + PLACE + n_theta || out.len() != c.rows()
         || c != Contact::Point {
         return None;
     }
-    let outer = outer_of(c, cols, values, v.nf);
+    let outer = outer_of(c, cols, values, nf);
     let r = read(flat, &outer, &home, Need::Point, false)?;
     rows(c, &cols[..c.lead()], &r.frame, out);
     out.iter().all(|x| x.is_finite()).then_some(())
@@ -1236,13 +1329,13 @@ fn residual(c: Contact, cols: &[f64], k: &[f64], out: &mut [f64]) -> Option<()> 
 fn jacobian(c: Contact, cols: &[f64], k: &[f64], j: &mut [f64]) -> Option<()> {
     const P: usize = held::PASS;
     let (values, home, flat) = parts(k)?;
-    let v = view(flat)?;
+    let (nf, n_theta) = widths(flat)?;
     let w = cols.len();
-    if w != c.lead() + PLACE + v.n_theta || j.len() != c.rows() * w
+    if w != c.lead() + PLACE + n_theta || j.len() != c.rows() * w
         || c != Contact::Point {
         return None;
     }
-    let outer = outer_of(c, cols, values, v.nf);
+    let outer = outer_of(c, cols, values, nf);
     let r = read(flat, &outer, &home, Need::Point, true)?;
     let mut lead = vec![Dual::<P>::cst(0.0); c.lead()];
     let mut out = vec![Dual::<P>::cst(0.0); c.rows()];
@@ -1299,16 +1392,16 @@ pub struct Reading {
 /// The body over a contact's constants `k` (`consts`), at `place` and over `theta`.
 pub fn at(k: &[f64], theta: &[f64], place: [f64; 2], need: Need) -> Option<Reading> {
     let (values, home, flat) = parts(k)?;
-    let v = view(flat)?;
-    if theta.len() != v.n_theta {
+    let (nf, n_theta) = widths(flat)?;
+    if theta.len() != n_theta {
         return None;
     }
-    let mut outer = place[..v.nf].to_vec();
+    let mut outer = place[..nf].to_vec();
     outer.extend_from_slice(theta);
     outer.extend_from_slice(values);
     let r = read(flat, &outer, &home, need, false)?;
     let f = r.frame;
-    let normal = (v.nf == 2 && need >= Need::Tangent).then(|| {
+    let normal = (nf == 2 && need >= Need::Tangent).then(|| {
         let n = crate::space::cross(f.d[0], f.d[1]);
         let l = crate::space::norm(n);
         if l > 0.0 { n.map(|x| x / l) } else { n }
@@ -1340,7 +1433,7 @@ thread_local! {
 
 fn nearest_of(k: &[f64], theta: &[f64], p: [f64; 3], domain: [[f64; 2]; 2]) -> Option<[f64; 2]> {
     let (_, _, flat) = parts(k)?;
-    let nf = view(flat)?.nf;
+    let nf = widths(flat)?.0;
     let grid = |i: usize, n: usize| -> Vec<f64> {
         if i >= nf {
             return vec![0.0];
@@ -1420,6 +1513,8 @@ pub fn lifted(sk: &Sketch, t: &TracedE) -> Vec<usize> {
         // a spline's control points, and what a curve traced in space reads (#376)
         EntKind::Spline => sk.splines[e.i()].ctrl.iter().map(|&p| p as usize).collect(),
         EntKind::Traced => sk.traced.get(e.i()).map(|t| lifted(sk, t)).unwrap_or_default(),
+        // a free curve in space runs between its two ends (#138)
+        EntKind::Curve if t.body.is_hung() => sk.curves[e.i()].args.iter().map(|p| p.i()).collect(),
         _ => Vec::new(),
     }).collect()
 }
@@ -1459,6 +1554,7 @@ pub fn theta(sk: &Sketch, t: &TracedE) -> Vec<f64> {
         EntKind::Spline => {
             sk.splines[e.i()].ctrl.iter().flat_map(|&p| sk.lifted(p as usize)).collect()
         }
+        EntKind::Curve if t.body.is_hung() => sk.hung_columns(e.i()).to_vec(),
         EntKind::Curve => {
             sk.entity_params(*e).into_iter().map(|q| sk.params[q as usize].value).collect()
         }
@@ -1475,7 +1571,12 @@ pub fn consts_of(t: &TracedE) -> Vec<f64> {
 /// Traced body `i` at a place, as the drawing stands.
 pub fn reading(sk: &Sketch, i: usize, place: [f64; 2], need: Need) -> Option<Reading> {
     let t = sk.traced.get(i)?;
-    at(&consts_of(t), &theta(sk, t), place, need)
+    let mut k = consts_of(t);
+    if let Some(n) = lines_count(sk, i) {
+        let at = k.len() - t.body.flat.len() + PIECES_AT;
+        k[at] = n;
+    }
+    at(&k, &theta(sk, t), place, need)
 }
 
 /// How far traced body `i`, where it states a rate (#339 D2), is integrated across its interval
@@ -1497,7 +1598,28 @@ pub fn rate_reach(sk: &Sketch, i: usize) -> Option<[crate::rates::Reached; 2]> {
 pub fn lines_reach(sk: &Sketch, i: usize) -> Option<[crate::lines::Reached; 2]> {
     let (flat, outer, home) = lines_of(sk, i)?;
     let v = view(&flat)?;
-    Some(crate::lines::reaches(&v.lines_body(), &flat, &outer, home, v.domain))
+    let (Ok(pieces) | Err(pieces)) = lines_pieces(sk, i)?;
+    let body = crate::lines::Body { pieces, ..v.lines_body() };
+    Some(crate::lines::reaches(&body, &flat, &outer, home, v.domain))
+}
+
+/// The pieces traced body `i` is marched on where the drawing stands (#379, `lines::settle`): those
+/// its encoding was sampled on by the solve (`Sketch::resample`), or more where the march wants
+/// them — a surface no row reads is no solve's to sample.  `Err` where the most do not hold it and
+/// its surface is refused; `None` for a body that is not marched over two formals.
+pub fn lines_pieces(sk: &Sketch, i: usize) -> Option<Result<usize, usize>> {
+    let (flat, outer, home) = lines_of(sk, i)?;
+    let v = view(&flat)?;
+    let settled = crate::lines::settle(&v.lines_body(), &flat, &outer, home, v.domain);
+    Some(settled.map(|n| if v.held { n.max(v.pieces) } else { n }))
+}
+
+/// The count `lines_pieces` gives traced body `i`, as its encoding holds it (`PIECES_AT`).
+pub(crate) fn lines_count(sk: &Sketch, i: usize) -> Option<f64> {
+    Some(match lines_pieces(sk, i)? {
+        Ok(n) => n as f64,
+        Err(n) => -(n as f64),
+    })
 }
 
 /// Traced body `i`, where it runs over two formals and states a rate, as the method of lines

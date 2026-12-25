@@ -166,7 +166,9 @@ it covers whole read off their Bézier forms blossomed once for the curve and ke
 `enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`); a stretch a rounding
 past a curve's domain read as the curve is there, clamped, its derivative with nought; a rational
 one, or one of a higher degree, by de Boor's algorithm in intervals span by span, the hull over the
-spans; lines, conics, quadrics, the torus, extrusions, revolutions, blends and their carries, a face
+spans — a rational one's quotient taken span by span and the hull after, across a few, since at a
+knot as many times over as the degree the homogeneous rates step where the curve's own need not
+(`enclosures::a_rational_splines_smooth_knot_is_enclosed_as_beside_it`), a rational net's alike; lines, conics, quadrics, the torus, extrusions, revolutions, blends and their carries, a face
 family's runs by their own formulas in intervals; affine images through the map; **a sheet's
 offset** (`enclose::offset_enclosed`): the sheet's point and its unit normal from the sheet's
 partials where `S_u × S_v` stays off nought — and there its partials by Weingarten's, `N_u` the part
@@ -192,8 +194,18 @@ normal stands within `κℓ` of its value there, so the meeting's tangent within
 sin θ)` about its own; turned to the piece's chord it climbs it at `c` at least, so the arc reaches
 the plane through the piece's end within `|chord| / c ≤ ℓ` and, the system of both surfaces and that
 plane having no singular Jacobian there, reaches it at the end itself — the arc in the ball, its
-tangent in the cone, its point by the mean value; halved where `ℓ` is not shown, and only where no
-certificate holds (a sheet, a touch) by its own error bound, measured and said so (`Patch::proved`).
+tangent in the cone, its point by the mean value; halved where `ℓ` is not shown; a piece a rounding
+or two long, whose ends say nothing of a chord, in the ball its rate cannot leave
+(`enclosures::a_trace_cut_a_rounding_from_its_own_point_is_proved`); **where one of its
+surfaces is a sheet**, whose normals' turning has no closed bound (`enclose::sheets`), in the
+parameters of both: the Krawczyk operator over a box about its ends' feet, landing inside it at every
+height along the piece at once, shows one arc there and no other, its normals those the two
+surfaces' enclosures give over the box — a box past a sheet's edge, or past a crease the piece ends
+on, read on the sheet carried on from there, the arc within it where its parameter runs one way
+between two ends within (`traced_meeting::a_trace_on_a_sheet_is_proved`); a stretch on a sheet
+proved whole or measured whole; and only where no certificate holds (a touch, a sheet whose own
+enclosure is not proved: a family's contact wall) by its own error bound, measured and said so
+(`Patch::proved`).
 Each is held to samples of itself over random boxes
 (`enclosures::every_kind_of_curve_is_held_by_its_enclosure`,
 `…::every_kind_of_surface_is_held_by_its_enclosure`). No reading depends on a bound written by hand
@@ -294,6 +306,20 @@ point's offset. Stepped together from a corner of the domain, both were held, th
 and the corner was given for the foot — up to 2.5e-3 off a point lying on the hypoid gear's wall. A
 second asking of the same point used to start again from there and walk on; since a foot asked twice
 is answered once (`util::warm::found`), the first is the answer.
+
+## A wall's foot not settled in sixty steps is walked on with the wall's curvature
+
+**Gate:** `family_nets::a_foot_near_the_walls_centre_of_curvature_is_reached`.
+
+**A wall's foot not settled in sixty steps is walked on with the wall's curvature**
+(`family::Sheet::newton`, #1041): a step of Gauss–Newton leaves the wall's curvature out, and comes
+nearer the foot each time only by the point's distance over the radius the wall curves by. Sixty of
+them were all there were, and where they ran out the walk stood was given for the foot: 5e-4 of the
+radius short, nine tenths of the way to the centre. A walk not settled by then goes on with the
+curvature read into its steps, Newton's own, for forty more, each bent by the wall's second rates where
+that bends it by no more than its length (beside a fold a straight step runs off the wall); one that
+has settled is what it was, to the last digit.  It is no promise of a foot: at the centre itself and on
+a fold some walks still run out, and stand where they stood.
 
 ## Near is a part of what is searched: a foot is kept from the last within a thousandth of the patch's size
 
@@ -595,7 +621,8 @@ are refused. `coons::the_block_under_the_coons_patch_of_four_parabolas` is the g
 
 ## A B-spline curve's foot is the nearest of seventeen samples a knot span, refined by Newton
 
-**Gate:** `swept_speed::a_splines_foot_is_the_nearest_point_of_it`.
+**Gate:** `swept_speed::a_splines_foot_is_the_nearest_point_of_it`,
+`crease_corners::a_foot_beside_a_curves_corner_is_on_the_nearest_arm`.
 
 **A B-spline curve's foot** (`BSpline::nearest`) is the nearest of seventeen samples a knot span,
 read off the span's Bézier form, the spans nearest box first and none past the nearest sample found,
@@ -604,6 +631,12 @@ surface's distance and gradient at one point), the answer it would find again �
 them in another's hands finds its own and holds nothing (`util::kept::Held`). A spline swept or
 turned is inverted near a hint (a pcurve's) by Newton on its curve where that lands on the surface,
 and globally otherwise, as a sheet is.
+
+**Beside a corner the foot is sought down each arm** (`BSpline::beside_corners`): where a knot the
+curve turns at stands within a sample of the nearest one, the corner itself and the
+feet refined from either side of it are read, the nearest kept.  Refined from the corner alone it
+went down the arm the corner's rates are read on: a point `4e-4` off a vee's left arm had its foot
+on the right one, and a crossing of a plane there was never found (#1280).
 
 **A closed spline's foot held at one end is read again from the other, the nearer kept**
 (`BSpline::settled`), closed being its two ends one point, however it passes between them: a loop
@@ -737,6 +770,33 @@ turned about one axis, or coaxial arcs square to their axis, radius constant or 
 height) or a torus (an arc turned about an axis in its plane) — read off the numbers, never a word —
 kept only when the sheet's points at every node lie on it and the face's area there (`props::area`)
 agrees with the sheet's, both within `AGREE` (1e-10).
+
+## A flat wall that narrows to a point has no edge there
+
+**Gate:** `tapered_walls::a_flat_wall_narrowing_to_a_point_has_no_edge_there`,
+`tapered_walls::a_ball_on_a_wall_narrowing_to_a_point_leaves_its_half`,
+`tapered_walls::a_pyramid_is_cut_across_below_its_apex`.
+
+A degenerate edge is the run a surface's parameters collapse at a pole, and a plane's collapse
+nowhere. A wall whose edge vanished at an end, put on a plane, is a triangle: its two rails meet in
+the corner and the vanished edge is left out of its loop, as it is out of a cap's. Kept, it was a
+loop of its own to a Boolean, which refused the face ("a plane has a hole of no curve"): a pyramid
+could not be cut by a slab. A wall that stays on its sheet keeps the edge, its sheet's pole.
+
+## Two sides of a section that close on each other at an end are one edge
+
+**Gate:** `tapered_walls::a_roof_ends_in_its_ridge`, `tapered_walls::a_roof_is_cut_at_its_ridge`,
+`tapered_walls::a_fin_thins_to_an_edge_beside_its_cap`,
+`tapered_walls::a_section_closed_otherwise_is_refused`,
+`tapered_walls::a_ring_thinned_to_an_arc_is_refused`.
+
+A face family's section may close on a line at an end, as a roof's does along its ridge. Two straight
+sides lying along each other there, end for end, are one edge of the solid, used by their two walls
+(`closing`), and no cap has it: a section closed whole ends in the ridge, and one closed in part (a
+fin thinned to nothing) keeps the cap of what is left. Built as two edges with a cap between them, the
+solid measured right and was written to STEP with a face of no area and nothing said. Sides that lie
+along each other over part of their length, or curved, and a section closed between two parts still
+open, are refused by name.
 
 ## A swept wall's section is a curve of the tool posed, or the contact across a strip of its surface
 
@@ -1014,6 +1074,20 @@ read 1.2 off one of them from a foot along the run-on, the march of the two offs
 onto a second branch 1.4 away, and the round of 0.6 down the bow's crease rolled off its own meeting
 and was refused.
 
+
+## A foot on a sheet's continuation is a foot, or none is given
+
+**Gate:** `net_inverse::a_foot_on_a_sheets_continuation_is_one_or_none`.
+
+**A foot on a sheet's continuation is a foot, or none is given** (`geom::continued_foot`): Newton's
+method that spends its steps without settling gives a foot only where the point stands along the
+normal there, to the millionth of a radian `net_newton` reads by; else none, and the caller searches
+the sheet. Where it had stopped was given before. A ball's centre on the offset of #3DBenchy's well's
+wall, its deck at 9 mm, was sought from a foot at the wall's top and given one past the wall's bottom
+edge, 0.6023 off it and 0.6014 along the normal, within the `NEAR` a thread's last foot is believed
+by: the centre was moved 0.024 along the crease, and the spine fitted through it folded back on
+itself. The gate's wall bends into its floor, its offset past the bend's own radius and short of it,
+each point sought from every start up the wall.
 
 ## A sheet's distance at a crease is the point's from the crease, and a foot's search stops on it
 

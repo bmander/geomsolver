@@ -59,6 +59,9 @@ pub enum CKind {
     ParallelDistance,
     EqualLength,
     PointOnLine,
+    /// `a coincident b`: two lines on one line, both ends of the second on the first's infinite
+    /// extension (#904 B5) — two rows, `PointOnLine`'s for each.
+    LineOnLine,
     PointLineDistance,
     PointOnCircle,
     Radius,
@@ -191,6 +194,14 @@ pub enum CKind {
     /// of its run, bounded — `p coincident(t in (0, 1)) line(a, b)` is the point on the line and
     /// this within `(0, 1)`: the segment.  A bound and never a row.
     LineFraction,
+    /// **Where a point stands round an arc** (#109): its bearing as a fraction of the arc's turn,
+    /// bounded — `p coincident(t in (0, 1)) k` is the point on the arc's circle and this within
+    /// `(0, 1)`: the arc, its ends with it.  A bound and never a row.
+    ArcFraction,
+    /// **Where along a spline or a curve a contact stands** (#109): the place of the contact
+    /// holding the point on it, shared as a rate's is, bounded — `p coincident(t in (0.2, 0.4)) s`.
+    /// A bound and never a row.
+    CurvePlace,
     /// **A point on the surface a straight edge makes turned about an axis** (#373): `p
     /// coincident(about: ax) l`, a cone, or the cylinder or the plane it is where the edge runs
     /// along the axis or square to it.  `ax` is a line or an axis in the edge's plane; the edge is
@@ -303,6 +314,8 @@ pub enum CKind {
     /// two rows across the line (`kernels::point_on_line3_res`), since the magnitude has no
     /// gradient where it vanishes.
     PointOnLine3,
+    /// `LineOnLine` across views: `PointOnLine3`'s two rows for each end of the second.
+    LineOnLine3,
     /// Two lines of equal true length.
     EqualLength3,
     /// `PointAlongLine` across views: the point's hidden point at the fraction `t` of the way
@@ -361,8 +374,8 @@ pub enum CKind {
     /// Intrinsic, minted by `Sketch::axis` and nowhere else.
     AxisUnit,
     /// **A placed axis's point held at the foot of the perpendicular from the origin**: `a·d = 0`,
-    /// so it cannot slide along the axis.  Intrinsic, minted by `Sketch::place_axis` once a
-    /// relation reads where the axis is.
+    /// so it cannot slide along the axis.  Intrinsic, minted by `Sketch::axis`, and a row only
+    /// where something says where the axis is (`Sketch::placed_axes`).
     AxisFoot,
     /// A plane's origin on one of its axes: two rows, minted with the plane (`Sketch::push_plane`)
     /// and nowhere else, never serialized — a plane's axes pass through its origin.  The
@@ -372,6 +385,9 @@ pub enum CKind {
     /// the axis's direction, over the point's lift and the axis's place and direction.  What
     /// gives an axis its place.
     PointOnAxis,
+    /// `p distance(r) t`: a point's distance from an axis's line in space, a magnitude, as
+    /// `PointLine3` is from a line drawn.  Reads where the axis is, so it places it.
+    PointAxisDistance,
     /// `l coincident t`: a line lying on an axis, either way round — both its ends on the axis's
     /// line in space (`kernels::line_on_axis_rows`), so it runs along it too.  Reads where the
     /// axis is, so it places it.
@@ -519,7 +535,7 @@ impl FamilyKernel {
 }
 
 /// Every concrete constraint type, in the order the registry lists them.
-pub const ALL_KINDS: [CKind; 99] = [
+pub const ALL_KINDS: [CKind; 104] = [
     CKind::Coincident,
     CKind::Distance,
     CKind::Midpoint,
@@ -584,6 +600,7 @@ pub const ALL_KINDS: [CKind; 99] = [
     CKind::AxisFoot,
     CKind::PlaneAxis,
     CKind::PointOnAxis,
+    CKind::PointAxisDistance,
     CKind::LineOnAxis,
     CKind::AxisOnPlane,
     CKind::AxisCoincident,
@@ -614,11 +631,15 @@ pub const ALL_KINDS: [CKind; 99] = [
     CKind::PlaneTangentRound,
     CKind::PlaneSupportsCorner,
     CKind::LineFraction,
+    CKind::ArcFraction,
+    CKind::CurvePlace,
     CKind::PointOnTurnedLine,
     CKind::PointOnTurnedRound,
     CKind::SymmetricAxis,
     CKind::TangentCirclesAt,
     CKind::TangentLineCircle3,
+    CKind::LineOnLine,
+    CKind::LineOnLine3,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -823,6 +844,7 @@ impl CKind {
             CKind::ParallelDistance => "ParallelDistance",
             CKind::EqualLength => "EqualLength",
             CKind::PointOnLine => "PointOnLine",
+            CKind::LineOnLine => "LineOnLine",
             CKind::PointLineDistance => "PointLineDistance",
             CKind::PointOnCircle => "PointOnCircle",
             CKind::Radius => "Radius",
@@ -859,6 +881,8 @@ impl CKind {
             CKind::PlaneTangentRound => "PlaneTangentRound",
             CKind::PlaneSupportsCorner => "PlaneSupportsCorner",
             CKind::LineFraction => "LineFraction",
+            CKind::ArcFraction => "ArcFraction",
+            CKind::CurvePlace => "CurvePlace",
             CKind::PointOnTurnedLine => "PointOnTurnedLine",
             CKind::PointOnTurnedRound => "PointOnTurnedRound",
             CKind::RegularWithin => "RegularWithin",
@@ -887,6 +911,7 @@ impl CKind {
             CKind::PointOnPlane => "PointOnPlane",
             CKind::PointOnCircle3 => "PointOnCircle3",
             CKind::PointOnLine3 => "PointOnLine3",
+            CKind::LineOnLine3 => "LineOnLine3",
             CKind::EqualLength3 => "EqualLength3",
             CKind::Midpoint3 => "Midpoint3",
             CKind::Symmetric3 => "Symmetric3",
@@ -896,6 +921,7 @@ impl CKind {
             CKind::AxisFoot => "AxisFoot",
             CKind::PlaneAxis => "PlaneAxis",
             CKind::PointOnAxis => "PointOnAxis",
+            CKind::PointAxisDistance => "PointAxisDistance",
             CKind::LineOnAxis => "LineOnAxis",
             CKind::SymmetricAxis => "SymmetricAxis",
             CKind::Mapped => "Mapped",
@@ -926,6 +952,7 @@ impl CKind {
                 | CKind::DevelopedLength
                 | CKind::Parallel3
                 | CKind::PointOnLine3
+                | CKind::LineOnLine3
                 | CKind::PointOnAxis
                 | CKind::LineOnAxis
                 | CKind::PlaneAxis
@@ -1016,6 +1043,8 @@ impl CKind {
                 &[("l1", S::Line), ("l2", S::Line), ("d", S::Length), ("side", S::Str)]
             }
             CKind::PointOnLine => &[("p", S::Point), ("line", S::Line)],
+            // the line the other is on, then that one
+            CKind::LineOnLine | CKind::LineOnLine3 => &[("l1", S::Line), ("l2", S::Line)],
             CKind::PointLineDistance => {
                 &[("p", S::Point), ("line", S::Line), ("d", S::Length), ("side", S::Str)]
             }
@@ -1082,6 +1111,11 @@ impl CKind {
                 ("lambda", S::Param),
             ],
             CKind::LineFraction => &[("p", S::Point), ("line", S::Line), ("t", S::Ratio)],
+            CKind::ArcFraction => &[("p", S::Point), ("arc", S::Arc), ("t", S::Ratio)],
+            // the point, what its contact holds it on and that contact's place, then the number
+            CKind::CurvePlace => {
+                &[("p", S::Point), ("on", S::Carrier), ("t", S::Param), ("place", S::Ratio)]
+            }
             CKind::PointOnTurnedLine => {
                 &[("p", S::Point), ("line", S::Line), ("about", S::Direction)]
             }
@@ -1181,6 +1215,9 @@ impl CKind {
             CKind::AxisUnit | CKind::AxisFoot => &[("axis", S::Axis)],
             CKind::PlaneAxis => &[("plane", S::Plane), ("axis", S::Axis)],
             CKind::PointOnAxis => &[("p", S::Point), ("axis", S::Axis)],
+            CKind::PointAxisDistance => {
+                &[("p", S::Point), ("axis", S::Axis), ("d", S::Length)]
+            }
             CKind::LineOnAxis => &[("line", S::Line), ("axis", S::Axis), ("sense", S::Str)],
             CKind::SymmetricAxis => &[("p", S::Point), ("q", S::Point), ("axis", S::Axis)],
             CKind::AxisOnPlane | CKind::AxisParallelPlane | CKind::AxisPerpendicularPlane => {
@@ -1260,6 +1297,7 @@ impl CKind {
             // a rate's slot is its contact's place (#365)
             | CKind::Rate
             | CKind::RateDistance
+            | CKind::CurvePlace
             // a place on an envelope: along a meridian (a fraction of a line, an angle, a length
             // along a generator), round an axis, and a roll — read as numbers
             | CKind::PointOnEnvelope
@@ -1284,14 +1322,14 @@ impl CKind {
     /// How a constraint is **written** (Solvent §9.1): the word, and where it stands.
     ///
     /// Every user-facing constraint has one or two entity slots, always first in spec order —
-    /// 1 for `Horizontal`, `Vertical` and `Radius`, 2 for twenty-eight others, and 3 for
+    /// 1 for `Horizontal`, `Vertical` and `Radius`, 2 for thirty others, and 3 for
     /// `symmetry` alone (`Symmetric`, `Symmetric3`, `SymmetricAxis`).  So "two operands,
     /// everything else in the parentheses" is not a rule imposed on the library; it is a
     /// description of it, with one exception the parentheses absorb.  `None` is a constraint
     /// nobody writes: `DragTarget` is internal and `soft`, `Lift`, `AxisUnit` and `AxisFoot` are
-    /// intrinsic (`Sketch::lift_point`, `Sketch::axis`, `Sketch::place_axis`).
+    /// intrinsic (`Sketch::lift_point`, `Sketch::axis`).
     ///
-    /// Several kinds share a word, and that is where the saving is: **`coincident` is nineteen
+    /// Several kinds share a word, and that is where the saving is: **`coincident` is twenty-one
     /// kinds, `distance` nine, `tangent` thirteen**, and `horizontal`/`vertical` are a line's
     /// direction prefixed and, between a pair of points infixed, the aliases of `level`.
     ///
@@ -1332,7 +1370,7 @@ impl CKind {
                 ("tangent", Infix)
             }
             // where on a line a point of it is, read by a contact over an interval (#645)
-            CKind::LineFraction => ("coincident", Infix),
+            CKind::LineFraction | CKind::ArcFraction | CKind::CurvePlace => ("coincident", Infix),
             CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => ("coincident", Infix),
             // a development's own row, minted with its laid rail
             CKind::DevelopedLength => return None,
@@ -1399,7 +1437,9 @@ impl CKind {
             // operands' views, read where the statement is settled (`program::reading`), so
             // a lifted or described statement spells the word and the reading comes back
             CKind::Coincident3 => ("coincident", Infix),
-            CKind::Distance3 | CKind::PointLine3 | CKind::LineLine3 => ("distance", Infix),
+            CKind::Distance3 | CKind::PointLine3 | CKind::PointAxisDistance | CKind::LineLine3 => {
+                ("distance", Infix)
+            }
             CKind::Angle3 | CKind::AngleAbout => ("angle", Infix),
             CKind::Perpendicular3 | CKind::PerpendicularAbout => ("perpendicular", Infix),
             CKind::Parallel3 => ("parallel", Infix),
@@ -1408,6 +1448,7 @@ impl CKind {
             CKind::PointOnCircle3 => ("coincident", Infix),
             CKind::TangentCircleAt3 | CKind::TangentLineCircle3 => ("tangent", Infix),
             CKind::PointOnLine3 => ("coincident", Infix),
+            CKind::LineOnLine | CKind::LineOnLine3 => ("coincident", Infix),
             CKind::Midpoint3 => ("midpoint", Infix),
             CKind::Symmetric3 | CKind::SymmetricAxis => ("symmetry", Infix),
             CKind::LineOnPlane => ("coincident", Infix),
@@ -1503,10 +1544,12 @@ impl CKind {
     }
 
     /// The slots naming axes whose place in space this reads, not only their direction: an axis
-    /// has a place only while something reads it (`Sketch::place_axis`).
+    /// has a place only while something reads it (`Sketch::placed_axes`).
     pub fn place_slots(self) -> &'static [usize] {
         match self {
-            CKind::PointOnAxis | CKind::LineOnAxis | CKind::PlaneAxis => &[1],
+            CKind::PointOnAxis | CKind::PointAxisDistance | CKind::LineOnAxis | CKind::PlaneAxis => {
+                &[1]
+            }
             CKind::SymmetricAxis | CKind::PointOnTurnedLine | CKind::PointOnTurnedRound => &[2],
             CKind::AxisOnPlane => &[0],
             CKind::AxisCoincident => &[0, 1],
@@ -1627,6 +1670,7 @@ impl CKind {
                 | CKind::ParallelDistance
                 | CKind::Distance3
                 | CKind::PointLine3
+                | CKind::PointAxisDistance
                 | CKind::LineLine3
                 | CKind::ArcLength
                 | CKind::SplineLength
@@ -1658,12 +1702,16 @@ impl CKind {
                 | CKind::Distance3
                 | CKind::PointLineDistance
                 | CKind::PointLine3
+                | CKind::PointAxisDistance
                 | CKind::ParallelDistance
                 | CKind::Angle3
                 // a flank's least area factor (#345): at least a margin, read as found
                 | CKind::RegularWithin
                 // where on a line a point stands, a contact's interval (#645)
                 | CKind::LineFraction
+                // and round an arc, or along a curve (#109)
+                | CKind::ArcFraction
+                | CKind::CurvePlace
         )
     }
 
@@ -1673,6 +1721,12 @@ impl CKind {
     /// by: it is a verdict, `BOUND_BROKEN` where it does not hold, and steers nothing.
     pub fn steers(self) -> bool {
         self.boundable() && !self.searched()
+    }
+
+    /// Whether this kind bounds a contact's place, `p coincident(t in (a, b)) k`, stated beside
+    /// the contact (#645, #109).
+    pub fn places(self) -> bool {
+        matches!(self, CKind::LineFraction | CKind::ArcFraction | CKind::CurvePlace)
     }
 
     /// Whether this kind's residual is read by a search: a flank's least area factor within its
@@ -1856,6 +1910,7 @@ impl CKind {
             | CKind::ParallelDistance
             | CKind::EqualLength
             | CKind::PointOnLine
+            | CKind::LineOnLine
             | CKind::PointLineDistance
             | CKind::PointOnCircle
             | CKind::Radius
@@ -1881,6 +1936,8 @@ impl CKind {
             | CKind::PlaneSupportsCorner
             | CKind::DevelopedLength
             | CKind::LineFraction
+            | CKind::ArcFraction
+            | CKind::CurvePlace
             // a point on a surface of revolution: a crossing, no contact
             | CKind::PointOnTurnedLine
             | CKind::PointOnTurnedRound
@@ -1906,6 +1963,7 @@ impl CKind {
             | CKind::Coincident3
             | CKind::Distance3
             | CKind::PointLine3
+            | CKind::PointAxisDistance
             | CKind::LineLine3
             | CKind::Angle3
             | CKind::Perpendicular3
@@ -1916,6 +1974,7 @@ impl CKind {
             | CKind::PointOnCircle3
             | CKind::TangentCircleAt3
             | CKind::PointOnLine3
+            | CKind::LineOnLine3
             | CKind::EqualLength3
             | CKind::LineOnPlane
             | CKind::Midpoint3
@@ -1958,6 +2017,9 @@ impl CKind {
                 | CKind::Distance
                 | CKind::Parallel
                 | CKind::Perpendicular
+                // on one line, whichever is said to be on the other
+                | CKind::LineOnLine
+                | CKind::LineOnLine3
                 | CKind::EqualLength
                 | CKind::EqualRadius
                 | CKind::TangentCircleCircle
@@ -2009,6 +2071,8 @@ impl CKind {
             CKind::PlaneTangentRound => K::PlaneTangentRound,
             CKind::PlaneSupportsCorner => K::PlaneSupportsCorner,
             CKind::LineFraction => K::LineFraction,
+            CKind::ArcFraction => K::ArcFraction,
+            CKind::CurvePlace => K::CurvePlace,
             CKind::PointOnTurnedLine => K::PointOnTurnedLine,
             CKind::PointOnTurnedRound => K::PointOnTurnedRound,
             CKind::Rate | CKind::RateDistance => {
@@ -2033,6 +2097,7 @@ impl CKind {
             CKind::ParallelDistance => K::ParallelDistance,
             CKind::EqualLength => K::EqualLength,
             CKind::PointOnLine => K::PointOnLine,
+            CKind::LineOnLine => K::LineOnLine,
             CKind::PointLineDistance => K::PointLineDistance,
             CKind::PointOnCircle => K::PointOnCircle,
             CKind::Radius => K::Radius,
@@ -2077,6 +2142,7 @@ impl CKind {
             CKind::PointOnPlane => K::PointOnPlane,
             CKind::PointOnCircle3 => K::PointOnCircle3,
             CKind::PointOnLine3 => K::PointOnLine3,
+            CKind::LineOnLine3 => K::LineOnLine3,
             CKind::EqualLength3 => K::EqualLength3,
             CKind::Midpoint3 => K::Midpoint3,
             CKind::Symmetric3 => K::Symmetric3,
@@ -2086,6 +2152,7 @@ impl CKind {
             CKind::AxisFoot => K::AxisFoot,
             CKind::PlaneAxis => K::PointOnAxis,
             CKind::PointOnAxis => K::PointOnAxis,
+            CKind::PointAxisDistance => K::PointAxisDistance,
             CKind::LineOnAxis => K::LineOnAxis,
             CKind::SymmetricAxis => K::SymmetricAxis,
             CKind::AxisOnPlane => K::AxisOnPlane,
@@ -2142,6 +2209,8 @@ impl CKind {
             CKind::SplineLength => return None,
             CKind::CurveLength => K::RadiusFree,
             CKind::LineFraction => K::LineFractionFree,
+            CKind::ArcFraction => K::ArcFractionFree,
+            CKind::CurvePlace => K::CurvePlaceFree,
             CKind::Stationary | CKind::CurveTouchesLine => return None,
             CKind::ParallelDistance => K::ParallelDistanceFree,
             CKind::PointLineDistance => K::PointLineDistanceFree,
@@ -2150,6 +2219,7 @@ impl CKind {
             CKind::PlaneDistance => K::PlaneDistanceFree,
             CKind::Distance3 => K::Distance3Free,
             CKind::PointLine3 => K::PointLine3Free,
+            CKind::PointAxisDistance => K::PointAxisDistanceFree,
             CKind::LineLine3 => K::LineLine3Free,
             CKind::Angle3 => K::Angle3Free,
             CKind::AngleAbout => K::AngleAboutFree,
@@ -2165,6 +2235,7 @@ impl CKind {
             | CKind::EqualAngle
             | CKind::EqualLength
             | CKind::PointOnLine
+            | CKind::LineOnLine
             | CKind::PointOnCircle
             | CKind::EqualRadius
             | CKind::TangentLineCircle
@@ -2221,6 +2292,7 @@ impl CKind {
             | CKind::TangentCircleAt3
             | CKind::TangentLineCircle3
             | CKind::PointOnLine3
+            | CKind::LineOnLine3
             | CKind::EqualLength3
             | CKind::LineOnPlane
             | CKind::Midpoint3
@@ -2268,6 +2340,7 @@ impl CKind {
                 | CKind::TangentLineCircle3
                 | CKind::ProjectSolved
                 | CKind::PointOnLine3
+                | CKind::LineOnLine3
                 | CKind::PointAlongLine3
                 | CKind::PointAlongArc3
                 | CKind::EqualLength3
@@ -2288,9 +2361,11 @@ impl CKind {
                 | CKind::PlaneTangentRound
                 | CKind::PlaneSupportsCorner
                 | CKind::LineFraction
+                | CKind::ArcFraction
                 | CKind::PointOnTurnedLine
                 | CKind::PointOnTurnedRound
                 | CKind::PointOnAxis
+                | CKind::PointAxisDistance
                 | CKind::LineOnAxis
                 | CKind::SymmetricAxis
                 | CKind::AxisOnPlane
@@ -2329,11 +2404,12 @@ crate::choice!(CKind { Coincident, Distance, Midpoint, DragTarget, DragSeen, Hor
     PointOnSpline, SplineTangentLine, SplineCurvature, PointAlongLine, PointAlongArc, Ordinate, Level,
     PointOnCurve, PointOnExtrusion, CurveTangentLine, CurveCurvature, PointOnEnvelope, PointOnMeshing, Rate,
     RateDistance, CarriedPoint, CarriedPointIn, DevelopedLength, PlaneTangentLine, PlaneTangentRound,
-    PlaneSupportsCorner, LineFraction, PointOnTurnedLine, PointOnTurnedRound, RegularWithin, Deflection,
+    PlaneSupportsCorner, LineFraction, ArcFraction, CurvePlace, PointOnTurnedLine, PointOnTurnedRound, RegularWithin, Deflection,
     Integral, PointOnTraced, TangentCircleAt,
     TangentCirclesAt, Project, Lift, ChartLift, Coincident3, Distance3, PointLine3, LineLine3, Angle3,
     Perpendicular3, Parallel3, AngleAbout, PerpendicularAbout, PointOnPlane, PointOnCircle3, PointOnLine3,
     EqualLength3, PointAlongLine3, PointAlongArc3, TangentCircleAt3, TangentLineCircle3, LineOnPlane,
     Midpoint3, Symmetric3, ProjectSolved, AxisOnPlane, AxisCoincident, AxisParallelPlane, AxisPerpendicularPlane,
     LinePerpendicularPlane, PlaneParallel, PlaneDistance, AxisUnit, AxisFoot, PlaneAxis, PointOnAxis,
-    LineOnAxis, SymmetricAxis, Mapped, MappedSimilar, MappedCircle, Fix, Ccw, Cw });
+    PointAxisDistance,
+    LineOnAxis, SymmetricAxis, Mapped, MappedSimilar, MappedCircle, Fix, Ccw, Cw, LineOnLine, LineOnLine3 });

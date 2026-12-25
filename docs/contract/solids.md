@@ -208,16 +208,28 @@ placement carries inside the blank; CLI test readers zero the offset.
   the parameter does not reach to the bit, `follow::Still`) are one solid moved rigidly:
   `Sketch::evaluated_solid` hands back the same `Shape` (`Rc`'d: boundary, mesh, edges,
   classifier) under the placement `solid::Rigid::between` the two reference poses makes, never
-  building it again; the same pose within that tolerance is the evaluation itself.  **A solid
-  reading anything in the world itself has its pose in its shape** (`Poses::world`): a region's
-  points, a face family's stations, a body swept under a motion, a revolution about an axis in
-  space or a line in another plane, a face's point in space or another plane, any curve —
+  building it again; the same pose within that tolerance is the evaluation itself.  **What a solid
+  reads of points, lines, axes, planes and motions about them is read relative to that plane too**
+  (#1371) — a region's terms, a face carried up a screw, a generating sweep's motion, a
+  revolution's axis in space — so a part made of any of them, drawn in a component whose frame a
+  parameter moves, is built once and moved, where it was built again at every sample of a sweep (a
+  fan's web, its arms carried up a screw, 5 s a time); a solid of no face is read relative to the
+  first plane its regions are drawn in (`reads::reference`).  Its exact B-rep, asked where two
+  solids touch, is likewise its build moved (`Caches::exact_moved`, `Sketch::own_exact`; from where
+  it was built, so no move adds to another), and whether it is the field's is asked of a shape once
+  (`Caches::swept_moved`).  `rigid_solids.rs`'s
+  `a_solid_of_regions_drawn_in_a_moving_frame_is_moved_and_not_built_again` and
+  `a_swept_cut_and_a_revolution_drawn_in_a_moving_frame_are_moved_and_not_built_again`,
+  `interference.rs`'s `a_solid_a_parameter_only_moves_is_built_once_for_the_sweep`.
+  **A solid reading anything else in the world has its pose in its shape** (`Poses::world`): a
+  face family's stations, a motion read off a march or along a path, a panel's rails, a given
+  body, a face's point in space or another plane, any curve —
   conservative, so such a solid is reused only where it stands where it stood.  **But a placement
   carries its source whatever the source reads**: a placed solid's source is read relative to the
-  reference where the placement puts it, and one that reads the world itself (a hobbed gear's
-  sweep, a bevel member's region) is keyed as it is stated, in the world, beside the placement's
+  reference where the placement puts it, and one that reads the world itself (a gear cut
+  out of traced curves, a face family) is keyed as it is stated, in the world, beside the placement's
   pose relative to the reference — the same source at the same relative pose being that solid
-  moved.  A solid of no face is read relative to the page carried by the placements it is
+  moved.  A solid of no face or plane is read relative to the page carried by the placements it is
   (`reads::placing`).  So a gear placed at a frame a parameter turns is built once and moved at
   each instant (`a_placed_solid_whose_source_stands_in_the_world_is_moved_where_stood`; the shaft
   drive's bevel pair, rolled over a claim's 37 samples, was built 37 times, 29 minutes where it
@@ -318,6 +330,19 @@ placement carries inside the blank; CLI test readers zero the offset.
   covers and its bearings, spacers and locknuts are mirrored: 17 builds for its objects before, 14
   after (three figures under six placements), every one of its 226 solids' vertices the same to
   5·10⁻¹² mm.
+  **A solid mirrored by name is a solid of its own** (#1056, [0.310]; `SolidDef::Mirrored`: its source
+  and the world axis reversed): no unknown, no operand of its own statement, and its source as the
+  whole drawing leaves it.  It is a placement by an improper pose wherever a placement is read: the
+  recipe's `Node::Placed` with a reflection's matrix, the document's leaves read through `Put` (its
+  facets' loops walked the other way), a field's `Snapshot::reflected`, a bound's
+  `MotionBounds::reflection`.  Named by itself it is an object, whatever its source is; one an
+  instance's image holds is an object only where its source is (`program::mirrors::roles`).  A body
+  that cuts sweeps is built once and its image that build reflected (`cad::placed_swept`,
+  `Exact::placed`: whole, its sector's pattern not kept), in the export, the display and what the
+  drawing is supplied; the image of a sweep itself cuts nothing yet, refused by name
+  (`cad::swept_cut`).  A face of an image is read off its source and is no operand.  Gates:
+  `mirrored::a_solid_is_mirrored_by_name`, `mirrored::a_named_image_is_a_part_of_an_assembly`,
+  `mirrored::a_swept_bodys_image_is_its_build_reflected`.
   **A boolean takes its operands whole and gives back what it did not cut whole** (`csg.rs`,
   #313).  Each operand's polygons are clipped against the *other's* tree, never handed back as
   their own tree cut them (a ring's inner wall's planes cross its caps: 3,600 facets came back as
@@ -344,6 +369,16 @@ placement carries inside the blank; CLI test readers zero the offset.
   never refined and was dropped, the whole face with it.  `tests/seated_ball.rs` is the gate: a
   solved radius flipped builds the solid of the positive radius, and a ball seated in another
   frame (finding 19 of `shaft_drive`'s README, a bearing's balls) meshes whole.
+  **A profile's corners are the drawing's points** (`solid/cad.rs`'s `arc_through`, #63): an edge
+  and the next share a point, and the solve holds an arc to it within a tolerance the whole
+  drawing's size sets, where a kernel closes the corner to one the profile's sets, so a small part
+  of a large drawing was refused, "loop 0 does not close", for a miss of 1.1e-8 mm.  A line and a
+  fitted curve end at their points as drawn; an arc that misses one of its own by more than a
+  quarter of the kernel's tolerance is written as the circle through both, its centre the nearest
+  such to the solved one's.  One within that is written as solved, to the last digit, and one out
+  by more than a solved drawing's may be (`solve::SOLVED` of its extent) is written as solved too,
+  the kernel's to refuse.  Gates: `revolve::a_small_turned_part_of_a_large_drawing_closes_at_its_arcs`
+  and, slow, `benchy::the_chimney_is_built_alone_out_of_the_boat`.
   `tests/solid.rs` is the gate and checks against **arithmetic, not a second kernel**: a block is
   `w·h·d`, a bore takes exactly its faceted polygon, a flush bore and one drilled past are one
   solid, a boss's shared face counts once, a revolution is Pappus.  `tests/solid_lang.rs` holds
@@ -373,7 +408,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   a solved or a leaning direction stays a region) and `Countersink(rim, angle)` (#765, [0.201]:
   `Drafted`'s lean at `tan(angle / 2)` and the one ordinate `<= 0mm`, the cone under a rim to its
   point; no prism for want of a far ordinate, it stays a region the meridian folds about a whole
-  circle, [sets.md](sets.md), its faces `near` and the rim's edge).  **They are recognised by their terms, never by
+  circle, [sets.md](sets.md), its faces `near` and the rim's edge), and `Tube(about, at, r, bore, from,
+  to)` (#904 C6, [0.263]: two distances of a line and two ordinates along it, a region its meridian
+  builds exactly; `a_tube_is_its_four_rows`).  **They are recognised by their terms, never by
   a word's name** (`gcs-solve/src/solid/defined.rs`, `recognised`, called from
   `program/solids/build.rs`'s `region`): a section between two stated ordinates along its own
   plane's normal is `SolidDef::Prism`; with the lean term a drafted prism (the angle read to a
@@ -404,8 +441,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   as `syntax::Sweep::Prism`/`Revolve`/`Through` — **and one that says what a body occupies under a
   motion**, `some t in (a, b): p in tool at(under: m) t` (or `t` a declared parameter, or `some t`,
   the whole roll), as `Swept`/`Rolled`, so `w := { … }` and `solid(w)`, or a family's instance, is
-  the solid `solid({ … })` is, the parser's reading of it in place (`P::swept_set`)
+  the solid `solid({ … })` is, **and a face family**, `some s: p in Station(…).f at s`
+  (`said::family`, read by `Walk::family_said` before the station it draws; no family's body says
+  one, its parameter being the document's).  There is no other reader of a set's text: the parser
+  hoists the set written in place and says nothing of it (#744)
   (`tests/solids_as_sets.rs`, `a_swept_set_is_the_same_solid_named`,
+  `a_face_familys_set_is_the_same_solid_named`,
   `a_documents_swept_set_is_the_same_solid_named`) — so every reader
   of a solid's text before it is built reads it as one: a prism's sides for an envelope
   (`generated.rs`), a revolution's named side (`envelopes.rs`, `surface(S, e)`), a sketch's
@@ -470,6 +511,25 @@ placement carries inside the blank; CLI test readers zero the offset.
   constraint: a reading of the *solved* drawing, not a statement in it.
   **The boundary is the feature.**  Which datum, which fit, what is reference or controlling is
   design, which the sheet states.  `tests/sheet.rs` asserts the three it makes and no fourth.
+- **A curve on a face is read on the exact face** (#1394, `solid/on_face.rs`): `model::OnFace`,
+  judged beside the solid claims (`ClaimJudge`, `Diagnosis::on_faces`) and unjudged with them.
+  **In the surface** is decided by counting: a curve of degree `d` meets a surface of order `n` in
+  `nd` points or lies in it, so `nd + 1` points of each rational piece on it settle it; a surface or
+  curve with no such count is undecided and said so.  **Within the edges** is a subdivision: a piece
+  whose middle is on the face, and shorter than the way to the nearest edge, is on it, and one along
+  an edge is known by the same count.  A face is closed.  Refuted, it says where the curve leaves,
+  over which face, and how far off it comes (`report::on_face_text`).  **A stated one refuted is a
+  drawing broken** (`FaceVerdict::broken`): `solventc` exits 1, where a claim refuted is a finding.
+- **A curve stated to lie on a face is a mark, and goes where its solid goes** (#1394).
+  `Sketch::marks_on(i)` is the one question every output asks: what is stated, never what is claimed
+  or only lies there, so no layout line reaches a file by accident.  `on_face::marks` judges each
+  again, `--no-check` or not, and refuses the file where one is off its face or undecided.  STEP
+  writes them as curves of the part (`step::Mark`), in its frame in an assembly; **objects of one
+  binding marked otherwise are parts apart**, and a mirrored one has its own marks, reflected.  glTF
+  writes each as a line strip under its solid's node, `extras.mark` its name.  An STL has no
+  curves.  A mark on what a part is made of (its stock) is in no file, and is said against it
+  (`export::unmarked`).  Where a mark runs is model; how one looks is the drawing's.
+  `tests/line_on_face.rs` is the gate.
 - **A claim about a solid is judged, and can never act** (Solvent §9.8, `clear.rs`; issue #48).
   `disc clear(2mm) cyl`, `head fits(0.15mm) trap`, `every q in piston: q in bore` ([0.206])
   compile **no row** —
@@ -490,8 +550,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   facets stray; common material is a corner of one behind the other's nearest face by more than
   they stray. One still undecided says how near the surfaces it was read, one with no exact B-rep
   in hand (a field's reading, a host's mesh) why it was not. Containment and a fit are not read
-  finer. `solid_claim.rs`'s `a_clearance_below_the_faceting_is_read_finer_until_it_settles` (a
-  shaft in its bore, each way, against the closed form),
+  finer. `solid_claim.rs`'s `a_clearance_below_the_faceting_is_read_finer_until_it_settles` (bars
+  crossed at right angles), `a_shaft_in_its_bore_is_settled_below_the_faceting` (one too wide),
   `a_solid_inside_another_is_not_clear_of_it_read_finer`, and in the slow tier
   `a_planetarys_meshes_are_clear_as_they_roll`.
   **And where** (`clear::Nearest`): the face of each solid by its public path
@@ -502,6 +562,34 @@ placement carries inside the blank; CLI test readers zero the offset.
   its points where the motion stands them (`GeometricEvidence::moved`).  The text says it under a
   claim refuted or undecided, the JSON (`nearest`) always.  `solid_claim.rs`'s
   `a_refuted_claim_names_the_faces_and_where`, `a_refuted_sweep_says_where_at_its_counterexample`.
+  **A gap at the figure the drawing gives is decided in closed form** (#1372, `clear/closed.rs`),
+  asked only where the facets' interval leaves the claim open and both solids are meshed from an
+  exact B-rep in hand.  Where two near faces are planes that face, or cylinders about parallel
+  axes, every pair of near faces is read about the line they share — a face keeps to a range of
+  radii and one of heights about it, read off its surface and its edges — and two faces are no
+  nearer than their ranges stand apart.  **The figure is the whole solids' and not a pair of
+  faces'**: the least over every pair of faces whose facets come near enough to be the nearest,
+  each by the best of its lines' ranges and its own facets less their sagittas, is what the gap is
+  proved to be at least; a point of one face whose foot is on the other is what proves it no more.
+  No tolerance says two faces are parallel or coaxial: a lean or an offset widens the ranges by
+  what it moves the faces.  That neither solid is in the other is read of a vertex of each shell
+  (`Located::solid_place`).  Any other pair, two boundaries in contact and a solid with no exact
+  B-rep in hand (a facet term, a field, a body a page's host supplied as a mesh) keep the
+  measured interval, a `clear` then read finer (above).
+  **A spacing `d` is met at `d` less what a solve leaves** (`clear::slack`): `clear(d)` and
+  `fits(d)` ask at least `d`, and a gap `g` holds where all of its interval is at or over
+  `d − ε`, and is refuted where all of it is under, `ε` a millionth (`CONTACT`, the relative
+  residual that counts as solved, and what the interference check calls contact) of the larger
+  solid's diagonal, and never more than a thousandth of `d`.  The one rule reads every interval,
+  a flat pair's exact one too (`0.3 − 0.2` rounds under `0.1`).  It is the spacing's alone:
+  disjointness is given nothing, so two in contact never clear each other, by `0` or by any `d`.
+  `clear`, `fits`, a claim swept over anything and the interference check read this one path
+  (`measure_pair`), so a running fit under the sagitta is apart in each; `every q in a: q in b`
+  is settled by it too where the boundaries stand apart.  `nominal_clearance.rs` is the gate:
+  under, at and over the figure, an offset bore, leaning planes, a nearer collar, floor and pin.
+  **Every connected part of a boundary is asked where it stands** (`EvaluatedSolid::parts`), not
+  one point of a solid: a body of two lumps, the first far off and the second inside another
+  solid, was said to clear it (`a_lump_inside_the_other_is_no_clearance`).
   **Every pair of an assembly is checked without a claim** (#539, `clear/assembly.rs`):
   `solventc --interference` reads each pair of the solids shown where the drawing stands, those
   whose boxes meet measured as `a clear(0mm) b` is.  **Contact is not interference**: a pair the
@@ -517,11 +605,28 @@ placement carries inside the blank; CLI test readers zero the offset.
   tier, `the_vtwin_shares_no_material_round_its_whole_turn`,
   `the_engine_shares_no_material_between_its_parts` and
   `the_engines_crank_clears_its_pan_round_the_cycle`.
+  **A contact that is meant is claimed** ([0.299], `clear/pressed.rs`): `bush clear(-0.03mm) eye`,
+  no point of the first solid deeper than that in the second — of the first's points, so the two
+  ways round may differ — and a pair whose claim, either way round, holds where the check stands is
+  counted (`claimed`) and not listed.  **It is decided by the exact B-reps**, never the facets,
+  whose error is many times a press: a point of the kernel's common found deeper refutes it, and it
+  holds where the first shares nothing thicker than contact with the second *shrunk by that much*
+  (`offset::shrunk`), which finds what no sample does.  A build, a common or a shrinking refused
+  leaves it undecided, saying why, and the pair listed.  What it measured is the deepest point
+  found, the interval's near end; its far end is what is proved.  `interference.rs`'s
+  `a_press_the_drawing_claims_is_no_interference`,
+  `a_press_is_read_of_the_first_solid_in_the_second`, `a_press_is_held_to_its_claim_at_every_sample`.
+  It is never read finer (`clear/finer.rs`), being no reading of facets, and agrees with a clearance
+  that is: `a_press_claim_agrees_with_a_clearance_read_finer`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
   shares material at.  It is sampling and says so.  A pair whose two stand to each other as at the
-  last sample is not measured again.  A solid that does not build at a sample and an instant the
+  last sample is not measured again.  Each pair is told to the caller as it is first found to share
+  material (#1371, `interference_over`'s `first`, worded by `report::interference_first_text`),
+  which `solventc` says on stderr with the rest of what it says as a run goes (`--progress`, or a
+  terminal), so a sweep cut short has said what it had found; the report and the JSON are
+  unchanged.  A solid that does not build at a sample and an instant the
   march does not reach are said, never read as clear.  `interference.rs`'s
   `a_pair_is_kept_at_its_worst_as_a_parameter_runs`, `cli.rs`'s
   `interference_is_followed_over_a_declared_parameter`.
@@ -611,6 +716,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   the outline's *not built*, the build bar's list, and Tools ▸ Diagnose, which lists each object
   the pool refused and how many are still being built.  Gate:
   `a_refused_solid_is_said_among_the_warnings_unless_the_host_says_it`.
+  **A refused solid keeps its place until every solid is built** (`program::solids::build_solids`):
+  a solid may name one declared below it, by the place that one will have, so nothing is moved up
+  while solids are built.  What was built over a refused one is refused with it, as it is when
+  written below it; then the solids that stand are renumbered once, in the solids, the names and the
+  sets that hold one.  Moved up at each refusal, a body already built was made of the next solid
+  without a word.  Gates: `a_body_is_made_of_the_solid_it_names_past_a_refused_one`,
+  `a_body_over_a_refused_solid_is_refused_with_it`.
 - **One builder serves every object, and the page draws only what it builds** (#670, #671):
   `brep::export::Builder` builds any object — a static body as `export::exact` builds it (one stage,
   then its mesh), a swept one by the generating class's stages — to a `Display`: its mesh, each face
@@ -642,6 +754,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   mirrored publishes its build reflected, which is not the binding's own evaluation, so the
   part is then the first unmirrored object of the binding's; **a mirrored object is a part of its
   own**, its reflection in its solid and its placement proper (STEP places by right-handed axes).
+  **A copy a motion carries is the part it is a copy of** (#1056, `course := one.body at(under:
+  lift) τ`, `SolidDef::Placed`): what its chain of placements ends in (`cad::placed`), used where
+  the motion stands it, so a hundred courses are one part used a hundred times — and one part to the
+  cut list and the colours too (`colours::carried`;
+  `step_assembly::a_copy_a_motion_carries_is_a_use_of_its_part`,
+  `stock::copies_a_motion_carries_are_one_row`).
   Any other object is written where it stands and used at the root's axes.  A part is written
   once however often it is used: each use a next assembly usage occurrence, its shape the
   transformation carrying the child's axes onto its placement, each an item of its
@@ -664,7 +782,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   part's solid's and presented; `step_check::colours` reads each part's colour from a file
   (`each_part_is_written_in_its_colour_and_read_back_so`, `a_colour_not_the_parts_is_refused`).
   **A part's colour is one rule for the page and the file** (`colours.rs`, #676/#677): a part is
-  a solid's binding (`model::Binding`'s key), else the solid; its colour is the drawing's `fill`
+  a solid's binding (`model::Binding`'s key), else the solid, a carried copy's the solid it is a copy
+  of; its colour is the drawing's `fill`
   (`drawing::fills`/`drawing::colours`: a rule outside every sheet naming an object, a scope of
   objects or a solid one is made of, every object of that part taking it, later rules over
   earlier) and otherwise the palette's (`colours::palette`: twelve muted colours, indexed by a
@@ -673,7 +792,47 @@ placement carries inside the blank; CLI test readers zero the offset.
   differ while there are colours to go round).  `solventc --step-assembly` writes them, the
   drawing `--drawing PATH` names or the `.svd` beside the model with its stem (`bot.svd` beside
   `bot.sv`), and `--png` shades in them (`part_colours.rs`; the corpus case
-  `examples/plates/`, `a_step_assembly_is_written_in_the_drawings_colours`).
+  `examples/plates/`, `a_step_assembly_is_written_in_the_drawings_colours`).  **One part's STEP
+  takes the drawing's colour and never the palette's** (#668): `solventc --step` writes the `fill`
+  the drawing states for the solid (`export::step_coloured`, by `step::write_coloured`, the same
+  presentation, read back by `step_check::colours`) and no presentation at all where it states
+  none, since one part has no other to be told from and a palette's colour is one nobody chose
+  (the same test, and `one_solids_step_states_only_the_colour_it_is_given`).  `--kernel occt`
+  writes none.
+- **A part cut from sheet is written as its exact outline** (`flat.rs`, `dxf.rs`, #1393,
+  `solventc --flat`), read from the solid's B-rep and never from its mesh.
+  **Flat** is two parallel plane faces and every other face square to them, within `step::FIT`;
+  of the pairs that will do, the nearest together.  Any other part is refused, naming a face that
+  is not so and how (`a_part_that_is_not_flat_is_refused_by_name`,
+  `a_block_lies_on_its_largest_face`).
+  **The outline** is the boundary of every face on the seen side together: an edge two of them
+  share is none of it, collinear and concentric runs are one, a hole touching the edge at a point
+  is still a hole (`a_flush_tab_is_one_outline`, `a_hole_touching_the_edge_is_a_hole`).  The
+  seen side is the part's own top, else front, else right, and the outline is turned to lie along
+  x, never turned over, so its hand is the part's (`a_part_at_an_angle_is_its_own_outline`).
+  **A curve is written as what it is**: line, arc, ellipse, spline; one with no closed form is
+  the spline `step::fitted_spline` writes in a STEP file, and its report line says so
+  (`a_spline_side_is_a_spline`, `an_ellipse_is_an_ellipse`).
+  **What a part is and how many are the cut list's** (`stock::rows`), a row parted where its
+  outlines are not congruent, a mirrored one the same outline turned over
+  (`a_mirrored_pair_is_one_part_and_a_look_alike_is_not`).
+  **The writer knows paths and layers, not parts** (`dxf::write`): a layer takes open paths too,
+  and `Outline::frame` is where the outline was read, so what else lies on the face is one more
+  layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
+  is one file byte for byte (`a_file_is_the_same_every_time`).
+- **Two models differ by the bodies that are not one set of points** (`differ.rs`, #1056,
+  `solventc --diff`), read from two STEP files as assemblies (`step_read::assembly`).
+  **The same where they stand** is told by the volumes, the centres of mass, and each one's
+  vertices and edges' middles on the other's boundary, to `differ::WITHIN`: never by faces, edges
+  or parts, which another writer splits otherwise
+  (`each_way_a_body_can_differ_is_said_and_nothing_else` reads each file shared and flat).
+  **Moved** is one the same as the other under a rigid motion, the least turning of those that do,
+  so a body is not said to be turned by a turn that is its own image's
+  (`a_body_that_is_its_own_image_is_not_said_to_be_turned`), and a reflection is another shape
+  (`a_reflection_is_another_shape`).
+  **Paired by name, then by place**: a place taken under a new name is a renaming only where
+  neither name is in both models, so a row moved one pitch is moved and not renamed along
+  (`a_row_moved_one_pitch_is_moved_under_its_names`).
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the
@@ -753,7 +912,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   `hub.body`, `part.joint[1].pad.near` for a copy's, [0.203], #760, [sets.md](sets.md)).
   A name whose face a boolean ate is a *fact the report carries*, never an error.
   E080 a face that is not a loop on one plane, E081 a revolution's axis, E082 a face a body no
-  longer has, E084 a section cut across its own view.
+  longer has.  A section cut across its own view is the drawing's to refuse (`drawing::render`).
 - **A solid is called by the name the language reads it by** (#904 A14, `Sketch::solid_name`):
   a block's copy by its index on the declaration it holds (`vocab::public_path`) — the `pin` copy
   1 of a `repeat` in an instance `box` makes is `box.pin[1]`, the `body` of an instance `planet`
@@ -764,10 +923,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   refusal of export, glTF nodes, an STL's header and a STEP product, the objects the page is
   handed — and a refusal is placed by the solid it so names (`program::refusal_site` reads the
   name or the key).  **A name picks a solid by one rule** (`Sketch::solid_called`, `solventc --solid`):
-  the name a solid is called, or its key; a name a block's copies go by without their index
-  (`box.pin`) is refused saying each copy, one two solids go by (a copy of a block within a
-  block's copy, its index written once) saying their keys, and one nothing goes by saying the
-  objects there are, so the name to write is learnt from the refusal.
+  the name a solid is called, never its key; a name a block's copies go by without their index
+  (`box.pin`) is refused saying each copy, one with an index short of a nested copy's
+  (`peg[1]` of `peg[0][1]`, [0.322]) saying the full names, one two solids go by numbering them
+  in the order they are written (`pad[0] (2)`, which picks one), and one nothing goes by saying
+  the objects there are, so the name to write is learnt from the refusal.
   `a_solid_a_blocks_copy_makes_is_called_by_its_index` (`tests/face_names.rs`).
 - **One cause is said once** (#572, `program::refused`).  After the solve a solid is refused
   (E080) in its own words only where nothing it is built on is refused (`solid::built_on`: its
@@ -790,7 +950,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   too) — so the copies of one component are told apart, and an N080 never names a face by its
   key (`` `w.p.#a477` ``).  The statement whose term writes the face says nothing more.
   **A round is refused, some, only as its body is built** (#387), never alone: a statement whose
-  `when a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
+  `a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
   drawing stands at, which solid it leads to, says that one once at its statement and itself as
   N080 pointing there — not the refusal over again at every round of a body the first is unioned
   into, and never at the one that failed
@@ -905,13 +1065,11 @@ placement carries inside the blank; CLI test readers zero the offset.
 
 - **A face family is a face that runs** (§6.9 [0.97], `solid/family.rs`; #243 L1).
   `solid({ p | some s: p in I(…).f at s })` ([0.199], #737, [0.205]; through 0.198 `sweep(I(…).f
-  over s)`) is read by the parser as the family's tokens (`parser/statements.rs::swept_set`) and
-  parses
-  to `Sweep::Family(FamilySpec)` (`parser::family`, by an `over` inside the brackets,
-  `family_ahead`), `s` a declared parameter whose interval it
+  over s)`) is a set the flattener reads as `Sweep::Family(FamilySpec)` (`said::family`,
+  `Walk::family_said`, #744), in place or under a name, `s` a declared parameter whose interval it
   runs over (#398 B, [0.145]: `Walk::family_parameter`, the formal the call gives it or the one
   named as it, `Held::formals`; `over s in (a, b)` is refused); the flattener walks the instance
-  **drawn**, under a key the source cannot write (`#f<offset>.`, so its declarations are
+  **drawn**, under a key the source cannot write (`#f<count>.`, the families counted as they are walked, so its declarations are
   anonymous), the running formal left unbound so `bind` makes it the free value `#f12.s` — and
   **held** (`flatten::Held`): a text affine in it carries it as any unknown's, its coefficient
   written with the dimension the two differ by (`of_vals_in`: `(-12mm * #f12.s + 24mm)`), a text
@@ -983,14 +1141,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   the gate: the L0 programs (`docs/lofts/l0/`) against their closed forms, every one to 1e-9 off
   the B-rep (`props::volume`, `Brep::check`), a slab cut by the twisted duct, STEP read back.
 - **A loft is library words over the family** (§6.9 [0.100], `rust/lib/std/stations.sv`; #243 L3).
-  The station words say only where a station stands: `std.stations.OnLine` (a fraction of a line's
-  run), `std.stations.OnArc` (of an arc's turn), `std.stations.OnSpline` (a spline's parameter),
+  The station words say only where a station stands: `std.stations.OnArc` (of an arc's turn), `std.stations.OnSpline` (a spline's parameter),
   `std.stations.On` (any `path`: a line, an arc, a spline, a traced curve — L4, a line touching a
   round at a point of it drawn in its plane, `planes::incidences`), `std.stations.Helix` and
   `std.stations.OnHelix` (L6, below) — each a component holding a plane `n` square to its path, its
   `v` along `up` (`On`'s at its home: [0.123], its frame integrated, below).  `On` and `OnSpline`
   seed their tangent ahead along the guide (`hint(at: m, along: g)`, `entities::rate_along`) and
-  their plane off it as `OnLine` does, so the drawn station starts on the branch whose `v` is `up`'s
+  their plane off `up`, so the drawn station starts on the branch whose `v` is `up`'s
   and whose normal runs the way the guide does — never the mirror, which a sign-free `parallel`
   would otherwise leave to wherever the solve started (`tests/paths.rs`,
   `the_frame_keeps_up_up_on_every_guide`).  The section is the writer's component drawn `in st.n`,
@@ -1219,7 +1376,14 @@ placement carries inside the blank; CLI test readers zero the offset.
   does).  **A rate over a chain** (#363 S4): each leg its own flow; a leg after the first has its
   home at its start, the state carried across the joint (`carry_over`), its `initially` rows made
   claims and its rows met from there with no regularity asked (`Reading::first`), and its walls
-  read off its own flow.  A station with `initially` rows and no rate is refused.  A
+  read off its own flow.  A station with `initially` rows and no rate is refused.  **A frame that
+  cannot turn is not integrated** (#367, `rated::rested`): where a family of one leg states every
+  rate as `rate(u over s) perpendicular v` of axes held square to each other and to a direction
+  that stands still (a line the station does not move, or one stated parallel to it), and what it
+  states `initially` reads nothing else, `u`'s rate is nothing and the rows of the home hold
+  everywhere; the station is solved with them as rows, no flow marched — `std.stations.On` over a
+  straight guide solves at every station, as a station with no rate does (`tests/rates.rs`,
+  `a_frame_that_cannot_turn_is_not_integrated`).  A
   station's part holds **no plane's normal of its own** (`part_of`): a normal is minted where read
   (`Sketch::plane_normal`), under no name of the station's, and moves with its plane.
   `std.stations.Minimal(n, up:, s:)` (#243 L9) is the word.  `tests/rates.rs` is the gate: the
@@ -1337,9 +1501,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   pad inside the ring uncut, beyond it and drilled, a boss bored through, two lost hubs and two
   drilled copies, the remedy of a body bored first).
 
-- **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  `view(body) in
-  views.right` and `section(body, at: swing) in views.front` are *outputs*: no `Int` draw flag, no
-  `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
+- **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  A `.svd`'s
+  `view right(m.body)` and `section across(m.body) from front cut m.swing` are *outputs*: no
+  `Int` draw flag, no `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
   Three draughtsman's rules.  **A corner is drawn and a tessellation seam is not** — a `smooth`
   seam is drawn only where it is a *silhouette*.  **What the material covers is dashed, not
   dropped** — the eye's ray is classified against the term and the piece carries `.hidden`.
@@ -1429,8 +1593,15 @@ term. Its material field is `BuiltField` where every face's surface has an exact
 naming the surface (`field/document.rs`). **A given body is a set, and an edit is a
 statement over it** (the owner's ruling on #993): its faces are chosen by geometry — a condition a
 face meets — and never by the file's own number, name or order, so a file written again by another
-program, its faces in another order, reads and edits the same.  Its faces are listed by no
-`face_paths` (no written path reaches them), and **no reader is shown their keys**: `--where part`
+program, its faces in another order, reads and edits the same.  `face_paths` lists its faces, as
+any solid's, each by a key no path writes (`Given::face_name`, a `#` in it), so a block runs over
+them and `round(r: 1mm) part` rounds every edge the file gave (through 0.290 it listed none, and
+the word made nothing and said nothing); which of them a statement means is said by a
+set of them: `p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A set
+of faces*).
+Gate: `faces_chosen::every_edge_of_a_given_body_is_rounded`,
+`faces_chosen::the_face_through_a_point_is_chosen` (the same whichever way the file lists its
+faces, and in inches).  **No reader is shown their keys**: `--where part`
 gives no row of numbers to a given body's face (`report::positions_where`; their area is
 in the body's) but says each **by what it is** (`report::given_faces`, `report/faces.rs`), which is
 what a condition is written from: its surface and the numbers that place it — a plane's outward

@@ -18,22 +18,25 @@ pub use gcs_solve::{
     extremal, fmath, follow, generate, graft, graph, homotopy, hulls, integral, interior, interval,
     isolate, json, kernels,
     linalg, lines, locus, measured, mesh, meter, model, motion, newton, ode, par, path, pcg, plane, prisms,
-    progress, rates, rng, roots, semantics, solid, solve, space, sparse, system, tape, taylor,
+    progress, rates, rng, roots, semantics, set_trace, solid, solve, space, sparse, system, tape, taylor,
     topology, traced, units, variational, vocab, witness,
 };
 pub(crate) use gcs_solve::{bvh, intersection};
 
-pub use gcs_solve::{archive, choice, record};
+pub use gcs_solve::{archive, choice, record, whole};
 pub mod object;
 pub mod boundary;
 pub mod callout;
 pub mod colours;
 pub mod drawing;
+pub mod differ;
+pub mod dxf;
 pub mod edge;
 pub mod edit;
 pub mod examples;
 pub mod fdcheck;
 pub mod fixtures;
+pub mod flat;
 pub mod flatten;
 pub mod followed;
 pub mod gltf;
@@ -44,6 +47,7 @@ pub mod lexicon;
 pub mod library;
 pub mod lowering;
 pub mod modules;
+mod numbers;
 pub mod overview;
 pub mod parts;
 pub mod patch;

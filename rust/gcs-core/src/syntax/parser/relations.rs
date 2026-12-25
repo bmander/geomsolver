@@ -5,7 +5,7 @@ use crate::constraints::{builtin_word, call_word, is_operator, Fixity};
 use crate::style::Classes;
 use crate::syntax::lexer::Tok;
 use crate::syntax::words;
-use crate::syntax::{seed_arg, Arg, Cmp, Name, OpArg, Ref, Relation, Span, Written};
+use crate::syntax::{seed_arg, Arg, Cmp, Name, OpArg, Ref, Relation, Span, Written, SLID_ALONG};
 
 /// The words a rate is read by (#339 D2): each reads a direction, which a rate is.
 /// `equal` reads two rates' speeds (#645), as it reads two lines' lengths.
@@ -117,6 +117,16 @@ impl<'a> P<'a> {
     /// A relation's operand `k`: a reference, or `rate(x over s)` — `x` read as its rate along
     /// the formal `s` (#339 D2), recorded in `rates`.
     fn operand(&mut self, k: usize, rates: &mut Vec<crate::syntax::RateOf>) -> Option<Ref> {
+        // a set of faces written in place (#993), `round(r: 1mm) { a | a in part.faces; … }`: its
+        // own statement, hoisted with the sets an argument writes (`statements::in_place_args`)
+        if words::faces_at(&self.t, self.i).is_some() {
+            let lo = self.here().lo as usize;
+            let close = words::matching(&self.t, self.i)?;
+            self.in_place.push(self.i);
+            self.i = close + 1;
+            let root = Name { text: format!("#s{lo}"), span: Span::new(lo, self.prev_hi()) };
+            return Some(Ref { span: root.span, root, path: Vec::new() });
+        }
         if !self.rate_ahead() {
             return self.refr();
         }
@@ -211,6 +221,7 @@ impl<'a> P<'a> {
             class_span,
             word: None,
             along: None,
+            used: None,
             space: false,
             initially: false,
             within: Vec::new(),
@@ -233,8 +244,13 @@ impl<'a> P<'a> {
     /// Whether the parentheses opening here read a motion or a running number — `inside(under:
     /// m, over t in (a, b))` (#737), the one thing a side's parentheses may hold.
     fn over_ahead(&self) -> bool {
-        self.t.get(self.i).map(|t| &t.0) == Some(&Tok::P('('))
-            && (self.i + 1..self.t.len()).take_while(|&k| self.t[k].0 != Tok::P(')'))
+        self.over_ahead_at(self.i)
+    }
+
+    /// `over_ahead` at token `i`.
+    pub(super) fn over_ahead_at(&self, i: usize) -> bool {
+        self.t.get(i).map(|t| &t.0) == Some(&Tok::P('('))
+            && (i + 1..self.t.len()).take_while(|&k| self.t[k].0 != Tok::P(')'))
                 .any(|k| matches!(&self.t[k].0, Tok::Ident(w)
                     if matches!(w.as_str(), "over" | "under" | "seen_from")))
     }
@@ -326,7 +342,14 @@ impl<'a> P<'a> {
                     let key = Name { text: n, span: self.here() };
                     self.i += 2;
                     let [lo, hi] = self.pair()?;
-                    out.push(OpArg::Within { key, lo, hi });
+                    out.push(OpArg::Within { key, cmp: Cmp::In, lo, hi: Some(hi) });
+                }
+                // or on one side of a place, `t >= 0` (#109)
+                (Some(Tok::Ident(n)), Some(Tok::P('>' | '<'))) if word == "coincident" => {
+                    let key = Name { text: n, span: self.here() };
+                    self.i += 1;
+                    let cmp = self.closed_cmp()?;
+                    out.push(OpArg::Within { key, cmp, lo: self.raw_number()?, hi: None });
                 }
                 // `coincident(at: τ)` is retired (#391 S2): the instant is the operand's
                 (Some(Tok::Ident(n)), Some(Tok::P(':'))) if word == "coincident" && n == "at" => {
@@ -361,6 +384,11 @@ impl<'a> P<'a> {
                     // `coincident(about: a)` the one its edge is turned about (#373)
                     let axis = matches!(word, "angle" | "perpendicular" | "moment" | "coincident")
                         && name.text == "about";
+                    let twice = |a: &OpArg| matches!(a, OpArg::Named(n, _) if n.text == name.text);
+                    if motion && out.iter().any(twice) {
+                        self.fail_at(name.span, &format!("`{}` is given twice", name.text));
+                        return None;
+                    }
                     let v = if self.path_ahead() || along || point || motion || axis {
                         Arg::Ref(self.refr()?)
                     } else {
@@ -430,7 +458,7 @@ impl<'a> P<'a> {
             return Some(());
         }
         let frames = |a: &OpArg| matches!(a, OpArg::Named(n, _)
-            if n.text == "under" || n.text == "seen_from");
+            if n.text == "under" || n.text == "seen_from" || n.text == SLID_ALONG);
         if args.iter().any(frames) {
             self.fail("a point read at an instant names its frames on the `at`: `X coincident x \
                        at(under: m, seen_from: g) τ`");
@@ -468,7 +496,8 @@ impl<'a> P<'a> {
     /// naming the frame the reading is under where what it reads rides on none, and the frame it
     /// is seen from — as a carried point's arguments are held: the frames by their labels, the
     /// roll the relation's number, written as a dimension is and read to the end of the
-    /// statement (or its `hint(…)`, `class` or placement).
+    /// statement (or its `hint(…)`, `class` or placement).  `at(along: l) d` names the line or
+    /// axis it is slid along instead, alone, its number a length (#1056).
     pub(super) fn instant(&mut self) -> Option<Vec<OpArg>> {
         self.i += 1; // `at`
         let mut out = Vec::new();
@@ -479,13 +508,15 @@ impl<'a> P<'a> {
             while !self.eat_p(')') {
                 let Some(Tok::Ident(n)) = self.peek().cloned() else {
                     self.fail("an instant names `under:` the frame it is read by and \
-                        `seen_from:` the one it is seen from");
+                        `seen_from:` the one it is seen from, or `along:` the line it is slid \
+                        along");
                     return None;
                 };
                 let name = Name { text: n, span: self.here() };
-                if !matches!(name.text.as_str(), "under" | "seen_from") {
+                if !matches!(name.text.as_str(), "under" | "seen_from" | SLID_ALONG) {
                     self.fail(&format!("an instant names `under:` the frame it is read by and \
-                        `seen_from:` the one it is seen from, not `{}:`", name.text));
+                        `seen_from:` the one it is seen from, or `along:` the line it is slid \
+                        along, not `{}:`", name.text));
                     return None;
                 }
                 if out.iter().any(|a| matches!(a, OpArg::Named(m, _) if m.text == name.text)) {
@@ -493,6 +524,13 @@ impl<'a> P<'a> {
                     return None;
                 }
                 self.i += 2;
+                let slid = |a: &OpArg| matches!(a, OpArg::Named(m, _) if m.text == SLID_ALONG);
+                if !out.is_empty() && (name.text == SLID_ALONG || out.iter().any(slid)) {
+                    self.fail("`along:` is named alone: a slide along a line is by a length, \
+                        `x at(along: l) d`, and a reading `under:` a frame or `seen_from:` one \
+                        is at a roll");
+                    return None;
+                }
                 out.push(OpArg::Named(name, Arg::Ref(self.refr()?)));
                 if !self.eat_p(',') && self.peek() != Some(&Tok::P(')')) {
                     self.fail("expected `,` or `)`");

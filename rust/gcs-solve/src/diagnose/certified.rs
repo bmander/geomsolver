@@ -1,4 +1,4 @@
-//! **How far a claim that holds can be out, proved** (spec §9.7 [0.274], #61).
+//! **How far a claim that holds can be out, proved** (spec §9.7 [0.347], #61).
 //!
 //! A claim judged a theorem has been *tested*: it held to the solve's tolerance and added no rank,
 //! both read in floating point.  Here the drawing's own equations are enclosed.  Where the test

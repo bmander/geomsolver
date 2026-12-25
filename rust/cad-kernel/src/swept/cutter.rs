@@ -52,6 +52,8 @@ const SAMPLES_PER_PIECE: usize = 64;
 const REACH_SAMPLES: usize = 32;
 /// How many stations the reach reads (`Cutter::reach`): round the axis, a step of 3.75 degrees.
 const STATIONS: usize = 96;
+/// How many times finer the reach's grid is read, at most, where it finds no contact in the blank.
+const FINEST: usize = 8;
 /// How often the reach halves a cell of its grid whose contacts pass by the blank nearer than the
 /// cell carries them (`Cutter::held`): to a 64th of a station's step and of a place's.
 const HALVINGS: usize = 6;
@@ -62,6 +64,8 @@ const START: f64 = 1e-12;
 const OCCURRENCE: u32 = 26;
 /// A convex corner's fan as `Loop::starts` tags it: the face before it, with this bit.
 pub(crate) const FAN: u32 = 1 << 31;
+/// The tag of a prism's side: step `k` of its profile's loop `l` as walked.
+pub(crate) fn side_tag(l: usize,k: usize) -> u32 { ((l as u32+1) << 16) | k as u32 }
 
 fn unit(a: V) -> Result<V,KernelError> {
     let n = norm(a);
@@ -183,14 +187,19 @@ pub(crate) struct Anchor { pub face: u32,fraction: f64 }
 /// angles (or distances), the walk's anchors in loop order, and the millimetres of space one unit
 /// of station is worth across the band (the profile's mean distance from the axis; 1 along a
 /// prism), for the columns' spacing, with where the search's time went (sections, contacts, blank
-/// queries), how many points it asked the blank about, and the stations it read.
+/// queries), how many points it asked the blank about, and the stations and the places a piece it read.
 pub(crate) struct Reach { pub stations: [f64;2],pub start: Anchor,pub end: Anchor,pub faces: usize,pub radius: f64,
-    pub spent: [f64;3],pub queried: usize,pub grid: Vec<f64> }
+    pub spent: [f64;3],pub queried: usize,pub grid: Vec<f64>,pub samples: usize }
 
 /// A prism as its stations section it: its profile's loops walked in its plane (outer
 /// counter-clockwise about the extrusion), and the extrusion's extent from that plane. A drafted
-/// one's (#684 G) also what `Drafted` keeps.
-struct Extruded { walks: Vec<Vec<Seg>>,extent: [f64;2],drafted: Option<Drafted> }
+/// one's (#684 G) also what `Drafted` keeps. `faces`: the tool's face each step of a walk is of,
+/// where it was read from a B-rep (`Cutter::sided`, #212); none else.
+struct Extruded { walks: Vec<Vec<Seg>>,extent: [f64;2],drafted: Option<Drafted>,faces: Sides }
+
+/// The face each step of each walk of a prism's profile is a side of, by its solid's key and its
+/// own name (`FaceOrigin::parts`).
+type Sides = Vec<Vec<(String,String)>>;
 
 /// A drafted prism's halves, one each side of its parting plane that it runs into (#684 P), or the
 /// one: each from one ordinate to the other, with its sections there in the profile's plane, each
@@ -275,7 +284,7 @@ impl Extruded {
 /// at its station, so that a station's pieces start at the same walk lengths as its neighbours'
 /// where the profile tapers: the sheet's rows are laid at walk lengths common to every column
 /// (`contact_trace::Station`).
-struct Across { halves: Vec<Ends>,across: V,range: [f64;2],chords: Vec<[f64;2]> }
+struct Across { halves: Vec<Ends>,across: V,range: [f64;2],chords: Vec<[f64;2]>,faces: Sides }
 
 /// A stretch of a prism along its extrusion whose sides run straight from one end's section to the
 /// other's: its heights, and its sections there in the profile's plane, walk for walk and step for
@@ -437,8 +446,17 @@ impl Cutter {
                 .collect::<Result<_,KernelError>>()?;
             Some(Drafted {halves,fan:if parted { 2.*draft*CREASE_SCALE } else { 0. },lengths})
         };
-        Ok(Cutter {origin:profile.origin,axis,kind:Kind::Extruded(Extruded {walks,extent,drafted}),
+        Ok(Cutter {origin:profile.origin,axis,kind:Kind::Extruded(Extruded {walks,extent,drafted,faces:Vec::new()}),
             sections:Default::default()})
+    }
+    /// This prism with its sides named: `faces` the face over each edge of each loop of its
+    /// profile, in the profile's order, which a walk may not keep (`Seg::source`).
+    pub(crate) fn sided(mut self,faces: &[Vec<(String,String)>]) -> Cutter {
+        if let Kind::Extruded(x) = &mut self.kind {
+            x.faces = x.walks.iter().enumerate().map(|(l,walk)| walk.iter()
+                .map(|s| faces.get(l).and_then(|f| f.get(s.source)).cloned().unwrap_or_default()).collect()).collect();
+        }
+        self
     }
     /// A prism's profile, its loops walked in its plane (outer counter-clockwise about the axis),
     /// and the extrusion's extent from that plane, where its section is the same at every station;
@@ -515,15 +533,16 @@ impl Cutter {
         let (first,last) = (&halves[0].1[0],&halves[halves.len()-1].1[1]);
         let (low,high) = (Self::chords(first,self.origin,self.axis,across,reference)?,Self::chords(last,self.origin,self.axis,across,reference)?);
         if low.len() != high.len() { return Err(KernelError::failed(format!("the prism's caps' sections {reference:.4} mm across its profile differ"))) }
+        let faces = match &self.kind { Kind::Extruded(x) => x.faces.clone(),_ => Vec::new() };
         let chords = low.iter().zip(&high).map(|(a,b)| [distance(a[0].2,a[1].2),distance(b[0].2,b[1].2)]).collect();
-        Ok(Cutter {origin:self.origin,axis:self.axis,kind:Kind::Across(Across {halves,across,range,chords}),sections:Default::default()})
+        Ok(Cutter {origin:self.origin,axis:self.axis,kind:Kind::Across(Across {halves,across,range,chords,faces}),sections:Default::default()})
     }
     /// Where the plane `across·(x − origin) = c` meets `walks`' loops, paired into the chords the
     /// prism's material spans, in order along the extrusion crossed with `across`: each end its
     /// loop's side's tag (`(loop + 1) << 16 | edge`), its parameter and its point.
     fn chords(walks: &[Vec<Seg>],origin: V,axis: V,across: V,c: f64) -> Result<Vec<[(u32,f64,V);2]>,KernelError> {
         let mut found: Vec<(u32,f64,V)> = walks.iter().enumerate()
-            .flat_map(|(l,walk)| meets(walk,origin,across,c).into_iter().map(move |(k,w,p)| ((((l+1) as u32) << 16) | k as u32,w,p)))
+            .flat_map(|(l,walk)| meets(walk,origin,across,c).into_iter().map(move |(k,w,p)| (side_tag(l,k),w,p)))
             .collect();
         if found.is_empty() || found.len()%2 == 1 {
             return Err(KernelError::failed(format!("the prism's section {c:.4} mm across its profile meets it at {} points, no ends of chords",found.len())))
@@ -534,10 +553,17 @@ impl Cutter {
     }
     /// The face a piece's tag (`Loop::starts`) is a stretch of: its recipe node's name and its
     /// own (#212), whichever meeting of it; none for a fan, which is no face of the cutter's, or a
-    /// prism's side (its walk's order is not its profile's).
+    /// side of a prism not read from a B-rep (`sided`).
     pub fn face_of(&self,tag: u32) -> Option<(String,String)> {
         if tag & FAN != 0 { return None }
-        match &self.kind { Kind::Revolved {sec,..} => sec.face_of(tag & ((1 << OCCURRENCE)-1)),_ => None }
+        let tag = tag & ((1 << OCCURRENCE)-1);
+        let faces = match &self.kind {
+            Kind::Revolved {sec,..} => return sec.face_of(tag),
+            Kind::Extruded(x) => &x.faces,Kind::Across(x) => &x.faces,
+        };
+        // (a prism's side's tag, `side_tag`)
+        let (l,k) = (((tag >> 16) as usize).checked_sub(1)?,(tag & 0xffff) as usize);
+        faces.get(l)?.get(k).filter(|f| !f.0.is_empty() || !f.1.is_empty()).cloned()
     }
     /// Whether a station is an angle about the axis (else a distance along a prism).
     pub(crate) fn revolved(&self) -> bool { matches!(self.kind,Kind::Revolved {..}) }
@@ -586,7 +612,7 @@ impl Cutter {
                 let points: Vec<V> = (0..=SAMPLES_PER_PIECE)
                     .map(|j| self.at(cut,&source,j as f64/SAMPLES_PER_PIECE as f64).0).collect();
                 let lengths = match &x.drafted { Some(d) => d.lengths[l][k].clone(),None => chords(&points) };
-                Piece {face:((l as u32+1) << 16) | k as u32,reversed:false,source,points,lengths}
+                Piece {face:side_tag(l,k),reversed:false,source,points,lengths}
             }).collect();
             // convex where the walk turns left about the extrusion: the material is on its left
             let corners = (0..pieces.len()).map(|k| {
@@ -736,15 +762,15 @@ impl Cutter {
         }
     }
     /// The places of one section loop whose contacts within the declared roll lie inside the blank,
-    /// each its walk length and its sample, read at `REACH_SAMPLES` places a piece; what was spent
-    /// sampling and asking the blank, and how many points it was asked, added to `spent` and
+    /// each its walk length and its sample, read at `finer` times `REACH_SAMPLES` places a piece; what
+    /// was spent sampling and asking the blank, and how many points it was asked, added to `spent` and
     /// `queried`.
-    fn reached(&self,tracer: &Tracer,profile: &Loop,spent: &mut [f64;3],queried: &mut usize) -> Result<Vec<(f64,Sample)>,KernelError> {
+    fn reached(&self,tracer: &Tracer,profile: &Loop,finer: usize,spent: &mut [f64;3],queried: &mut usize) -> Result<Vec<(f64,Sample)>,KernelError> {
         let (chart,mm,inside) = (tracer.chart,tracer.scale,tracer.inside);
         let declared = chart.domain();
         let mut queries = Vec::new();
         let clock = crate::util::clock::Instant::now();
-        for s in profile.places(REACH_SAMPLES) {
+        for s in profile.places(REACH_SAMPLES*finer) {
             let sample = self.sample(profile,s)?;
             match tracer.nearest(sample,declared,0.) {
                 Ok(Some((p,_))) => queries.push((s,sample,p)),
@@ -767,10 +793,10 @@ impl Cutter {
         Ok(queries.into_iter().zip(states).filter(|(_,state)| *state).map(|((s,sample,_),_)| (s,sample)).collect())
     }
     /// Whether any section loop at the station `angle` reaches the blank (`reached`).
-    fn reaches_at(&self,tracer: &Tracer,angle: f64) -> Result<bool,KernelError> {
+    fn reaches_at(&self,tracer: &Tracer,angle: f64,finer: usize) -> Result<bool,KernelError> {
         let (mut spent,mut queried) = ([0.;3],0);
         for profile in &self.profile(angle)? {
-            if !self.reached(tracer,profile,&mut spent,&mut queried)?.is_empty() { return Ok(true) }
+            if !self.reached(tracer,profile,finer,&mut spent,&mut queried)?.is_empty() { return Ok(true) }
         }
         Ok(false)
     }
@@ -783,22 +809,34 @@ impl Cutter {
     /// together, the band and every station traced across it stand alike. Counted from that
     /// half-plane, the stations the traced sheet's grid falls on moved against the cutter with a
     /// turn of the pair, and the sheet was built at some of its phases and refused at others.
+    ///
+    /// A blank small beside the cutter can stand between the grid's contacts, which then find none in
+    /// it: the grid is read again twice as fine each way, to `FINEST` times, before the cutter is said
+    /// not to reach the blank at all.
     pub(crate) fn reach(&self,tracer: &Tracer) -> Result<Reach,KernelError> {
-        let Kind::Revolved {phase,..} = self.kind else { return self.reach_on(tracer,None) };
-        let coarse = self.reach_on(tracer,None)?;
-        let (mut miss,mut hit) = (coarse.stations[0]-TAU/STATIONS as f64,coarse.stations[0]);
+        let mut finer = 1;
+        let coarse = loop {
+            match self.reach_on(tracer,None,finer)? {
+                Some(reach) => break reach,
+                None if finer < FINEST => finer *= 2,
+                None => return Err(KernelError::failed("no contact of the cutter within its declared roll lies inside the blank")),
+            }
+        };
+        let Kind::Revolved {phase,..} = self.kind else { return Ok(coarse) };
+        let (mut miss,mut hit) = (coarse.stations[0]-TAU/(STATIONS*finer) as f64,coarse.stations[0]);
         // every station reaches the blank: the band is the whole turn, its start nowhere
-        if self.reaches_at(tracer,miss)? { return Ok(coarse) }
+        if self.reaches_at(tracer,miss,finer)? { return Ok(coarse) }
         while hit-miss > START {
             let middle = 0.5*(miss+hit);
-            if self.reaches_at(tracer,middle)? { hit = middle } else { miss = middle }
+            if self.reaches_at(tracer,middle,finer)? { hit = middle } else { miss = middle }
         }
-        self.reach_on(tracer,Some(hit+phase))
+        Ok(self.reach_on(tracer,Some(hit+phase),finer)?.unwrap_or(coarse))
     }
-    /// `reach` read at `STATIONS` stations: round the axis from `start` a step apart, or from half a
-    /// step off the cutter's own half-plane where none is given; along a prism, over its extent.
-    fn reach_on(&self,tracer: &Tracer,start: Option<f64>) -> Result<Reach,KernelError> {
-        let stations = STATIONS;
+    /// `reach` read at `finer` times `STATIONS` stations and `REACH_SAMPLES` places, none where no
+    /// contact is in the blank: round the axis from `start` a step apart, or from half a step off the
+    /// cutter's own half-plane where none is given; along a prism, over its extent.
+    fn reach_on(&self,tracer: &Tracer,start: Option<f64>,finer: usize) -> Result<Option<Reach>,KernelError> {
+        let stations = STATIONS*finer;
         // half a step in from either end, round the axis or along the prism
         let (cyclic,station) = match &self.kind {
             Kind::Revolved {..} => (true,[0.,TAU]),
@@ -810,7 +848,7 @@ impl Cutter {
             None => station[0]+(station[1]-station[0])*(c+0.5)/stations as f64,
         };
         let mut inside_stations = Vec::new();
-        let mut face_hits: BTreeMap<u32,(f64,f64)> = BTreeMap::new();
+        let mut face_hits: BTreeMap<u32,Vec<f64>> = BTreeMap::new();
         let mut order: Option<Vec<(u32,f64)>> = None;
         let (mut radius_sum,mut radius_count) = (0.,0);
         let (mut spent,mut queried) = ([0.;3],0);
@@ -822,15 +860,14 @@ impl Cutter {
             let mut hit_here = false;
             let loops = sections.next().expect("a section a station")?;
             for profile in &loops {
-                let hits = self.reached(tracer,profile,&mut spent,&mut queried)?;
+                let hits = self.reached(tracer,profile,finer,&mut spent,&mut queried)?;
                 for (s,sample) in &hits {
                     let radial = sub(sample.position,self.origin);
                     radius_sum += norm(sub(radial,scale(self.axis,dot(radial,self.axis)))); radius_count += 1;
                     if let Place::Piece {index,s} = profile.locate(*s) {
                         let piece = &profile.pieces[index];
                         let f = s/piece.length();
-                        let entry = face_hits.entry(piece.face).or_insert((f64::INFINITY,f64::NEG_INFINITY));
-                        entry.0 = entry.0.min(f); entry.1 = entry.1.max(f);
+                        face_hits.entry(piece.face).or_default().push(f);
                     }
                 }
                 if !hits.is_empty() {
@@ -841,7 +878,7 @@ impl Cutter {
             }
             if hit_here { inside_stations.push(c); }
         }
-        let order = order.ok_or_else(|| KernelError::failed("no contact of the cutter within its declared roll lies inside the blank"))?;
+        let Some(order) = order else { return Ok(None) };
         // the station band: round the axis, the complement of the largest gap between hits; along a
         // prism, from the first hit to the last
         let (first,span) = if cyclic {
@@ -859,22 +896,23 @@ impl Cutter {
         let (lo,hi) = (station(first as f64),station(first as f64+span));
         // a unit of station along a prism is a millimetre
         let radius = if cyclic { radius_sum/radius_count.max(1) as f64 } else { 1. };
-        // the walk: the contiguous run of hit faces in loop order, the complement of the longest
-        // stretch of faces missed between two hit (by their length: a face missed, and where its
-        // stretch is no longer than another's, the walk turned the wrong way round the loop)
-        let hit: Vec<usize> = order.iter().enumerate().filter(|(_,f)| face_hits.contains_key(&f.0)).map(|(i,_)| i).collect();
-        let n = order.len();
-        let mut biggest = (-1.,0);
-        for (i,&h) in hit.iter().enumerate() {
-            let next = hit[(i+1)%hit.len()];
-            let width = (next as i64-h as i64).rem_euclid(n as i64) as usize;
-            let missed: f64 = (1..width).map(|k| order[(h+k)%n].1).sum();
-            if missed > biggest.0 { biggest = (missed,i); }
+        // the walk: the complement of the longest stretch of the loop holding no contact, by its length
+        // over the faces it crosses, between one contact and the next round. Read between the contacts
+        // and not the faces hit, since the loop's start may lie among them: a ring's section is one
+        // face, and a band across its start is contacts at both ends of it with the rest of it clear
+        let mut places: Vec<(f64,Anchor)> = Vec::new();
+        let mut round = 0.;
+        for &(face,length) in &order {
+            let mut fractions = face_hits.get(&face).cloned().unwrap_or_default();
+            fractions.sort_by(f64::total_cmp);
+            places.extend(fractions.into_iter().map(|fraction| (round+fraction*length,Anchor {face,fraction})));
+            round += length;
         }
-        let (start_face,end_face) = (order[hit[(biggest.1+1)%hit.len()]].0,order[hit[biggest.1]].0);
-        Ok(Reach {stations:[lo,hi],start:Anchor {face:start_face,fraction:face_hits[&start_face].0},
-            end:Anchor {face:end_face,fraction:face_hits[&end_face].1},faces:hit.len(),radius,spent,queried,
-            grid:(0..stations).map(|c| station(c as f64)).collect()})
+        let clear = |i: usize| match places.get(i+1) { Some(next) => next.0-places[i].0,None => places[0].0+round-places[i].0 };
+        let mut widest = 0;
+        for i in 1..places.len() { if clear(i) > clear(widest) { widest = i } }
+        Ok(Some(Reach {stations:[lo,hi],start:places[(widest+1)%places.len()].1,end:places[widest].1,faces:face_hits.len(),radius,spent,queried,
+            grid:(0..stations).map(|c| station(c as f64)).collect(),samples:REACH_SAMPLES*finer}))
     }
     /// **The contacts within the declared roll that the blank holds, each where the cutter's grid of
     /// stations and places finds it**, for the sheet laid to be held to (`trace::traced_sheet`): the
@@ -914,7 +952,7 @@ impl Cutter {
             let mut out = BTreeMap::new();
             for l in &loops { for (k,p) in l.pieces.iter().enumerate() {
                 let at = |tag: u32,n: usize| (0..=n).map(|j| met(&loops,tag,j as f64/n as f64)).collect::<Result<Vec<_>,_>>();
-                out.insert(p.face,at(p.face,REACH_SAMPLES)?);
+                out.insert(p.face,at(p.face,reach.samples)?);
                 if l.corners[k].angle > 0. { out.insert(FAN | p.face,at(FAN | p.face,1)?); }
             } }
             Ok::<_,KernelError>(out)

@@ -166,7 +166,8 @@ pub struct Entry {
     pub form: Form,
     /// One sentence on what it means, the language's or its definition's comment.
     pub doc: String,
-    /// The kind of thing it declares, if it declares one (`line`, `solid`, `set`, `instance`).
+    /// The kind of thing it declares, if it declares one (`line`, `solid`, `set`, `instance`),
+    /// or `expr` for a function of numbers.
     pub makes: Option<String>,
     pub slots: Vec<Slot>,
     /// A built-in infix word's operand kinds, pair by pair, as the elaborator settles them — so
@@ -202,6 +203,7 @@ const DOCS: &[(&str, &str)] = &[
     ("face", "A planar region bounded by the edges given, in order, with holes."),
     ("solid", "The points of a set, or another body, as a body."),
     ("coincident", "Two points meet, or a point lies on a line, circle, arc, curve or plane."),
+    ("in", "A point is one of a set's: on a curve or a surface, within a region."),
     ("distance", "A length between two things: points, a point and a line, two planes. With \
                   along, a signed run; with side, which side of a line."),
     ("tangent", "Two things touch. Order carries meaning: an arc tangent to a line is at the arc's end."),
@@ -270,7 +272,7 @@ const SELECTORS: [&[(&str, &str)]; 7] = [
 fn exotic(k: CKind) -> bool {
     k.spec().iter().any(|(_, s)| matches!(s, SpecKind::Envelope | SpecKind::Meshing
         | SpecKind::Motion | SpecKind::Traced | SpecKind::Carrier | SpecKind::Against))
-        || matches!(k, CKind::CarriedPoint | CKind::CarriedPointIn | CKind::LineFraction)
+        || matches!(k, CKind::CarriedPoint | CKind::CarriedPointIn) || k.places()
 }
 
 /// What a constraint slot of this kind may be clicked on with.
@@ -405,6 +407,11 @@ fn builtin(word: &str, group: &str, fixity: Fixity) -> Option<Entry> {
     if word == "angle" {
         kinds.push(CKind::EqualAngle);
     }
+    // a line touches a set, which the flattener reads and no table settles (§6.21)
+    if word == "tangent" {
+        e.pairs.push(("line".into(), "set".into(), Vec::new()));
+        right.push("set".into());
+    }
     let shapes: Vec<Shape> = kinds.iter().map(|&k| shape(k, word)).collect();
     let operands = if fixity == Fixity::Infix { 2 } else { 1 };
     // the operands named as the word's first sense names them: `p distance q`, `l1 angle l2`
@@ -492,6 +499,15 @@ fn fix() -> Entry {
     e
 }
 
+/// `p in S`: a point on or in a set (§6.21).
+fn membership() -> Entry {
+    let mut e = Entry::new("in", "in", "", "Relations", Form::Infix, doc_of("in"));
+    e.slots.push(Slot::new("p", Role::Left).kinds(&["point"]));
+    e.slots.push(Slot::new("set", Role::Right).kinds(&["set"]));
+    e.pairs.push(("point".into(), "set".into(), Vec::new()));
+    e
+}
+
 /// An entity declared: its kind's children and the numbers it is seeded with.
 fn declaration(kind: EntKind) -> Entry {
     let word = kind_word(kind);
@@ -559,6 +575,7 @@ fn language() -> Vec<Entry> {
     for (w, g) in PREFIX {
         out.extend(builtin(w, g, Fixity::Prefix));
     }
+    out.push(membership());
     out.push(fix());
     out.push(orientation("ccw"));
     out.push(orientation("cw"));
@@ -580,12 +597,14 @@ fn language() -> Vec<Entry> {
 /* -- the words a module or the document defines ------------------------------------- */
 
 /// The modules a person draws with: the standard library and the hardware module.
-const VOCABULARY: [(&str, &str); 14] = [
+const VOCABULARY: [(&str, &str); 19] = [
     ("std", "Geometry"), ("std.place", "Placement"), ("std.shapes", "Geometry"),
     ("std.sets", "Sets"), ("std.solids", "Faces & solids"), ("std.rounds", "Rounds"),
     ("std.panels", "Sets"), ("std.stations", "Stations"), ("std.motion", "Motion"),
     ("std.ports", "Parts"), ("std.bearings", "Parts"), ("std.retaining", "Parts"),
-    ("std.measures", "Dimensions"), ("hardware", "Parts"),
+    ("std.seals", "Parts"), ("std.threads", "Parts"), ("std.splines", "Parts"),
+    ("std.keys", "Parts"), ("std.measures", "Dimensions"), ("std.gears", "Values"),
+    ("hardware", "Parts"),
 ];
 
 /// The first sentence of the comment written above a definition at `lo` in `text`.
@@ -649,7 +668,10 @@ fn component(c: &syntax::Component, module: &str, group: &str, doc: String) -> O
     let path = if module == "." { name.clone() } else { format!("{module}.{name}") };
     let solid = module == "std.solids";
     let mut e = Entry::new(&path, &path, module, group, Form::Instance { solid }, &doc);
-    e.makes = Some(if solid { "solid" } else if c.set.is_some() { "set" } else { "instance" }.into());
+    // a function of numbers makes one ([0.283])
+    let makes = if solid { "solid" } else if c.set.is_some() { "set" }
+        else if c.number.is_some() { "expr" } else { "instance" };
+    e.makes = Some(makes.into());
     e.slots.push(Slot::new("name", Role::Name).ty("name"));
     e.slots.extend(c.formals.iter().map(formal_slot));
     if module != "." {

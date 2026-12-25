@@ -6,6 +6,7 @@ use crate::syntax::{Arg, Sweep};
 pub(super) fn build_solid(
     sk: &mut Sketch,
     res: &Resolver,
+    map: &SourceMap,
     d: &Decl,
     st: &Stmt,
     probes: &mut super::super::regions::Probes,
@@ -57,8 +58,13 @@ pub(super) fn build_solid(
             return None;
         }
         Sweep::Placed { .. } | Sweep::Swept { .. } | Sweep::Rolled { .. } => {
-            under_motion(sk, res, sweep, d.seen_from.as_ref(), &ops, st, &mut say)?
+            under_motion(sk, res, map, sweep, d.seen_from.as_ref(), &ops, st, &mut say)?
         }
+        // a mirror image (#1056): beside what it is the image of, no number of its own
+        Sweep::Mirrored { axis } => match &ops[..] {
+            [a] if a.kind == EntKind::Solid => SolidDef::Mirrored { source: a.idx, axis: *axis },
+            _ => return None,
+        },
         // through everything (#737): bounded by no body of its own, but by each it is cut from
         Sweep::Through => SolidDef::Through { face: one_face(&ops, st, &mut say)? },
         Sweep::Depth { depth, .. } => {
@@ -182,7 +188,8 @@ fn family(
 /// face family whose station is the drawing itself, its running number the parameter, held where
 /// the drawing stands — the interval's start (#391 S4) — and solved again at every other station.
 /// What the face is drawn of, and what that reads, is what moves: every entity of the drawing is
-/// the station's, and the part its face reaches is what each station solves (`solid::family`).
+/// the station's — of the instance whose body declares the parameter (`hull.v`), where one does —
+/// and the part its face reaches is what each station solves (`solid::family`).
 fn drawn_family(
     sk: &Sketch,
     res: &Resolver,
@@ -191,11 +198,13 @@ fn drawn_family(
     say: &mut impl FnMut(Code, Span, String),
 ) -> Option<SolidDef> {
     let Some(running) = sk.parameters.get(&over.text).cloned() else {
-        say(Code::E103, over.span, format!("`{}` names no parameter the document declares",
+        say(Code::E103, over.span, format!("`{}` names no parameter declared here",
                                            over.text));
         return None;
     };
-    let made = res.of.values().copied().filter(|e| e.kind != EntKind::Motion);
+    let body = over.text.rsplit_once('.').map_or(String::new(), |(p, _)| format!("{p}."));
+    let made = res.of.iter().filter(|(k, _)| k.starts_with(&body)).map(|(_, &e)| e)
+        .filter(|e| e.kind != EntKind::Motion);
     Some(SolidDef::Family { face, station: station(sk, made, &[face]), over: running,
                             legs: Vec::new() })
 }
@@ -484,6 +493,7 @@ fn face_planes(sk: &Sketch, terms: &mut [crate::model::RegionTerm]) -> Result<()
 fn under_motion(
     sk: &mut Sketch,
     res: &Resolver,
+    map: &SourceMap,
     sweep: &Sweep,
     seen_from: Option<&crate::syntax::Ref>,
     ops: &[EntRef],
@@ -504,7 +514,10 @@ fn under_motion(
     // on, seen from the one named, where one is (#383)
     let drawn_in = matches!(sweep, Sweep::Placed { at: crate::syntax::Arg::Word(w), .. }
         if w == crate::syntax::DRAWN_IN);
-    let read = match motion.as_ref().filter(|_| drawn_in) {
+    // slid along a line or an axis (#1056), `tool at(along: l) d`: from where it is drawn, too
+    let slid = matches!(sweep, Sweep::Placed { along: true, .. });
+    let read = match motion.as_ref().filter(|_| drawn_in || slid) {
+        Some(l) if slid => super::super::motions::slide(sk, res, l),
         Some(f) => super::super::motions::reading(sk, res, f, seen_from, None)
             .map(|m| super::super::motions::undriven(sk, m)),
         // a sweep over a declared parameter reads a frame the drawing moves as it runs (#398 F)
@@ -512,8 +525,8 @@ fn under_motion(
             seen_from, match sweep {
                 Sweep::Swept { over, .. } => super::super::motions::declared(Some(over))
                     .map(str::to_string),
-                // at an instant, the one parameter the document declares
-                Sweep::Placed { .. } => super::super::motions::sole(sk),
+                // at an instant, the one parameter declared where it stands
+                Sweep::Placed { .. } => super::super::motions::sole(sk, map, st),
                 _ => None,
             }.as_deref()),
     };
@@ -537,9 +550,21 @@ fn under_motion(
             SolidDef::Placed {source:ops[0].idx,motion:m.idx,at}
         }
         Sweep::Placed {at,..} => {
-            let at = match angle(at,"at") {
+            // a slide's length is a degree of its motion's roll for each of the drawing's units
+            // (`motions::slide`), its text as written
+            let length = |a: &crate::syntax::Arg| {
+                if let (Some(l),crate::syntax::Arg::Dim {text,..}) = (motion,a) {
+                    super::super::motions::slid(sk,l,text)?;
+                }
+                extent(sk.units,a,"at",crate::units::Dim::LENGTH).map(radians)
+            };
+            let span = match at {
+                crate::syntax::Arg::Dim {span,..} if slid => *span,
+                _ => st.span,
+            };
+            let at = match if slid { length(at) } else { angle(at,"at") } {
                 Ok(at) => at,
-                Err(message) => { say(Code::E103,st.span,message); return None; }
+                Err(message) => { say(Code::E103,span,message); return None; }
             };
             SolidDef::Placed {source:ops[0].idx,motion:m.idx,at}
         }
@@ -720,7 +745,7 @@ fn axis_may_lie_in(sk: &Sketch, plane: Option<u32>, ax: usize) -> bool {
         return true;
     }
     let (x, held) = (&sk.axes[ax], super::super::views::held);
-    let still = held(sk, &x.d) && held(sk, &x.a)
+    let still = held(sk, &x.d) && sk.axis_stands_still(ax)
         && plane.is_none_or(|p| sk.plane_fixed(p as usize));
     !still || sk.axis_in(plane, ax).is_some()
 }
@@ -732,6 +757,6 @@ fn axis_may_lie_in(sk: &Sketch, plane: Option<u32>, ax: usize) -> bool {
 /// holds no copy.
 fn written_name(d: &Decl) -> Option<String> {
     let crate::syntax::DeclName::Copy(name) = &d.name else { return None };
-    let written = crate::program::public_path(&name.text);
+    let written = crate::vocab::written_path(&name.text);
     (written != name.text).then_some(written)
 }

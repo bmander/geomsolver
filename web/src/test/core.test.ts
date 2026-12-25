@@ -14,6 +14,7 @@ import { callouts, pairDimension } from '../core/callout.js';
 import { expressions } from '../core/expr.js';
 import * as graph from '../core/graph.js';
 import * as io from '../core/io.js';
+import { dumps, toJSON } from './saved.js';
 import * as modules from '../core/modules.js';
 import { PlanDrag, PlanSolver, buildGraph } from '../core/decompose.js';
 import {
@@ -631,9 +632,9 @@ test('plan drag replays the cached plan', () => {
 test('JSON round-trips every example', () => {
   for (const name of Object.keys(examples.EXAMPLES)) {
     const sk = examples.EXAMPLES[name]();
-    const s = io.dumps(sk);
+    const s = dumps(sk);
     const back = io.loads(s);
-    assert.equal(io.dumps(back), s, name);
+    assert.equal(dumps(back), s, name);
     assert.equal(back.constraints.length, sk.constraints.length, name);
     assert.ok(solve(back).success, name);
   }
@@ -645,7 +646,7 @@ test('removing an arc centre removes the arc and its tangencies', () => {
   const back = io.without(sk, [sk.arcs[0].center]);
   assert.equal(back.arcs.length, 3);
   assert.equal(back.constraints.filter((c) => c instanceof C.TangentArcLine).length, nArcC - 2);
-  io.dumps(back);          // every kept constraint references only live entities
+  dumps(back);          // every kept constraint references only live entities
 });
 
 test('every constraint type declares a spec that reconstructs it', () => {
@@ -657,12 +658,12 @@ test('every constraint type declares a spec that reconstructs it', () => {
 
 test('a live drag never reaches the document', () => {
   const sk = examples.slottedLink();
-  const n = io.toJSON(sk).constraints.length;
+  const n = toJSON(sk).constraints.length;
   const d = new Drag(sk, sk.points[1], 1, 2);
   const r = new RadiusDrag(sk, sk.circles[0], 9);
   try {
-    assert.equal(io.toJSON(sk).constraints.length, n);
-    assert.equal(io.loads(io.dumps(sk)).constraints.length, sk.constraints.length - 2);
+    assert.equal(toJSON(sk).constraints.length, n);
+    assert.equal(io.loads(dumps(sk)).constraints.length, sk.constraints.length - 2);
   } finally {
     r.end();
     d.end();
@@ -1006,12 +1007,12 @@ test('classes round-trip, and the core resolves what they look like', () => {
   // the base sheet is what makes `construction` mean "dashed"; the class says only which rule
   assert.deepEqual(sk.lines[0].style.dash, [7, 4]);
   assert.deepEqual(sk.lines[1].style.dash, [], 'and plain geometry is solid');
-  const s = io.dumps(sk);
+  const s = dumps(sk);
   const back = io.loads(s);
   assert.deepEqual(back.lines.map((l) => l.classes), sk.lines.map((l) => l.classes));
   assert.deepEqual(back.arcs.map((a) => a.classes), sk.arcs.map((a) => a.classes));
   assert.deepEqual(back.circles.map((c) => c.classes), sk.circles.map((c) => c.classes));
-  assert.equal(io.dumps(back), s);
+  assert.equal(dumps(back), s);
 });
 
 test('a claimed callout takes the dimension rule and then its own', () => {
@@ -1041,7 +1042,7 @@ test('an old export with "construction": true still loads', () => {
   }));
   assert.deepEqual(sk.lines[0].classes, ['construction']);
   assert.deepEqual(sk.lines[0].style.dash, [7, 4]);
-  assert.ok(!io.dumps(sk).includes('"construction":'), 'and is never written back');
+  assert.ok(!dumps(sk).includes('"construction":'), 'and is never written back');
   sk.dispose();
 });
 
@@ -1118,7 +1119,7 @@ test('every argument a proxy holds reaches the core', () => {
   const t = new C.TangentLineCircle(line, circle);
   sk.add(t);
   t.side = 'right';
-  const stored = () => JSON.parse(io.dumps(sk)).constraints as { type: string; args: unknown[] }[];
+  const stored = () => JSON.parse(dumps(sk)).constraints as { type: string; args: unknown[] }[];
   assert.equal(stored()[0].args[2], 'right');
 
   const c2 = sk.circle(sk.point(30, 0), 2), c3 = sk.circle(sk.point(31, 0), 1);
@@ -1631,8 +1632,8 @@ test('a dimension read in terms of an unknown is tied to the others reading it',
 
 test('expressions round-trip through the document and survive a rebuild', () => {
   const { sk, cs } = threeDims(['1 + 2', '3 * 2', '6 + 1']);
-  const sk2 = io.loads(io.dumps(sk));
-  assert.equal(io.dumps(sk2), io.dumps(sk));
+  const sk2 = io.loads(dumps(sk));
+  assert.equal(dumps(sk2), dumps(sk));
   assert.equal(sk2.constraints[1].expr('d'), '3 * 2');
   assert.equal(sk2.constraints[1].d, 6);
   const sk3 = io.without(sk, [], [cs[0]]);
@@ -1808,13 +1809,13 @@ test('a document keeps its curves and where they are touched', () => {
   const c = new C.PointOnSpline(p, sp);
   sk.add(c);
   assert.ok(solve(sk).success);
-  const text = io.dumps(sk);
+  const text = dumps(sk);
   const back = io.loads(text);
   assert.equal(back.splines.length, 1);
   assert.deepEqual(back.splines[0].knots, sp.knots);
   const c2 = back.constraints.find((k) => k.typeName === 'PointOnSpline')!;
   assert.ok(Math.abs((c2.t as number) - (c.t as number)) < 1e-12);
-  assert.equal(io.dumps(back), text);
+  assert.equal(dumps(back), text);
   sk.dispose();
   back.dispose();
 });
@@ -2019,7 +2020,7 @@ test('coordinates in a plane cross the ABI and round-trip as ordinary constraint
   sk.add(new C.Ordinate(f.origin, p, null, -5, 'u'), new C.Ordinate(f.origin, p, null, 2, 'v'));
   assert.ok(solve(sk).success);
   assert.ok(Math.hypot(p.x.value + 5, p.y.value - 2) < 1e-6, `${p.x.value}, ${p.y.value}`);
-  const back = io.loads(io.dumps(sk));
+  const back = io.loads(dumps(sk));
   assert.equal(back.constraints.filter(c => c.typeName === 'Ordinate').length, 2);
   assert.ok(allSatisfied(back));
   sk.dispose();
@@ -2043,7 +2044,7 @@ test('a plane faces the way two directions say, and a point may be drawn in it',
   p.plane = pl;
   assert.equal(p.plane, pl);
   // the document carries the basis and the membership
-  const back = io.loads(io.dumps(sk));
+  const back = io.loads(dumps(sk));
   assert.equal(back.planes.length, 1);
   near3(back.planes[0].basis.v, [0, 1, 0], 'v after the round trip');
   assert.equal(back.points[p.index].plane, back.planes[0]);
@@ -2081,7 +2082,7 @@ test('a projection binds over two points, and the core fills in their views', ()
   assert.throws(() => sk.add(new C.Project(a, sk.point(9, 9))), /on no plane/);
   assert.equal(sk.constraints.length, n);
   // the document keeps the projection with both views in it
-  const back = io.loads(io.dumps(sk));
+  const back = io.loads(dumps(sk));
   const again = back.constraints.find((k) => k.typeName === 'Project')!;
   assert.ok(again, 'the projection round-tripped');
   assert.equal(again.entities().length, 4);
@@ -2325,7 +2326,7 @@ test('a sketch prints as a program and reads back the same', () => {
     assert.ok(text.length > 0, name);
     const d = Document.read(text);
     assert.ok(d.ok, `${name}: ${JSON.stringify(d.diagnostics)}`);
-    assert.equal(io.dumps(d.sketch, 1), io.dumps(sk, 1), name);
+    assert.equal(dumps(d.sketch, 1), dumps(sk, 1), name);
     d.dispose();
     sk.dispose();
   }
@@ -2630,7 +2631,7 @@ test('a diagnostic and a source map index the string, not the core\'s bytes', ()
   const centre = d.map.entities.find((x) => x.name === 'g.center')!;
   assert.ok(centre && centre.lo > dash, 'the centre is in the map, past the em dash');
   assert.equal(text.slice(centre.lo, centre.hi), 'center := point');
-  const lo = d.map.entities.find((x) => x.name?.endsWith('.t.r.lo'))!;
+  const lo = d.map.entities.find((x) => /\.t\[0\]\.r\.lo$/.test(x.name ?? ''))!;
   assert.ok(lo, 'a flank end is in the map');
   assert.equal(text.slice(lo.lo, lo.hi), 'lo := point hint((0, 0))');
   d.dispose();

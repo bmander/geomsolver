@@ -584,6 +584,8 @@ impl Constraint {
             CKind::Stationary => crate::variational::rows(sk, self.id),
             // a held point a free curve passes is its problem's, not a row of the drawing's
             CKind::PointOnCurve if sk.is_peg(self.id) => 0,
+            // the foot of an axis whose place nothing says (`Sketch::rows_by` asks it of many)
+            CKind::AxisFoot => sk.axis_placed(self.args[0].ent().i()) as usize,
             _ => self.n_residuals(),
         }
     }
@@ -1048,12 +1050,25 @@ impl Constraint {
             // a rate's slot is the contact's first unknown, the one it runs over (#365)
             CKind::Rate => &[3],
             CKind::RateDistance => &[4],
+            // a place bounded is the contact's it is stated beside (#109)
+            CKind::CurvePlace => {
+                let [Arg::Ent(at), Arg::Ent(on), ..] = &self.args[..] else { return None };
+                return Some((&[2], at.i(), *on));
+            }
             _ => return None,
         };
         match (&self.args[0], &self.args[2]) {
             (Arg::Ent(on), Arg::Ent(at)) => Some((slots, at.i(), *on)),
             _ => None,
         }
+    }
+
+    /// Of a contact's place `held`, the unknowns this statement's slots read (`tangent_at`), in
+    /// their order: a rate's from the first, a bounded place's its `t`, which on an envelope in
+    /// space, whose place is `[u, v, t]`, is the last (#109).
+    pub fn reads_place<'a>(&self, held: &'a [u32]) -> &'a [u32] {
+        let envelope = self.kind == CKind::CurvePlace && self.args[1].ent().kind == EntKind::Envelope;
+        &held[if envelope { 2 } else { 0 }.min(held.len())..]
     }
 
     /// A contact holding a point on a spline, a curve, an envelope or a meshing — the point, what
@@ -1085,6 +1100,16 @@ impl Constraint {
                 Some((at.i(), *on, vec![*t]))
             }
             _ => None,
+        }
+    }
+
+    /// `holds_on`, and a point held from any view to the surface a curve is extruded into
+    /// (`CKind::PointOnExtrusion`), whose place a bound reads and no tangent does (#109).
+    pub fn placed_on(&self) -> Option<(usize, EntRef, Vec<u32>)> {
+        match (self.kind, &self.args[..]) {
+            (CKind::PointOnExtrusion, [Arg::Ent(at), Arg::Ent(on), Arg::Param(p), ..])
+                if self.states_rows() => Some((at.i(), *on, vec![*p])),
+            _ => self.holds_on(),
         }
     }
 

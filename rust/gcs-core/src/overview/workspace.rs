@@ -364,6 +364,55 @@ fn nearest_traced(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64) -> O
     nearest(near, tol).map(|i| EntRef::new(EntKind::Traced, i))
 }
 
+/// A set of the drawing under the pointer: the use it is drawn from (`Sketch::set_uses`), and
+/// whether it is a surface there or a curve.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SetHit {
+    pub of: usize,
+    pub surface: bool,
+}
+
+/// **The set drawn under the pointer** (#106): the curve seen nearest `at` within `tol` — measured
+/// on the polyline the box draws it as — else the surface the eye's ray meets nearest the viewer,
+/// where no object stands in front of it.
+pub fn pick_set(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64) -> Option<SetHit> {
+    if let Some(of) = nearest(set_curves_near(sk, proj, at, tol), tol) {
+        return Some(SetHit { of, surface: false });
+    }
+    let (depth, of) = set_surfaces_met(sk, proj, at).into_iter()
+        .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))?;
+    pick_solid(sk, proj, at).is_none_or(|hit| hit.depth <= depth)
+        .then_some(SetHit { of, surface: true })
+}
+
+/// Every set's curve seen within `tol` of `at`, with how near.
+fn set_curves_near(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64) -> Vec<(f64, usize)> {
+    super::sets(sk).into_iter().filter_map(|(i, _, pts)| {
+        let seen: Vec<(f64, f64)> = pts.into_iter().map(|p| proj.seen(p)).collect();
+        let d = polyline_distance(&seen, at.0, at.1);
+        (d <= tol).then_some((d, i))
+    }).collect()
+}
+
+/// Every set's surface the eye's ray through `at` meets, with how far toward the viewer it meets it
+/// nearest — of what a section keeps, as the box draws it.
+fn set_surfaces_met(sk: &Sketch, proj: &Projection, at: (f64, f64)) -> Vec<(f64, usize)> {
+    let toward = proj.toward();
+    let foot: [f64; 3] = std::array::from_fn(|k| at.0 * proj.right[k] + at.1 * proj.up[k]);
+    let kept = |t: f64| sk.cut.as_ref().is_none_or(|c| {
+        let p = std::array::from_fn(|k| foot[k] + t * toward[k]);
+        dot(c.normal(), sub(p, c.o)) < 0.0
+    });
+    super::surfaces(sk).into_iter().filter_map(|(i, sheet)| {
+        let depth = sheet.tris.iter().filter_map(|t| {
+            let [a, b, c] = t.map(|k| sheet.pts[k as usize]);
+            let corners = [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]];
+            line_meets_triangle(foot, toward, &corners)
+        }).filter(|&t| kept(t)).fold(f64::NEG_INFINITY, f64::max);
+        (depth > f64::NEG_INFINITY).then_some((depth, i))
+    }).collect()
+}
+
 /// The axis whose drawn line, seen, passes nearest `at` within `tol`.  Two lying on one another
 /// (`std.back` is `std.x` reversed) are one distance but for rounding, so the first declared wins.
 fn nearest_axis(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64) -> Option<EntRef> {
@@ -676,6 +725,8 @@ fn edge_seen(sk: &Sketch, proj: &Projection, hit: &EdgeHit, slack: f64) -> bool 
 pub enum Under {
     /// Something drawn within the pick's reach: a figure or a point, an axis, a pane's frame.
     Drawn(EntRef),
+    /// A set of the drawing: its curve within the pick's reach, or its surface the ray meets.
+    Set(SetHit),
     /// An edge of an object within the pick's reach, and whether the eye sees it there or it lies
     /// behind the material.
     Edge { hit: EdgeHit, seen: bool },
@@ -689,8 +740,9 @@ pub enum Under {
 /// on the picture plane for what is drawn and for an object's edges — what a click there might
 /// have meant, where `pick`, `pick_edge` and `pick_solid` each answer with the one they rank
 /// first.  The drawing first, as it is drawn over everything: points by how near, then figures,
-/// axes and panes' frames, each by how near (ties in the order declared); then the objects' edges
-/// and faces, nearest the viewer first, an edge before a face it bounds; then the objects
+/// sets' curves, axes and panes' frames, each by how near (ties in the order declared); then the
+/// objects' edges and faces and sets' surfaces, nearest the viewer first, an edge before a face it
+/// bounds; then the objects
 /// themselves, nearest first.  `unit` is the eye length of one screen pixel.
 pub fn under(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64, unit: f64) -> Vec<Under> {
     let by_gap = |mut v: Vec<(f64, EntRef)>| {
@@ -707,8 +759,11 @@ pub fn under(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64, unit: f64
         .map(|(d, i)| (d, EntRef::new(EntKind::Axis, i))).collect();
     let frames = frames_near(sk, proj, at, tol).into_iter().map(|(d, i)| (d, EntRef::frame(i)))
         .collect();
-    let mut out: Vec<Under> =
-        [points, figures, axes, frames].into_iter().flat_map(by_gap).collect();
+    let mut curves = set_curves_near(sk, proj, at, tol);
+    curves.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<Under> = [points, figures].into_iter().flat_map(by_gap).collect();
+    out.extend(curves.into_iter().map(|(_, of)| Under::Set(SetHit { of, surface: false })));
+    out.extend([axes, frames].into_iter().flat_map(by_gap));
     // an object's parts, nearest the viewer first — an edge ranked a little nearer than it is
     // (its object's slack), so it comes before a face it bounds, met at its own depth but for
     // rounding
@@ -727,6 +782,8 @@ pub fn under(sk: &Sketch, proj: &Projection, at: (f64, f64), tol: f64, unit: f64
             parts.push((depth, 1, Under::Face(hit)));
         }
     });
+    parts.extend(set_surfaces_met(sk, proj, at).into_iter()
+        .map(|(depth, of)| (depth, 1, Under::Set(SetHit { of, surface: true }))));
     parts.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
     // and each object met, in the order its nearest part was
     let mut objects: Vec<usize> = Vec::new();
@@ -777,6 +834,9 @@ pub struct ExtrudeHandle {
     /// `None` for extents none of the three ways say (`from: 2, to: 7`, written by hand).
     pub way: Option<crate::model::Way>,
     pub thick: f64,
+    /// Its two ends, `from` and then `to`: how far along the normal each is, signed, and where the
+    /// arrow to it ends — what one end is sized by where no one thickness says both.
+    pub ends: [(f64, Option<(f64, f64)>); 2],
 }
 
 /// How short a unit normal may look and still be dragged along: under it, the eye is looking
@@ -848,7 +908,20 @@ pub fn extrude_handle(sk: &Sketch, proj: &Projection, solid: usize) -> Option<Ex
         Some((way, d)) => (Some(way), d),
         None => (None, to - from),
     };
-    Some(ExtrudeHandle { base: arrow.base, tip: arrow.tip(far), way, thick })
+    let ends = [from, to].map(|t| (t, arrow.tip(t)));
+    Some(ExtrudeHandle { base: arrow.base, tip: arrow.tip(far), way, thick, ends })
+}
+
+/// Which end of prism `solid` a press at `at`, in space, asks for: the nearer along its normal, so
+/// a cap is its own end and a side the end the press was toward.  `None` for no prism.
+pub fn prism_end_at(sk: &Sketch, solid: usize, at: [f64; 3]) -> Option<crate::model::End> {
+    use crate::model::End;
+    let crate::model::SolidDef::Prism { face, from, to, .. } = &sk.solids.get(solid)?.def else {
+        return None;
+    };
+    let (poly, _) = face_middle(sk, *face)?;
+    let t = dot(sub(at, poly.basis.o), poly.basis.normal());
+    Some(if (t - from.value).abs() < (t - to.value).abs() { End::From } else { End::To })
 }
 
 /// How far along prism `solid`'s normal the point under `at` is, as the eye sees it: the signed

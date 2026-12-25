@@ -7,7 +7,7 @@ use crate::syntax::lexer::Tok;
 use crate::syntax::words::{self, over_chain, over_walks, set_at, Brackets, ENERGY_WORDS};
 use crate::syntax::{
     Arg, Block, BlockKind, BodyWord, Branch, Chained, ClaimOver, Component, CurveSpec, CurveTarget,
-    Decl, DeclName, EdgesOf, DerivedDecl, Formal, InBlock, InstArg, InstVal, Instance, Membership,
+    Decl, DeclName, EdgesOf, Formal, InBlock, InstArg, InstVal, Instance, Membership,
     Input, Name, OpArg, OpenJoint, ParamDecl, Ref, SetLit, SolidRel, Source, Span, Stmt, StmtKind,
     SynErr, Ty, Use,
 };
@@ -19,18 +19,7 @@ const PART_RETIRED: &str = "`part` is retired (#562): every definition is held t
 
 /// What a `when` is, said where one is written otherwise (#210).
 const WHEN: &str = "a `when` is decided by comparing numbers, or names: `when d > 0mm { … }`, \
-                    `when b != a { … }`";
-
-/// Where the parts of a set that says a sweep stand (`P::swept_ahead`, #737): its relation's word
-/// (`inside` a body, or `coincident` with a face), its operand's tokens, its `over` item and
-/// its labelled items (`under:`, `seen_from:`), and the `)` closing `solid(`.
-struct SweptAt {
-    inside: bool,
-    operand: (usize, usize),
-    over: Option<(usize, usize)>,
-    labels: Vec<(usize, usize)>,
-    close: usize,
-}
+                    `when p != q { … }`";
 
 /// What `P::hoist_in_place` made (#745): the reference its host reads it by, the faces a call
 /// holds (each held by the call already), and the statement itself, minted but held by nothing
@@ -182,7 +171,6 @@ impl<'a> P<'a> {
                 self.i += 1;
                 Some(StmtKind::Unit(self.ident()?))
             }
-            "style" => self.style_rule(),
             "use" => {
                 self.fail("a `use` stands at the top of a document, not inside a body");
                 None
@@ -246,12 +234,9 @@ impl<'a> P<'a> {
                 r.claim = true;
                 Some(StmtKind::Relation(r))
             }
-            // `view(cyl.body) in views.right` — a picture asked of a solid (§6.11).  The
-            // brackets are what it is a picture of, `in` is the trailer it already is
-            "view" | "section" | "dimensions" => {
-                let at = self.here().lo as usize;
-                let name = DeclName::Key(Name { text: format!("#a{at}"), span: Span::at(at) });
-                self.derived(name)
+            "style" | "view" | "section" | "dimensions" => {
+                self.drawings_own();
+                None
             }
             // `body and { p | p not in bore }`, `body or { p | p in boss }` — more of an open
             // body's set, said where it is not declared (#783 P3): the primitive the body words
@@ -346,8 +331,11 @@ impl<'a> P<'a> {
     fn value_claim_ahead(&self, j: usize) -> bool {
         let numeric = |k: usize| matches!(self.t.get(k).map(|(t, _)| t),
             Some(Tok::EqEq | Tok::P('<' | '>' | '!' | '+' | '-' | '*' | '/' | '^')));
+        let word = |k: usize| matches!(self.t.get(k), Some((Tok::Ident(_), _)));
         match self.t.get(j).map(|(t, _)| t) {
             Some(Tok::Num(_) | Tok::P('(' | '-')) => true,
+            // over a set of faces (#993), `claim every b in S.faces: COND`
+            Some(Tok::Ident(w)) if w == "every" && word(j + 1) => true,
             // a measurement of the solved drawing compared (#940), `claim length(post) <= 96"`:
             // after its call's `)`, arithmetic or a comparison, where `radius(10) rim` has its
             // operand
@@ -356,10 +344,13 @@ impl<'a> P<'a> {
                 numeric(words::past_bracket(&self.t, j + 1, Brackets::Round))
             }
             Some(Tok::Ident(w)) if matches!(self.t.get(j + 1), Some((Tok::P('('), _))) => {
+                // or a function the document defines, its value compared (#825)
                 crate::expr::FUNCTIONS.iter().any(|f| f.0 == w)
                     && !crate::constraints::is_operator(w)
+                    || self.past_call(j).is_some_and(numeric)
             }
-            Some(Tok::Ident(_)) => self.past_ref(j).is_some_and(numeric),
+            Some(Tok::Ident(_)) => self.past_ref(j).is_some_and(numeric)
+                || self.past_call(j).is_some_and(numeric),
             _ => false,
         }
     }
@@ -503,61 +494,20 @@ impl<'a> P<'a> {
         words::level_end(&self.t, self.i, self.t.len(), Brackets::All, cmp)
     }
 
-    /// `view(cyl.body) in views.right` — a picture asked of a solid (§6.11).  The brackets are
-    /// what it is a picture of, `in` is the trailer it already is.
-    fn derived(&mut self, name: DeclName) -> Option<StmtKind> {
-        let lo = self.here().lo as usize;
-        let w = self.word_at(self.i).unwrap_or_default().to_string();
-        let sect = w == "section";
-        let dims = w == "dimensions";
-        self.i += 1;
-        if !self.want_p('(') {
-            return None;
+    /// A drawing's own statement — `style .hidden { … }`, `view(body) in front` — refused in a
+    /// model (§13): it stands in the `.svd`.  Its block is stepped over, so its lines are not read
+    /// as statements and said again.
+    fn drawings_own(&mut self) {
+        self.fail(super::PRESENTATION);
+        while !matches!(self.peek(), None | Some(Tok::Nl | Tok::P('{' | '}'))) {
+            self.i += 1;
         }
-        let solid = self.refr()?;
-        let mut at = None;
-        if self.eat_p(',') {
-            let Some(l) = self.slot_label() else {
-                self.fail("a section is cut `at:` a plane");
-                return None;
-            };
-            if l != "at" {
-                self.fail(&format!(
-                    "`{l}` is not what a {w} takes; a section is cut `at:` a plane"
-                ));
-                return None;
+        if self.eat_p('{') {
+            while !matches!(self.peek(), None | Some(Tok::P('}'))) {
+                self.i += 1;
             }
-            at = Some(self.refr()?);
+            self.i += usize::from(self.peek().is_some());
         }
-        if !self.want_p(')') {
-            return None;
-        }
-        if sect && at.is_none() {
-            self.fail("a section is cut at a plane: `section(body, at: mid) in front`");
-            return None;
-        }
-        if !sect && at.is_some() {
-            self.fail("`at:` cuts a section; a view of a solid takes none");
-            return None;
-        }
-        if !self.peek_word("in") {
-            self.fail("a picture is drawn in a view: `view(body) in views.right`");
-            return None;
-        }
-        self.i += 1;
-        let plane = self.refr()?;
-        let end = self.prev_hi();
-        let (class, _) = self.class_clause(end);
-        self.end_of_stmt();
-        Some(StmtKind::Derived(DerivedDecl {
-            name,
-            solid,
-            plane,
-            at,
-            dims,
-            class,
-            span: Span::new(lo, self.prev_hi()),
-        }))
     }
 
     /// `mirrored(front)` (#578), the word here: one of the datum planes, by its word.
@@ -579,9 +529,9 @@ impl<'a> P<'a> {
         Some(crate::syntax::Mirrored { plane, span: Span::new(lo, self.prev_hi()) })
     }
 
-    /// `b := a mirrored(front)` ([0.238]): the image of `a`, a point, a line, a spline or a sheet
-    /// the body has, in the datum plane named — the declaration of its kind the flattener makes,
-    /// once it knows what `a` is (`flatten::reflected`).
+    /// `b := a mirrored(front)` ([0.238], [0.310]): the image of `a`, a point, a line, an arc, a
+    /// circle, a spline, a sheet, a solid or an instance the body has, in the datum plane named: a
+    /// declaration the flattener writes out once it knows what `a` is (`flatten::reflected`).
     fn mirrored_thing(&mut self, name: Name) -> Option<Decl> {
         let source = self.refr()?;
         let mut word = Name { text: crate::syntax::MIRRORED.into(), span: self.here() };
@@ -674,6 +624,19 @@ impl<'a> P<'a> {
         (self.t.get(k).map(|(t, _)| t) == Some(&Tok::P('('))).then_some(k > j + 1)
     }
 
+    /// The token past the call at `j` (`inv(a)`, `lib.inv(a)`), where one stands there.
+    fn past_call(&self, j: usize) -> Option<usize> {
+        self.call_at(j)?;
+        let open = (j..self.t.len()).find(|&k| self.t[k].0 == Tok::P('('))?;
+        words::matching(&self.t, open).map(|close| close + 1)
+    }
+
+    /// Whether the token here begins a call an arithmetic sign follows.
+    fn call_in_arithmetic(&self) -> bool {
+        self.past_call(self.i).is_some_and(|k| matches!(self.t.get(k).map(|(t, _)| t),
+            Some(Tok::P('+' | '-' | '*' | '/' | '^'))))
+    }
+
     /// `name :=` at the head of a statement, consumed — the name, or nothing and nothing eaten.
     fn defines(&mut self) -> Option<Name> {
         match (self.peek(), self.t.get(self.i + 1).map(|(t, _)| t)) {
@@ -751,27 +714,31 @@ impl<'a> P<'a> {
     ///
     /// **`param NAME: Type over (A, B)`** (#391 S1) is a parameter axis: a number that runs over
     /// the interval, neither a value nor an unknown, so it takes no `:=` and no `hint(…)`, and
-    /// says what it is.
+    /// says what it is.  It is no input, so a component's body may declare one too: the number a
+    /// loft of its own runs over, each instance's its own (`hull.v`).
     fn input(&mut self) -> Option<StmtKind> {
         let word = self.here();
         self.i += 1; // `param`
-        if !self.at_document_top() {
-            self.errs.push(SynErr {
-                span: word,
-                message: if self.in_comp {
-                    "a component's inputs are its formals: `param` stands at the top of a document"
-                } else {
-                    "a `param` is an input of the document: it stands at the top level"
-                }
-                .into(),
-            });
-        }
         let name = self.ident()?;
         let ty = if self.eat_p(':') { Some(self.number_type()?) } else { None };
         let over = match self.peek_word("over") {
             true => Some(self.param_over(&name, ty)?),
             false => None,
         };
+        // a number that runs is no input: a component's body may own the one it is drawn over,
+        // stated among its own statements as the document's is
+        let owned = over.is_some() && self.in_comp && self.in_body == 1;
+        if !self.at_document_top() && !owned {
+            let message = if self.in_comp && over.is_none() {
+                "a component's inputs are its formals: a `param` in its body runs over an \
+                 interval, `param v: Scalar over (0, 1)`"
+            } else if self.in_comp {
+                "a component's running `param` stands among its body's own statements, in no block"
+            } else {
+                "a `param` is an input of the document: it stands at the top level"
+            };
+            self.errs.push(SynErr { span: word, message: message.into() });
+        }
         let (text, span) = if self.peek() == Some(&Tok::Define) {
             self.i += 1;
             self.value_after_define()?
@@ -997,14 +964,13 @@ impl<'a> P<'a> {
         let call = matches!(self.t.get(self.i + 1).map(|(t, _)| t), Some(Tok::P('(')));
         let dotted_call = self.call_at(self.i) == Some(true);
         let solid = word.as_deref() == Some("solid") && call;
-        let mut swept = if solid { self.swept_ahead() } else { None };
         // `block := solid(std.solids.Prism(sec, from: -30mm, to: 0mm))` — the set a solid is the
         // points of, written in place (#737): its own statement under a key the source cannot
         // write, made before the solid is read (`hoist_in_place`) and held in the solid's text,
         // the solid's operand that key (#745)
         let mut held = None;
         self.hoisted = None;
-        if solid && swept.is_none() && self.solid_set_ahead() {
+        if solid && self.solid_set_ahead() {
             let start = self.i;
             self.i += 2; // `solid(`
             let at = self.i;
@@ -1016,12 +982,13 @@ impl<'a> P<'a> {
         // the sets a call written here holds in place as arguments, hoisted once it is minted
         let mark = self.in_place.len();
         let kind = match word.as_deref() {
-            // what a body occupies under a motion, or a face over a running parameter, at some
-            // instant (#737): the set read as the sweep it says, `swept_set`'s
-            Some("solid") if swept.is_some() => {
-                StmtKind::Decl(self.swept_set(DeclName::Written(name), swept.take()?)?)
-            }
             // `ball := { p | p distance(12mm) c }` — a set, the points its body holds (§6.21)
+            // `top := { a | a in part.faces; a parallel z }` — a set of faces (#993)
+            None if words::faces_at(&self.t, self.i).is_some() => {
+                let set = self.face_set(name)?;
+                self.end_of_stmt();
+                StmtKind::Faces(set)
+            }
             None if self.set_ahead() => {
                 let lit = self.set_lit(next_id)?;
                 self.end_of_stmt();
@@ -1076,7 +1043,8 @@ impl<'a> P<'a> {
                 return None;
             }
             Some("view" | "section" | "dimensions") if call => {
-                self.derived(DeclName::Written(name))?
+                self.drawings_own();
+                return None;
             }
             // `sec := prof mapped(from -> a, to -> b) in n` — a face carried whole (#357)
             Some(_) if self.past_ref(self.i).is_some_and(|j| self.word_at(j) == Some("mapped")) => {
@@ -1156,6 +1124,8 @@ impl<'a> P<'a> {
             // after one is a number read, not a declaration
             Some(_) if matches!(self.t.get(self.i + 1).map(|(t, _)| t),
                 Some(Tok::P('+' | '-' | '*' | '/' | '^'))) => self.param(name)?,
+            // `x := inv(a) * 2` — arithmetic on a function's value (#825) is a number too
+            Some(_) if self.call_in_arithmetic() => self.param(name)?,
             // `rim := b0.c0 round(r: 3mm) b0.far` — a defined word's use, named: what its body
             // makes stands under the name (§9.9, [0.149])
             _ if self.named_relation_ahead() => {
@@ -1633,9 +1603,8 @@ impl<'a> P<'a> {
 
     /// What follows a face family's `sweep` (#391 S2, #398 B): `(Component(args).face over IDENT)`,
     /// the instance written in place (#243 L1, finding 11), `IDENT` a declared parameter whose
-    /// interval the family runs over.  The instance's key is one the source cannot write, as a
-    /// curve's is, numbered in the order the families are written (`#f0`); the face is read
-    /// under it once the flattener has bound it.
+    /// interval the family runs over.  The spelling is retired (#737): what it reads is
+    /// what its refusal names.
     pub(super) fn family(&mut self, name: DeclName) -> Option<crate::syntax::Decl> {
         self.i += 1; // `sweep`
         let open = self.here().lo as usize;
@@ -1681,20 +1650,15 @@ impl<'a> P<'a> {
         Some((component, args, self.refr()?))
     }
 
-    /// A face family's solid (#391 S2, #398 B), its parts read — `sweep(Station(…).f over s)`
-    /// retired, or the set that says it, `solid({ p | p coincident(over s) Station(…).f })` — and
-    /// its trailing clauses read here.
+    /// A face family's solid (#391 S2, #398 B), its parts read: `sweep(Station(…).f over s)`,
+    /// retired, read whole for the set its refusal names.
     fn family_solid(&mut self, name: DeclName, component: Name, args: Vec<InstArg>, face: Ref,
                     swept: Name, list_span: Span) -> Option<crate::syntax::Decl> {
         let lo = component.span.lo as usize;
         let (a, b) = (String::new(), String::new());
-        // keyed by its count and not its offset: what it builds reads its running number's name
-        // (`solid::reads`), and a write-back above it moves the offset and not the drawing
-        let key = format!("#f{}", self.families);
-        self.families += 1;
         let instance = Instance {
             annotations: Default::default(),
-            name: Name { text: key, span: Span::at(lo) },
+            name: Name { text: "#f".into(), span: Span::at(lo) },
             component,
             args,
             span: Span::new(lo, list_span.hi as usize - 1),
@@ -1805,8 +1769,7 @@ impl<'a> P<'a> {
     }
 
     /// A solid a motion sweeps, or a face of the drawing over a running parameter (#391 S2), its
-    /// parts read — `sweep(…)` retired, or the set that says it (`swept_set`) — and its trailing
-    /// clauses read here.
+    /// parts read: `sweep(…)`, retired, read whole for the set its refusal names.
     fn swept_solid(&mut self, name: DeclName, tool: Ref, sweep: crate::syntax::Sweep,
                    seen_from: Option<Ref>, list_span: Span) -> Option<crate::syntax::Decl> {
         let at = self.prev_hi();
@@ -2031,9 +1994,18 @@ impl<'a> P<'a> {
         // instance is the set, and its body is the literal's (§6.21)
         if self.peek() == Some(&Tok::Define) {
             self.i += 1;
+            // `component inv(a: Angle) := tan(a) * 1rad - a` — a function of numbers (#825)
             if !self.set_ahead() {
-                self.fail("a component defined with `:=` is a set: `component Name(…) := { p | … }`");
-                return None;
+                if !symmetric.is_empty() {
+                    self.fail("only a set family is `symmetric`, and a function of numbers is \
+                        none: `component Name(…) symmetric(a, b) := { p | … }`");
+                    return None;
+                }
+                let number = Some(self.value_after_define()?);
+                self.end_of_stmt();
+                let span = Span::new(lo, self.prev_hi());
+                return Some(Component { name: Some(name), formals, span, number,
+                                        ..Component::default() });
             }
             let was = std::mem::replace(&mut self.in_comp, true);
             let got = self.set_lit(next_id);
@@ -2048,6 +2020,7 @@ impl<'a> P<'a> {
                 module: None,
                 set: Some(set),
                 symmetric,
+                number: None,
             });
         }
         let was = std::mem::replace(&mut self.in_comp, true);
@@ -2063,6 +2036,7 @@ impl<'a> P<'a> {
             module: None,
             set: None,
             symmetric: Vec::new(),
+            number: None,
         })
     }
 
@@ -2149,11 +2123,31 @@ impl<'a> P<'a> {
         if !matches!(self.word_at(j), Some("coincident" | "tangent" | "inside" | "outside")) {
             return false;
         }
+        // past what it runs over, `p coincident(over s) Station(…).f` (#744)
+        let right = match self.over_ahead_at(j + 1) {
+            true => match self.close_at(j + 1) { Some(c) => c + 1, None => return false },
+            false => j + 1,
+        };
         // a call is a component's: not a word of the language's own (`hint(…)`)
-        let call = self.call_at(j + 1).is_some_and(|dotted| {
-            dotted || self.word_at(j + 1).is_some_and(|w| !crate::syntax::reserved_word(w) && !crate::constraints::is_operator(w))
+        let call = self.call_at(right).is_some_and(|dotted| {
+            dotted || self.word_at(right).is_some_and(|w| !crate::syntax::reserved_word(w) && !crate::constraints::is_operator(w))
         });
-        self.set_at(j + 1) || call
+        self.set_at(right) || call
+    }
+
+    /// The `)` closing the `(` at token `i`, on its statement.
+    fn close_at(&self, i: usize) -> Option<usize> {
+        let mut depth = 0usize;
+        for k in i..self.t.len() {
+            match self.t[k].0 {
+                Tok::P('(') => depth += 1,
+                Tok::P(')') if depth == 1 => return Some(k),
+                Tok::P(')') => depth -= 1,
+                Tok::Nl => return None,
+                _ => {}
+            }
+        }
+        None
     }
 
     /// **Some points of sets** ([0.212]): `some q inside A, r inside B: p inside X`, as the
@@ -2262,10 +2256,11 @@ impl<'a> P<'a> {
         let lo = self.here().lo as usize;
         let left = self.refr()?;
         let word = self.ident()?;
-        let right = self.hoist_in_place(next_id)?;
         let infix = crate::constraints::Fixity::Infix;
+        let args = self.op_args(&word.text, infix)?;
+        let right = self.hoist_in_place(next_id)?;
         let ops = vec![left, right.by.clone()];
-        let rel = self.relation_tail(word, infix, ops, Vec::new(), lo)?;
+        let rel = self.relation_tail(word, infix, ops, args, lo)?;
         let span = Span::new(lo, self.prev_hi());
         let id = self.mint_stmt(next_id, span)?;
         out.extend(right.hosted(id));
@@ -2283,7 +2278,10 @@ impl<'a> P<'a> {
         let key = |prefix: &str| Name { text: format!("#{prefix}{at}"), span: Span::at(at) };
         let mut faces = Vec::new();
         let mut sets: Vec<InPlace> = Vec::new();
-        let (name, kind) = if self.set_ahead() {
+        let (name, kind) = if words::faces_at(&self.t, self.i).is_some() {
+            let name = key("s");
+            (name.clone(), StmtKind::Faces(self.face_set(name)?))
+        } else if self.set_ahead() {
             let name = key("s");
             let lit = self.set_lit(next_id)?;
             (name.clone(), StmtKind::Set(crate::syntax::SetDecl { name, lit }))
@@ -2336,138 +2334,6 @@ impl<'a> P<'a> {
         Some(InPlace { by, faces, id, kind, span })
     }
 
-    /// **A set that says a sweep** (#737), written in place in `solid(…)` here: where its parts
-    /// stand, so `swept_set` reads the solid as that sweep — whether it was one.  Two bodies of
-    /// one statement say one:
-    ///
-    /// * `{ p | p inside(under: m, seen_from: g, over t in (a, b)) tool }`, what the body `tool`
-    ///   occupies under the motion at some roll of the interval (`over t`, a declared parameter's;
-    ///   no `over` at all, the whole roll, bounded by the body it is cut from);
-    /// * `{ p | p coincident(over s) Station(…).f }`, what the face `f` of the station occupies at
-    ///   some instant of the declared parameter `s` — a face family — or `{ p | p coincident(over
-    ///   s) sec }`, a face of the drawing as `s` runs.
-    ///
-    /// `None` where it says none.
-    fn swept_ahead(&self) -> Option<SweptAt> {
-        let at = |k: usize| self.t.get(k).map(|t| &t.0);
-        let word = |k: usize| match at(k) { Some(Tok::Ident(w)) => Some(w.as_str()), _ => None };
-        let skip = |mut k: usize| { while at(k) == Some(&Tok::Nl) { k += 1; } k };
-        let mut k = skip(self.i + 2);
-        if at(k) != Some(&Tok::P('{')) { return None; }
-        k = skip(k + 1);
-        let bound = word(k)?;
-        k = skip(k + 1);
-        if at(k) != Some(&Tok::P('|')) { return None; }
-        k = skip(k + 1);
-        if word(k) != Some(bound) { return None; }
-        let inside = match word(k + 1)? {
-            "inside" => true,
-            "coincident" => false,
-            _ => return None,
-        };
-        if at(k + 2) != Some(&Tok::P('(')) { return None; }
-        // the parentheses' items, split at their commas
-        let mut items: Vec<(usize, usize)> = Vec::new();
-        let (mut depth, mut from, mut j) = (0usize, k + 3, k + 2);
-        loop {
-            j += 1;
-            match at(j)? {
-                Tok::P('(') => depth += 1,
-                Tok::P(')') if depth == 0 => { items.push((from, j)); break; }
-                Tok::P(')') => depth -= 1,
-                Tok::P(',') if depth == 0 => { items.push((from, j)); from = j + 1; }
-                Tok::Nl => return None,
-                _ => {}
-            }
-        }
-        // the operand, to the set's closing brace, then `)` closing `solid(`
-        let (operand_lo, mut e) = (j + 1, j + 1);
-        let mut depth = 0usize;
-        loop {
-            match at(e)? {
-                Tok::P('(') | Tok::P('[') => depth += 1,
-                Tok::P(')') | Tok::P(']') => depth = depth.checked_sub(1)?,
-                Tok::P('{') => return None,
-                Tok::P('}') if depth == 0 => break,
-                Tok::Nl if depth == 0 => break,
-                _ => {}
-            }
-            e += 1;
-        }
-        let operand = (operand_lo, e);
-        let brace = skip(e);
-        if at(brace) != Some(&Tok::P('}')) || at(brace + 1) != Some(&Tok::P(')')) { return None; }
-        if operand.0 == operand.1 { return None; }
-        let over = items.iter().find(|&&(a, _)| word(a) == Some("over")).copied();
-        let labels: Vec<(usize, usize)> = items.iter().filter(|&&(a, _)| word(a) != Some("over"))
-            .copied().collect();
-        let labelled = |&(a, b): &(usize, usize)| {
-            b > a + 2 && matches!(word(a), Some("under" | "seen_from")) && at(a + 1) == Some(&Tok::P(':'))
-        };
-        if !labels.iter().all(labelled) { return None; }
-        match (inside, over) {
-            // a face of a station, or of the drawing, at some instant of a declared parameter
-            (false, Some((a, b))) if labels.is_empty() && b == a + 2 => {}
-            // a body under a motion: over an interval, a declared parameter, or the whole roll
-            (true, _) => {}
-            _ => return None,
-        }
-        Some(SweptAt { inside, operand, over, labels, close: brace + 1 })
-    }
-
-    /// The solid a set written in place says is a sweep (`swept_ahead`), read from the set's own
-    /// tokens where they stand (#745): its operand, its `over`, and its frames.
-    fn swept_set(&mut self, name: DeclName, s: SweptAt) -> Option<Decl> {
-        let open = self.t[self.i + 1].1.lo as usize; // `solid(`
-        let list_span = Span::new(open, self.t[s.close].1.hi as usize);
-        // each part read to its end, and no further: what stands past it was not expected
-        let ends = |p: &mut Self, end: usize, next: char| {
-            if p.i != end {
-                p.fail(&format!("expected `{next}`"));
-                return None;
-            }
-            Some(())
-        };
-        self.i = s.operand.0;
-        if !s.inside && self.call_at(self.i).is_some() {
-            // a face family: the station's face, at every instant of the declared parameter
-            let (component, args, face) = self.family_face()?;
-            ends(self, s.operand.1, '}')?;
-            let (a, _) = s.over?;
-            let swept = Name { text: self.word_at(a + 1)?.to_string(), span: self.t[a + 1].1 };
-            self.i = s.close + 1;
-            return self.family_solid(name, component, args, face, swept, list_span);
-        }
-        let tool = self.refr()?;
-        ends(self, s.operand.1, '}')?;
-        let over = match s.over {
-            Some((a, b)) => {
-                self.i = a;
-                let over = self.runs_over()?;
-                ends(self, b, ')')?;
-                Some(over)
-            }
-            None => None,
-        };
-        // `under:` and `seen_from:`, read as a solid's sweep labels are
-        let mut parts = crate::syntax::SweepParts::default();
-        for &(a, b) in &s.labels {
-            self.i = a;
-            let label = self.slot_label().unwrap_or_default();
-            self.sweep_arg(&label, &mut parts)?;
-            ends(self, b, ')')?;
-        }
-        let (under, seen_from) = (parts.under, parts.seen_from);
-        self.i = s.close + 1;
-        use crate::syntax::Sweep;
-        let sweep = match over {
-            Some((over, from, to)) => Sweep::Swept { motion: under, from, to, over },
-            // no interval: the whole roll, bounded by the bodies the solid is cut from (#746)
-            None => Sweep::Rolled { motion: under },
-        };
-        self.swept_solid(name, tool, sweep, seen_from, list_span)
-    }
-
     /// Whether `solid(` here is followed by a set written in place (#737): a set literal, or a
     /// call that is no word of the language's own (`face(…)` is a section, `hint(…)` a seed).
     fn solid_set_ahead(&self) -> bool {
@@ -2493,10 +2359,56 @@ impl<'a> P<'a> {
         set_at(&self.t, i).is_some()
     }
 
+    /// `{ a | a in X.faces; condition … }` (`words::faces_at`), called `name`: the faces it is of,
+    /// then each condition's text, to the closing brace.
+    fn face_set(&mut self, name: Name) -> Option<crate::syntax::FaceSet> {
+        let lo = self.here().lo as usize;
+        let (first, past) = words::faces_at(&self.t, self.i)?;
+        self.i = first;
+        let bound = self.ident()?;
+        self.i += 1; // `in`
+        let end = self.t.split_off(past);
+        let of = self.refr();
+        self.t.extend(end);
+        let of = of?;
+        self.i = past + 2; // `.faces`
+        let mut conds = Vec::new();
+        loop {
+            self.skip_ends();
+            if self.done() {
+                self.fail_at(Span::new(lo, self.prev_hi()), "a set of faces is not closed: `}`");
+                return None;
+            }
+            if self.eat_p('}') {
+                break;
+            }
+            let from = self.here().lo as usize;
+            let mut depth = 0i32;
+            while !self.done() {
+                match self.peek() {
+                    Some(Tok::P('(' | '[' | '{')) => depth += 1,
+                    Some(Tok::P('}')) if depth == 0 => break,
+                    Some(Tok::P(')' | ']' | '}')) => depth -= 1,
+                    Some(Tok::Nl) if depth == 0 => break,
+                    _ => {}
+                }
+                self.i += 1;
+            }
+            let text = self.text_from(from).split_whitespace().collect::<Vec<_>>().join(" ");
+            conds.push((text, Span::new(from, self.prev_hi())));
+        }
+        Some(crate::syntax::FaceSet { name, bound, of, conds, span: Span::new(lo, self.prev_hi()) })
+    }
+
     /// `{ p | statement … }` — the bound point, then the body through the closing brace, each
     /// statement as a braced body's (§6.21).
     fn set_lit(&mut self, next_id: &mut u32) -> Option<SetLit> {
         let lo = self.here().lo as usize;
+        if words::faces_at(&self.t, self.i).is_some() {
+            self.fail("a set of faces is named where it is read, `top := { a | a in part.faces; … \
+                       }`: a component's set, and one a solid is made of, is a set of points");
+            return None;
+        }
         self.i += 1; // `{`
         self.skip_ends();
         let bound = self.ident()?;
@@ -2601,10 +2513,10 @@ impl<'a> P<'a> {
                     (Some(EdgesOf { var, chain: self.refr()?, zip: Vec::new() }), None)
                 }
             };
-            // a filter on the copies is a `when` in the body (#267): `when b != a { … }`
+            // a filter on the copies is a set's (#993)
             if matches!(self.peek(), Some(Tok::Ident(w)) if w == "if") {
-                self.fail("which copies make anything is a `when` in the body: \
-                           `repeat b in B { when b != a { … } }`");
+                self.fail("which faces a block runs over is a set's to say: \
+                           `others := { b | b in B.faces; b != a }`, then `repeat b in others { … }`");
                 self.skip_block();
                 return None;
             }

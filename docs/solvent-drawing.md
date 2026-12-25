@@ -117,6 +117,11 @@ and WebAssembly ABI accept a bundle of source texts and use the same compiler an
   slide one view into another. The box is the geometry's, not its annotations'.
 * `scale fit (W, H)` (#940), in place of a number, is the largest scale at which what the view
   draws fits a W by H box on the paper, so a view stays on its sheet whatever the model's size.
+* **A view that does not lie within its sheet is a warning**, D002 (#1373), at the view: which it
+  is, how far past which edges it reaches, and the two rules above, which mend it. The sheet is
+  drawn as written and the exit code is 0. What is held to the paper is the geometry the view
+  shows, a `section` as cut and a `sketch` by its strokes; what a style hides with `display: none`
+  is not, nor are stroke widths, dimensions and labels. Up to the edge is within.
 * `format decimal N` writes a length the drawing works out — an extent, a `measure` — to N
   places (`87.99`); `format fraction 1/8` to the nearest eighth, `87 7/8"` in an inch model and
   `7' 3 7/8"` in a foot one (the fraction is an inch's there, and a metric figure carries no
@@ -251,6 +256,20 @@ Class selectors refer to renderer-provided roles, such as `.visible`, `.hidden`,
 component/member scope. Explicit geometry selectors must resolve; a misspelling is an error.
 Later rules override properties they state. Geometry-specific rules override implicit roles.
 
+**A set a point is put on** (`k in S`, `l tangent S`) is drawn on a sketch as an ordinary visible
+curve, where the point is drawn in the plane the sketch shows. A sketch of a scope draws the sets in
+that scope; one of a set, `sketch v(m.S)`, draws it alone; and a set written where it is used comes
+with its point. Its style is `.visible`'s and that of its name, which is every piece of it and its
+`boundary(…)` too:
+
+```
+style m.S { display: none }
+style m.rig.ball { color: #888888; dash: 6 3 }
+```
+
+A set that is a surface is on no sheet, and a style naming one is refused, saying so. These are a
+sheet's inks: the workspace draws sets in its own.
+
 Properties are `color` (#RGB, #RRGGBB, or #RRGGBBAA), `width`, `dash`, `hatch` (a section's cut
 face, above), and `display` (`none`, `inline`, or `geometry`), and a part's `fill` (below). A semicolon separates
 properties; an empty `dash:` means a solid stroke. Comments start with `//`; strings support
@@ -277,7 +296,8 @@ The workspace reads the colours of the drawing beside the model with the same st
 (`radiatorbot.svd` beside `radiatorbot.sv`), and only its colours: its sheets stay on paper.
 `solventc` reads the same file, or the one `--drawing PATH` names. A part no rule colours keeps
 its palette colour, chosen from what the part is and not from its numbers, so it stays the same
-after an edit and a reload. `rust/examples/plates/` is a case.
+after an edit and a reload. `solventc --step`, which writes one part, writes the colour a rule gives it
+and otherwise none. `rust/examples/plates/` is a case.
 
 Construction geometry is hidden by default on sheets and remains visible in the model editor.
 Centerlines use a long/short dash pattern. These roles come from semantic modifiers in `.sv`;
@@ -301,6 +321,7 @@ drawings (`rust/examples/vtwin/*.svd`) show the separation.
 
 Model serialization and editor reconciliation omit styles, classes, and callout placements,
 while preserving semantic geometry roles (`construction`, `centerline`).
-`syntax::parse_legacy` reads presentation clauses for the core's own renderer fixtures; neither
-the CLI nor the browser accepts `.sv` source through it. Low-level rendering APIs keep their
-presentation structures as adapters, independently of the model language.
+No parser reads a model's presentation: `style`, `view`, `section` and `dimensions` are refused
+where they stand and leave nothing in the tree, and `drawing::render` and `drawing::preview` ask
+the sketch for pictures (`Sketch::derived`, `Sketch::set_sheet`). Low-level rendering APIs
+keep their presentation structures as adapters, independently of the model language.

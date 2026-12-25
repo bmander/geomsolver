@@ -23,7 +23,8 @@ pub(super) fn hold(sk: &mut Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
     if owner.is_empty() {
         return;
     }
-    for &p in owner.keys() {
+    let idle = sk.idle_places();
+    for &p in owner.keys().filter(|p| !idle.contains(p)) {
         sk.params[p as usize].fixed = true;
     }
     for c in &sk.constraints {

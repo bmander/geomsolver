@@ -384,6 +384,22 @@ fn whole_cones_crossing_along_a_generator_by_the_general_road() {
     generally(two_whole_cones_tangent_along_a_generator_crossing)
 }
 
+/// **Where a branch crosses a touch is sought once a point** (#948, `boolean::crossing_near`): two
+/// cones of the case above, whose marches do land on that crossing, ask for it from a point one way
+/// and then the other, and the second is answered by the first.
+#[test]
+fn a_crossing_of_a_touch_is_sought_once_a_point() {
+    let counted = cad_kernel::Context::new();
+    let (g,o) = placed(0);
+    let n = unit(cross(g,[0.3,0.5,0.8]));
+    let (one,other) = (tip(0.,1.,1.,30.,8.).solid(o,g,n),tip(10.,-1.,1.,30.,8.).solid(o,g,n));
+    let bypassed = [cad_kernel::ssi::Recognised::AlongAGenerator];
+    counted.run(|| cad_kernel::ssi::bypassing(&bypassed,|| combined(&one,&other,Op::Common,0.))).unwrap();
+    let [asked,sought] = counted.counts().crossings();
+    eprintln!("{asked} asked, {sought} sought");
+    assert!(sought > 0 && sought < asked,"{asked} asked, {sought} sought");
+}
+
 /// As above, a cone and a cylinder.
 #[test]
 fn a_cone_lying_along_a_cylinder_by_the_general_road() { generally(a_cone_lying_along_a_cylinder) }

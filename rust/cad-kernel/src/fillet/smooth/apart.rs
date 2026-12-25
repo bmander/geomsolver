@@ -14,8 +14,11 @@
 //! seam followed from where the contact crosses it, or the crease does, or the cap at an end, to
 //! where it leaves the strip or to a corner within it, and from the corner along every seam there.
 //!
-//! Built where a face cuts the crease off at both its ends, each side's faces no two of one surface,
-//! and past the ends the contact crosses no seam.
+//! Built where a face cuts the crease off at both its ends, past which the contact crosses no seam,
+//! and where the crease closes round a loop (a boss square out of the wall, its foot's contact alone
+//! reaching round the corner): the ball is walked from over the middle of its first edge, the faces
+//! it touches there, back to itself, the canal seamed there and no cap. Each side's faces no two of
+//! one surface.
 use super::*;
 use crate::geom::Traced;
 use std::collections::{BTreeMap,BTreeSet};
@@ -140,11 +143,31 @@ impl Within<'_,'_> {
     }
 }
 
-/// `es` (edges of `b`) in the loops they close: every vertex of them on two.
-fn loops_of(b: &Brep,es: &BTreeSet<usize>) -> Result<Vec<Vec<usize>>,KernelError> {
+/// Whether `p` lies within the closed walk `outline`, in the parameters of a surface of `periods`.
+fn within(outline: &[Uv],p: Uv,periods: [Option<f64>;2]) -> bool {
+    let turns = periods.map(|q| q.map_or(vec![0.],|q| vec![-q,0.,q]));
+    turns[0].iter().any(|du| turns[1].iter().any(|dv| {
+        let (u,v) = (p[0]+du,p[1]+dv);
+        let n = outline.len();
+        (0..n).filter(|&i| {
+            let (a,z) = (outline[i],outline[(i+1)%n]);
+            (a[1] > v) != (z[1] > v) && u < a[0]+(v-a[1])/(z[1]-a[1])*(z[0]-a[0])
+        }).count()%2 == 1
+    }))
+}
+
+/// `es` (edges of `b`) in the loops they close: every vertex of them on two — or, where the crease
+/// touches a seam, on two of the crease's (`run`) and two of the seam's, each going on into its own.
+fn loops_of(b: &Brep,es: &BTreeSet<usize>,run: &BTreeSet<usize>) -> Result<Vec<Vec<usize>>,KernelError> {
     let mut at: BTreeMap<VertexId,Vec<usize>> = BTreeMap::new();
     for &e in es { for v in b.edges()[e].v { at.entry(v).or_default().push(e) } }
-    if at.values().any(|x| x.len() != 2) {
+    // the edges `e` goes on into at `v`
+    let on = |v: VertexId,e: usize| -> Vec<usize> {
+        let all = &at[&v];
+        let own: Vec<usize> = all.iter().copied().filter(|g| run.contains(g) == run.contains(&e)).collect();
+        if all.len() == 4 && own.len() == 2 { own } else { all.clone() }
+    };
+    if es.iter().any(|&e| b.edges()[e].v.iter().any(|&v| on(v,e).len() != 2)) {
         return Err(KernelError::failed("a round's strip on a face closes in no loop"))
     }
     let (mut left,mut out) = (es.clone(),Vec::new());
@@ -152,12 +175,46 @@ fn loops_of(b: &Brep,es: &BTreeSet<usize>) -> Result<Vec<Vec<usize>>,KernelError
         let mut l = vec![e];
         let mut i = 0;
         while i < l.len() {
-            for v in b.edges()[l[i]].v { for &g in &at[&v] { if left.remove(&g) { l.push(g) } } }
+            for v in b.edges()[l[i]].v { for g in on(v,l[i]) { if left.remove(&g) { l.push(g) } } }
             i += 1;
         }
         out.push(l);
     }
     Ok(out)
+}
+
+/// The faces the ball touches from `on` and `c`, over the crease: across each seam a contact stands
+/// past, until it stands on the faces it touches; and its centre on their offsets.
+fn settled(ball: &Ball,sides: &Sides,mut on: [usize;2],mut c: V) -> Result<([usize;2],V),KernelError> {
+    let (r,tol) = (ball.r,ball.tol);
+    for _ in 0..8 {
+        let [oa,ob] = [ball.offset(on[0])?,ball.offset(on[1])?];
+        c = Traced::new(oa.clone(),ob.clone(),Vec::new(),false).project(c);
+        let x = ball.contacts(&oa,&ob,on,c);
+        let next = (0..2).find_map(|k| sides.seams(on[k]).into_iter()
+            .find(|s| sides.past(on[k],s,x[k]) > 10.*tol && sides.beside(s,x[k],r)
+                && distance(x[k],s.curve.point(s.curve.inverse(x[k]))) < 2.*r)
+            .map(|s| (k,s.into)));
+        let Some((k,g)) = next else { return Ok((on,c)) };
+        on[k] = g;
+    }
+    Err(KernelError::failed(format!("the ball of {} settles on no face over its crease's end",ball.names)))
+}
+
+/// Where the ball stands over the middle of `link` of a closed crease (`over_link`).
+fn over_middle(ball: &Ball,sides: &Sides,link: &Link) -> Result<([usize;2],V,V),KernelError> { over_link(ball,sides,link,0.5) }
+
+/// Where the ball stands over `link` of a crease at `s` of its edge, and the way along it there: the
+/// faces it touches, its centre and the way.
+fn over_link(ball: &Ball,sides: &Sides,link: &Link,s: f64) -> Result<([usize;2],V,V),KernelError> {
+    let ed = &ball.b.edges()[link.edge];
+    let EdgeCurve::Curve(cv) = &ed.curve else { return Err(KernelError::failed(format!("{} meet at a point",ball.names))) };
+    let t = ed.t[0]+(ed.t[1]-ed.t[0])*s;
+    let p = cv.point(t);
+    let o = [ball.offset(link.faces[0])?,ball.offset(link.faces[1])?];
+    let ways = [0,1].map(|k| scale(ball.toward(&o[k],link.faces[k],p),-1.));
+    let (on,c) = settled(ball,sides,link.faces,across(p,ways,ball.r))?;
+    Ok((on,c,scale(unit(cv.tangent(t)),if link.back { -1. } else { 1. })))
 }
 
 /// **What cuts `crease` off at each end** (as `rolled_along` cuts one off), and where the ball stands
@@ -188,30 +245,29 @@ fn ends_of<'b>(m: &'b Meeting<'b>,ball: &Ball<'b>,crease: &Crease,chain: &[usize
     };
     let mut ends = [end_of(0)?,end_of(1)?];
     let sides = Sides {b,by:&m.by,ending};
-    for end in &mut ends {
-        for turn in 0.. {
-            if turn == 8 { return Err(KernelError::failed(format!("the ball of {names} settles on no face over its crease's end"))) }
-            let [oa,ob] = [ball.offset(end.on[0])?,ball.offset(end.on[1])?];
-            end.c = Traced::new(oa.clone(),ob.clone(),Vec::new(),false).project(end.c);
-            let x = ball.contacts(&oa,&ob,end.on,end.c);
-            let next = (0..2).find_map(|k| sides.seams(end.on[k]).into_iter()
-                .find(|s| sides.past(end.on[k],s,x[k]) > 10.*tol && sides.beside(s,x[k],r)
-                    && distance(x[k],s.curve.point(s.curve.inverse(x[k]))) < 2.*r)
-                .map(|s| (k,s.into)));
-            let Some((k,g)) = next else { break };
-            end.on[k] = g;
-        }
-    }
+    for end in &mut ends { (end.on,end.c) = settled(ball,&sides,end.on,end.c)?; }
     Ok((trims,ends,sides))
 }
 
 /// **Whether the ball stands on another face than its crease's own over an end of `crease`**, one a
-/// face cuts off at both ends: rolled on the crease's own there, it rolls on a surface run on past the
+/// face cuts off at both ends, or over the middle of an edge of one that closes: rolled on the crease's own there, it rolls on a surface run on past the
 /// face, and takes what no ball does.
 pub(super) fn parted(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bool {
     let ball = Ball {b,names:&m.names,concave:m.concave,r,tol};
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
+    if crease.closed {
+        let sides = Sides {b,by:&m.by,ending:BTreeSet::new()};
+        return crease.links.iter().any(|l| over_middle(&ball,&sides,l).is_ok_and(|(on,..)| on != l.faces))
+    }
     ends_of(m,&ball,crease,&chain).is_ok_and(|(_,ends,_)| ends.iter().any(|e| e.on != e.own))
+}
+
+/// Whether the ball rolled round `crease`, one closing on itself, stands on another face than the
+/// crease's own anywhere, read every 256th of each of its edges.
+pub(super) fn leaves(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> bool {
+    let ball = Ball {b,names:&m.names,concave:m.concave,r,tol};
+    let sides = Sides {b,by:&m.by,ending:BTreeSet::new()};
+    crease.links.iter().any(|l| (0..256).any(|i| over_link(&ball,&sides,l,i as f64/256.).is_ok_and(|(on,..)| on != l.faces)))
 }
 
 /// The ball of radius `r` rolled along `crease`, its contacts walked over each side's faces apart
@@ -220,14 +276,24 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
     let names = &m.names;
     let failed = |said: &str| KernelError::failed(format!("the fillet of {names}: {said}"));
     let concave = m.concave;
-    if crease.closed || crease.cut != [true,true] || crease.alike.iter().any(|a| !a.is_empty()) {
-        return Err(failed("its contact and its crease run over different faces, built only where a face cuts it off at each end"))
+    let closed = crease.closed;
+    if !(closed || crease.cut == [true,true]) || crease.alike.iter().any(|a| !a.is_empty()) {
+        return Err(failed("its contact and its crease run over different faces, built only where a face cuts it off at each end \
+            or it closes on itself"))
     }
     let ball = Ball {b,names,concave,r,tol};
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
     let size = b.size();
-    let (trims,ends,sides) = ends_of(m,&ball,crease,&chain)?;
-    let grow = 4.*r+ends[0].most.max(ends[1].most);
+    let (trims,ends,sides) = if closed { (Vec::new(),Vec::new(),Sides {b,by:&m.by,ending:BTreeSet::new()}) } else {
+        let (trims,ends,sides) = ends_of(m,&ball,crease,&chain)?;
+        (trims,Vec::from(ends),sides)
+    };
+    let grow = 4.*r+ends.iter().map(|e| e.most).fold(0.,f64::max);
+    // the ball where it starts, the way it goes on, and where it is done: round a loop, back there
+    let (first,last) = match &ends[..] {
+        [a,z] => ((a.on,a.c,scale(a.outward,-1.)),(z.on,z.c)),
+        _ => { let at = over_middle(&ball,&sides,&crease.links[0])?; (at,(at.0,at.1)) }
+    };
     let step = r/16.;
     // **a step of the ball from `t` to `t1` along `curve`**: the first seam a contact of `faces`
     // crosses between them
@@ -268,22 +334,24 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
     let mut stretches: Vec<Stretch> = Vec::new();
     let mut switched: Vec<(usize,usize,Seam)> = Vec::new();
     let mut ran_on = [0.;2];
-    let (mut faces,mut c,mut way) = (ends[0].on,ends[0].c,scale(ends[0].outward,-1.));
+    let (mut faces,mut c,mut way) = first;
     let mut left = (64.*size/step) as usize;
     loop {
         let met = ball.meeting_at(faces,c,way,grow)?;
         let (oa,ob,onto,curve,t0,dir) = &met;
         let (t0,dir) = (*t0,*dir);
         let x = |t: f64| ball.contacts(oa,ob,faces,curve.point(t));
-        let from = if stretches.is_empty() {
+        let from = if stretches.is_empty() && !closed {
             let (t,on) = rolled_past(0,&met,t0,-dir,faces)?;
             ran_on[0] = on;
             t
         } else { t0 };
         let mut round = [sides.seams(faces[0]),sides.seams(faces[1])];
-        let last = ends[1].c;
+        let starting = closed && stretches.is_empty();
+        let (last_on,last) = last;
         let over_end = |t: f64,t1: f64| -> Option<f64> {
-            if faces != ends[1].on { return None }
+            // (round a loop, not where it sets out)
+            if faces != last_on || starting && t == t0 { return None }
             let te = curve.inverse(last);
             let te = curve.period().map_or(te,|p| around(te,t-0.5*p,p));
             ((te-t)*dir >= 0. && (te-t1)*dir <= 0. && distance(curve.point(te),last) <= (1e3*tol).max(1e-9*(1.+norm(last)))).then_some(te)
@@ -297,6 +365,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
             let hit = crossed(curve,[t,t1],faces,&x,[&round[0],&round[1]]);
             match (end,hit) {
                 (Some(te),h) if h.is_none_or(|h| (h.0-te)*dir > 0.) => {
+                    if closed { break (te,None) }
                     let (t,on) = rolled_past(1,&met,te,dir,faces)?;
                     ran_on[1] = on;
                     break (t,None)
@@ -320,7 +389,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
         *frames.borrow_mut().entry(u.to_bits()).or_insert_with(|| {
             let (i,s) = share_at(&bounds,u);
             let st = &stretches[i];
-            let c = st.centre(s);
+            let c = if closed && (u == 0. || u == 1.) { last.1 } else { st.centre(s) };
             (c,[ball.toward(&st.onto.a,st.faces[0],c),ball.toward(&st.onto.b,st.faces[1],c)])
         })
     };
@@ -347,6 +416,12 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
     // where a cap crosses a seam between the contact's face and the crease's: the side, the seam, its
     // parameter there, the vertex and the way along the seam into the strip
     let mut capped: Vec<(usize,usize,f64,VertexId,f64)> = Vec::new();
+    // round a loop, the canal's seam where it starts and ends, each contact's one vertex on it
+    if closed {
+        let cv = at_v.map(|v| out.vertex(net.point(u0,v)));
+        corners = [cv;2];
+        arcs = [out.edge(EdgeCurve::Curve(super::super::row(&net,0)),at_v,cv);2];
+    }
     for (j,end) in ends.iter().enumerate() {
         let u = [0.,1.][j];
         let (c,e) = frame_at(u);
@@ -455,7 +530,16 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
             within.met.entry(x.seam.edge).or_default().push((t,v));
             starts.push((x.seam.edge,t,v,if dot(x.seam.curve.tangent(t),toward) > 0. { 1. } else { -1. }));
         }
-        piece(&mut out,prev,(corners[1][k],at_u(1.)),ends[1].on[k]);
+        // (a ring round its surface is seamed along an iso line of it: the contact's vertex there)
+        if closed && crossings[k].is_empty() && crease.side_faces[k].len() == 1 {
+            let at = b.vertices()[b.edges()[crease.links[0].edge].v[0].index()].p;
+            if let Some(x) = iso_crossing(&b.faces()[last.0[k]].surface,at,&|x| net.point(at_u(x),at_v[k])) {
+                let v = out.vertex(net.point(at_u(x),at_v[k]));
+                piece(&mut out,prev,(v,at_u(x)),last.0[k]);
+                prev = (v,at_u(x));
+            }
+        }
+        piece(&mut out,prev,(corners[1][k],at_u(1.)),last.0[k]);
         for change in &crease.changes[k] {
             let ed = &b.edges()[change.seam];
             let first = usize::from(ed.v[1] == VertexId(change.vertex));
@@ -467,9 +551,19 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
         }
     }
     super::super::surface_face_of(&mut out,&net,[&contact_edges[0],&contact_edges[1]],arcs,None);
+    let of_crease: BTreeSet<usize> = run.iter().map(|&e| usize::from(e)).collect();
     for (k,strip) in strips.iter().enumerate() {
         for (&f,es) in strip {
-            for es in loops_of(out.as_brep(),es)? {
+            let reversed = b.faces()[f].reversed != concave;
+            // round a loop, a side of one face is a ring: between the crease and the contact
+            if closed && strip.len() == 1 {
+                let crease: Vec<usize> = run.iter().map(|&e| usize::from(e)).collect();
+                let walk: Vec<usize> = contact_edges[k].iter().map(|&(e,_)| e.index()).collect();
+                super::super::strip(&mut out,&walk,&crease,&b.faces()[f].surface.clone(),reversed,["a","b"][k])?;
+                continue
+            }
+            let mut found: Vec<(Surface,Loop)> = Vec::new();
+            for es in loops_of(out.as_brep(),es,&of_crease)? {
                 let pts: Vec<V> = es.iter().flat_map(|&e| { let ed = &out.edges()[e];
                     (0..8).map(|i| ed.point(ed.t[0]+(ed.t[1]-ed.t[0])*i as f64/8.,out.vertices())).collect::<Vec<V>>() }).collect();
                 let own = &b.faces()[f].surface;
@@ -477,10 +571,23 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
                     Surface::Extrusion(..) => super::super::carried_on(own,&pts),
                     _ => super::super::run_on_past(own,&pts).unwrap_or_else(|| reframed(own,&pts)),
                 };
-                let reversed = b.faces()[f].reversed != concave;
                 let l = closed_loop(out.as_brep(),&es,&surface)?;
-                out.face(Face {surface,reversed,loops:vec![turned(l.coedges,(l.area > 0.) == reversed)],name:["a","b"][k].into()});
+                let turns = surface.periods().iter().zip(l.turn).any(|(p,t)| p.is_some_and(|p| (t/p).round() != 0.));
+                if turns { return Err(failed("a side of several faces winds round one of them")) }
+                found.push((surface,l));
             }
+            // the loops the largest first, each a face's outline or a hole in one that holds it
+            found.sort_by(|x,y| y.1.area.abs().total_cmp(&x.1.area.abs()));
+            let mut faces: Vec<(Surface,Vec<Uv>,Vec<Vec<Coedge>>)> = Vec::new();
+            for (surface,l) in found {
+                // (by its point farthest off the other: the two may touch at one, where a crease touches a seam)
+                let off = |outline: &[Uv],p: Uv| outline.iter().map(|q| (p[0]-q[0]).hypot(p[1]-q[1])).fold(f64::INFINITY,f64::min);
+                let hole = faces.iter().position(|(s,outline,_)| l.pts.iter().copied()
+                    .max_by(|&p,&q| off(outline,p).total_cmp(&off(outline,q))).is_some_and(|p| within(outline,p,s.periods())));
+                let loop_ = turned(l.coedges,(l.area > 0.) == (reversed != hole.is_some()));
+                match hole { Some(i) => faces[i].2.push(loop_),None => faces.push((surface,l.pts,vec![loop_])) }
+            }
+            for (surface,_,loops) in faces { out.face(Face {surface,reversed,loops,name:["a","b"][k].into()}); }
         }
     }
     out.measure_tolerances();
@@ -499,7 +606,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
         }
     }
     let piece = out.finish_checked(10.*tol.max(worst))?;
-    let on = [(ends[0].outward,ran_on[0]),(ends[1].outward,ran_on[1])];
+    let on: Vec<(V,f64)> = ends.iter().zip(ran_on).map(|(e,on)| (e.outward,on)).collect();
     let piece = cut_about_ends(piece,&trims,&on,reach,r)?;
     Ok(Rolled {piece,chain,spine,contacts,concave,r,reach,trims})
 }

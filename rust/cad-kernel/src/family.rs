@@ -24,6 +24,16 @@ use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use crate::util::interval::Iv;
 use std::sync::Arc;
 
+/// How many Gauss–Newton steps a wall's foot is walked to in before the wall's curvature is read
+/// into them, and how many more it may take then (`Sheet::newton`): Newton's own, which settle in a
+/// few.
+const STEPS: usize = 60;
+const CURVED_STEPS: usize = 40;
+
+/// How near a wall a point still walked to after `STEPS` stands to be on it, as a part of how far
+/// out its coordinates reach: their rounding, and the wall's reading's.
+const ON_WALL: f64 = 8.*f64::EPSILON;
+
 /// How near its point a warm foot held at the domain's bound stands to be believed there, as a part
 /// of the wall's size (`Sheet::inverse`): on the point itself, to the rounding of its reading.
 const ON_FOOT: f64 = 1e-10;
@@ -173,6 +183,28 @@ pub const CONTACT_MISS: usize = 17;
 /// Where a contact run's series across starts among its numbers: the Chebyshev coefficients of its
 /// seeds' polynomial (`contact_numbers`).
 pub const CONTACT_SEEDS: usize = 18;
+/// How far a posed piece's box may stand out past points read on it, of their box's size, before the
+/// piece is halved (`halved`), and the most times it is.
+const BOXED: f64 = 0.1;
+const BOX_HALVINGS: usize = 5;
+/// **A box about what `boxed` encloses over a cell of two parameters**, never smaller: the cell halved
+/// in each parameter it has any width in wherever its enclosure stands out past the box of `points`
+/// read in it by more than `BOXED` of that box's size, `BOX_HALVINGS` times at most.
+fn halved(points: impl Iterator<Item = V>,(t,u): ([f64;2],[f64;2]),boxed: impl Fn([f64;2],[f64;2]) -> Box3) -> Box3 {
+    let mut read = EMPTY;
+    for x in points { if x.iter().all(|x| x.is_finite()) { include(&mut read,x) } }
+    let grown = BOXED*diagonal(read);
+    let (lo,hi) = (read.0.map(|x| x-grown),read.1.map(|x| x+grown));
+    let halves = |[a,b]: [f64;2]| if a == b { vec![[a,b]] } else { let m = 0.5*(a+b); vec![[a,m],[m,b]] };
+    let mut out = EMPTY;
+    let mut cells = vec![(t,u,0usize)];
+    while let Some((t,u,n)) = cells.pop() {
+        let b = boxed(t,u);
+        if n >= BOX_HALVINGS || (0..3).all(|k| b.0[k] >= lo[k] && b.1[k] <= hi[k]) { widen(&mut out,b); continue }
+        for t in halves(t) { for u in halves(u) { cells.push((t,u,n+1)) } }
+    }
+    out
+}
 
 /// **A contact run's numbers** (`Run::Contact`): the pose (`pose_numbers`), the body twist `(ω,
 /// v₀)`, the section's ends `[t₀, t₁]` across the strip, the series' miss, and the series across —
@@ -797,14 +829,15 @@ impl Sheet {
             let s = self.within(s);
             let j = self.stations.piece(s);
             let nodes = &self.nodes[6*j..6*j+6];
-            let [n,dn] = self.stations.weights(j,s).map(|w| {
-                let mut row: [f64;6] = std::array::from_fn(|k| w[0]*nodes[0][k]);
-                for i in 1..6 {
-                    let node = &nodes[i][..6];
-                    for k in 0..6 { row[k] += w[i]*node[k] }
+            let w = self.stations.weights(j,s);
+            let (mut n,mut dn) = ([0.;6],[0.;6]);
+            for (i,node) in nodes.iter().enumerate() {
+                let node = &node[..6];
+                for k in 0..6 {
+                    let (x,dx) = (w[0][i]*node[k],w[1][i]*node[k]);
+                    if i == 0 { n[k] = x; dn[k] = dx } else { n[k] += x; dn[k] += dx }
                 }
-                row
-            });
+            }
             let a = v3(&n,0);
             let d = sub(v3(&n,3),a);
             let da = v3(&dn,0);
@@ -968,6 +1001,16 @@ impl Sheet {
         // layer at nought, and which of them a search takes is to be the same however it is asked)
         best.iter().map(|&(_,uv)| self.settled(p,uv)).fold(([0.;2],f64::INFINITY),|a,b| if b.1 < a.1 { b } else { a })
     }
+    /// `S_uu`, `S_us` and `S_ss`: the first the run's own, the others by a central difference of
+    /// `d1` along `s`, as a rail's (`rail`).
+    fn second(&self,[u,s]: Uv) -> [V;3] {
+        let [a,b] = self.span();
+        let h = 1e-5*(b-a);
+        let (lo,hi) = if self.ring { (s-h,s+h) } else { ((s-h).max(a),(s+h).min(b)) };
+        let ((_,ul,sl),(_,uh,sh)) = (self.d1([u,lo]),self.d1([u,hi]));
+        let w = 1./(hi-lo);
+        [self.rim(u,s).2,scale(sub(uh,ul),w),scale(sub(sh,sl),w)]
+    }
     /// `newton`, and how far its point stands from `p`.
     fn settled(&self,p: V,uv: Uv) -> (Uv,f64) { let uv = self.newton(p,uv); (uv,distance(self.d1(uv).0,p)) }
     /// **The parameters of the wall's point nearest `p`, from `uv`** — Levenberg–Marquardt over the
@@ -982,6 +1025,11 @@ impl Sheet {
     /// `μ` small it is Gauss–Newton, as quick where the wall is well read; it stops at a foot, the
     /// offset square to both rates to their rounding, or where a step taken moves the parameters by
     /// no more than their rounding.
+    ///
+    /// A step of Gauss–Newton leaves the wall's curvature out, and comes nearer the foot each time only
+    /// by `p`'s distance over the radius it curves by: nine tenths of the way to the centre of
+    /// curvature, `STEPS` of them stood 5e-4 of the radius short. A walk not settled by then goes on
+    /// with the curvature in the step (`second`), Newton's own, and one that has is what it was.
     ///
     /// (#942 T1d-cube: beside a fan's pinch its two derivatives all but parallel, a full Gauss–Newton
     /// step from beside the foot ran along the direction the wall barely moves in, past a run's end,
@@ -998,7 +1046,7 @@ impl Sheet {
         let mut e = sub(x,p);
         let mut off = dot(e,e);
         let mut mu = 1e-3;
-        'steps: for _ in 0..60 {
+        'steps: for step in 0..STEPS+CURVED_STEPS {
             if !(off > 0.) { break }
             let (a11,a12,a22) = (dot(su,su),dot(su,ss),dot(ss,ss));
             let (b1,b2) = (dot(su,e),dot(ss,e));
@@ -1009,11 +1057,28 @@ impl Sheet {
             // held — no step comes nearer, and each refused one is a reading of the wall)
             let level = crate::util::fmath::HALF_READ*crate::util::fmath::HALF_READ*off;
             if (at_u || b1*b1 <= level*a11) && (at_s || b2*b2 <= level*a22) { break }
+            if step == STEPS {
+                // (on the wall to the rounding of its points: how it curves moves no foot there)
+                if off.sqrt() <= ON_WALL*norm(p) { break }
+                mu = 1e-3;
+            }
+            // (still walking after `STEPS`: the wall's curvature towards `p` read into the step)
+            let curved = (step >= STEPS).then(|| self.second(uv));
+            let [c11,c12,c22] = curved.map_or([0.;3],|q| q.map(|q| dot(q,e)));
             for _ in 0..24 {
-                let (h11,h22) = (a11*(1.+mu),a22*(1.+mu));
+                let (h11,a12,h22) = (a11*(1.+mu)+c11,a12+c12,a22*(1.+mu)+c22);
                 let det = h11*h22-a12*a12;
-                if !(det > 0.) { mu *= 4.; continue }
-                let (du,ds) = ((h22*b1-a12*b2)/det,(h11*b2-a12*b1)/det);
+                if !(det > 0. && h11 > 0.) { mu *= 4.; continue }
+                let (mut du,mut ds) = ((h22*b1-a12*b2)/det,(h11*b2-a12*b1)/det);
+                // (and how the wall bends away under the step taken back: where its two rates are all
+                // but parallel, beside a fold, a straight step leaves the wall's own way and is refused
+                // unless it is short, and the walk crept)
+                if let Some([suu,sus,sss]) = curved {
+                    let bend = scale(add(add(scale(suu,du*du),scale(sus,2.*du*ds)),scale(sss,ds*ds)),0.5);
+                    let (g1,g2) = (dot(su,bend),dot(ss,bend));
+                    let (au,az) = ((h22*g1-a12*g2)/det,(h11*g2-a12*g1)/det);
+                    if au.abs() <= du.abs() && az.abs() <= ds.abs() { (du,ds) = (du+au,ds+az) }
+                }
                 let (u_free,s_free) = (uv[0]-du,uv[1]-ds);
                 let (u_held,s_held) = (bound(u_free),self.held(s_free));
                 let next = match (u_held != u_free,s_held != s_free) {
@@ -1180,7 +1245,8 @@ impl Sheet {
     /// arc's centre's widened by its radius vectors' reach, a B-spline's poles' (it keeps within
     /// their hull, its weights being positive).
     pub(crate) fn bounds(&self,span: [f64;2]) -> Box3 {
-        let r = self.ranges(span);
+        let posed = matches!(self.run,Run::Carried(_) | Run::Contact(_));
+        let r = if posed { Vec::new() } else { self.ranges(span) };
         let lo = |i: usize| -> V { [r[i][0],r[i+1][0],r[i+2][0]] };
         let hi = |i: usize| -> V { [r[i][1],r[i+1][1],r[i+2][1]] };
         let mut b = EMPTY;
@@ -1191,21 +1257,94 @@ impl Sheet {
                 b = (sub(lo(0),reach),add(hi(0),reach));
             }
             Run::Spline {..} => for i in (0..r.len()-2).step_by(3) { include(&mut b,lo(i)); include(&mut b,hi(i)); },
-            Run::Carried(_) | Run::Contact(_) => b = self.posed_box(&r,[0.,1.]),
+            // (a piece at a time, each piece's box kept: `ranges` over a whole turn holds the poses'
+            // products of any two instants, and the tapered thread's walls were boxed up to 2.7 m across,
+            // #1121)
+            Run::Carried(_) | Run::Contact(_) => {
+                let spans = &self.stations.spans;
+                let ([s0,s1],[a,z]) = ([span[0].min(span[1]),span[0].max(span[1])],self.stations.span());
+                for (j,sp) in spans.iter().enumerate() {
+                    let (first,last) = (j == 0,j+1 == spans.len());
+                    if (sp[1] < s0 && !last) || (sp[0] > s1 && !first) { continue }
+                    let past = first && s0 < a || last && s1 > z;
+                    widen(&mut b,match self.boxes.get(j) {
+                        Some(&kept) if !past => kept,
+                        _ => self.posed_piece(j,[if first { s0.min(sp[0]) } else { sp[0] },if last { s1.max(sp[1]) } else { sp[1] }]),
+                    })
+                }
+            }
         }
         b
     }
-    /// **A box about a posed run** (`Run::Carried`, `Run::Contact`) over the fractions `u` of its
-    /// section, where its numbers keep to the ranges `r`: its section in the tool enclosed
-    /// (`enclose::run_enclosed`) and posed in intervals.
-    fn posed_box(&self,r: &[[f64;2]],u: [f64;2]) -> Box3 {
-        use crate::util::interval::Iv;
-        let n: Vec<Iv> = r.iter().map(|&[lo,hi]| Iv::new(lo,hi)).collect();
-        let dn = vec![Iv::point(0.);n.len()];
-        let p = crate::enclose::run_enclosed(&self.run,&n,&dn,Iv::new(u[0],u[1]));
-        let lo: V = std::array::from_fn(|k| p.at[k].lo());
-        let hi: V = std::array::from_fn(|k| p.at[k].hi());
-        (lo,hi)
+    /// **A box about piece `j` of a posed run over the stations `[s0, s1]`** (`Run::Carried`,
+    /// `Run::Contact`), never smaller and little larger: halved both ways wherever its enclosure
+    /// (`posed_cell`) stands out past points read on it (`halved`).
+    fn posed_piece(&self,j: usize,[s0,s1]: [f64;2]) -> Box3 {
+        let sp = self.stations.spans[j];
+        let (mid,half) = ((sp[0]+sp[1])/2.,(sp[1]-sp[0])/2.);
+        // (each number's polynomial over the piece, in the piece's own variable)
+        let c: Vec<[f64;6]> = (0..self.nodes[0].len()).map(|q| std::array::from_fn(|k|
+            (0..6).map(|i| self.stations.inv[j][k][i]*self.nodes[6*j+i][q]).sum())).collect();
+        let points = (0..=4).flat_map(|k| {
+            let n = self.numbers(s0+(s1-s0)*k as f64/4.);
+            (0..=4).map(|i| self.at(&n,i as f64/4.).0).collect::<Vec<_>>()
+        });
+        halved(points,([(s0-mid)/half,(s1-mid)/half],[0.,1.]),|t,u| self.posed_cell(&c,t,u))
+    }
+    /// A box about a posed run over `t` of a piece's own variable, its numbers' polynomials `c`, and
+    /// the fractions `u` of its section. The section's middle is carried along its path, read as the
+    /// one polynomial it is, and only what the section reaches about it is turned in intervals: posed
+    /// whole, a millimetre of a wall fifty from the tool's origin was widened by the turn of all
+    /// fifty.
+    fn posed_cell(&self,c: &[[f64;6]],t: [f64;2],u: [f64;2]) -> Box3 {
+        let (m,h) = (0.5*(t[0]+t[1]),0.5*(t[1]-t[0]));
+        // (each polynomial in `τ`, `t = m + h τ`)
+        const CHOOSE: [[f64;6];6] = [[1.,0.,0.,0.,0.,0.],[1.,1.,0.,0.,0.,0.],[1.,2.,1.,0.,0.,0.],[1.,3.,3.,1.,0.,0.],[1.,4.,6.,4.,1.,0.],[1.,5.,10.,10.,5.,1.]];
+        let about: Vec<[f64;6]> = c.iter().map(|c| std::array::from_fn(|k|
+            h.dpowi(k as i32)*(k..6).map(|i| CHOOSE[i][k]*c[i]*m.dpowi((i-k) as i32)).sum::<f64>())).collect();
+        // (its range over `|τ| ≤ 1`, and what its sums round to)
+        let range = |p: &[f64]| -> Iv {
+            let (reach,whole) = (p[1..].iter().map(|x| x.abs()).sum::<f64>(),p.iter().map(|x| x.abs()).sum::<f64>());
+            let by = reach+64.*f64::EPSILON*whole;
+            Iv::new(p[0]-by,p[0]+by)
+        };
+        // the section in the tool, the pose left out: the run enclosed, and within that its point at
+        // the cell's middle carried by its rates over the cell — near where the enclosure alone, its
+        // parameters' ranges taken apart, narrows only as the cell does
+        let posed = |mut n: Vec<Iv>,by: [f64;9]| { for (x,b) in n.iter_mut().zip(by) { *x = Iv::point(b) } n };
+        let own = |of: &dyn Fn(&[f64;6]) -> Iv| posed(about.iter().map(of).collect(),[0.,0.,0.,1.,0.,0.,0.,1.,0.]);
+        let rates = posed(about.iter().map(|p| range(&std::array::from_fn::<f64,5,_>(|k| (k+1) as f64*p[k+1]))).collect(),[0.;9]);
+        let still = vec![Iv::point(0.);c.len()];
+        let over = crate::enclose::run_enclosed(&self.run,&own(&|p| range(p)),&rates,Iv::new(u[0],u[1]));
+        let um = 0.5*(u[0]+u[1]);
+        let middle = crate::enclose::run_enclosed(&self.run,&own(&|p| Iv::point(p[0])),&still,Iv::point(um)).at;
+        let (du,dt) = (Iv::new(u[0],u[1])-Iv::point(um),Iv::new(-1.,1.));
+        let at: [Iv;3] = std::array::from_fn(|k| over.at[k].meet(middle[k]+over.d[0][k]*du+over.d[1][k]*dt));
+        let x: V = at.map(|a| a.mid());
+        // the third axis' polynomial, the first two's product
+        let axis = |k: usize| -> [f64;11] {
+            let (i,j) = ((k+1)%3,(k+2)%3);
+            let mut out = [0.;11];
+            for a in 0..6 { for b in 0..6 { out[a+b] += about[3+i][a]*about[6+j][b]-about[3+j][a]*about[6+i][b] } }
+            out
+        };
+        let of: [Iv;3] = std::array::from_fn(|k| {
+            let z = axis(k);
+            let mut path = z.map(|w| w*x[2]);
+            for i in 0..6 { path[i] += about[k][i]+about[3+k][i]*x[0]+about[6+k][i]*x[1] }
+            let by = |a: Iv,i: usize| a*(at[i]-Iv::point(x[i]));
+            range(&path)+by(range(&about[3+k]),0)+by(range(&about[6+k]),1)+by(range(&z),2)
+        });
+        (of.map(Iv::lo),of.map(Iv::hi))
+    }
+    /// A box about the section at one station whose numbers are `n`, over the fractions `u` of it:
+    /// halved as a piece is (`halved`), a blend's whole section enclosed at once half a metre wide.
+    fn posed_box(&self,n: &[f64],u: [f64;2]) -> Box3 {
+        let (at,still): (Vec<Iv>,Vec<Iv>) = n.iter().map(|&x| (Iv::point(x),Iv::point(0.))).unzip();
+        halved((0..=8).map(|i| self.at(n,u[0]+(u[1]-u[0])*i as f64/8.).0),([0.;2],u),|_,u| {
+            let p = crate::enclose::run_enclosed(&self.run,&at,&still,Iv::new(u[0],u[1])).at;
+            (p.map(Iv::lo),p.map(Iv::hi))
+        })
     }
     /// A box about the rim at `s` over `[u0, u1]`, never smaller.
     pub(crate) fn rim_bounds(&self,s: f64,[u0,u1]: [f64;2]) -> Box3 {
@@ -1218,7 +1357,7 @@ impl Sheet {
                 (sub(c,reach),add(c,reach))
             }
             Run::Spline {..} => hull(self.run.spline(n).poles),
-            Run::Carried(_) | Run::Contact(_) => self.posed_box(&n.iter().map(|&x| [x,x]).collect::<Vec<_>>(),[u0.min(u1),u0.max(u1)]),
+            Run::Carried(_) | Run::Contact(_) => self.posed_box(n,[u0.min(u1),u0.max(u1)]),
         }
     }
     /// Where, strictly inside `span` of parameter `k` (0 for `u`, 1 for `s`), the wall stops being

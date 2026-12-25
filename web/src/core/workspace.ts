@@ -7,7 +7,7 @@
  * what is under the pointer is asked here, of the figures where the eye sees them: views that lie
  * on top of one another on the page are nowhere near one another in space. */
 import { KINDS, Plane, Point, Primitive, Sketch, fromWire, kindOf } from './model.js';
-import type { Kind, Part, Way } from './model.js';
+import type { Kind, Part, PrismEnd, Way } from './model.js';
 import { core, takeJson, withBuf, withJson } from './wasm.js';
 
 /** A view's page onto the eye's picture plane: `(x, y) ↦ (m0·x + m1·y + m2, m3·x + m4·y + m5)`. */
@@ -115,6 +115,22 @@ export function pickSeen(sk: Sketch, unit: number, az: number, el: number,
   });
 }
 
+/** A set of the drawing under the pointer: which use of one it is drawn from (an index into
+ *  `Document.sets`), and whether it is a surface there or a curve. */
+export interface SetHit {
+  of: number;
+  surface: boolean;
+}
+
+/** The set whose curve is seen nearest `(x, y)` on the picture plane within `tol`, else whose
+ *  surface the eye sees there with no object in front of it — or null (`workspace::pick_set`). */
+export function pickSetSeen(sk: Sketch, az: number, el: number, x: number, y: number,
+                            tol: number): SetHit | null {
+  return withBuf(2, 8, (b) =>
+    core().gcs_workspace_pick_set(sk.handle, az, el, x, y, tol, b.ptr)
+      ? { of: b.f64[0], surface: b.f64[1] !== 0 } : null);
+}
+
 /** A face of an object the eye's ray meets: the solid (an index into the sketch's solids), the
  *  face's path where it was made — an operand's, perhaps (`bore.wall` on `body`) — and how far
  *  toward the viewer it stands. */
@@ -150,10 +166,11 @@ export function pickEdgeSeen(sk: Sketch, az: number, el: number, x: number, y: n
 }
 
 /** One thing the eye's ray reaches under the pointer: something drawn (a figure, a point, an
- *  axis, a pane's frame), an edge of an object — seen, or behind its material — a face it
+ *  axis, a pane's frame), a set drawn there, an edge of an object — seen, or behind its material — a face it
  *  crosses, or an object whole. */
 export type Under =
   | { kind: 'drawn'; ent: Primitive }
+  | { kind: 'set' } & SetHit
   | { kind: 'edge'; solid: number; faces: [string, string]; at: [number, number, number];
       seen: boolean }
   | { kind: 'face'; solid: number; face: string; at: [number, number, number] }
@@ -195,12 +212,15 @@ export function roundSize(sk: Sketch, solid: number): number | null {
 
 /** The arrow a prism is sized by, as the eye sees it, and what it says: from its face's middle to
  *  its far end along the face's normal — no tip where the eye looks down the normal — which way
- *  it runs (null for extents none of the three ways say), and how thick it is. */
+ *  it runs (null for extents none of the three ways say), how thick it is, and each of its ends:
+ *  how far along the normal, signed, and where the arrow to it ends. */
 export interface ExtrudeHandle {
   base: [number, number];
   tip: [number, number] | null;
   way: Way | null;
   thick: number;
+  from: { at: number; tip: [number, number] | null };
+  to: { at: number; tip: [number, number] | null };
 }
 
 /** The arrow prism `solid` is sized by, on the eye's picture plane — or null for no prism. */
@@ -208,6 +228,14 @@ export function extrudeHandle(sk: Sketch, az: number, el: number,
                               solid: number): ExtrudeHandle | null {
   return takeJson<ExtrudeHandle | null>(
     core().gcs_workspace_extrude_handle_json(sk.handle, az, el, solid));
+}
+
+/** Which end of prism `solid` a press at `at` in space asks for, the nearer — or null for none. */
+export function prismEndAt(
+  sk: Sketch, solid: number, at: [number, number, number],
+): PrismEnd | null {
+  const end = core().gcs_workspace_prism_end_at(sk.handle, solid, ...at);
+  return end < 0 ? null : end === 0 ? 'from' : 'to';
 }
 
 /** How far along prism `solid`'s normal the point under `(x, y)` on the eye's picture plane is —

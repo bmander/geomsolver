@@ -137,7 +137,8 @@ pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body
                 continue;
             }
             let ax = sk.axes[joint.axis as usize].clone();
-            for q in ax.a.into_iter().chain(ax.d) {
+            let a = ax.a.into_iter().filter(|_| sk.axis_placed(joint.axis as usize));
+            for q in a.collect::<Vec<_>>().into_iter().chain(ax.d) {
                 sk.params[q as usize].fixed = true;
             }
             sk.motions.push(MotionE { def: MotionDef::Guided { guide, frame: f as u32,
@@ -429,14 +430,27 @@ pub(super) fn declared_of(d: &crate::ir::Decl) -> Option<&str> {
     declared(d.angular_span.as_ref().and_then(|s| s.over.as_ref()))
 }
 
-/// The one parameter the document declares, where it declares one: what a reading at an instant
-/// (`x at(under: f) τ`), which names none, reads a frame the drawing moves over (#398 F).
-pub(super) fn sole(sk: &Sketch) -> Option<String> {
-    let mut names = sk.parameters.keys();
-    match (names.next(), names.next()) {
-        (Some(n), None) => Some(n.clone()),
-        _ => None,
+/// The one parameter declared where a reading at an instant (`x at(under: f) τ`) stands, `st`:
+/// it names none, and reads a frame the drawing moves over that one (#398 F).  Of the innermost
+/// instance around it whose body declares any, else of the document; another instance's own
+/// (`cup.v`) is none of its.
+pub(super) fn sole(sk: &Sketch, map: &SourceMap, st: &Statement) -> Option<String> {
+    if sk.parameters.is_empty() {
+        return None;
     }
+    let mut bodies: Vec<_> = map.instances.iter()
+        .filter(|i| i.drawn && st.path.starts_with(&i.path.0)).collect();
+    bodies.sort_by_key(|i| std::cmp::Reverse(i.path.0.len()));
+    for body in bodies.iter().map(|i| i.prefix.as_str()).chain([""]) {
+        let mut names = sk.parameters.keys()
+            .filter(|n| n.strip_prefix(body).is_some_and(crate::syntax::is_name));
+        match (names.next(), names.next()) {
+            (Some(n), None) => return Some(n.clone()),
+            (None, _) => {}
+            _ => return None,
+        }
+    }
+    None
 }
 
 /// **A frame the drawing moves a motion node reads**, through relatives and inverses: the
@@ -492,12 +506,58 @@ fn turn_about(sk: &mut Sketch, res: &Resolver, l: EntRef) -> usize {
         EntKind::Line => MotionDef::Rotation { axis, ratio: 1.0, advance: 0.0 },
         _ => MotionDef::Joint { axis, ratio: 1.0, advance: 0.0 },
     };
+    about(sk, res, l, def)
+}
+
+/// The motion `def` about or along `l`, which no frame holds: the one there is, or minted.
+fn about(sk: &mut Sketch, res: &Resolver, l: EntRef, def: MotionDef) -> usize {
     if let Some(i) = sk.motions.iter().position(|m| m.about && m.def == def) {
         return i;
     }
     sk.motions.push(MotionE { def, name: name_of(res, l), class: Default::default(),
                               numbers: None, about: true });
     sk.motions.len() - 1
+}
+
+/// **The slide along a line or an axis** (#1056), `x at(along: l) d`: the unit of length the
+/// drawing is in for a degree of the roll, minted once per line beside the turn about it
+/// (`turn_about`) and found again as that is, by what it is; it holds nothing, so it is no
+/// unknown.  What stands at `d` along `l` is what stands at the roll `slid` makes of `d`.
+pub(super) fn slide(sk: &mut Sketch, res: &Resolver, l: &Ref) -> Result<usize, String> {
+    let written = crate::syntax::ref_text(l);
+    let e = res.lookup(l).and_then(|e| super::resolve::follow_building(sk, res, e, l).ok())
+        .ok_or_else(|| format!("no such line: `{written}`"))?;
+    let axis = e.i() as u32;
+    let def = match e.kind {
+        EntKind::Line => MotionDef::Translation { axis, advance: 360.0 },
+        EntKind::Axis => MotionDef::Joint { axis, ratio: 0.0, advance: 360.0 },
+        k => return Err(format!("`{written}` is {}, and a slide is along a line or an axis, \
+            `at(along: std.z) d`", k.a())),
+    };
+    Ok(about(sk, res, e, def))
+}
+
+/// The length `text` a slide along `l` is by, as the roll of `slide`'s motion: a degree for each
+/// of the drawing's units, stated so in units, since `text` may be written over an unknown.
+pub(super) fn slid(sk: &Sketch, l: &Ref, text: &str) -> Result<String, String> {
+    let length = crate::units::Dim::LENGTH;
+    let env = std::collections::BTreeMap::new();
+    if let Ok(v) = crate::flatten::value_read(text, &env, &sk.declared, sk.units) {
+        if !v.dim.fits(length) {
+            return Err(format!("`at(along: {})` takes a length, and `{}` is {}",
+                               crate::syntax::ref_text(l), text.trim(), v.dim.name()));
+        }
+        // a plain number is in the drawing's unit, as a length is
+        if v.dim != length {
+            let (t, unit) = (text.trim(), sk.units.name());
+            let length = match t.parse::<f64>() {
+                Ok(_) => format!("{t}{unit}"),
+                Err(_) => format!("({t})*1{unit}"),
+            };
+            return Ok(crate::syntax::slide_roll(&length, unit));
+        }
+    }
+    Ok(crate::syntax::slide_roll(text.trim(), sk.units.name()))
 }
 
 /// A name for `e` in a refusal: the document's, where the resolver has one.

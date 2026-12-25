@@ -24,6 +24,7 @@ use crate::util::space::{sub,add,dot,cross,norm,scale};
 use std::f64::consts::{PI,TAU};
 use crate::boolean::{overlap,split};
 use crate::geom::{Box3,Rigid};
+use crate::query::{Located,Place};
 use crate::topo::Brep;
 
 type V = [f64;3];
@@ -192,6 +193,12 @@ impl Frame {
 /// How many slices the cuts' span is read in.
 pub(crate) const SLICES: usize = 16;
 
+/// How far past half a slice `h` a point may lie from its middle and still be the slice's: enough
+/// that one on the border of two is of both, wherever the body stands.  A sheet carried up a prism
+/// has its contacts in rows evenly up the span, each on a border, which rounding would otherwise
+/// give to either slice or to none.
+fn half(h: f64) -> f64 { h/2.*(1.+1e-6) }
+
 /// A sector's side: in each slice of the cuts' span, the angle midway across the gap its cuts
 /// leave, and the gap. Its turn by one pitch is the sector's other side.
 #[derive(Clone,Debug)]
@@ -263,7 +270,7 @@ impl Boundary {
         let (mut knots,mut phase): (Vec<f64>,Vec<f64>) = (Vec::new(),Vec::new());
         for i in 0..SLICES {
             let middle = lo+(i as f64+0.5)*h;
-            let own: Vec<f64> = read.iter().filter(|r| (r.0-middle).abs() <= h/2.).map(|r| r.1).collect();
+            let own: Vec<f64> = read.iter().filter(|r| (r.0-middle).abs() <= half(h)).map(|r| r.1).collect();
             if own.is_empty() { continue; }
             let (at,gap) = widest(own.into_iter(),pitch);
             let angle = at+gap/2.;
@@ -366,7 +373,7 @@ impl Boundary {
             // every slice whose window holds this point
             let r = self.frame.radius(p);
             for ((k,g),&nearest) in self.knots.iter().zip(&self.gaps).zip(&self.inner) {
-                if (s-k).abs() > h/2. { continue; }
+                if (s-k).abs() > half(h) { continue; }
                 any = true;
                 let within = (off-g[0]).min(g[1]-off);
                 clear = clear.min(if within > 0. { (within*r).max(nearest-r) } else { within*r });
@@ -425,6 +432,11 @@ pub fn section_span(frame: Frame,slices: Slices,bounds: [V;2],inside: &dyn Fn(V)
 
 /// The tolerance the split works to (mm).
 pub const SPLIT_TOL: f64 = 1e-6;
+/// How many places each way of a face a sheet is read at for whether it passes through a cell
+/// (`split_by`).
+const READS: usize = 24;
+/// How far inside a cell a point of a sheet is read as in it, and not on what bounds it (mm).
+const PASSED: f64 = 1e-5;
 
 /// A placed sheet's faces under the key of the cut that places it (`cad::SweptCut::key`), each
 /// still named by the cutter's face that made it (#212): `indexed` and `flank`, as `solid::exact`
@@ -439,6 +451,12 @@ pub fn keyed(mut sheet: Brep,key: &str) -> Brep {
 /// each other, so one split by all of them at once is the splits by each in turn, and a cell is
 /// arranged against a batch where it was against a sheet. The cells, and the most sheets a split
 /// took at once.
+///
+/// **No sheet passes through a cell of its split** (#699 E): every point of a sheet inside the blank
+/// bounds the cells it parts, so one read strictly inside a cell is where the split left the sheet out,
+/// and the cell holds both sides of it. Read at `READS` places each way of each of a sheet's faces, and
+/// refused by name: a sheet touching a face of the blank at one point between two passes through it was
+/// split along the first alone, and the second's piece went with the cell beside it.
 pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(Vec<Brep>,usize),KernelError> {
     let mut batches: Vec<Vec<usize>> = Vec::new();
     for k in 0..tools.len() {
@@ -454,7 +472,33 @@ pub fn split_by(mut cells: Vec<Brep>,tools: &[(Brep,Box3)],gap: f64) -> Result<(
         let parts = crate::util::par::map(&cells,|c| split(c,&sheet,SPLIT_TOL));
         cells = parts.into_iter().collect::<Result<Vec<_>,_>>()?.into_iter().flatten().collect();
     }
+    if let Some(p) = passed_through(&cells,tools) {
+        return Err(KernelError::failed(format!("a sheet passes through a cell of its own split near {:?}, which it should bound",
+            p.map(|x| (x*1e4).round()/1e4))))
+    }
     Ok((cells,batches.iter().map(Vec::len).max().unwrap_or(0)))
+}
+
+/// A point of one of the `tools`' faces strictly inside one of the `cells` split by them, if one is read
+/// (`split_by`).
+fn passed_through(cells: &[Brep],tools: &[(Brep,Box3)]) -> Option<V> {
+    let cells: Vec<(Located,Box3)> = cells.iter().map(|c| (Located::owned(c.clone(),PASSED),c.bounds())).collect();
+    let faces: Vec<(usize,usize)> = tools.iter().enumerate().flat_map(|(k,(t,_))| (0..t.faces().len()).map(move |f| (k,f))).collect();
+    let rows: Vec<(usize,usize,usize)> = faces.into_iter().flat_map(|(k,f)| (0..READS).map(move |i| (k,f,i))).collect();
+    let tools: Vec<Located> = tools.iter().map(|(t,_)| Located::owned(t.clone(),PASSED)).collect();
+    crate::util::par::map(&rows,|&(k,fi,i)| {
+        let face = &tools[k].b.faces()[fi];
+        let ends = face.loops.iter().flatten().flat_map(|c| tools[k].b.uv_ends(face,c));
+        let [u,v] = match crate::query::domain(&face.surface) {
+            Some(d) => d,
+            None => ends.fold([[f64::INFINITY,f64::NEG_INFINITY];2],|d,q| std::array::from_fn(|n| [d[n][0].min(q[n]),d[n][1].max(q[n])])),
+        };
+        let at = |[a,z]: [f64;2],n: usize| a+(z-a)*(n as f64+0.5)/READS as f64;
+        (0..READS).map(|j| face.surface.point([at(u,i),at(v,j)])).find(|&p| {
+            cells.iter().any(|(c,(lo,hi))| (0..3).all(|n| p[n] > lo[n] && p[n] < hi[n]) && c.solid_place(p) == Place::In)
+                && tools[k].face_place(fi,p) == Place::In
+        })
+    }).into_iter().flatten().next()
 }
 
 /// A solid of revolution about the line through `origin` along `axis` turned about it until its

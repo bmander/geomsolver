@@ -95,7 +95,7 @@ fn a_scenario_holds_its_supports_loads_and_requirements() {
     assert_eq!((plate.kind, tip.kind, down.kind), (EntKind::Solid, EntKind::Point, EntKind::Axis));
     let face = |path: &str| Applied::Face(FaceRef {
         solid: plate.i() as u32,
-        path: vec![path.to_string()],
+        path: gcs_core::model::Named::Path(vec![path.to_string()]),
         surface: false,
         smooth: false,
     });
@@ -187,6 +187,12 @@ fn a_scenario_prints_as_it_is_written() {
         out.push('\n');
     }
     assert_eq!(out, CASES);
+    let stress = "scenario s {\n  claim stress(tip, along: down) >= -5MPa\n}";
+    let (p, errs) = parse(stress);
+    assert!(errs.is_empty(), "{errs:?}");
+    let mut out = String::new();
+    gcs_core::syntax::write_stmt_to(&mut out, &p.root().body[0].kind).expect("printable");
+    assert_eq!(out, stress);
 }
 
 /// What a scenario refuses, each where it is written.
@@ -205,10 +211,15 @@ fn what_a_scenario_refuses() {
     has(&said("  claim mode(plate) >= 1Hz"), "syntax", "counted from 1");
     has(&said("  claim safety(plate, along: down) >= 1"), "syntax", "what it is of alone");
     has(&said("  claim safety(plate) > 1"), "syntax", "closed");
+    has(&said("  claim stress(tip) <= 1MPa"), "syntax", "`along:` a direction");
     has(&said("  fixed tip at: b0"), "syntax", "`along:`");
     // the elaboration's
     has(&said("  load tip (0, -5mm, 0)"), "E103", "is Length");
     has(&said("  claim deflection(tip) <= 2N"), "E103", "`deflection` is Length");
+    has(&said("  claim stress(plate, along: down) <= 1MPa"), "E040", "is read at a point");
+    has(&said("  claim stress(plate.west, along: down) <= 1MPa"), "E040", "is read at a point");
+    has(&said("  claim stress(tip, along: tip) <= 1MPa"), "E040", "names a direction");
+    has(&said("  claim stress(tip, along: down) <= 1mm"), "E103", "`stress` is");
     has(&said("  claim mode(plate, 1.5) >= 1Hz"), "E103", "counts from 1");
     has(&said("  pressure tip 1MPa"), "E040", "on a face");
     has(&said("  fixed std.front"), "E040", "is a plane");

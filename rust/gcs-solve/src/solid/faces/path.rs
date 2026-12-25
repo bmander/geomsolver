@@ -57,6 +57,11 @@ impl FacePath {
         path.len() <= mine.len() && path.iter().zip(&mine).all(|(a, b)| same_step(a.as_ref(), b))
     }
 
+    /// Whether a reference's name names this face (`Named`): its path does, or one of its set's.
+    pub fn named_by(&self, named: &crate::model::Named) -> bool {
+        named.paths().iter().any(|p| self.matches(p))
+    }
+
     /// As written in a path (`plate.near`).
     pub fn text(&self) -> String { self.segments().collect::<Vec<_>>().join(".") }
 }
@@ -80,6 +85,10 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
             SolidDef::Region { .. } if let Some(v) = crate::solid::carried::face_names(sk, p) => {
                 return v;
             }
+            // a body a file gives (#993): each of its faces, by the key no path writes
+            SolidDef::Given(g) => {
+                return (0..g.brep().faces().len()).map(crate::model::Given::face_name).collect();
+            }
             // a face family's walls by its station face's edges (`family::wall_names`), as its
             // exact boundary names them, then its caps
             SolidDef::Family { .. } => {
@@ -97,6 +106,10 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                 }
                 return v;
             }
+            // a body shrunk: each face by the one of the body it lines, as its boundary names it
+            SolidDef::Region { .. } if let Some(v) = crate::solid::shelled::face_names(sk, p) => {
+                return v;
+            }
             SolidDef::Region { terms, .. } => {
                 // a round's own bounds that no set names (`p inside a`) lie on the faces it
                 // rounds: no face of its own a path could write ([0.149])
@@ -110,7 +123,15 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                     return std::iter::once(face).chain(crate::solid::lowering::CAPS)
                         .map(str::to_string).collect();
                 }
-                let mut v: Vec<String> = terms.iter().map(|t| t.name.clone())
+                // a drawn face's prism (#1056): a side by each edge it is swept from, as a
+                // prism's; an edge no name was given goes by its set, as the kernel builds it
+                let of = |t: &crate::model::RegionTerm| match t.shape {
+                    crate::model::RegionShape::Section { face } => sk.faces.get(face as usize)
+                        .map_or(Vec::new(), |f| f.boundaries().flat_map(|(_, n)| n.iter()
+                            .map(|n| if n.is_empty() { t.name.clone() } else { n.clone() })).collect()),
+                    _ => vec![t.name.clone()],
+                };
+                let mut v: Vec<String> = terms.iter().flat_map(of)
                     .filter(|n| !(reads && n.is_empty())).collect();
                 v.dedup();
                 return v;
@@ -190,11 +211,13 @@ pub fn one_body_of(sk: &Sketch, a: (usize, &str), b: (usize, &str))
 }
 
 /// Whether segment `written` of a face path names segment `mine` of a face's name: the same, or
-/// `mine` a copy of it (`drill` names `drill[1]`; `drill[1]` names only itself).
+/// `mine` a copy of it (`drill` names `drill[1]` and `drill[0][1]`; `drill[1]` names only itself,
+/// never a nested copy's `drill[1][0]`, [0.322]).
 pub fn same_step(written: &str, mine: &str) -> bool {
     let copy = |k: &str| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit());
-    written == mine || mine.strip_prefix(written).and_then(|r| r.strip_prefix('['))
-        .and_then(|r| r.strip_suffix(']')).is_some_and(copy)
+    written == mine || (!written.ends_with(']') && mine.strip_prefix(written)
+        .and_then(|r| r.strip_prefix('[')).and_then(|r| r.strip_suffix(']'))
+        .is_some_and(|r| r.split("][").all(copy)))
 }
 
 /// The solids that read body `i`'s faces, and those of each layer it stands on (a stock of its
@@ -341,6 +364,8 @@ fn walk(sk: &Sketch, i: usize, route: &[String], placed: bool)
             }
             Err(format!("`{}` has no operand `{}`", s.name, route.join(".")))
         }
+        SolidDef::Mirrored { .. } => Err(format!("`{}` is a mirror image, whose faces are read \
+            off its source", s.name)),
         SolidDef::Placed { .. } if !placed => Err(format!("`{}` is a placed copy", s.name)),
         SolidDef::Placed { source, motion, at } => {
             let (p, inner) = walk(sk, *source as usize, route, placed)?;

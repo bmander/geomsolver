@@ -62,6 +62,7 @@ pub mod prisms;
 pub mod progress;
 pub mod rates;
 pub mod semantics;
+pub mod set_trace;
 pub mod solid;
 pub mod solve;
 pub mod sparse;

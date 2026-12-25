@@ -77,7 +77,7 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
     if readers.is_empty() {
         return Err(format!("nothing the drawing states reads `{name}`"));
     }
-    let free: BTreeMap<u32, &String> = sk.free_vars.iter().map(|(n, &p)| (p, n)).collect();
+    let free: BTreeMap<u32, &String> = sk.free_numbers().map(|(n, p)| (p, n)).collect();
     let derived: BTreeSet<u32> = sk.derived().iter().map(|d| d.param).collect();
     // what moves: an unknown of the drawing that is no free value, nor the parameter itself
     let moves = |p: u32| {
@@ -208,7 +208,8 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
         }
         w.extend(tape);
         let consts = c.consts_on(sk, None);
-        lowered.push(crate::locus::Row { kid: c.kernel_id(), cols: row_cols, consts });
+        lowered.push(crate::locus::Row {
+            kind: crate::traced::RowKind::Kernel(c.kernel_id()), cols: row_cols, consts });
     }
     let number = |v: f64| crate::expr::Ast::Num(v, crate::units::Dim::SCALAR);
     let seed = |v: f64| crate::tape::Tape::compile(&number(v), &vars)
@@ -218,7 +219,7 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
         .collect();
     // the block places what moves, all of it: a number the rows leave free does not run, and is
     // the drawing's to solve through the trace as a free value, which no coordinate is
-    let n_res: usize = lowered.iter().map(|r| crate::kernels::KERNELS[r.kid].n_res).sum();
+    let n_res: usize = lowered.iter().map(|r| r.n_res()).sum();
     if n_res < n_q {
         let n = n_q - n_res;
         let them = if n == 1 { "it" } else { "each" };

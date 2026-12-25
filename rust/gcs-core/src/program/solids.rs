@@ -7,6 +7,7 @@ use crate::model::{EntKind, EntRef, Extent, Sense, Sketch, SolidDef};
 use crate::style::Classes;
 use crate::syntax::{Span, StmtId};
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 mod claims;
 mod faces;
@@ -52,8 +53,17 @@ pub(super) fn solids(
         crate::solid::defined::membership(sk, i);
     }
     layers(sk, map, diags);
-    derived(sk, res, map, body, skip, diags);
     made_of_itself(sk, body, diags);
+    // nor of its own faces, which are there only once it is made (#993)
+    while let Some(i) = crate::solid::faces::reads_itself(sk) {
+        let name = sk.solids[i].name.clone();
+        diags.push(Diag::new(Code::E041, declared_at(body, &name), None, format!(
+            "`{}` is made over faces it makes itself: what is read off a body's faces is made of \
+             the body without it", super::public_path(&name))));
+        if let SolidDef::Region { terms, .. } = &mut sk.solids[i].def {
+            terms.clear();
+        }
+    }
 }
 
 /// Every face, a chain closed into one included: bound and recorded with the lines it made,
@@ -112,8 +122,22 @@ fn faces(
     }
 }
 
+/// One solid's declaration built, and what was built with it: the inline section it owns and that
+/// section's closing lines.
+struct Built<'a> {
+    st: &'a Stmt,
+    d: &'a Decl,
+    faces: Range<usize>,
+    lines: Range<usize>,
+}
+
 /// Every solid, bound and recorded with the inline section it owns and that section's closing
 /// lines, or forgotten with them.
+///
+/// A solid may name one declared below it, by the place that one will have.  So **a refused solid
+/// keeps its place until every solid is built** — its name bound to nothing — and what was built
+/// over it is refused as it would be written below it; then the solids that stand are renumbered,
+/// once, in everything that holds one.
 fn build_solids(
     sk: &mut Sketch,
     res: &mut Resolver,
@@ -123,41 +147,89 @@ fn build_solids(
     probes: &mut super::regions::Probes,
     diags: &mut Vec<Diag>,
 ) {
+    let base = sk.solids.len();
+    let (mut built, mut refused) = (Vec::new(), BTreeSet::new());
     for st in body {
         let StmtKind::Decl(d) = &st.kind else { continue };
         if d.kind != EntKind::Solid || skip.contains(&st.id) {
             continue;
         }
-        let name = d.name.key().text.clone();
-        let first_face = sk.faces.len();
-        let first_line = sk.lines.len();
-        match build_solid(sk, res, d, st, probes, diags) {
+        let e = EntRef::solid(sk.solids.len());
+        let (first_face, first_line) = (sk.faces.len(), sk.lines.len());
+        match build_solid(sk, res, map, d, st, probes, diags) {
+            // where phase 1 put it: a solid makes nothing past itself while the solids are
+            // built (a body kept within a half-space pushes its region once all are, `solids`)
             Some(i) => {
-                let e = EntRef::solid(i);
-                // where phase 1 put it: a solid makes nothing past itself while the solids are
-                // built (a body kept within a half-space pushes its region once all are,
-                // `solids`), and one refused before it shifted the resolver (`res_forget`)
-                res.of.insert(name.clone(), e);
-                map.bind(&name, e, d.name.named());
-                // a given body (#993 stage 2) is no statement's: the document's `use` names it
-                // and an edit never makes or moves it, so it has no site to keep
-                if !matches!(d.sweep, Some(crate::syntax::Sweep::Given(_))) {
-                    map.record(st, Made::Ent(e));
-                }
-                // The solid owns its inline section and that section's closing lines.
-                // Record the solid first, as source editing expects for every declaration.
-                for fi in first_face..sk.faces.len() {
-                    map.record(st, Made::Ent(EntRef::face(fi)));
-                }
-                for li in first_line..sk.lines.len() {
-                    map.record(st, Made::Ent(EntRef::line(li)));
-                }
+                debug_assert_eq!(i, e.i());
+                res.of.insert(d.name.key().text.clone(), e);
             }
             None => {
                 sk.faces.truncate(first_face);
                 sk.lines.truncate(first_line);
-                res_forget(res, probes, &name);
+                sk.solid(SolidDef::Body { stock: e.idx, on: Vec::new(), through: Vec::new(),
+                                          bound: Vec::new() }, &d.name.key().text);
+                refused.insert(e);
+                strike(res, probes, e);
             }
+        }
+        built.push(Built { st: *st, d, faces: first_face..sk.faces.len(),
+                           lines: first_line..sk.lines.len() });
+    }
+    // what was built over one refused is built again, now nothing is there, and so refused where
+    // it names it — a region's set was struck with it, said once at the cause
+    let stands = |refused: &BTreeSet<EntRef>, e: EntRef| (!refused.contains(&e)).then_some(e);
+    while let Some(i) = (base..sk.solids.len()).find(|&i| {
+        !refused.contains(&EntRef::solid(i))
+            && sk.solids[i].def.remapped(&|e| stands(&refused, e)).is_none()
+    }) {
+        let (e, Built { st, d, .. }) = (EntRef::solid(i), &built[i - base]);
+        refused.insert(e);
+        strike(res, probes, e);
+        if let Some(crate::syntax::Sweep::Region { probe }) = &d.sweep {
+            probes.refused.extend(res.lookup(probe).map(|p| p.i()));
+        }
+        let (faces, lines, solids) = (sk.faces.len(), sk.lines.len(), sk.solids.len());
+        let again = build_solid(sk, res, map, d, st, probes, diags);
+        debug_assert!(again.is_none(), "a solid over a refused one was built");
+        sk.faces.truncate(faces);
+        sk.lines.truncate(lines);
+        sk.solids.truncate(solids);
+    }
+    if !refused.is_empty() {
+        let past = |e: EntRef| {
+            stands(&refused, e)?;
+            Some(match e.kind {
+                EntKind::Solid => EntRef::solid(e.i() - refused.range(..e).count()),
+                _ => e,
+            })
+        };
+        let solids = sk.solids.split_off(base);
+        sk.solids.extend(solids.into_iter().filter_map(|s| {
+            Some(crate::model::SolidE { def: s.def.remapped(&past)?, ..s })
+        }));
+        sk.rides = std::mem::take(&mut sk.rides).into_iter()
+            .filter_map(|(e, path)| Some((past(e)?, path))).collect();
+        renumber(res, probes, &past);
+    }
+    for (i, Built { st, d, faces, lines }) in built.into_iter().enumerate() {
+        let at = EntRef::solid(base + i);
+        if refused.contains(&at) {
+            continue;
+        }
+        let e = EntRef::solid(at.i() - refused.range(..at).count());
+        map.bind(&d.name.key().text, e, d.name.named());
+        // a given body (#993 stage 2) is no statement's: the document's `use` names it
+        // and an edit never makes or moves it, so it has no site to keep
+        if !matches!(d.sweep, Some(crate::syntax::Sweep::Given(_))) {
+            map.record(st, Made::Ent(e));
+        }
+        // The solid owns its inline section and that section's closing lines.
+        // Record the solid first, as source editing expects for every declaration.
+        for fi in faces {
+            map.record(st, Made::Ent(EntRef::face(fi)));
+        }
+        for li in lines {
+            map.record(st, Made::Ent(EntRef::line(li)));
         }
     }
 }
@@ -345,87 +417,6 @@ fn declared_at(body: &[&Stmt], name: &str) -> Span {
         .unwrap_or_default()
 }
 
-/// The pictures the document asks for (§6.11): views and sections of a solid in a plane.
-fn derived(
-    sk: &mut Sketch,
-    res: &mut Resolver,
-    map: &mut SourceMap,
-    body: &[&Stmt],
-    skip: &BTreeSet<StmtId>,
-    diags: &mut Vec<Diag>,
-) {
-    for st in body {
-        let StmtKind::Derived(d) = &st.kind else { continue };
-        if skip.contains(&st.id) {
-            continue;
-        }
-        let mut say = |code: Code, span: Span, m: String| {
-            diags.push(Diag::within(code, span, st.id, m));
-        };
-        let find = |r: &crate::syntax::Ref, want: EntKind| match res.lookup(r) {
-            Some(e) if e.kind == want => Ok(e.idx),
-            Some(e) => Err((
-                Code::E040,
-                r.span,
-                format!(
-                    "a {} is asked of {}, and `{}` is {}",
-                    if want == EntKind::Solid { "picture" } else { "view" },
-                    want.a(),
-                    r.root.text,
-                    e.kind.a()
-                ),
-            )),
-            None => Err((Code::E101, r.span, format!("no such entity: `{}`", r.root.text))),
-        };
-        let solid = match find(&d.solid, EntKind::Solid) {
-            Ok(i) => i,
-            Err((c, sp, m)) => {
-                say(c, sp, m);
-                continue;
-            }
-        };
-        let plane = match find(&d.plane, EntKind::Frame) {
-            Ok(i) => i,
-            Err((c, sp, m)) => {
-                say(c, sp, m);
-                continue;
-            }
-        };
-        let at = match &d.at {
-            None => None,
-            Some(r) => match find(r, EntKind::Frame) {
-                Ok(i) => Some(i),
-                Err((c, sp, m)) => {
-                    say(c, sp, m);
-                    continue;
-                }
-            },
-        };
-        // **a section is drawn in a view parallel to the cut**, or the true shape it shows is
-        // not the shape it is a section of
-        if let Some(a) = at {
-            let (pa, pb) = (sk.basis(a as usize), sk.basis(plane as usize));
-            if crate::plane::fold_line(&pa, &pb).is_some() {
-                say(
-                    Code::E084,
-                    d.span,
-                    "a section is drawn in a view parallel to the plane it is cut at".into(),
-                );
-                continue;
-            }
-        }
-        sk.derived.push(crate::model::DerivedE {
-            solid,
-            plane: Some(plane),
-            at,
-            dims: d.dims,
-            name: d.name.key().text.clone(),
-            class: d.class.clone(),
-        });
-        map.record(st, Made::Gauge);
-    }
-}
-
 /// **A body may not be made of itself** — the term walk would not terminate, and the
 /// document says something that is not about any object (§6.9).
 fn made_of_itself(sk: &mut Sketch, body: &[&Stmt], diags: &mut Vec<Diag>) {
@@ -455,14 +446,31 @@ fn made_of_itself(sk: &mut Sketch, body: &[&Stmt], diags: &mut Vec<Diag>) {
 /// references cannot address another entity that inherited its index.
 fn res_forget(res: &mut Resolver, probes: &mut super::regions::Probes, name: &str) {
     let Some(gone) = res.forget(name) else { return };
-    // the sets already read name what they are over by where it was to be made, so they are
-    // renumbered too — or a round's region over a body declared past a refused solid named the
-    // region itself, and read itself without end (#952).  A set over what was refused is
-    // refused with it, said once at the cause
-    let renumber = super::resolve::past(gone);
+    renumber_sets(probes, &super::resolve::past(gone));
+}
+
+/// **A refused solid's names bound to nothing**, its place kept (`build_solids`).
+fn strike(res: &mut Resolver, probes: &mut super::regions::Probes, gone: EntRef) {
+    renumber(res, probes, &|e| (e != gone).then_some(e));
+}
+
+/// Every name, and every set read, of what `map` moves, moved with it — a name of what it drops
+/// unbound.
+fn renumber(res: &mut Resolver, probes: &mut super::regions::Probes,
+            map: &dyn Fn(EntRef) -> Option<EntRef>) {
+    res.of = std::mem::take(&mut res.of).into_iter()
+        .filter_map(|(n, e)| Some((n, map(e)?))).collect();
+    renumber_sets(probes, map);
+}
+
+/// The sets already read name what they are over by where it was to be made, so they are
+/// renumbered too — or a round's region over a body declared past a refused solid named the
+/// region itself, and read itself without end (#952).  A set over what was refused is refused with
+/// it, said once at the cause.
+fn renumber_sets(probes: &mut super::regions::Probes, map: &dyn Fn(EntRef) -> Option<EntRef>) {
     for (&p, terms) in probes.terms.iter_mut() {
         let renumbered: Option<Vec<_>> = terms.iter().map(|t| {
-            t.shape.remapped(&renumber).map(|shape| crate::model::RegionTerm { shape, ..t.clone() })
+            t.shape.remapped(&map).map(|shape| crate::model::RegionTerm { shape, ..t.clone() })
         }).collect();
         match renumbered {
             Some(r) => *terms = r,

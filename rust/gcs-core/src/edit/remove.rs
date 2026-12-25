@@ -291,7 +291,11 @@ pub(super) fn mentions(st: &Stmt, names: &std::collections::BTreeSet<String>) ->
     };
     match &st.kind {
         StmtKind::Group(g) => {
-            let mut fields: Vec<&syntax::InstArg> = g.fields.iter().collect();
+            // a material's `fails` is a word of the language's, not a name of the document's
+            let word = |f: &syntax::InstArg| g.material.is_some()
+                && f.label.as_ref().is_some_and(|l| l.text == crate::model::FAILS);
+            let mut fields: Vec<&syntax::InstArg> =
+                g.fields.iter().filter(|f| !word(f)).collect();
             while let Some(field) = fields.pop() {
                 match &field.value {
                     syntax::InstVal::Ref(r) => look(r),
@@ -322,6 +326,16 @@ pub(super) fn mentions(st: &Stmt, names: &std::collections::BTreeSet<String>) ->
                 hit.extend(mentions(inner, names));
             }
         }
+        // and a set of faces with the solid it is of, and what its conditions name (#993)
+        StmtKind::Faces(set) => {
+            look(&set.of);
+            for (cond, _) in &set.conds {
+                for u in syntax::name_uses(cond) {
+                    let path: Vec<&str> = u.parts.iter().map(|p| p.0.as_str()).collect();
+                    look(&syntax::Ref::dotted(&path.join("."), set.span));
+                }
+            }
+        }
         StmtKind::Relation(rel) => relation_refs(rel, &mut look),
         // a call with no name makes nothing another statement can name, only what it states of
         // its arguments — `std.Rolls(at, a, b, along: up)` (#383) — so it goes with any of them
@@ -335,18 +349,10 @@ pub(super) fn mentions(st: &Stmt, names: &std::collections::BTreeSet<String>) ->
                 }
             }
         }
-        // a view or a section of a solid goes with it, and with the plane it is drawn in
-        StmtKind::Derived(dv) => {
-            look(&dv.solid);
-            look(&dv.plane);
-            if let Some(at) = &dv.at {
-                look(at);
-            }
-        }
         // a load case, or a frame's members, is never taken with one thing it names: the rest of
         // it is the document's to keep, and what it names gone is said there (E101)
         StmtKind::Branch(_) | StmtKind::Instance(_) | StmtKind::Param(_) | StmtKind::Block(_)
-        | StmtKind::Style(_) | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
+        | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
         | StmtKind::Scenario(_) | StmtKind::Beam(_) | StmtKind::ValueClaim(_) => {}
     }
     hit

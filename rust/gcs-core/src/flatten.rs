@@ -26,6 +26,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Expansion state stays here; each private module owns one phase of the walk.
 mod values;
+mod queries;
+pub mod every;
+pub use every::FacesClaimed;
 mod emitted;
 mod expand;
 mod bindings;
@@ -54,13 +57,15 @@ mod lists;
 mod given;
 pub(crate) mod said;
 
-pub use faces::{FaceAxis, FacePlane};
+pub(crate) use faces::REACH;
+pub(crate) use faces::not_beside;
+pub use faces::{CurvePlace, FaceAxis, FacePlane, RoundSide, StationBeside, Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
-pub(crate) use words::{faults as word_faults, file_number_names};
+pub(crate) use words::{among, faults as word_faults, file_number_names};
 pub(crate) use interfaces::check as interface_faults;
-pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
+pub(crate) use keys::{control_of, is_of_a_set, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
 use crate::lowering::Lowered;
 
@@ -121,6 +126,9 @@ struct Scope {
     /// Lexical component, independent of temporary prefixes used for indexed lookup.
     owner: String,
     access: std::rc::Rc<BTreeMap<String, String>>,
+    /// Whether what is read here is a name the walk found and wrote itself (`Scope::absolute`):
+    /// whoever wrote what it was found by was judged there, and `private` is asked no more.
+    found: bool,
     /// The groups an interface types (`Walk::typed`), by absolute key, to the interface's name:
     /// a field read past one names nothing it declares (`lookup`).  Given with `access`.
     typed: std::rc::Rc<BTreeMap<String, String>>,
@@ -249,9 +257,23 @@ impl Scope {
         }
     }
 
-    /// A scope that reads absolute names, from the document's root, with `access`'s grants.
-    fn absolute(access: std::rc::Rc<BTreeMap<String, String>>) -> Scope {
-        Scope { prefixes: vec![String::new()], access, ..Scope::default() }
+    /// The scope of a reference the walk makes to a name it has found, by its absolute name: one
+    /// no source wrote, so no reader answers for it (`Scope::found`).
+    fn absolute() -> Scope {
+        Scope { prefixes: vec![String::new()], found: true, ..Scope::default() }
+    }
+
+    /// The private member `name` is or lies in, the innermost, that a statement here may not
+    /// name (§13.3): one of a component it does not stand in, but for those it was `handed`
+    /// something in or under.
+    fn shut<'n>(&self, name: &'n str, handed: &[String]) -> Option<&'n str> {
+        std::iter::successors(Some(name), |n| n.rsplit_once('.').map(|(up, _)| up)).find(|member| {
+            self.access.get(*member).is_some_and(|owner| {
+                self.owner != *owner
+                    && !self.owner.strip_prefix(*member).is_some_and(|s| s.starts_with('.'))
+                    && !handed.iter().any(|to| resolve::under_member(to, member))
+            })
+        })
     }
 
     /// `inner` read where `ip` was written: its owner, prefixes, file and place (#45.4, #524).
@@ -288,11 +310,13 @@ fn copy_members(vals: &Vals, from: &str, to: &str, sub: &mut BTreeMap<String, Af
     }
 }
 
-/// Whether a prefix ends in a block copy's segments, `…#<statement>.<copy>.`.
+/// Whether a prefix ends in a block copy's segments, `…#<statement>.<copy>.`, or in those of a
+/// word's application, `…#<statement>.u<n>.`: neither is an instance's.
 fn is_copy_prefix(p: &str) -> bool {
     let mut segs = p.trim_end_matches('.').rsplit('.');
     let copy = segs.next().unwrap_or("");
     let block = segs.next().unwrap_or("");
+    let copy = crate::vocab::application_of(copy).unwrap_or(copy);
     !copy.is_empty()
         && copy.bytes().all(|b| b.is_ascii_digit())
         && block.starts_with('#')
@@ -389,6 +413,10 @@ pub struct Expansion {
     /// Every claim over measurements of the solved drawing, to be judged after the solve (#940)
     /// — see `MeasuredClaim`.
     pub measured_claims: Vec<MeasuredClaim>,
+    /// Every claim over a set of faces, in the order walked (#993).
+    pub face_claims: Vec<FacesClaimed>,
+    /// Every block whose count measures the solved drawing (#1056) — see `Counted`.
+    pub counted: Vec<Counted>,
     /// Every `ring` expanded, its centre resolved — what the elaborator turns copies about.
     pub rings: Vec<RingInfo>,
     /// Every set drawn as an element, for the elaborator to judge (`lowering`, #105).
@@ -399,6 +427,10 @@ pub struct Expansion {
     /// Each closed shell's inside at a region solid's probe (#953), the shell's members recorded
     /// and its body never applied: what `program::developed` makes the probe's term.
     pub shells: Vec<developable::EnclosedInfo>,
+    /// See `SourceMap::sets`.
+    pub sets: BTreeMap<String, crate::syntax::StmtId>,
+    /// See `SourceMap::made_of`.
+    pub made_of: BTreeSet<String>,
     /// Every recognised development (#645): its laid rails made by the elaborator
     /// (`model::Developed`).
     pub developed: Vec<developable::DevelopedInfo>,
@@ -442,11 +474,21 @@ pub struct Expansion {
     /// The solids a block runs over the faces of, whose faces were not given (#183 F4): the
     /// elaborator names them once it has built the solids, and expands again.
     pub face_repeats: BTreeSet<String>,
+    /// Each set of faces not made, its solid's faces not named (#993).  What stands once the
+    /// elaborator can name no more is a set its solid is made with.
+    pub face_sets: Vec<Waiting>,
     /// The plane each face of a solid used as a set is drawn in, under the hidden name its
     /// carrier reads it by (`faces`), for the elaborator to bind once memberships are in.
     pub face_planes: Vec<FacePlane>,
     /// The hidden axis each side used as a set is level along, for the elaborator to seed.
     pub face_axes: Vec<FaceAxis>,
+    /// Each station of a face family drawn beside it for a use of one of its sides (#243), for the
+    /// elaborator to judge the rates it states (`rated::rest_beside`).
+    pub stations_beside: Vec<StationBeside>,
+    /// The hidden place each point put on a curved side is read at, for the elaborator to seed.
+    pub curve_places: Vec<CurvePlace>,
+    /// Where a prism's round sides' hidden parts start out (#162), by the names they have here.
+    pub round_sides: Vec<RoundSide>,
     /// Every `path` formal bound (#251) and every member an interface asks to be an entity of a
     /// kind (§8.1 [0.84]), as given: for the elaborator to judge once it knows what each name is
     /// (E103).
@@ -458,7 +500,7 @@ pub struct Expansion {
     /// its traced body would: the name the text reads it by (`#f12.g.p2.y`), the declaration it
     /// resolved to and the fields past it — for the elaborator to hold as the geometry stands.
     pub reads: Vec<(String, String, Vec<String>)>,
-    /// Every pair of faces a `when` left apart (#625): faces it read as meeting nowhere where the
+    /// Every pair of faces a set left apart (#625): faces it read as meeting nowhere where the
     /// drawing is seeded, which made the copy nothing — for the elaborator to read again where
     /// it is solved (`program::at_solve`).
     pub apart: Vec<Apart>,
@@ -468,24 +510,26 @@ pub struct Expansion {
     /// Every statement whose blocks over a solid's faces may have selected no edge (#962) — for
     /// the elaborator to read where it is solved (`program::at_solve::unmade`).
     pub unmade: Vec<Unmade>,
-    /// Every `when` that read faces along a direction or square to it (#763), where the drawing
+    /// Every set of faces that read faces along a direction or square to it (#763), where the drawing
     /// is seeded — for the elaborator to decide again where it is solved (`program::at_solve`).
-    pub along: Vec<WhenRead>,
-    /// Every direction a `when` held a face against that it was not given (#763): for the
+    pub along: Vec<SetRead>,
+    /// The faces each `every b in S` of a set ranged over (#993), what `FaceRead::Every` indexes.
+    pub every: Vec<every::List>,
+    /// Every direction a set held a face against that it was not given (#763): for the
     /// elaborator to read off the drawing, and walk again (`Directions`).
     pub directions_wanted: BTreeSet<String>,
-    /// Every `when` that held a face against a direction of a solid whose boundary was not built
+    /// Every set of faces that held a face against a direction of a solid whose boundary was not built
     /// where the drawing is seeded (#948), by where its E103 is said: for the elaborator to read
     /// again where it solves (`program::at_solve`) — a seed off its arc's circle builds no face,
     /// where the solve does.
     pub unread: BTreeSet<Span>,
-    /// Every document statement whose `when a meets b` read a solid whose boundary is not built
+    /// Every document statement whose `a meets b` read a solid whose boundary is not built
     /// where the drawing stands (#994), once per statement and solid, with the stratum's reason:
     /// its spans are in `unread` too, to be read again where the drawing solves, and where it is
     /// not built there either the statement is not built, said as built on that body
     /// (`program::refused::solids`), with no copy made for any two or three of its faces.
     pub unbuilt: Vec<Unbuilt>,
-    /// Every document statement whose `when` asked whether faces of two solids meet (#961),
+    /// Every document statement whose set asked whether faces of two solids meet (#961),
     /// once each: for the elaborator to refuse, naming the body that holds both where one does
     /// (`program::solids::across`).
     pub across: Vec<Across>,
@@ -494,7 +538,7 @@ pub struct Expansion {
 }
 
 /// **A statement whose blocks over a solid's faces may have selected no edge** (#962, W120): a
-/// round's or a chamfer's, whose `when`s read faces and none of whose pairs read where the drawing
+/// round's or a chamfer's, whose sets read faces and none of whose pairs read where the drawing
 /// stands met in a way that could not be told — to be read edge by edge where it is solved
 /// (`program::at_solve::unmade`), and said there if no two of its faces meet in an edge.  The
 /// pairs its blocks made no copy of, read apart (#994), are pairs too: the `Pruned` at its
@@ -505,29 +549,29 @@ pub struct Unmade {
     pub at: Span,
     /// The solid, by its absolute name.
     pub solid: String,
-    /// Each block's path past the solid and the faces it ran over (by name from the solid), in
-    /// the order met: a round's `A` then its `B`, once each.
-    pub blocks: Vec<(Vec<String>, Vec<String>)>,
-    /// Each pair of faces a `when` asked `meets` of (each by its name from the solid), with the
-    /// layer it read them in — none where no `when` paired two (one face, paired with itself).
+    /// What each block ran over is called (the path from the solid, or a set of faces' name) and
+    /// its faces (by name from the solid), in the order met: a round's `A` then its `B`, once each.
+    pub blocks: Vec<(String, Vec<String>)>,
+    /// Each pair of faces a set asked `meets` of (each by its name from the solid), with the
+    /// layer it read them in — none where no set paired two (one face, paired with itself).
     pub pairs: Vec<([String; 2], usize)>,
 }
 
-/// What the `when`s under one statement read of faces and made (`Unmade`): the blocks over a
+/// What the sets of faces under one statement read of faces and made (`Unmade`): the blocks over a
 /// solid's faces met under it, the pairs asked `meets` of, whether any read a face, how many
 /// were made, and whether any was refused or read faces whose meeting no boundary says (faces of
 /// two solids, or of one not built where the drawing stands).
 #[derive(Default)]
 struct Selecting {
-    blocks: Vec<(String, Vec<String>, Vec<String>)>,
+    blocks: Vec<(String, String, Vec<String>)>,
     pairs: BTreeSet<(String, [String; 2], usize)>,
-    /// How many copies' `when`s over faces held: made (#994).
+    /// How many copies' sets of faces held: made (#994).
     made: usize,
     asked: bool,
     unsure: bool,
 }
 
-/// **Two faces of two solids a `when … meets …` asked of** (#961): each by its solid's absolute
+/// **Two faces of two solids a set's `… meets …` asked of** (#961): each by its solid's absolute
 /// name and its name from it, and the document's statement that made the block.  An edge is two
 /// faces of one body meeting, so the block is refused, not made.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -536,7 +580,7 @@ pub struct Across {
     pub at: Span,
 }
 
-/// **Two faces of a solid a `when … meets …` left apart** (#625): the solid by its absolute
+/// **Two faces of a solid a set's `… meets …` left apart** (#625): the solid by its absolute
 /// name, the faces by theirs from it, and the document's statement that made the block.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Apart {
@@ -547,7 +591,7 @@ pub struct Apart {
     pub at: Span,
 }
 
-/// **The faces a block over a solid's faces did not copy** (#994): its `when` asks `v meets y` of
+/// **The faces a block over a solid's faces did not copy** (#994): the set it runs over asks `v meets y` of
 /// the face each copy calls `v` and a face `y` read before the block, so a face `meets` reads
 /// apart from `y` makes no copy (`Walk::adjacent`) — the pairs the walk would have read apart
 /// and made nothing of, kept as one record of the block rather than one per pair: `face` is `y`
@@ -574,7 +618,7 @@ impl Pruned {
     }
 }
 
-/// **Every pair of faces read apart where the drawing is seeded** (#625, #994): each a `when`
+/// **Every pair of faces read apart where the drawing is seeded** (#625, #994): each a set
 /// read apart that alone left its block out (`Apart`), then each a block made no copy of
 /// (`Pruned::pairs`) — with the document's statement that made the block, the solid by its
 /// absolute name, the two faces by their names from it and the layer they were read in.  One
@@ -588,7 +632,7 @@ pub fn read_apart<'a>(apart: impl IntoIterator<Item = &'a Apart>, pruned: &'a [P
         }))
 }
 
-/// **A face a `when … parallel …` or `… perpendicular …` read** (#763): the solid by its absolute
+/// **A face a set's `… parallel …` or `… perpendicular …` read** (#763): the solid by its absolute
 /// name, the face by its name from it, the word, the direction by the absolute name it stands for,
 /// and what the face was read as where the drawing is seeded.
 #[derive(Clone, Debug, PartialEq)]
@@ -602,14 +646,73 @@ pub struct AlongRead {
     pub held: bool,
 }
 
-/// **What a `when` read of a solid's faces** (#625, #763), as it read it where the drawing is
+/// **A point a set's `… in …` read against a face** (#993): the solid by its absolute name, the
+/// face by its name from it, the point by the absolute name it stands for, and whether it was on
+/// the face where the drawing is seeded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThroughRead {
+    pub solid: String,
+    pub face: String,
+    pub layer: usize,
+    pub point: String,
+    pub held: bool,
+}
+
+/// **A comparison a set made of what faces measure** (#993): `radius(a) == 3mm`, every number the
+/// document names written in it as the number it is; the faces it measures, each as it calls it;
+/// and whether it held where the drawing is seeded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasuredRead {
+    pub cond: crate::expr::Cond,
+    pub faces: Vec<FaceAt>,
+    pub held: bool,
+}
+
+/// A face as a condition calls it: the solid by its absolute name, the face by its name from it,
+/// and the layer of the solid it is read in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceAt {
+    pub name: String,
+    pub solid: String,
+    pub face: String,
+    pub layer: usize,
+}
+
+impl MeasuredRead {
+    /// **Whether the comparison `cond` holds**, `measure` answering what each face it names comes to
+    /// (`solid::faces::ListedFaces::measures`): two numbers within the solve's tolerance are one
+    /// (`Cmp::stands`), and one that reads a radius of a face that has none, or a face there is
+    /// nothing of, holds of nothing, whichever way it compares — its dimensions said all the same.
+    pub fn decide(cond: &crate::expr::Cond,
+        measure: &dyn Fn(crate::expr::Measure, &str) -> Result<Option<f64>, String>)
+        -> Result<bool, crate::expr::ExprError> {
+        use crate::expr::Fault;
+        let missing = std::cell::Cell::new(false);
+        let held = crate::expr::decide_measured(cond, &BTreeMap::<String, crate::expr::Aff>::new(),
+            &|m, of| Ok(crate::expr::Aff::of_dim(measure(m, &of[0])?.unwrap_or_else(|| {
+                missing.set(true);
+                1.0
+            }), m.dim())));
+        match held {
+            Err(e) if e.fault == Fault::Dimension || !missing.get() => Err(e),
+            held => Ok(!missing.get() && held.unwrap_or(false)),
+        }
+    }
+}
+
+/// **What a set read of a solid's faces** (#625, #763), as it read it where the drawing is
 /// seeded: two faces of one solid meeting or not (the solid by its absolute name, the faces by
-/// theirs from it), a face along a direction, or an answer no pose changes — faces of two solids,
-/// or of a body whose boundary does not say, taken to meet.
+/// theirs from it), a face along a direction, a point on a
+/// face, or an answer no pose changes — faces of two solids,
+/// or of a body whose boundary does not say, taken to meet — or a condition asked of every face
+/// of a set (`every`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum FaceRead {
     Meets { solid: String, faces: [String; 2], layer: usize, held: bool },
     Along(AlongRead),
+    Through(ThroughRead),
+    Measured(MeasuredRead),
+    Every(every::EveryRead),
     Fixed(bool),
 }
 
@@ -618,23 +721,39 @@ impl FaceRead {
     pub fn held(&self) -> bool {
         match self {
             FaceRead::Meets { held, .. } | FaceRead::Along(AlongRead { held, .. }) => *held,
-            FaceRead::Fixed(held) => *held,
+            FaceRead::Through(ThroughRead { held, .. })
+            | FaceRead::Measured(MeasuredRead { held, .. }) | FaceRead::Fixed(held) => *held,
+            FaceRead::Every(e) => e.broke.is_none(),
         }
     }
 }
 
-/// **A `when` that read faces along a direction** (#763): the document's statement that made the
-/// block, its condition as a truth over the faces it read (`Truth::Read` indexing `reads`, in the
-/// order they were asked), and those reads — each pair it asked `meets` of among them, so the
-/// block is decided again with both as the drawing solves.
+/// **A set of faces that asked how one lies, or of a point on it** (#763, #993): the document's
+/// statement it was met under, its conditions of one face as a truth over what they read
+/// (`Truth::Read` indexing `reads`, in the order they were asked), and those reads — each pair it
+/// asked `meets` of among them, so the face is decided again with both as the drawing solves.
 #[derive(Clone, Debug)]
-pub struct WhenRead {
+pub struct SetRead {
     pub at: Span,
+    /// What the set is called.
+    pub set: String,
     pub truth: Truth,
     pub reads: Vec<FaceRead>,
 }
 
-/// **A `when`'s condition decided** (#763): a truth over what it read of faces (`Read`, each
+/// **A set of faces waiting for its solid's to be named** (#993, `Expansion::face_sets`).
+#[derive(Clone, Debug)]
+pub struct Waiting {
+    /// Its absolute name, `part.faces` one of its own.
+    pub set: String,
+    /// What it is called where it is said.
+    pub called: String,
+    /// The solid, by its absolute name.
+    pub solid: String,
+    pub at: Span,
+}
+
+/// **A set of faces' condition decided** (#763): a truth over what it read of faces (`Read`, each
 /// with its answer where it was decided, numbered in the order asked, an `and`'s and an `or`'s
 /// left side first), everything else it asks decided where it was — what its block is made by,
 /// decided again with the faces as the drawing solves.
@@ -696,19 +815,51 @@ pub struct ValueClaimed {
 /// `claim distance(a, b) <= 8ft`, `claim angle(rafter, joist) >= 20deg`.  Its numbers are worked
 /// out where it stands, as a claim over values' are; its measurements are of where the solve puts
 /// the geometry, so it is judged after it (`program::judge_measured`): holds or refuted, at the
-/// pose the drawing solved to.  `prefix` is the scope it was walked under, which its measurements'
-/// names are read in.
+/// pose the drawing solved to.  `prefix` is the scope it was walked under, and `prefixes` that and
+/// each around it, the innermost first: what its measurements' names are read in.
 #[derive(Clone, Debug)]
 pub struct MeasuredClaim {
     pub text: String,
     pub span: Span,
     pub prefix: String,
+    pub prefixes: Vec<String>,
     pub cond: crate::expr::Cond,
     /// The numbers it reads by the names it reads them by, worked out where it stands.
     pub env: BTreeMap<String, crate::expr::Aff>,
     /// The sweep it is judged over, where it stands in a `claim over` (#74): the elaborator's.
     pub over: Option<crate::model::Sweep>,
 }
+
+/// **A block whose head measures the solved drawing** (#1056): `repeat ceil(length(rafter) /
+/// 7in) as i { … }`, or a `cycle` or a `ring` headed so, and `when length(wall) > 96in { … }`,
+/// whose count is one or none.  What it measures is where the solve puts
+/// the geometry, so the elaborator solves the drawing, reads the count and expands the document
+/// again with it (`Named::counts`), until which it makes no copy.
+#[derive(Clone, Debug)]
+pub struct Counted {
+    /// The block in its copy: the scope it stands in, and where it is written.
+    pub key: String,
+    /// The count as written, and the block's head.
+    pub text: String,
+    pub span: Span,
+    /// The scopes its measurements' names are read in, the innermost first.
+    pub prefixes: Vec<String>,
+    pub head: Head,
+    /// The numbers it reads by the names it reads them by, worked out where it stands.
+    pub env: BTreeMap<String, crate::expr::Aff>,
+    /// How many copies were made, where the elaborator had read it.
+    pub made: Option<usize>,
+}
+
+/// What a block that measures is headed by.
+#[derive(Clone, Debug)]
+pub enum Head {
+    Count(crate::expr::Ast),
+    When(crate::expr::Cond),
+}
+
+/// What a count that measures came to: how many copies, or why it comes to no count.
+pub type Count = Result<usize, (Code, String)>;
 
 /// **A face family's running number** (#243 L1), as the walk carries it: a free value named
 /// after the formal (`#f12.s`, the unbound formal `bind` makes), which a text affine in it
@@ -739,6 +890,12 @@ struct Held {
     /// The leg whose link the relation being settled names, where it names it: a pin to `s`
     /// there is the leg's running number (`settle_relation`).
     on_leg: Option<(String, f64)>,
+    /// The running number of the station being drawn beside its family, where one is: the
+    /// drawing's own unknown, which the rates it states are along (`rate_over`).
+    beside: Option<String>,
+    /// How many families have been read off their sets: the next one's station is keyed by it
+    /// (`Walk::family_said`).
+    families: u32,
 }
 
 /// A face family's call as `walk_family` read it (#243): the instance with the running formal
@@ -941,6 +1098,11 @@ struct Walk<'a> {
     values: BTreeMap<String, Valued>,
     value_claims: Vec<ValueClaimed>,
     measured_claims: Vec<MeasuredClaim>,
+    /// See `Expansion::face_claims`.
+    face_claims: Vec<FacesClaimed>,
+    /// See `Expansion::counted`, and each count the elaborator has read (`Named::counts`).
+    counted: Vec<Counted>,
+    counts: BTreeMap<String, Count>,
     claims_judged: BTreeSet<(Span, String)>,
     /// Every reading at an instant walked and not yet settled (#391 S2): what it reads, and the
     /// scope that names it in — see `carried`.
@@ -968,6 +1130,8 @@ struct Walk<'a> {
     /// See `Expansion::reflected`, and each image point made by what it is the image of and the
     /// axis it is reflected along.
     reflected: Vec<Reflected>,
+    /// The prefix of each image an instance has by name (`reflected`), as `instances` has its own.
+    reflected_groups: BTreeSet<String>,
     reflected_points: BTreeMap<(String, u8), String>,
     /// See `Expansion::carried_planes`.
     carried_planes: BTreeMap<String, String>,
@@ -1038,6 +1202,10 @@ struct Checks {
 struct Aside {
     /// The blocks waiting for their chain — see `Pending`.
     blocks: Vec<Pending>,
+    /// The sets of faces waiting for their solid's faces, or a set they read — see `queries`.
+    queries: Vec<queries::Query>,
+    /// The claims over a set of faces, judged of what the sets are once each is made.
+    claims: Vec<queries::Claim>,
     /// The splines through a chain's corners, waiting for every chain — see `through::Fit`.
     fits: Vec<through::Fit>,
     /// The splines whose items may be curves, waiting for every curve — see `sheets::Sheet`.
@@ -1102,9 +1270,16 @@ struct SetState<'a> {
     /// Each band of a recognised sheet at a probe (#645) — see `Expansion::sheets`.
     sheets: Vec<developable::SheetInfo>,
     shells: Vec<developable::EnclosedInfo>,
+    /// See `SourceMap::sets`.
+    by: BTreeMap<String, crate::syntax::StmtId>,
+    /// Those of `probes` a solid's set is read at: its own, and each a statement of that set reads
+    /// another at (a `some`'s binder, a complement's point).  A claim's or a measurement's is none.
+    of_solids: BTreeSet<String>,
+    /// See `SourceMap::made_of`.
+    made_of: BTreeSet<String>,
 }
 
-/// A document statement whose `when a meets b` read a solid not built where the drawing stands
+/// A document statement whose `a meets b` read a solid not built where the drawing stands
 /// (`Expansion::unbuilt`, #994).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Unbuilt {
@@ -1128,7 +1303,7 @@ pub struct Listed {
 }
 
 /// **What the elaborator names for the walk off the drawing** (#183 F4, #763): each solid a
-/// block runs over the faces of (`Listed`), by its absolute name, and each direction a `when`
+/// block runs over the faces of (`Listed`), by its absolute name, and each direction a set
 /// holds a face against — read where the drawing is seeded, or where a pass before solved
 /// (#761) — and the names of the directions read so, to read again where they are cleared.
 #[derive(Clone, Debug, Default)]
@@ -1136,10 +1311,14 @@ pub struct Named {
     pub faces: BTreeMap<String, Listed>,
     pub directions: Directions,
     pub asked: BTreeSet<String>,
+    /// How many copies each block whose count measures the solved drawing makes (#1056), by its
+    /// `Counted::key`: read where a pass before solved.
+    pub counts: BTreeMap<String, Count>,
 }
 
 impl Named {
-    /// Nothing named, to be named again at another pose: the directions asked of kept by name.
+    /// Nothing named, to be named again at another pose: the directions asked of kept by name,
+    /// and the counts read.
     pub fn clear(&mut self) {
         self.faces.clear();
         self.directions.clear();
@@ -1150,18 +1329,28 @@ impl Named {
         self.faces.extend(more.faces);
         self.asked.extend(more.directions.keys().cloned());
         self.directions.extend(more.directions);
+        self.counts.extend(more.counts);
     }
 }
 
-/// **The directions a `when` holds faces against, where the drawing is seeded** (#763): an
+/// **The directions a set holds faces against, where the drawing is seeded** (#763): an
 /// axis's, a line's from its first point to its second, a frame's `u`, `v` and `normal`, by the
-/// absolute name a `when` reads it by — what `a parallel std.z` holds a face against.  Given with
-/// the faces, each once a walk has wanted it (`Expansion::directions_wanted`).
-pub type Directions = BTreeMap<String, [f64; 3]>;
+/// absolute name a set reads it by — what `a parallel std.z` holds a face against.  Given with
+/// the faces, each once a walk has wanted it (`Expansion::directions_wanted`); and with them each
+/// point a set's `p in a` asks a face of (#993).
+pub type Directions = BTreeMap<String, Drawn>;
+
+/// What a name a set holds a face against stands for, where the drawing stands: the way it
+/// runs, or the world point it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Drawn {
+    Direction([f64; 3]),
+    Point([f64; 3]),
+}
 
 /// **What a document statement's blocks over a solid's faces run over** (#994): what is said of
 /// it (`Walk::tally`) — how many faces, and how many of them meet — as the first is expanded,
-/// and in the one E103 where its expansion passes the limit; how many copies its `when`s over
+/// and in the one E103 where its expansion passes the limit; how many copies its sets of
 /// faces will hold as its faces meet, where its boundary says or its field's is taken to; and
 /// the statements its blocks over faces have made so far.  What an expansion is projected to
 /// by, to be refused before it is made (`Walk::projection`).
@@ -1177,7 +1366,17 @@ struct FaceState {
     /// Each solid's faces, where the elaborator has said (#183 F4) — see
     /// `Expansion::face_repeats`.
     given: BTreeMap<String, Listed>,
+    /// Every solid the walk has declared, by its absolute name, wherever its declaration stands
+    /// while a block's copies are made.
+    solids: BTreeSet<String>,
     repeats: BTreeSet<String>,
+    /// Every set of faces met, by its absolute name, and the faces in it once it is made (#993).
+    sets: BTreeMap<String, Option<queries::Members>>,
+    /// Each set of faces written in a block of the document's, and why none of its copies' holds a
+    /// face, or `None` once one does (W116).
+    empty: BTreeMap<Span, Option<String>>,
+    /// See `Expansion::face_sets`.
+    waiting: Vec<Waiting>,
     /// See `Expansion::apart`.
     apart: BTreeSet<Apart>,
     /// See `Expansion::pruned`.
@@ -1192,13 +1391,15 @@ struct FaceState {
     /// see `Tally`.
     tally: BTreeMap<Span, Tally>,
     /// Each solid's faces in `given` by name from the solid, to their place in its paths: what
-    /// a `when` looks a face up by, as often as it is asked (#994).
+    /// a set looks a face up by, as often as it is asked (#994).
     index: BTreeMap<String, BTreeMap<String, usize>>,
-    /// What the `when`s under each statement read of faces and made (#962), by the statement —
+    /// What the sets of faces under each statement read of faces and made (#962), by the statement —
     /// see `Expansion::unmade`.
     selecting: BTreeMap<Span, Selecting>,
     /// See `Expansion::along`.
-    along: Vec<WhenRead>,
+    along: Vec<SetRead>,
+    /// See `Expansion::every`: added to as a set of faces is asked its conditions.
+    every: std::cell::RefCell<Vec<every::List>>,
     /// The directions drawn, where the elaborator has said (`Directions`).
     directions: Directions,
     /// See `Expansion::directions_wanted`.
@@ -1215,6 +1416,12 @@ struct FaceState {
     /// See `Expansion::face_planes` and `face_axes`.
     planes: Vec<FacePlane>,
     axes: Vec<FaceAxis>,
+    /// See `Expansion::stations_beside`.
+    stations: Vec<StationBeside>,
+    /// See `Expansion::curve_places`.
+    places: Vec<CurvePlace>,
+    /// See `Expansion::round_sides`.
+    rounds: Vec<RoundSide>,
 }
 
 /// Expand a program's root component into a flat list of declarations, constraints, gauges and
@@ -1230,7 +1437,7 @@ pub fn expand_with(prog: &Program, units: Units, unlowered: &BTreeSet<String>) -
 }
 
 /// `expand_with`, each solid a block runs over the faces of given its faces (#183 F4), and the
-/// directions drawn a `when` may hold one against (#763).
+/// directions drawn a set may hold one against (#763).
 pub fn expand_faces(
     prog: &Program,
     units: Units,
@@ -1267,6 +1474,7 @@ fn expand_root<'a>(
         (solid.clone(), listed.paths.iter().enumerate().map(|(k, f)| (f.text(), k)).collect())
     }).collect();
     w.faces.directions = named.directions.clone();
+    w.counts = named.counts.clone();
     let root = prog.root();
     // A definitions-only file has nothing to expand. In particular, imported parameters must
     // not be evaluated in a unit system that only an eventual instantiating model will supply.
@@ -1384,6 +1592,9 @@ impl<'a> Walk<'a> {
             values: BTreeMap::new(),
             value_claims: Vec::new(),
             measured_claims: Vec::new(),
+            face_claims: Vec::new(),
+            counted: Vec::new(),
+            counts: BTreeMap::new(),
             claims_judged: BTreeSet::new(),
             readings: Vec::new(),
             sheets: BTreeMap::new(),
@@ -1401,6 +1612,9 @@ impl<'a> Walk<'a> {
                 binders: BTreeMap::new(),
                 sheets: Vec::new(),
                 shells: Vec::new(),
+                by: BTreeMap::new(),
+                of_solids: BTreeSet::new(),
+                made_of: BTreeSet::new(),
             },
             developing: Vec::new(),
             developed: Vec::new(),
@@ -1409,6 +1623,7 @@ impl<'a> Walk<'a> {
             twins: Vec::new(),
             carried_planes: BTreeMap::new(),
             reflected: Vec::new(),
+            reflected_groups: BTreeSet::new(),
             reflected_points: BTreeMap::new(),
             normals: BTreeSet::new(),
             charts: BTreeSet::new(),
@@ -1425,7 +1640,7 @@ impl<'a> Walk<'a> {
     }
 
     /// **The statements whose blocks over a solid's faces may have selected no edge** (#962):
-    /// each whose `when`s read faces, none of them refused nor reading faces whose meeting no
+    /// each whose sets read faces, none of them refused nor reading faces whose meeting no
     /// boundary says, of one solid — where they paired faces, every pair asked (to be read edge by
     /// edge where the drawing is solved); where none did and none was made, its blocks ran over
     /// one face alone.  None said already to name no face (W116).  Taken out of the state, as
@@ -1437,7 +1652,7 @@ impl<'a> Walk<'a> {
                 return None;
             }
             let solid = &s.blocks[0].0;
-            // the pairs read apart at the statement: those a `when` read are among the pairs
+            // the pairs read apart at the statement: those a set read are among the pairs
             // it asked, those its blocks made no copy of are not (#994)
             let mut apart = read_apart(&self.faces.apart, &self.faces.pruned)
                 .filter(|&(of, ..)| of == at).peekable();
@@ -1446,7 +1661,7 @@ impl<'a> Walk<'a> {
                 || apart.any(|(_, of, ..)| of != solid) {
                 return None;
             }
-            // where no `when` paired two, one face, and no copy made
+            // where no set paired two, one face, and no copy made
             let faces = || s.blocks.iter().flat_map(|b| &b.2).collect::<BTreeSet<_>>().len();
             if s.pairs.is_empty() && none_apart && (s.made > 0 || faces() != 1) {
                 return None;
@@ -1454,7 +1669,7 @@ impl<'a> Walk<'a> {
             Some(Unmade {
                 at,
                 solid: solid.clone(),
-                blocks: s.blocks.into_iter().map(|(_, rest, listed)| (rest, listed)).collect(),
+                blocks: s.blocks.into_iter().map(|(_, called, listed)| (called, listed)).collect(),
                 pairs: s.pairs.into_iter().map(|(_, faces, layer)| (faces, layer)).collect(),
             })
         }).collect()
@@ -1512,7 +1727,7 @@ impl<'a> Walk<'a> {
         let frames = self.standard.read.borrow().clone();
         for frame in frames {
             let prefix = keys::frame_datums(&frame);
-            let root = Scope::absolute(Default::default());
+            let root = Scope::absolute();
             let given = Ref::dotted(&frame, formal.name.span);
             self.aliases.push((format!("{prefix}{}", formal.name.text), given, root));
             // named by no name a reader sees: they are read only as a body's `std`
@@ -1580,6 +1795,8 @@ impl<'a> Walk<'a> {
             values: self.values,
             value_claims: self.value_claims,
             measured_claims: self.measured_claims,
+            face_claims: self.face_claims,
+            counted: self.counted,
             rings: self.rings.infos,
             lowered,
             twins: self.twins,
@@ -1594,11 +1811,17 @@ impl<'a> Walk<'a> {
             binders: self.sets.binders,
             sheets: self.sets.sheets,
             shells: self.sets.shells,
+            sets: self.sets.by,
+            made_of: self.sets.made_of,
             developed: self.developed,
             panels: self.panels,
             face_repeats: self.faces.repeats,
+            face_sets: self.faces.waiting,
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
+            stations_beside: self.faces.stations,
+            curve_places: self.faces.places,
+            round_sides: self.faces.rounds,
             kinds: self.checks.kinds,
             held: self.held.names,
             reads: self.held.reads,
@@ -1606,6 +1829,7 @@ impl<'a> Walk<'a> {
             pruned: self.faces.pruned,
             unmade,
             along: self.faces.along,
+            every: self.faces.every.into_inner(),
             directions_wanted: self.faces.wanted,
             unread: self.faces.unread,
             unbuilt: self.faces.unbuilt,
@@ -1618,12 +1842,16 @@ impl<'a> Walk<'a> {
 // Object file schema.
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
-crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Fixed(a0) });
-crate::record!(MeasuredClaim { text, span, prefix, cond, env, over });
+crate::record!(ThroughRead { solid, face, layer, point, held });
+crate::record!(MeasuredRead { cond, faces, held });
+crate::record!(FaceAt { name, solid, face, layer });
+crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Through(a0), Measured(a0),
+    Every(a0), Fixed(a0) });
+crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });
 crate::record!(Unbuilt { at, solid, why });
 crate::record!(Unmade { at, solid, blocks, pairs });
 crate::record!(ValueClaimed { text, span, holds, reads });
 crate::record!(Valued { value, dim });
-crate::record!(WhenRead { at, truth, reads });
+crate::record!(SetRead { at, set, truth, reads });

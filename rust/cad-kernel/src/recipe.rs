@@ -169,7 +169,7 @@ impl Node {
             Node::Placed {source,matrix} => {
                 let source = built.get(source).ok_or_else(|| KernelError::failed("recipe: `source` not built before its user"))?;
                 if *matrix == node::UNMOVED { return Ok(source.clone()) }
-                Ok(source.moved(&Rigid::from_rows(matrix)))
+                source.placed(&Rigid::from_rows(matrix))
             }
             Node::Through {profile,uses} => through_node(profile,uses,built),
             Node::Body(b) => body(b,built,built_names,floor,strata),
@@ -203,8 +203,15 @@ impl Node {
 }
 
 /// An `offset` node's body `b` grown or hollowed by the kernel's own offsets, the joins round
-/// (`offset::Join::Round`: the distance set's), each face named as the node says.
+/// (`offset::Join::Round`: the distance set's), each face named as the node says. Made once of a
+/// body (`Brep::kept_of`): the solid it is, the gate that solid is held to and each body built on
+/// it ask the same.
 fn offset_node(b: &Brep,by: &Offset,names: &Names) -> Built {
+    b.kept_of(format!("offset|{by:?}|{names:?}"),|| offset_made(b,by,names)).map(|p| (*p).clone())
+}
+
+/// `offset_node`'s body, made.
+fn offset_made(b: &Brep,by: &Offset,names: &Names) -> Built {
     use super::offset::{grown,hollow,Join};
     let mut out = match by {
         Offset::Grown {d} => grown(b,*d,Join::Round)?,
@@ -480,7 +487,7 @@ fn run_rolled(k: &Rolled,stratum: &Brep,tol: f64,floor: f64) -> Built {
 /// cut off there is the run that round is the field's (Benchy's band, the knuckle's run a few
 /// hundredths long before a carrier's cylinder cuts it off, the sliver of its round 3 mm on).
 fn stretch(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floor: f64) -> Built {
-    let slices = sliced(rolled,on,radius,w);
+    let (slices,between) = sliced(rolled,on,radius,w);
     let mut piece = rolled.piece.clone();
     if let Some(&(a,..)) = w.cuts.first() {
         let grow = 2.*rolled.reach+radius;
@@ -501,6 +508,14 @@ fn stretch(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floo
         let block = super::build::block(lo.map(|x| x-grow),hi.map(|x| x+grow))?;
         piece = super::boolean::combined(&piece,&block,super::boolean::Op::Common,floor)
             .map_err(|e| e.saying(|e| format!("a round along a whole smooth crease kept to its run: {e}")))?;
+    }
+    if between {
+        let [(o,keep,_),(q,beyond,_)] = w.cuts[..] else { unreachable!("two ends") };
+        let far = 2.*rolled.reach+radius+crate::util::space::distance(o,q);
+        let rest = super::build::prism(&super::build::square(o,keep,far),-far,0.)
+            .and_then(|b| kept(&b,q,beyond.map(|x| -x),floor))
+            .and_then(|b| super::boolean::combined(&piece,&b,super::boolean::Op::Cut,floor));
+        return rest.map_err(|e| e.saying(|e| format!("a round along a whole smooth crease cut between its run's ends: {e}")))
     }
     for (&(at,normal,reach),&slices) in w.cuts.iter().zip(&slices) {
         let reach = if slices { reach.min(2.*rolled.reach+radius) } else { reach };
@@ -527,7 +542,11 @@ fn stretch(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole,floo
 /// cut's own end**, read along the spine from where it passes `on` to the cut either way: a run
 /// most of the way round a loop, the plane square to it at one end passing through it beside the
 /// other (a boss's root on a plate, its two faces' runs each half the circle and a hair apart).
-fn sliced(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole) -> Vec<bool> {
+/// **And whether the run's two ends stand so near one another that either's cut would take the
+/// other's** (a boss's foot reaching just past its plate's edge round, all of its circle but a few
+/// degrees on the plate, #948): then what is not the run's is what lies behind both planes at once,
+/// the rest of the loop there and nothing of the run.
+fn sliced(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole) -> (Vec<bool>,bool) {
     use crate::util::space::{distance,dot,sub};
     const STATIONS: usize = 512;
     let spine = super::geom::Curve::BSpline(std::sync::Arc::new(rolled.spine.clone()));
@@ -537,6 +556,8 @@ fn sliced(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole) -> V
     let ends: Vec<usize> = w.cuts.iter().map(|c| index(c.0)).collect();
     let from = index(on);
     let mut run = vec![from];
+    let mut of_run = [false;STATIONS];
+    of_run[from] = true;
     for step in [1,STATIONS-1] {
         let mut i = from;
         for _ in 0..STATIONS {
@@ -545,12 +566,27 @@ fn sliced(rolled: &super::fillet::Rolled,on: [f64;3],radius: f64,w: &Whole) -> V
             // (an open crease's spine ends: no step from its last station to its first, nor back)
             if !round && (i.min(next),i.max(next)) == (0,STATIONS-1) { break }
             i = next;
+            of_run[i] = true;
             run.push(i);
         }
     }
-    let at: Vec<_> = run.into_iter().map(|i| spine.point(d0+(d1-d0)*i as f64/STATIONS as f64)).collect();
+    let point = |i: usize| spine.point(d0+(d1-d0)*i as f64/STATIONS as f64);
+    let at: Vec<_> = run.into_iter().map(point).collect();
     let near = 2.*rolled.reach+radius;
-    w.cuts.iter().map(|&(o,keep,_)| at.iter().any(|&p| distance(p,o) > near && dot(sub(p,o),keep) < 0.)).collect()
+    let slices: Vec<bool> = w.cuts.iter().map(|&(o,keep,_)| at.iter().any(|&p| distance(p,o) > near && dot(sub(p,o),keep) < 0.)).collect();
+    // (either cut's block reaches `near` each way from its end; a station within half a radius of an
+    // end's plane beside it is on neither side, the ball's section there leaning off the plane)
+    let between = match w.cuts[..] {
+        [(o,keep,_),(q,beyond,_)] if round && distance(o,q) <= 3f64.sqrt()*near => {
+            let off = |i: usize| { let p = point(i); [(o,keep),(q,beyond)].map(|(o,n)| (dot(sub(p,o),n),distance(p,o))) };
+            let read: Vec<([bool;2],bool)> = (0..STATIONS).filter_map(|i| { let x = off(i);
+                x.iter().all(|&(d,far)| d.abs() > 0.5*radius || far > near).then(|| (x.map(|(d,_)| d < 0.),of_run[i])) }).collect();
+            read.iter().any(|(behind,run)| *run && (behind[0] || behind[1]))
+                && read.iter().all(|(behind,run)| (behind[0] && behind[1]) != *run)
+        }
+        _ => false,
+    };
+    (slices,between)
 }
 
 /// One run of a `lowered` node, a prism or a revolution, cut off where its edge ends: at a slant
@@ -647,11 +683,9 @@ fn crosses(pieces: &[Brep],next: &[Vec<(usize,f64)>],held: &[usize],k: usize,fir
 /// the walls they end on) — side by side as two shells: their union is no manifold there, but
 /// nothing of either lies in the other, so a body taking each takes both.
 fn beside(a: &Brep,b: &Brep,floor: f64) -> Built {
-    let union = match combined(a,b,Op::Union,floor) { Ok(u) => return Ok(u),Err(e) => e };
     let size = a.size().max(b.size());
-    let apart = combined(a,b,Op::Common,floor)
-        .is_ok_and(|c| c.faces().is_empty() || super::props::volume(&c).abs() <= 1e-9*size.dpowi(3));
-    if apart { Ok(a.joined(b)) } else { Err(union) }
+    let nothing = |c: &Brep| c.faces().is_empty() || super::props::volume(c).abs() <= 1e-9*size.dpowi(3);
+    super::boolean::unioned_or_apart(a,b,floor,nothing).or_else(|(union,apart)| if apart { Ok(a.joined(b)) } else { Err(union) })
 }
 
 /// A body: the stock, plus everything on it, minus everything that cuts it, within everything that

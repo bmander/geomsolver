@@ -40,7 +40,7 @@ CORPUS = os.environ.get("STEP_CORPUS", "/home/user/step-corpus")
 SOURCE = os.environ.get("BREP_BENCH", "/home/user/brep-bench")
 BENCH = os.path.join(CORPUS, "build", "brep-bench")
 OUT = os.path.join(CORPUS, "brep-bench")
-MANIFEST = os.path.join(REPO, "rust", "gcs-core", "tests", "step_corpus", "brep_bench_cases.tsv")
+MANIFEST = os.path.join(REPO, "rust", "cad-kernel", "tests", "step_corpus", "brep_bench_cases.tsv")
 # the bench's grade (harness/run.py's EXACT), where a case gives no tolerance of its own
 EXACT = 1e-6
 JOBS = int(os.environ.get("JOBS", "2"))

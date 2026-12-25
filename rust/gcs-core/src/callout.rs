@@ -71,6 +71,7 @@ macro_rules! undrawn {
             | CKind::EqualAngle
             | CKind::EqualLength
             | CKind::PointOnLine
+            | CKind::LineOnLine
             | CKind::PointOnCircle
             | CKind::EqualRadius
             | CKind::TangentLineCircle
@@ -108,6 +109,7 @@ macro_rules! undrawn {
             | CKind::Coincident3
             | CKind::Distance3
             | CKind::PointLine3
+            | CKind::PointAxisDistance
             | CKind::LineLine3
             | CKind::Angle3
             | CKind::Perpendicular3
@@ -120,6 +122,7 @@ macro_rules! undrawn {
             | CKind::TangentCircleAt3
             | CKind::TangentLineCircle3
             | CKind::PointOnLine3
+            | CKind::LineOnLine3
             | CKind::EqualLength3
             | CKind::Midpoint3
             | CKind::Symmetric3
@@ -144,6 +147,8 @@ macro_rules! undrawn {
             | CKind::PlaneTangentRound
             | CKind::PlaneSupportsCorner
             | CKind::LineFraction
+            | CKind::ArcFraction
+            | CKind::CurvePlace
             | CKind::PointOnTurnedLine
             | CKind::PointOnTurnedRound
             | CKind::DevelopedLength
@@ -604,9 +609,9 @@ fn curve_middle(sk: &Sketch, e: EntRef) -> Option<(P, P)> {
     if e.kind == EntKind::Curve {
         // a free curve's middle is half its length along it, its tangent the shape's direction
         let (lag, sh) = sk.curve_shape(e.i())?;
-        let at = crate::extremal::shoot::at(&lag, &sh, 0.5, false)?;
-        let (s, c) = at.theta.dsin_cos();
-        return Some(((at.z[0], at.z[1]), (c, s)));
+        let (p, theta) = crate::extremal::shoot::heading(&lag, &sh, 0.5)?;
+        let (s, c) = theta.dsin_cos();
+        return Some(((p[0], p[1]), (c, s)));
     }
     let (t0, t1) = crate::curve::domain(sk, e.i());
     let f = crate::curve::eval(sk, e.i(), 0.5 * (t0 + t1));

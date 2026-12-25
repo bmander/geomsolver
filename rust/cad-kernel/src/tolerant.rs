@@ -175,6 +175,10 @@ pub const ON_CURVE: f64 = 8.;
 /// A root met flatly is the crossing within this many tolerances of the surface along its edge.
 pub const FLAT: f64 = 16.;
 
+/// A piece every point of which reads on a face it was cut apart from is on the side of it the
+/// point standing farthest off it is, where that is at least this part of the tolerance.
+pub const SIDED: f64 = 0.1;
+
 /// The least sine of the angle two surfaces meet at that `on_meeting` widens its reach for: below
 /// it, a point near both is read no farther than at it.
 pub(crate) const LEAST_SINE: f64 = 1e-4;
@@ -198,22 +202,20 @@ pub fn least_sine_apart(radius: f64,tol: f64) -> f64 {
 /// stretch `t` of `c` (a closed curve's read from the stretch's start), where it stands within
 /// `ON_CURVE tol` of the curve inside the stretch and no nearer either end than that; the edge is
 /// cut there.
-pub(crate) fn on_stretch(c: &Curve,t: [f64;2],p: V,tol: Tol) -> Option<f64> { stretch_at(c,t,p,tol).1 }
+pub(crate) fn on_stretch(c: &Curve,t: [f64;2],p: V,tol: Tol) -> Option<f64> { stretch_at(c,t,p,tol.on_curve()).1 }
 
 /// Where `p` stands along the stretch `t` of `c`: the curve's inverse of it (a closed curve's read
-/// from the stretch's start), and that parameter again where `on_stretch` cuts the edge at it.
-fn stretch_at(c: &Curve,t: [f64;2],p: V,tol: Tol) -> (f64,Option<f64>) {
+/// from the stretch's start), and that parameter again where it stands within `reach` of the curve
+/// inside the stretch, and of neither end: where the edge is cut at it.
+fn stretch_at(c: &Curve,t: [f64;2],p: V,reach: f64) -> (f64,Option<f64>) {
     let mut s = c.inverse(p);
     if let Some(period) = c.period() { s = around(s,t[0],period); }
     // a vertex at the edge's end in all but the pool's labelling is its end
-    let near = |q: V| reaches(q,p,tol);
+    let near = |q: V| distance(q,p) <= reach;
     let inside = s > t[0] && s < t[1] && near(c.point(s))
         && !near(c.point(t[0])) && !near(c.point(t[1]));
     (s,inside.then_some(s))
 }
-
-/// Whether `q` stands within `ON_CURVE tol` of `p`: the reach of a vertex onto an edge.
-fn reaches(q: V,p: V,tol: Tol) -> bool { distance(q,p) <= tol.on_curve() }
 
 /// Where a vertex stands on an edge (`onto_edge`): inside its stretch, at a parameter the edge is
 /// cut at, or at one of its ends.
@@ -225,10 +227,17 @@ pub(crate) enum Onto { Stretch(f64),End(usize) }
 /// within `ON_CURVE tol` of that end and of the curve there, the vertex `on_stretch` does not cut
 /// the edge at, being its end in all but the pool's labelling. `None` where it stands on neither.
 /// The curve's inverse is read once for both.
-pub(crate) fn onto_edge(c: &Curve,t: [f64;2],p: V,tol: Tol) -> Option<Onto> {
-    let (s,stretch) = stretch_at(c,t,p,tol);
+///
+/// `own` is how far the vertex was itself measured off (0 where nothing was): the edge is cut at it
+/// from that and a tolerance where that is farther, as `same_edge` reaches its `off`. An end is taken
+/// for it from `ON_CURVE tol` alone: what a vertex was measured off says where an edge passes it, not
+/// that another vertex is this one. (The end is the curve's, read at `t`: the edge's own vertex there
+/// may stand off it, and is not what is measured to.)
+pub(crate) fn onto_edge(c: &Curve,t: [f64;2],p: V,own: f64,tol: Tol) -> Option<Onto> {
+    let reach = tol.on_curve().max(own+tol.length());
+    let (s,stretch) = stretch_at(c,t,p,reach);
     if let Some(s) = stretch { return Some(Onto::Stretch(s)) }
-    let near = |q: V| reaches(q,p,tol);
+    let near = |q: V| distance(q,p) <= tol.on_curve();
     if !near(c.point(s.clamp(t[0],t[1]))) { return None }
     (0..2).find(|&k| near(c.point(t[k]))).map(Onto::End)
 }
@@ -236,13 +245,16 @@ pub(crate) fn onto_edge(c: &Curve,t: [f64;2],p: V,tol: Tol) -> Option<Onto> {
 /// **An edge onto an edge** (the fifth rule): the piece of `a` over its stretch `ta`, between the
 /// vertices `va`, is the piece of `b` over `tb` between the same vertices where the middle of `a`
 /// stands within `ON_CURVE tol` of `b`'s curve inside its stretch; and then whether they run the
-/// same way round — the same first vertex, or (closed) tangents agreeing there.
-pub(crate) fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],vb: [u32;2],tol: Tol) -> Option<bool> {
+/// same way round — the same first vertex, or (closed) tangents agreeing there. An edge known to lie
+/// off its own faces by more, `off` (the greater of the two's tolerances), reaches as far as that
+/// (#976): the plane a pocket was clipped by, met again by a groove's side on it, ran beside the
+/// clip's own edge 1.39e-6 off that plane, two edges between the same two vertices.
+pub(crate) fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],vb: [u32;2],off: f64,tol: Tol) -> Option<bool> {
     let ma = 0.5*(ta[0]+ta[1]);
     let mid = a.point(ma);
     let mut t = b.inverse(mid);
     if let Some(period) = b.period() { t = around(t,tb[0],period); }
-    if t < tb[0]-part::PARAM_SLACK || t > tb[1]+part::PARAM_SLACK || distance(b.point(t),mid) > tol.on_curve() { return None }
+    if t < tb[0]-part::PARAM_SLACK || t > tb[1]+part::PARAM_SLACK || distance(b.point(t),mid) > tol.on_curve().max(off+tol.length()) { return None }
     Some(if va[0] != va[1] { va[0] == vb[0] } else { dot(a.tangent(ma),b.tangent(t)) > 0. })
 }
 

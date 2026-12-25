@@ -316,6 +316,7 @@ pub unsafe extern "C" fn gcs_elab_report(h: *mut Elaborated) -> *mut u8 {
                 ])
             })
             .collect();
+        let called = e.map.said_each();
         let ents: Vec<Json> = e
             .map
             .of_entity
@@ -327,9 +328,9 @@ pub unsafe extern "C" fn gcs_elab_report(h: *mut Elaborated) -> *mut u8 {
                     // what the source calls it, which for an anonymous declaration is nothing:
                     // the key it resolves by is derived from the statement's offset, so a
                     // selection keyed on it would go stale — or land on another entity — after
-                    // any edit above it.  The map files a key under resolution alone, so there
-                    // is nothing here to screen out; the span still says where it was written.
-                    Json::Str(e.map.name_of(*r).cloned().unwrap_or_default()),
+                    // any edit above it.  A block's copy goes by its index (`p[0]`,
+                    // `SourceMap::said_each`); the span still says where it was written.
+                    Json::Str(called.get(r).cloned().unwrap_or_default()),
                     Json::Int(site.span.lo as i64),
                     Json::Int(site.span.hi as i64),
                 ])
@@ -362,6 +363,13 @@ pub unsafe extern "C" fn gcs_elab_report(h: *mut Elaborated) -> *mut u8 {
 #[no_mangle]
 pub unsafe extern "C" fn gcs_elab_outline_json(h: *mut Elaborated, s: *mut Sketch) -> *mut u8 {
     json_out(move || report::outline_json(&*h, sk(s)))
+}
+
+/// **The sets the drawing puts points on, as the document has them** — `report::sets_json`, spans in
+/// the document's bytes.  The live sketch is `s`, as `gcs_elab_outline_json`'s is.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_sets_json(h: *mut Elaborated, s: *mut Sketch) -> *mut u8 {
+    json_out(move || report::sets_json(&*h, sk(s)))
 }
 
 /// Where statement `stmt` of the document (not of a module it uses) was written, as byte offsets

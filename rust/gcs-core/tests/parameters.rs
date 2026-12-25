@@ -110,7 +110,8 @@ fn a_parameter_refuses_what_it_cannot_mean() {
     syntax("param t: Angle over (0deg, 90deg) hint(30deg)", "a seed is for an unknown");
     syntax("param t over (0deg, 90deg)", "says what it is: `param t: Angle over (a, b)`");
     syntax("param t: Int over (0, 3)", "a `Length`, an `Angle` or a `Scalar`");
-    syntax("component C(a: Length) {\n  param t: Angle over (0deg, 90deg)\n}", "formals");
+    // an unknown of a component is a formal; a number its body runs over is its own (#391 S1)
+    syntax("component C(a: Length) {\n  param t: Angle hint(30deg)\n}", "formals");
 
     let refused = |src: &str, code: &str, want: &str| {
         let (e, said) = read(&format!("unit mm\n{src}\n{POINT}"));
@@ -298,7 +299,7 @@ fn a_reading_over_a_declared_parameter_reads_its_interval() {
         assert!(said.iter().any(|(c, m)| c == "E103" && m.contains(want)), "{said:?}");
     };
     refused(&format!("param r: Length over (0mm, 1mm)\n{env}"), "`r` is no angle");
-    refused(&env, "`r` names no parameter the document declares");
+    refused(&env, "`r` names no parameter declared here");
 }
 
 /// **The spellings `at` and `over` replace are refused, each naming its replacement** (#391 S2,

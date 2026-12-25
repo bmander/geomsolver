@@ -31,27 +31,44 @@ test of `rust/gcs-core/tests`.
 **Gate:** no test of this suite; gcs-cli's, tests/brep_oracle.rs.
 
 **This kernel is every export's default** (phase 5): OCCT answers only `--kernel occt` /
-`--stl-backend occt` / `SOLVENT_KERNEL=occt` (the oracle; refused in a build without OCCT), its STEP
+`--stl-backend occt` / `SOLVENT_KERNEL=occt` (the oracle, of static solids alone: swept cuts are this
+kernel's, #699 F; refused in a build without OCCT), its STEP
 checked by `step_check` against `Solid::of`. `gcs-cli tests/brep_oracle.rs` builds every corpus
-recipe node both ways (where OCCT is off the bar a closed form or OCCT's own declaration decides: a
+recipe node both ways, OCCT handed the node and what it is built of and nothing else
+(`alone`: it stops at the first node it does not build) (where OCCT is off the bar a closed form or OCCT's own declaration decides: a
 whole revolution of lines and arcs is held to Pappus, `pappus`; a Boolean whose edges OCCT declares
 far coarser than its operands' — two tori touching in the hypoid's tooth space — to that tolerance
 times its area, ours rebuilt at tolerances ten times either way within 1e-9, `rebuilt`; a general
 surface OCCT builds for an analytic one of ours must lie on ours within its declared face
 tolerance); `tests/brep_census.rs` holds a census and `brep_body_debug`; `SOLVENT_BREP_DEBUG`
 narrates, `SOLVENT_BREP_TIME` times slow Boolean steps (read by `solventc` and the FFI into the
-kernel's `Context`, which the kernel reads in place of its environment). OCCT's volume of a STEP it reads (~1e-5) is
+kernel's `Context`, which the kernel reads in place of its environment). OCCT's volumes are read by
+its Gauss–Kronrod rule at 1e-11 (`backend/occt.cpp`'s `volume`): its other adaptive rule,
+`BRepGProp::VolumeProperties(shape, props, eps)`, is 5e-8 off a turned part's closed form at 1e-9 and
+says it is within 1e-15 (7.6.3, #63), so it judges nothing here. And where OCCT's faces do not close, its pcurves leaving gaps at its
+corners, its volume moves with the point the fluxes are taken about (`Session::volume_spread`): a
+node off the bar by no more than that is judged by OCCT's solid measured closed, by `brep::props`
+through the dump, against the same bar. A mirrored instance's solid is
+`mirror_oracle.rs`'s, not the census's. OCCT's volume of a STEP it reads (~1e-5) is
 no gate on our accuracy. Rung 1 is done: every corpus solid with a recipe agrees with OCCT (volume
 1e-9, faces by kind) but for named refusals of self-touching designs (surfaces meeting under 1°,
 pinches).
 
 ## Phase 1: OCCT's solid is read into the kernel, which writes and meshes it by its own
 
-**Gate:** in the kernel's suite `brep::a_box_read_from_json_is_its_closed_form`.
+**Gate:** in the kernel's suite `brep::a_box_read_from_json_is_its_closed_form`,
+`rational::a_surface_of_revolution_is_read_by_the_angle_it_is_turned`,
+`rational::a_ball_handed_over_encloses_its_volume`,
+`rational::a_surface_of_extrusion_is_read_as_its_section`.
 
 **Phase 1 (OCCT's shape, our files):** `SOLVENT_WRITER=rust` reads OCCT's solid into `brep`
 (`backend/dump.cpp` → `Session::brep_json` → `brep::json::read`; uses ordered by vertex and
 parameters since OCCT's wire explorer misreads a closed edge) and writes STEP/STL by ours.
+**Nothing is converted whose parameter the conversion changes**: a surface of revolution is handed
+over as its meridian turned, one of extrusion as its section, and a conic in a face's parameters as
+that conic, since a net or a spline made of one runs in a rational parameter, not the angle its edge
+runs in. A pole's degenerate edge is read as the line it is in the face's parameters, which is what
+the measures weigh there. `brep_oracle.rs` reads every body OCCT builds back so, to OCCT's volume.
 
 ## Phases 3-5: an admitted swept body is built by `brep::sweep` without OCCT, the same file native and wasm
 

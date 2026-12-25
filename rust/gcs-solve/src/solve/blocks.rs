@@ -20,6 +20,9 @@ use super::{reads_pose, SolveOpts, SolveResult};
 /// whole-system polish does from there, with a norm the whole vector's size behind its `xtol`.
 const BLOCK_XTOL: f64 = 1e-15;
 
+/// Where a pass ended: the pose, its result, and its largest residual relative to its row's units.
+pub(super) type Pose = (Vec<f64>, SolveResult, f64);
+
 impl System {
     /// The block-triangular rescue of a whole-system DogLeg that did not settle: the block pass
     /// and its polish, tried from one start after another, each kept only if it clears its own
@@ -34,6 +37,9 @@ impl System {
     ///   gradient stop above the tolerance) says the stop is in a basin with no solution in it,
     ///   so it is tried from the start, kept if it settles.
     ///
+    /// **A failure** the pass leaves is tried from the start a part at a time
+    /// (`parts_then_polish`): `parted` is what that came to, where it was tried already.
+    ///
     /// Nothing clearing its bar, the first pass that settled is kept; nothing settling, the
     /// DogLeg's own pose, status and success stand bit for bit — a failing document's pose is
     /// what the diagnosis reads.  Whether `self`'s x is still `z`'s is the answer: true exactly
@@ -46,10 +52,14 @@ impl System {
         res: &mut SolveResult,
         rel: &mut f64,
         opts: &SolveOpts,
+        parted: Option<Pose>,
     ) -> bool {
         type Bar = fn(&SolveResult) -> bool;
         let stop = z.clone();
-        let tries: Vec<(&[f64], Bar)> = if res.success {
+        // with fewer than two blocks the pass would be this DogLeg again, from the same start
+        let tries: Vec<(&[f64], Bar)> = if self.block_order().blocks.len() < 2 {
+            Vec::new()
+        } else if res.success {
             vec![(&stop[..], |r| r.settled() && r.status == 0), (z0, SolveResult::settled)]
         } else {
             vec![(z0, |r| r.success)]
@@ -64,10 +74,115 @@ impl System {
             }
             passes.push((zb, rb, relb));
         }
+        if !res.success {
+            let again = parted.is_none();
+            let parted = parted.or_else(|| {
+                let mut zp = z0.to_vec();
+                self.parts_then_polish(sk, &mut zp, opts).map(|(rp, relp)| (zp, rp, relp))
+            });
+            if let Some(pose) = parted.filter(|(_, rp, _)| rp.success) {
+                (*z, *res, *rel) = pose;
+                return again;
+            }
+        }
         if let Some(pass) = passes.into_iter().find(|(_, rb, _)| rb.settled()) {
             (*z, *res, *rel) = pass;
         }
         false
+    }
+
+    /// **Each part of the drawing minimised as it is alone**, then the whole-system DogLeg from
+    /// there; `None` where the drawing is one part.  Parts are the connected components of the
+    /// equations and their unknowns once what the seeds settle (`settled_at`) is held: an instance's
+    /// frame stands where it is drawn from the start and everything in the instance reads it, so
+    /// two pipes through a hull and the hull's own drawing are tied by their frame's origin alone.
+    /// Minimised together they share one trust region, which steps each no further than the worst
+    /// allows, and come to no root inside the iteration limit where each does by itself.  A part
+    /// that comes to none so is taken block by block from where it was drawn, as a drawing that
+    /// is it alone would be, and minimised from there; one that still comes to none leaves the
+    /// others theirs.
+    pub(super) fn parts_then_polish(&mut self, sk: &Sketch, z: &mut [f64], opts: &SolveOpts)
+        -> Option<(SolveResult, f64)> {
+        let (adj, _) = self.structure();
+        let hard = self.hard_rows();
+        let (held, met) = self.settled_at(z, opts, &adj, &hard);
+        let left: Vec<usize> = (0..adj.len()).filter(|&r| !met[hard[r]]).collect();
+        let reads: Vec<Vec<usize>> = left.iter()
+            .map(|&r| adj[r].iter().copied().filter(|&c| !held[c]).collect()).collect();
+        let of = crate::graph::bipartite_components(&reads, self.n_free);
+        let mut parts: Vec<(Vec<(usize, usize)>, Vec<usize>)> = vec![Default::default(); of.count];
+        for (&r, &k) in left.iter().zip(&of.comp_row) {
+            parts[k].0.push(self.instance_of(hard[r]));
+        }
+        for (c, &k) in of.comp_col.iter().enumerate() {
+            parts[k].1.push(c);
+        }
+        parts.retain(|(instances, cols)| !instances.is_empty() && cols.first().is_some_and(|&c| !held[c]));
+        if parts.len() < 2 {
+            return None;
+        }
+        let (order, compiled) = (self.block_order(), self.framed_consts(sk));
+        let mut pass = Pass::new(sk);
+        pass.solved.extend((0..self.n_free).filter(|&c| held[c]));
+        for (instances, cols) in parts {
+            let sub = self.subset(&instances, &cols);
+            let start: Vec<f64> = cols.iter().map(|&c| z[c]).collect();
+            let (ok, info) = self.solve_block(&sub, z, &start, opts);
+            (pass.nfev, pass.njev) = (pass.nfev + info.nfev, pass.njev + info.njev);
+            if !ok {
+                for (&c, &v) in cols.iter().zip(&start) {
+                    z[c] = v;
+                }
+                for b in order.blocks.iter().filter(|b| cols.binary_search(&b.cols[0]).is_ok()) {
+                    if !self.pass_or_torn(sk, &mut pass, z, b, opts) {
+                        break;
+                    }
+                    pass.solved.extend(b.cols.iter().copied());
+                }
+                let from: Vec<f64> = cols.iter().map(|&c| z[c]).collect();
+                let (_, info) = self.solve_block(&sub, z, &from, opts);
+                (pass.nfev, pass.njev) = (pass.nfev + info.nfev, pass.njev + info.njev);
+            }
+            pass.solved.extend(cols);
+        }
+        for (b, consts) in self.blocks.iter_mut().zip(compiled) {
+            b.consts = consts;
+        }
+        let (mut res, rel) = self.minimise(z, Method::DogLeg, opts);
+        res.method = "parts".into();
+        (res.nfev, res.njev) = (res.nfev + pass.nfev, res.njev + pass.njev);
+        Some((res, rel))
+    }
+
+    /// The compiled constants, where some are read off the pose and a pass reads them again.
+    fn framed_consts(&self, sk: &Sketch) -> Vec<Vec<f64>> {
+        if !reads_pose(sk) {
+            return Vec::new();
+        }
+        self.blocks.iter().map(|b| b.consts.clone()).collect()
+    }
+
+    /// What `z` settles already: the free columns of the blocks, in solve order, whose rows are met
+    /// at `z` and read no column but their own and those settled before them; and those rows, of
+    /// the full residual vector.  `adj` is the system's `structure`, `hard` its `hard_rows`.
+    fn settled_at(&mut self, z: &[f64], opts: &SolveOpts, adj: &[Vec<usize>], hard: &[usize])
+        -> (Vec<bool>, Vec<bool>) {
+        let order = self.block_order();
+        let r = self.residuals(z);
+        let (mut held, mut met) = (vec![false; self.n_free], vec![false; r.len()]);
+        let mut reads: Vec<&[usize]> = vec![&[]; r.len()];
+        for (cs, &row) in adj.iter().zip(hard) {
+            reads[row] = cs;
+        }
+        let over = order.over_order.iter().map(|(rows, cols)| (rows, cols));
+        for (rows, cols) in over.chain(order.blocks.iter().map(|b| (&b.rows, &b.cols))) {
+            let own = |c: &usize| held[*c] || cols.binary_search(c).is_ok();
+            if rows.iter().all(|&k| r[k].abs() < opts.acceptance_tol && reads[k].iter().all(own)) {
+                cols.iter().for_each(|&c| held[c] = true);
+                rows.iter().for_each(|&k| met[k] = true);
+            }
+        }
+        (held, met)
     }
 
     /// The block pass from `z`, then the whole-system DogLeg from where it ends — the polish,
@@ -94,42 +209,11 @@ impl System {
             // compiled ones a point it holds on a line turned since is off it by the turn); the
             // compiled ones are put back where it does not, or the polish fails, so a pass not
             // kept leaves the system as it found it
-            let framed = reads_pose(sk);
-            let compiled: Vec<Vec<f64>> = if framed {
-                self.blocks.iter().map(|b| b.consts.clone()).collect()
-            } else {
-                Vec::new()
-            };
-            let mut pass = Pass {
-                framed,
-                bounded: sk.constraints.iter().any(|c| c.bound.is_some() && c.kind.steers())
-                    || !sk.orientations.is_empty(),
-                contacts: holds_contacts(sk),
-                searched: sk.constraints.iter().filter(|c| is_searched(c)).map(|c| c.id)
-                    .collect(),
-                search: None,
-                solved: std::collections::BTreeSet::new(),
-                nfev: 0,
-                njev: 0,
-            };
+            let compiled = self.framed_consts(sk);
+            let mut pass = Pass::new(sk);
             let mut whole = true;
             for b in &order.blocks {
-                // a block finding an unknown number from a contact on an envelope or a meshing is
-                // torn at it first: whole, it can come to a root on another sheet of the envelope
-                // that every word it states allows.  So is one finding it from a row a search
-                // reads (a flank's least area factor, `envelope::regular`): that row reads
-                // nothing until the rest of its block is placed, so whole it comes to no root, and
-                // every start its root is searched from asks the search afresh, far from any
-                // answer it has (#904)
-                let ok = if (pass.contacts || !pass.searched.is_empty())
-                    && self.finds_numbers(sk, &pass.searched, b)
-                {
-                    self.torn(sk, &mut pass, z, b, true, opts)
-                        || self.pass_block(sk, &mut pass, z, b, opts)
-                } else {
-                    self.pass_block(sk, &mut pass, z, b, opts)
-                        || self.torn(sk, &mut pass, z, b, false, opts)
-                };
+                let ok = self.pass_or_torn(sk, &mut pass, z, b, opts);
                 if !ok {
                     whole = false;
                     break;
@@ -157,6 +241,28 @@ impl System {
             res.njev += njev;
         }
         (res, rel)
+    }
+
+    /// One block of the pass (`pass_block`), or torn at its unknown numbers (`torn`) where it
+    /// comes to no root whole.  A block finding an unknown number from a contact on an envelope or
+    /// a meshing is torn at it first: whole, it can come to a root on another sheet of the
+    /// envelope that every word it states allows.  So is one finding it from a row a search reads
+    /// (a flank's least area factor, `envelope::regular`): that row reads nothing until the rest
+    /// of its block is placed, so whole it comes to no root, and every start its root is searched
+    /// from asks the search afresh, far from any answer it has (#904).
+    fn pass_or_torn(
+        &mut self,
+        sk: &Sketch,
+        p: &mut Pass,
+        z: &mut [f64],
+        b: &SolveBlock,
+        opts: &SolveOpts,
+    ) -> bool {
+        if (p.contacts || !p.searched.is_empty()) && self.finds_numbers(sk, &p.searched, b) {
+            self.torn(sk, p, z, b, true, opts) || self.pass_block(sk, p, z, b, opts)
+        } else {
+            self.pass_block(sk, p, z, b, opts) || self.torn(sk, p, z, b, false, opts)
+        }
     }
 
     /// One block of the pass: minimised from where `z` has it, its contacts seeded first where
@@ -233,8 +339,11 @@ impl System {
                 (fine, info) = self.follow_block(&sub, z, &attempt, opts);
             }
             (p.nfev, p.njev) = (p.nfev + info.nfev, p.njev + info.njev);
-            if fine && s.holds(self, z, &decided) {
-                return true;
+            if fine {
+                if s.holds(self, z, &decided) {
+                    return true;
+                }
+                attempts.found(s, self, z);
             }
         }
         for (k, &c) in b.cols.iter().enumerate() {
@@ -407,8 +516,8 @@ impl System {
     /// unknown number it holds.
     fn seeded_numbers(&self, sk: &Sketch, b: &SolveBlock) -> Vec<usize> {
         let col = |q: u32| col_among(&self.col_of, &b.cols, q);
-        let numbers: Vec<(usize, bool)> = sk.free_vars.iter()
-            .filter_map(|(name, &q)| {
+        let numbers: Vec<(usize, bool)> = sk.free_numbers()
+            .filter_map(|(name, q)| {
                 let seeded = sk.declared.get(name).is_some_and(|d| d.seed.is_some());
                 col(q).map(|c| (c, seeded))
             })
@@ -431,7 +540,8 @@ impl System {
     ) -> bool {
         use crate::constraints::Arg;
         let col = |q: u32| col_among(&self.col_of, &b.cols, q).is_some();
-        if !sk.free_vars.values().any(|&q| col(q)) {
+        // (the places among them told apart only where one is held at all)
+        if !sk.free_vars.values().any(|&q| col(q)) || !sk.free_numbers().any(|(_, q)| col(q)) {
             return false;
         }
         sk.constraints.iter().any(|c| {
@@ -762,6 +872,23 @@ struct Pass {
     njev: i32,
 }
 
+impl Pass {
+    /// A pass over `sk`, nothing solved yet.
+    fn new(sk: &Sketch) -> Pass {
+        Pass {
+            framed: reads_pose(sk),
+            bounded: sk.constraints.iter().any(|c| c.bound.is_some() && c.kind.steers())
+                || !sk.orientations.is_empty(),
+            contacts: holds_contacts(sk),
+            searched: sk.constraints.iter().filter(|c| is_searched(c)).map(|c| c.id).collect(),
+            search: None,
+            solved: std::collections::BTreeSet::new(),
+            nfev: 0,
+            njev: 0,
+        }
+    }
+}
+
 /// How many unknowns a block is torn at, at most (`System::torn`).
 const TEAR_MAX: usize = 2;
 /// How many Newton steps a torn block's unknowns take, at most.
@@ -849,6 +976,11 @@ impl TrustRegion for Path<'_> {
 /// How many starts a block's root search scatters its points from (`Search::attempts`), after
 /// the crossings: enough that one lands in each basin a block of a few points has.
 const RESTARTS: usize = 48;
+/// How many of the roots a bound refuses the search crosses on from (`Attempts::found`): a block
+/// that leaves a freedom comes to another at every start.
+const ROOTS: usize = 8;
+/// How near two roots of a block are one, in world length (a column's units).
+const SAME_ROOT: f64 = 1e-6;
 
 /// **A block's root, as the words say it** (§9.6, #217): what the block pass reads to choose among
 /// a block's roots.  Every bound and every orientation the document states (#904 A13), by the
@@ -880,11 +1012,10 @@ impl Search {
             c.dedup();
             c
         };
-        // a stated orientation reads its triangle's three points where they stand in their plane
+        // a stated orientation reads its triangle's three points where they stand in its plane
         let turns = sk.orientations.keys().filter_map(|k| {
             let t = super::orientation_triangle(sk, k)?;
-            let read = t.into_iter().flat_map(|p| [sk.points[p].x, sk.points[p].y]).collect();
-            Some((Choice::Orientation(k.clone()), cols(read)))
+            Some((Choice::Orientation(k.clone()), cols(super::orientations::params(sk, t))))
         });
         let bounds = sk.constraints.iter().enumerate()
             .filter(|(_, c)| c.bound.is_some() && c.kind.steers())
@@ -1002,6 +1133,14 @@ impl Search {
         b.cols.iter().map(|&c| value(c)).collect()
     }
 
+    /// Each of `decided` the pose `x` breaks, with where its point aims.
+    fn broken(&mut self, x: &[f64], decided: &[Choice]) -> Vec<(Choice, f64)> {
+        self.sk.set_x(x);
+        let tol = bound_tol(&self.sk);
+        decided.iter()
+            .filter_map(|c| Some((c.clone(), c.aim(&self.sk, tol, &self.free)?))).collect()
+    }
+
     /// Where block `b` may start again, its own start (`start`, with `z` the block's solution)
     /// having come to no root or to one a bound it decides refuses: carried across each such bound
     /// from its solution and from its start, then scattered — each made only when the one before
@@ -1021,18 +1160,11 @@ impl Search {
         let x_start = sys.full_x(&from_start);
         let x_solved = sys.full_x(z);
         // across each bound and stated orientation the solution breaks
-        self.sk.set_x(&x_solved);
-        let free = &self.free;
-        let breaks = |sk: &Sketch| -> Vec<(Choice, f64)> {
-            let tol = bound_tol(sk);
-            decided.iter().filter_map(|c| Some((c.clone(), c.aim(sk, tol, free)?))).collect()
-        };
-        let broken = breaks(&self.sk);
+        let broken = self.broken(&x_solved, decided);
         // and across each the start breaks that the solution does not: a block whose own start
         // came to no root at all leaves no broken bound at its solution to carry it across
-        self.sk.set_x(&x_start);
         let started: Vec<(Choice, f64)> =
-            breaks(&self.sk).into_iter()
+            self.broken(&x_start, decided).into_iter()
                 .filter(|(c, _)| !broken.iter().any(|(b, _)| b == c)).collect();
         let own = |c: &usize| b.cols.binary_search(c).is_ok();
         let moving: Vec<usize> =
@@ -1048,6 +1180,9 @@ impl Search {
             moving,
             turning,
             crossing: 0,
+            decided: decided.to_vec(),
+            roots: Vec::new(),
+            onward: std::collections::VecDeque::new(),
             mirrored: None,
             scatter: None,
             restart: 0,
@@ -1057,9 +1192,11 @@ impl Search {
 
 /// The starts a block's root is searched from (`Search::attempts`), in order: each bound the
 /// block's solution breaks crossed from the solution, then from its start — each crossing
-/// followed by the block mirrored across the plane its point was carried through — and then
-/// `RESTARTS` starts scattered about what the blocks before it placed.  Made one at a time, off
-/// the poses taken where the search began, so a root found early costs none of the rest.
+/// followed by the block mirrored across the plane its point was carried through — then each bound
+/// a root found on the way breaks crossed from that root (`Attempts::found`), and then `RESTARTS`
+/// starts scattered about what the blocks before it placed, the roots they come to crossed from in
+/// their turn.  Made one at a time, off the poses taken where the search began and the roots it
+/// has come to, so a root found early costs none of the rest.
 struct Attempts<'b> {
     b: &'b SolveBlock,
     x_start: Vec<f64>,
@@ -1074,6 +1211,12 @@ struct Attempts<'b> {
     /// The next crossing: the solution's for each broken bound, then the start's, then the start's
     /// for each bound only the start breaks.
     crossing: usize,
+    /// The bounds and stated orientations the block decides.
+    decided: Vec<Choice>,
+    /// The roots come to that a bound refuses, as the block's columns, at most `ROOTS`.
+    roots: Vec<Vec<f64>>,
+    /// The crossings from those roots still to be tried: the pose, the bound and where it aims.
+    onward: std::collections::VecDeque<(Vec<f64>, Choice, f64)>,
     /// The block mirrored, made with the crossing before it and tried after it.
     mirrored: Option<Vec<f64>>,
     /// The scattered starts' centre and size, once read: `None` before, `Some(None)` where the
@@ -1084,6 +1227,24 @@ struct Attempts<'b> {
 }
 
 impl Attempts<'_> {
+    /// **A root a bound refuses is a place to cross from**: `z` holds one the last start came to.
+    /// Two bounds a block decides choose one root of four, and crossing one of them can come to
+    /// the root that breaks the other alone — next to the one wanted, where that is a side of a
+    /// hair's offset, and as good as never reached from a start scattered at the drawing's size.
+    /// So each bound it breaks is crossed from there too, once for each root.
+    fn found(&mut self, s: &mut Search, sys: &System, z: &[f64]) {
+        let at: Vec<f64> = self.b.cols.iter().map(|&c| z[c]).collect();
+        let same = |r: &Vec<f64>| r.iter().zip(&at).all(|(a, b)| (a - b).abs() <= SAME_ROOT);
+        if self.roots.len() >= ROOTS || self.roots.iter().any(same) {
+            return;
+        }
+        self.roots.push(at);
+        let x = sys.full_x(z);
+        for (choice, aim) in s.broken(&x, &self.decided) {
+            self.onward.push_back((x.clone(), choice, aim));
+        }
+    }
+
     /// The next start, or `None` where every one has been tried; `solved` the columns the blocks
     /// before placed.
     fn next(
@@ -1097,22 +1258,28 @@ impl Attempts<'_> {
             return Some(m);
         }
         let n = self.broken.len();
-        while self.crossing < 2 * n + self.started.len() {
-            let x = if self.crossing < n { &self.x_solved } else { &self.x_start };
-            let (choice, aim) = if self.crossing < 2 * n {
-                self.broken[self.crossing % n].clone()
+        loop {
+            let (x, choice, aim) = if self.crossing < 2 * n + self.started.len() {
+                let x = if self.crossing < n { &self.x_solved } else { &self.x_start };
+                let (choice, aim) = if self.crossing < 2 * n {
+                    self.broken[self.crossing % n].clone()
+                } else {
+                    self.started[self.crossing - 2 * n].clone()
+                };
+                self.crossing += 1;
+                (x.clone(), choice, aim)
             } else {
-                self.started[self.crossing - 2 * n].clone()
+                let Some(onward) = self.onward.pop_front() else { break };
+                onward
             };
-            self.crossing += 1;
-            s.sk.set_x(x);
+            s.sk.set_x(&x);
             let before: Vec<[f64; 3]> =
                 self.moving.iter().map(|&p| s.sk.world_point(p)).collect();
             let Some(q) = choice.across(&mut s.sk, aim, &s.free) else { continue };
             let crossed = s.block_of(sys, b);
             // and the block mirrored across the plane the point was carried through: the other
             // hand of what it is, where the point alone comes back to where it was
-            self.mirrored = self.mirror(s, sys, x, q, &before);
+            self.mirrored = self.mirror(s, sys, &x, q, &before);
             return Some(crossed);
         }
         // scattered: its points about what the blocks before it placed, at that size

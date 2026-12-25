@@ -204,12 +204,11 @@ fn a_run_along_one_edge() {
 /// so the block loses `r²(1 − π/4)` along its 40.
 const ROUND: &str = "A round(r) B := {\n\
     repeat a in A {\n\
-      repeat b in B {\n\
-        when b != a {\n\
-          run := Run(a, b, r: r)\n\
-          taken := solid(run)\n\
-          taken cut A.body\n\
-        }\n\
+      others := { b | b in B.faces; b != a }\n\
+      repeat b in others {\n\
+        run := Run(a, b, r: r)\n\
+        taken := solid(run)\n\
+        taken cut A.body\n\
       }\n\
     }\n}\n";
 
@@ -233,12 +232,11 @@ fn a_word_rounds_an_edge() {
 fn a_word_makes_a_relief() {
     let word = "A relieved(d) B := {\n\
                   repeat a in A {\n\
-                    repeat b in B {\n\
-                      when b != a {\n\
+                    others := { b | b in B.faces; b != a }\n\
+                    repeat b in others {\n\
                         groove := { p | p distance(<= d) a; p distance(<= d) b; p in a.side; p in b.side }\n\
                         relief := solid(groove)\n\
                         relief cut A.body\n\
-                      }\n\
                     }\n\
                   }\n\
                 }\n";
@@ -279,7 +277,7 @@ fn a_sketch_on_a_face_leaves_a_regions_reading_of_it() {
 #[test]
 fn a_cycle_over_a_solids_faces_has_no_order_to_close() {
     let src = format!("{BLOCK}cycle a in block {{\n  a round(r: 1mm) block.near\n}}\n");
-    let e = gcs_core::program::elaborate(&crate::common::parse_legacy(&src).0);
+    let e = gcs_core::program::elaborate(&crate::common::parse(&src).0);
     let said: Vec<_> = e.errors().map(|d| d.message.clone()).collect();
     assert!(said.iter().any(|m| m.contains("`block` is a solid, and its faces stand in no order")
         && m.contains("`repeat a in block`")), "{said:?}");

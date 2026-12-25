@@ -150,6 +150,50 @@ fn a_solid_is_resized_in_place_and_the_file_is_otherwise_untouched() {
     assert!(edit::set_sweep(&e, &e.program, block, &bad).refused.is_some_and(|m| m.contains("not both")));
 }
 
+/// **One end alone** (#162 F6): `to:` given by itself moves that end and leaves the other as it is
+/// written, an expression and a draft included; the end a press asks for is the nearer one.
+#[test]
+fn one_end_of_a_prism_is_moved_and_the_other_keeps_its_text() {
+    use gcs_core::model::End;
+    use gcs_core::overview::workspace::prism_end_at;
+    let src = DRAWN.replace("from: -5, to: 0", "from: -5 - 3, to: 2");
+    let mut e = build(&src);
+    let block = e.map.ent_named("block").unwrap().i();
+    let one = |from: Option<&str>, to: Option<&str>| SolidSweep {
+        from: from.map(String::from), to: to.map(String::from), ..Default::default()
+    };
+    for (how, said, thick) in [(one(None, Some("6")), "from: -5 - 3, to: 6", 14.0),
+                               (one(Some("-1"), None), "from: -1, to: 2", 3.0)] {
+        let out = edit::set_sweep(&e, &e.program, block, &how);
+        assert_eq!(out.refused, None, "{said}");
+        assert!(out.text.contains(&format!("{said}))")), "{}", out.text);
+        assert!(near(volume(&build(&out.text), "block"), 2400.0 * thick, 1e-9), "{said}");
+    }
+    // an end past the other or on it is refused, never written: no solid is between them.  So is
+    // a thickness of nothing, or of less
+    for (how, why) in [(one(None, Some("-20")), "write the lesser ordinate"),
+                       (one(None, Some("-8")), "swept nowhere"),
+                       (SolidSweep::thick(Way::Front, "-3"), "write the lesser ordinate"),
+                       (SolidSweep::thick(Way::Front, "0"), "swept nowhere")] {
+        let out = edit::set_sweep(&e, &e.program, block, &how);
+        assert!(out.refused.as_ref().is_some_and(|m| m.contains(why)), "{why}: {:?}", out.refused);
+    }
+    // the front's normal is −y
+    let at = |y: f64| prism_end_at(&e.sketch, block, [30.0, y, 20.0]);
+    assert_eq!((at(-2.0), at(8.0), at(-1.0), at(4.0)),
+               (Some(End::To), Some(End::From), Some(End::To), Some(End::From)));
+    let proj = Projection::new(&e.sketch, 0.6, 0.5);
+    let ends = extrude_handle(&e.sketch, &proj, block).unwrap().ends;
+    assert_eq!((ends[0].0, ends[1].0), (-8.0, 2.0));
+    // previewed, never onto the other end or past it
+    assert!(e.sketch.set_prism_end(block, End::To, 6.0));
+    assert!(near(volume(&e, "block"), 2400.0 * 14.0, 1e-9));
+    for at in [-8.0, -20.0, f64::NAN] {
+        assert!(!e.sketch.set_prism_end(block, End::To, at), "{at}");
+    }
+    assert!(near(volume(&e, "block"), 2400.0 * 14.0, 1e-9));
+}
+
 #[test]
 fn a_prism_previews_a_new_extent_before_the_source_says_it() {
     let mut e = build(DRAWN);

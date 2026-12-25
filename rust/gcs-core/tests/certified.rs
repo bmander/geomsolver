@@ -1,4 +1,4 @@
-//! **How far a claim that holds can be out, proved** (spec §9.7 [0.274], #61 §1).
+//! **How far a claim that holds can be out, proved** (spec §9.7 [0.347], #61 §1).
 //!
 //! Two halves.  A kernel's rows over intervals enclose what they are over floats, value and
 //! derivative, wherever its columns stand in the box — or say they cannot tell (`enclosure`).  And
@@ -87,7 +87,7 @@ fn an_enclosure_holds_what_the_kernel_reads() {
         assert!(told > 1000, "{} is told {told} times", kn.name);
         kernels += 1;
     }
-    assert_eq!(kernels, 89);
+    assert_eq!(kernels, 97);
 }
 
 /// The kernels a claim cannot be certified through, by name: a new one is written over `Row` or

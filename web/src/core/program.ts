@@ -119,6 +119,16 @@ export interface Clip {
   left: number;
 }
 
+/** One use of a set: the set as a statement names it (`boundary(k)`) or, with no name, as it was
+ *  written there; the name in that (`k`), or null; and where the document makes the set and where it
+ *  states the use, null where a module does. */
+export interface SetUse {
+  set: string;
+  name: string | null;
+  made: SourceSpan | null;
+  at: SourceSpan | null;
+}
+
 /** A proposed new source.  Nothing has happened yet: `text` is what the document would say. */
 export interface Edit {
   text: string;
@@ -423,6 +433,17 @@ export class Document {
     return takeJson<Wire[]>(core().gcs_elab_outline_json(this.h, this.sketch.handle)).map(row);
   }
 
+  /** **The sets the drawing puts points on** (`gcs_elab_sets_json`), one per use, in the order a
+   *  scene's items and a pick count them by, each span brought onto the string. */
+  sets(): SetUse[] {
+    type Wire = { set: string; name?: string; made?: [number, number]; at?: [number, number] };
+    const at = new Offsets(this.text);
+    const span = (s?: [number, number]) => s && { lo: at.at(s[0]), hi: at.at(s[1]) };
+    return takeJson<Wire[]>(core().gcs_elab_sets_json(this.h, this.sketch.handle)).map((w) => ({
+      set: w.set, name: w.name ?? null, made: span(w.made) ?? null, at: span(w.at) ?? null,
+    }));
+  }
+
   /** **Each object's colour** (#676, #677): its part's — the drawing's `fill` where `drawing`
    *  (the `.svd` beside the model, the bundle it reads in and the model's path there) names one,
    *  else the palette's, the same for every placement of a part and across a reload and a
@@ -594,7 +615,8 @@ export class Document {
 
   /** Rewrite how solid `solid` (its index) is swept, over the same face: an extrusion's
    *  thickness the way it runs (`{ way, thick }`, the core writing `depth:` or `from:`/`to:`), or
-   *  a sweep outright. */
+   *  a sweep outright — one end alone (`{ to }`) moving that end of a prism and keeping the other
+   *  as written. */
   setSweep(solid: number, spec: SweepSpec | { way: Way; thick: string }): Edit {
     return edit(withJson(spec, (p, n) => core().gcs_elab_set_sweep(this.h, solid, p, n)));
   }

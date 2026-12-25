@@ -45,7 +45,7 @@ use crate::graph::dulmage_mendelsohn;
 use crate::json::{self, Json};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
 use crate::program::{Code, Diag, Elaborated, Instanced, Site};
-use crate::syntax::StmtId;
+use crate::syntax::{Stmt, StmtId};
 use crate::system::System;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -81,27 +81,22 @@ fn instances<'e>(e: &'e Elaborated, sk: &Sketch) -> Option<(World, Vec<Read<'e>>
         let comp = &prog.components[inst.comp];
         let s = split(&e.map, sk, &world, inst);
         let rows: BTreeSet<u32> = s.kept.iter().copied()
-            .filter(|id| by_id.get(id).is_some_and(|c| c.acts()))
+            .filter(|id| by_id.get(id).is_some_and(|c| c.acts() && c.rows_in(sk) > 0))
             .collect();
         let formals: BTreeSet<String> =
             comp.formals.iter().map(|f| format!("{}{}", inst.prefix, f.name.text)).collect();
         let mut own = s.own;
         let mut unbound = BTreeSet::new();
-        for (k, &p) in sk.free_vars.range(inst.prefix.clone()..)
-            .take_while(|(k, _)| k.starts_with(&inst.prefix)) {
-            match formals.contains(k) {
-                true => unbound.insert(p),
-                false => own.insert(p),
-            };
-        }
         // a place its contact shares with others by a name (`t == s`) is the name's: a formal the
         // call left unbound, or a number it was given, and no more its own for a contact owning it
-        for (k, s) in &sk.shared {
+        for (k, &p) in &sk.free_vars {
             if formals.contains(k) {
-                own.remove(&s.param);
-                unbound.insert(s.param);
-            } else if !k.starts_with(&inst.prefix) {
-                own.remove(&s.param);
+                own.remove(&p);
+                unbound.insert(p);
+            } else if k.starts_with(&inst.prefix) {
+                own.insert(p);
+            } else {
+                own.remove(&p);
             }
         }
         let inputs = rows.iter().filter_map(|id| by_id.get(id))
@@ -123,7 +118,38 @@ fn drawn(e: &Elaborated) -> impl Iterator<Item = &Instanced> {
 
 /// What the document calls entity `r`.
 fn ent_name(e: &Elaborated, r: EntRef) -> String {
-    e.map.name_of(r).cloned().unwrap_or_else(|| entity_name(r))
+    e.map.said(r).unwrap_or_else(|| entity_name(r))
+}
+
+/// The constraints whose last row is the language's own, saying again what the statements around
+/// it take for granted: a row of the definition's only where they leave open what it finds.
+///
+/// - A control point of a sheet's curve (`side at v`) drawn in a plane: three rows on a point's
+///   two unknowns, the third saying that the sheet's curve there lies in the plane it is drawn
+///   in, which the solve judges — and which finds the number the sheet is read at, where that is
+///   unknown.
+/// - A placed instance's frame held square (`Chart::square`), its normal with its axes: two of
+///   them stated along two directions square already (`part.std.top aligned std.top`) are four
+///   rows for a turn of three numbers, as a plane's own are; one axis and an angle leave the row
+///   that finds the other.
+fn standing_over(e: &Elaborated) -> BTreeSet<u32> {
+    let sk = &e.sketch;
+    // the axes of each frame held square, two and two
+    let square: BTreeSet<(u32, u32)> = sk.frames.iter().filter_map(|f| f.chart.as_ref())
+        .filter(|f| f.square)
+        .flat_map(|f| {
+            let axes: Vec<u32> = [f.u, f.v].into_iter().chain(f.normal).collect();
+            axes.iter().flat_map(|&a| axes.iter().map(move |&b| (a, b))).collect::<Vec<_>>()
+        })
+        .collect();
+    sk.constraints.iter().filter(|c| match e.map.site_of_constraint(c.id) {
+        None => matches!(c.entities()[..], [a, b] if a.kind == EntKind::Axis
+            && b.kind == EntKind::Axis && square.contains(&(a.idx, b.idx))),
+        Some(site) => crate::program::on_rail(c.kind)
+            && c.entities().iter().any(|x| x.kind == EntKind::Point
+                && sk.plane_of(x.i()).is_some())
+            && e.program.stmt(site.stmt).is_some_and(Stmt::reads_at),
+    }).map(|c| c.id).collect()
 }
 
 /// The entity that owns parameter `p`, by the document's name, or the free variable it is.
@@ -131,8 +157,7 @@ fn owner_name(e: &Elaborated, sk: &Sketch, world: &World, p: u32) -> Option<Stri
     if let Some(&r) = world.owner.get(&p) {
         return Some(ent_name(e, r));
     }
-    sk.free_vars.iter().find(|(_, &q)| q == p).map(|(k, _)| k.clone())
-        .or_else(|| sk.shared_name(p).map(str::to_string))
+    sk.unknown_name(p).map(str::to_string)
 }
 
 /// `items` as a list, the first `NAMED` of them and how many more.
@@ -202,6 +227,7 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
     let mut order: Vec<&Read> = read.iter().collect();
     order.sort_by_key(|r| std::cmp::Reverse(r.inst.path.0.len()));
     let mut spent: BTreeSet<usize> = BTreeSet::new();
+    let over_too = standing_over(e);
     for r in order {
         let inst = r.inst;
         let comp = &prog.components[inst.comp];
@@ -218,14 +244,37 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         cols.extend(col_set(&r.unbound).difference(&own_cols));
         let local: BTreeMap<usize, usize> = cols.iter().enumerate().map(|(k, &c)| (c, k)).collect();
         // each row by its index in the document's structure, which names its constraint
-        let row_k: Vec<usize> = r.rows.iter()
-            .flat_map(|id| rows_of.get(id).into_iter().flatten().copied())
+        let mut spare: Vec<usize> = Vec::new();
+        let mut row_k: Vec<usize> = r.rows.iter()
+            .flat_map(|id| {
+                let rows = rows_of.get(id).map_or(&[][..], Vec::as_slice);
+                let over = usize::from(!rows.is_empty() && over_too.contains(id));
+                spare.extend(&rows[rows.len() - over..]);
+                &rows[..rows.len() - over]
+            })
+            .copied()
             .filter(|k| !spent.contains(k))
             .collect();
-        let adj: Vec<Vec<usize>> = row_k.iter()
-            .map(|&k| all[k].iter().filter_map(|c| local.get(c).copied()).collect())
-            .collect();
-        let (unmatched, over, mate_row) = part_structure(sk, &adj, n_own, cols.len());
+        let reads = |k: usize| -> Vec<usize> {
+            all[k].iter().filter_map(|c| local.get(c).copied()).collect()
+        };
+        let mut adj: Vec<Vec<usize>> = row_k.iter().map(|&k| reads(k)).collect();
+        let (mut unmatched, mut over, mut mate_row) =
+            part_structure(sk, &adj, n_own, cols.len());
+        // what the statements leave open takes one of those rows for it
+        for k in spare {
+            if unmatched.is_empty() {
+                break;
+            }
+            adj.push(reads(k));
+            let with = part_structure(sk, &adj, n_own, cols.len());
+            if with.0.len() < unmatched.len() {
+                (unmatched, over, mate_row) = with;
+                row_k.push(k);
+            } else {
+                adj.pop();
+            }
+        }
         let mut fused: Vec<u32> = Vec::new();
         for (k, cols) in adj.iter().enumerate() {
             if mate_row[k] < 0 {
@@ -261,7 +310,7 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         // `x.normal.u`), and a row the language built for a declaration (an axis's unit row, a
         // point's lift) at that declaration, where no statement written is among them
         let named = |x: EntRef| map.name_of(x)
-            .map(|n| n.strip_prefix(inst.prefix.as_str()).unwrap_or(n).to_string())
+            .and_then(|n| crate::vocab::said_path(n.strip_prefix(inst.prefix.as_str()).unwrap_or(n)))
             .or_else(|| datums.get_or_init(|| map.keys()
                 .filter_map(|(k, x)| {
                     crate::flatten::frame_datum(k).map(|(_, d)| (x, format!("std.{d}")))
@@ -428,11 +477,12 @@ fn read_parts(e: &Elaborated, sk: &Sketch, d: &Diagnosis, settled: bool) -> Read
     let Some((world, read)) = instances(e, sk) else { return Reading::default() };
     let mut out = Reading { instances: read.len(), ..Reading::default() };
     out.definitions = read.iter().map(|r| r.inst.comp).collect::<BTreeSet<_>>().len();
-    let name_of = |r: EntRef| e.map.name_of(r).cloned();
+    let name_of = |r: EntRef| e.map.said(r);
     let text = |id: u32| {
         sk.constraint(id).map(|c| format!("`{}`", crate::io::describe_with(c, &name_of)))
     };
-    let label = |r: &Read| format!("part `{}` (`{}`)", r.inst.prefix.trim_end_matches('.'),
+    let label = |r: &Read| format!("part `{}` (`{}`)",
+        crate::vocab::public_path(r.inst.prefix.trim_end_matches('.')),
         prog.component_id(r.inst.comp));
     let inputs = |r: &Read| -> Vec<String> {
         let mut names: Vec<String> = Vec::new();

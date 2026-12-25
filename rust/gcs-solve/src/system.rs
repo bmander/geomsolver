@@ -935,15 +935,29 @@ impl System {
         // the diagnosis judges it by stacking its rows onto a compiled system (`conditioned_with`)
         // rather than by compiling a system that has them.
         let spans = crate::curve::contact_spans(sk);
+        let rows = sk.rows_by();
         let mut by_kernel: BTreeMap<KernelKey, Vec<usize>> = BTreeMap::new();
         for (i, c) in sk.constraints.iter().enumerate() {
             // a constraint with no rows here compiles none: an energy's are carried once, by the
-            // constraint leading its group (#121)
+            // constraint leading its group (#121), an axis's foot only where it is placed (#87)
             // — nor a claim or a bound, which state no row at all (§9.6, §9.7)
-            if !c.states_rows() || c.rows_in(sk) == 0 {
+            if !c.states_rows() || rows(c) == 0 {
                 continue;
             }
             by_kernel.entry(c.kernel_key(sk)).or_default().push(i);
+        }
+        // the axes' feet in the order the drawing first says where each is, so the rows of one
+        // document stand in one order however it was built or read
+        for feet in by_kernel.values_mut()
+            .filter(|l| sk.constraints[l[0]].kind == crate::constraints::CKind::AxisFoot)
+        {
+            let mut first = vec![usize::MAX; sk.axes.len()];
+            for (i, c) in sk.constraints.iter().enumerate() {
+                for r in c.axes_placed_by() {
+                    first[r] = first[r].min(i);
+                }
+            }
+            feet.sort_by_key(|&i| first[sk.constraints[i].args[0].ent().i()]);
         }
         let table: Vec<Kernel> = by_kernel.keys().map(|&k| build_kernel(sk, k)).collect();
         let interior = by_kernel.keys().map(|k| matches!(k, KernelKey::Interior { .. })).collect();

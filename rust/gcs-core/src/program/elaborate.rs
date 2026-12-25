@@ -18,7 +18,6 @@ use crate::expr;
 use crate::flatten::{Directions, Expansion, Listed, Named};
 use crate::ir::{Operation as StmtKind, Statement};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
-use crate::style::Presented;
 use crate::syntax::{Program, StmtId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -35,6 +34,10 @@ pub(super) struct Elab<'p> {
     pub(super) map: SourceMap,
     pub(super) diags: Vec<Diag>,
     pub(super) duals: BTreeMap<String, usize>,
+    /// Each use of a set that puts a point on it, by the key the flattener gave it, into
+    /// `Sketch::set_uses` (`set_uses::record`), and what the relation being stated came to.
+    pub(super) set_uses: BTreeMap<String, usize>,
+    pub(super) came_to: super::set_uses::CameTo,
     pub(super) gauges: Gauges,
     pub(super) probes: Probes,
     /// Each `claim { … }` block (#460), by its id and the path of the copy it was written in,
@@ -42,6 +45,9 @@ pub(super) struct Elab<'p> {
     pub(super) witnesses: BTreeMap<(StmtId, Vec<crate::ir::PathStep>), u32>,
     /// The planes placed in this `elaborate`'s passes, by what they were placed from.
     pub(super) placing: &'p views::PlaceMemo,
+    /// The contacts with a spline whose place along it nothing wrote, each sought where the curve
+    /// passed nearest its point as it was stated (`entities::sheet_seeds`).
+    pub(super) sought: BTreeSet<u32>,
     /// The sweep of each claim over measurements a `claim over` holds (#74), by its place in
     /// `Expansion::measured_claims`.
     pub(super) swept: Vec<(u32, crate::model::Sweep)>,
@@ -105,10 +111,13 @@ pub(super) fn elaborate_in(
         map: SourceMap::default(),
         diags: Vec::new(),
         duals: BTreeMap::new(),
+        set_uses: BTreeMap::new(),
+        came_to: Default::default(),
         gauges: Gauges::default(),
         probes: Probes::default(),
         witnesses: BTreeMap::new(),
         placing,
+        sought: BTreeSet::new(),
         swept: Vec::new(),
     };
     // what the pass before built of its solids, each entry keyed by all it read (#994)
@@ -134,7 +143,7 @@ pub(super) fn elaborate_in(
         crate::ir::Operation::Measured(m) => !m.integrates(),
         _ => false,
     };
-    style_sheet(&mut cx, &body);
+    stray_units(&mut cx, &body);
     let skip = names(&mut cx, &body);
     // nothing stated of what `names` left unmade either (a round it refused, #948)
     let stating: Vec<&Statement> = body.iter().copied()
@@ -167,12 +176,19 @@ pub(super) fn elaborate_in(
     let extruded = prism_sides(&mut cx, &flat);
     let (generated, held_in_space) = held_envelopes(&mut cx, &flat, &planar, &extruded);
     let (after_solids, on_followed) = constraints(&mut cx, &flat, &drawn, &kept_off);
+    stations_beside(&mut cx, &expansion.stations_beside);
     // a plane whose axes the relations just stated hold through one point stands there (#850)
     entities::stood_on_points(&mut cx.sk);
     walked(&mut cx, &flat.body, &deferred, &held);
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
+    // a round at a right turn is drawn from its end
+    super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
+                                    &flat.expansion.instances, &mut cx.diags);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
+    let Elab { sk, map, doc, sought, .. } = &mut cx;
+    entities::sheet_seeds(sk, &held, sought, |c| map.site_of_constraint(c)
+        .and_then(|s| doc.stmt(s.stmt)).is_some_and(crate::syntax::Stmt::reads_at));
     let made = solids_and_surfaces(&mut cx, &flat, named, faces_settled, pose, &generated,
                                    &held_in_space);
     // the solids built to name their faces are the next pass's to start from (#994): handed over
@@ -264,6 +280,7 @@ fn check_text(cx: &mut Elab<'_>) {
     defined_twice(cx.doc, &mut cx.diags);
     words::check(cx.doc, &mut cx.diags);
     crate::flatten::interface_faults(cx.doc, &mut cx.diags);
+    super::lying_points(cx.doc, &mut cx.diags);
 }
 
 /// **Phase 1a: the flattener's expansion**, its diagnostics said and the unknowns the source
@@ -285,8 +302,12 @@ fn expand(
     cx.map.pruned = std::mem::take(&mut expansion.pruned);
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
+    cx.map.every = std::mem::take(&mut expansion.every);
     cx.map.unread = std::mem::take(&mut expansion.unread);
+    cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
+    cx.map.sets = std::mem::take(&mut expansion.sets);
+    cx.map.made_of = std::mem::take(&mut expansion.made_of);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
     cx.map.instances = expansion.instances.iter().filter(|i| !i.drawn || !i.path.is_empty())
@@ -308,11 +329,8 @@ fn expand(
     expansion
 }
 
-/// The style sheet, before anything is built: it says nothing about what the drawing is, so it
-/// is collected once and never consulted again by anything here (spec §14) — and a `unit` the
-/// expansion carried out of a component or a block refused.
-fn style_sheet(cx: &mut Elab<'_>, body: &[&Statement]) {
-    let mut sheet = crate::style::Sheet::new();
+/// A `unit` the expansion carried out of a component or a block, refused.
+fn stray_units(cx: &mut Elab<'_>, body: &[&Statement]) {
     for st in body {
         // a `unit` inside a component or a block is expanded into the flat list and read by
         // nobody — phase 0 takes the root's alone, a component being reusable and a unit being
@@ -329,13 +347,7 @@ fn style_sheet(cx: &mut Elab<'_>, body: &[&Statement]) {
                 ));
             }
         }
-        if let StmtKind::Style(r) = &st.kind {
-            // a class stated twice cascades, later over earlier — the same rule that decides a
-            // conflicting property between two classes on one declaration
-            sheet.entry(r.name.text.clone()).or_default().over(&r.style);
-        }
     }
-    cx.sk.set_sheet(sheet);
 }
 
 /// **Phase 1b: names, in one pre-pass.**  Indices come from declaration order within a kind,
@@ -677,10 +689,14 @@ fn holds(
     cx.diags.extend(views::origins_on_axes(&mut cx.sk, &cx.map));
     views::stand_axes(&mut cx.sk);
     // the images of what is mirrored by name, before a curve over them is asked where it is drawn
-    super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected, &mut cx.diags);
+    let turned = super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected,
+                                           &mut cx.diags);
     entities::splines_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
+    entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
-    entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, &back, &mut cx.diags);
+    entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, [&back, &turned], &mut cx.diags);
+    super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
+                                    &flat.expansion.instances, &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
     entities::drawn_in_planes(&cx.sk, &cx.map, &mut cx.diags);
     entities::axes_along(&mut cx.sk, deferred);
@@ -722,6 +738,8 @@ fn seeds(cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>) -> Rang
 fn prism_sides(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     planes::face_planes(sk, res, &flat.expansion.face_planes, &flat.expansion.face_axes, diags);
+    planes::curve_places(sk, res, &flat.expansion.curve_places);
+    planes::round_sides(sk, res, &flat.expansion.round_sides);
     generated::extruded_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
@@ -782,6 +800,31 @@ fn constraints(
         state(cx, r, st, &mut arrays);
     }
     (later, on_followed)
+}
+
+/// The stations of face families drawn beside them for a use of a side (#243): one whose frame
+/// cannot turn stands by its rows, and one that states how it turns is refused at the use — what
+/// it is at a station is integrated from the family's home, which the drawing's one solve does not.
+fn stations_beside(cx: &mut Elab<'_>, stations: &[crate::flatten::StationBeside]) {
+    for s in stations {
+        let own = format!("{}.", s.station);
+        let (made, beside): (Vec<_>, Vec<_>) =
+            cx.res.of.iter().partition(|(name, _)| name.starts_with(&own));
+        let ents = |of: Vec<(&String, &EntRef)>| of.into_iter().map(|(_, &e)| e).collect();
+        let (made, beside): (BTreeSet<EntRef>, BTreeSet<EntRef>) = (ents(made), ents(beside));
+        let overs: BTreeSet<String> = cx.sk.rates.iter()
+            .filter(|r| r.over.starts_with(&own)).map(|r| r.over.clone()).collect();
+        for over in overs {
+            if let Err(rate) = crate::solid::rated::rest_beside(&mut cx.sk, &over, &made,
+                                                                &beside) {
+                cx.diags.push(Diag::new(Code::E040, s.span, None, crate::flatten::not_beside(
+                    &s.face, &format!("`{}`: its frame turns along its path, and how far it \
+                                       has turned is integrated from where the family stands",
+                                      rate.replace(&own, "")))));
+                break;
+            }
+        }
+    }
 }
 
 /// The points followed along a parameter (`trace(m over t)`) a relation names among its operands.
@@ -974,7 +1017,7 @@ fn solids_and_surfaces(
     // mirrored instance made where its image is (#578)
     super::bound::stamp(sk, res, &flat.expansion.instances, &flat.expansion.rings);
     super::solids::carry_legs(sk);
-    // faces of two solids a `when` asked whether they meet (#961), said where the bodies are known
+    // faces of two solids a set asked whether they meet (#961), said where the bodies are known
     super::solids::across(sk, res, &flat.expansion.across, diags);
     // the faces of the solids a block runs over, named for the next pass (#183 F4)
     // (named again too where its rounds have come to stand in other layers, #879: which faces
@@ -985,6 +1028,9 @@ fn solids_and_surfaces(
         let unnamed = flat.expansion.face_repeats.iter()
             .any(|abs| res.of.get(abs).is_some_and(|e| e.kind == EntKind::Solid));
         map.unfaced = unnamed || !flat.expansion.directions_wanted.is_empty();
+        if !map.unfaced {
+            made_with(&flat.expansion.face_sets, diags);
+        }
         surfaces::surfaces(sk, res, map, body, skip, diags);
         envelopes::envelopes(sk, res, map, body, generated, held, diags);
         return Ok(());
@@ -1010,7 +1056,7 @@ fn solids_and_surfaces(
     let first: BTreeSet<usize> = unnamed.iter().filter(|(abs, ..)| !named.faces.contains_key(abs))
         .filter_map(|(abs, ..)| res.of.get(abs)).map(|e| e.i()).collect();
     unnamed.retain(|(abs, ..)| !res.of.get(abs).is_some_and(|e| stands_on(read, e.i(), &first)));
-    // and each direction a `when` held a face against and was not given (#763), or was before
+    // and each direction a set held a face against and was not given (#763), or was before
     // the faces were cleared to be named at another pose: read with them
     let wanted: BTreeSet<&String> = flat.expansion.directions_wanted.iter().chain(&named.asked)
         .filter(|name| !named.directions.contains_key(*name)).collect();
@@ -1030,7 +1076,7 @@ fn solids_and_surfaces(
         .collect();
     drop(holding);
     let drawn: Directions = wanted.into_iter().filter_map(|name| {
-        Some((name.clone(), super::at_solve::direction(sk, |n| res.of.get(n).copied(), name)?))
+        Some((name.clone(), super::at_solve::drawn(sk, |n| res.of.get(n).copied(), name)?))
     }).collect();
     for (q, v) in was {
         sk.params[q as usize].value = v;
@@ -1038,9 +1084,27 @@ fn solids_and_surfaces(
     if !unnamed.is_empty() || !drawn.is_empty() {
         return Err(Again::Faces(Named { faces: unnamed, directions: drawn, ..Named::default() }));
     }
+    made_with(&flat.expansion.face_sets, diags);
     surfaces::surfaces(sk, res, map, body, skip, diags);
     envelopes::envelopes(sk, res, map, body, generated, held, diags);
     Ok(())
+}
+
+/// **A set of the faces of a solid made with it** (#993): what stands of the sets no pass could make
+/// (`Expansion::face_sets`) once no more faces are to be named, each said once — the solid is made
+/// only once the set is, and its faces are there only once it is made.  Nothing where something else
+/// was refused, which is why the solid is not there.
+fn made_with(waiting: &[crate::flatten::Waiting], diags: &mut Vec<Diag>) {
+    if diags.iter().any(|d| d.severity() == super::Severity::Error) {
+        return;
+    }
+    for w in waiting {
+        if !diags.iter().any(|d| d.span == w.at && d.code == Code::E003) {
+            diags.push(Diag::new(Code::E003, w.at, None, format!(
+                "`{}` is of the faces of `{1}`, and `{1}` is made with it: a set of faces is of a \
+                 solid made without it", w.called, super::public_path(&w.solid))));
+        }
+    }
 }
 
 /// Whether solid `i` reaches one of `these` among its operands, however far down: another body,
@@ -1099,7 +1163,7 @@ fn expressions(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
     // column, and only the expression graph allocates one — when a dimension of the drawing
     // reads it.  One nothing reads would leave the curve a column short
     for (i, cv) in sk.curves.iter().enumerate() {
-        for n in cv.unknowns.iter().filter(|n| !sk.free_vars.contains_key(*n)) {
+        for n in cv.unknowns.iter().filter(|n| sk.free_number(n).is_none()) {
             let site = map.site_of(EntRef::new(EntKind::Curve, i));
             diags.push(Diag::new(
                 Code::E103,
@@ -1124,6 +1188,8 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         }
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
+    super::set_uses::settle(&mut cx);
+    super::set_uses::start_contacts(&mut cx);
 
     // Roles follow creation provenance, including unnamed children. Referenced geometry
     // belongs to its own declaration, even when a construction component borrows it.
@@ -1144,6 +1210,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         roles.witness = roles.witness.map(|k| cx.witness_block(StmtId(k), &path));
         cx.sk.roles.insert(entity, roles);
     }
+    super::mirrors::roles(&mut cx.sk, &cx.res, &flat.expansion.reflected);
     // a claim's witnesses (#460), held while the drawing solves: no row of it reads one
     super::witnessed::hold(&mut cx.sk, &cx.map, &mut cx.diags);
     // a dimension a part's own file draws (`Constraint::elsewhere`): its statement, or an
@@ -1208,6 +1275,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         values: flat.expansion.values.clone(),
         value_claims: flat.expansion.value_claims.clone(),
         measured_claims,
+        face_claims: flat.expansion.face_claims.clone(),
         program: p.clone(), taken: false,
     }
 }

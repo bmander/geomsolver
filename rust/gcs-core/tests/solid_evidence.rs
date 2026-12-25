@@ -119,8 +119,8 @@ fn round_claim(form: &str) -> String {
 }
 
 #[test]
-fn unresolved_predicates_and_spacing_are_independent_of_negative_gaps() {
-    for (form, expected) in [("clear(-100mm)", None), ("clear(1mm)", Some(false))] {
+fn an_unresolved_predicate_is_not_certified_by_its_spacing() {
+    for (form, expected) in [("clear(0mm)", None), ("clear(1mm)", Some(false))] {
         let v = verdict(&round_claim(form));
         assert_eq!(v.holds(), expected);
         let e = v.poses()[0].evaluation().unwrap();
@@ -128,6 +128,8 @@ fn unresolved_predicates_and_spacing_are_independent_of_negative_gaps() {
         let i = e.measurement().interval().unwrap();
         assert!(i.lower() < 0.0 && i.upper() > 0.0);
     }
+    // A clearance below none is decided by the exact solids ([0.299]): the two touch, and hold.
+    assert_eq!(verdict(&round_claim("clear(-100mm)")).holds(), Some(true));
     // Equal curved solids share a boundary: faceting cannot certify containment at contact.
     for form in ["inside", "fits(-100mm)"] {
         let v = verdict(
@@ -140,9 +142,9 @@ fn unresolved_predicates_and_spacing_are_independent_of_negative_gaps() {
     // the fixture up to its first solid's corners, its `in` block closed there
     let prefix = fixture().split("resultfp0 := point").next().unwrap().to_string() + "\n}\n";
     let src = prefix
-        + &round_claim("clear(-100mm)").replace("unit mm\nuse std\n", "").replace(
-            "claim result clear(-100mm) other",
-            "claim over reach in (0.1mm,0.9mm) { result clear(-100mm) other }",
+        + &round_claim("clear(0mm)").replace("unit mm\nuse std\n", "").replace(
+            "claim result clear(0mm) other",
+            "claim over reach in (0.1mm,0.9mm) { result clear(0mm) other }",
         );
     let v = verdict(&src);
     assert_eq!(v.outcome(), SolidOutcome::Indeterminate);
@@ -230,12 +232,12 @@ fn angular_coverage_and_failure_reports_keep_degrees() {
 
 #[test]
 fn a_counterexample_refutes_a_sweep_with_uncertain_contact_and_successful_poses() {
-    let src = round_claim("clear(-100mm)")
+    let src = round_claim("clear(0mm)")
         .replace("fix((2, 0)) b\n", "a distance(reach,along:u) b\na horizontal b\n")
         .replace("use std\n", "use std\nuse std.place (horizontal)\nparam reach: Length\n")
         .replace(
-            "claim result clear(-100mm) other",
-            "claim over reach in (1mm,3mm) { result clear(-100mm) other }",
+            "claim result clear(0mm) other",
+            "claim over reach in (1mm,3mm) { result clear(0mm) other }",
         );
     let v = verdict(&src);
     assert_eq!(v.outcome(), SolidOutcome::Refuted);

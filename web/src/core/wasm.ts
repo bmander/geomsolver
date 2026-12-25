@@ -59,6 +59,7 @@ export interface Abi {
   gcs_elab_report(h: number): number;
   gcs_elab_stmt_span(h: number, stmt: number, out: number): number;
   gcs_elab_outline_json(h: number, s: number): number;
+  gcs_elab_sets_json(h: number, s: number): number;
   gcs_elab_part_colours_json(h: number, s: number, p: number, n: number): number;
   gcs_elab_retext(h: number, p: number, n: number): number;
   gcs_elab_commit_seeds(h: number, sk: number): number;
@@ -87,6 +88,7 @@ export interface Abi {
   gcs_elab_extrude(h: number, s: number, p: number, n: number): number;
   gcs_elab_set_sweep(h: number, solid: number, p: number, n: number): number;
   gcs_sketch_set_prism(h: number, i: number, way: number, d: number): number;
+  gcs_sketch_set_prism_end(h: number, i: number, end: number, at: number): number;
   gcs_elab_revolve(h: number, p: number, n: number): number;
   gcs_sketch_set_turn(h: number, i: number, degrees: number): number;
   gcs_elab_set_turn(h: number, solid: number, p: number, n: number): number;
@@ -95,6 +97,7 @@ export interface Abi {
                         x: number, y: number, near: number): number;
   gcs_sketch_shape_epoch(h: number): number;
   gcs_workspace_extrude_handle_json(h: number, az: number, el: number, solid: number): number;
+  gcs_workspace_prism_end_at(h: number, solid: number, x: number, y: number, z: number): number;
   gcs_workspace_extent_at(h: number, az: number, el: number, solid: number,
                           x: number, y: number): number;
   gcs_workspace_offset_handle_json(h: number, az: number, el: number, id: number): number;
@@ -155,6 +158,7 @@ export interface Abi {
   gcs_sketch_bounds(h: number, drawn: number, out: number): void;
   gcs_sketch_nearest_point(h: number, x: number, y: number, outDist: number): number;
   gcs_sketch_pick(h: number, x: number, y: number, tol: number, out: number): number;
+  gcs_sketch_free_indices(h: number, out: number): number;
   gcs_sketch_n_residuals(h: number): number;
   gcs_sketch_set_constraints(h: number, p: number, n: number): void;
 
@@ -284,6 +288,8 @@ export interface Abi {
                      tol: number, out: number): number;
   gcs_workspace_panes_at(h: number, az: number, el: number, x: number, y: number,
                          out: number, cap: number): number;
+  gcs_workspace_pick_set(h: number, az: number, el: number, x: number, y: number, tol: number,
+                         out: number): number;
   gcs_workspace_pick_solid_json(h: number, az: number, el: number, x: number, y: number): number;
   gcs_workspace_pick_edge_json(h: number, az: number, el: number, x: number, y: number,
                                tol: number): number;

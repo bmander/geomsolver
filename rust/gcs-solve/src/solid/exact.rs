@@ -62,6 +62,13 @@ impl Exact {
         Ok(self.with(brep, motion.point(self.origin), &super::evaluated::Renaming { from, to }))
     }
 
+    /// The same B-rep moved whole by `motion`, a rigid one, its origin left where it is: a body
+    /// supplied about no origin (#1371).
+    pub(crate) fn carried(&self, motion: &Rigid) -> Exact {
+        let by = geom::Rigid { r: motion.r, t: motion.t.map(|x| x * self.mm) };
+        Exact { brep: self.brep.moved(&by), ..self.clone() }
+    }
+
     /// `brep` about `origin`, under this one's names rewritten by `re`.
     fn with(&self, mut brep: Brep, origin: [f64; 3], re: &super::evaluated::Renaming<'_>) -> Exact {
         brep.rename_faces(|_, name| {
@@ -277,7 +284,7 @@ fn nodes(sk: &Sketch, si: usize, recipe: &Recipe, origin: [f64; 3],
         let mut b = n.node.built_among(&built, &names, floor, &mut strata)?;
         let sol = &sk.solids[id as usize];
         match &sol.def {
-            SolidDef::Placed { source, .. } => {
+            SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. } => {
                 let paths = operand_paths(sk, *source as usize);
                 b.rename_faces(|_, name| {
                     let (of, face) = name.parts();

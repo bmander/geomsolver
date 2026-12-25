@@ -49,9 +49,9 @@ enum Poses {
 }
 
 impl Poses {
-    /// Something read stands in the world and not in a plane the walk reads (a region's points, a
-    /// motion's axis, a point in space): a rigid move of the planes does not carry it, so the
-    /// solid is not one that only moved.
+    /// Something read stands in the world and is not written relative to the reference (a curve's
+    /// numbers, a family's stations, a march): a rigid move of the planes does not carry it, so
+    /// the solid is not one that only moved.
     fn world(&mut self) {
         if let Poses::Relative { rigid, .. } = self {
             *rigid = false;
@@ -99,6 +99,33 @@ impl Poses {
         }
     }
 
+    /// Point `x` of the world into `v`: where it stands, or relative to the reference where the
+    /// placements above it put it.
+    fn point(&mut self, x: [f64; 3], v: &mut Vec<f64>) {
+        match self {
+            Poses::World | Poses::Boundary(_) => v.extend(x),
+            Poses::Relative { to, reach, by, .. } => local(to, reach, &[], by.point(x), v),
+        }
+    }
+
+    /// Direction `d` of the world into `v`, as `point` writes a point.
+    fn direction(&mut self, d: [f64; 3], v: &mut Vec<f64>) {
+        match self {
+            Poses::World | Poses::Boundary(_) => v.extend(d),
+            Poses::Relative { to, by, .. } => {
+                let d = by.vector(d);
+                v.extend([to.u, to.v, to.normal()].map(|a| crate::plane::dot(a, d)));
+            }
+        }
+    }
+
+    /// Axis `a` in space into `v`: its foot and its direction.
+    fn axis(&mut self, sk: &Sketch, a: &crate::model::AxisE, v: &mut Vec<f64>) {
+        let at = |q: [u32; 3]| q.map(|p| sk.params[p as usize].value);
+        self.point(at(a.a), v);
+        self.direction(at(a.d), v);
+    }
+
     /// Read what follows under the placement `pose`.
     fn under(&mut self, pose: Motion) {
         if let Poses::Relative { by, .. } = self {
@@ -137,12 +164,35 @@ pub(super) fn face_basis(sk: &Sketch, f: &crate::model::FaceE) -> Basis {
 
 /// **The reference plane of solid `si`** (#412): its first face's, found as its origin is
 /// (`frame_origin`), where the placements above it put it (#697) — what its shape key reads every
-/// other plane relative to, and what a rigid move of it is measured by.  The page for a solid
-/// with no face.
+/// other plane relative to, and what a rigid move of it is measured by.  For a solid of no face,
+/// the first plane its regions' terms are drawn in (`drawn_on`, #1371), and the page for one of
+/// neither.  Which plane it is decides what is reused and never what is right: one that does not
+/// move with the solid leaves the numbers read relative to it moving.
 fn reference(sk: &Sketch, si: usize) -> Basis {
-    super::document::first_placed(sk, si, |f, by| {
-        sk.faces.get(f as usize).map(|f| moved(&face_basis(sk, f), by))
-    }).unwrap_or_else(|| moved(&Basis::page(), placing(sk, si)))
+    use super::document::first_placed;
+    first_placed(sk, si, |s, by| {
+        s.face().and_then(|f| sk.faces.get(f as usize)).map(|f| moved(&face_basis(sk, f), by))
+    }).or_else(|| first_placed(sk, si, |s, by| match &s.def {
+        SolidDef::Region { terms, .. } => {
+            terms.iter().flat_map(|t| t.shape.entities()).find_map(|e| drawn_on(sk, e))
+                .map(|b| moved(&b, by))
+        }
+        _ => None,
+    })).unwrap_or_else(|| moved(&Basis::page(), placing(sk, si)))
+}
+
+/// The plane entity `e` is or is drawn in: a frame's own, a face's, or that of the first of its
+/// points drawn in one.
+fn drawn_on(sk: &Sketch, e: EntRef) -> Option<Basis> {
+    let plane = match e.kind {
+        EntKind::Frame => Some(e.i()),
+        EntKind::Face => sk.faces.get(e.i())?.plane.map(|p| p as usize),
+        EntKind::Point => sk.plane_of(e.i()),
+        EntKind::Solid => None,
+        _ => sk.children(e).into_iter().filter(|c| c.kind == EntKind::Point)
+            .find_map(|c| sk.plane_of(c.i())),
+    };
+    plane.filter(|&p| p < sk.frames.len()).map(|p| sk.basis(p))
 }
 
 /// Where the placements solid `si` is, one within another, put what they place: the page a solid
@@ -150,12 +200,13 @@ fn reference(sk: &Sketch, si: usize) -> Basis {
 /// gear's member, cut by its crown's roll — is one shape moved, as a solid of faces is.
 fn placing(sk: &Sketch, si: usize) -> Motion {
     let (mut by, mut i) = (Motion::identity(), si);
-    while let Some(SolidDef::Placed { source, motion, at }) = sk.solids.get(i).map(|s| &s.def) {
-        match super::document::placement(sk, *motion, at.value) {
+    while let Some((source, put)) =
+        sk.solids.get(i).and_then(|s| super::document::copied(&s.def)) {
+        match put.pose(sk) {
             Ok(pose) => by = pose.then(by),
             Err(_) => break,
         }
-        i = *source as usize;
+        i = source as usize;
     }
     by
 }
@@ -207,19 +258,17 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
         }
         match &sol.def {
             SolidDef::Swept { source, motion, roll: Roll::Stated(r) } => {
-                poses.world();
                 let [from, to] = r.radians();
                 v.extend([6.,*source as f64,*motion as f64,from,to]);
-                motion_reads(sk,*motion,&mut v);
+                motion_reads(sk,*motion,&mut v,poses);
             }
             // a roll through everything reads the material of the bodies it is cut from, never
             // their cuts (`material_of`)
             SolidDef::Swept { source, motion, roll: Roll::Through } => {
-                poses.world();
                 v.extend([8.,*source as f64,*motion as f64]);
                 let bodies = super::applied_to(sk, s as usize);
                 v.extend(bodies.iter().map(|&b| f64::from(b)));
-                motion_reads(sk,*motion,&mut v);
+                motion_reads(sk,*motion,&mut v,poses);
                 match super::document::material_of(sk, &bodies) {
                     Ok(sources) => stack.extend(sources.into_iter().map(|o| (o, by))),
                     Err(_) => v.push(f64::MAX),
@@ -266,9 +315,15 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     }
                 }
             }
+            // a mirror image: what is reflected, read where it stands, and which way
+            SolidDef::Mirrored { source, axis } => {
+                v.extend([17., *source as f64, f64::from(*axis)]);
+                let pose = super::document::reflection(*axis);
+                poses.placed(pose, &mut v);
+                under = pose.then(by);
+            }
             // a region: each term's numbers and where what it measures stands
             SolidDef::Region { terms, .. } => {
-                poses.world();
                 v.push(7.0);
                 for t in terms {
                     // no NaN for an end not written: a key must equal itself
@@ -281,6 +336,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     // a panel's band (#645): its rails as paths, read whole
                     if let crate::model::RegionShape::Sheet { rails, side } = &t.shape {
                         v.push(*side);
+                        poses.world();
                         rails_reads(sk, rails, &mut v);
                         continue;
                     }
@@ -291,6 +347,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                         for m in members {
                             match m {
                                 crate::model::Member::Sheet { rails, .. } => {
+                                    poses.world();
                                     rails_reads(sk, rails, &mut v);
                                 }
                                 crate::model::Member::Face { face, .. } => {
@@ -335,7 +392,7 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                     if let crate::model::RegionShape::Swept { motion, roll, face } = t.shape {
                         v.extend([12.0, motion as f64, roll[0], roll[1]]);
                         face_reads(sk, face, &mut v, poses);
-                        motion_reads(sk, motion, &mut v);
+                        motion_reads(sk, motion, &mut v, poses);
                         continue;
                     }
                     for e in t.shape.entities() {
@@ -402,11 +459,18 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                 let (mut bodies, mut motions) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
                 super::document::each_use(sk, s as usize, |body, chain| {
                     v.extend([f64::from(body), chain.len() as f64]);
-                    v.extend(chain.iter().flat_map(|&(m, at)| [f64::from(m), at]));
+                    for &put in chain {
+                        match put {
+                            super::document::Put::By(m, at) => {
+                                v.extend([f64::from(m), at]);
+                                motions.insert(m);
+                            }
+                            super::document::Put::Across(axis) => v.extend([-1., f64::from(axis)]),
+                        }
+                    }
                     bodies.insert(body);
-                    motions.extend(chain.iter().map(|&(m, _)| m));
                 });
-                for m in motions { motion_reads(sk, m, &mut v); }
+                for m in motions { motion_reads(sk, m, &mut v, poses); }
                 match super::document::material_of(sk, &bodies.into_iter().collect::<Vec<_>>()) {
                     Ok(sources) => stack.extend(sources.into_iter().map(|o| (o, by))),
                     Err(_) => v.push(UNREAD),
@@ -418,14 +482,19 @@ fn reads_from(sk: &Sketch, si: usize, unit: f64, skip: &dyn Fn(usize) -> bool, t
                 v.push(if *sense == Sense::Cw { -1.0 } else { 1.0 });
                 face_reads(sk, *face, &mut v, poses);
                 // a line's ends or an axis's direction and foot; the plane is the face's, read
-                v.extend(sk.entity_params(*axis).iter().map(|&p| sk.params[p as usize].value));
+                // (an axis's numbers are the world's, read relative below)
+                if axis.kind != EntKind::Axis || poses.in_world() {
+                    v.extend(sk.entity_params(*axis).iter().map(|&p| sk.params[p as usize].value));
+                }
                 // an axis stands in space, and a line in another plane is read in that one's
                 let plane = sk.faces.get(*face as usize).and_then(|f| f.plane);
                 let in_face = |(a, b): (u32, u32)| {
                     [a, b].iter().all(|&p| drawn_in(sk, p as usize, plane))
                 };
-                if axis.kind != EntKind::Line || !crate::model::edge_ends(sk, *axis).is_some_and(in_face) {
-                    poses.world();
+                let apart = axis.kind != EntKind::Line
+                    || !crate::model::edge_ends(sk, *axis).is_some_and(in_face);
+                if apart && !poses.in_world() {
+                    entity_reads(sk, *axis, &mut v, poses);
                 }
             }
             SolidDef::Body { stock, on, through, bound } => {
@@ -571,9 +640,10 @@ const NEAR: f64 = crate::solve::XTOL;
 /// but with every plane's pose rewritten relative to a reference plane (its first face's,
 /// `reference`) — the *shape* — and that reference plane's world pose.  Two keys of one shape
 /// are one solid moved rigidly: what was evaluated for one is the other's too, moved by the motion
-/// that carries one reference onto the other (`Rigid::between`).  A solid that reads anything
-/// standing in the world itself — a region's points, a face family's stations, a body swept under
-/// a motion, a curve that may be traced through anything — has its pose in its shape as well, so
+/// that carries one reference onto the other (`Rigid::between`).  A region's points, a sweep's
+/// motion and an axis in space are read relative to it as a plane is (#1371).  A solid that reads
+/// anything else standing in the world itself — a face family's stations, a motion read off a
+/// march, a curve that may be traced through anything — has its pose in its shape as well, so
 /// it is the same shape only where it stands where it stood; but a placement's source that does is
 /// keyed as it is stated beside the placement's relative pose, so the placement moves it.
 #[derive(Clone, Debug, PartialEq)]
@@ -738,6 +808,39 @@ impl<V: Clone> Memo<V> {
     }
 }
 
+/// **What was worked out of each solid wherever it stood** (#1371): the latest by solid, beside the
+/// shape it was worked out of and where that stood (`ShapeKey`), asked where a memo keyed in the
+/// world (`Memo`) holds nothing — so a solid only moved since is not worked out again.
+#[derive(Clone, Debug)]
+pub(crate) struct Rigidly<V>(std::cell::RefCell<std::collections::BTreeMap<usize, (ShapeKey, V)>>);
+
+impl<V> Default for Rigidly<V> {
+    fn default() -> Rigidly<V> { Rigidly(Default::default()) }
+}
+
+impl<V: Clone> Rigidly<V> {
+    /// What is held of solid `i` where it is still the shape `key` is, and where it stood.
+    pub(crate) fn get(&self, i: usize, key: &ShapeKey) -> Option<(Basis, V)> {
+        self.0.borrow().get(&i).filter(|(was, _)| was.same_shape(key))
+            .map(|(was, v)| (was.pose(), v.clone()))
+    }
+
+    /// Whether anything is held of solid `i`.
+    pub(crate) fn holds(&self, i: usize) -> bool {
+        self.0.borrow().contains_key(&i)
+    }
+
+    /// Hold `value`, worked out of solid `i` as `key` reads it.
+    pub(crate) fn put(&self, i: usize, key: ShapeKey, value: V) {
+        self.0.borrow_mut().insert(i, (key, value));
+    }
+
+    /// Forget everything held.
+    pub(crate) fn clear(&self) {
+        self.0.borrow_mut().clear();
+    }
+}
+
 /// A digest as a key holds it: in two halves, each a whole number an f64 holds exactly (raw bits
 /// could be a NaN, never equal).
 pub(super) fn halves(digest: u64) -> [f64; 2] {
@@ -774,31 +877,27 @@ fn rails_reads(sk: &Sketch, rails: &[crate::model::Rail; 2], v: &mut Vec<f64>) {
 fn entity_reads(sk: &Sketch, e: EntRef, v: &mut Vec<f64>, poses: &mut Poses) -> Option<u32> {
     v.push(e.kind as u32 as f64);
     match e.kind {
-        EntKind::Point => v.extend(sk.world_point(e.i())),
+        EntKind::Point => poses.point(sk.world_point(e.i()), v),
         EntKind::Line => {
             let l = &sk.lines[e.i()];
-            v.extend(sk.world_point(l.p1 as usize));
-            v.extend(sk.world_point(l.p2 as usize));
+            poses.point(sk.world_point(l.p1 as usize), v);
+            poses.point(sk.world_point(l.p2 as usize), v);
         }
-        EntKind::Axis => {
-            let x = &sk.axes[e.i()];
-            v.extend(x.a.iter().chain(&x.d).map(|&p| sk.params[p as usize].value));
-        }
-        EntKind::Frame => {
-            let b = sk.basis(e.i());
-            v.extend(b.o.into_iter().chain(b.u).chain(b.v));
-        }
+        EntKind::Axis => poses.axis(sk, &sk.axes[e.i()], v),
+        EntKind::Frame => poses.plane(&sk.basis(e.i()), v),
         EntKind::Face => face_reads(sk, e.i() as u32, v, poses),
         EntKind::Solid => return Some(e.i() as u32),
         _ => {
+            // a curve may be traced through anything
+            if e.kind == EntKind::Curve { poses.world(); }
             v.extend(sk.entity_params(e).iter().map(|&p| sk.params[p as usize].value));
             let mut planes = std::collections::BTreeSet::new();
             for c in sk.children(e).into_iter().filter(|c| c.kind == EntKind::Point) {
-                v.extend(sk.world_point(c.i()));
+                poses.point(sk.world_point(c.i()), v);
                 planes.extend(sk.plane_of(c.i()).filter(|&p| p < sk.frames.len()));
             }
             for b in planes.into_iter().map(|p| sk.basis(p)) {
-                v.extend(b.o.into_iter().chain(b.u).chain(b.v));
+                poses.plane(&b, v);
             }
         }
     }
@@ -848,7 +947,7 @@ fn face_reads(sk: &Sketch, fi: u32, v: &mut Vec<f64>, poses: &mut Poses) {
     }
 }
 
-fn motion_reads(sk: &Sketch,motion: u32,values: &mut Vec<f64>) {
+fn motion_reads(sk: &Sketch,motion: u32,values: &mut Vec<f64>,poses: &mut Poses) {
     let mut pending = vec![motion];
     let mut seen = std::collections::BTreeSet::new();
     while let Some(i) = pending.pop() {
@@ -862,22 +961,22 @@ fn motion_reads(sk: &Sketch,motion: u32,values: &mut Vec<f64>) {
                 let (ratio,advance) = m.rotation(sk).unwrap_or((UNREAD,UNREAD));
                 values.extend([0.,axis as f64,ratio,advance]);
                 if let Some(axis) = sk.lines.get(axis as usize) {
-                    for p in [axis.p1,axis.p2] { values.extend(sk.world_point(p as usize)); }
+                    for p in [axis.p1,axis.p2] { poses.point(sk.world_point(p as usize),values); }
                 } else { values.push(UNREAD); }
             }
             crate::model::MotionDef::Translation {axis,..} => {
                 values.extend([2.,axis as f64,m.advance(sk).unwrap_or(UNREAD)]);
                 if let Some(axis) = sk.lines.get(axis as usize) {
-                    for p in [axis.p1,axis.p2] { values.extend(sk.world_point(p as usize)); }
+                    for p in [axis.p1,axis.p2] { poses.point(sk.world_point(p as usize),values); }
                 } else { values.push(UNREAD); }
             }
             crate::model::MotionDef::Turn {centre,..} => {
                 let (ratio,_) = m.rotation(sk).unwrap_or((UNREAD,UNREAD));
                 values.extend([3.,centre as f64,ratio]);
                 if (centre as usize) < sk.points.len() {
-                    values.extend(sk.world_point(centre as usize));
+                    poses.point(sk.world_point(centre as usize),values);
                     let b = sk.plane_of(centre as usize).map(|i| sk.basis(i));
-                    values.extend(b.map_or([0.,0.,1.],|b| b.normal()));
+                    poses.direction(b.map_or([0.,0.,1.],|b| b.normal()),values);
                 } else { values.push(UNREAD); }
             }
             crate::model::MotionDef::Relative {source,observer} => {
@@ -897,6 +996,7 @@ fn motion_reads(sk: &Sketch,motion: u32,values: &mut Vec<f64>) {
             }
             // a frame along a path: the path's numbers and where the frame is drawn (#398 C)
             crate::model::MotionDef::Guided {guide,frame,frenet} => {
+                poses.world();
                 values.extend([7.,guide.kind as u8 as f64,guide.i() as f64,frame as f64,
                                f64::from(u8::from(frenet))]);
                 values.extend(sk.entity_params(guide).iter().map(|&q| sk.params[q as usize].value));
@@ -911,6 +1011,7 @@ fn motion_reads(sk: &Sketch,motion: u32,values: &mut Vec<f64>) {
             // a frame the drawing moves: the march it is read off, and where it now stands, from
             // which it carries (#398 F)
             crate::model::MotionDef::Followed {frame,ref over} => {
+                poses.world();
                 values.extend([8.,frame as f64]);
                 values.extend(over.bytes().map(f64::from));
                 values.extend(crate::follow::march_key(sk,over));
@@ -922,8 +1023,7 @@ fn motion_reads(sk: &Sketch,motion: u32,values: &mut Vec<f64>) {
             crate::model::MotionDef::Joint {axis,ratio,advance} => {
                 values.extend([5.,axis as f64,ratio,advance]);
                 match sk.axes.get(axis as usize) {
-                    Some(r) => values.extend(r.a.iter().chain(&r.d)
-                        .map(|&q| sk.params[q as usize].value)),
+                    Some(r) => poses.axis(sk,r,values),
                     None => values.push(UNREAD),
                 }
             }
@@ -941,7 +1041,7 @@ fn join_reads(sk: &Sketch, of: &[crate::model::Target], v: &mut Vec<f64>, bodies
         let Target::Set { terms, .. } = t else {
             for e in t.entities() {
                 if e.kind == EntKind::Point {
-                    v.extend(sk.world_point(e.i()));
+                    poses.point(sk.world_point(e.i()), v);
                 }
             }
             continue;

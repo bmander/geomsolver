@@ -146,9 +146,10 @@ impl Sketch {
     }
 
     /// **The solid a name picks** (#904): the one the document calls `name` (`solid_name`), or
-    /// whose key it is.  A body and the stock split off it (`as_body`) are one name, the body
-    /// picked.  Refused, with the cause: a name two solids go by (a copy of a block within a
-    /// block's copy, whose index is written once), each said by its key; a name a block's copies
+    /// the one a name two solids go by is numbered for, as the report numbers it (`filled[0] (2)`,
+    /// `vocab::told_apart`).  A body and the stock split off it (`as_body`) are one name, the body
+    /// picked.  Refused, with the cause: a name two solids go by, each said so numbered; a nested
+    /// copy's with an index short (`peg[1]` of `peg[0][1]`), each said in full; a name a block's copies
     /// go by without their index (`box.pin`), each copy said; and a name nothing goes by, the
     /// objects there are said, so the name a solid is picked by can be learnt from the refusal.
     pub fn solid_called(&self, name: &str) -> Result<usize, String> {
@@ -157,18 +158,31 @@ impl Sketch {
         let said = |v: &mut dyn Iterator<Item = String>| {
             v.map(|s| format!("`{s}`")).collect::<Vec<_>>().join(", ")
         };
-        let mut picked: Vec<usize> = (0..n).filter(|&i| self.solids[i].name == name).collect();
-        if picked.is_empty() {
-            picked = (0..n).filter(|&i| called[i] == name).collect();
+        // each solid of the name once, a number after it (`filled[0] (2)`) left off
+        let numbered = name.strip_suffix(')').and_then(|s| s.rsplit_once(" ("));
+        let bare = numbered.map_or(name, |(b, _)| b);
+        let mut picked: std::collections::BTreeMap<&str, usize> = Default::default();
+        for i in (0..n).filter(|&i| called[i] == bare) {
+            picked.entry(self.solids[i].name.as_str()).or_insert(i);
         }
-        let keys: std::collections::BTreeSet<&str> =
-            picked.iter().map(|&i| self.solids[i].name.as_str()).collect();
-        match (picked.first(), keys.len()) {
-            (Some(&i), 1) => return Ok(i),
-            (Some(_), _) => return Err(format!("`{name}` names {} solids, each a copy of a block \
-                within a block's copy: say which by its key, {}", keys.len(),
-                said(&mut keys.iter().map(|k| k.to_string())))),
-            (None, _) => {}
+        match picked.len() {
+            0 => {}
+            1 if numbered.is_none() => return Ok(*picked.values().next().unwrap()),
+            1 => {}
+            many => {
+                // the first goes by the bare name in a report, which picks neither here
+                let keys: Vec<&str> = picked.keys().copied().collect();
+                let mut each: Vec<(String, usize)> = crate::vocab::told_apart(&keys).into_iter()
+                    .zip(picked.values()).filter_map(|(n, &i)| Some((n?, i)))
+                    .map(|(n, i)| (if n == bare { format!("{n} (1)") } else { n }, i)).collect();
+                if let Some((_, i)) = each.iter().find(|(n, _)| n == name) {
+                    return Ok(*i);
+                }
+                each.sort_by_key(|(n, _)| (n.len(), n.clone()));
+                return Err(format!("`{bare}` names {many} solids: say which, {} — or give what \
+                    makes one a name of its own (`rim := …`), which does not depend on the order \
+                    they are written in", said(&mut each.into_iter().map(|(n, _)| n))));
+            }
         }
         // a path that leaves out a copy's index, as a face's route may (`solid::same_step`)
         let segments = |s: &str| s.split('.').map(str::to_string).collect::<Vec<_>>();
@@ -182,6 +196,9 @@ impl Sketch {
         if !copies.is_empty() {
             return Err(format!("`{name}` is a solid of each copy of a block: say which, {}",
                 said(&mut copies.into_iter().cloned())));
+        }
+        if let Some(m) = crate::vocab::misindexed(name, called.iter().map(String::as_str)) {
+            return Err(format!("no solid called `{name}`: {m}"));
         }
         let objects = super::objects(self);
         Err(match objects.is_empty() {
@@ -349,6 +366,9 @@ impl Sketch {
     /// its own solids; where a host builds them (`FieldMeshing::Deferred`, `Supplied`) it is the
     /// host's build supplied (`supply_exact_solid`), and until one is the refusal says who builds
     /// it, never a build begun on the thread that draws.
+    ///
+    /// **A static solid that has only moved since it was built is its build moved** (#1371), as its
+    /// evaluation is (`remembered`): always from where it was built, so no move adds to another.
     fn own_exact(&self, i: usize) -> Result<std::rc::Rc<crate::solid::Exact>, String> {
         let key = crate::solid::MemoKey::boundary(self, i);
         let build = || crate::progress::during(|| crate::progress::Work::build(self, i), || {
@@ -361,19 +381,59 @@ impl Sketch {
                     drawing's host runs elsewhere, and no build of it has been supplied yet", self.solids[i].name)),
             }
         });
-        self.caches.exact.get_or(i, key, build)
+        let held = &self.caches.exact_moved;
+        let made = self.caches.exact.get_or(i, key, || {
+            let shape = crate::solid::ShapeKey::of(self, i);
+            if let Some(x) = self.exact_moved(i, &shape) {
+                return Ok(x);
+            }
+            let made = build();
+            if let Ok(x) = &made { held.put(i, shape, x.clone()); }
+            made
+        });
+        // one an elaboration built, remembered in the world alone, is held as it now stands
+        if let (Ok(x), false) = (&made, held.holds(i)) {
+            held.put(i, crate::solid::ShapeKey::of(self, i), x.clone());
+        }
+        made
+    }
+
+    /// Solid `i`'s exact B-rep built where it stood, moved to where its key `shape` says it now
+    /// stands: `None` where none is held of that shape.  One with a sweep in it stands about no
+    /// origin, as it was supplied (`brep::export::supply`), and so does it moved.
+    fn exact_moved(&self, i: usize, shape: &crate::solid::ShapeKey)
+        -> Option<std::rc::Rc<crate::solid::Exact>> {
+        let (at, built) = self.caches.exact_moved.get(i, shape)?;
+        let motion = crate::solid::Rigid::between(&at, &shape.pose());
+        let moved = match crate::solid::cad::contains_sweep(self, i) {
+            true => built.carried(&motion),
+            false => built.placed(&motion, "", "").ok()?,
+        };
+        Some(std::rc::Rc::new(moved))
     }
 
     /// Give swept solid `i` its exact B-rep, built elsewhere (`brep::export::supply_exact`) against
     /// the drawing as it stands now: its evaluation then reads the B-rep, as a static solid's does
     /// (`EvaluatedSolid::from_brep`), until the drawing changes.
     pub fn supply_exact_solid(&self, i: usize, exact: crate::solid::Exact) {
-        self.caches.exact.put(i, crate::solid::MemoKey::boundary(self, i), Ok(std::rc::Rc::new(exact)));
+        let exact = std::rc::Rc::new(exact);
+        self.caches.exact_moved.put(i, crate::solid::ShapeKey::of(self, i), exact.clone());
+        self.caches.exact.put(i, crate::solid::MemoKey::boundary(self, i), Ok(exact));
     }
 
-    /// The exact B-rep supplied for swept solid `i` against the drawing as it stands, if any.
+    /// The exact B-rep supplied for swept solid `i` against the drawing as it stands, if any: one
+    /// supplied where it stood before it only moved, moved with it (#1371).
     pub fn supplied_exact_solid(&self, i: usize) -> Option<std::rc::Rc<crate::solid::Exact>> {
-        self.caches.exact.get(i, &crate::solid::MemoKey::boundary(self, i)).and_then(Result::ok)
+        let key = crate::solid::MemoKey::boundary(self, i);
+        if let Some(held) = self.caches.exact.get(i, &key) {
+            return held.ok();
+        }
+        if !self.caches.exact_moved.holds(i) {
+            return None;
+        }
+        let moved = self.exact_moved(i, &crate::solid::ShapeKey::of(self, i))?;
+        self.caches.exact.put(i, key, Ok(moved.clone()));
+        Some(moved)
     }
 
     /// **What a host meshing swept solids elsewhere has to mesh** (`FieldMeshing::Deferred`): the
@@ -621,6 +681,13 @@ impl Way {
     }
 }
 
+/// One of an extrusion's two ends, as the language names it (`from:`, `to:`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    From,
+    To,
+}
+
 impl Sketch {
     /// Re-extrude a prism where it stands, `d` thick the `way` it runs — the preview an
     /// extrusion being sized shows before the source says it (#162 F2).  Evaluated solids are
@@ -633,6 +700,27 @@ impl Sketch {
                 *f = Extent::at(from);
                 *t = Extent::at(to);
                 Some(())
+            }
+            _ => None,
+        });
+        if set.is_some() {
+            self.shape_epoch = self.shape_epoch.wrapping_add(1);
+        }
+        set.is_some()
+    }
+
+    /// Move one end of a prism where it stands, `end` along its face's normal and the other end
+    /// kept — the preview of an extrusion whose ends are sized one at a time (#162 F6), as
+    /// `set_prism` is of one sized by its thickness.  False for a solid that is not a prism, and
+    /// for an end put on the other or past it, which the language refuses (`from:` the lesser).
+    pub fn set_prism_end(&mut self, i: usize, end: End, at: f64) -> bool {
+        let set = self.redefine(i, |d| match d {
+            SolidDef::Prism { from, to, .. } => {
+                let (moved, ordered) = match end {
+                    End::From => { let ok = at < to.value; (from, ok) }
+                    End::To => { let ok = from.value < at; (to, ok) }
+                };
+                (ordered && at.is_finite()).then(|| *moved = Extent::at(at))
             }
             _ => None,
         });

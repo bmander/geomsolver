@@ -118,6 +118,7 @@ fn build_free_curve(sk: &mut Sketch, res: &Resolver, d: &Decl, st: &Stmt, diags:
         trim: None,
         extrusion: false,
         length: Some(length),
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     });
@@ -776,6 +777,35 @@ pub(super) fn splines_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut su
     }
 }
 
+/// **A free curve between points in space** (#138): `rope := curve(a, b)` with an end no plane
+/// reaches, or with its ends in planes of their own, is a curve traced in space whose body is its
+/// energy (`traced::Body::hung`), once one is stated.  Its name reads the traced curve, so what is
+/// held to it and its drawing are a traced curve's; the curve itself, which owns
+/// the length and the energy, is kept and drawn nowhere.  Asked with the splines.
+pub(super) fn ropes_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut super::SourceMap) {
+    for i in 0..sk.curves.len() {
+        if !sk.curve_extremal(i) || sk.hung(i).is_some() {
+            continue;
+        }
+        let [a, b] = [0, 1].map(|k| sk.plane_of(sk.curves[i].args[k].i()));
+        if a.is_some() && a == b {
+            continue;
+        }
+        let e = EntRef::new(EntKind::Curve, i);
+        let name = map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
+        let traced = EntRef::new(EntKind::Traced, sk.traced.len());
+        sk.traced.push(crate::model::TracedE {
+            body: crate::traced::Body::hung(None), args: vec![e], values: Vec::new(),
+            over: vec![crate::model::Running::new("u", crate::units::Dim::SCALAR, 0.0, 1.0)],
+            home: [0.0; 2], name, class: sk.curves[i].class.clone(),
+        });
+        for x in res.of.values_mut().filter(|x| **x == e) {
+            *x = traced;
+        }
+        map.moved(e, traced);
+    }
+}
+
 /// **An arc over points in space is drawn in the plane through them** (#363 S6): `k := arc(center:
 /// c, start: s, end: e)` with a point no plane reaches mints that plane — its origin at `c`, its
 /// `u` toward `s`, its normal `(s − c) × (e − c)`, so the arc is the short way round, less than a
@@ -806,7 +836,7 @@ pub(super) fn splines_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut su
 /// drawn from there: its start and end swapped, so the plane through its points faces the other
 /// way — the same arc, entered at its start.
 pub(super) fn arcs_in_space(sk: &mut Sketch, map: &super::SourceMap, deferred: &[Deferred],
-                            back: &BTreeSet<usize>, diags: &mut Vec<Diag>) {
+                            [back, turned]: [&BTreeSet<usize>; 2], diags: &mut Vec<Diag>) {
     use crate::model::{Owner, RoundIn};
     use crate::space::{cross, dot, norm, sub};
     let clockwise: BTreeMap<usize, (Span, StmtId)> = deferred.iter().filter_map(|d| match d {
@@ -825,7 +855,8 @@ pub(super) fn arcs_in_space(sk: &mut Sketch, map: &super::SourceMap, deferred: &
         // clockwise in a plane: the counter-clockwise arc from its end, drawn where it is (#573,
         // #952).  A chain that walks it, from either end, reads which way it runs
         // (`Sketch::arc_runs_back`)
-        let reversed = planar && cw.is_some();
+        // — and an image drawn in the plane of what it is of runs the other way about from that
+        let reversed = planar && (cw.is_some() != turned.contains(&i));
         if reversed || walked && !planar {
             let a = &mut sk.arcs[i];
             std::mem::swap(&mut a.start, &mut a.end);
@@ -1037,7 +1068,7 @@ pub(super) fn drawn_in_planes(sk: &Sketch, map: &super::SourceMap, diags: &mut V
         .chain((0..sk.arcs.len()).map(EntRef::arc))
         .chain((0..sk.splines.len()).filter(|&i| !sk.spline_traced.contains_key(&(i as u32)))
             .map(EntRef::spline))
-        .chain((0..sk.curves.len()).filter(|&i| sk.curve_extremal(i))
+        .chain((0..sk.curves.len()).filter(|&i| sk.curve_extremal(i) && sk.hung(i).is_none())
             .map(|i| EntRef::new(EntKind::Curve, i)));
     for e in curves {
         let Some(&p) = sk.children(e).iter().find(|k| sk.plane_of(k.i()).is_none()) else { continue };
@@ -1483,6 +1514,73 @@ pub(super) fn walk_seeds(sk: &mut Sketch, res: &Resolver, deferred: &[Deferred],
     }
 }
 
+/// Whether a control point of a sheet's curve (`side at s`) is put on its rail by a row of this
+/// kind: a rail is a curve in space, or a ruled sheet's line.
+pub(crate) fn on_rail(kind: crate::constraints::CKind) -> bool {
+    use crate::constraints::CKind;
+    matches!(kind, CKind::PointOnTraced | CKind::PointAlongLine | CKind::PointAlongLine3)
+}
+
+/// **A sheet's curve starts where the sheet is** (`side at s`, [0.271]): each control point of one
+/// at the place its rail has at the number it is read at, that number's seed where it is an
+/// unknown, in the plane it is drawn in as that is placed.  So a waterline read high up a hull
+/// starts there and not at the keel, whose control points it was minted at.  `read` says whether
+/// a constraint was made by such a reading.  A contact with a curve so moved, its place along it
+/// `sought` and not written, is sought again: the piece of the curve it is compiled on is the one
+/// it is on, not the one that lay nearest at the keel.
+///
+/// The kind is asked first: `read` walks the program for a constraint's statement.
+pub(super) fn sheet_seeds(
+    sk: &mut Sketch, held: &BTreeSet<u32>, sought: &BTreeSet<u32>, read: impl Fn(u32) -> bool,
+) {
+    use crate::constraints::{Arg, CKind};
+    let starts: Vec<(usize, [f64; 3])> = sk.constraints.iter()
+        .filter(|c| !c.claim && on_rail(c.kind) && read(c.id))
+        .filter_map(|c| match c.args[..] {
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..] if c.kind != CKind::PointOnTraced => {
+                let l = &sk.lines[on.i()];
+                let (a, b) = (sk.world_point(l.p1 as usize), sk.world_point(l.p2 as usize));
+                let v = sk.params[t as usize].value;
+                Some((p.i(), std::array::from_fn(|k| a[k] + (b[k] - a[k]) * v)))
+            }
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..] => {
+                let place = [sk.params[t as usize].value, 0.0];
+                crate::traced::reading(sk, on.i(), place, crate::traced::Need::Point)
+                    .map(|r| (p.i(), r.position))
+            }
+            _ => None,
+        })
+        .collect();
+    if starts.is_empty() {
+        return;
+    }
+    let moved: BTreeSet<u32> = starts.iter().map(|&(p, _)| p as u32).collect();
+    let seeds = Seeds::new(sk, held);
+    for (p, at) in starts {
+        let own = sk.entity_params(EntRef::point(p));
+        match sk.plane_of(p) {
+            Some(view) => {
+                let (u, v) = sk.on_view_sheet(at, Some(view));
+                own.iter().zip([u, v]).for_each(|(&q, x)| seeds.write(sk, q, x));
+            }
+            None => own.iter().zip(at).for_each(|(&q, x)| seeds.write(sk, q, x)),
+        }
+    }
+    let places: Vec<(u32, f64)> = sk.constraints.iter().filter(|c| sought.contains(&c.id))
+        .filter_map(|c| match c.args[..] {
+            [_, Arg::Ent(s), Arg::Param(t), ..]
+                if sk.splines[s.i()].ctrl.iter().any(|p| moved.contains(p)) =>
+            {
+                Some((t, crate::constraints::seed_param(sk, c.kind, &c.args, 2)))
+            }
+            _ => None,
+        })
+        .collect();
+    for (t, x) in places {
+        seeds.write(sk, t, x);
+    }
+}
+
 /// **The points nothing seeded** (#904 A13): each the source wrote no seed for that still stands
 /// where `scatter` minted it — no hint, no place, no walk, no hold, no copy's turn moved it.  Its
 /// seed is the bearing of its creation order, and says nothing of where the drawing has it: a
@@ -1750,6 +1848,10 @@ fn step_ends(sk: &Sketch, res: &Resolver, e: EntRef, a: &AtRef)
 fn rate_along(sk: &Sketch, g: EntRef, w: [f64; 3]) -> Result<[f64; 3], String> {
     if g.kind == EntKind::Traced {
         use crate::traced::{place_of, reading, Need};
+        // its shape is its energy's, stated after every place is stepped (#138)
+        if sk.hung_curve(g).is_some() {
+            return Err(crate::path::NO_HUNG_PATH.into());
+        }
         let at = place_of(sk, g.i(), w).ok_or("the curve has no points yet")?;
         let d = reading(sk, g.i(), at, Need::Tangent).ok_or("the curve has no run there")?.d[0];
         if !d.iter().all(|v| v.is_finite()) || crate::space::norm(d) <= 1e-12 {

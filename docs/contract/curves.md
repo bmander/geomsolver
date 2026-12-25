@@ -7,8 +7,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
 **Variational curves (§9.10, §6.1, 0.53–0.59, #121, #144, #149, `variational.rs`, `extremal.rs`):**
 `k minimizes E` / `k maximizes E` (`StmtKind::Minimize`, `parser/minimize.rs`; indicative, read by
 the word past its ref, as the body words are) with `E` a sum of `c * integral(EXPR over p)` (or
-`over (p, t)`, `t` the unit tangent) along `k`, ds-weighted; `flatten::values::settle_integrand`
-writes the scope's numbers in and renames the binders `p`/`t`. Each term is a `CKind::Stationary`
+`over (p, t)`, `t` the unit tangent, or `over (p, t, kappa)`, its curvature) along `k`, ds-weighted;
+`flatten::values::settle_integrand` writes the scope's numbers in and renames the binders
+`p`/`t`/`kappa` (one of those names the integral did not bind is E101). Each term is a `CKind::Stationary`
 (`[curve, weight, integrand, degree, maximize]`), only over a **free curve** `rope := curve(a, b)`
 (`program/entities.rs::build_free_curve`: `EntKind::Curve`, `CurveBody::Extremal`, `CurveE::length`
 its one own param, `CurveE::pegs`). **The curve is the solution of its Euler–Lagrange equation**,
@@ -28,7 +29,7 @@ passes, warm starts walked along `dq` (`walk`). The drawing sees a curve of colu
 `C'''` by differences), the shape memoised by its constants' content (`extremal::shape_for`,
 shared with `Sketch::curve_shape` and drawing). `length(L) rope` is `CKind::CurveLength` (the
 radius kernel on `L`); with none holding it, the length is the drawing's when the drawing
-determines it (`Sketch::lengths_held`, a rank question at the pose, contacts seeded first: hold the
+determines it (`Sketch::own_held`, a rank question at the pose, contacts seeded first: hold the
 columns the rows reading no free curve determine and the curve's ends, and ask whether a null
 vector still moves `L` — a structural count cannot tell a deck's slide from the length's
 freedom), and only otherwise does the energy's first statement carry the transversality row
@@ -75,6 +76,45 @@ and `settle_variational` settles no stretch as a free curve of its own (one woul
 curve with no energy, so no shape). A curve with no shape sweeps nothing (`curve_polyline_within`
 empty) and its face is refused, never walked
 (`catenary::a_hanging_rope_and_its_chord_are_a_face`).
+
+**An energy of the curvature (§9.10, 0.275, #136, `extremal/bend.rs`):** an integrand reading
+`kappa` (`Lagrangian::bends`, four tapes over `(κ, θ, x, y)`) makes the direction part of the state:
+`z = (x, y, θ, λx, λy, m)`, `θ' = κ`, the curvature algebraic (`f_κ + m = 0` by Newton, `f_κκ > 0`
+Legendre), `m' = −f_θ − λ·t_θ`. Multiple shooting, four pieces: the columns
+are `[a, b, L, θa, θb]`, the two directions the curve's own numbers after its length
+(`CurveE::turns`, minted by `settle_variational` when the energy bends and given up when it does
+not; radians), so a tangency at an end is the ordinary rate row. **An end of a free curve is on it
+with no contact to say so** (`Sketch::free_curve_end`): `strip tangent(at: a) wall` reads it at 0 or
+1. Each direction, as the length, is held where the drawing determines it (`own_held`, the one rank
+question for all three, asked of the directions first and then, their free ones' rows stated, of a
+length: so a placed point the strip passes sets its length and not a direction), else its energy's first statement carries one more row, **no moment there**
+(`extremal::chosen`, `H = 0` for a free length beside them), each row written without its dimension
+(times `L^−(n+1)` and `L^−n`, `n` the integrand's power of length). The question is asked with each
+held direction already along its line (`held_turn`), a tangency's slope being flat square to its
+line. The shape starts from the arc of its length through its ends, on the side a point drawn on
+it stands, else of less energy (a tie bows to the left of the way from `a` to `b`), in the arc's own directions, and is walked to those asked; a
+walk takes whole steps or shorter ones, never damped ones, so what has no shape is refused soon. **It
+is held at its ends alone**: held geometry pressing it between them (a peg, a held tangent) with its
+length stated, and `touches`, are E040, since the force there is a jump the problem does not carry.
+The verdict takes conjugate points of `det ∂(x, y, θ)/∂(λ, m)` and the Hessian in the free directions
+and length. Gate `tests/elastica.rs`: Euler's closed form in elliptic functions pinned and clamped,
+the half sine of a small deflection, the rectangular elastica of no stated length, `strip.sv`.
+
+**A free curve in space (§9.10, 0.276, #138, `extremal/space.rs`):** one whose ends no one plane
+holds (`Sketch::curve_view` `None` with an end off the page). The `CurveE` still owns its length and
+its energy; `program::entities::ropes_in_space` draws beside it a `TracedE` whose one argument is the
+curve and whose body is `traced::Body::hung`, its Lagrangian, and the name moves to that
+(`SourceMap::read_as` leads back). So a contact, a rate and the drawing are a traced curve's, through
+`traced::read`, and nothing about them is written twice; `Sketch::hung`/`hung_curve` go from one to the
+other. The state is `(x, y, z, λ)` in the drawing's coordinates, the direction on the sphere the
+minimiser of `H = f(p, t) + λ·t` there; the columns are `[a, b, L]`, seven. The shooting is
+`extremal/six.rs`, one engine for the six-wide laws (`trait Law`), which the curvature's
+`extremal/bend.rs` is written on as well. A free length's row is `H = 0`; a length the drawing
+determines (`own_held`) is held, as in a plane. Its contacts are seeded once it has a shape. Refused by
+name: held geometry on one of held length, `touches`, `kappa`, a face's edge, a path; and `p.z` of a
+curve in a plane. Gate `tests/cable.rs`: the catenary in the upright plane through its posts, a wire in
+a uniform field a helix, every derivative against differences, a tangent at an end, a copy, a component's
+own, the refusals; `cable.sv`.
 
 **The integrator (#339 D1, `ode.rs`):** one Gragg–Bulirsch–Stoer over a state of any width, for
 everything the core integrates along a formal. The caller supplies the rate and its Jacobian
@@ -278,8 +318,9 @@ differences), `held_envelopes`, `traced` and `meshing`.
 
 **The method of lines (#339 D4, [0.121], `lines.rs`):** a body traced over two formals (§6.5's
 surface, `traced.rs`) may state a rate along either.  The first is **marched**, the second
-**sampled**: its interval cut into `Body::pieces` equal pieces (`lines::PIECES`, 32, encoded in
-the body's header) of the six Gauss–Lobatto nodes of #243 L2's walls (`brep::family::NODES`), a
+**sampled**: its interval cut into `Body::pieces` equal pieces (`lines::PIECES`, 32, or as many
+more as hold the march, encoded in the body's header) of the six Gauss–Lobatto nodes of #243 L2's
+walls (`brep::family::NODES`), a
 joint node shared by the two pieces it ends, a whole turn of an `Angle` whose two ends' Cauchy
 data meet **closed** (`Grid`, its last node its first); a rate along it is the derivative of the
 quintic through a piece's nodes, at a joint the mean of the two pieces' (`Grid::derive`), and
@@ -325,6 +366,25 @@ curvature contact on a marched surface.  `traced::nearest` remembers its last an
 slot of a contact seeds alike).  **A march is held to the march on twice the pieces**
 (`lines::check`, `traced::lines_check`: D0's decision 4 — the discretisation's spurious modes
 grow faster than the surface, and there is no solve between nodes to check against).
+**The pieces are doubled until it holds** (#379, [0.288], `lines::settle`), 32, 64, 128
+(`PIECES_MAX`), a function of the body and its columns alone, remembered by content (`SETTLED`): at
+eight stations evenly along the road no node may stand further than `HELD` (2e-7) of the front's
+size from the finer march's surface, its distance times what is left of the node's area at the home
+— a front focusing by a factor magnifies every error by it, and no count undoes that (`front.sv` run
+to 0.04 of its area stops converging at 2e-5). A march refused part way is held over seven eighths
+of its road, the finer run no further (into a focus its steps are many), and its refusal stands.
+**The count is fixed while a solve runs**, so no row jumps: a document solve that holds samples
+every marched surface a row reads where it ended (`Sketch::resample`, the pose kept in `meshed_at`
+as a mesh's is) and is solved on from there (`System::resampled`); one no row reads is settled where
+it is read (`traced::lines_pieces`), so no solve waits on it. A march 128 do not hold is refused,
+its count named: the encoding's count is negated (`traced::PIECES_AT`), `lines_read` answers
+nothing, and a drawing that holds a point on it does not solve; the next document solve asks it
+again (`Sketch::unrefused`). A step's nodes are solved apart, none reading another, so they are
+spread over the cores where there are any (`Flow::eval`, `par::indices`), the answers and the
+refusal those of one after another to the bit. Gates:
+`lines::a_solve_samples_the_surface_its_rows_read`, `a_march_too_fine_for_its_pieces_is_refused`,
+and the whole bore of `housing.sv` within the half bore's 5e-6
+(`rate_examples::the_housing_is_the_trochoids_parallel_curve`).
 `report::traced_text` says how far a marched surface is integrated, or where it is refused, why
 and at which node.  `tests/lines.rs` is the gate: the offset front of an ellipse
 (`rust/examples/rates/front.sv`) against `E(u) + d·n(u)` and both derivatives at every place read,
@@ -338,7 +398,15 @@ over the moved point alone, its normal placed in the tangent plane — the spher
 latitude, refused short of the antipode where they focus, the cone's circles about the apex,
 unrolled — and `housing.sv`, a Wankel bore as the epitrochoid's parallel curve at the seal's
 radius, converging in the pieces, and past the waist's radius of curvature refused at the waist on
-the pieces and on twice them.  A fold is refused *early*, by the march's own error, and twice the
+the pieces and on twice them; and
+`helical_contact.sv` (D5), a contact line marched by its sliding on a member's flank, stated as the
+rate of the contact carried back by the member's turn (`rate(X over phi) perpendicular NL`, no
+observer on a rate), its line and its flank to the closed forms at 1e-11 on 2 and on 16 pieces, and
+`spherical_contact.sv`, the same with the shafts meeting, its flank the spherical involute. An
+integrated curve bounds a face as any curve does: a plate with the clothoid for an edge is built,
+written to STEP and read back at the spiral's own area, its material field the distance to the wall
+(`a_plate_with_a_transition_for_an_edge_is_built_and_exported`).  A
+fold is refused *early*, by the march's own error, and twice the
 pieces do not always bring it nearer: where a front closes on a point or a concave waist the place
 is not monotone in the pieces (the antipode 78.06 / 78.25 / 78.17 on 16 / 32 / 64, the waist
 14.52 / 13.72 / 13.92), so these gates bound it from below rather than hold it to converge.
@@ -509,6 +577,16 @@ curve has its Jacobian in the profile's columns against central differences; and
   shared control points meet.  Its curve at a plane's roll is planar when its items lie in
   parallel planes; the plane's equations then repeat what the rails say (said twice, consistent).
   A sheet is mirrored by name (`port mirrored(front)`, [0.238], [language.md](language.md)).
+  **Its curve starts where the sheet is** ([0.271], `entities::sheet_seeds`): once the planes are
+  placed, each control point goes to where its rail is at the number it is read at — that number's
+  seed where it is an unknown, `skin at s` with `s: hint(0.69)` — and a contact with that curve
+  whose place along it nothing wrote (`Elab::sought`) is sought again there.  Minted at the first
+  item, the curve lay at the keel, a contact with it was compiled on the span nearest its point
+  *there*, and the solve that followed met the point on that span's cubic run on past its knots.
+  **Two contacts with rails of one sheet share a number** ([0.271], `infer::one_basis`): splines
+  over one basis are one place's to read, so `coincident(t == s)` a rail and `skin at s` are.
+  Gates: `sheets_over_curves::a_sheet_is_read_where_a_height_finds_it`,
+  `sheets_over_curves::a_contact_with_a_sheets_curve_starts_on_the_span_it_is_on`.
   Gate: `tests/sheets_over_curves.rs` — the curve at 0.4 is the tensor product (Bernstein's basis)
   to 1e-9; a loft over the sheet is the loft over its rails written by hand to 1e-12 and the same
   written before its curves; the lens of two sheets sharing their ends is twice the half each
@@ -616,6 +694,19 @@ curve has its Jacobian in the profile's columns against central differences; and
   it, and `substitute` writes the name into dimensions (`expr::Free`).  The curve's anchor
   follows it: `CurveE::home` is `Home::Free(name)`, read by `Sketch::curve_home`, since the
   unknown is allocated after the curve is built.
+- **A body is written over a run as the call gives it** (#339 D6, `program::curves::Run`): a `path`
+  formal is the line, arc or spline given, and a spline as wide as it is.  What its kind alone does
+  not say — which way an arc runs (`Sketch::arc_runs`), a spline's knots and weights — is compiled
+  in, so it is part of the definition's name past its `CurveDef::key` (`over_runs`;
+  `CurveDef::renamed` keeps it when a paste renames the component): two runs share a definition only
+  where they are alike.  An arc is told which way it runs after the curves are built, and drawn from
+  its other end, so `curves::over_turned_arcs` gives each curve over one the definition that reads
+  it so, after `arcs_in_space` and again after the rounds.  A point at a place on a spline is a row
+  over the **whole** spline (`traced::RowKind::Spline`, two coordinates a point here, three in
+  space), since the place runs through its spans; a contact on the sheet reads the one span it is
+  on.  A named chain is refused by name (E040), and so is what is wider than `tape::MAX_VARS`
+  (E103).  Gates: `traced_rates::a_tow_runs_along_a_line_an_arc_or_a_spline`,
+  `a_tow_moves_with_the_run_it_is_written_over`, `curvedef::a_curve_over_a_spline_is_as_wide_as_it`.
 - A **locus** (`locus.rs`) is what a traced point is: the curve is wherever the body's
   constraints put `p`.  The body is lowered once (`program::compile_trace`) through a scratch
   sketch and `Constraint::params_on` — never a second column mapping — into static-kernel rows

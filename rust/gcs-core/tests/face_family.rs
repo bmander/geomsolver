@@ -8,7 +8,7 @@
 //! sweeps where the whole section moves rigidly (L6).
 //!
 //! The fixtures are the L0 target programs (`docs/lofts/l0/`), over the station words they were
-//! written with (`std.stations.OnLine` and its kin since L3, drafted in L0's `lofts.sv`), and the
+//! written with (`std.stations.On` and its kin since L3, drafted in L0's `lofts.sv`), and the
 //! gates are their closed forms: a reduced section is its prismatoid, a twisted prism A·L at any
 //! twist and under any law (Cavalieri), a scaled one a frustum and a pyramid, a bend and a thread
 //! Pappus, a wire square to its helix A × the helix's length, a smooth loft π∫r² by a quadrature
@@ -271,7 +271,7 @@ fn a_section_reaching_past_its_bend_is_refused() {
 /// **What a family is written over, refused where it is written** (#398 B): its formal given
 /// anything but the parameter, a parameter the component has no formal for, a parameter not
 /// declared, an interval run backwards (the declaration's own refusal), and a family inside a
-/// component, whose body sees no parameter.
+/// component over a parameter of the document, which its body does not see.
 #[test]
 fn a_family_is_written_over_an_instance_in_place() {
     let bound = REDUCER.replace("wall: 2mm).sec", "wall: 2mm, s: 0.5).sec");
@@ -282,7 +282,7 @@ fn a_family_is_written_over_an_instance_in_place() {
     let (_, said) = read(&other);
     assert!(said.iter().any(|m| m.contains("has no formal `t`")), "{said:?}");
     let (_, said) = read(&REDUCER.replace("some s:", "some u:").replace(".profile at s })", ".profile at u })"));
-    assert!(said.iter().any(|m| m.contains("`u` names no parameter the document declares")),
+    assert!(said.iter().any(|m| m.contains("`u` names no parameter declared here")),
             "{said:?}");
     let (_, said) = read(&REDUCER.replace("param s: Scalar over (0, 1)",
                                           "param s: Scalar over (1, 0)"));
@@ -315,6 +315,145 @@ fn a_station_drawn_in_the_document_sweeps_as_its_parameter_runs() {
     assert_eq!(e.sketch.params[s as usize].value, 0.0);
 }
 
+/// A frustum lofted by a component that owns the number it runs over: its level at `v` a square
+/// narrowing from `foot` to `head` as it climbs, on the plane it is given.
+const TAPER: &str = "\
+unit mm
+use std
+use std.place (aligned)
+use std.shapes
+
+component Taper(foot: Length, head: Length, h: Length) {
+  param v: Scalar over (0, 1)
+  in std.front {
+    p0 := fix((0mm, 0mm)) point
+    p1 := fix((0mm, h)) point
+    rise := line(p0, p1)
+  }
+  lv := plane
+  lv aligned std.top
+  lv.origin coincident(t == v) rise
+  in lv {
+    c := fix((0mm, 0mm)) point
+    sq := std.shapes.CenteredRectangle(c, w: foot + (head - foot) * v, h: foot + (head - foot) * v)
+    f := face(sq.loop)
+  }
+  body := solid({ p | some v: p in f at v })
+}
+a := Taper(foot: 20mm, head: 10mm, h: 30mm)
+";
+
+/// **A component owns the number its body runs over** (#391 S1): `param v: … over (a, b)` in a
+/// component's body is a parameter of each instance (`a.v`), its family's station what that
+/// instance drew. Two instances run apart, each its own size, and one beside a document's own `v`
+/// is not run by it; what is drawn of an instance moves none of the other's.
+#[test]
+fn a_component_owns_the_number_its_body_runs_over() {
+    let frustum = |a: f64, b: f64, h: f64| h * (a * a + a * b + b * b) / 3.0;
+    let e = family(TAPER);
+    near(volume(&e, "a.body").unwrap(), frustum(20.0, 10.0, 30.0), 1e-9, "one taper");
+    assert!(e.sketch.parameters.contains_key("a.v"), "{:?}", e.sketch.parameters);
+    let two = format!("{TAPER}b := Taper(foot: 12mm, head: 6mm, h: 5mm)\n\
+                       param v: Scalar over (0, 2)\n");
+    let e = family(&two);
+    near(volume(&e, "a.body").unwrap(), frustum(20.0, 10.0, 30.0), 1e-9, "the first of two");
+    near(volume(&e, "b.body").unwrap(), frustum(12.0, 6.0, 5.0), 1e-9, "the second");
+    // the caller's parameter is none of the body's: a body reads what it is given
+    let (_, said) = read(&two.replace("  param v: Scalar over (0, 1)\n", ""));
+    assert!(said.iter().any(|m| m.contains("`v`")), "{said:?}");
+}
+
+/// **A component's family takes a name too** (#744 over #391 S1): `w := { … }` over the number
+/// the component owns and `solid(w)` is the family written in place, of each instance.
+#[test]
+fn a_components_family_takes_a_name() {
+    let named = TAPER.replace("  body := solid({ p | some v: p in f at v })\n",
+                              "  w := { p | some v: p in f at v }\n  body := solid(w)\n");
+    assert_ne!(named, TAPER);
+    let e = family(&format!("{named}b := Taper(foot: 12mm, head: 6mm, h: 5mm)\n"));
+    let frustum = |a: f64, b: f64, h: f64| h * (a * a + a * b + b * b) / 3.0;
+    near(volume(&e, "a.body").unwrap(), frustum(20.0, 10.0, 30.0), 1e-9, "a named family");
+    near(volume(&e, "b.body").unwrap(), frustum(12.0, 6.0, 5.0), 1e-9, "another instance's");
+}
+
+/// **A stretch of a component's own number is that number's** (`claim over v in (a, b)`,
+/// `trace(p over v in (a, b))`): read inside the component as over the whole of it, whether or not
+/// the document declares a `v` too.
+#[test]
+fn a_stretch_of_a_components_number_is_its_own() {
+    let own = TAPER.replace("use std.shapes\n", "use std.shapes\nuse std.solids\n")
+        .replace("  body := ", "  path := trace(sq.a over v in (0, 0.5))\n  \
+            disc := solid(std.solids.Prism(f, from: 0mm, to: 1mm))\n  \
+            post := solid(std.solids.Prism(f, from: 10mm, to: 12mm))\n  \
+            claim over v in (0, 0.5) { disc clear(0.1mm) post }\n  body := ");
+    for text in [own.clone(), format!("{own}param v: Scalar over (0, 3)\n")] {
+        let e = family(&text);
+        let path = &e.sketch.curves[index(&e, "a.path")].over;
+        assert!(path.name == "a.v" && (path.from, path.to) == (0.0, 0.5), "{path:?}");
+        let claims = &e.sketch.solid_claims;
+        assert!(claims.len() == 1 && claims[0].over().is_some_and(|s| s.name() == "a.v"
+            && s.is_declared()), "{claims:?}");
+    }
+}
+
+/// **A sketch a component runs is written back as a program that reads**: `a.v` under a name a
+/// document can declare.
+#[test]
+fn a_components_number_is_lifted_under_a_name() {
+    let text = gcs_core::program::dumps(&family(TAPER).sketch);
+    assert!(text.contains("param a_v: Scalar over (0, 1)"), "{text}");
+    let (_, errors) = gcs_core::syntax::parse(&text);
+    assert!(errors.is_empty(), "{errors:?}\n{text}");
+}
+
+/// **A placed instance's body stands where the instance does**: a component whose body runs over a
+/// number of its own, drawn over points of its own in space, mated off the origin and turned a
+/// quarter about `z`.  Its stations are read in the instance's frame (`Part::around_all` brings
+/// the frame a point is drawn in), where they stood at the world's origin.
+#[test]
+fn a_placed_instances_body_stands_where_the_instance_does() {
+    let text = "\
+unit mm
+use std
+use std.place (aligned)
+
+component Post() {
+  foot := fix((1mm, 0mm, 0mm)) point
+  head := fix((5mm, 0mm, 10mm)) point
+  construction rise := line(foot, head)
+  param v: Scalar over (0, 1)
+  lv := plane
+  lv aligned std.top
+  lv.origin coincident(t == v) rise
+  in lv {
+    repeat q in [(-1mm, -1mm), (1mm, -1mm), (1mm, 1mm), (-1mm, 1mm)] { c := fix(q) point }
+    sq := face(c, -> close)
+  }
+  body := solid({ p | some v: p in sq at v })
+}
+
+home := Post()
+away := Post()
+at := fix((10mm, 20mm, 30mm)) point
+away.std.origin coincident at
+away.std.x parallel(sense: same) std.y
+away.std.z parallel(sense: same) std.z
+";
+    let e = family(text);
+    let centre = |name: &str| {
+        let x = e.sketch.exact_solid(index(&e, name)).unwrap();
+        let m = gcs_core::brep::props::moments(&x.brep, [0.0; 3], 1.0, [true; 10]);
+        [m[1], m[2], m[3]].map(|c| c / m[0] / x.mm)
+    };
+    for (name, want) in [("home.body", [3.0, 0.0, 5.0]), ("away.body", [10.0, 23.0, 35.0])] {
+        near(volume(&e, name).unwrap(), 40.0, 1e-9, name);
+        let got = centre(name);
+        for k in 0..3 {
+            near(got[k] + 100.0, want[k] + 100.0, 1e-9, name);
+        }
+    }
+}
+
 /// A disc of the radius of a circle drawn beside the guide, shrinking to half of it as it runs
 /// 30 mm: a station reading the geometry it was given.
 const CONE: &str = "\
@@ -325,7 +464,7 @@ use std.shapes
 use std.stations
 
 component Disc(g: line, up: axis, rim: circle, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   in st.n {
     k := circle(center: st.n.origin)
     radius(rim.r * (1 - s / 2)) k
@@ -471,7 +610,7 @@ fn diamond(law: &str, b: &str) -> String {
         c level(v) n\n    n.origin distance(r) c\n    d level(u) n\n    n.origin distance(r) d\n  }}\n  \
         f := face(a, b, c, d, -> close)\n}}\n\
         component Station(g: line, up: axis, s: Scalar) {{\n  \
-        st := std.stations.OnLine(g, up: up, s: s)\n  sec := Diamond(st.n, r: {law})\n}}\n\
+        st := std.stations.On(g, up: up, s: s)\n  sec := Diamond(st.n, r: {law})\n}}\n\
         p0 := point\np1 := point\nfix((0mm, 0mm, 0mm)) p0\nfix((0mm, 0mm, 30mm)) p1\n\
         guide := line(p0, p1)\nparam s: Scalar over (0, 1)\n\
         body := solid({{ p | some s: p in Station(guide, std.y, s: s).sec.f at s }})\n")

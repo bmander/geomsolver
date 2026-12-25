@@ -85,10 +85,13 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
 fn judged_at(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> (MeasuredJudged, Vec<f64>) {
     let measured = std::cell::RefCell::new(Vec::<(String, Valued)>::new());
     let measure = |m: Measure, args: &[String]| -> Result<Aff, String> {
-        let (value, dim) = measure_of(sk, map, &c.prefix, m, args)?;
+        let (value, dim) = measure_of(sk, map, &c.prefixes, m, args)?;
         // said by the names a reader writes from the document's top, an instance's included
         let named: Vec<String> = args.iter()
-            .map(|a| super::public_path(&format!("{}{}", c.prefix, a.trim()))).collect();
+            .map(|a| {
+                let key = named(sk, map, &c.prefixes, a.trim()).map(|(_, key)| key);
+                super::public_path(&key.unwrap_or_else(|_| a.trim().to_string()))
+            }).collect();
         let said = m.text(&named);
         let mut seen = measured.borrow_mut();
         if !seen.iter().any(|(t, _)| *t == said) {
@@ -113,7 +116,7 @@ pub(super) fn checked(sk: &Sketch, map: &SourceMap, claims: &[MeasuredClaim]) ->
     let mut out = Vec::new();
     for c in claims {
         for (m, args) in c.cond.measures() {
-            if let Err(why) = measure_of(sk, map, &c.prefix, m, &args) {
+            if let Err(why) = measure_of(sk, map, &c.prefixes, m, &args) {
                 out.push(Diag::new(Code::E101, c.span, None, format!("`{}`: {why}", c.text)));
                 break;
             }
@@ -122,15 +125,22 @@ pub(super) fn checked(sk: &Sketch, map: &SourceMap, claims: &[MeasuredClaim]) ->
     out
 }
 
-/// The geometry `name` names under `prefix`: by its key (a component's claim reads its own
-/// private members, which `entity_path` keeps from a reader outside), else by the path a reader
-/// writes.
-fn named(sk: &Sketch, map: &SourceMap, prefix: &str, name: &str) -> Result<EntRef, String> {
-    let key = format!("{prefix}{name}");
-    map.ent_named(&key)
-        .or_else(|| map.entity_path(sk, &key))
-        .or_else(|| map.entity_path(sk, &super::public_path(&key)))
-        .ok_or_else(|| format!("`{name}` names no geometry here"))
+/// The geometry `name` names in the first of `prefixes` that has it: by its key (a component's
+/// claim reads its own private members, which `entity_path` keeps from a reader outside), else by
+/// the path a reader writes, else through a name that is another's — a formal, what the call gave
+/// it (`SourceMap::read_through`).  With its absolute name there.
+fn named(sk: &Sketch, map: &SourceMap, prefixes: &[String], name: &str)
+    -> Result<(EntRef, String), String>
+{
+    let reads = |key: &str| map.ent_named(key)
+        .or_else(|| map.entity_path(sk, key))
+        .or_else(|| map.entity_path(sk, &super::public_path(key)));
+    prefixes.iter().find_map(|prefix| {
+        let key = format!("{prefix}{name}");
+        reads(&key).or_else(|| map.read_through(&key).into_iter()
+            .filter(|(shown, _)| *shown == key).find_map(|(_, to)| reads(&to)))
+            .map(|e| (e, key))
+    }).ok_or_else(|| format!("`{name}` names no geometry here"))
 }
 
 /// A line's two ends in space.
@@ -157,17 +167,18 @@ pub fn length(sk: &Sketch, e: EntRef) -> Option<f64> {
 
 /// **What a measurement comes to** on `sk` (`expr::Measure`): its value in the document's units
 /// — a length (`length`) in space; a circle's or an arc's radius; the distance between two
-/// points, or from a point to a line produced; the angle between two lines' directions, 0° to
-/// 180° — beside its dimension (`Measure::dim`).
-pub fn measure_of(sk: &Sketch, map: &SourceMap, prefix: &str, m: Measure, args: &[String])
+/// points, or from a point to a line produced or an axis; the angle between two lines' directions,
+/// 0° to 180° — beside its dimension (`Measure::dim`).  Each name is read in the first of `prefixes`
+/// that has it.
+pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure, args: &[String])
     -> Result<(f64, Dim), String>
 {
     if args.len() != m.arity() {
         return Err(format!("`{}` measures {} named in it", m.name(),
             if m.arity() == 1 { "one thing" } else { "two things" }));
     }
-    let ents = args.iter().map(|a| named(sk, map, prefix, a.trim()))
-        .collect::<Result<Vec<_>, _>>()?;
+    let ents = args.iter().map(|a| Ok(named(sk, map, prefixes, a.trim())?.0))
+        .collect::<Result<Vec<_>, String>>()?;
     let what = |k: usize| format!("`{}` is {}", args[k].trim(), ents[k].kind.a());
     let value = match (m, ents.as_slice()) {
         (Measure::Length, [e]) => length(sk, *e).ok_or_else(|| format!("{}, and a length is a \
@@ -177,9 +188,16 @@ pub fn measure_of(sk: &Sketch, map: &SourceMap, prefix: &str, m: Measure, args: 
             _ => return Err(format!("{}, and a radius is a circle's or an arc's", what(0))),
         },
         (Measure::Distance, [a, b]) => {
+            // from a line produced, or an axis's line
             let from_line = |p: EntRef, l: EntRef| {
-                let [x, y] = ends(sk, l);
-                let d = space::sub(y, x);
+                let (x, d) = if l.kind == EntKind::Axis {
+                    let r = &sk.axes[l.i()];
+                    let read = |k: [u32; 3]| k.map(|q| sk.params[q as usize].value);
+                    (read(r.a), read(r.d))
+                } else {
+                    let [x, y] = ends(sk, l);
+                    (x, space::sub(y, x))
+                };
                 let len = space::norm(d);
                 let q = space::sub(sk.world_point(p.i()), x);
                 if len == 0.0 { space::norm(q) } else { space::norm(space::cross(d, q)) / len }
@@ -188,10 +206,10 @@ pub fn measure_of(sk: &Sketch, map: &SourceMap, prefix: &str, m: Measure, args: 
                 (EntKind::Point, EntKind::Point) => {
                     space::distance(sk.world_point(a.i()), sk.world_point(b.i()))
                 }
-                (EntKind::Point, EntKind::Line) => from_line(*a, *b),
-                (EntKind::Line, EntKind::Point) => from_line(*b, *a),
+                (EntKind::Point, EntKind::Line | EntKind::Axis) => from_line(*a, *b),
+                (EntKind::Line | EntKind::Axis, EntKind::Point) => from_line(*b, *a),
                 _ => return Err(format!("{} and {}: a distance is between two points, or from \
-                                         a point to a line", what(0), what(1))),
+                                         a point to a line or an axis", what(0), what(1))),
             }
         }
         (Measure::Angle, [a, b]) => {

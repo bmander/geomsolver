@@ -476,9 +476,9 @@ fn a_torus_on_a_slab_is_filled_by_rings() {
 fn a_flat_no_rational_curve_holds_is_refused_by_name() {
     let src = include_str!("../../examples/rounds/twin.sv").replace("use std.rounds (round)", "use std.rounds")
         .replace("bar.right.small round(r: r) bar.left.big", "A bevel(la, lb) B := {\n\
-            \x20 repeat a in A {\n    repeat b in B {\n      when b != a {\n\
+            \x20 repeat a in A {\n    others := { b | b in B.faces; b != a }\n    repeat b in others {\n\
             \x20       fill := std.rounds.FlatFill(a, b, la: la, lb: lb)\n        filled := solid(fill)\n        filled union A.body\n\
-            \x20     }\n    }\n  }\n}\nbar.right.small bevel(la: 1mm, lb: 2mm) bar.left.big");
+            \x20   }\n  }\n}\nbar.right.small bevel(la: 1mm, lb: 2mm) bar.left.big");
     let e = solved(&src);
     let body = ent(&e, "bar").i();
     let refusal = refused(&e, "bar");
@@ -602,7 +602,7 @@ fn bracket_cut_by(cut: &str) -> String {
 
 /// A refusal deep in an export (#881) is said at the document's statement that made the solid it
 /// names: a round's piece, at its round (`program::refusal_site`), not by its path through
-/// `std.rounds`' words (`b.#26.0.#….filled`).  A short slot across the crease, along it, ends
+/// `std.rounds`' words (`b.#26.u0.#….filled`).  A short slot across the crease, along it, ends
 /// each run on one of its round ends, which its section reaches past — into the slot between
 /// them, where neither run's end is the other's — which no construction builds yet.
 #[test]
@@ -674,8 +674,8 @@ fn a_round_between_cylinders_on_skew_axes_is_built() {
         part := solid(case_outer)\nboss union part\nbore cut part\n{round}\n");
     let volume = |round: &str| props::volume(&exported(&solved(&doc(round)), "part"));
     let all = volume("part.boss round(r: 4mm) part.case_outer");
-    let saddle = volume("repeat f in part.boss { repeat g in part.case_outer { when f != part.boss.boss_set {\n  \
-        f round(r: 4mm) g } } }");
+    let saddle = volume("rest := { f | f in part.boss.faces; f != part.boss.boss_set }\n\
+        rest round(r: 4mm) part.case_outer");
     let bare = volume("");
     assert!(bare < saddle && saddle < all, "{bare} {saddle} {all}");
 }
@@ -1488,6 +1488,26 @@ fn a_root_across_a_tangent_seam_is_rolled() {
     }
 }
 
+/// **A root beside a tangent seam its edge does not cross, or barely crosses** (#948): `bullnose.sv`'s
+/// boss moved until its side stands half a millimetre short of the seam, the ball reaching over it, on
+/// the seam, and just past it, from the land and from the bullnose. Short of the seam and on it the root
+/// was refused ("its section reaches across the seam"); just past it, where one face has all of the
+/// boss's circle but a few degrees, the cut at either end of that run took its other end with it. Each
+/// is the ball rolled the whole way round, held to the quadrature.
+#[test]
+fn a_root_beside_a_tangent_seam_is_rolled_over_it() {
+    let src = include_str!("../../examples/rounds/bullnose.sv");
+    let round = "part.boss round(r: 1mm) part.slab\n";
+    for at in [-4.5, -4.0, -3.95, -3.5, 3.5, 3.95, 4.0, 4.5] {
+        let src = src.replace("fix((0, 0)) q", &format!("fix((0, {at})) q"));
+        let e = solved(&src);
+        let sharp = props::volume(&exported(&solved(&src.replace(round, "")), "part"));
+        let (got, want) = (props::volume(&exported(&e, "part")) - sharp, crate::common::rounds::bullnose_root_at(4.0, 10.0, 1.0, at));
+        assert!((got - want).abs() < 1e-5 * want, "at {at}: the root is {got}, the ball's sections {want}");
+        agrees_with_field(&e, "part", 0.01);
+    }
+}
+
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's
 /// root, rolled along its traced run, touches the boss's own wall along a curve, and the convex
 /// rounds read after it meet that fitted canal there tangent. The meeting, once too ill-conditioned
@@ -1547,4 +1567,32 @@ fn a_stretch_of_a_circle_ending_on_planes_off_its_axis_is_carried_to_them() {
         let v = props::volume(&exported(&e, "base"));
         assert!(v < plate - spandrel, "one arc {one_arc}: the whole rim takes more: {v}");
     }
+}
+
+/// **Two rounds meeting beside a touch are searched for once** (#948): the rim of a lug standing off
+/// its plate rounded all along, two of whose rolled pieces touch along a curve and are refused as one
+/// solid.  Their union refused in its arrangement is no more made again as a common
+/// (`boolean::unioned_or_apart`), and where a branch crosses the touch is sought once a point, not
+/// once each way from it (`boolean::crossing_near`); the body is what it was.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 10 s: a search from hundreds of points beside a touch")]
+fn two_rounds_meeting_beside_a_touch_are_searched_for_once() {
+    let e = solved("unit mm\nuse std\nuse std.solids\nuse std.solids (union)\nuse std.rounds (round)\nin std.top {\n\
+        a := point\n  b := point\n  c := point\n  d := point\n\
+        fix((-6.53, 7.5)) a\n  fix((0, 7.5)) b\n  fix((0, -7.5)) c\n  fix((-6.53, -7.4)) d\n\
+        f := line(a, b) -> line(b, c) -> line(c, d) -> line(d, a) -> close\n  o := point\n  fix((-5.21, 5.25)) o\n\
+        rim := circle(center: o) hint(r: 5.46)\n  radius(5.46mm) rim\n}\n\
+        plate := solid(std.solids.Prism(f, from: 0mm, to: 10mm))\n\
+        lug := solid(std.solids.Prism(face(rim), from: -3mm, to: 14.15mm))\n\
+        body := solid(plate)\nlug union body\npart := solid(body)\n\
+        part.body.plate.near round(r: 3.1mm) part.body.plate\n");
+    e.sketch.caches.clear();
+    let counted = gcs_core::brep::Context::new();
+    let x = counted.run(|| e.sketch.exact_solid(ent(&e, "part").i())).unwrap();
+    let v = props::volume(&x.brep);
+    assert!((v - 2090.211716).abs() < 1e-5 && x.brep.faces().len() == 21, "{v} {}", x.brep.faces().len());
+    let ([asked, sought], combined) = (counted.counts().crossings(), counted.counts().combined());
+    eprintln!("{combined} combined, {asked} asked, {sought} sought");
+    // (393 points; 1582 searches where each was sought both ways, and all of it for the common too)
+    assert!(sought > 0 && sought < 500, "{asked} asked, {sought} sought");
 }

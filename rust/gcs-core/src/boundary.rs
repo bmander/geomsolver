@@ -346,7 +346,7 @@ impl World {
         for a in &sk.axes {
             lengths.extend(a.a);
         }
-        let free = sk.free_vars.values().copied().collect();
+        let free = sk.free_numbers().map(|(_, p)| p).collect();
         let mut ents: Vec<(InstPath, EntRef)> =
             map.of_entity.iter().map(|(&e, s)| (s.path.clone(), e)).collect();
         ents.sort();
@@ -477,7 +477,7 @@ fn analyse(
     inst: &Instanced,
 ) -> Analysis {
     let comp = &prog.components[inst.comp];
-    let name_of = |e: EntRef| map.name_of(e).cloned();
+    let name_of = |e: EntRef| map.said(e);
     let ent_name = |e: EntRef| name_of(e).unwrap_or_else(|| crate::model::entity_name(e));
     let inside = |id: u32| map.site_of_constraint(id).is_some_and(|s| inst.contains(&s.path));
     let zero = sk.zero;
@@ -487,7 +487,7 @@ fn analyse(
         .filter(|p| !own.contains(p) && Some(*p) != zero).collect();
     let describe = |c: &Constraint| crate::io::describe_with(c, &name_of);
     let mut a = Analysis {
-        instance: inst.prefix.trim_end_matches('.').to_string(),
+        instance: crate::vocab::public_path(inst.prefix.trim_end_matches('.')),
         ..Analysis::default()
     };
     // read off the definition, not the names: an instance under an anonymous key (a face
@@ -534,7 +534,7 @@ fn analyse(
     // the numbers it left unbound, read as inputs; a count among them is no input at all
     for f in comp.formals.iter().filter(|f| f.ty.number()) {
         let key = format!("{}{}", inst.prefix, f.name.text);
-        let Some(p) = sk.unknown_named(&key) else { continue };
+        let Some(&p) = sk.free_vars.get(&key) else { continue };
         if !inputs.contains(&p) && !own.contains(&p) {
             continue;
         }
@@ -576,8 +576,8 @@ fn analyse(
     a.stated = choices.len() + rows.iter().filter(|c| c.bound.is_some()).count();
     if a.rank == a.unknowns && a.unknowns > 0 && a.unknowns <= SEARCHED {
         let admits = |s: &Sketch| crate::solve::bounds_hold(s)
-            && choices.iter().all(|&(_, [p, q, r], v)| {
-                crate::model::orientation(s, p, q, r) * v as f64 > 0.0
+            && choices.iter().all(|&(_, t, v)| {
+                crate::solve::orientation_turn(s, t).is_some_and(|a| a * v as f64 > 0.0)
             });
         let mut roots = search(&mut alone, &own, &made, world, size, &admits);
         roots.moved = generic != base;
@@ -639,8 +639,9 @@ fn probe() -> SolveOpts {
 pub(crate) fn reduced(sk: &Sketch, kept: &BTreeSet<u32>, fixed: impl Fn(u32, bool) -> bool)
     -> Sketch {
     let mut out = sk.clone();
-    out.constraints.retain(|c| kept.contains(&c.id));
+    out.keep_rows(|c| kept.contains(&c.id));
     out.solid_claims.clear();
+    out.on_faces.clear();
     for (i, p) in out.params.iter_mut().enumerate() {
         p.fixed = fixed(i as u32, p.fixed);
     }
