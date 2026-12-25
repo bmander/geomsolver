@@ -5388,8 +5388,10 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
     // (a pole's half runs along the parameter the pole collapses, its other held: its ends may
     // disagree in that one by a node's width, which the pole's vanishing rate along the first made
     // its whole way in space, a meridian's tied with it at the node, #996)
-    let dir_at = |h: &Half,at_start: bool,s: f64| -> f64 {
+    // (`node`: read from there, not from the half's own end)
+    let dir_from = |h: &Half,at_start: bool,s: f64,node: Option<Uv>| -> f64 {
         let (p,mut q) = if at_start { (h.from,at(h,f,out,pool,s)) } else { (h.to,at(h,f,out,pool,1.-s)) };
+        let p = node.unwrap_or(p);
         if matches!(out[h.edge as usize].curve,EdgeCurve::Degenerate) {
             let along = if (h.to[0]-h.from[0]).abs() >= (h.to[1]-h.from[1]).abs() { 0 } else { 1 };
             q[1-along] = p[1-along];
@@ -5406,6 +5408,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
         let (p,q) = (oriented(f,p),oriented(f,q));
         ((q[1]-p[1])*kv).datan2((q[0]-p[0])*ku)
     };
+    let dir_at = |h: &Half,at_start: bool,s: f64| dir_from(h,at_start,s,None);
     // each read first a ten-thousandth along it — or a fiftieth beside a fold (`NEAR_FOLD`, a
     // folded sheet's cuspidal edge, the fold point's path), where a point beside the node stands in
     // the parameters at the square root of its distance in space, and a curve's point a
@@ -5451,7 +5454,7 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
     // its parameter along it stood within a millionth of the node, where their ways, extrapolated to
     // `delta`, read 80 radians (#791: the ball-end mill's pipe meeting its side's foot plane at the
     // touch helix, tangent there to the foot's rim)
-    let way_at = |g: usize,at_start: bool,delta: f64| -> f64 {
+    let way_from = |g: usize,at_start: bool,delta: f64,from: Option<Uv>| -> f64 {
         let h = &halves[g];
         let e = &out[h.edge as usize];
         let node = e.point(param(h,out,if at_start { 0. } else { 1. }),pool);
@@ -5467,8 +5470,9 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
             while hi < 1. && reach(hi) < delta { lo = hi; hi = (2.*hi).min(1.) }
         }
         let (_,hi) = crate::util::roots::bisect(lo,hi,|a,b| 0.5*(a+b),|a,b| b-a > part::FINE*b,|m| reach(m) < delta);
-        dir_at(h,at_start,hi)
+        dir_from(h,at_start,hi,from)
     };
+    let way_at = |g: usize,at_start: bool,delta: f64| way_from(g,at_start,delta,None);
     // **a spur that keeps the walk from closing bounds nothing**: an edge walked both ways in this
     // face to a node nothing else reaches — a strip's two sides leaving its point of birth tangent
     // within the tolerance, the start of one merged onto the other a little way along it, its first
@@ -5568,7 +5572,19 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
                         let lean = tol.pad()/delta;
                         let same = |x: f64,y: f64| { let d = (x-y).rem_euclid(TAU); d <= lean || TAU-d <= lean };
                         let apart = leaving.iter().all(|&(g,w)| !same(w,back) && leaving.iter().all(|&(g2,w2)| g2 == g || !same(w,w2)));
-                        if apart || 10.*delta > 0.25*shortest { break (back,leaving) }
+                        if apart { break (back,leaving) }
+                        if 10.*delta > 0.25*shortest {
+                            // (two still one way to rounding are parallel, a hair apart, their ends
+                            // here merged into one vertex: each read from its own end they never part,
+                            // at any length. Read from the node they share, half way along the
+                            // shortest, each turns to its own side, #976)
+                            let one = |x: f64,y: f64| { let d = (x-y).rem_euclid(TAU); d.min(TAU-d) <= part::ALIGNED };
+                            let (far,from) = (0.5*shortest,Some(nodes[node].1));
+                            let alone = |me: Option<usize>,w: f64| !leaving.iter().map(|&(g,x)| (Some(g),x)).chain([(None,back)])
+                                .any(|(g,x)| g != me && one(x,w));
+                            break (if alone(None,back) { back } else { way_from(h,false,far,from) },
+                                leaving.iter().map(|&(g,w)| (g,if alone(Some(g),w) { w } else { way_from(g,true,far,from) })).collect())
+                        }
                         delta *= 10.;
                     }
                 } else { (arrive_back[h],candidates.iter().map(|&g| (g,leave[g])).collect()) };

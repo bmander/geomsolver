@@ -868,6 +868,17 @@ stopped 2e-3 along it from its start and cut there, the ball-end mill screwed th
 and the point polished onto all three surfaces (`shared_point`); and a cell too thin to mesh is read
 inside at its faces' points stepped in (`Complex::inside_points`).
 
+## Two parallel edges leaving one vertex are ordered from the vertex they share
+
+**Gate:** `grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`.
+
+**Ways out of a node still one to rounding (`part::ALIGNED`) at the farthest they are read are read
+from the node they share, half way along the shortest of them** (`boolean::pieces_of_face`, #976).
+Two parallel edges a hair apart, their ends there merged into one vertex, agree at every length while
+each is read from its own end: the walk took either, and the face's pieces did not close. From the
+one node each turns to the side it stands on. Ways that part at any length read before are ordered as
+they were.
+
 ## A face's pieces are ordered by their curvature where they leave a point tangent
 
 **Gate:** `brep::a_face_rounded_from_both_edges_short_of_its_middle_keeps_a_sliver`,

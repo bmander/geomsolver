@@ -24,6 +24,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   ends in one edge there: it was given an end face of no area, and written
   to STEP so. A section closed in a way that is no one edge is refused by
   name.
+- Two parallel edges a hair apart that leave one merged vertex are ordered
+  round it by the side each stands on: read each from its own end they tied,
+  and "a plane's pieces do not close".
 - A vertex cuts an edge standing as near it as the vertex's own edges were
   measured off their faces: a pocket's corner a micrometre and a half off a
   groove's line was passed by, and their cut refused.
