@@ -362,6 +362,15 @@ field's, which a face kept within a ball, a torus, a cylinder, a cone or its con
 as the shapes' own do (`region::general`), else the box of the bodies it reads grown by its own
 diagonal — so a region reaching past that is cut off there and the gate refuses it.
 `tests/face_edits.rs` (brep-bench's `edit/` cases, to closed forms) is the gate.
+**Its faces are its own, each called what the face it lies on is** ([0.343], `faces::term_face`: a
+term's set's name, else the face's path from its body, else the set of faces it is), listed by
+`face_paths` and built so (a half-space's plane by its piece's `face`, being its block's cap), so
+`round(r: 1mm) raised` finds its edges; but a region that reads the faces of the body listed is a
+round's or an edit's of that body and lists only what a set names.
+`region_faces::a_region_over_a_bodys_faces_is_rounded_as_the_block_it_is`.
+What a set's blocks bound is bounds of the set as its own statements' are (`BodyShape::blocks`,
+[0.344]): `{ p | repeat a in kept { p in a.side } }` is a region with no other line, and outside it is
+a union, as of any several (`face_edits::a_set_said_by_a_block_alone_is_its_bounds`).
 
 **A drawn face's prism is a primitive of a region** (#1056): `some h: p in sec at(along: n) h` in a
 set no entry of `solid::defined` recognises is the prism over `sec` (`bounded::Shape::Prism`), kept
@@ -880,7 +889,9 @@ by what its terms say and never by the word that wrote them; the recipe walk ask
 node it is built on (`Route::built_on`).  **A body shrunk names its faces by the ones they line** ([0.271],
 `shelled::face_names`), as a cavity does: `inner.body.south`, `inner.body.form.port` the inside of a
 hull's port flank, `round` within a concave edge, so the rounds of a well sunk in a hull are written
-between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`).
+between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`), and either
+of its set's two conditions may be written first (P2,
+`grown::a_body_shrunk_is_the_same_whichever_condition_is_first`).
 **The construction is the kernel's own offset**
 (`brep::offset::grown`, rust/cad-kernel/contract/offsets.md): the recipe's `offset` node
 (`Node::Offset`, `Offset::Grown`, its body a `placed` node of the body's own, unmoved), every face

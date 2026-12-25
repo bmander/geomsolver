@@ -354,8 +354,27 @@ pub enum SolidDef {
     /// on that link's run.  Empty for a family over one path.
     Family { face: u32, station: Vec<EntRef>, over: super::Running, legs: Vec<FamilyLeg> },
     /// **A body a file gives** (#993 stage 2): a B-rep the kernel read (`brep::step_read`),
-    /// exact and untouched, its faces in the file's order.  It is made of nothing in the drawing.
-    Given(std::sync::Arc<Given>),
+    /// exact and untouched, its faces in the file's order.  It is made of nothing in the drawing,
+    /// and stands where it is read (`Stand`): the file's axes the world's, or a frame's.
+    Given(std::sync::Arc<Given>, Stand),
+}
+
+/// **Where a given body stands** (#993 stage 5): the frame whose origin and axes the file's are
+/// (`None` for the world's), then, where it is read in a `ring`'s copies past the first, each
+/// turn of one, outermost first — `k` steps of `τ/n` about the ring's centre, as a copy's entities
+/// are turned (`Turn`).  Read of the drawing as it stands (`Sketch::stood`), so a frame the solve
+/// moves moves it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Stand {
+    pub frame: Option<u32>,
+    pub turns: Vec<(EntRef, u32, u32)>,
+}
+
+impl Stand {
+    /// Whether it stands as the file has it, its axes the world's.
+    pub fn world(&self) -> bool {
+        self.frame.is_none() && self.turns.is_empty()
+    }
 }
 
 /// **A body a file gives** (#993 stage 2): the B-rep `brep::step_read` read, in millimetres and
@@ -385,7 +404,7 @@ impl Given {
         let (lo, hi) = brep.edge_bounds();
         let extent = if lo[0].is_finite() { (lo, hi) } else { brep.bounds() };
         let brep = std::sync::Arc::new(brep);
-        let read = crate::brep::recipe::Given { brep, digest, by: [0.0; 3] };
+        let read = crate::brep::recipe::Given { brep, digest, by: crate::brep::geom::Rigid::identity() };
         Given { read, extent }
     }
 
@@ -409,11 +428,42 @@ impl Given {
         self.extent
     }
 
-    /// The recipe's node of it, written about `about` (millimetres, the world's where `None`): the
-    /// B-rep shared, the build moving it there.
-    pub fn node(&self, about: Option<[f64; 3]>) -> crate::brep::recipe::Given {
-        let by = about.map_or([0.0; 3], |a| a.map(|x| -x));
+    /// The recipe's node of it standing where `at` puts it (millimetres, `Sketch::stood`), written
+    /// about `about` (millimetres, the world's where `None`): the B-rep shared, the build moving it
+    /// there.
+    pub fn node(&self, at: crate::brep::geom::Rigid, about: Option<[f64; 3]>)
+        -> crate::brep::recipe::Given {
+        let mut by = at;
+        if let Some(a) = about {
+            by.t = std::array::from_fn(|k| by.t[k] - a[k]);
+        }
         crate::brep::recipe::Given { by, ..self.read.clone() }
+    }
+
+    /// Its B-rep standing where `at` puts it (millimetres): the file's own, shared, where that is
+    /// where the file has it.
+    pub fn stood(&self, at: &crate::brep::geom::Rigid) -> std::sync::Arc<crate::brep::topo::Brep> {
+        if *at == crate::brep::geom::Rigid::identity() {
+            return self.read.brep.clone();
+        }
+        std::sync::Arc::new(self.read.brep.moved(at))
+    }
+
+    /// `extent`, about the body where `at` puts it: a box about that box moved.
+    pub fn extent_stood(&self, at: &crate::brep::geom::Rigid) -> crate::brep::geom::Box3 {
+        let (lo, hi) = self.extent;
+        if !lo[0].is_finite() || *at == crate::brep::geom::Rigid::identity() {
+            return self.extent;
+        }
+        let mut out = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+        for corner in 0..8 {
+            let p = at.point(std::array::from_fn(|k| if corner >> k & 1 == 0 { lo[k] } else { hi[k] }));
+            for k in 0..3 {
+                out.0[k] = out.0[k].min(p[k]);
+                out.1[k] = out.1[k].max(p[k]);
+            }
+        }
+        out
     }
 }
 
@@ -496,7 +546,7 @@ impl Sketch {
     /// **The body a file gives that solid `i` is, untouched** (#993 stage 2): `i` itself where it
     /// is one, or the stock of a bare `solid(bracket)` over one; `None` for any other solid.
     pub fn given_untouched(&self, i: usize) -> Option<usize> {
-        let given = |k: usize| matches!(self.solids.get(k)?.def, SolidDef::Given(_)).then_some(k);
+        let given = |k: usize| matches!(self.solids.get(k)?.def, SolidDef::Given(..)).then_some(k);
         given(i).or_else(|| self.solids.get(i)?.def.bare_stock().and_then(given))
     }
 }
@@ -875,7 +925,7 @@ impl SolidE {
             SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. }
                 | SolidDef::Swept { source, .. } => vec![*source],
             SolidDef::Prism { .. } | SolidDef::Revolve { .. } | SolidDef::Through { .. }
-                | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(_) => {
+                | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(..) => {
                 Vec::new()
             }
             SolidDef::Body { stock, on, through, bound } => {
@@ -907,7 +957,7 @@ impl SolidE {
             SolidDef::Prism { face, .. } | SolidDef::Revolve { face, .. } | SolidDef::Through { face, .. } => Some(*face),
             // a family's face is its station's, at one station of many: no profile to sweep
             SolidDef::Body { .. } | SolidDef::Placed { .. } | SolidDef::Mirrored { .. }
-                | SolidDef::Swept { .. } | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(_) => None,
+                | SolidDef::Swept { .. } | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(..) => None,
         }
     }
 }
@@ -943,7 +993,7 @@ pub fn objects(sk: &Sketch) -> Vec<usize> {
     }
     (0..sk.solids.len())
         .filter(|&i| !used[i] && !sk.roles_of(EntRef::solid(i)).construction)
-        .filter(|&i| !matches!(sk.solids[i].def, SolidDef::Given(_)))
+        .filter(|&i| !matches!(sk.solids[i].def, SolidDef::Given(..)))
         .collect()
 }
 
@@ -1074,7 +1124,14 @@ impl SolidDef {
                 over: over.clone(),
                 legs: legs.iter().map(|l| l.remapped(map)).collect::<Option<_>>()?,
             },
-            SolidDef::Given(g) => SolidDef::Given(g.clone()),
+            SolidDef::Given(g, Stand { frame, turns }) => SolidDef::Given(g.clone(), Stand {
+                frame: match frame {
+                    Some(f) => Some(renumbered(map, EntKind::Frame, *f)?),
+                    None => None,
+                },
+                turns: turns.iter().map(|&(about, k, n)| Some((map(about)?, k, n)))
+                    .collect::<Option<_>>()?,
+            }),
         })
     }
 }
@@ -1245,7 +1302,8 @@ crate::record!(SolidBearing { solid, path, stmt, span });
 crate::record!(SolidClaim { requirement, a, b, over, stmt });
 crate::choice!(SolidDef { Placed { source, motion, at }, Swept { source, motion, roll }, Prism { face, from,
     to, draft }, Through { face }, Revolve { face, axis, sweep, sense }, Body { stock, on, through, bound },
-    Region { probe, terms }, Family { face, station, over, legs }, Given(a0), Mirrored { source, axis } });
+    Region { probe, terms }, Family { face, station, over, legs }, Given(a0, a1), Mirrored { source, axis } });
+crate::record!(Stand { frame, turns });
 crate::record!(SolidE { def, name, class, written, material, binding });
 crate::choice!(SolidRequirement { Inside, Fits { gap }, Clear { gap } });
 crate::record!(SurfaceE { solid, edge, span, name, class });

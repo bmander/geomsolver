@@ -145,8 +145,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   elsewhere was there before the gesture).  A body word written is named in the file's `use
   std.solids` ([0.206], `edit::append::imported`: grown, or a line of its own).  A hole loop that
   is not one circle is written as a
-  face first: **a face is a hole as it stands** (`holes: h`, its outer loop; one holed itself, or
-  declared after, is E080).  `edit::remove` dooms a body word or a sweep naming a gone solid.
+  face first: **a face is a hole as it stands** (`holes: h`, its outer loop; one holed itself is
+  E080).  `edit::remove` dooms a body word or a sweep naming a gone solid.
   Fresh names pass every bound name (`taken_names`).  `tests/edit_solids.rs` is the gate.
   **The region under the cursor** is `overview::region::region_at` (FFI `gcs_elab_region_json`,
   `Document.regionAt`): the graph of a plane's drawn edges joined **by shared point identity**
@@ -848,6 +848,14 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   the drawing hides the scenario until the edit settles and the worker reads it again — a drag
   too, read again where it is let go (`endGesture` asks `readBehind`, as `afterEdit` does), so
   the picture never comes back as it stood before the drag.
+- **What is warned of the solved drawing** is said by a worker (#993; `app/solved-warnings.ts`,
+  `program::solved_warnings`): the warnings `solventc` says after its solve (W113, W118, W119,
+  W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
+  and at the release of a drag (`readBehind`), never during one, and only where one could be said
+  (`program::may_warn`, read off the drawing with no solid made).  Listed after the document's own
+  diagnostics in the program panel, each at its statement; taken down when the drawing or its pose
+  changes, till the new answer comes.  A warning of the solved drawing belongs in
+  `program.rs`'s `warnings`, which both front ends read.  Gate: `solved-warnings.test.ts`.
 - **The timeline** (#398 L, [0.146]; `app/timeline.ts`, `SketchView.instant`, `showInstant`):
   a row per declared parameter in the viewport's lower left, its interval a slider whose solid
   part is what the march reached, hatched past it, the singular instant marked with the core's

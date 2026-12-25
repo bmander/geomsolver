@@ -1492,9 +1492,11 @@ impl<'a> P<'a> {
         self.no_open_joint(joint, "an `in` block");
         let close = self.t.get(self.i.wrapping_sub(1)).map(|(_, s)| *s).unwrap_or_default();
         stamp_frame(&mut body, &plane, &mut self.errs);
+        let block = InBlock { plane, header, close, declares };
+        self.frames.push(block.clone());
         // recorded only where a deletion could reach it: a nested block is already an error
         if !nested {
-            self.in_blocks.push(InBlock { plane, header, close, declares });
+            self.in_blocks.push(block);
         }
         out.extend(body);
         Some(())
@@ -1714,7 +1716,7 @@ impl<'a> P<'a> {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         })
     }
 

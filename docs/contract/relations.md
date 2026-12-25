@@ -309,8 +309,9 @@ came from.
   its two links share a boundary point, threaded left-to-right (`p1 → p2`; `start → end`, CCW),
   and its absence says they do not — `->` alone is the plain corner (`to` is retired into it),
   `-> tangent` a corner also tangent there, and a bare word states the relation and welds nothing.
-  A joint may state *several* relations (`-> equal angle(30deg)`), the marker on either side or
-  both; the run ends at the first word opening the next link, so fixity sorts them.  A doomed word
+  A joint may state *several* relations (`-> equal angle(30deg)`), its marker once and before them
+  — one after them is refused with what to write ([0.338], #76, `Parser::second_marker`,
+  `chain::a_joints_marker_stands_once_before_its_words`); the run ends at the first word opening the next link, so fixity sorts them.  A doomed word
   splices out where it stands (`Chained::Member`); for a whole joint doomed at once each member
   carries the joint's written word count and one-word doom (`of`, `fall`, `out_of`) and
   `edit::doomed_splices` composes the single splice for `remove` and `reconcile` alike, and
@@ -412,8 +413,10 @@ came from.
   slot's pocket to `rounds/slot.sv`'s longhand to 1e-9 in volume, drafted and with its solid
   round, the inside fillet drawn from its end, the star handle at DOF 0 on one root.
   **A solve written back leaves the corner's name**: a side's end the round takes is seeded from the
-  corner and has no pose to record (`edit::seeds::rounded_ends`), so `line(a, b)` stays as written
-  and a side with one rounded end records the other beside the name
+  corner and has no pose to record, and `round_corner` keeps the name each side wrote where it
+  empties the slot (`Decl::rounded`), so `line(a, b)` stays as written — a ring's open joint too,
+  whose two sides name the one corner `next.tip` and `tip` — and a side with one rounded end
+  records the other beside the name
   (`corner_rounds::a_solve_written_back_keeps_the_corners_named`).
 - **Two arcs tangent at the corner they meet at** (#952, [0.337]): `a -> tangent b` states
   `TangentCirclesAt` at the corner, the relation `a tangent(at: p) b` states at any point both
