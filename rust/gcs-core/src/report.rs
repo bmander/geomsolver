@@ -1164,7 +1164,7 @@ pub fn solids_refused_where(sk: &Sketch, map: &crate::program::SourceMap, p: &cr
 /// **The names a reader is told, as a reader writes them** (#940): a copy of a repeated block,
 /// which the elaborator keys by its statement (`#53.0.c0.x`), by the path a reference writes
 /// (`c0[0].x`, `public_path`), so a report survives a line moved above it.  Where two copies come
-/// to one path (a copy holding a copy is named by the inner index alone), both keep their keys.
+/// to one path (what a word's body makes in a block's copy), both keep their keys.
 fn published(out: std::collections::BTreeMap<String, f64>) -> Vec<(String, f64)> {
     use crate::program::public_path;
     if !out.keys().any(|n| n.contains('#')) {
