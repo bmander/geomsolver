@@ -94,6 +94,10 @@ pub struct SourceMap {
     /// The points nothing seeded (#904 A13), each where its creation order scattered it: what
     /// the seeds say no side of (`program::crossed_seeds`).
     pub(crate) unseeded: BTreeSet<usize>,
+    /// The corner rounds (by index in `Sketch::rounds`) whose turn was read off a corner nothing
+    /// seeded (#904 B14): what `program::rounds::placed` reads again where the drawing's
+    /// statements put the corner.
+    pub(crate) loose: Vec<u32>,
     /// Each body statement joining a solid to a body (`hub union part`), by the body and the
     /// solid joined (#961): where what is said of that term is said.
     pub(crate) joined: BTreeMap<(usize, usize), Site>,
@@ -480,4 +484,4 @@ crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
     twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, sets,
     holds, chosen,
-    unseeded, joined; counted });
+    unseeded, joined, loose; counted });

@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.333] A rounded corner turns the way its sides meet.** A round's corner turns the way its two
+sides meet there in the solved figure, and a hint chooses the turn only where the statements leave
+both open. Through 0.332 the turn was read where the drawing is seeded, so an outline whose
+ordinates and dimensions place every corner still wanted a hint at each: with none, a round could
+be stated turning the wrong way, and the drawing did not solve (#904).
+
 **[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
 std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is

@@ -279,6 +279,10 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
     // through those views stand where they would have.  Once: a seed is where a solve begins,
     // and the solve steers what is left (`System::steer`)
     let mut crossed = BTreeMap::new();
+    // **a round's corner stands where the statements put it** (#904 B14): where nothing seeded a
+    // corner and its turn was read the other way round than the drawing's own rows turn it, the
+    // document is elaborated again with the corner started there (`rounds::placed`) — once
+    let mut corners = None::<Stood>;
     // **a block over a solid's faces** (#183 F4) runs over them once the solid is built: its
     // faces named, and the document elaborated again — with the directions a `when` holds a
     // face against (#763)
@@ -306,9 +310,16 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
     // document elaborated again from the start with that many copies (`counted`)
     let (mut unread, mut reread) = (0, 0);
     loop {
-        match elaborate_in(p, &refused, &crossed, &named, renamed >= FACE_PASSES, pose.as_ref(),
-                           &placing, &carried) {
+        match elaborate_in(p, &refused, &crossed,
+                           corners.as_ref().unwrap_or(&BTreeMap::new()), &named,
+                           renamed >= FACE_PASSES, pose.as_ref(), &placing, &carried) {
             Ok(mut e) => {
+                if corners.is_none() && e.ok() {
+                    let put = rounds::placed(&e);
+                    if !corners.insert(put).is_empty() {
+                        continue;
+                    }
+                }
                 // a part mated by what it made starts solved alone and placed whole (#904 A5),
                 // before its seeds are read against its bounds or the drawing solved for its faces
                 if e.ok() {
@@ -322,7 +333,7 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
                 }
                 if counted::unread(&e, &mut named.counts, unread) {
                     unread += 1;
-                    (pose, again, renamed) = (None, false, 0);
+                    (pose, again, renamed, corners) = (None, false, 0, None);
                     refused.clear();
                     crossed.clear();
                     named.clear();
@@ -348,7 +359,7 @@ fn elaborate_calls(p: &Program, incremental: Option<std::rc::Rc<crate::solid::In
                     counted::Again::Stands => {}
                     counted::Again::Read => {
                         reread += 1;
-                        (pose, again, renamed) = (None, false, 0);
+                        (pose, again, renamed, corners) = (None, false, 0, None);
                         refused.clear();
                         crossed.clear();
                         named.clear();
