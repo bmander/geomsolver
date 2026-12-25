@@ -365,6 +365,9 @@ term's set's name, else the face's path from its body, else the set of faces it 
 `round(r: 1mm) raised` finds its edges; but a region that reads the faces of the body listed is a
 round's or an edit's of that body and lists only what a set names.
 `region_faces::a_region_over_a_bodys_faces_is_rounded_as_the_block_it_is`.
+What a set's blocks bound is bounds of the set as its own statements' are (`BodyShape::blocks`,
+[0.344]): `{ p | repeat a in kept { p in a.side } }` is a region with no other line, and outside it is
+a union, as of any several (`face_edits::a_set_said_by_a_block_alone_is_its_bounds`).
 
 **A drawn face's prism is a primitive of a region** (#1056): `some h: p in sec at(along: n) h` in a
 set no entry of `solid::defined` recognises is the prism over `sec` (`bounded::Shape::Prism`), kept

@@ -4,6 +4,10 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.344] A set said by a block alone.** `solid({ p | repeat a in kept { p in a.side } })` is the points
+within every face of `kept`, where through 0.343 it was E040, "states no number for `inside` to bound",
+unless a bound stood beside the block too (#993).
+
 **[0.343] The faces of a region over a body's faces.** `raised := solid({ p | p distance(<= 6mm,
 side: outside) low.near; p in low.south.side; … })` has faces, each called what the face it lies on
 is: `raised.near`, `raised.south`. So its edges are rounded, `round(r: 1mm) raised`, and those of a
