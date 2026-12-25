@@ -140,6 +140,49 @@ fn a_curvature_linear_in_arc_length_is_the_clothoid() {
     }
 }
 
+/// **A number that reads the running formal is handed to an inner component** as one written in
+/// its body is: the clothoid as a curve that bends by the `k` it is given, `k: s / A^2`, called by
+/// a wrapper that states nothing else, is the Fresnel spiral.  Read from outside the call, above
+/// it, it is the same number, in a relation (`plain`) and in a definition (`plot`): a point set
+/// `1000mm * c.k` up from the running place is where the curvature says.
+#[test]
+fn a_number_over_the_running_formal_is_handed_on() {
+    let bending = CLOTHOID
+        .replace("component Clothoid(start: point, heading: line, A: Length, s: Length)",
+                 "component Bending(start: point, heading: line, k: Scalar, s: Length)")
+        .replace("10mm * s / A^2", "10mm * k")
+        .replace("cl := Clothoid(o, datum, A: 50mm, s: 0mm)", "")
+        .replace("cl.p over", "Clothoid(o, datum, A: 50mm, s: 0mm).c.p over");
+    let text = bending + "
+component Clothoid(start: point, heading: line, A: Length, s: Length) {
+  c := Bending(start, heading, k: s / A^2, s: s)
+}
+component Plot(o: point, x: line, A: Length, s: Length) {
+  q := point hint((1, 1))
+  o distance(s, along: right) q
+  o distance(z, along: up) q
+  z := 1000mm * c.k
+  c := Bending(o, x, k: s / A^2, s: s)
+}
+plot := trace(Plot(o, datum, A: 50mm, s: 0mm).q over s in (-100mm, 100mm))
+";
+    let relation = text.replace("(z, along", "(1000mm * c.k, along").replace("  z := 1000mm * c.k\n", "");
+    let e = build(&relation);
+    let plain = solved(&e).curve_point(curve(&e, "plot"), 50.0);
+    assert!((plain.0 - 50.0).abs() < 1e-9 && (plain.1 - 20.0).abs() < 1e-9, "plain: {plain:?}");
+    let e = build(&text);
+    let sk = solved(&e);
+    let (k, plot) = (curve(&e, "spiral"), curve(&e, "plot"));
+    for i in 0..=20 {
+        let s = -100.0 + 10.0 * i as f64;
+        let ((x, y), (cx, cy)) = (sk.curve_point(k, s), fresnel(50.0, s));
+        assert!((x - cx).abs() < 1e-10 && (y - cy).abs() < 1e-10,
+                "at {s}: ({x}, {y}) against ({cx}, {cy})");
+        let (x, y) = sk.curve_point(plot, s);
+        assert!((x - s).abs() < 1e-9 && (y - 0.4 * s).abs() < 1e-9, "plot at {s}: ({x}, {y})");
+    }
+}
+
 /// **A contact on a curve that states a rate owns its place, with `C′` the rate and `C″`, `C‴`
 /// its Taylor orders.**  On the clothoid: a point at `s = 60` is the Fresnel point there, a line
 /// along its tangent there turns `s²/2A²` from the start, and the circle osculating it at

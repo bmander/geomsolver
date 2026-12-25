@@ -1518,7 +1518,8 @@ they leave free); written in place, from the call's value of the formal (or the 
 where `initially { … }` in the body says what holds there alone. The relations without a rate plus
 the rate rows must fix every rate — in the plane as many rows as the body places numbers; one short
 is refused naming the points it leaves free. A component handed the running formal as itself
-(`Drag(o, a: a, u: u)`) rates over the caller's; the formal must be a `Scalar` or a `Length`.
+(`Drag(o, a: a, u: u)`) rates over the caller's; the formal must be a `Scalar` or a `Length`. Any
+number over it is handed on the same way: `c := Bending(o, x, k: s / A^2, s: s)`.
 A point a motion carries (`X coincident(under: m, t == τ) x`, below) is a relation like any here,
 in the body or in `initially`: a starting circle may be a drawn point turned about an
 axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`). A rate as a
