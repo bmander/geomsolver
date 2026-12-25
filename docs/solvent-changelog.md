@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
+`bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
+std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is
+chosen by no comparison of it, `radius(a) != 3mm` included; `not (radius(a) == 3mm)` holds of it.
+Through 0.316 `radius(a)` there was E107 and `area(a)` an unknown function (#993).
+
 **[0.316] Sets of faces.** `top := { a | a in part.faces; a perpendicular std.z }` is the set of the
 faces of `part` of which its conditions hold, and is read wherever a path naming faces is: `top
 round(r: 1mm) part`, `repeat a in top`, `a not in top`, `q distance(<= 1mm) top`, a `face`

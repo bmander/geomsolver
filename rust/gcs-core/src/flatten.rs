@@ -642,6 +642,48 @@ pub struct ThroughRead {
     pub held: bool,
 }
 
+/// **A comparison a set made of what faces measure** (#993): `radius(a) == 3mm`, every number the
+/// document names written in it as the number it is; the faces it measures, each as it calls it;
+/// and whether it held where the drawing is seeded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MeasuredRead {
+    pub cond: crate::expr::Cond,
+    pub faces: Vec<FaceAt>,
+    pub held: bool,
+}
+
+/// A face as a condition calls it: the solid by its absolute name, the face by its name from it,
+/// and the layer of the solid it is read in.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceAt {
+    pub name: String,
+    pub solid: String,
+    pub face: String,
+    pub layer: usize,
+}
+
+impl MeasuredRead {
+    /// **Whether the comparison `cond` holds**, `measure` answering what each face it names comes to
+    /// (`solid::faces::ListedFaces::measures`): two numbers within the solve's tolerance are one
+    /// (`Cmp::stands`), and one that reads a radius of a face that has none, or a face there is
+    /// nothing of, holds of nothing, whichever way it compares — its dimensions said all the same.
+    pub fn decide(cond: &crate::expr::Cond,
+        measure: &dyn Fn(crate::expr::Measure, &str) -> Result<Option<f64>, String>)
+        -> Result<bool, crate::expr::ExprError> {
+        use crate::expr::Fault;
+        let missing = std::cell::Cell::new(false);
+        let held = crate::expr::decide_measured(cond, &BTreeMap::<String, crate::expr::Aff>::new(),
+            &|m, of| Ok(crate::expr::Aff::of_dim(measure(m, &of[0])?.unwrap_or_else(|| {
+                missing.set(true);
+                1.0
+            }), m.dim())));
+        match held {
+            Err(e) if e.fault == Fault::Dimension || !missing.get() => Err(e),
+            held => Ok(!missing.get() && held.unwrap_or(false)),
+        }
+    }
+}
+
 /// **What a set read of a solid's faces** (#625, #763), as it read it where the drawing is
 /// seeded: two faces of one solid meeting or not (the solid by its absolute name, the faces by
 /// theirs from it), a face along a direction, a point on a
@@ -652,6 +694,7 @@ pub enum FaceRead {
     Meets { solid: String, faces: [String; 2], layer: usize, held: bool },
     Along(AlongRead),
     Through(ThroughRead),
+    Measured(MeasuredRead),
     Fixed(bool),
 }
 
@@ -660,7 +703,8 @@ impl FaceRead {
     pub fn held(&self) -> bool {
         match self {
             FaceRead::Meets { held, .. } | FaceRead::Along(AlongRead { held, .. }) => *held,
-            FaceRead::Through(ThroughRead { held, .. }) | FaceRead::Fixed(held) => *held,
+            FaceRead::Through(ThroughRead { held, .. })
+            | FaceRead::Measured(MeasuredRead { held, .. }) | FaceRead::Fixed(held) => *held,
         }
     }
 }
@@ -1751,7 +1795,10 @@ impl<'a> Walk<'a> {
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
 crate::record!(ThroughRead { solid, face, layer, point, held });
-crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Through(a0), Fixed(a0) });
+crate::record!(MeasuredRead { cond, faces, held });
+crate::record!(FaceAt { name, solid, face, layer });
+crate::choice!(FaceRead { Meets { solid, faces, layer, held }, Along(a0), Through(a0), Measured(a0),
+    Fixed(a0) });
 crate::record!(MeasuredClaim { text, span, prefix, prefixes, cond, env, over });
 crate::record!(Pruned { solid, face, faces, apart, at });
 crate::choice!(Truth { Is(a0), Read(a0, a1), And(a0, a1), Or(a0, a1), Not(a0) });

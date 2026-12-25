@@ -337,7 +337,7 @@ impl Walk<'_> {
         self.faces.apart.extend(apart.into_iter()
             .map(|(solid, faces, layer)| super::Apart { solid, faces, layer, at }));
         if let Some(truth) = truth.filter(|_| reads.iter()
-            .any(|r| matches!(r, FaceRead::Along(_) | FaceRead::Through(_)))) {
+            .any(|r| matches!(r, FaceRead::Along(_) | FaceRead::Through(_) | FaceRead::Measured(_)))) {
             self.faces.along.push(super::SetRead { at, set: set.to_string(), truth, reads });
         }
         self.faces.wanted.extend(wanted);
@@ -470,8 +470,11 @@ impl Walk<'_> {
     /// them — `meets`, how one lies, `in`, which of them two names are — is a set of faces' to ask,
     /// and a `when` decides on numbers, or on which of what is drawn two names are.
     pub(super) fn asks_faces(&self, b: &crate::syntax::Block, scope: &Scope) -> Option<String> {
-        let c = crate::expr::parse_condition_in(&b.count, self.units).ok()?;
-        let names = c.compared();
+        let c = crate::expr::parse_face_condition_in(&b.count, self.units).ok()?;
+        let measured = c.measures();
+        let mut names = c.compared();
+        names.extend(measured.iter().filter(|(m, _)| m.of_a_face())
+            .flat_map(|(_, of)| of).map(|n| (n.as_str(), false)));
         if names.is_empty() {
             return None;
         }
@@ -566,7 +569,7 @@ impl Walk<'_> {
         let name = &q.set.bound.text;
         // only the faces that meet the one a condition asks `a meets b` of (#994)
         let adjacent = conds.iter().find_map(|c| {
-            let cond = crate::expr::parse_condition_in(c, self.units).ok()?;
+            let cond = crate::expr::parse_face_condition_in(c, self.units).ok()?;
             let other = super::expand::met_by(&cond, name)?.to_string();
             self.apart_from(&other, sc, sc.prefix(), &list.solid, &list.faces)
         });

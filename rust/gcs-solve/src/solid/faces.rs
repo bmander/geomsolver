@@ -253,6 +253,29 @@ impl ListedFaces {
         Some(Ok(own.iter().map(|&k| self.read.patch_distance(k, p)).fold(f64::INFINITY, f64::min)))
     }
 
+    /// **What face `face`, by its name from the solid, measures** (#993, model units): its
+    /// `Radius`, where every patch of it lies on a cylinder or a sphere of one radius, or its
+    /// `Area`, its patches' together — `Ok(None)` where it has none, a face on any other surface
+    /// having no one radius and one a Boolean ate nothing to measure.  `None` where it is no face
+    /// listed, an error where a round of the body made it.
+    pub fn measures(&self, face: &str, by: crate::expr::Measure)
+        -> Option<Result<Option<f64>, String>> {
+        let (_, own) = self.faces.iter().find(|(name, _)| name == face)?;
+        let Some(own) = own else { return Some(Err(lays::ROUNDS_OWN.to_string())) };
+        if own.is_empty() || !super::EVALUATES {
+            return Some(Ok(None));
+        }
+        Some(Ok(match by {
+            crate::expr::Measure::Area => Some(own.iter().map(|&k| self.read.patch_area(k)).sum()),
+            crate::expr::Measure::Radius => {
+                let one = |a: f64, b: f64| crate::expr::Cmp::Eq.stands(a, b).then_some(a);
+                own.iter().map(|&k| self.read.patch_radius(k))
+                    .reduce(|a, b| one(a?, b?)).flatten()
+            }
+            _ => None,
+        }))
+    }
+
     /// Whether the faces named `named` lie on one surface, the same way out (`same_surface`):
     /// nothing to tell apart in one face, however many pieces it is in.
     pub fn one_surface(&self, named: &[String]) -> bool {

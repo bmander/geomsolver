@@ -14,7 +14,7 @@ pub use eval::{
 };
 pub use names::{measure_call, name_at, NameScan, LEXER};
 pub use parser::{is_literal, literal, literal_in, literal_len, names_in, names_unit, NameAt, notation, parse,
-    parse_condition_in, parse_in, Literal};
+    parse_condition_in, parse_face_condition_in, parse_in, Literal};
 
 use crate::units::Dim;
 use std::collections::BTreeSet;
@@ -103,6 +103,8 @@ pub enum Measure {
     Distance,
     /// Between two lines' directions (`p1 → p2`), in space: 0° to 180°.
     Angle,
+    /// A face's area, which only a set of faces' condition reads (`OF_FACES`, #993).
+    Area,
 }
 
 /// (name, what it measures, arity): the one table the parser, the substitution guard and the
@@ -115,22 +117,30 @@ pub const MEASURES: &[(&str, Measure, usize)] = &[
     ("angle", Measure::Angle, 2),
 ];
 
+/// What only a condition over faces measures besides (`parse_face_condition_in`, #993), `radius`
+/// there a face's: anywhere else the name is a word's (`std.measures.area`) or a function's.
+pub const OF_FACES: &[(&str, Measure, usize)] = &[("area", Measure::Area, 1)];
+
 impl Measure {
     pub fn name(self) -> &'static str {
-        MEASURES.iter().find(|m| m.1 == self).map_or("?", |m| m.0)
+        MEASURES.iter().chain(OF_FACES).find(|m| m.1 == self).map_or("?", |m| m.0)
     }
 
-    /// What it comes to: an angle's angle, every other's a length.
+    /// What it comes to: an angle's angle, an area's area, every other's a length.
     pub fn dim(self) -> crate::units::Dim {
         match self {
             Measure::Angle => crate::units::Dim::ANGLE,
+            Measure::Area => crate::units::Dim::of(2, 0, 0, 0, 0),
             _ => crate::units::Dim::LENGTH,
         }
     }
 
+    /// Whether a face is measured so (#993): its radius or its area.
+    pub fn of_a_face(self) -> bool { matches!(self, Measure::Radius | Measure::Area) }
+
     /// How many names it measures (`MEASURES`' arity).
     pub fn arity(self) -> usize {
-        MEASURES.iter().find(|m| m.1 == self).map_or(0, |m| m.2)
+        MEASURES.iter().chain(OF_FACES).find(|m| m.1 == self).map_or(0, |m| m.2)
     }
 
     /// `length(gen_g)`, as the call is written.
@@ -548,5 +558,5 @@ crate::choice!(Cond { Cmp(a0, a1, a2), In(a0, a1), Meets(a0, a1), Along(a0, a1, 
     Not(a0) });
 crate::record!(Expr { text, value });
 crate::record!(Free { param, m, c });
-crate::choice!(Measure { Length, Radius, Distance, Angle });
+crate::choice!(Measure { Length, Radius, Distance, Angle, Area });
 crate::choice!(Op { Add, Sub, Mul, Div, Pow });

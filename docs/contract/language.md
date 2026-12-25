@@ -458,6 +458,19 @@ none (#993)**: `a.side`, or any step past a whole face's name, on either side of
 naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
 and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
+**What a face measures ([0.318], #993).** `radius(a)` and `area(a)` in a set of faces' condition,
+compared as numbers are.  `area` is read only there (`expr::OF_FACES`, `parse_face_condition_in`):
+elsewhere the name is `std.measures`' word or a function's.  A comparison that measures faces is one
+read (`FaceRead::Measured`), kept as the comparison itself, the document's numbers written in it
+(`Cond::map_vars`), and the faces it names each in its layer, so it is asked again whole where the
+drawing solves; `MeasuredRead::decide` is the one rule at both, two numbers one by `Cmp::stands`.  A
+face answers by `ListedFaces::measures`: its radius where every patch's surface is a cylinder or a
+sphere of one radius however made (`BodyFaces::patch_radius`), its area by the kernel's quadrature
+off its loops, read once a patch (`patch_area`).  **A face with no radius, or none of it left, makes
+the comparison false, whichever it is**, `!=` with the rest, its dimensions checked all the same; so
+`not (…)` of it holds.  One comparison is one truth: no third value is kept.  Gate:
+`tests/faces_measured.rs`.
+
 **A set of faces ([0.316], #993).** `top := { a | a in part.faces; a perpendicular std.z }` is a
 statement of its own (`StmtKind::Faces`, `syntax::FaceSet`), told from a set of points by its first
 statement alone (`words::faces_at`, asked by the parser, the notation and every lookahead), its other

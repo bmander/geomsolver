@@ -15,10 +15,10 @@ use crate::common::rounds::{exported, kinds};
 
 const DRILLED: &str = include_str!("../../cad-kernel/tests/step_file/drilled_ap214.step");
 
-const USES: &str = "unit mm\nuse std\nuse std.solids\nuse std.sets\nuse std.solids (cut)\n\
+pub(crate) const USES: &str = "unit mm\nuse std\nuse std.solids\nuse std.sets\nuse std.solids (cut)\n\
     use std.rounds (round)\n";
-const GIVEN: &str = "use bracket\npart := solid(bracket)\n";
-const DRAWN: &str = "in std.top {\n  sw := point\n  se := point hint((40, 0))\n\
+pub(crate) const GIVEN: &str = "use bracket\npart := solid(bracket)\n";
+pub(crate) const DRAWN: &str = "in std.top {\n  sw := point\n  se := point hint((40, 0))\n\
       ne := point hint((40, 30))\n  nw := point hint((0, 30))\n\
       horizontal (south := line(sw, se)) -> vertical (east := line(se, ne)) ->\n\
       horizontal (north := line(ne, nw)) -> vertical (west := line(nw, sw)) -> close\n\
@@ -30,7 +30,7 @@ const DRAWN: &str = "in std.top {\n  sw := point\n  se := point hint((40, 0))\n\
 /// A point of the hole's wall, and one of the top.
 const AT: &str = "p := point\nfix((26mm, 15mm, 10mm)) p\nt := point\nfix((1mm, 1mm, 20mm)) t\n";
 
-fn read(body: &str, more: &str) -> (gcs_core::syntax::Program, Elaborated, Vec<Diag>) {
+pub(crate) fn read(body: &str, more: &str) -> (gcs_core::syntax::Program, Elaborated, Vec<Diag>) {
     let (prog, mut diags) = linked_with(&format!("{USES}{body}{AT}{more}"),
                                         &|name| (name == "bracket").then(|| DRILLED.to_string()));
     let e = elaborate(&prog);
@@ -62,14 +62,14 @@ fn said(more: &str) -> [Vec<(String, String)>; 2] {
 }
 
 /// One thing said of `more`, over both bodies: `code`, with `words` in it.
-fn one(more: &str, code: &str, words: &[&str]) {
+pub(crate) fn one(more: &str, code: &str, words: &[&str]) {
     for d in said(more) {
         assert!(d.len() == 1 && d[0].0 == code && words.iter().all(|w| d[0].1.contains(w)),
                 "{more}: expected one {code} saying {words:?}: {d:?}");
     }
 }
 
-fn whole() -> f64 { (40.0 * 30.0 - PI * 36.0) * 20.0 }
+pub(crate) fn whole() -> f64 { (40.0 * 30.0 - PI * 36.0) * 20.0 }
 
 /// What rounding a rim of the hole to 1 takes: a unit square's corner past its quarter disc,
 /// carried round at its centroid.
