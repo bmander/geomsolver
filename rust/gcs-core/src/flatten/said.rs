@@ -6,7 +6,9 @@
 //! revolution's named side, the carriers a sketch on a face stands on, the gestures that resize
 //! it) reads it as it reads one, and the elaborator builds it as one.  The set is a family's
 //! instance, its formals bound to what the call gives them (`binding`), or a set written by hand,
-//! its names what they name where the solid is (`Bound::Own`): either is read alike.  A set this
+//! its names what they name where the solid is (`Bound::Own`): either is read alike.  What the call
+//! gives is read where the call stands, and a number the family writes itself where the family
+//! does (`Reads`), whatever the solid's own scope calls by the same names.  A set this
 //! does not read stays a set, which the elaborator's `solid::defined` may still recognise from its
 //! terms.
 //!
@@ -31,7 +33,19 @@ pub(crate) enum Bound {
     /// The name itself, an entity of this kind where the walk knows one: a set written by hand
     /// names the drawing's faces, lines and solids directly.
     Own(Option<crate::model::EntKind>),
+    /// A number, as the call writes it, or a formal's default, which reads no name.
     Text(String, Span),
+}
+
+/// How a number the set itself writes is read: a family's reads the family's formals and its
+/// file's constants, whatever the solid's scope calls by those names.  `None` where it comes to
+/// no number there.
+pub(crate) type Reads<'a> = &'a dyn Fn(&str, Span) -> Option<Arg>;
+
+/// The reader of a set whose numbers stand where they are read: one that reads no name, or one
+/// written by hand, is its text.
+pub(crate) fn as_written(text: &str, span: Span) -> Option<Arg> {
+    Some(Arg::Dim { text: text.to_string(), span })
 }
 
 /// What a set says (`said`): the sweep, what it sweeps — a face, or a motion's solid — and the frame
@@ -71,8 +85,10 @@ pub(crate) fn binding<'a>(comp: &'a Component, inst: &'a Instance)
 }
 
 /// The sweep `lit` says and what it sweeps, its names bound by `bind` (a name no formal is
-/// is itself) — `None` where it says none of the table's.
-pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option<Said> {
+/// is itself) and each number it writes itself read by `reads` — `None` where it says none of the
+/// table's.
+pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>, reads: Reads)
+    -> Option<Said> {
     let of_a_face = |(sweep, of)| Said { sweep, of, seen_from: None };
     let p = lit.bound.text.as_str();
     // a face a formal of that type is given, or one a set written by hand names: a name the
@@ -89,22 +105,20 @@ pub(crate) fn said(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>) -> Option
     let face = |r: &Ref| typed(r, &[EntKind::Face]);
     // and a line a revolution turns about
     let line = |r: &Ref| typed(r, &[EntKind::Line, EntKind::Axis]);
-    // a number given as a name is that name's text where the call is written; any other number
-    // is its own text there, so one reading a formal under arithmetic (`-t`, `2 * t`) is no
-    // number of the call's, and the set is left to the elaborator, which reads it in its scope
+    // a number given as a name is that name's text where the call is written; any other is the
+    // set's own (`-t`, a constant of its file), read where the set reads it
     let number = |text: &str, span: Span| -> Option<Arg> {
         let text = text.trim();
-        Some(match bind(text) {
-            Some(Bound::Text(t, s)) => Arg::Dim { text: t, span: s },
-            Some(Bound::Ref(r, _)) => Arg::Dim { text: crate::syntax::ref_text(&r), span: r.span },
+        match bind(text) {
+            Some(Bound::Text(t, s)) => as_written(&t, s),
+            Some(Bound::Ref(r, _)) => as_written(&crate::syntax::ref_text(&r), r.span),
             Some(Bound::Own(_)) | None => {
-                let read = crate::expr::parse(text).ok()?.body.deps();
-                if read.iter().any(|n| matches!(bind(n), Some(Bound::Ref(..) | Bound::Text(..)))) {
-                    return None;
+                match crate::expr::parse(text).ok()?.body.deps().is_empty() {
+                    true => as_written(text, span),
+                    false => reads(text, span),
                 }
-                Arg::Dim { text: text.to_string(), span }
             }
-        })
+        }
     };
     if let Some(s) = moved(lit, bind, &number) {
         return Some(s);
