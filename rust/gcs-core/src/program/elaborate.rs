@@ -51,6 +51,8 @@ pub(super) struct Elab<'p> {
     /// The sweep of each claim over measurements a `claim over` holds (#74), by its place in
     /// `Expansion::measured_claims`.
     pub(super) swept: Vec<(u32, crate::model::Sweep)>,
+    /// The planar profiles whose tool waits for the rows (#70, `generated::late`).
+    pub(super) late: Vec<generated::Late>,
 }
 
 impl Elab<'_> {
@@ -120,6 +122,7 @@ pub(super) fn elaborate_in(
         placing,
         sought: BTreeSet::new(),
         swept: Vec::new(),
+        late: Vec::new(),
     };
     // what the pass before built of its solids, each entry keyed by all it read (#994)
     cx.sk.caches = std::mem::take(&mut *carried.borrow_mut());
@@ -726,10 +729,10 @@ fn holds(
 /// here only resolves what it is written over. The statements of the planar envelopes built,
 /// returned.
 fn motions(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
-    let Elab { sk, res, map, diags, .. } = cx;
+    let Elab { sk, res, map, diags, late, .. } = cx;
     motions::values(sk, res, &flat.body, &flat.skip, diags);
     motions::motions(sk, res, map, &flat.body, &flat.skip, diags);
-    generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
+    generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags, late)
 }
 
 /// The frame each region solid's motions are seen from, where its blocks say one (#398 E): read
@@ -817,7 +820,8 @@ fn constraints(
             continue;
         }
         // a relation held to a point followed along a parameter is stated once the drawing it is
-        // followed with is lowered (#398 A, `held_to_followed`)
+        // followed with is lowered (#398 A, `held_to_followed`), and so is one held to a profile
+        // whose tool waits for the rows (#70)
         if !followed_operands(cx, r).is_empty() || super::moved_points::carry(cx, r, st).is_some() {
             on_followed.push(i);
             continue;
@@ -852,7 +856,8 @@ fn stations_beside(cx: &mut Elab<'_>, stations: &[crate::flatten::StationBeside]
     }
 }
 
-/// The points followed along a parameter (`trace(m over t)`) a relation names among its operands.
+/// The points followed along a parameter (`trace(m over t)`) a relation names among its operands, and
+/// the profiles still to be generated.
 fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
     let written = r.form.written().into_iter().flat_map(|w| w.ops.iter());
     let canonical = r.form.canonical_args().iter().filter_map(|a| match a {
@@ -860,7 +865,8 @@ fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
         _ => None,
     });
     written.chain(canonical).filter_map(|rf| cx.res.entity(&cx.sk, rf))
-        .filter(|e| e.kind == EntKind::Curve && cx.sk.curve_followed(e.i()))
+        .filter(|e| e.kind == EntKind::Curve
+            && (cx.sk.curve_followed(e.i()) || cx.sk.curve_ungenerated(e.i())))
         .collect()
 }
 
@@ -869,17 +875,44 @@ fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
 /// name lowered to the locus the solve holds to (`followed::lower`), a point a moving frame
 /// carries first traced as one (`moved_points`), and then each relation stated — or refused
 /// (E061), naming why its point could not be lowered.  Every point is lowered before any relation
-/// is stated, so none is lowered over the ties of another's.
+/// is stated, so none is lowered over the ties of another's.  The profiles that waited for the
+/// same rows are generated first (#70, `generated::late`), or refused (E080), and nothing is held
+/// to one refused.
 fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
     use super::moved_points::{self, Carry};
     let mut lowered: BTreeMap<usize, Result<Option<usize>, String>> = BTreeMap::new();
     let mut carried: BTreeMap<Carry, (usize, usize)> = BTreeMap::new();
     let mut ready: Vec<(usize, Option<Carry>)> = Vec::new();
+    let late = std::mem::take(&mut cx.late);
+    for l in &late {
+        let st = flat.body[l.at];
+        let StmtKind::Decl(d) = &st.kind else { continue };
+        let mut cuts = Ok(());
+        if l.tool.kind == EntKind::Curve && cx.sk.curve_followed(l.tool.i()) {
+            // (one no plane holds is lowered to a curve in space, which no plane's profile reads)
+            let flat = cx.sk.curves[l.tool.i()].args.first()
+                .is_some_and(|p| p.kind != EntKind::Point || cx.sk.plane_of(p.i()).is_some());
+            cuts = match flat {
+                false => Err("no plane holds it, and a profile is cut in one".to_string()),
+                true => lowered.entry(l.tool.i())
+                    .or_insert_with(|| crate::followed::lower(&mut cx.sk, l.tool.i(), false))
+                    .clone().map(|_| ()),
+            }.map_err(|m| format!("the point traced cannot cut: {m}"));
+        }
+        if let Err(m) = cuts.and_then(|()| generated::late(&mut cx.sk, d, l)) {
+            cx.diags.push(Diag::on(Code::E080, st, m));
+        }
+    }
     for &i in on_followed {
         let st = flat.stating[i];
         let StmtKind::Relation(r) = &st.kind else { continue };
         let mut refused = None;
-        for e in followed_operands(cx, r) {
+        let held = followed_operands(cx, r);
+        // a profile refused above has said why
+        if held.iter().any(|e| cx.sk.curve_ungenerated(e.i())) {
+            continue;
+        }
+        for e in held {
             let why = lowered.entry(e.i())
                 .or_insert_with(|| crate::followed::lower(&mut cx.sk, e.i(), false));
             match why {
@@ -1221,7 +1254,7 @@ fn expressions(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
     let mut post_expr = expr::evaluate(&mut cx.sk);
     // what is held to a followed point is lowered over the unknowns just bound, and its own
     // numbers worked out with the rest's again
-    if !on_followed.is_empty() {
+    if !on_followed.is_empty() || !cx.late.is_empty() {
         held_to_followed(cx, flat, on_followed);
         post_expr = expr::evaluate(&mut cx.sk);
     }

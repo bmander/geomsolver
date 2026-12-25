@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.346] A traced curve cuts a profile.** `conj := envelope(path over t in (0deg, 360deg), under:
+cam_a, seen_from: cam_b)` takes a traced curve for its tool (§6.15.1), a component's point, `path :=
+trace(leg.m over u in (0deg, 360deg))`, or a point followed along a declared parameter, `trace(m over
+u)`: a four-bar's coupler curve cuts its conjugate, and a contact on that solves a link left unknown.
+Through 0.327 it was E080, "a traced curve cannot cut yet" (#70).
+
 **[0.345] A union that fills a cut is said** (#993). A union drawn over its own body's faces
 (`p distance(<= 6mm, side: outside) part.low.near`) acts on the body the other terms make, so it is
 joined after the cuts, and fills a hole it meets. The order is as it was; the statement is now

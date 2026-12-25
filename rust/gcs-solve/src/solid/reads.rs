@@ -944,6 +944,7 @@ fn face_reads(sk: &Sketch, fi: u32, v: &mut Vec<f64>, poses: &mut Poses) {
                 v.extend(sk.curve_vars(e.i(), a));
                 v.extend([b, sk.curve_home(e.i())]);
                 v.extend(sk.curve_pose(e.i()).unwrap_or_default());
+                v.extend(sk.tool_anchor(e.i()).into_iter().flat_map(|a| std::iter::once(a.home).chain(a.tail)));
                 if let Some((p, q)) = ends {
                     for i in [p, q] { let (x, y) = sk.point_xy(i as usize); v.extend([x, y]); }
                 }

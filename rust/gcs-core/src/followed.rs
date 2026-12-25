@@ -52,11 +52,11 @@ use crate::model::{CurveBody, CurveDef, EntKind, EntRef, Sketch};
 /// The place-holder column a row reading the parameter is lowered over before its tape has a slot.
 const PLACE: u32 = u32::MAX;
 
-/// Whether constraint `c` holds to a point followed along a parameter.
+/// Whether constraint `c` holds to a point followed along a parameter, or to a profile one cuts.
 fn holds_followed(sk: &Sketch, c: &Constraint) -> bool {
     c.args.iter().any(|a| match a {
         Arg::Ent(e) => {
-            e.kind == EntKind::Curve && e.i() < sk.curves.len() && sk.curve_followed(e.i())
+            e.kind == EntKind::Curve && e.i() < sk.curves.len() && sk.curve_through_followed(e.i())
                 || e.kind == EntKind::Traced && sk.traced[e.i()].followed().is_some()
         }
         _ => false,
