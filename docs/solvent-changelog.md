@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.333] A rounded corner turns the way its sides meet.** A round's corner turns the way its two
+sides meet there in the solved figure, and a hint chooses the turn only where the statements leave
+both open. Through 0.332 the turn was read where the drawing is seeded, so an outline whose
+ordinates and dimensions place every corner still wanted a hint at each: with none, a round could
+be stated turning the wrong way, and the drawing did not solve (#904).
+
 **[0.331] Retaining rings for shafts and bores to 100 mm** (#904 C10). `std.retaining` holds DIN 471's
 rings of normal type for shafts of 8 to 100 mm, `din471_8` to `din471_100`, and DIN 472's for bores of
 10 to 100 mm, `din472_10` to `din472_100`, where it held four rows. Each number is one that two

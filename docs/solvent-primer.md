@@ -666,9 +666,11 @@ named chain.
   walk turns toward there — counter-clockwise at a corner it turns left at (convex, for a
   counter-clockwise outline), clockwise at one it turns right at (concave). Of the four circles
   tangent to both lines that is the only root (three stated orientations hold it there).
+  The corner turns the way its two sides meet there in the solved figure (0.333): one your
+  ordinates or dimensions place needs no hint, and where they leave both turns open a hint chooses.
 - **Seeds come from the corner.** The tangency points start `R / tan(θ/2)` from the corner along
   each line, the centre `R / sin(θ/2)` along the bisector, so a rounded outline is written as its
-  corners: hint those, or hold them, and nothing else.
+  corners: hold those, dimension them or hint them, and nothing else.
 - A trailing `-> round(…)` at a `cycle`'s or a `ring`'s `}` rounds the corner the next copy is
   entered by (a `repeat`'s first copy has none: E040). `-> round(r: R) close` rounds the corner
   that closes a loop.

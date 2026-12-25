@@ -99,6 +99,7 @@ pub(super) fn elaborate_in(
     p: &Program,
     refused: &BTreeSet<String>,
     crossed: &BTreeMap<String, Vec<f64>>,
+    corners: &BTreeMap<String, Vec<f64>>,
     named: &Named,
     faces_settled: bool,
     pose: Option<&super::Stood>,
@@ -167,7 +168,7 @@ pub(super) fn elaborate_in(
     super::developed::sheets(&mut cx, &expansion.sheets);
     // and each closed shell's inside at its probe (#953)
     super::developed::enclosed(&mut cx, &expansion.shells);
-    let held = holds(&mut cx, &flat, &deferred, crossed);
+    let held = holds(&mut cx, &flat, &deferred, crossed, corners);
     // a statement that drew a point states nothing more, so the point is drawn there still: what
     // gives a point its place after the memberships is to say so to `planes::incidences` (#141)
     debug_assert!(cx.map.drawn.iter().all(|(&p, &v)| cx.sk.plane_of(p) == Some(v)),
@@ -664,9 +665,13 @@ fn holds(
     flat: &Flat<'_>,
     deferred: &[Deferred],
     crossed: &BTreeMap<String, Vec<f64>>,
+    corners: &BTreeMap<String, Vec<f64>>,
 ) -> BTreeSet<u32> {
     super::mirrors::drawn_as(&mut cx.sk, &cx.res, &flat.expansion.reflected);
     entities::places(&mut cx.sk, deferred, &mut cx.diags);
+    // a round's corner nothing seeded starts where a pass before found the statements put it
+    // (`rounds::placed`), as a hint there would have it: a seed, and never held
+    super::stand(&mut cx.sk, &cx.map, corners);
     // a point a bound carried across in a pass before stands where it was carried, whatever its
     // own seed says — before anything is placed through it or seeded from it (§9.6, `elaborate`)
     let held: BTreeSet<u32> =
