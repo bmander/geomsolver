@@ -8,7 +8,9 @@
 import type { Sketch } from './model.js';
 import { core, lastError, takeJson } from './wasm.js';
 
-/** A claim about solids as the drawing states it: its statement and its words. */
+/** A claim about solids as the drawing states it: its statement and its words.  A curve said to
+ *  lie on a face (`score in body.far`), stated or claimed, is among them, after the rest: it is read
+ *  off the solid as they are. */
 export interface SolidClaim {
   stmt: number;
   text: string;
@@ -26,8 +28,8 @@ export interface ClaimProgress {
   stmt: number | null;
 }
 
-/** What a claim came to (`report::solid_claim_json`): `line` is the report's own sentence for
- *  it. */
+/** What a claim came to (`report::solid_claim_json`, `report::on_face_json`): `line` is the
+ *  report's own sentence for it. */
 export interface ClaimVerdict {
   stmt: number;
   line: string;
