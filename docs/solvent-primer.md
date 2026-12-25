@@ -1048,8 +1048,9 @@ t0 := Rung(l0, r0, len: 50)
   `trace` runs.
 - **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless
   declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
-  sheets unless styled. A private entity may still be passed explicitly to another component,
-  itself or as a group's member (`Tip({o: o})`).
+  sheets unless styled. A `construction` solid is never a part: say it of a cutter, or of the solid
+  you cut with where the part of that shape is to be exported too. A private entity may still be
+  passed explicitly to another component, itself or as a group's member (`Tip({o: o})`).
 
 - **A component may call itself**, directly or through others, when a `when` over the numbers it
   is given ends it (1.7): each level is an instance named under the last (`d.s.s.m`). A call given
@@ -1266,7 +1267,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | module | holds |
 |---|---|
 | `std` | the datums `std.front`, `std.top`, `std.side`, `std.up`, `std.x`/`y`/`z`/`back`, `std.origin` (1.12), and `std.Turned` |
-| `std.place` | words: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces`, `seats`, `raised` |
+| `std.place` | words: `horizontal`, `vertical`, `offset`, `right_of`, `left_of`, `above`, `below`, `coords`, `on_u`, `on_v`, `skew`, `turned`, `square`, `aligned`, `leans`, `faces`, `seats`, `stands`, `raised` |
 | `std.shapes` | `CenteredRectangle`, `Ellipse`, `Polygon`, `Hex`; the word `hangs` (1.10) |
 | `std.sets` | `Sphere`, `Cylinder`, `Cone`, `ConeThrough`, `HalfSpace`, `Offset` (1.13); the word `on_sphere` |
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
@@ -1282,6 +1283,28 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.splines` | ISO 4156 involute splines (side fit, 30° flat root) with their ports: `Spline`, `Toothed` |
 | `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, `m3` to `m30`, `bsa`, `pedal` |
 | `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 50 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
+
+**The figures of `std.shapes` name their outlines.** A `CenteredRectangle` (corners `a` … `d`, edges
+`ab` … `da`) and a `Hex` (corners `v[i]`, edges `e[i]`; 0.301) each give the closed chain `loop`, a
+section by itself or in a `face` with holes. A `Polygon` has `v[i]` and `e[i]` too, and its outline,
+whatever `n` is, is `face(poly.e)`:
+
+```
+unit mm
+use std
+use std.shapes
+use std.solids
+in std.top {
+  o := point
+  fix((0, 0)) o
+  x := point
+  fix((10, 0)) x
+  ref := line(o, x)
+  bore := radius(3.2mm) circle(center: o)
+  hex := std.shapes.Hex(o, ref, af: 11.1mm, phase: 0deg)
+}
+nut := solid(std.solids.Prism(face(hex.loop, holes: bore), from: 0mm, to: 5.6mm))
+```
 
 **Ports: parts that say how they are joined** (0.217, `docs/ports-plan.md`). A word's operand
 may be typed by an interface, `s: Seated seats_in h: Seat := { … }`: a use handing it a group
@@ -1373,6 +1396,7 @@ n aligned m                      // plane n's axes along plane m's: a level, a w
 n leans(by: 4.5deg) m            // m turned about its own u, right handed: a raked window
 n faces(turn: 30deg, lean: 4.5deg) m   // m turned about its v, then leaned about its own u
 g seats(turn: 15deg, up: std.z, east: std.x) p   // instance g mated on p (1.12)
+g stands(z: throw, y: std.y) p   // the same, by where its z and its y lie (1.12)
 q raised(d: 12mm, along: std.z) p                // q 12 up from p, on the axis through it
 hangs(L: 150mm) rope             // a hanging rope's length and energy (1.10)
 ```
@@ -1470,7 +1494,9 @@ is refused naming the points it leaves free. A component handed the running form
 (`Drag(o, a: a, u: u)`) rates over the caller's; the formal must be a `Scalar` or a `Length`.
 A point a motion carries (`X coincident(under: m, t == τ) x`, below) is a relation like any here,
 in the body or in `initially`: a starting circle may be a drawn point turned about an
-axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`).
+axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`). A rate as a
+turning member sees it is the rate of the point carried back by its turn, `X coincident(under: m,
+t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`).
 
 ```
 component Clothoid(A: Length, s: Length) {
@@ -1994,6 +2020,12 @@ parallel(sense: same) up`, `east angle(turn, about: up) g.std.x` — and a word 
 own may say any other mate the same way. A word over an instance whose body reads no datum is
 E111 at the use; a culprit reads as the word (`g seats(turn: 15deg, …) st`).
 
+**A part known by where two of its axes lie** is `stands`: a crank whose length runs along a line
+of the drawing and whose bore, its own `y`, runs along the shaft is `crank stands(z: throw, y:
+std.y) centre`, not a `seats` with a `turn: -90deg` that is no number of the design. Its x follows,
+right handed. By its z and its x it is `seats(turn: 0deg, up: …, east: …)`. The two directions
+are to be square: where they are not, `z` is kept and the part's y is `y`'s part square to it.
+
 **A part at a point and a heading in another frame** is `seats` with that frame's datums: its
 origin on a point drawn in the frame, its `up` and `east` the frame's. Within a part, those are the
 body's own `std`, so a part seated in a part composes the two placements, with no `cos`, no `sin`
@@ -2081,6 +2113,16 @@ drawing; it means what its uses say:
 - **A set whose body is a circle's is the circle**: `k := { p | p coincident std.front; p
   distance(25mm) o }`, `o` drawn in `std.front`, is drawn, dragged, dimensioned and swept exactly as
   `circle(center: o)` with `radius(25mm)`.
+- **Any other curve is drawn from a point on it** (0.287): put one there, `q in S`, and the piece of
+  the set `q` stands on is drawn, in `q`'s plane or in space, with nothing more to write. So an
+  ellipse is its construction with a point on it, and `{ p | p distance(30mm) c; p distance(30mm)
+  d }` is the circle two spheres meet in. `ccw(a, b, p)` or a bound beside the equality (`p in near`)
+  makes it an arc. The body may put a point on a spline or a traced curve, or measure from a cone.
+  A second piece needs a point of its own; `solventc` says where one is, how long
+  each curve is, and why a set is not drawn (a place where branches cross).
+- **So is a surface** (0.284): with `q` in space, `q in S` draws the sphere, the cylinder or the cone
+  `S` is, whole where it closes or a bound ends it (`p distance(<= 40mm) a` beside the equality), else
+  as far as the drawing reaches.
 
 **The library's sets** (`use std.sets`) are regions, and draw nothing; each is a centre or a line
 and a number or two, which may be left unbound as an unknown (`r: hint(10mm)`; the solve writes it
@@ -2281,6 +2323,19 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   `{ p | some h: p in sec at(along: n) h; o distance(in: (5mm, 25mm), along: std.y) p }`, `o` a
   held point. Along an axis that leans to the face's plane the ends are cut square to the axis,
   and the solid is read by its field.
+- **Ended at a plane, not a length.** Leave the ordinates out and say what stops the prism. A
+  panel up a slope runs from one drawn point to another, its ends square to the slope whatever way
+  its section faces, and no length is worked out:
+
+  ```sv
+  foot := std.sets.HalfSpace(eave, slope, d: 0mm)      // behind the plane through `eave`
+  head := std.sets.HalfSpace(ridge, slope, d: 0mm)     // `slope := line(eave, ridge)`
+  panel := solid({ p | some h: p in sec at(along: n) h; p in head; p not in foot })
+  ```
+
+  Its sides are named by the section's edges and its ends by their sets, `panel.head`. An end may
+  still be an ordinate (`p distance(>= 0mm, along: n) sec`), and a `Prism` may be kept within a
+  half-space (`{ p | p in std.solids.Prism(sec, from: 0mm, to: 2m); p in head }`).
 - **Countersink.** `Countersink(face(rim), angle: 90deg)` is the cone under `rim` whose sides meet
   at the included angle, as a drawing calls one out (`⌵ Ø6 × 90°`): `Drafted`'s set at `tan(angle
   / 2)` with no far ordinate, so it runs to its point and states no depth — cut with the hole, it
@@ -2740,7 +2795,8 @@ document's root:
   ```
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
-  far off the nearest is; one on an edge is on both its faces. A face of a given body cannot yet be
+  far off the nearest is; one on an edge is on both its faces. Name the face itself: `p in a.side`
+  is E103, for a path past a face names none. A face of a given body cannot yet be
   deleted or moved (#993 stage 4), and a face path over it that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.
@@ -3594,11 +3650,13 @@ for an exact export a swept solid may only be `cut`. Exact exports cover the gen
 motion (`wankel/`).
 
 **Envelopes in the plane are curves the solve sees.** Over a tool of the sheet (a point, line,
-circle, arc or formula curve) and a planar motion, `flank := envelope(rack_flank over t in (-25deg,
+circle, arc, spline or formula curve) and a planar motion, `flank := envelope(rack_flank over t in (-25deg,
 25deg), under: rack, seen_from: blank)` is the profile the tool cuts in the moving frame.
 `coincident`, `tangent` and `curvature` hold against it, and the tool's and motion's geometry are
 its columns, so a conjugate is synthesised, not stated (2.11). `side: near|far` picks where a
-circle cuts twice (a cam). A point's envelope is its path: `bore := envelope(apex over t in (0deg,
+circle cuts twice (a cam). **A spline cam** cuts as it is drawn (0.315): `mate := envelope(cam over t
+in (0deg, 360deg), under: cam_a, seen_from: cam_b)` over `cam := spline(…)`, up to about sixty
+control points, closed across its seam or cutting nothing past its ends. A point's envelope is its path: `bore := envelope(apex over t in (0deg,
 1080deg), under: rotor_turn)` is the epitrochoid, typed nowhere, closed after whole turns and a
 face's loop by itself.
 

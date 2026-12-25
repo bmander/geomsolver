@@ -1,5 +1,6 @@
 // D0 (#339): the contact line of two helical gears on parallel axes, in the proposed spelling.
-// Does not parse: it stops at `initially`. D5's first closed form.
+// Kept as D0 proposed it. Its runnable form is `rust/examples/rates/helical_contact.sv`, where the
+// pinion's view is drawn and no `seen_from:` on a rate is needed.
 //
 // #326's contact element over two formals, the phase `phi` (marched) and the place `sigma` along
 // the line (sampled). The surface of action is stated: here the plane of action `P`, tangent to

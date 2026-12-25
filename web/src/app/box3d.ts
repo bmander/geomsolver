@@ -688,6 +688,19 @@ export class Box3D {
       if (it.kind === 'traced') this.curves.push({ it, line: this.fatLine(it, false) });
       else this.frames.push({ it, line: this.lines(this.datums, [it], INK.drawn, 1)! });
     }
+    // a set a point is put on is a curve of the drawing no entity owns, in a view or not
+    for (const it of items.filter((i) => i.part === 'set')) this.fatLine(it, false);
+    // and one that is a surface is seen through: the drawing it is made from stands behind it
+    for (const it of items.filter((i) => i.part === 'surface')) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(it.pts.flat(), 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(it.normals ?? [], 3));
+      g.setIndex(it.tris ?? []);
+      this.datums.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+        color: INK.drawn, ...SURFACE, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
+        depthWrite: false, clippingPlanes: this.clipping,
+      })));
+    }
   }
 
   /** Each pane named at its corner (#679): a label already made moved there, one no longer

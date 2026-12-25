@@ -70,7 +70,7 @@ through the words it uses in turn, a cycle ending it), so the instance stands in
 `d.std.D` written would make it, and the application reads the alias as an instance's datum
 (`Lookup::instance_datum`); E111 for an instance whose body reads none is said at the use's word
 (`Walk::resolve`), and `WordUse` names the instance as written beside the sets (`sets`), so the
-culprit reads `d seats(…) b`. `std.place.seats` and `std.place.raised` are the words;
+culprit reads `d seats(…) b`. `std.place.seats`, `stands` and `raised` are the words;
 `tests/frame_datums.rs` (`a_relation_word_over_an_instance_reads_its_frame_and_places_it`) is the
 gate. A point standing in space is E040 at the operand, or at the use where the operand is a word's
 body's — a relation that cannot settle says first why an operand whose name is found names nothing
@@ -165,8 +165,8 @@ by index (`judge_rings`; an instance's entity argument or a use's operand is jud
 written, `next.u` a turn, and a body reading the formal is not judged again: `WordState::arguments`,
 #226), E022 a ring in a ring, E023
 what a ring cannot turn (`rings.rs`). The ring's own turn is gauged outside (`hub horizontal
-tip[0]`). `std.shapes.Polygon`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor are
-rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
+tip[0]`). `std.shapes.Polygon` and `Hex`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor
+are rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
 **A block's word may be a name** ([0.182], #598): `ring := Disc(…)` is a definition like any
 (`defines` reads it before any keyword), and a statement opening with the word reads it as that
 name where `words::opens_block` says no block opens — the next token `.`, `:=`, or a constraint
@@ -454,7 +454,10 @@ its own (`ListedFaces::through`): the figures a report prints a place to, so a p
 says so with another condition.  **A selection of nothing is said**: a point on none of the faces a
 statement asked it of, where the drawing is solved, is **W122** there, with how far the nearest is
 (`at_solve::off_every_face`) — never where a block was made by it (`p not in a`), nor where a face
-is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.
+is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.  **A path past a face names
+none (#993)**: `a.side`, or any step past a whole face's name, on either side of an `in` is E103
+naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
+and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
@@ -1049,15 +1052,27 @@ before ports 0.9 s to 0.4 s.
   module it reads, which is linted as a document of its own), and never by `elaborate`: only
   `solventc --lint` adds the warnings, which fail nothing.  `tests/drift.rs` holds each pattern to
   one document that trips it and one that does not, and holds the corpus (`rust/examples`,
-  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W204, W206),
-  each of which the language can say another way today: an instance names what a parent reads of
+  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W202, W204,
+  W206), each of which the language can say another way today: a component called for what it states
+  is a relation word, or an instance with a name whose members the caller relates (`standoff.boss
+  union body`, in `solid_tray.sv`), an instance names what a parent reads of
   its instance as a group of aliases (`HypoidPair`'s `gear_member := {ax: gear_cone.ax, …}`,
   `Tooth`'s `left` and `right`), or the parent reads it off a member one level down
   (`inlet.tbore.center`, a set's `flank.apex`).  The list is empty.  The rest are said, not held:
-  W201 waits on a word's unlabelled measure (#463), W202 on `Standoff` (the motion components are
-  words since #464, `rolls` since #562), W203 on a word that may leave a number to the solve
+  W201 stands 369 times in 87 documents, W203 waits on a word that may leave a number to the solve
   (`std.motion.Screw`'s pitch, a joint's ratio: a word's parameter left out is E040); W205 is a
   heuristic, since a flag chooses a model as often as a picture.
+- **A solid said to be a part and used as a tool is said by the lint** (#1056; `program::cutters`,
+  **W208**).  A part is what nothing else is made of (`model::objects`), so a leftover cutter is
+  exported and a part that came to notch another is not; `construction` on a solid says it is
+  neither, and there is no other word for a cutter or a part.  Named, each at the statement that
+  makes it, once: a solid only cut with that is made `of` a material; one of a block's copies only
+  cut with, where another copy is a part; and a worked solid (a body with material taken or added)
+  only cut with, where an instance of its definition drawn beside it makes a part.  A definition of
+  a bare shape is a rod in one place and a bore in another, and a gear is a part of a gearbox and
+  the shaper inside its ring's definition, so neither is named.  Read of the solids' terms,
+  building none, so a leftover cutter with no copy to tell it by is `--interference`'s to find.
+  `tests/cutters.rs`.
 - **A call is the entities by position and the numbers by label** (Solvent §4.1,
   `flatten::check_call`).  `Cylinder(swing, side, top, piv, rod, across, dir: dir, fw: fw, o_s: o_s,
   o_t: o_t)`: an argument bound by position must fill an *entity* formal and must stand before every

@@ -131,7 +131,7 @@ old outputs; renames are atomic per file, not across files. Native-path tests mu
 mesh defects.
 
 **Planar generation (§6.15.1, #61):** `envelope(tool over t in (a, b), under: m, side:)` over a tool
-of the sheet (point/line/circle/arc/formula curve) and a planar motion (`spins`, a turn about a
+of the sheet (point/line/circle/arc/spline/formula curve) and a planar motion (`spins`, a turn about a
 point of a view, is `MotionDef::Turn`, a rotation square to its view in space) is a **curve**
 (`CurveBody::Envelope`, `program/generated.rs`, built with motions after the primitives, before
 constraints): `F = X_s × X_t = 0` in the tool parameter, `C`..`C''` exact by `taylor::Jet`s, `C'''`
@@ -141,6 +141,24 @@ once; the motion's numbers ride past `tape::MAX_VARS` in `OUTER_MAX`).  Analytic
 series); the encoding is `Generated::new` and `view` only.  Kernels are generic over
 `kernels::{FORMULA,TRACE,ENVELOPE}` and ask a body for the orders they `need`. `tests/generation.rs`
 is the gate.
+
+**A spline tool, and a profile wider than a tape (#70):** `generate::Tool::Spline` reads a spline as
+its basis over the span its root stands on, exact to the third derivative, never as a tape, so it is
+not held to `tape::MAX_VARS`. A profile's gradient is `[f64; W]`, `W` the tape's sixteen or
+`generate::WIDE` (128), chosen once when the definition's kernel is built (`kernels::wide`): each
+Jacobian over an envelope has two instances, and every other curve's one. `tape::MAX_VARS` is a cost
+every operation of every tape pays, so a wide tool is never made to fit by raising it. Of a spline's
+columns only the four control points of its span, and what the motion reads, are differenced
+(`View::bears`). A spline that comes back to where it started whatever its points' places is closed
+(`generate::closes`, on its points' weights at the two ends) and its root runs on past the seam; past
+an open one's end there is no cut (`View::stands`). A corner in the knots is refused. A profile is
+built over the control points its spline had: a paste that loses one leaves the profile behind
+(`graft`), and `curve::insert_control` puts none in a spline a profile is cut by
+(`generation::a_profile_keeps_the_spline_it_was_built_over`). Gates:
+`generation::a_spline_cam_cuts_its_conjugate` (a closed cam of 36 spans, 78 coordinates, against the
+formula it follows), `…::a_straight_spline_cuts_as_its_line`,
+`…::a_contact_on_a_spline_cams_cut_solves_its_control_point`, `…::a_spline_that_cannot_cut_is_refused`.
+A traced curve is still no tool.
 
 **One engine for a prism's side (#70):** `side := surface(prism, edge: e)` names a prism's side
 too; its `envelope` under a motion keeping the prism's view is built with the drawing
@@ -5185,6 +5203,16 @@ torus cuts through once is built to its closed form; run on up to where the enve
 is refused. `contact_trace::a_family_of_posts_is_cut_right_or_refused`: a fixed random family of such
 posts, each held to the closed form or refused, 60 of them, and 420 in the slow tier.)
 
+**The reach is read finer where it finds nothing, and its walk is the short way round (#699):** a
+blank small beside the cutter can stand between the grid's contacts, so where none is in it the grid is
+read again twice as fine each way, to `FINEST` times, before the cutter is said not to reach it; where
+the grid finds any, it is as it was. The walk is the complement of the longest stretch of the section's
+loop between one contact and the next round, by its length, whatever face either is on: the loop's
+start may lie among the contacts, and a ring's section is one face, whose first and last contacts then
+span all of it.
+(`contact_trace::a_post_between_the_grids_contacts_is_reached`,
+`contact_trace::a_band_across_the_sections_start_is_walked_the_short_way`.)
+
 **What the split of a blank by its sheets guarantees (#699 E).** The body a blank-scoped sheet leaves
 is right where each of these holds, and each is asked, its failure a refusal by name:
 
@@ -5192,6 +5220,7 @@ is right where each of these holds, and each is asked, its failure a refusal by 
 |---|---|---|
 | every contact the cutter's grid finds in the blank is on the sheet | `Cutter::held`, `sheet::first_off` | a patch no sheet parts: `contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out` |
 | the sheet's edges stand clear of the blank | the reach's margins, widened | a sheet ending inside: `brep_export::a_sheet_ending_in_the_blank_is_carried_out_of_it`, `hypoid_machine::the_gears_sheet_is_traced_at_every_phase_of_its_stations` (slow) |
+| no sheet passes through a cell of its own split | `sector::split_by`, at `READS` places each way of a sheet's face | a sheet touching the blank between two passes, split along one: `contact_trace::a_sheet_touching_the_blank_between_two_passes_is_refused` |
 | each cell is a valid solid | `Brep::check` | a flank inverted onto another across a fan's turn, a split with no cell (#690): the sheet cut into faces, `vthread.sv` in `solid_sweeps_examples` |
 | every sample inside a cell reads one way in the material field | `sector::judge` | a sheet that did not separate it |
 | one removed cell a placement, alike, none a sliver | `solid::contracts::cells` | a meeting missed or traced twice (#695): `object_builder::a_sharp_rims_fan_builds_at_the_displays_samples`, the kernel's `brep::a_trace_keeps_a_sharp_turn_at_its_end` |

@@ -315,6 +315,7 @@ fn word_relation(
         class_span: Span::default(),
         word: None,
         along: None,
+        used: None,
         space: false,
         initially: false,
         within: Vec::new(),
