@@ -340,19 +340,37 @@ fn revolved(sk: &Sketch, p: usize, face: &str, pose: crate::envelope::Motion, na
 
 /// The primitive a route reaches from solid `i`, and the pose the placements along it put it at.
 fn face_reach(sk: &Sketch, i: usize, route: &[String]) -> Result<(usize, crate::envelope::Motion), String> {
-    let (p, copies) = face_copies(sk, i, route)?;
+    let mut copies = Vec::new();
+    let p = walk(sk, i, route, &mut Some(&mut copies))?;
     let pose = copies.iter().rev().try_fold(crate::envelope::Motion::identity(), |pose, &(m, at)| {
         Ok::<_, String>(pose.then(crate::motion::Family::read(sk, m as usize)?.at(at)?))
     })?;
     Ok((p, pose))
 }
 
-/// **The primitive a route reaches from solid `i`, and the placements on the way**, each a motion
+/// **Every primitive a route reaches from solid `i`, and the placements on the way**, each a motion
 /// and where on it, the outermost first: a placed copy's face is its source's carried by them (#61).
-pub(crate) fn face_copies(sk: &Sketch, i: usize, route: &[String])
-    -> Result<(usize, Vec<(u32, f64)>), String> {
-    let mut copies = Vec::new();
-    walk(sk, i, route, &mut Some(&mut copies)).map(|p| (p, copies))
+/// More than one where two operands go by one name: a tube coped to two others' `plug`.
+pub(crate) fn faces_reached(sk: &Sketch, i: usize, route: &[String])
+    -> Vec<(usize, Vec<(u32, f64)>)> {
+    let Some(s) = sk.solids.get(i) else { return Vec::new() };
+    match &s.def {
+        SolidDef::Body { .. } => s.operands().into_iter().flat_map(|o| {
+            let operand = &sk.solids[o as usize];
+            // a swept solid's own sweep, split off as its stock, adds no step
+            let rest = if operand.name == s.name { Some(route) }
+                else { crate::solid::past_step(s, operand, route) };
+            rest.map_or(Vec::new(), |rest| faces_reached(sk, o as usize, rest))
+        }).collect(),
+        SolidDef::Mirrored { .. } => Vec::new(),
+        SolidDef::Placed { source, motion, at } => {
+            let mut all = faces_reached(sk, *source as usize, route);
+            all.iter_mut().for_each(|(_, copies)| copies.insert(0, (*motion, at.value)));
+            all
+        }
+        _ if route.is_empty() => vec![(i, Vec::new())],
+        _ => Vec::new(),
+    }
 }
 
 /// **The primitive a route reaches from solid `i` where no placement stands on the way** (#567):

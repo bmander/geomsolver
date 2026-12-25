@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.362] Features level with one another certified.** A claim between solids is certified also where
+two features of one run on into one another: a rib level with the plate it is united to, an arm as
+wide as the boss it leaves, a block standing out over another's edge. A turned face that reaches its
+axis is proved square to what stands on it. No verdict changes (#61).
+
 **[0.358] Solids of sets and placed copies certified.** A claim between solids is certified also where
 one is a set of points bounded by planes and cylinders (`solid({ q | q in Cylinder(ax, r: 5mm) … })`),
 or a copy turned about a line or slid along one (`pin at(under: ax) 60deg`). Where a number stands is

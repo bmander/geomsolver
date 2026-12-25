@@ -30,9 +30,14 @@
 //! about the centre's foot on their bisector, so that a profile is closed all the way, and at the end
 //! its own.
 //!
+//! **Two faces that run on into one another** — level, on one plane or one cylinder, or a flat touching
+//! a round — have an edge that may lie anywhere along both, and none is read: the boundary there is the
+//! one's or the other's.  A place of one that the edge runs over is the other's from there on, and goes
+//! no farther than the faster sheet over the cosine between their normals (`Body::facing`).
+//!
 //! **What is taken and not proved**: that each solid has the faces, the edges and the corners the
-//! kernel built it with, and stands beside or within the other as was judged.  Two faces nearly tangent
-//! where no profile's corner is, four sheets through a point, and every face that is no side or cap of
+//! kernel built it with, and stands beside or within the other as was judged.  Two faces folded back on
+//! one another, four sheets that cross at a point, and every face that is no side or cap of
 //! an extrusion or a full turn leave the claim as it was judged, and are named.
 
 use super::certified::Boxes;
@@ -46,7 +51,7 @@ use crate::brep::topo::EdgeCurve;
 use crate::interval::{Iv, Num};
 use crate::model::{MotionDef, EntKind, EntRef, RegionShape, SolidDef, SolidRequirement};
 use crate::plane::Basis;
-use crate::solid::faces::{face_copies, BodyFaces};
+use crate::solid::faces::{faces_reached, BodyFaces};
 use crate::space::{distance, norm, sub};
 use std::rc::Rc;
 
@@ -62,6 +67,11 @@ const ANGULAR: f64 = 0.35;
 const MARGIN: f64 = 1e-7;
 /// Two sheets cross where the cosine between their normals is proved under this.
 const CROSS: f64 = 1.0 - 1e-6;
+/// Of its length, how far a line turned about an axis may lean and be square to it or along it.
+const FLAT: f64 = 1e-9;
+/// Two faces run on into one another where the cosine between their outward normals is proved over
+/// this wherever they meet: within 0.8°.
+const SMOOTH: f64 = 1.0 - 1e-4;
 /// Halvings of a stretch of an edge before its normals are given up.
 const HALVED: usize = 10;
 
@@ -251,7 +261,11 @@ fn mixed<T: Num>(a: [T; 3], x: T, b: [T; 3], y: T) -> [T; 3] {
 /// `√(Σ a²)`, a square no less than nought.
 fn root<T: Num>(a: &[T]) -> T {
     let square = |x: T| T::from_iv(Iv(x.iv().0.and_then(|x| x.square().ok())));
-    a.iter().map(|&x| square(x)).reduce(|s, x| s + x).unwrap_or(T::of(0.0)).sqrt()
+    let sum = a.iter().map(|&x| square(x)).reduce(|s, x| s + x).unwrap_or(T::of(0.0));
+    // (a sum from nought is rounded outward to under it, where no root is)
+    let i = sum.iv();
+    let sum = if i.0.is_some() && i.lo() < 0.0 { T::from_iv(Iv::new(0.0, i.hi())) } else { sum };
+    sum.sqrt()
 }
 
 /// A place as an axis reads it: how far along, how far out, and which way out.
@@ -261,7 +275,59 @@ fn meridian<T: Num>(axis: &Axis, p: [T; 3]) -> (T, T, [T; 3]) {
     let t = dot3(r, d);
     let w = [r[0] - d[0] * t, r[1] - d[1] * t, r[2] - d[2] * t];
     let rho = root(&w);
-    (t, rho, w.map(|w| w / rho))
+    // a unit vector wherever the place is, the axis's own included, where it is any
+    let unit = |w: T| {
+        let i = w.iv();
+        if i.0.is_none() || i.lo() > 1.0 || i.hi() < -1.0 {
+            T::from_iv(Iv::new(-1.0, 1.0))
+        } else if i.lo() < -1.0 || i.hi() > 1.0 {
+            T::from_iv(Iv::new(i.lo().max(-1.0), i.hi().min(1.0)))
+        } else {
+            w
+        }
+    };
+    (t, rho, w.map(|w| unit(w / rho)))
+}
+
+/// **What a sheet is all over**, where it is a plane or a round cylinder: a point of it or of its
+/// axis, its normal or its axis's direction, how far that direction turns, and a cylinder's radius.
+/// A place on it moves by the sheet's own `by`.
+#[derive(Clone, Copy)]
+struct Shape {
+    a: V,
+    d: V,
+    turn: f64,
+    r: Option<f64>,
+    by: f64,
+}
+
+/// **The least cosine between the two shapes' normals at any place both run through**, within
+/// `reach` of both points they are given by: a plane's its own, a cylinder's outward, each turned
+/// where `out` is negative.  A cylinder's normal at a place of a plane is told by how far its axis
+/// stands off it, and one's at a place of another by the triangle of their radii and the distance
+/// between their axes; so it holds wherever along the two they meet, flush or touching.
+fn facing(s: &Shape, t: &Shape, out: f64, reach: f64) -> f64 {
+    let way = |s: &Shape| near3::<Iv>(s.d, s.turn);
+    let part = less(near3::<Iv>(s.a, s.by), near3::<Iv>(t.a, t.by));
+    let run = Iv::new(-reach, reach);
+    let round = |s: &Shape, r: f64| Iv::new(r - s.by, r + s.by);
+    let c = match (s.r, t.r) {
+        (None, None) => dot3(way(s), way(t)),
+        (Some(r), None) => {
+            -(dot3(part, way(t)) + run * dot3(way(s), way(t))) / round(s, r)
+        }
+        (None, Some(_)) => return facing(t, s, out, reach),
+        (Some(r), Some(q)) => {
+            let (d, e) = (way(s), way(t));
+            // how far the one axis leans off the other, and the two axes' distance
+            let lean = size(root(&cross3(d, e)));
+            let apart = root(&cross3(part, d)) + Iv::new(-1.0, 1.0) * Iv::point(2.0 * (reach + q + t.by) * lean);
+            let (r, q) = (round(s, r), round(t, q));
+            (r * r + q * q - apart * apart) / (Iv::point(2.0) * r * q)
+        }
+    };
+    let c = if out < 0.0 { -c } else { c };
+    if c.0.is_some() { c.lo() } else { -1.0 }
 }
 
 impl Sheet {
@@ -349,6 +415,54 @@ impl Sheet {
                 (out - near(*r, by[1]), mixed(ex, dx / out, ey, dy / out))
             }
         }
+    }
+
+    /// What it is all over, where that is a plane or a cylinder.
+    fn shape(&self) -> Option<Shape> {
+        let by = self.by;
+        let flat = |a: V, d: V, turn: f64| Shape { a, d, turn: up(turn), r: None, by };
+        let p = &self.plane;
+        let tilt = up(p.u + p.v);
+        let it = match (&self.bound, &self.side, &self.axis) {
+            (Some(Bound::Flat { o, n, by }), ..) => flat(*o, *n, by[1]),
+            (Some(Bound::Tube { axis, r, .. }), ..) => Shape { r: Some(*r), ..flat(axis.a, axis.d, axis.by[1]) },
+            (None, None, _) => {
+                let Key::Cap(_, h) = self.key else { return None };
+                let n = p.at.normal();
+                flat(std::array::from_fn(|k| p.at.o[k] + h * n[k]), n, tilt)
+            }
+            (None, Some(Side::Line([a, b])), about) => {
+                let (at, to) = (p.at.lift(a.at[0], a.at[1]), p.at.lift(b.at[0], b.at[1]));
+                let long = distance(at, to);
+                let own = turned(up(a.by + b.by), long);
+                match about {
+                    None => {
+                        let way: V = std::array::from_fn(|k| (to[k] - at[k]) / long);
+                        flat(at, cross3(way, p.at.normal()), tilt + own)
+                    }
+                    Some(x) => {
+                        let ((t, r, _), (s, q, _)) = (meridian::<f64>(x, at), meridian::<f64>(x, to));
+                        let turn = x.by[1] + tilt + own;
+                        if (t - s).abs() <= FLAT * long {
+                            flat(std::array::from_fn(|k| x.a[k] + t * x.d[k]), x.d, turn + (t - s).abs() / long)
+                        } else if (r - q).abs() <= FLAT * long {
+                            let lean = (r - q).abs();
+                            Shape { r: Some(r), by: up(by + lean), ..flat(x.a, x.d, turn + lean / long) }
+                        } else {
+                            return None;
+                        }
+                    }
+                }
+            }
+            (None, Some(Side::Round { c, r, .. }), None) => {
+                Shape { r: Some(*r), ..flat(p.at.lift(c[0], c[1]), p.at.normal(), tilt) }
+            }
+            _ => return None,
+        };
+        Some(match &self.copy {
+            None => it,
+            Some(c) => Shape { a: c.placed(it.a), d: c.along(it.d), turn: up(it.turn + c.turn), ..it },
+        })
     }
 
     /// The way the edge through its corner `c` runs at `p`, and how far the corner's edge moves.
@@ -781,18 +895,21 @@ impl Reader<'_, '_> {
         };
         let sheets = (0..faces.paths().len()).map(|f| {
             let path = &faces.paths()[f];
-            face_copies(self.sk, i, &path.route).and_then(|(p, on)| {
-                let copy = self.copied(&on, &far)?;
-                // the source's faces reach as far from a point as the copy's do from its image
-                let far = |q: V| far(copy.as_ref().map_or(q, |c| c.placed(q)));
-                let sheet = match self.sk.solids[p].def {
-                    SolidDef::Region { .. } => self.bound(p, &faces, f, copy.as_deref(), &far)?,
-                    _ => self.sheet(p, &path.face, &far)?,
-                };
-                let by = copy.as_ref().map_or(sheet.by, |c| up(sheet.by + c.by));
-                Ok(Sheet { copy, by, ..sheet })
-            })
-                .map_err(|why| format!("the face {}: {why}", faces.said(f)))
+            // two operands of one name: the one the face stands on, the first where both do
+            let mut read: Result<Sheet, String> = Err(match self.sk.solids[i].def {
+                SolidDef::Mirrored { .. } => "it is a mirror image's".into(),
+                _ => format!("no extrusion, turn or set is reached by `{}`", path.route.join(".")),
+            });
+            for (n, (p, on)) in faces_reached(self.sk, i, &path.route).into_iter().enumerate() {
+                let one = self.reached(p, &on, &faces, f, &far);
+                if n == 0 || one.is_ok() {
+                    read = one;
+                }
+                if read.is_ok() {
+                    break;
+                }
+            }
+            read.map_err(|why| format!("the face {}: {why}", faces.said(f)))
         }).collect::<Result<Vec<_>, _>>()?;
         let mut body = Body { faces, sheets, by: 0.0, size: distance(lo, hi) };
         body.by = body.moves()?;
@@ -800,6 +917,21 @@ impl Reader<'_, '_> {
             return Err("where the solve leaves its numbers is proved too loosely".into());
         }
         Ok(body)
+    }
+
+    /// The sheet face `f` of `faces` stands on, of primitive `p` placed by `on`.
+    fn reached(&mut self, p: usize, on: &[(u32, f64)], faces: &BodyFaces, f: usize,
+               far: &dyn Fn(V) -> f64) -> Result<Sheet, String>
+    {
+        let copy = self.copied(on, far)?;
+        // the source's faces reach as far from a point as the copy's do from its image
+        let far = |q: V| far(copy.as_ref().map_or(q, |c| c.placed(q)));
+        let sheet = match self.sk.solids[p].def {
+            SolidDef::Region { .. } => self.bound(p, faces, f, copy.as_deref(), &far)?,
+            _ => self.sheet(p, &faces.paths()[f].face, &far)?,
+        };
+        let by = copy.as_ref().map_or(sheet.by, |c| up(sheet.by + c.by));
+        Ok(Sheet { copy, by, ..sheet })
     }
 
     /// Body `i` meshed to `2^bar` millimetres.
@@ -842,6 +974,33 @@ impl Body {
         let middle = self.faces.middle(e as u32);
         s.side.as_ref()?.corners().iter().filter(|c| shared.iter().any(|d| d.id == c.id))
             .find(|c| s.off_corner(c, middle) <= MARGIN * self.size).copied()
+    }
+
+    /// The least cosine between the outward normals of faces `f` and `g`, which meet at `p`, at any
+    /// place their sheets both run through; none where either is no plane or cylinder.
+    fn facing(&self, f: usize, g: usize, p: V) -> Option<f64> {
+        self.faced(f, g, p).map(|c| c[0])
+    }
+
+    /// `facing`, and the same of the two turned to face one another.
+    fn faced(&self, f: usize, g: usize, p: V) -> Option<[f64; 2]> {
+        let (s, t) = (&self.sheets[f], &self.sheets[g]);
+        let (a, b) = (s.shape()?, t.shape()?);
+        // which way each shape's normal there is against its face's outward one, both read as drawn
+        let out = |f: usize, s: &Shape| {
+            let n = match s.r {
+                None => s.d,
+                Some(_) => {
+                    let q = sub(p, s.a);
+                    let along = crate::space::dot(q, s.d);
+                    std::array::from_fn(|k| q[k] - along * s.d[k])
+                }
+            };
+            crate::space::dot(n, self.faces.normal(f, p))
+        };
+        let reach = up(4.0 * self.size + distance(a.a, p).max(distance(b.a, p)));
+        let way = out(f, &a) * out(g, &b);
+        Some([way, -way].map(|w| facing(&a, &b, w, reach)))
     }
 
     /// The most the edge where sheets `f` and `g` cross moves over the stretch `t` of `e`.
@@ -913,7 +1072,11 @@ impl Body {
                 }
                 continue;
             }
-            most = most.max(self.crossing(e, [f, g], edge.t, HALVED).ok_or_else(|| {
+            let faster = self.sheets[f].by.max(self.sheets[g].by);
+            // a place of one that the edge runs over is the other's from there on
+            let on = self.facing(f, g, self.faces.middle(e as u32)).filter(|&c| c > 0.5)
+                .map(|c| up(faster / c));
+            most = most.max(on.or_else(|| self.crossing(e, [f, g], edge.t, HALVED)).ok_or_else(|| {
                 format!("the faces {} and {} are not proved to cross where they meet", said(f), said(g))
             })?);
         }
@@ -933,8 +1096,21 @@ impl Body {
                 format!("the corner between {} is not proved to stay one",
                         named.join(" and "))
             };
-            let moved = match (&corners[..], &sheets[..]) {
-                ([(f, c)], _) => {
+            // the faces that run on into one another there, together, or lie in one plane and face
+            // one another — a block standing on another and over its edge: of each such, any
+            let here: V = std::array::from_fn(|k| vertex.p[k] / mm + o[k]);
+            let mut runs: Vec<Vec<usize>> = Vec::new();
+            for &f in sheets {
+                let with = |r: &Vec<usize>| {
+                    r.iter().any(|&g| self.faced(f, g, here).is_some_and(|c| c[0].max(c[1]) > SMOOTH))
+                };
+                let (on, off): (Vec<_>, Vec<_>) = runs.into_iter().partition(with);
+                runs = off;
+                runs.push(on.into_iter().flatten().chain([f]).collect());
+            }
+            let joined = runs.iter().any(|r| r.len() > 1);
+            let through = match &corners[..] {
+                [(f, c)] => {
                     let line = &self.sheets[*f];
                     let (along, w) = line.corner(c, p);
                     let Key::Side { plane, about, .. } = line.key else { unreachable!("a corner's side") };
@@ -949,20 +1125,49 @@ impl Body {
                                 || !s.side.as_ref().is_some_and(|s| s.corners().iter().any(|d| d.id == c.id)),
                         }
                     }).collect();
-                    match across[..] {
+                    // nor one that runs on from a side of its own, which it lies in
+                    let own = |r: &&Vec<usize>| r.iter().any(|g| !across.contains(g));
+                    let ends: Vec<&Vec<usize>> = runs.iter().filter(|r| !own(r)).collect();
+                    match ends[..] {
                         [] => Some(w),
-                        [g] => Some(w + (fast + w) / least(dot3(along, normal(g)))),
+                        [r] => Some(r.iter().map(|&g| {
+                            w + (fast + w) / least(dot3(along, normal(g)))
+                        }).fold(0.0, f64::max)),
                         _ => None,
                     }
                 }
-                ([], &[f, g, h]) => {
-                    let n = [normal(f), normal(g), normal(h)];
-                    let pairs = [cross3(n[1], n[2]), cross3(n[2], n[0]), cross3(n[0], n[1])];
-                    let sum: f64 = pairs.iter().map(|x| root(x).hi()).sum();
-                    Some(fast * sum / least(dot3(n[0], pairs[0])))
-                }
                 _ => None,
             };
+            // else by the sheets alone, whichever of each run stands for it: from one of a run to the
+            // next, what crosses both goes on nearly as it went, so they must cross it well
+            let moved = through.filter(|m| m.is_finite()).or_else(|| {
+                let (slack, least_cross) = if joined { (2.0, 0.1) } else { (1.0, 0.0) };
+                let mut worst = 0.0f64;
+                match &runs[..] {
+                    [_] => worst = fast,
+                    [a, b] => for (&f, &g) in a.iter().flat_map(|f| b.iter().map(move |g| (f, g))) {
+                        let cross = least(root(&cross3(normal(f), normal(g))));
+                        if cross <= least_cross {
+                            return None;
+                        }
+                        worst = worst.max(fast * 2.0 / cross);
+                    },
+                    [a, b, c] => for &f in a {
+                        for (&g, &h) in b.iter().flat_map(|g| c.iter().map(move |h| (g, h))) {
+                            let n = [normal(f), normal(g), normal(h)];
+                            let pairs = [cross3(n[1], n[2]), cross3(n[2], n[0]), cross3(n[0], n[1])];
+                            let sum: f64 = pairs.iter().map(|x| root(x).hi()).sum();
+                            let det = least(dot3(n[0], pairs[0]));
+                            if det <= least_cross {
+                                return None;
+                            }
+                            worst = worst.max(fast * sum / det);
+                        }
+                    },
+                    _ => return None,
+                }
+                Some(slack * worst)
+            });
             most = most.max(up(moved.filter(|m| m.is_finite()).ok_or_else(unread)?));
         }
         Ok(most)

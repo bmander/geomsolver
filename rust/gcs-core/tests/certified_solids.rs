@@ -373,3 +373,170 @@ claim apart clear(100mm) rod
 ";
     proved(src, &[238.0, 90.0 * 2f64.sqrt() - 11.0], 0.02);
 }
+
+/// An arm as wide as its boss, touching it at two corners of the arm's own, and a rib that runs on
+/// from the arm level with it on every side.
+const ARM: &str = "in std.top {
+o := point
+fix((0, 0)) o
+boss := radius(10) circle(center: o)
+b0 := point hint((0, -10))
+b1 := point hint((40, -10))
+b2 := point hint((40, 10))
+b3 := point hint((0, 10))
+bs := line(b0, b1)
+be := line(b1, b2)
+bn := line(b2, b3)
+bw := line(b3, b0)
+horizontal bs
+horizontal bn
+vertical be
+vertical bw
+b0 distance(10) o
+vertical line(b0, o)
+b0 distance(20) b3
+b0 distance(40) b1
+arm := face(bs, be, bn, bw)
+f0 := point hint((30, -10))
+f1 := point hint((70, -10))
+f2 := point hint((70, 10))
+f3 := point hint((30, 10))
+fs := line(f0, f1)
+fe := line(f1, f2)
+fn := line(f2, f3)
+fw := line(f3, f0)
+horizontal fs
+horizontal fn
+vertical fe
+vertical fw
+f0 distance(40) f1
+f1 distance(20) f2
+f0 distance(30, along: std.x) o
+f0 distance(10, along: std.y) o
+rib := face(fs, fe, fn, fw)
+q := point hint((20, 25))
+fix((20, 25)) q
+c := radius(4) circle(center: q)
+}
+hub := solid(std.solids.Prism(face(boss), from: 0mm, to: 8mm))
+bar := solid(std.solids.Prism(arm, from: 0mm, to: 8mm))
+more := solid(std.solids.Prism(rib, from: 0mm, to: 8mm))
+bar union hub
+more union hub
+pin := solid(std.solids.Prism(face(c), from: -5mm, to: 20mm))
+";
+
+/// **Faces that run on into one another are certified**: level, on one plane, and touching, a flat
+/// into a round. The edge between them may run anywhere along the two, and the boundary does not.
+#[test]
+fn features_level_with_one_another_and_touching_are_certified() {
+    proved(&format!("{ARM}claim pin clear(5mm) hub\n"), &[11.0], 0.02);
+}
+
+/// The arm's side drawn 0.02 mm in from the boss's edge touches it no more and crosses it at 3.6°: it
+/// is certified by where the two cross.
+#[test]
+fn features_that_cross_at_a_small_angle_are_certified() {
+    let inside = ARM.replace("b0 distance(20) b3", "b0 distance(19.98) b3")
+        .replace("f1 distance(20) f2", "f1 distance(19.98) f2");
+    proved(&format!("{inside}claim pin clear(5mm) hub\n"), &[11.02], 0.02);
+}
+
+/// **A flat turned about an axis it reaches is square to it all over**, its middle included: a
+/// piston's crown, and the stem that stands on it.
+#[test]
+fn a_flat_turned_about_an_axis_it_reaches_is_certified() {
+    proved("in std.front {
+o := point
+z := point
+fix((0, 0)) o
+fix((0, 10)) z
+spine := line(o, z)
+a0 := point
+a1 := point hint((8, 0))
+a2 := point hint((8, 6))
+a3 := point hint((0, 6))
+l0 := line(a0, a1)
+l1 := line(a1, a2)
+l2 := line(a2, a3)
+l3 := line(a3, a0)
+fix((0, 0)) a0
+horizontal l0
+horizontal l2
+vertical l1
+vertical l3
+a0 distance(8) a1
+a1 distance(6) a2
+crown := face(l0, l1, l2, l3)
+}
+in std.top {
+b0 := point hint((-2, -2))
+b1 := point hint((2, -2))
+b2 := point hint((2, 2))
+b3 := point hint((-2, 2))
+c0 := line(b0, b1)
+c1 := line(b1, b2)
+c2 := line(b2, b3)
+c3 := line(b3, b0)
+fix((-2, -2)) b0
+horizontal c0
+horizontal c2
+vertical c1
+vertical c3
+b0 distance(4) b1
+b1 distance(4) b2
+stem := face(c0, c1, c2, c3)
+q := point hint((20, 0))
+fix((20, 0)) q
+c := radius(3) circle(center: q)
+}
+piston := solid(std.solids.Revolution(crown, about: spine))
+rod := solid(std.solids.Prism(stem, from: -20mm, to: 3mm))
+rod union piston
+pin := solid(std.solids.Prism(face(c), from: -20mm, to: 20mm))
+claim pin clear(5mm) piston
+", &[9.0], 0.02);
+}
+
+/// **A block standing on another and out over its edge**: at the corner its underside lies in the
+/// other's top and faces it, four sheets through one point.
+#[test]
+fn a_block_standing_out_over_another_is_certified() {
+    let bench = "in std.top {\n\
+        o := point\nfix((0, 0)) o\n\
+        c0 := point hint((10, 10))\nc1 := point hint((30, 10))\nc2 := point hint((30, 50))\n\
+        c3 := point hint((10, 50))\ns := line(c0, c1)\ne := line(c1, c2)\nn := line(c2, c3)\n\
+        w := line(c3, c0)\nhorizontal s\nhorizontal n\nvertical e\nvertical w\nfix((10, 10)) c0\n\
+        c0 distance(20) c1\nc1 distance(40) c2\n\
+        d0 := point hint((0, 0))\nd1 := point hint((40, 0))\nd2 := point hint((40, 40))\n\
+        d3 := point hint((0, 40))\nt := line(d0, d1)\nf := line(d1, d2)\nm := line(d2, d3)\n\
+        x := line(d3, d0)\nhorizontal t\nhorizontal m\nvertical f\nvertical x\nd0 coincident o\n\
+        d0 distance(40) d1\nd1 distance(40) d2\n\
+        q := point hint((60, 20))\nfix((60, 20)) q\nc := radius(5) circle(center: q)\n}\n\
+        base := solid(std.solids.Prism(face(t, f, m, x), from: 0mm, to: 10mm))\n\
+        top := solid(std.solids.Prism(face(s, e, n, w), from: 10mm, to: 20mm))\n\
+        top union base\n\
+        pin := solid(std.solids.Prism(face(c), from: -5mm, to: 30mm))\n\
+        claim pin clear(5mm) base\n";
+    proved(bench, &[15.0], 0.02);
+}
+
+/// **Two operands of one name are each found where they stand**: a rail coped at either end by the
+/// `plug` of a post, no name telling which post a face of it is cut by.
+#[test]
+fn a_rail_coped_by_two_plugs_is_certified() {
+    let rail = "use std.sets\ncomponent Post(c: point) {\n\
+        a := point\na distance(0mm, along: std.x) c\na distance(0mm, along: std.y) c\n\
+        a distance(10mm, along: std.z) c\nconstruction ax := line(c, a)\n\
+        plug := solid({ q | q in std.sets.Cylinder(ax, r: 6mm)\n\
+        c distance(in: (-20mm, 30mm), along: ax) q })\n}\n\
+        in std.top {\no := point\nfix((0, 0)) o\ne := point hint((60, 0))\nfix((60, 0)) e\n\
+        q := point hint((30, 20))\nfix((30, 20)) q\nc := radius(5) circle(center: q)\n}\n\
+        left := Post(o)\nright := Post(e)\nconstruction run := line(o, e)\n\
+        rail := solid({ q | q in std.sets.Cylinder(run, r: 4mm)\n\
+        o distance(in: (0mm, 60mm), along: run) q })\n\
+        left.plug cut rail\nright.plug cut rail\n\
+        pin := solid(std.solids.Prism(face(c), from: -30mm, to: 30mm))\n\
+        claim pin clear(5mm) rail\n";
+    proved(rail, &[11.0], 0.02);
+}
