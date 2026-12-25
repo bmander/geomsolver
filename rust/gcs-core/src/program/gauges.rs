@@ -175,16 +175,27 @@ pub(super) fn apply_gauge(cx: &mut super::Elab<'_>, r: &ResolvedRelation<'_>, st
                     }
                 }
             }
+            let word = if r.kind == CKind::Ccw { "ccw" } else { "cw" };
             // at a point a solid's set is read at it would be a root chosen of a hidden point, and
             // the solid built without it (#109)
             let hidden = |k: usize| {
                 probes.holds(pts[k]) || crate::flatten::is_probe(&refs[k].root.text)
             };
             if let Some(k) = (0..3).find(|&k| hidden(k)) {
-                let word = if r.kind == CKind::Ccw { "ccw" } else { "cw" };
                 bad(Code::E040, refs[k].span, format!(
                     "`{word}` bounds no solid yet: say the side by a plane, `p in P`, or by an \
                      ordinate, `a distance(>= 0, along: v) p`"
+                ));
+                return;
+            }
+            // which way is round is read in a plane, the one its points are drawn in
+            if crate::solve::orientation_plane(sk, pts).is_none() {
+                let drawn = pts.iter().any(|&p| sk.points[p].z.is_none());
+                let why = if drawn { "two of these are drawn in planes apart" }
+                          else { "each of these stands in space, drawn in none" };
+                bad(Code::E040, st.span, format!(
+                    "`{word}` says which way three points turn in the plane they are drawn in, \
+                     and {why}"
                 ));
                 return;
             }

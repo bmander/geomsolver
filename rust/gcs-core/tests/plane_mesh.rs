@@ -22,7 +22,7 @@ fn arc<'a>(c: [f64; 2], r: f64, from: f64, sweep: f64) -> Side<'a> {
 }
 
 fn criteria(size: f64) -> Criteria {
-    Criteria { ratio: 2f64.sqrt(), size, turn: PI / 24.0, most: 200_000 }
+    Criteria { ratio: 2f64.sqrt(), size, turn: PI / 24.0, grade: 1.0, most: 200_000 }
 }
 
 /// Kirsch's quarter: a plate `w` by `h` with a quarter hole of radius `r` at its corner.
@@ -172,4 +172,36 @@ fn a_point_named_is_a_node() {
     let a = FRAC_PI_2 - 0.5 * FRAC_PI_2;
     assert!(at([r * a.cos(), r * a.sin()]).is_some(), "the arc's cut is a node");
     assert!(at([123.0, 45.0]).is_some_and(|i| m.on[i].is_none()), "the inner point is a node");
+}
+
+/// **A mesh grades up from a curve no faster than it is told** (`Criteria::grade`): every triangle's
+/// circumradius within the nearest piece's length and the grade times its distance off the hole;
+/// and twice as coarse in every criterion, the ring about the hole is twice as coarse.
+#[test]
+fn a_ring_about_a_hole_is_as_fine_as_its_grade() {
+    let (r, turn, grade) = (10.0, PI / 72.0, 0.25);
+    let ring = |k: f64| {
+        let c = Criteria { size: 20.0 * k, turn: turn * k, grade: grade * k, ..criteria(1.0) };
+        let m = mesh(&quarter(r, 400.0, 200.0), &c).unwrap();
+        let mut most = 0.0f64;
+        for t in &m.tris {
+            let p = [t[0], t[1], t[2]].map(|i| m.points[i]);
+            let long = |a: [f64; 2], b: [f64; 2]| (b[0] - a[0]).hypot(b[1] - a[1]);
+            let (u, v) = ([p[1][0] - p[0][0], p[1][1] - p[0][1]],
+                          [p[2][0] - p[0][0], p[2][1] - p[0][1]]);
+            let radius = long(p[0], p[1]) * long(p[1], p[2]) * long(p[2], p[0])
+                / (2.0 * (u[0] * v[1] - u[1] * v[0]));
+            let off = ((p[0][0] + p[1][0] + p[2][0]) / 3.0)
+                .hypot((p[0][1] + p[1][1] + p[2][1]) / 3.0) - r;
+            // a piece turns `turn` at most, and its middle is within half its length of the foot
+            let piece = r * turn * k;
+            assert!(radius <= piece + grade * k * (off + piece), "{radius} at {off} off the hole");
+            if off < r {
+                most = most.max(radius);
+            }
+        }
+        most
+    };
+    let (fine, coarse) = (ring(1.0), ring(2.0));
+    assert!(coarse > 1.6 * fine, "{coarse} against {fine}");
 }
