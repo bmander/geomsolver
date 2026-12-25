@@ -1,8 +1,8 @@
 # Near-tangent pairs: one answer for each pair of surfaces
 
 A design for #711 and for what #976 has left. **Nothing here is in the kernel.** The first step was tried on
-a throwaway branch, and its result is at the end. Where a claim was measured it says so; the rest is
-expectation. The code named is `rust/cad-kernel/src/boolean.rs` and `meeting.rs`; "reach" is `tol.on_curve()`, eight tolerances.
+a throwaway branch, as was a fix for the torus's saddle; both results are at the end. Where a claim was
+measured it says so; the rest is expectation. The code named is `rust/cad-kernel/src/boolean.rs` and `meeting.rs`; "reach" is `tol.on_curve()`, eight tolerances.
 
 ## The problem
 
@@ -95,10 +95,10 @@ the turned ones are assumed alike).
 
 | group | what disagrees | expected |
 |---|---|---|
-| torus 20 and 100 tolerances into the cube's side, 22 cases | the trace runs through the saddle from one branch to the other | **settled**, if the record says how branches join |
-| torus 20 and 100 tolerances clear of it, 21 | the same, with the other sign | **settled**, likewise |
+| torus 20 and 100 tolerances into the cube's side, 22 cases | the trace runs through the saddle from one branch to the other | **cured in a trial by a fix in the march, awaiting the owner**; no record used (see the end) |
+| torus 20 and 100 tolerances clear of it, 21 | the same, with the other sign | **cured in the same trial** |
 | torus 1 and 2 tolerances in, 19 | the edge finds one touch and the seam finds two crossings | **unclear**: at 5 tolerances the same disagreement is built |
-| cone's tip 5 tolerances through a face, 11 | the seam finds a point and the meeting a tiny circle | **settled**, if the record looks at the tip on its own: a surface has no normal there, so a search for tangent places misses it |
+| cone's tip 5 tolerances through a face, 11 | the seam finds a point and the meeting a tiny circle | **expected, not shown**, if the record looks at the tip on its own: a surface has no normal there, so a search for tangent places misses it |
 | torus 1 tolerance clear, 4 | nothing: it is built, then fails its check | **no**, probably rounding |
 
 "One surface or two" alone would serve #976's `side` turns and none of #711's groups. That is why the
@@ -157,13 +157,31 @@ circle's two halves for one edge, and broke 14 kernel tests while its counts ove
 
 **The suites, with the step switched on.** The core suite passes (4,266 tests). In the fast kernel suite 1,319
 pass and four fail: three of them object to the trial's own scratch code, and the fourth is the every-degree
-gate, whose list still names the four turns now cut. The slow tier was not run, nor the 936 unions, and the
-running time was not measured.
+gate, whose list still names the four turns now cut. With the slow tier included the result is the same: the
+core suite passes (4,358), and the kernel's passes 1,443 with the same four failures.
+
+**The 936 unions** fail in the same 77 cases with the step off and on, so it neither helps nor harms #711.
+
+**Running time.** The casting benchmark is 0.1% slower and a plate of 900 holes is within the noise (about 10%).
+The smallest Booleans are about 4% slower, 0.01 to 0.04 ms each.
 
 The second half was added after seeing the first result, so the four drawings do not test it independently.
 The suites do test that it breaks nothing else.
 
-**Next**, if the direction is agreed: property 2 on planes (`side` 31 and 59). Then the torus's saddle, which
-decides whether this serves #711. That one has a cheap test needing no record: where a trace was refused and
-an isolated near-tangent point is already in hand, make the branches follow its sign, and see whether the 43
-torus cases at 20 and 100 tolerances come right.
+## The torus's saddle, tried
+
+Tried by the session working on #711, on a throwaway branch of its own; these are its results, not rerun
+here. **All 43 torus cases at 20 and 100 tolerances are cured with no record and no new search.** The march
+used after a refused trace took one step of about 0.02 over a saddle whose branches turn away within 0.0006,
+and its turn check reads only the step's two ends, where the directions agree. The trial holds a step to a
+quarter of the distance to a near-tangent point already found on that path. Failures over the 936 unions go
+from 77 to 34, none new; the fast kernel suite passes.
+
+The fix awaits the owner's decision. If it goes in, the saddle does not need the record. What #711 then
+leaves is the torus 1 and 2 tolerances in (19 cases), the cone's tip (11) and the torus 1 tolerance clear (4,
+probably rounding). The first two ask whether a meeting is a point or a small curve, and nobody has shown
+that a record cures either.
+
+**Next**, if the direction is agreed: the first step as its own change, then property 2 on planes (`side` 31
+and 59). The full record, with its search before `crossings`, now has less to justify it: `tan2` 19, 32 and 58
+and those 30 unions, all marked unclear or untried.
