@@ -215,14 +215,13 @@ bore := {host: hub}
 k.way grooves bore
 ";
 
-/// **A key takes its way in the shaft and in the hub** (#904 C10): 3.5 deep in the shaft, round
-/// ended, and 2.8 into the hub, right through it, each measured from the shaft's surface.
-#[test]
-fn a_key_seated_in_its_shaft_cuts_its_way_there_and_in_the_hub() {
-
-    let v = volumes(&KEYED.replace("SIZE", "key6x6"), &["shaft", "hub", "k.body"]);
-    let (r, half, foot) = (10f64, 3f64, 6.5);
-    // over the key's width, y = 3 sin a, by Simpson's rule: smooth to both ends
+/// What a shaft of radius `r` and length `shaft`, a hub `hub` long and `wall` thick on it, and a
+/// key `[b, h, t1, t2]`, `l` long, come to: the way `t1` deep in the shaft, round ended, and `t2`
+/// into the hub, right through it, each measured from the shaft's surface.
+fn keyed_volumes([b, h, t1, t2]: [f64; 4], r: f64, l: f64, shaft: f64, hub: f64, wall: f64)
+                 -> [f64; 3] {
+    let half = b / 2.;
+    // over the key's width, y = b/2 sin a, by Simpson's rule: smooth to both ends
     let across = |f: &dyn Fn(f64) -> f64| -> f64 {
         let n = 400;
         let h = PI / n as f64;
@@ -232,14 +231,54 @@ fn a_key_seated_in_its_shaft_cuts_its_way_there_and_in_the_hub() {
             w * f(half * a.sin()) * half * a.cos()
         }).sum::<f64>() * h / 3.
     };
-    let deep = |y: f64| (r * r - y * y).sqrt() - foot;
-    let long = |y: f64| 19. + 2. * (half * half - y * y).max(0.).sqrt();
-    let shaft = PI * r * r * 60. - across(&|y| deep(y) * long(y));
-    let hub = PI * 300. * 30. - 30. * across(&|y| r + 2.8 - (r * r - y * y).sqrt());
-    let key = 6. * (19. * 6. + PI * 9.);
-    for (got, want) in v.iter().zip([shaft, hub, key]) {
-        assert!((got - want).abs() < 1e-7 * want, "{got} against {want}");
+    let deep = |y: f64| (r * r - y * y).sqrt() - (r - t1);
+    let long = |y: f64| l - b + 2. * (half * half - y * y).max(0.).sqrt();
+    let out = r + wall;
+    [PI * r * r * shaft - across(&|y| deep(y) * long(y)),
+     PI * (out * out - r * r) * hub - hub * across(&|y| r + t2 - (r * r - y * y).sqrt()),
+     h * ((l - b) * b + PI * half * half)]
+}
+
+/// **A key takes its way in the shaft and in the hub** (#904 C10): one in a shaft of 20 mm, and
+/// one past the rows [0.293] had, in a shaft of 180 ([0.303]).
+#[test]
+fn a_key_seated_in_its_shaft_cuts_its_way_there_and_in_the_hub() {
+    let large = KEYED.replace("ax, r: 10mm", "ax, r: 90mm").replace("ax, r: 20mm", "ax, r: 140mm")
+        .replace("in: (-30mm, 30mm)", "in: (-130mm, 130mm)")
+        .replace("in: (-2mm, 28mm)", "in: (-100mm, 120mm)")
+        .replace("d: 20mm, L: 25mm, through: 32mm", "d: 180mm, L: 200mm, through: 240mm");
+    for (text, want) in [
+        (KEYED.replace("SIZE", "key6x6"),
+         keyed_volumes([6., 6., 3.5, 2.8], 10., 25., 60., 30., 10.)),
+        (large.replace("SIZE", "key45x25"),
+         keyed_volumes([45., 25., 15., 10.4], 90., 200., 260., 220., 50.)),
+    ] {
+        for (got, want) in volumes(&text, &["shaft", "hub", "k.body"]).iter().zip(want) {
+            assert!((got - want).abs() < 1e-7 * want, "{got} against {want}");
+        }
     }
+}
+
+/// **The rows of `std.keys` cover every shaft past 6 mm and up to 500, once**: each begins where
+/// the one before it ends, and leaves room between the key and its way in the hub.
+#[test]
+fn the_keys_rows_follow_one_another() {
+    let rows = ["key2x2", "key3x3", "key4x4", "key5x5", "key6x6", "key8x7", "key10x8", "key12x8",
+                "key14x9", "key16x10", "key18x11", "key20x12", "key22x14", "key25x14", "key28x16",
+                "key32x18", "key36x20", "key40x22", "key45x25", "key50x28", "key56x32", "key63x32",
+                "key70x36", "key80x40", "key90x45", "key100x50"];
+    let mut text = "unit mm\nuse std.keys\n".to_string();
+    for (k, r) in rows.iter().enumerate() {
+        text += &format!("claim std.keys.{r}.t1 + std.keys.{r}.t2 > std.keys.{r}.h\n");
+        text += &match k {
+            0 => format!("claim std.keys.{r}.over == 6mm\n"),
+            _ => format!("claim std.keys.{r}.over == std.keys.{}.upto\n", rows[k - 1]),
+        };
+    }
+    text += "claim std.keys.key100x50.upto == 500mm\n";
+    let e = determined(&text);
+    assert_eq!(e.value_claims.len(), 2 * rows.len() + 1);
+    assert!(e.value_claims.iter().all(|c| c.holds));
 }
 
 /// A key in a shaft its row is not for is said, and drawn all the same.
