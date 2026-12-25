@@ -258,6 +258,25 @@ test('an assembly opens on its parts: a part\'s insides are out of the way, the 
   assert.ok(callouts(v.sketch, v.unit).items.length > 0);
 });
 
+test('a helper the root makes an object of is closed as a part is, and opened as one', (t) => {
+  // `Disc` draws a rim and makes only its face, which the root makes the plate of (#668)
+  const v = docView('unit mm\nuse std\nuse std.solids\n'
+    + 'component Disc(x: Length) {\n  c := point hint((x, 0))\n  fix((x, 0)) c\n'
+    + '  rim := circle(center: c) hint(r: 5)\n  radius(5) rim\n  sec := face(rim)\n}\n'
+    + 'in std.top {\n  disc := Disc(x: 0mm)\n  spare := Disc(x: 40mm)\n  o := point\n'
+    + '  fix((0, 20)) o\n}\nplate := solid(std.solids.Prism(disc.sec, from: -5, to: 0))\n');
+  t.after(() => v.doc.dispose());
+  const [rim, spare, o] = ['disc.rim', 'spare.rim', 'o'].map((n) => ent(v, n));
+  assert.ok(v.onParts);
+  assert.ok(v.hiddenEnts.has(rim), 'its drawing is out of the way');
+  assert.ok(!v.hiddenEnts.has(spare), 'one no object is made of is drawn');
+  assert.ok(!v.hiddenEnts.has(o), 'and so is the root\'s own');
+  assert.equal(box(v).placed.length, 1, 'the plate is drawn');
+  selectRow(v, row(v, 'disc.rim'));
+  assert.equal(v.opened, 'disc');
+  assert.ok(!v.hiddenEnts.has(rim), 'choosing a member opens it');
+});
+
 test('a document with no parts opens as it always did', (t) => {
   const v = docView(KINDS);
   t.after(() => v.doc.dispose());

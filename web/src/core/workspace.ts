@@ -7,7 +7,7 @@
  * what is under the pointer is asked here, of the figures where the eye sees them: views that lie
  * on top of one another on the page are nowhere near one another in space. */
 import { KINDS, Plane, Point, Primitive, Sketch, fromWire, kindOf } from './model.js';
-import type { Kind, Part, Way } from './model.js';
+import type { Kind, Part, PrismEnd, Way } from './model.js';
 import { core, takeJson, withBuf, withJson } from './wasm.js';
 
 /** A view's page onto the eye's picture plane: `(x, y) ↦ (m0·x + m1·y + m2, m3·x + m4·y + m5)`. */
@@ -212,12 +212,15 @@ export function roundSize(sk: Sketch, solid: number): number | null {
 
 /** The arrow a prism is sized by, as the eye sees it, and what it says: from its face's middle to
  *  its far end along the face's normal — no tip where the eye looks down the normal — which way
- *  it runs (null for extents none of the three ways say), and how thick it is. */
+ *  it runs (null for extents none of the three ways say), how thick it is, and each of its ends:
+ *  how far along the normal, signed, and where the arrow to it ends. */
 export interface ExtrudeHandle {
   base: [number, number];
   tip: [number, number] | null;
   way: Way | null;
   thick: number;
+  from: { at: number; tip: [number, number] | null };
+  to: { at: number; tip: [number, number] | null };
 }
 
 /** The arrow prism `solid` is sized by, on the eye's picture plane — or null for no prism. */
@@ -225,6 +228,14 @@ export function extrudeHandle(sk: Sketch, az: number, el: number,
                               solid: number): ExtrudeHandle | null {
   return takeJson<ExtrudeHandle | null>(
     core().gcs_workspace_extrude_handle_json(sk.handle, az, el, solid));
+}
+
+/** Which end of prism `solid` a press at `at` in space asks for, the nearer — or null for none. */
+export function prismEndAt(
+  sk: Sketch, solid: number, at: [number, number, number],
+): PrismEnd | null {
+  const end = core().gcs_workspace_prism_end_at(sk.handle, solid, ...at);
+  return end < 0 ? null : end === 0 ? 'from' : 'to';
 }
 
 /** How far along prism `solid`'s normal the point under `(x, y)` on the eye's picture plane is —

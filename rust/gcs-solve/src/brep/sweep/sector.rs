@@ -33,8 +33,20 @@ pub const MARGIN: f64 = 0.05;
 pub const PROBES: usize = 160;
 
 /// The sector: its material, and the turn that patterns it (`count` copies a `pitch` apart about
-/// the line through `origin`, mm, along `axis`).
-pub struct Sector { pub piece: Brep,pub origin: V,pub axis: V,pub count: usize,pub pitch: f64 }
+/// the line through `origin`, mm, along `axis`). `keys`: for each sweep, the key of the placement
+/// (`cad::SweptCut::key`) whose cut stands in the sector and, in order, of those standing one
+/// pitch on, two, and so on round: what each copy's cut faces are named under.
+pub struct Sector { pub piece: Brep,pub origin: V,pub axis: V,pub count: usize,pub pitch: f64,pub keys: Vec<Vec<String>> }
+
+impl Sector {
+    /// The key under which copy `k` of a pattern turning the sector by `step` a copy names what the
+    /// sector names under `key`: the placement standing there; none for a face of no cut.
+    pub fn key_of(&self,key: &str,k: usize,step: f64) -> Option<&str> {
+        let round = self.keys.iter().find(|round| round[0] == key)?;
+        let k = k % self.count;
+        Some(&round[if step < 0. { (self.count-k) % self.count } else { k }])
+    }
+}
 
 /// A placement's rigid motion in millimetres.
 pub(crate) fn placed(pose: Motion,scale: f64) -> Rigid { Rigid::from_rows(&cad::placement_matrix(pose,scale)) }
@@ -93,7 +105,7 @@ fn judge(volumes: &[f64],sampled: Vec<Vec<(V,f64)>>,field: &Millimetres<Material
 
 /// What a sector is cut from once its premises hold: the placements' turn, the two sides, a sheet
 /// of each sweep placed in the sector, and the body's material field.
-pub struct Premises { frame: Frame,n: usize,pitch: f64,across: f64,side: Brep,other: Brep,tools: Vec<Brep>,
+pub struct Premises { frame: Frame,n: usize,pitch: f64,across: f64,side: Brep,other: Brep,tools: Vec<Brep>,keys: Vec<Vec<String>>,
     body_field: Millimetres<MaterialField> }
 
 /// Whether `body` can be built as one sector, and what it is cut from, or why not — the placements
@@ -140,14 +152,16 @@ pub fn premises(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,field
         return Err(format!("the cuts leave a gap of {:.4} mm between neighbours at least, under the {margin:.4} mm the side keeps",chosen.clearance))
     }
     // the placements whose cuts fall in the sector: one of each sweep
-    let mut tools = Vec::new();
+    let (mut tools,mut keys) = (Vec::new(),Vec::new());
     for (k,points) in cuts.iter().enumerate() {
         let sectors: std::collections::BTreeSet<usize> = points.iter().map(|&p| chosen.sector(p)).collect();
         let [first] = sectors.iter().copied().collect::<Vec<_>>()[..] else {
             return Err(format!("the cut of `{}` lies in {} sectors",sk.solids[distinct[k]].name,sectors.len()))
         };
         let index = (n-first) % n;
-        let j = indexing.indices[k].iter().position(|&i| i == index).ok_or("no placement in the sector")?;
+        let standing = |index: usize| indexing.indices[k].iter().position(|&i| i == index).ok_or("no placement in the sector");
+        let j = standing(index)?;
+        keys.push((0..n).map(|t| standing((index+t) % n).map(|j| sweeps[k][j].key.clone())).collect::<Result<Vec<_>,_>>()?);
         tools.push(keyed(sheets[k].faces.moved(&placed(poses[k][j],scale_mm)),&sweeps[k][j].key));
     }
     // the side, built and read back against the gaps and the material field
@@ -176,13 +190,13 @@ pub fn premises(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,field
     let other = side.moved(&placed(turn,scale_mm));
     // the blank made again about the axis, its faces' parameters starting opposite the sector
     let across = chosen.angle_at((chosen.span[0]+chosen.span[1])/2.)+indexing.pitch()/2.+std::f64::consts::PI;
-    Ok(Premises {frame,n,pitch:indexing.pitch(),across,side,other,tools,body_field})
+    Ok(Premises {frame,n,pitch:indexing.pitch(),across,side,other,tools,keys,body_field})
 }
 
 /// The sector its premises describe: the blank made about the axis, split by the two sides into the
 /// sector and it by the sheets, its cells judged by the material field and the one material cell kept.
 pub fn construct(recipe: &StaticRecipe,distinct: &[usize],premises: Premises,say: &Say) -> Result<Sector,String> {
-    let Premises {frame,n,pitch,across,side,other,tools,body_field} = premises;
+    let Premises {frame,n,pitch,across,side,other,tools,keys,body_field} = premises;
     let clock = crate::clock::Instant::now();
     let turned = blank_from(&recipe.recipe,frame.origin,frame.axis,frame.radial(across))?;
     let whole = volume(&turned);
@@ -212,7 +226,7 @@ pub fn construct(recipe: &StaticRecipe,distinct: &[usize],premises: Premises,say
     let mut ed = cells.swap_remove(kept.index).edit();
     ed.measure_tolerances();
     let piece = ed.finish();
-    Ok(Sector {piece,origin:frame.origin,axis:frame.axis,count:n,pitch})
+    Ok(Sector {piece,origin:frame.origin,axis:frame.axis,count:n,pitch,keys})
 }
 
 /// A body whose premises for a sector do not hold, built whole: the blank split by every placement of
