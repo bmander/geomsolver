@@ -469,7 +469,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   `coincident(<=)` alike), and the draft by the bound's tree — `Bin(Sub, distance(p, x),
   distance(p, y))` at least a product, either way round, of `distance(p, F)` and a number whose
   expression is the one call `tan(θ)` (`said::lean_of`).  **Each number and each name is read
-  where it is written** (#744, [0.349]): what a call gives where the call stands, and a number the
+  where it is written** (#744, [0.309]): what a call gives where the call stands, and a number the
   family writes itself — a formal under arithmetic (`-t`, `2 * t`), a constant of its file
   — where the family is (`said::Reads`, `Walk::said_number`), never in the solid's scope,
   which may call something else by the same name.  A solid standing in another scope than the
