@@ -77,7 +77,7 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
     if readers.is_empty() {
         return Err(format!("nothing the drawing states reads `{name}`"));
     }
-    let free: BTreeMap<u32, &String> = sk.free_vars.iter().map(|(n, &p)| (p, n)).collect();
+    let free: BTreeMap<u32, &String> = sk.free_numbers().map(|(n, p)| (p, n)).collect();
     let derived: BTreeSet<u32> = sk.derived().iter().map(|d| d.param).collect();
     // what moves: an unknown of the drawing that is no free value, nor the parameter itself
     let moves = |p: u32| {

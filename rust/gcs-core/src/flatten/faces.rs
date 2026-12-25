@@ -18,7 +18,8 @@
 //! * a cap at the extent `D`: `{ p | p distance(D, along: n) f0#plane }` (`p coincident f0#plane`
 //!   at `D = 0`), `near` at the higher ordinate and `far` at the lower;
 //! * a side over the straight edge `e`: `{ p | p level(M) e.p1 }`, `M` a hidden axis square to
-//!   `e` and parallel to the profile's plane — the plane through `e` along the normal.
+//!   `e` and parallel to the profile's plane — the plane through `e` along the normal — or leaning
+//!   off that plane by the draft (`Walk::lean`).
 //!
 //! * what a revolution's edge `e` sweeps about `ax` (#373): `{ p | p coincident(about: ax) e }` —
 //!   a cone, a cylinder or a plane over a straight one, a torus or a sphere over a round one.
@@ -34,9 +35,13 @@
 //! * a family's cap, `body.start` and `body.end`: the plane the station's face is drawn in at
 //!   that end of the interval.
 //!
-//! What has no carrier yet is refused at the use, in its words: a prism's curved side, a
-//! `through:` solid's caps (known only after the solve), the ends of a partial turn, what a
-//! spline sweeps, a family's face over a chain, and what a motion sweeps.
+//! * the ends of a partial turn (#373): the face's plane, and the plane through the axis that is
+//!   it turned (`Walk::turn_end`);
+//! * a prism's curved side, and what a spline turned sweeps (#373, #737): a point of it is where
+//!   some point of the curve is carried, a point one use's own (`Walk::along_curve`).
+//!
+//! What has no carrier yet is refused at the use, in its words: a `through:` solid's caps (known
+//! only after the solve), a curved side drafted, a family's face over a chain, and what a motion sweeps.
 
 use super::*;
 use super::apply::local;
@@ -58,17 +63,46 @@ pub struct FacePlane {
     pub span: Span,
     /// The face's name, for that refusal.
     pub face: String,
+    /// Whether a carrier reads its normal, which is then made (`{face}#plane.normal`).
+    pub normal: bool,
 }
 
 /// The hidden axis a side's carrier is level along — see `Expansion::face_axes`.
 #[derive(Clone, Debug)]
 pub struct FaceAxis {
-    /// `{face}#{edge}#m`, absolute.
+    /// `{face}#{edge}#m`, absolute, or an end's `{solid}.end#m`.
     pub key: String,
-    /// The edge, absolute.
-    pub edge: String,
+    /// Which way it starts out.
+    pub toward: Toward,
     /// The face's plane, `FacePlane::key`.
     pub plane: String,
+}
+
+/// Where a hidden axis starts out in its face's plane or off it, by absolute names.
+#[derive(Clone, Debug)]
+pub enum Toward {
+    /// Square to this edge within the plane: a prism's side.
+    Side(String),
+    /// Into the material of the face, square to this edge within the plane: a drafted side, whose
+    /// normal leans off that (`Walk::lean`).
+    Lean { edge: String },
+    /// The plane's normal turned about this line or axis by so many degrees — none where the turn
+    /// is no number yet: the end of a revolution.
+    End { about: String, turn: f64 },
+}
+
+/// Where a point put on what a curve sweeps is read on the curve, to start where that point
+/// stands (`Walk::along_curve`) — see `Expansion::curve_places`.  By absolute names.
+#[derive(Clone, Debug)]
+pub struct CurvePlace {
+    /// The hidden point of the curve, and the far end of the line it is carried along.
+    pub at: String,
+    pub far: String,
+    pub curve: String,
+    /// The line or axis it is turned about, or none: square to the curve's plane.
+    pub about: Option<String>,
+    /// The point the use puts there.
+    pub like: Option<String>,
 }
 
 /// One edge of a face's boundary, as the solid swept from it names its side
@@ -91,6 +125,9 @@ struct Table {
     lines: BTreeSet<String>,
     /// Every circle and arc, by absolute name.
     rounds: BTreeSet<String>,
+    /// Every circle, arc and spline, by absolute name: the plane it is drawn in, as written, and
+    /// the scope that reads it.
+    curves: BTreeMap<String, (crate::syntax::Membership, Scope)>,
     /// Each body's operands, by absolute name: its stock and what is united, cut or bound.
     operands: BTreeMap<String, Vec<String>>,
 }
@@ -102,25 +139,28 @@ impl Walk<'_> {
     pub(super) fn face_sets(&mut self) {
         // nothing to look up unless a solid is made and a set's word names a path
         let solid = |st: &Stmt| matches!(&st.kind, StmtKind::Decl(d) if d.kind == EntKind::Solid);
-        let dotted = |st: &Stmt| match &st.kind {
+        let by_path = |st: &Stmt| match &st.kind {
             StmtKind::Relation(r) => r.form.written()
                 .is_some_and(|w| sets::may_use(w) && w.ops.iter().any(|o| !o.path.is_empty())),
             _ => false,
         };
-        if !self.out.iter().any(|(st, ..)| solid(st)) || !self.out.iter().any(|(st, ..)| dotted(st))
+        if !self.out.iter().any(|(st, ..)| solid(st)) || !self.out.iter().any(|(st, ..)| by_path(st))
         {
             return;
         }
         let alias = self.alias_table();
         // each operand naming a solid's face: where it stands, the solid, and the path past it
-        let mut wanted: Vec<(usize, usize, Span, String, Vec<String>)> = Vec::new();
+        let mut wanted: Vec<(usize, usize, Span, String, Vec<String>, Option<String>)> = Vec::new();
         for (i, (st, _, sc)) in self.out.iter().enumerate() {
             let StmtKind::Relation(r) = &st.kind else { continue };
             let Some(w) = r.form.written().filter(|w| sets::may_use(w)) else { continue };
             for (k, op) in w.ops.iter().enumerate() {
                 if let Some((abs, rest)) = self.look(&alias).raw(op, sc) {
                     if !rest.is_empty() && !self.sets.made.contains_key(&abs) {
-                        wanted.push((i, k, op.span, abs, rest));
+                        // the point put on it, first: `q coincident S`
+                        let like = w.ops.first().filter(|_| k > 0)
+                            .and_then(|q| self.look(&alias).raw(q, sc)).map(dotted);
+                        wanted.push((i, k, op.span, abs, rest, like));
                     }
                 }
             }
@@ -129,7 +169,7 @@ impl Walk<'_> {
             return;
         }
         let table = self.table(&alias);
-        for (i, k, span, abs, rest) in wanted {
+        for (i, k, span, abs, rest, like) in wanted {
             if !table.solids.contains_key(&abs) && !table.operands.contains_key(&abs) {
                 continue; // not a solid: whatever it is, it is someone else's to read
             }
@@ -155,6 +195,7 @@ impl Walk<'_> {
             // under a name the source cannot write, so only this statement reads the set: a
             // region's reading of the same face is the face's own (`solid::faces`)
             let key = format!("{abs}.{}{}", face.join("."), Member::Surface.key());
+            let places = self.faces.places.len();
             let mut one = String::new(); // this use's own, where the set is made for one use
             if !self.sets.made.contains_key(&key) {
                 match self.carrier(&table, &alias, &abs, face, span) {
@@ -164,8 +205,8 @@ impl Walk<'_> {
                     }
                     Ok(Carrier::Station(site)) => {
                         if matches!(&self.out[i].0.kind, StmtKind::Relation(r) if r.claim) {
-                            let m = format!("`{}` is what a face family sweeps: a point on it is \
-                                at a station the solve finds, which a claim cannot add",
+                            let m = format!("a point on `{}` is read at a place of its own the \
+                                solve finds, which a claim cannot add",
                                 format_args!("{}.{}", public_path(&abs), face.join(".")));
                             self.once(Code::E040, span, m);
                             self.checks.refused.push(span);
@@ -183,6 +224,9 @@ impl Walk<'_> {
                     }
                 }
             }
+            if let [place] = &mut self.faces.places[places..] {
+                place.like = like;
+            }
             if let StmtKind::Relation(r) = &mut self.out[i].0.kind {
                 if let Some(op) = r.form.written_mut().and_then(|w| w.ops.get_mut(k)) {
                     surface_of(op, &one);
@@ -196,7 +240,7 @@ impl Walk<'_> {
             solids: BTreeMap::new(),
             faces: BTreeMap::new(),
             lines: BTreeSet::new(),
-            rounds: BTreeSet::new(),
+            rounds: BTreeSet::new(), curves: BTreeMap::new(),
             operands: BTreeMap::new(),
         };
         let abs = |r: &Ref, sc: &Scope| {
@@ -226,8 +270,11 @@ impl Walk<'_> {
                         EntKind::Line => {
                             t.lines.insert(key);
                         }
-                        EntKind::Circle | EntKind::Arc => {
-                            t.rounds.insert(key);
+                        EntKind::Circle | EntKind::Arc | EntKind::Spline => {
+                            if d.kind != EntKind::Spline {
+                                t.rounds.insert(key.clone());
+                            }
+                            t.curves.insert(key, (d.membership.clone(), sc.clone()));
                         }
                         _ => {}
                     }
@@ -288,12 +335,15 @@ impl Walk<'_> {
         if let Some(Sweep::Revolve { axis, .. }) = &decl.sweep {
             let (_, sides, _) = self.swept_face(t, alias, &solid, decl, sc, &said, at)?;
             let Some(e) = sides.iter().find(|e| e.name == *face) else {
-                return Err(match face.as_str() {
-                    "start" | "end" => format!("`{said}` is an end of a turn, which is not yet a \
-                        set: sketch on what an edge sweeps, `{}.<edge>`", public_path(&solid)),
-                    _ => format!("`{said}` names no face: `{}` has a side for each edge it turns",
-                                 public_path(&solid)),
-                });
+                if matches!(face.as_str(), "start" | "end") {
+                    let Some(Sweep::Revolve { from, to, .. }) = &decl.sweep else { unreachable!() };
+                    let turn = turned(from.as_ref(), to.as_ref());
+                    return self.turn_end(t, alias, &solid, decl, sc, (*stmt, *span), axis, turn,
+                                         face, &said, at);
+                }
+                return Err(format!("`{said}` names no face: `{}` has a side for each edge it turns, \
+                                    and `start` and `end` where it stops short of a whole turn",
+                                   public_path(&solid)));
             };
             let whole = |r: &Ref, sc: &Scope| self.look(alias).raw(r, sc)
                 .filter(|(_, rest)| rest.is_empty()).map(|(a, _)| a);
@@ -301,12 +351,16 @@ impl Walk<'_> {
                 return Err(format!("`{said}` names no face: `{face}` is what `{}` turns about, and \
                                     sweeps nothing", public_path(&solid)));
             }
-            if !(t.lines.contains(&e.abs) || t.rounds.contains(&e.abs)) {
-                return Err(format!("`{said}`: only what a line, a circle or an arc sweeps is a set \
-                                    yet"));
-            }
             let mut about = axis.clone();
             about.span = at;
+            if t.curves.contains_key(&e.abs) && !t.rounds.contains(&e.abs) {
+                return Ok(self.along_curve(t, alias, (*stmt, *span), &e.abs, Swept::About(about), sc,
+                                           &said, at));
+            }
+            if !(t.lines.contains(&e.abs) || t.rounds.contains(&e.abs)) {
+                return Err(format!("`{said}`: only what a line, a circle, an arc or a spline \
+                                    sweeps is a set yet"));
+            }
             let about = OpArg::Named(Name { text: "about".into(), span: at }, Arg::Ref(about));
             let edge = Ref::dotted(&e.abs, at);
             let on = relation("coincident", vec![local("p", at), edge], vec![about], at);
@@ -314,8 +368,8 @@ impl Walk<'_> {
         }
         let (from, to, drafted) = match &decl.sweep {
             Some(Sweep::Depth { depth, draft }) =>
-                (format!("-({})", arg_text(depth)), "0".to_string(), draft.is_some()),
-            Some(Sweep::Prism { from, to, draft }) => (arg_text(from), arg_text(to), draft.is_some()),
+                (format!("-({})", arg_text(depth)), "0".to_string(), draft.as_ref()),
+            Some(Sweep::Prism { from, to, draft }) => (arg_text(from), arg_text(to), draft.as_ref()),
             Some(Sweep::Through) => {
                 return Err(format!("`{said}`: a prism through everything's ends are known only \
                                     once the drawing is solved, so they are no set to draw on"));
@@ -328,12 +382,7 @@ impl Walk<'_> {
         let (face_abs, sides, plane) =
             self.swept_face(t, alias, &solid, decl, sc, &said, at)?;
         // the plane the face is drawn in, under a name only the elaborator binds
-        let plane_key = keys::face_plane(&face_abs);
-        if self.names.insert(plane_key.clone()) {
-            let edges = sides.iter().map(|e| e.abs.clone()).collect();
-            let face = public_path(&face_abs);
-            self.faces.planes.push(FacePlane { key: plane_key.clone(), edges, span: at, face });
-        }
+        let plane_key = self.plane_of(&face_abs, &sides, at);
         let p = local("p", at);
         let mut within = sc.clone();
         let body = match face.as_str() {
@@ -352,18 +401,24 @@ impl Walk<'_> {
                     vec![relation("distance", vec![p, plane], vec![OpArg::Dim(d, at), along], at)]
                 }
             }
-            _ if drafted => {
-                return Err(format!("`{said}` is a drafted side, which leans off the face's plane, \
-                                    and is not yet a set: sketch on a cap"));
-            }
             edge => {
                 let Some(e) = sides.iter().find(|e| e.name == edge) else {
                     return Err(format!("`{said}` names no face: `{}` has `near`, `far` and a side \
                                         for each edge it names", public_path(&solid)));
                 };
+                let lean = drafted.map(|draft| self.lean(&from, &to, draft, &said)).transpose()?;
+                if lean.is_some() && !t.lines.contains(&e.abs) {
+                    return Err(format!("`{said}` is a curved side drafted, a cone where its edge is \
+                                        round, and is not yet a set: draw on a flat side or a cap"));
+                }
+                if t.curves.contains_key(&e.abs) {
+                    let normal = self.normal_of(&plane, &plane_key, at);
+                    return Ok(self.along_curve(t, alias, (*stmt, *span), &e.abs, Swept::Square(normal), sc,
+                                               &said, at));
+                }
                 if !t.lines.contains(&e.abs) {
-                    return Err(format!("`{said}` is a curved side, and a curved face is not yet a \
-                                        set: sketch on a flat one"));
+                    return Err(format!("`{said}`: only what a line, a circle, an arc or a spline \
+                                        sweeps is a set yet"));
                 }
                 let e_ref = Ref::dotted(&e.abs, at);
                 within = reading(sc, &e.abs);
@@ -379,13 +434,23 @@ impl Walk<'_> {
                     let (path, scope) = (Vec::new(), within.clone());
                     let stmt = |kind| Stmt { id: *stmt, kind, span: *span, chained: Chained::No };
                     self.out.push((stmt(StmtKind::Decl(axis)), path.clone(), scope.clone()));
-                    for (word, other) in [("perpendicular", e_ref.clone()), ("parallel", plane.clone())] {
-                        let r = relation(word, vec![m.clone(), other], Vec::new(), at);
+                    // along the face's plane, or leaning off it by the draft
+                    let (along, toward) = match lean {
+                        None => (relation("parallel", vec![m.clone(), plane.clone()], Vec::new(), at),
+                                 Toward::Side(e.abs.clone())),
+                        Some(off) => {
+                            let normal = self.normal_of(&plane, &plane_key, at);
+                            (relation("angle", vec![normal, m.clone()], vec![OpArg::Dim(off, at)], at),
+                             Toward::Lean { edge: e.abs.clone() })
+                        }
+                    };
+                    let square = relation("perpendicular", vec![m, e_ref.clone()], Vec::new(), at);
+                    for r in [square, along] {
                         self.out.push((stmt(StmtKind::Relation(r)), path.clone(), scope.clone()));
                     }
                     self.faces.axes.push(FaceAxis {
                         key: m_key.clone(),
-                        edge: e.abs.clone(),
+                        toward,
                         plane: plane_key.clone(),
                     });
                 }
@@ -395,6 +460,194 @@ impl Walk<'_> {
             }
         };
         Ok(Carrier::Set(site(body, *stmt, at, &within)))
+    }
+
+    /// **What a curve of a face sweeps** (#373, #737): square to the face's plane, a prism's
+    /// curved side, or about an axis, what a spline turned sweeps.  A point is on it where a point
+    /// `c` of the curve, the use's own, is carried to it, and what carries `c` is a line from it
+    /// along the direction swept, `l`: the point is on `l` — or, turned, on the cylinder `l` sweeps
+    /// and level with `c`.  `c` is drawn in the curve's plane and `l`'s far end stands in space,
+    /// so no row is said twice.
+    #[allow(clippy::too_many_arguments)]
+    fn along_curve(&mut self, t: &Table, alias: &BTreeMap<String, String>, (stmt, span): (crate::syntax::StmtId, Span), curve: &str,
+                   how: Swept, sc: &Scope, said: &str, at: Span) -> Carrier {
+        let within = reading(sc, curve);
+        let (membership, drawn) = &t.curves[curve];
+        let one = format!("{curve}{}", keys::use_of(self.sets.made.len()));
+        let key = |k: &str| format!("{one}#{k}");
+        let about = match &how {
+            Swept::About(axis) => self.look(alias).raw(axis, sc).map(dotted),
+            Swept::Square(_) => None,
+        };
+        self.faces.places.push(CurvePlace { at: key("c"), far: key("d"), curve: curve.to_string(),
+                                            about, like: None });
+        let name = |k: &str| {
+            self.names.insert(key(k));
+            DeclName::Key(Name { text: key(k), span: at })
+        };
+        let [c, far, l] = ["c", "d", "l"].map(name);
+        let mut c = Decl::point(c, [0.0; 2], None);
+        c.membership = membership.clone();
+        let mut far = Decl::point(far, [0.0; 2], None);
+        (far.seed, far.seed_text) = (vec![0.0, 0.0, REACH], vec![None; 3]);
+        let mut line = Decl::point(l, [0.0; 2], None);
+        line.kind = EntKind::Line;
+        (line.seed, line.seed_text) = (Vec::new(), Vec::new());
+        let [cr, fr, lr] = ["c", "d", "l"].map(|k| local(&key(k), at));
+        line.children = vec![vec![Kid::Ref(cr.clone())], vec![Kid::Ref(fr.clone())]];
+        let along = match &how {
+            Swept::About(axis) | Swept::Square(axis) => axis.clone(),
+        };
+        let reach = vec![OpArg::Dim(format!("{REACH}"), at)];
+        let rel = |word: &str, ops, args| StmtKind::Relation(relation(word, ops, args, at));
+        for (kind, scope) in [
+            (StmtKind::Decl(c), drawn),
+            (StmtKind::Decl(far), &within),
+            (StmtKind::Decl(line), &within),
+            (rel("coincident", vec![cr.clone(), Ref::dotted(curve, at)], Vec::new()), &within),
+            (rel("parallel", vec![lr.clone(), along], Vec::new()), &within),
+            (rel("distance", vec![cr.clone(), fr], reach), &within),
+        ] {
+            self.out.push((Stmt { id: stmt, kind, span, chained: Chained::No }, Vec::new(),
+                           scope.clone()));
+        }
+        let p = local("p", at);
+        let on = match how {
+            Swept::Square(_) => vec![relation("coincident", vec![p, lr], Vec::new(), at)],
+            Swept::About(axis) => vec![
+                // along the axis, by the line's own name: the axis's may be a direction word (`up`)
+                relation("level", vec![p.clone(), cr], vec![OpArg::Ent(lr.clone())], at),
+                relation("coincident", vec![p, lr],
+                         vec![OpArg::Named(Name { text: "about".into(), span: at }, Arg::Ref(axis))],
+                         at),
+            ],
+        };
+        Carrier::Station(site(on, stmt, at, &within).beside(&format!("boundary({said}.side)")))
+    }
+
+    /// The angle from the face's normal to a drafted side's, into the material: a right angle and the
+    /// draft over ordinates above the face's plane, where the section shrinks as it rises, and a
+    /// right angle less it below.  Across the plane a side is two, under one name.
+    fn lean(&self, from: &str, to: &str, draft: &Arg, said: &str) -> Result<String, String> {
+        let [a, b] = [from, to].map(|t| value_of(t, &Vals::default(), self.units));
+        let (Ok(a), Ok(b)) = (a, b) else {
+            return Err(format!("`{said}` is a drafted side, which leans one way above the face's \
+                                plane and the other below it, and which it is is not known here"));
+        };
+        if a.min(b) < 0.0 && a.max(b) > 0.0 {
+            return Err(format!("`{said}` is a drafted side either side of the face's plane, two \
+                                planes under one name: draw on a side of a prism that stops there"));
+        }
+        let sign = if a.max(b) > 0.0 { '+' } else { '-' };
+        Ok(format!("90deg {sign} ({})", arg_text(draft)))
+    }
+
+    /// The name `face`'s plane is read under, asked of the elaborator (`FacePlane`).
+    fn plane_of(&mut self, face: &str, sides: &[Side], at: Span) -> String {
+        let key = keys::face_plane(face);
+        if self.names.insert(key.clone()) {
+            let edges = sides.iter().map(|e| e.abs.clone()).collect();
+            let face = public_path(face);
+            self.faces.planes.push(FacePlane { key: key.clone(), edges, span: at, face,
+                                               normal: false });
+        }
+        key
+    }
+
+    /// The normal of the plane `face` is read in, asked of the elaborator with it.
+    fn normal_of(&mut self, plane: &Ref, key: &str, at: Span) -> Ref {
+        for f in self.faces.planes.iter_mut().filter(|f| f.key == key) {
+            f.normal = true;
+        }
+        field(plane, crate::program::NORMAL, at)
+    }
+
+    /// **An end of a partial turn** (#373), the face as drawn or as it stands turned: `start` is the
+    /// plane the face is drawn in, where every turn begins, and `end` the plane through the axis
+    /// whose normal is that plane's turned about it by what the turn comes to, `m` — a hidden axis
+    /// square to the axis and at that angle from the normal — so a point of it is level with one of
+    /// the axis along `m`: the end of a drawn line, or an axis's foot of a point of the profile.
+    #[allow(clippy::too_many_arguments)]
+    fn turn_end(&mut self, t: &Table, alias: &BTreeMap<String, String>, solid: &str, decl: &Decl,
+                sc: &Scope, (stmt, span): (crate::syntax::StmtId, Span), axis: &Ref, turn: String,
+                end: &str, said: &str, at: Span)
+        -> Result<Carrier, String> {
+        // (an end no number is told here, a parameter's text settled already, is a turn's still)
+        let angle = value_of(&turn, &Vals::default(), self.units).ok();
+        if angle.is_some_and(|v| v.abs() >= 360.0 - 1e-9) {
+            return Err(format!("`{said}` names no face: `{}` turns the whole way round, and stops \
+                                nowhere", public_path(solid)));
+        }
+        let (face_abs, sides, plane) = self.swept_face(t, alias, solid, decl, sc, said, at)?;
+        let plane_key = self.plane_of(&face_abs, &sides, at);
+        let p = local("p", at);
+        if end == "start" {
+            let on = relation("coincident", vec![p, plane], Vec::new(), at);
+            return Ok(Carrier::Set(site(vec![on], stmt, at, sc)));
+        }
+        // a point of the axis the end is through: a drawn line's own end, or the foot on an axis of a
+        // point of the profile
+        let turns = self.look(alias).raw(axis, sc).map(dotted);
+        let (m_key, c_key) = (keys::side_axis(solid, end), keys::turn_centre(solid));
+        let (centre, of) = match turns.as_ref().filter(|a| t.lines.contains(*a)) {
+            Some(line) => (format!("{line}.p1"), None),
+            None => {
+                let of = sides.iter().find_map(|e| {
+                    let field = if t.lines.contains(&e.abs) { "p1" }
+                        else if t.rounds.contains(&e.abs) { "center" } else { return None };
+                    Some(format!("{}.{field}", e.abs))
+                });
+                let of = of.ok_or_else(|| format!("`{said}`: the end of a turn is read off a \
+                    line, a circle or an arc of what it turns, and this has none"))?;
+                (c_key.clone(), Some(of))
+            }
+        };
+        let within = reading(sc, of.as_ref().unwrap_or(&centre));
+        let mut about = axis.clone();
+        about.span = at;
+        if self.names.insert(m_key.clone()) {
+            let hidden = |key: &str, kind, seed: Vec<f64>| {
+                let key = DeclName::Key(Name { text: key.to_string(), span: at });
+                let mut d = Decl::point(key, [0.0; 2], None);
+                d.kind = kind;
+                d.seed_text = vec![None; seed.len()];
+                d.seed = seed;
+                d
+            };
+            let m = local(&m_key, at);
+            let turned = vec![OpArg::Dim(turn.clone(), at),
+                OpArg::Named(Name { text: "about".into(), span: at }, Arg::Ref(about.clone()))];
+            let normal = self.normal_of(&plane, &plane_key, at);
+            let mut kinds = vec![
+                StmtKind::Decl(hidden(&m_key, EntKind::Axis, vec![0.0, 0.0, 1.0, 0.0, 0.0, 0.0])),
+                StmtKind::Relation(relation("perpendicular", vec![m.clone(), about.clone()],
+                                            Vec::new(), at)),
+                StmtKind::Relation(relation("angle", vec![normal, m], turned, at)),
+            ];
+            if let Some(of) = &of {
+                self.names.insert(c_key.clone());
+                let c = local(&c_key, at);
+                kinds.extend([
+                    StmtKind::Decl(hidden(&c_key, EntKind::Point, vec![0.0; 3])),
+                    StmtKind::Relation(relation("coincident", vec![c.clone(), about.clone()],
+                                                Vec::new(), at)),
+                    StmtKind::Relation(relation("level", vec![c, Ref::dotted(of, at)],
+                                                vec![OpArg::Ent(about)], at)),
+                ]);
+            }
+            for kind in kinds {
+                self.out.push((Stmt { id: stmt, kind, span, chained: Chained::No }, Vec::new(),
+                               within.clone()));
+            }
+            self.faces.axes.extend(turns.map(|about| FaceAxis {
+                key: m_key.clone(),
+                toward: Toward::End { about, turn: angle.unwrap_or(0.0) },
+                plane: plane_key,
+            }));
+        }
+        let level = vec![OpArg::Ent(local(&m_key, at))];
+        let on = relation("level", vec![p, Ref::dotted(&centre, at)], level, at);
+        Ok(Carrier::Set(site(vec![on], stmt, at, &within)))
     }
 
     /// The set a face family's face `path` is (#243): what an edge of its station's face sweeps,
@@ -438,7 +691,7 @@ impl Walk<'_> {
                 self.station(&call, &name, Some(v)).map_err(refused)?;
                 let edges = sides.iter().map(|e| beside(&e.abs, &station)).collect();
                 self.faces.planes.push(FacePlane { key: key.clone(), edges, span: at,
-                                                   face: said.to_string() });
+                                                   face: said.to_string(), normal: false });
             }
             let on = relation("coincident", vec![local("p", at), Ref::dotted(&key, at)],
                               Vec::new(), at);
@@ -532,6 +785,16 @@ fn refs(d: &Decl, slot: usize) -> Vec<Ref> {
     d.children.get(slot).into_iter().flatten().filter_map(Kid::as_ref).cloned().collect()
 }
 
+/// How far the line a curve's point is carried along runs, in the document's unit: any length but
+/// none.
+pub(crate) const REACH: f64 = 10.0;
+
+/// How a curve of a face is swept: about a line or an axis, or along the normal of its plane.
+enum Swept {
+    About(Ref),
+    Square(Ref),
+}
+
 /// The set a face's word reads: one every use shares, or one a use has to itself.
 enum Carrier {
     Set(sets::Site),
@@ -597,6 +860,21 @@ fn field(r: &Ref, f: &str, at: Span) -> Ref {
 
 fn relation(word: &str, ops: Vec<Ref>, args: Vec<OpArg>, at: Span) -> Relation {
     sets::relation((word, at), Infix, ops, args, at)
+}
+
+/// An absolute name and what is read past it, as one name.
+fn dotted((abs, rest): (String, Vec<String>)) -> String {
+    std::iter::once(abs).chain(rest).collect::<Vec<_>>().join(".")
+}
+
+/// How far a revolution turns from its face, signed, of an interval one end of which is nothing
+/// (`model::turn_between`): the two ends' sum.
+fn turned(from: Option<&Arg>, to: Option<&Arg>) -> String {
+    match (from, to) {
+        (Some(a), Some(b)) => format!("({}) + ({})", arg_text(a), arg_text(b)),
+        (Some(a), None) | (None, Some(a)) => arg_text(a),
+        (None, None) => "360deg".to_string(),
+    }
 }
 
 /// An extent as text, as the flattener settled it.

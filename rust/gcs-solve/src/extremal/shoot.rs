@@ -32,25 +32,35 @@ pub struct Ends {
     /// Each slide's line (#149), by its two points: `[p1.x, p1.y, p2.x, p2.y]` — columns of the
     /// curve's like its ends, so a line the drawing does not hold moves with the solve.
     pub lines: Vec<[f64; 4]>,
+    /// The directions it leaves its start in and comes to its end in, radians, of a curve whose
+    /// energy reads its curvature (`bend`); it touches no line.
+    pub turns: Option<[f64; 2]>,
 }
 
 impl Ends {
-    /// The outer columns, in the curve's order: `a`, `b`, the length, then each line's points.
+    /// The outer columns, in the curve's order: `a`, `b`, the length, then each line's points, or
+    /// the two directions.
     pub fn outer(&self) -> Vec<f64> {
         let mut o = vec![self.a[0], self.a[1], self.b[0], self.b[1], self.len];
         o.extend(self.lines.iter().flatten());
+        o.extend(self.turns.iter().flatten());
         o
+    }
+
+    /// The ends of a curve that bends, from its columns: `a`, `b`, the length, the directions.
+    pub fn bent(o: &[f64]) -> Ends {
+        Ends { turns: Some([o[5], o[6]]), ..Ends::of(o, 0) }
     }
 
     /// How many outer columns there are.
     pub fn width(&self) -> usize {
-        5 + 4 * self.lines.len()
+        5 + 4 * self.lines.len() + self.turns.map_or(0, |t| t.len())
     }
 
     /// The ends from the curve's columns, `a`, `b`, the length and `slides` lines' points.
     pub fn of(o: &[f64], slides: usize) -> Ends {
         let lines = (0..slides).map(|k| std::array::from_fn(|c| o[5 + 4 * k + c])).collect();
-        Ends { a: [o[0], o[1]], b: [o[2], o[3]], len: o[4], lines }
+        Ends { a: [o[0], o[1]], b: [o[2], o[3]], len: o[4], lines, turns: None }
     }
 
     /// Line `k`: its start, its unit direction, and its length (no direction where it has none).
@@ -61,13 +71,13 @@ impl Ends {
     }
 
     /// How far apart the ends are, and the direction from the first to the last.
-    fn chord(&self) -> (f64, f64) {
+    pub fn chord(&self) -> (f64, f64) {
         let (x, y) = (self.b[0] - self.a[0], self.b[1] - self.a[1]);
         (x.dhypot(y), y.datan2(x))
     }
 
     /// Whether the length is the chord's (`TAUT`), with no line touched on the way.
-    fn taut(&self) -> bool {
+    pub fn taut(&self) -> bool {
         let (c, _) = self.chord();
         self.lines.is_empty() && c > 0.0 && (self.len - c).abs() <= TAUT * c
     }
@@ -78,7 +88,7 @@ impl Ends {
     }
 
     /// A length to measure positions against.
-    fn scale(&self) -> f64 {
+    pub(super) fn scale(&self) -> f64 {
         self.len.abs().max((self.b[0] - self.a[0]).dhypot(self.b[1] - self.a[1])).max(1e-9)
     }
 }
@@ -273,6 +283,8 @@ pub struct Shape {
     /// The straight segment between its ends, the only curve of its length (`taut`): no
     /// unknowns and no pieces, and nothing is solved.
     pub taut: bool,
+    /// The shape of a curve whose energy reads its curvature (`bend`), which has none of these.
+    pub bent: Option<super::bend::Bent>,
 }
 
 /// Each piece's direction where it starts — where the next solve's start from.
@@ -617,6 +629,7 @@ fn shape(pb: &Problem, q: Vec<f64>, e: Eval) -> Option<Shape> {
         pieces: e.pieces,
         dq,
         taut: false,
+        bent: None,
     })
 }
 
@@ -634,6 +647,14 @@ fn settle(pb: &Problem, q: Vec<f64>, thetas: &[f64], most: usize) -> Option<(Sha
 pub fn solve(lag: &Lagrangian, ends: &Ends, stops: &[Stop], prev: Option<&Shape>) -> Option<Shape> {
     if stops.is_empty() && ends.taut() {
         return Some(taut(ends));
+    }
+    if lag.bends() {
+        if !stops.is_empty() || ends.turns.is_none() {
+            return None;
+        }
+        let from = prev.and_then(|p| Some((&p.ends, p.bent.as_ref()?)));
+        let bent = Some(super::bend::solve(lag, ends, from)?);
+        return Some(Shape { bent, taut: false, ..taut(ends) });
     }
     // a taut curve is no start for another: it has no costate to carry
     let prev = prev.filter(|p| !p.taut);
@@ -661,7 +682,7 @@ pub fn solve(lag: &Lagrangian, ends: &Ends, stops: &[Stop], prev: Option<&Shape>
 /// of the rows that place its ends and hold its length.  Longer by this, a curve strays from the
 /// chord by a hundred-thousandth of it, borne by a tension a hundred thousand times what
 /// presses it; shorter, there is none.
-const TAUT: f64 = 1e-9;
+pub const TAUT: f64 = 1e-9;
 
 /// **A taut curve** (#133): as long as its chord, so the segment between its ends — the only
 /// curve of that length, whatever its energy.  It is no extremal of the energy's: what would hold
@@ -677,6 +698,7 @@ fn taut(ends: &Ends) -> Shape {
         pieces: Vec::new(),
         dq: Vec::new(),
         taut: true,
+        bent: None,
     }
 }
 
@@ -917,7 +939,7 @@ pub fn solve_held(lag: &Lagrangian, from: &Shape, held: &[[f64; 2]]) -> Option<S
 /// A circular arc from `p` to `q` of length `len`, bowed to the side `side` (±1): its start
 /// direction and curvature (`sin α / α = c / len`, increasing towards 0, so bracketed).  A
 /// length at or under the chord is a straight seed.
-fn arc(p: [f64; 2], q: [f64; 2], len: f64, side: f64) -> (f64, f64) {
+pub(super) fn arc(p: [f64; 2], q: [f64; 2], len: f64, side: f64) -> (f64, f64) {
     let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
     let c = dx.dhypot(dy);
     let chord = dy.datan2(dx);
@@ -931,7 +953,7 @@ fn arc(p: [f64; 2], q: [f64; 2], len: f64, side: f64) -> (f64, f64) {
 }
 
 /// Where an arc of start direction `th0` and curvature `k` from `p` is at `s`, and its direction.
-fn on_arc(p: [f64; 2], th0: f64, k: f64, s: f64) -> ([f64; 2], f64) {
+pub(super) fn on_arc(p: [f64; 2], th0: f64, k: f64, s: f64) -> ([f64; 2], f64) {
     let th = th0 + k * s;
     if k.abs() < 1e-14 {
         let (sn, cs) = th0.dsin_cos();
@@ -1091,10 +1113,28 @@ fn at_taut(lag: &Lagrangian, ends: &Ends, u: f64, deriv: bool) -> At {
     At { z: [c[0], c[1], 0.0, 0.0], theta, dz, stride, f, point }
 }
 
+/// The point at `u` and the direction there, of a curve of either kind.
+pub fn heading(lag: &Lagrangian, sh: &Shape, u: f64) -> Option<([f64; 2], f64)> {
+    let (z, theta) = match &sh.bent {
+        Some(b) if !sh.taut => {
+            let z = super::bend::at(lag, &sh.ends, b, u, false)?.z;
+            ([z[0], z[1]], z[2])
+        }
+        _ => {
+            let at = at(lag, sh, u, false)?;
+            ([at.z[0], at.z[1]], at.theta)
+        }
+    };
+    Some((z, theta))
+}
+
 /// Where the shape is at `u`, alone — one step from the node before it, no sensitivities.
 pub fn position(lag: &Lagrangian, sh: &Shape, u: f64) -> Option<[f64; 2]> {
     if sh.taut {
         return Some(sh.ends.along(u));
+    }
+    if sh.bent.is_some() {
+        return heading(lag, sh, u).map(|(p, _)| p);
     }
     let (s, j, m) = locate(sh, u);
     let n = within(lag, &sh.pieces[j * SEGMENTS + m], s, sh.ends.scale(), false)?;

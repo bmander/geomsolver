@@ -1050,6 +1050,11 @@ impl Constraint {
             // a rate's slot is the contact's first unknown, the one it runs over (#365)
             CKind::Rate => &[3],
             CKind::RateDistance => &[4],
+            // a place bounded is the contact's it is stated beside (#109)
+            CKind::CurvePlace => {
+                let [Arg::Ent(at), Arg::Ent(on), ..] = &self.args[..] else { return None };
+                return Some((&[2], at.i(), *on));
+            }
             _ => return None,
         };
         match (&self.args[0], &self.args[2]) {

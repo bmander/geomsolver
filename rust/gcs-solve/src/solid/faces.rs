@@ -150,6 +150,7 @@ pub fn terms_read_faces(terms: &[RegionTerm]) -> bool {
 /// solid lists (`face_paths`) by its name from the solid (`FacePath::text`) with its patches there
 /// — none for a face a Boolean ate, and `None` for a face a round of the body made, which the
 /// stratum may not have.  What `Meets` and `Lays` are read from, once for both.
+#[derive(Debug)]
 pub struct ListedFaces {
     read: std::sync::Arc<BodyFaces>,
     faces: Vec<(String, Option<Vec<usize>>)>,
@@ -168,7 +169,30 @@ pub enum Unread {
     Unbuilt(String),
 }
 
+/// How near a face a point drawn is on it (`ListedFaces::through`), as a part of the body's
+/// size: as near as a face's place is reported to (`READING_SIG` figures), so a point read off
+/// the report is on the face it was read of.
+const ON_FACE: f64 = 1e-5;
+
 impl ListedFaces {
+    /// **Whether the point `p` (the world's) is on face `face`**, by its name from the solid
+    /// (#993): within `ON_FACE` of the body's size of one of its patches, its edges the patch's
+    /// own.  `None` where it is no face listed, an error where a round of the body made it; a face
+    /// a Boolean ate holds nothing.
+    pub fn through(&self, face: &str, p: [f64; 3]) -> Option<Result<bool, String>> {
+        let (brep, mm, _) = self.read.brep();
+        let near = ON_FACE * brep.size() / mm;
+        Some(self.off(face, p)?.map(|d| d <= near))
+    }
+
+    /// How far the point `p` (the world's) is from face `face` (model units): without end from one
+    /// a Boolean ate; `None` and an error as `through`.
+    pub fn off(&self, face: &str, p: [f64; 3]) -> Option<Result<f64, String>> {
+        let (_, own) = self.faces.iter().find(|(name, _)| name == face)?;
+        let Some(own) = own else { return Some(Err(lays::ROUNDS_OWN.to_string())) };
+        Some(Ok(own.iter().map(|&k| self.read.patch_distance(k, p)).fold(f64::INFINITY, f64::min)))
+    }
+
     /// The faces `listed` of solid `body`, or `None` where its boundary is not read here: a body
     /// with a swept cut, whose boundary is the field's, or one that does not build.
     pub fn read(sk: &Sketch, body: usize, listed: &[FacePath]) -> Option<ListedFaces> {
@@ -286,7 +310,7 @@ fn layer_bodies(sk: &Sketch, body: usize) -> Vec<usize> {
 #[derive(Clone, Debug)]
 pub struct Layered {
     /// Each layer's reading, the lowest first.
-    layers: Vec<(Meets, Lays)>,
+    layers: Vec<(Meets, Lays, std::sync::Arc<ListedFaces>)>,
 }
 
 impl Layered {
@@ -298,19 +322,22 @@ impl Layered {
             return Err(Unread::Unbuilt(super::UNEVALUATED.into()));
         }
         let layers = (0..layers.bodies.len()).map(|k| {
-            layers.read(sk, listed, k).map(|l| (Meets::of(&l), Lays::of(&l)))
+            layers.read(sk, listed, k).map(|l| (Meets::of(&l), Lays::of(&l), std::sync::Arc::new(l)))
         }).collect::<Result<Vec<_>, _>>()?;
         Ok(Layered { layers })
     }
 
     /// Layer `layer`'s reading (the top's, past it).
-    fn at(&self, layer: usize) -> &(Meets, Lays) { &self.layers[layer.min(self.layers.len() - 1)] }
+    fn at(&self, layer: usize) -> &(Meets, Lays, std::sync::Arc<ListedFaces>) { &self.layers[layer.min(self.layers.len() - 1)] }
 
     /// Which faces meet in layer `layer`.
     pub fn meets(&self, layer: usize) -> &Meets { &self.at(layer).0 }
 
     /// How each face lies in layer `layer`.
     pub fn lays(&self, layer: usize) -> &Lays { &self.at(layer).1 }
+
+    /// The faces themselves in layer `layer`, which a point is on or off (`ListedFaces::through`).
+    pub fn faces(&self, layer: usize) -> &ListedFaces { &self.at(layer).2 }
 }
 
 /// `BodyFaces::read`, remembered against what it reads (`Caches::faces`): the stratum, so

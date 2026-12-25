@@ -21,6 +21,7 @@ mod assembly;
 mod closed;
 mod evidence;
 mod finer;
+mod pressed;
 pub use assembly::{
     interference, interference_over, Checked, Checking, Checkpoint, Failing, Interference, Meeting,
     Swept, Worst, CONTACT,
@@ -308,6 +309,10 @@ pub(crate) fn evaluate(
         .and_then(|a| sk.evaluated_solid(b, policy).map(|b| (a, b)));
     match pair {
         Ok((ea, eb)) => {
+            if let Some(gap) = requirement.pressed() {
+                let evidence = pressed::evidence(sk, requirement, gap, (a, &ea), (b, &eb));
+                return Verdict { evidence };
+            }
             let one = one_set(sk, a, b) && ea.origin().0 == eb.origin().0
                 && ea.rotation() == eb.rotation();
             Verdict { evidence: settle_pair(requirement, &ea, &eb, None, one) }
@@ -432,6 +437,9 @@ fn measure_pair(
     one: bool,
 ) -> Result<GeometricEvidence, String> {
     use crate::model::SolidRequirement as R;
+    if requirement.pressed().is_some() {
+        return Err("a clearance below none is read from the exact solids of a drawing".into());
+    }
     let pa = a.boundary();
     let ca = a.classifier();
     let (cb, pb) = a.relative(b, pose);
