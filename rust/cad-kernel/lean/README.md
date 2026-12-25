@@ -1405,6 +1405,9 @@ visit of one of its own edges, between sheets no line can tell apart.
   pinch, where the third arc of the corner ends.
 * `cover`, `third`, `thread`: which side the cover is on, that one edge
   meets itself, and how the crossing is continued past equal normals.
+* `through`, `sectors`, `touch`: a face's contact with the edge runs on
+  through the pinch, and what the edge sweeps on the two sides of it touches
+  there only. `src/swept/degree/turned.rs` parts the contact at that point.
 
 Whether a vertex's path shows between two such corners is proved with an
 empty ball, as in [ExposureBall.lean](ExposureBall.lean).

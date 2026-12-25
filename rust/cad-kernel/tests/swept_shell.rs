@@ -29,3 +29,26 @@ fn a_tumbling_box_is_closed_and_fills_what_its_sections_say() {
     let got = props::volume(&b);
     assert!((got - volume).abs() < 2e-3 * volume, "{got} against {volume}");
 }
+
+/// An edge of this bar runs along itself for an instant. What it sweeps is
+/// two regions that touch there. With no contact parted between them they
+/// are one region with a neck, and it takes 29 faces to cut that up. A
+/// closed shell can still have loops that cross, so it is meshed and read
+/// back.
+#[test]
+fn a_tumbling_bar_whose_edge_pinches_can_be_meshed_and_read_back() {
+    use cad_kernel::{mesh, step, step_read};
+    let tool = build::block([-12., -1., -1.], [12., 1., 1.]).unwrap();
+    let path = Trajectory::bezier_tumble(
+        [0.; 3],
+        [[0.; 3], [10., 0., 0.], [20., 5., 40.], [30., 5., 40.]],
+        [0.9, 0.7, 0.5],
+    )
+    .unwrap();
+    let b = sweep(&tool, &path, 0.).unwrap();
+    assert_eq!(b.check(1e-3), Ok(()));
+    assert_eq!(b.faces().len(), 25);
+    assert!(mesh::mesh(&b, 0.02, 0.1).is_ok());
+    let (text, ..) = step::write_stating(&b, "bar", 1e-3, step::Fit::Exact).unwrap();
+    assert_eq!(step_read::read(&text).unwrap().len(), 1);
+}
