@@ -140,6 +140,12 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
   cannot pass over one; at nought it is `Why::Crossing` with the place, and no branch is taken.
 - *Held*: every place kept has each residual within `HELD` of the drawing's size and is inside every
   bound: the march proposes, the predicate disposes.
+- *An envelope's contact, a meshing's* (**[0.327]**): the source's place and the roll are unknowns with
+  no ends (`place_of`), since `over` holds no contact (§6.15.3); `t in (a, b)` in the body is its
+  bound, and ends the set (`an_envelopes_section_runs_past_its_roll_until_an_interval_ends_it`).  A
+  cusp of the envelope is a crossing, refused with its place: the interval stops short of it
+  (`an_envelopes_section_is_the_involute_and_stops_at_its_cusp`).  What carries it is in the
+  contact's constants, so `key` holds those.
 
 It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
 entity, and on the sheet (`overview::sets_drawn`), while its point is shown, and picked there by the
@@ -149,8 +155,9 @@ where it has no name (`unnamed`); a drawing's sketch draws it as `.visible` in i
 its name is in, and a style naming the set is over it (`drawing/render.rs::sets`), one naming a set drawn
 as no curve refused saying why (`tests/set_sheets.rs`); `report::set_texts` is a
 line a set.  No shape is recognised.  Refused by name: a point with
-twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
-makes an axis, an arc or a frame of its own.
+twins, a place tied to a number of the drawing's, a body reading a traced surface or a point a motion
+carries, and one that
+draws in a plane of its own, an arc or a circle through points in space with it.
 
 **A set that is a surface is meshed from a point on it (#106, [0.284]):** `set_trace::sheet`, over the
 same system of unknowns and rows, for a point standing in space.  A lattice of cells is followed from
@@ -201,6 +208,16 @@ derivatives (`placed` on).
   apex there is no plane, and it is `Why::Crossing`.
 - *A frame's point* is read along the frame's axes, held where it stands
   (`a_point_in_a_frame_is_read_along_its_axes`).
+- *A row's constants are read where it is* (`Constraint::consts_follow`, `Local::placed_at`): a point
+  on a line in space, and two lines parallel, are held across the line as it stands, and one the body
+  makes turns with the point; across it as the drawing has it, a quarter turn on says nothing and
+  would read as a crossing (`a_line_that_turns_with_the_point_holds_it_all_the_way_round`).
+- *An arc or an axis the body makes* comes with the rows the model derives from it, which no
+  statement of the body wrote (`SetUse::owns`, `Origin::Intrinsic`): the arc's ends on its circle, the
+  axis's unit length and its place on it (`an_arc_the_body_draws_goes_with_the_point`,
+  `an_axis_the_body_makes_turns_with_the_point`).  A point's hidden place in space is no row of the
+  trace: it is where the point's own numbers put it.  A body whose only say is in a declaration, `k :=
+  arc(p, f, a)`, states no relation of the point and registers no use.
 - *Two points on one curve*: what the body makes is solved for from the nearest place followed, the
   point held still (`on`, `two_places_on_one_curve_draw_it_once`).
 
@@ -975,7 +992,9 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   a tangency would hold the station still and state a wrong row, so it is refused (`BodyShape::beside`),
   as is a claim, which cannot add the unknown.  **A cap** is `p coincident f#plane` over the station
   at that end, shared by every use, which a plane touches as it does a prism's.  Refused too: a
-  station the one solve cannot read (a law not affine in its number, a rate along it), said with what
+  station the one solve cannot read (a law not affine in its number, a rate along it that turns its
+  frame — one that cannot, `std.stations.On`'s over a straight guide, is dropped, its rows being the
+  station: `rated::rest_beside`, #367), said with what
   refused it, and a family over a chain, whose links' faces are its legs'.
   **A side is named as the solid names it** (`Walk::sides`, the counterpart of
   `program::solids::faces::build_face`): through a named chain or a face standing for its edges, a

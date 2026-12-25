@@ -1188,9 +1188,10 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
 - **[0.100] A loft is a face family over a station word.** What a loft or a sweep along a path
   means is written in the library, never in the constructor. A station word of the standard library
   is a component holding a plane `n` square to its path where its parameter is `s`, its `v` along an
-  axis `up`: `OnLine(g, up:, s:)` at the fraction `s` of a line's run, `OnArc` of an arc's turn,
-  `OnSpline` at a spline's parameter, `On` over a `path` whose tangent at a point it reads in space
-  (a line, a spline, a traced curve), and `Helix` and `OnHelix` along a screw (0.110; through 0.109
+  axis `up`: `On(g, up:, s:)` over a `path` whose tangent at a point it reads in space (a line, a
+  spline, a traced curve), at the fraction `s` of a line's run; `OnArc` at the fraction of an arc's
+  turn; `OnSpline` at a spline's parameter; and `Helix` and `OnHelix` along a screw (**[0.314]**
+  `OnLine`, a line's alone, is retired; 0.110; through 0.109
   `Screwed` and `OnHelix`, each about an axis given apart from its base). The section is the
   document's own component drawn `in st.n`, reading `s` where it runs (a size `inlet + (outlet -
   inlet) * s`, a corner's coordinates, a turn): `duct := solid({ p | p coincident(over s)
@@ -2061,7 +2062,7 @@ from what the envelope is held to: a cutter's lean from a contact a designer sta
 
 - `p coincident flank`: a point in space, drawn in any view. The relation owns a **place** `[u,
   v, t]` — along the source's meridian, round its axis (on a plane, two lengths along two
-  directions in it), and the motion's roll — where the moving
+  directions in it), and the motion's roll, in degrees **[0.326]** — where the moving
   source is at `p` and `F = 0` (§6.15): four rows against three unknowns, the one equation a point
   on a surface is worth. It starts where the envelope passes nearest `p`.
 - `flank tangent(at: p) l`, `l` a line or an axis: `l` runs in the envelope's tangent plane at
@@ -2084,7 +2085,8 @@ the statement it wants. `at:` names a point after `perpendicular` and `curvature
 
 A root is local, as a planar contact's is: the place starts where the envelope passes nearest
 the point and follows the solve; the roll is not held within the interval `over` states, which bounds the
-after-the-solve evaluation; and a place where the source's normal has no direction (a cone's
+after-the-solve evaluation, and `p coincident(t in (a, b)) flank` holds it within one (§6.21,
+**[0.326]**); and a place where the source's normal has no direction (a cone's
 apex) is degenerate, as a cone whose spine has no length is. A source the solve cannot read — a
 sphere, a region, an offset, a lean or a radius that is no number times one unknown plus a
 number (`std.sets.ConeThrough`'s `abs(lean)` over an unknown lean) — leaves the envelope evaluated
@@ -2313,6 +2315,10 @@ its copies along the set. `.body` is the body they are
 faces of. **`.side` is one surface's**: `p in S.side` and `boundary(S.side)` are read of a set whose
 faces lie on one surface, and are **E040** of one whose faces lie on several.
 
+**[0.319]** `X` alone is points, here as in every set: `{ a | a in top }` is the points on the faces
+of `top`, and `parallel` or `perpendicular` stated of a set's own point, which asks how a face
+lies, is **E040** where the set is written, naming `X.faces`.
+
 A set MAY be written before what it is of. Sets of faces defined in terms of one another, and one of
 the faces of a solid made with it, are **E003**; a solid over faces it makes itself is **E041**. A
 set no face is in is **W116** at the set, naming the face that breaks the fewest of its conditions
@@ -2414,16 +2420,19 @@ that is a curve it is drawn, by following it from `q`; where it is a surface in 
   edge runs counter-clockwise; in space, along the cross product of two statements' gradients in the
   order written; and for a body that makes geometry of its own, the way the same determinant gives
   over all it makes. Both move continuously with the drawing's numbers.
-- **What the body makes goes with it** **[0.292]**: points of its own, places on a drawn spline or
-  curve, the foot a distance from another set is measured by. A place on a curve goes no further than
-  the curve does: its ends are ends of the set.
+- **What the body makes goes with it** **[0.292]**: points of its own, an arc or an axis
+  **[0.324]**, places on a drawn spline or curve, the foot a distance from another set is measured by. A place on a curve goes no further than
+  the curve does: its ends are ends of the set. The place and the roll a point meets an envelope at,
+  and a meshing's **[0.327]**, go with it too, and end nowhere of their own: `{ p | p coincident flank
+  }` runs past the roll `over` states, and `{ p | p coincident(t in (a, b)) flank }` ends where the
+  interval does.
 - **It is closed** where following it comes back to `q`. Otherwise it is open, and each end is where
   a bound or a turn (`ccw`) of the body stops it, or it runs on and is drawn as far as the drawing
   reaches.
 - **It is refused, never guessed**, where the body leaves the way on open: branches cross, the curve
   comes to a point, or a surface only touches the view `q` is drawn in. The report names the place.
-  A body that reads what is not followed yet (a surface or a motion, a frame or an arc of its own) is
-  refused in those words, and what a view cuts from a set as an area is reported so and not drawn.
+  A body that reads what is not followed yet (a traced surface or a point a motion carries, a plane of its own or an arc
+  through points in space) is refused in those words, and what a view cuts from a set as an area is reported so and not drawn.
 - Every place drawn satisfies the body itself.
 
 **[0.284] A surface is drawn from a point on it** in the same way: `q in S`, `q` in space and `S` the
@@ -2705,8 +2714,12 @@ is its circle; a point past an end reads past 0 or 1, by the end it is nearer. A
 curve's is the place of the contact itself (§9.3), a curve's in its own parameter as a pin of it is,
 an angle in degrees; its interval lies between numbers, and a point held on a curve twice, where it
 crosses itself, has each place bounded by its own statement. The bound may have one side, `t >= 0` or
-`t <= 0.5`: on a line, a ray. A circle has no start, and an envelope's, a meshing's and a traced
-body's places are not bounded yet (**E040**). A number `coincident` has no slot for is **E040**.
+`t <= 0.5`: on a line, a ray. **[0.325]** A curve traced in
+space (§9.3), a spline through points in space with it, has its place bounded as a curve of a view
+has, `t` its formal. **[0.326]** So have an envelope's contact, its `t` the roll it is met at, and
+a meshing's, its `t` the phase, both in degrees: a contact is not held to the interval `over`
+states (§6.15.3), and this is what holds it to one. A circle has no start and a traced surface's place
+is two numbers (**E040**). A number `coincident` has no slot for is **E040**.
 
 **Sheets: developable panels** **[0.192]**. A set whose body draws its point on the ruling between
 a point `m` of a path `a` and a point `n` of a path `b`, where one plane `T` touches `a` at `m` and
@@ -3320,6 +3333,18 @@ E040 (`unexpected `length``), and a bound on a claimed relation (`claim a distan
 still is: the bound is the solve's, the comparison the claim's. **[0.258]** In a swept claim's
 body it is judged at every sample (§9.8).
 
+**[0.320]** **A claim over a set of faces.** `claim every b in X.faces: CONDITION` says that the
+condition holds with `b` naming each face of `X`, a solid, a path naming faces of one or a set of
+faces (§6.21): `claim every b in bores.faces: radius(b) >= 3mm`. It is `every` of a set's condition
+(§12.9), read by the same rules, `.faces` written and the condition any a set asks, and it is a claim
+over measurements in the rest: judged **after** the solve, the faces read where the drawing solved, two
+numbers within the solve's tolerance of each other being one; it **holds** or is **refuted** there,
+and the drawing is the same without it. A processor MUST name a face that refutes it, and say what the
+condition measures of that face. A comparison of a radius does not hold of a face that has none, so
+`claim every b in part.faces: radius(b) >= 3mm` is refuted by a plane. A face a Boolean ate is not
+asked, and of no face at all the claim holds, which MUST be said. It is not made inside a swept claim
+(**E103**).
+
 *Non-normative:* the reference implementation says each claim over values with the values it reads
 in their units (`claim torque >= 2Nm — refuted: torque = 0.0864 N·m`), and `solventc --where NAME`
 reads a value the document names as it reads a position.
@@ -3646,7 +3671,7 @@ The body is made **once** where `COND` holds and **not at all** where it does no
 
 **[0.91] Identity.** Two names of which one is no number compare by what they stand for: `a == b` holds where both name the same entity, reached through every formal and binder (a formal is what its call gave it), and `a != b` where they do not. These join numbers' comparisons under `and`, `or` and `not` alike, and are decided where the block is elaborated. A number on one side and something drawn on the other is **E103**, as is something drawn under `<`, `<=`, `>` or `>=`; a name that stands for nothing is **E101**. `when` is thereby the language's one conditional of statements: a switch is `when flag == 1 { … }`, never a `repeat` over a count of zero or one, which named what it made as copies. **[0.191]** A number that differs by case is one statement, `if(flag == 1, 3mm, 5mm)` (§3.3).
 
-**[0.316] What is asked of faces is asked in a set of them** (§6.21), never in a `when`: the conditions of the next five paragraphs, and `a == b` where either is a face, are a set's, joined there with comparisons of numbers. A `when` that asks one, as it might through 0.315, is **E100** at its condition, naming the set to write: `repeat a in part { when a meets b { … } }` is `chosen := { a | a in part.faces; a meets b }` and `repeat a in chosen { … }`, the same faces chosen.
+**[0.316] What is asked of faces is asked in a set of them** (§6.21), never in a `when`: the conditions of the next six paragraphs, and `a == b` where either is a face, are a set's, joined there with comparisons of numbers. A `when` that asks one, as it might through 0.315, is **E100** at its condition, naming the set to write: `repeat a in part { when a meets b { … } }` is `chosen := { a | a in part.faces; a meets b }` and `repeat a in chosen { … }`, the same faces chosen.
 
 **[0.91] Faces by identity.** `a == b` holds where both name one face, reached through every formal and binder, and `a != b` where they do not. `c in B` holds where the face `c` is one of those `B` names, `B` a face path (§6.9) or a set of faces. `in` over what names no faces is **E103**, as is a `c` that is no face.
 
@@ -3657,6 +3682,8 @@ The body is made **once** where `COND` holds and **not at all** where it does no
 **[0.291] A point on a face.** `p in a` holds where `p` names a drawn point and `a` a face of a solid (a face repeat's binder, §12.8), and the point is on the face, its edges among its points; `p not in a` where it is not. It is the notation's own `in` (§6.21), asked rather than stated. Like `a parallel l` it is decided where the drawing stands and again **where the drawing solves**, the point and the face both read there, and is **E080** where it still comes out the other way. It is how a face that has no name to write is chosen — one of a body a file gives (§14.4), which a document knows by where it is and how it lies, and never by the number or the place the file gave it, so a file written again with its faces in another order makes the same drawing. A point on an edge is on both faces it bounds. Where a statement's blocks ask a point of a solid's faces and it is on none of them, nothing is chosen, and it is **W122** at the statement, with how far the nearest face is. A name on the left that is neither a face nor a point drawn is **E103**, and so, on either side of any `in`, is a path that runs on past a face (`p in a.side`, `c in block.near.side`): it names no face.
 
 **[0.318] What a face measures.** In a set of faces' condition `radius(a)` is the radius of the cylinder or the sphere the face `a` lies on and `area(a)` its area, `integral(1 over p in a)`, numbers compared as any two are, with the document's arithmetic and with another face's: `radius(a) == 3mm`, `area(a) > 2 * area(b)`. A face in pieces has a radius where every piece has that one, and the area of them together. Every other face — a plane, a cone, a torus, a fitted surface — has no one radius, and **a comparison that reads the radius of a face with none does not hold, whichever comparison it is**: `radius(a) != 3mm` leaves the planes out as `radius(a) == 3mm` does, and `not (radius(a) == 3mm)`, the condition denied, holds of them. So with either measure of a face a Boolean ate, of which there is nothing. The face is the solid's as made by the terms that do not read its faces, as for `meets`, and is read where the drawing solves, two numbers within the solve's tolerance of each other being one, and is **E080** where it still comes out the other way. What is measured is one face: a solid, or a set of several, is **E103**, as is a number of another dimension, and any other measurement of the drawing, or of what is no face, is **E107**. Anywhere else `radius` measures a circle or an arc (§6.14) and `area` is no measurement.
+
+**[0.319] Of every face of a set.** In a set of faces' condition `every b in X.faces: CONDITION` holds where the condition does with `b` naming each face of `X` in turn: `{ a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`, the largest of the flats. `X` is what it is in the set's first statement (§6.21), a solid, a path naming faces of one or a set of faces, and `.faces` MUST be written: `X` alone is points (**E103**, saying `X.faces`). `b` is a name of the condition's own, which MUST NOT be the set's bound name, another `every`'s it stands in or a number's (**E103**). `b` runs over the face asked of too, where it is one of them: `b == a or …` leaves it out. It runs over the faces the body has: one a Boolean ate, which `part.faces` still lists, is passed over. Of no face at all it holds. The condition is any a set asks, and reads on to the `;`, the line's end or the `)` it stands in, so one joined to another is written in parentheses. It is decided at once over all of them, and again where the drawing solves (**E080**, naming a face `b` that turned it); a set left empty by it is said with the face that broke it (**W116**).
 
 **A `when` repeats nothing, so it has no index and no copy.** What its body declares is named as if written beside the block — `p_in`, and in a component `t.tip` — never with a copy's index, and is reached from outside by that name; where the condition does not hold, nothing of the body is made, and a name only it declares is undefined (**E101**). The numbers a body defines are its own. A statement inside it is one statement as any is (§12.7), reached once or not at all, so a solve writes its seeds back as at the top level (§4.3). An index binder (`as i`) and a body ending mid-joint (§6.6), which threads onto a next copy there is none of, are syntax errors.
 
@@ -3954,7 +3981,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.rounds` | rounds and chamfers (§6.9): `round`, `chamfer`, `Run`, `Fill`, `Corner`, `CornerFill`, `Flat`, `FlatFill`, `Rounded`, `Chamfered`, `Grown`, `shell` |
 | `std.panels` | developable panels: `Developable`, `Development` |
 | `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink`; **[0.246]** `Between`; **[0.263]** `Tube` |
-| `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted` |
+| `std.stations` | stations of a face family and frames along a path: `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted` |
 | `std.gears` | **[0.283]** the numbers gear work is written in, functions of numbers (§6.3): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)` |
 | `std.motion` | a frame's joint and its twist (§6.14): `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`, `Screw` |
 | `std.ports` | **[0.217]** how parts are joined: the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the mates `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
@@ -4294,7 +4321,7 @@ type           = num_type | "Side"                                   (* §4.1 [0
                | IDENT { "." IDENT } ;  (* an interface, a group of its shape: §8.1 [0.84] *)
 
 statement      = definition | input | relation | gauge | branch | block | in_block
-               | unit_decl | body_rel | claim_over | energy | measured | equation | hint ;
+               | unit_decl | body_rel | claim_over | claim_faces | energy | measured | equation | hint ;
 measured       = expr ( "<=" | ">=" ) expr ;   (* in a set's body, §6.21 [0.69]: each side a sum of
                                                   numbers and measurements, each times a number *)
 equation       = [ "claim" ] expr ( "==" | "<=" | ">=" ) expr ;  (* §9.12 [0.222]: an `integral`
@@ -4403,6 +4430,7 @@ body_rel       = ref ( "union" | "cut" | "common" ) ref ; (* the body rule, §6.
 (* §9.8 [0.18]: a claim about the object.  The three words are operators like any other, and a
    sweep says how the claims in its body are judged. *)
 solid_claim    = [ "claim" ] ref ( "clear" "(" expr ")" | "fits" "(" expr ")" | "inside" ) ref ;
+claim_faces    = "claim" "every" IDENT "in" name "." "faces" ":" truth ;    (* §9.7 [0.320] *)
 claim_over     = "claim" "over" ref [ "seen_from" ref ] "in" "(" expr "," expr ")"
                  "{" { solid_claim } "}" ;                                  (* seen_from [0.135] *)
 
@@ -4470,7 +4498,8 @@ block          = ( "repeat" | "cycle" ) ( expr | IDENT "in" ( ref | list ) ) [ "
 
 truth          = truth "or" conj | conj ;                 (* [0.72] *)
 conj           = conj "and" negation | negation ;
-negation       = "not" negation | expr cmpop expr | name "in" name | "(" truth ")" ;
+negation       = "not" negation | expr cmpop expr | name "in" name | "(" truth ")"
+               | "every" IDENT "in" name "." "faces" ":" truth ;         (* in a set of faces, §12.9 [0.319] *)
                  (* `name "in" name` and a comparison of two names: identity, [0.91] *)
 name           = IDENT { "." IDENT } ;
 cmpop          = "<" | "<=" | ">" | ">=" | "==" | "!=" ;

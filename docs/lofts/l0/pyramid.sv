@@ -7,7 +7,7 @@ use std.shapes
 use std.stations
 
 component Shrinking(g: line, up: axis, size: Length, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   sq := std.shapes.CenteredRectangle(st.n.origin, w: size * (1 - s), h: size * (1 - s)) in st.n
   f := face(sq.loop)
 }

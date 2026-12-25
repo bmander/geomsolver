@@ -125,6 +125,24 @@ pub struct SetLit {
     pub span: Span,
 }
 
+impl SetLit {
+    /// The relation `st` states of how the set's own point lies along something, which no point
+    /// does: neither word settles over one, and a document cannot give either another meaning.
+    pub fn lies<'s>(&self, st: &'s Stmt) -> Option<&'s Written> {
+        let StmtKind::Relation(r) = &st.kind else { return None };
+        r.form.written().filter(|w| matches!(w.word.text.as_str(), "parallel" | "perpendicular")
+            && w.ops.iter().any(|o| ref_text(o) == self.bound.text))
+    }
+}
+
+impl ValueClaim {
+    /// Whether it is over a set of faces (#993), `claim every b in S.faces: COND`.
+    pub fn over_faces(&self) -> bool {
+        self.text.strip_prefix("every").is_some_and(|rest| rest.starts_with(char::is_whitespace)
+            && rest.trim_start().starts_with(|c: char| c.is_alphabetic() || c == '_'))
+    }
+}
+
 /// `ball := { p | … }` — a set written in place, reading the names of the body it stands in.
 #[derive(Clone, Debug)]
 pub struct SetDecl {

@@ -492,8 +492,8 @@ fn a_relation_holds_to_an_envelope_generated_under_a_drive() {
     assert!((got - want).abs() < 1e-9, "the ball's radius is {got}, the closed form says {want}");
     let c = e.sketch.constraints.iter()
         .find(|c| c.kind == gcs_core::constraints::CKind::PointOnEnvelope).expect("held");
-    // the place's roll, in radians: where the path's point is nearest
-    let roll = e.sketch.params[c.args[4].param() as usize].value.to_degrees();
+    // the place's roll, in degrees: where the path's point is nearest
+    let roll = e.sketch.params[c.args[4].param() as usize].value;
     assert!((roll - 60.0).abs() < 1e-7, "met at {roll}°, the closed form says 60°");
     crate::common::fd_jacobian(&e.sketch, 1e-5);
 }

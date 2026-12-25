@@ -19,6 +19,31 @@ changes in silence: `b turns(-0.5) l` with `fix(value == t) b` is E040 (write `b
 == -0.5 * t) b`), and `f slides(12mm) l` with `fix(value == 360deg * x) f` is E040 (write `f slides
 l`, `fix(value == 12mm * x) f`).
 
+**[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
+on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
+draws the sheet, and of a meshing the path of contact. It runs past the roll its `over` states, as a
+contact does, and `p coincident(t in (a, b)) flank` ends it. Through 0.326 the report said it found a
+place on neither a spline nor a curve, and nothing was drawn (#106).
+
+**[0.326] A place bounded on an envelope and a meshing** (#109). `p coincident(t in (a, b)) flank`
+and its one-sided forms hold the roll a point meets an envelope at, and the phase it meets a meshing
+at, within an interval, and choose the contact by it; a bare `p coincident flank` is held to no
+interval, that of its `over` included, as it was. It serves a prism's generated side too, met from any
+view. Through 0.325 it was E040. **A roll pinned is in degrees**: `p coincident(t == 10deg) flank`
+of an envelope in space was read as 10 radians, where a meshing's phase and every other roll are in
+degrees.
+
+**[0.325] A place bounded on a curve in space** (#109). `p coincident(t in (a, b)) k` and its
+one-sided forms take a curve traced in space for `k`, a spline through points in space with it, as
+they took a curve drawn in a view: the interval, in the curve's own formal, chooses which crossing
+the contact takes, alone and in a set's body. A traced surface, whose place is two numbers, is
+refused by name (E040). Through 0.324 every traced body was E040, "not bounded yet".
+
+**[0.324] A set whose body makes an arc or an axis is drawn.** `S := { p | t := point in std.front;
+k := arc(p, t, f); t coincident l; l tangent(at: t) k }`, the centres of the arcs that touch a line
+and end at a point, is drawn as its curve from a point on it, and so is a set placed by an `axis` its
+body makes. Through 0.323 the report said the body made one of its own, and nothing was drawn (#106).
+
 **[0.323] A distance from an axis** (#904). `p distance(5mm) std.y` puts a point 5 mm from an axis's
 line, measured square to it in space whatever view the point is drawn in: what `distance` already
 said of a line across views, now of `std.x`, `std.y`, `std.z`, a frame's axes and any drawn. It is a
@@ -26,6 +51,25 @@ magnitude, so it takes no `side:`; it may be bounded (`<= 5mm`), claimed and mea
 distance(p, std.y) <= 5mm`), and it places an axis that nothing else does. A set's body reads it as
 a cylinder, so `std.sets.Cylinder(std.y, r: 5mm)` needs no line drawn along the axis. Through 0.322
 it was E040, "`distance` does not relate a point to an axis".
+
+**[0.320] A claim over a set of faces.** `claim every b in bores.faces: radius(b) >= 3mm` says a
+condition of every face of a set, a path or a solid, any condition a set of faces asks. It is judged
+where the drawing solved, holds or is refuted there, and names the face that refutes it with what it
+measures: `refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b) = 2.5 mm`. A plane has
+no radius, so over `part.faces` that claim is refuted by one: name the set. Through 0.319 it was E001,
+`every` in a claim reading one solid within another alone (#993).
+
+**[0.319] Of every face of a set.** A set of faces' condition may ask of every face of another set, or
+of its own: `deck := { a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`, the largest;
+`pilots := { a | a in bores.faces; every b in bores.faces: radius(a) <= radius(b) }`, the smallest holes;
+`every b in part.faces: b == a or not (b meets a) or b parallel std.z`, a face all of whose neighbours
+run along z. It holds over no face, and passes over a face a Boolean ate. Through 0.318 no condition
+compared a face with more than the ones it named (#993).
+
+`.faces` is written wherever faces are meant: `flats` alone is points, those on its faces. So `{ a | a in
+flats; a perpendicular std.z }`, a set of points asked how a face lies, is E040 where it is written,
+naming `flats.faces`. Through 0.318 it was said only where the set was used, and an unused one passed
+in silence.
 
 **[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
@@ -69,6 +113,11 @@ moves the cam's control points. A closed spline is cut with across its seam; pas
 there is no cut; a corner in its knots is E080. A profile now reads up to 127 coordinates, its tool's
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
+
+**[0.314] `std.stations.OnLine` is retired** (#367). `std.stations.On(g, up: …, s: s)` stands on a line as
+on any path, and along a straight guide its frame cannot turn, so nothing is integrated and it is the
+same station in the same time. A document that writes `OnLine` is told so (E103). It read the same
+arguments, so the name is the whole change.
 
 **[0.313] A thing slid along a line, by a length** (#1056). `x at(along: l) d` is `x`, a solid, a
 frame or a point, where a slide of the length `d` along the line or axis `l` puts it: `repeat 150 as
@@ -1357,7 +1406,6 @@ ordinate being zero. `a level(t) b` is unchanged, the same row with no number, a
 literal zero (`step(v: 0mm)`, back onto the axis) is still its level (§6.6). A document that
 elaborated still does, and every solved position is unchanged.
 
-
 **[0.187] Faces that meet.** A `when` may ask whether two faces share a point: `a meets b`,
 `a` and `b` faces of one solid a face repeat runs over, holds where they share an edge or a corner
 of its boundary as made by the terms that do not read its faces (§12.9). It is decided where the
@@ -1760,6 +1808,7 @@ handed is drawn, with no plane formal, and the plane is read once that point is 
 either is declared. A point standing in space is drawn in no plane, **E040** at the reference.
 Through 0.158 any path in an `in` was **E040** ("`o` is a point, and `in` names a plane"). No
 document changes. (Issue #461.)
+
 **[0.158] An envelope in space generated under a drive, held.** A relation holds to an envelope
 in space (§6.15) generated under a driven frame (§6.14, [0.143]) as to one generated at a constant
 rate, the joint standing at the law's value of the roll: with `tube := envelope(skin over t, under:
@@ -2196,6 +2245,7 @@ into its own body (`std.Helix`, `std.OnHelix`): a traced curve given to a `path`
 on its contact E040, and a step along it E103. `std.On` still held its `v` along `up`, so over
 a twisted guide its plane leaned off square to the tangent: there the plane was held square to
 the tangent and turned by `Minimal`'s rate (0.123 made that `On`). (Issue #363, S1.)
+
 **[0.121] Two formals marched by the method of lines.** A body traced over two formals may state a
 rate along either (§6.5): the first is marched, the second sampled at the Gauss–Lobatto nodes of
 32 pieces of its interval, a rate along it the derivative of the quintic through a piece's nodes,

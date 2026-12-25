@@ -471,7 +471,7 @@ turn := frame
 turn turns(1) stem
 space := solid({ p | some t in (0deg, 90deg): p in pyramid at(under: turn) t })
 component Twisting(g: line, sec: face, o: point, x: point, s: Scalar) {
-  st := std.stations.OnLine(g, up: std.y, s: s)
+  st := std.stations.On(g, up: std.y, s: s)
   tw := std.stations.Twisted(st.n, twist: 90deg, reach: 10mm * sqrt(2), s: s)
   f := sec mapped(o -> st.n.origin, x -> tw.t) in st.n
 }
