@@ -14,6 +14,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tapered worm's thread swept over a whole turn is built on its exact
   sheets: where a wall touches the path of a vertex, the touch was cut into
   slivers no face filled, and the sweep was refused.
+- A tapered worm's thread swept part of a turn is built where a cut leaves
+  the face it meets between two of its points, and where a sliver of a wall
+  is buried by less than the tolerance: 3.1 radians, and the radian from 0.3,
+  were refused.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the

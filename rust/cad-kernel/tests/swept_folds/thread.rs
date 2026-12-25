@@ -25,7 +25,7 @@ fn fitted(w: &Worm,roll: [f64;2],spacing: f64) -> Brep {
 /// radius and phase about X and test the rack section. The angular
 /// samples include both end poses. The step can skip poses until the
 /// currently violated inequality could change sign.
-fn volume(w: &Worm,turn: f64,n: usize,corner: [f64;3],size: [f64;3]) -> (f64,f64) {
+fn volume(w: &Worm,[from,to]: [f64;2],n: usize,corner: [f64;3],size: [f64;3]) -> (f64,f64) {
     let (taper,slope) = (w.taper.tan(),w.pressure.tan());
     let [x0,x1] = w.axial;
     let speed = w.ratio.abs()*(corner[0]+size[0]).hypot(corner[1]+size[1]);
@@ -42,9 +42,10 @@ fn volume(w: &Worm,turn: f64,n: usize,corner: [f64;3],size: [f64;3]) -> (f64,f64
         z=(z^(z>>27)).wrapping_mul(0x94d049bb133111eb);
         (z^(z>>31)) as f64/18446744073709551616.
     };
+    let turn=to-from;
     let mut count=0;
     let stations=(turn*4000.).ceil() as usize;
-    let sample:Vec<_>=(0..=stations).map(|k|{let t=turn*k as f64/stations as f64;let(s,c)=(t*w.ratio).sin_cos();(s,c,t)}).collect();
+    let sample:Vec<_>=(0..=stations).map(|k|{let t=from+turn*k as f64/stations as f64;let(s,c)=(t*w.ratio).sin_cos();(s,c,t)}).collect();
     for _ in 0..n {
         let [x,y,z] = [0,1,2].map(|k| corner[k]+size[k]*random());
         let mut i=0;
@@ -71,7 +72,7 @@ fn volume(w: &Worm,turn: f64,n: usize,corner: [f64;3],size: [f64;3]) -> (f64,f64
 fn compare(turn: f64) -> Brep {
     let b = fitted(&Worm::default(),[0.,turn],0.6);
     let v = props::volume(&b);
-    let (estimate,error) = volume(&Worm::default(),turn,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
+    let (estimate,error) = volume(&Worm::default(),[0.,turn],1_000_000,[26.,5.,-13.],[26.,38.,26.]);
     eprintln!("volume {v}, direct estimate {estimate} ± {error}");
     assert!((v-estimate).abs() <= error);
     b
@@ -80,14 +81,14 @@ fn compare(turn: f64) -> Brep {
 #[test]
 fn a_short_roll_closes() { compare(0.3); }
 
-/// Whether the worm turned from 0 to `turn` holds `p`, by its inequalities at `n` poses a radian:
+/// Whether the worm turned over the roll holds `p`, by its inequalities at `n` poses a radian:
 /// nothing of the kernel's. (The tool's axis stands at `z = radius`, the inequalities' at nought.)
-fn held(w: &Worm,turn: f64,n: f64,[x,y,z]: [f64;3]) -> bool {
+fn held(w: &Worm,[from,to]: [f64;2],n: f64,[x,y,z]: [f64;3]) -> bool {
     let z = z-w.radius;
     let (taper,slope,[x0,x1]) = (w.taper.tan(),w.pressure.tan(),w.axial);
-    let last = ((turn*n).ceil() as usize).max(1);
+    let last = (((to-from)*n).ceil() as usize).max(1);
     (0..=last).any(|k| {
-        let t = turn*k as f64/last as f64;
+        let t = from+(to-from)*k as f64/last as f64;
         let (s,c) = (t*w.ratio).sin_cos();
         let (a,b) = (x*c-y*s,x*s+y*c-w.offset);
         let u = b.hypot(z)-w.radius-a*taper;
@@ -100,19 +101,19 @@ fn held(w: &Worm,turn: f64,n: f64,[x,y,z]: [f64;3]) -> bool {
 /// its own points, the worm's inequalities hold the point five microns behind the face and not the
 /// one five microns before it. (The road's judge reads each face at four points, against the
 /// kernel's own membership and its own reading of the solid.)
-fn faces_stand(b: &Brep,w: &Worm,turn: f64,tol: f64,n: usize) {
-    let (read,wrong) = faces_read(b,w,turn,tol,n);
+fn faces_stand(b: &Brep,w: &Worm,roll: [f64;2],tol: f64,n: usize) {
+    let (read,wrong) = faces_read(b,w,roll,tol,n);
     eprintln!("{read} points of {} faces read, {} wrong {:?}",b.faces().len(),wrong.len(),&wrong[..wrong.len().min(6)]);
     assert!(144*read > 5*n*n*b.faces().len() && wrong.is_empty());
 }
 
 /// How many points `faces_stand` reads, and each that stands wrong: its face and where.
-fn faces_read(b: &Brep,w: &Worm,turn: f64,tol: f64,grid: usize) -> (usize,Vec<(usize,[f64;3])>) {
+fn faces_read(b: &Brep,w: &Worm,roll: [f64;2],tol: f64,grid: usize) -> (usize,Vec<(usize,[f64;3])>) {
     const OFF: f64 = 5e-3;
     let on = cad_kernel::Located::new(b,tol);
     // (at poses close enough to find a point held for the moment a contact passes it, where those
     // farther apart miss it)
-    let held = |p: [f64;3]| held(w,turn,4000.,p) || held(w,turn,200_000.,p);
+    let held = |p: [f64;3]| held(w,roll,4000.,p) || held(w,roll,200_000.,p);
     let (mut read,mut wrong) = (0usize,Vec::new());
     for fi in 0..b.faces().len() {
         let [[u0,v0],[u1,v1]] = on.parameter_box(fi);
@@ -144,8 +145,8 @@ fn a_face_out_of_its_place_is_read() {
     let w = Worm::default();
     let tool = w.tool().unwrap();
     let tol = geom::tolerance(tool.size());
-    faces_stand(&tool,&w,0.,tol,24);
-    let (read,wrong) = faces_read(&tool,&w,0.1,tol,24);
+    faces_stand(&tool,&w,[0.,0.],tol,24);
+    let (read,wrong) = faces_read(&tool,&w,[0.,0.1],tol,24);
     assert!(wrong.len() > read/10,"{} of {read}",wrong.len());
 }
 
@@ -180,24 +181,24 @@ fn a_walls_box_holds_it_and_little_more() {
     assert!(loose.is_empty(),"sheets boxed past three times their size: {loose:?}");
 }
 
-/// **The strip road closes the thread turned `turn`** (#1121): every face an exact sheet and every
-/// edge sewn by the meeting it lies on, one closed shell that passes its check; its volume within a
-/// standard error of the sweep's set definition, and, closer than that can say, within a thousandth
-/// of the fitted road's at a spacing its volume has settled to.
-fn stripped(turn: f64) { stripped_reading(turn,24); }
+/// **The strip road closes the thread turned over a roll** (#1121): every face an exact sheet and
+/// every edge sewn by the meeting it lies on, one closed shell that passes its check; its volume
+/// within a standard error of the sweep's set definition, and, closer than that can say, within a
+/// thousandth of the fitted road's at a spacing its volume has settled to. Here from 0 to `turn`.
+fn stripped(turn: f64) { stripped_reading([0.,turn],24); }
 
-/// `stripped`, each face read on a grid of `n` by `n`.
-fn stripped_reading(turn: f64,n: usize) {
+/// `stripped` over `roll`, each face read on a grid of `n` by `n`.
+fn stripped_reading(roll: [f64;2],n: usize) {
     let w = Worm::default();
     let tool = w.tool().unwrap();
     let tol = geom::tolerance(tool.size());
-    let b = strips::built(&tool,&w.motion(),[0.,turn],0.01,tol).unwrap_or_else(|e| panic!("{e:?}"));
+    let b = strips::built(&tool,&w.motion(),roll,0.01,tol).unwrap_or_else(|e| panic!("{e:?}"));
     b.check(tol).unwrap();
     assert_eq!((b.lumps().len(),b.shells().len()),(1,1));
-    faces_stand(&b,&w,turn,tol,n);
+    faces_stand(&b,&w,roll,tol,n);
     let v = props::volume(&b);
-    let (estimate,error) = volume(&w,turn,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
-    let near = props::volume(&fitted(&w,[0.,turn],0.15));
+    let (estimate,error) = volume(&w,roll,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
+    let near = props::volume(&fitted(&w,roll,0.15));
     eprintln!("{} faces, volume {v}, direct estimate {estimate} ± {error}, fitted {near}",b.faces().len());
     assert!((v-estimate).abs() <= error);
     assert!((v/near-1.).abs() <= 1e-3);
@@ -229,7 +230,20 @@ fn the_strip_road_closes_a_radian() { stripped(1.); }
 /// whole turn.
 #[test]
 #[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over a whole turn and its judge")]
-fn the_strip_road_closes_a_whole_turn() { stripped_reading(TAU,6); }
+fn the_strip_road_closes_a_whole_turn() { stripped_reading([0.,TAU],6); }
+
+/// Half a turn, short of it: a fan's cut leaves the wall it is met by between two of its points,
+/// and its image there ended at the first, a loose end inside the wall, a step short of the rail it
+/// crosses. The wall's part past the cut was one cell with the part before it, and the shell open.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 3.1 rad and its judge")]
+fn the_strip_road_closes_where_a_cut_leaves_its_partner() { stripped_reading([0.,3.1],10); }
+
+/// A radian from 0.3: a sliver of a wall between its fold and a fan's cut is buried by 1e-10, and
+/// read on the boundary at the few of its points nearest the corner the two share.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over a radian from 0.3 and its judge")]
+fn the_strip_road_closes_where_a_sliver_is_barely_buried() { stripped_reading([0.3,1.3],24); }
 
 #[test]
 fn a_radian_closes() { compare(1.); }
@@ -260,7 +274,7 @@ fn tapered_sweeps_follow_the_tool_and_the_observer() {
         let whole = fitted(&case,[TAU,0.],0.6);
         let part = fitted(&case,[0.,1.],0.6);
         let (v,w) = (props::volume(&part),props::volume(&whole));
-        let (mean,error) = volume(&case,TAU,500_000,[10.,0.,-16.],[46.,51.,32.]);
+        let (mean,error) = volume(&case,[0.,TAU],500_000,[10.,0.,-16.],[46.,51.,32.]);
         eprintln!("variant volumes {v}, {w}, direct estimate {mean} ± {error}");
         assert!(props::volume(&tool) < v && v < w);
         assert!((w-mean).abs() < 3.*error);
@@ -296,7 +310,7 @@ fn across_dimensions(build: impl Fn(&Worm)->Brep) {
         };
         let b = build(&w);
         let v = props::volume(&b);
-        let (mean,error) = volume(&w,TAU,500_000,[8.,-12.,-18.],[55.,66.,36.]);
+        let (mean,error) = volume(&w,[0.,TAU],500_000,[8.,-12.,-18.],[55.,66.,36.]);
         eprintln!("sample {i}, volume {v}, direct estimate {mean} ± {error}");
         assert!((v-mean).abs() < 3.*error,"sample {i}");
     }
@@ -338,7 +352,7 @@ fn the_graph_selects_a_checked_thread_sweep() {
     let b = solid.built().unwrap();
     assert!(b.faces().len() <= 50,"the reversed graph sweep used the grid fit");
     b.check(geom::tolerance(b.size())).unwrap();
-    let (estimate,error) = volume(&w,TAU,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
+    let (estimate,error) = volume(&w,[0.,TAU],1_000_000,[26.,5.,-13.],[26.,38.,26.]);
     assert!((props::volume(&b)-estimate).abs() <= error);
 }
 
@@ -390,7 +404,7 @@ fn a_point_beside_a_threads_fold_is_read_on_its_own_layer() {
     let b = strips::built(&tool,&w.motion(),[0.,0.8],0.01,tol).unwrap();
     let on = cad_kernel::Located::new(&b,tol);
     let p = [37.80305688239427,36.07660929684185,-2.772889049612448];
-    assert!(held(&w,0.8,4000.,p));
+    assert!(held(&w,[0.,0.8],4000.,p));
     assert_eq!(on.solid_place(p),cad_kernel::Place::In);
     let (mut read,mut turned) = (0usize,Vec::new());
     for (fi,f) in b.faces().iter().enumerate() {
