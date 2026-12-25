@@ -525,7 +525,8 @@ pub fn prebuild(sk: &Sketch, i: usize) {
 /// #1056) is that solid's part, used where the motion stands it; a mirrored one is its own part, its reflection in its solid and its
 /// placement proper; any other is written where it stands, and used at the root's axes. Each part
 /// built is given to `built`, as the world has it, and coloured `colour` of the first object it is
-/// built for (by its solid's index; the objects of one part are one colour). A refusal says which
+/// built for (by its solid's index); a gear that only says another
+/// (`Sketch::copied`) and is coloured apart from it is a part of its own, the one build written in each. A refusal says which
 /// solid's build refused.
 pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Tolerance>,colour: &dyn Fn(usize) -> Option<[f64;3]>,
     say: &Say,built: &mut dyn FnMut(usize,&Exact)) -> Result<super::step::Assembly,(usize,ExportRefusal)> {
@@ -556,6 +557,14 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         Some(r) => carried[reps.iter().position(|&x| x == Some(r)).unwrap_or(k)].0,
         None => carried[k].0,
     };
+    // the colour each object is written in: that of the first object which is the same part to a
+    // drawing — a placement or an unmirrored instance of one binding, and not a gear that only
+    // says another (`Sketch::copied`), which a drawing may colour apart
+    let stated: Vec<(usize,bool)> = objects.iter().map(|&i| {
+        let i = cad::placed(sk,i).ok().flatten().map_or(i,|(inner,_)| inner);
+        sk.bound_where(i,true).map_or((i,false),|b| (b.rep,b.mirror.is_some()))
+    }).collect();
+    let colour_of = |k: usize| colour(objects[stated.iter().position(|s| *s == stated[k]).unwrap_or(k)]);
     // what the source calls each solid, as a reader writes it (`p[0].body`, a ring's copy)
     let named = |i: usize| sk.solid_name(i);
     let mut products = vec![Product {name:name.to_string(),solid:None,colour:None}];
@@ -576,19 +585,28 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
         }
     }
     // then the parts, each built once, and each object a use of its part in its group
-    let mut parts: std::collections::BTreeMap<usize,usize> = Default::default();
+    let mut parts: std::collections::BTreeMap<(usize,Option<[u64;3]>),usize> = Default::default();
+    let mut first: std::collections::BTreeMap<usize,usize> = Default::default();
     for (k,&i) in objects.iter().enumerate() {
         let source = source(k);
-        let part = match parts.get(&source) {
+        let colour = colour_of(k);
+        let key = (source,colour.map(|c| c.map(f64::to_bits)));
+        let part = match parts.get(&key) {
             Some(&p) => p,
             None => {
-                let x = part(sk,source,tolerance,say).map_err(|e| (source,e))?;
-                built(source,&x);
                 // about its instance's frame where it has one, and named for the first object it
                 // is, which the file holds where the source may not
-                let solid = match frame(source) { Some(f) => x.solid.moved(&f.unplacing()),None => x.solid };
-                products.push(Product {name:named(i),solid:Some(solid),colour:colour(i)});
-                parts.insert(source,products.len()-1);
+                let solid = match first.get(&source) {
+                    Some(&p) => products[p].solid.clone(),
+                    None => {
+                        let x = part(sk,source,tolerance,say).map_err(|e| (source,e))?;
+                        built(source,&x);
+                        first.insert(source,products.len());
+                        Some(match frame(source) { Some(f) => x.solid.moved(&f.unplacing()),None => x.solid })
+                    }
+                };
+                products.push(Product {name:named(i),solid,colour});
+                parts.insert(key,products.len()-1);
                 products.len()-1
             }
         };

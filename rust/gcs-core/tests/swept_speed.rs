@@ -371,6 +371,21 @@ fn gears_that_only_say_one_gear_are_one_build() {
     }
     let colours = gcs_core::colours::palette(sk);
     assert!(shown.iter().all(|i| colours[i] == colours[&shown[0]]));
+    // a colour the drawing states of one gear is that gear's: its build is shared, and in the
+    // assembly it is a part of its own, the same solid in the other colour
+    let model = gcs_core::drawing::Model { sketch: sk, names: &e.map };
+    let red = gcs_core::drawing::colours("model m from \"m.sv\"\nstyle m.second { fill: #ff0000 }\n", "m.svd", "m.sv", model,
+        &mut |path, _| Some(Ok((path.to_string(), String::new())))).unwrap();
+    assert_eq!(red, [(at("second"), [0xff, 0, 0])].into());
+    let mut builds = 0;
+    let of = |i: usize| red.get(&i).or(colours.get(&i)).map(|&c| gcs_core::colours::unit(c));
+    let a = export::assembly(sk, &shown, "gears", None, &of, &say, &mut |_, _| builds += 1).map_err(|(_, r)| r.message).unwrap();
+    assert_eq!(builds, 1);
+    let parts: Vec<_> = a.products.iter().filter(|p| p.solid.is_some()).collect();
+    assert_eq!(parts.iter().map(|p| (p.name.as_str(), p.colour)).collect::<Vec<_>>(),
+        [("first", of(at("first"))), ("second", Some([1., 0., 0.]))]);
+    assert_eq!(parts[0].solid.as_ref().unwrap().bounds(), parts[1].solid.as_ref().unwrap().bounds());
+    export::assembly_step(&a, "gears", None, &say).unwrap();
 }
 
 /// **A swept gear's faces mesh along their rulings** (`brep::mesh`): a surface straight along a
