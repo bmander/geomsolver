@@ -1508,6 +1508,51 @@ fn a_root_beside_a_tangent_seam_is_rolled_over_it() {
     }
 }
 
+/// A plate 60 square and 20 thick, its edge at `x = 30` rounded to 5, of one block or of two flush
+/// along `y = part`; a boss of 8 at `(x, 0)` on it (`union`), or its hole (`cut`), and `rest`.
+fn plate_in_pieces(part: Option<f64>, x: f64, word: &str, rest: &str) -> String {
+    let block = |n: &str, y0: f64, y1: f64| {
+        let corners = [(-30.0, y0), (30.0, y0), (30.0, y1), (-30.0, y1)];
+        let points: String = (0..4).map(|i| format!("  {n}{i} := point\n  fix(({}, {})) {n}{i}\n", corners[i].0, corners[i].1)).collect();
+        let sides: String = (0..4).map(|i| format!("  {n}s{i} := line({n}{i}, {n}{})\n", (i + 1) % 4)).collect();
+        format!("{points}{sides}  {n}f := face({n}s0, {n}s1, {n}s2, {n}s3)\n")
+    };
+    let (faces, solids) = match part {
+        None => (block("b", -30.0, 30.0), "p0 := solid(ba)\n".to_string()),
+        Some(y) => (block("b", -30.0, y) + &block("c", y, 30.0), "ca := solid(std.solids.Prism(cf, from: 0mm, to: 20mm))\n\
+            p0 := solid(ba)\nca union p0\nrc := p0.ca.near round(r: 5mm) p0.ca.cs1\n".to_string()),
+    };
+    format!("unit mm\nuse std\nuse std.solids\nuse std.solids (cut, union)\nuse std.rounds (round)\nin std.top {{\n{faces}  kc := point\n  \
+             fix(({x}, 0)) kc\n  kk := circle(center: kc) hint(r: 8)\n  radius(8mm) kk\n  kf := face(kk)\n}}\n\
+             ba := solid(std.solids.Prism(bf, from: 0mm, to: 20mm))\nbo := solid(std.solids.Prism(kf, from: 10mm, to: 35mm))\n{solids}\
+             ra := p0.ba.near round(r: 5mm) p0.ba.bs1\npart := solid(p0)\nbo {word} part\n{rest}")
+}
+
+/// **A round on a side in pieces of one surface is the round on the side whole** (#948): the foot of a
+/// boss and the mouth of its hole on a plate of two blocks flush, the line between them through the
+/// boss's middle and off it. Clear of the plate's rounded edge, its side against the seam into that
+/// round and a tenth past it, where the ball touches the other block's round and its crease does not.
+/// The crease is in runs parted by the line; each was refused beside the seam ("a circle along a seam
+/// no circle"). Held to the plate of one block, whose own gates are the ball's sections.
+#[test]
+fn a_round_on_a_side_in_pieces_of_one_surface_is_the_round_on_it_whole() {
+    let round = "part.bo round(r: 2mm) part.p0\n";
+    for word in ["union", "cut"] {
+        for x in [0.0, 17.0, 17.1] {
+            let of = |part: Option<f64>| {
+                let v = |rest: &str| props::volume(&exported(&solved(&plate_in_pieces(part, x, word, rest)), "part"));
+                (v(round) - v("")).abs()
+            };
+            let want = of(None);
+            for part in [0.0, 3.0] {
+                let got = of(Some(part));
+                assert!(want > 1.0 && (got - want).abs() < 1e-5 * want, "{word} at {x}, parted at {part}: its round is {got}, the whole's {want}");
+                agrees_with_field(&solved(&plate_in_pieces(Some(part), x, word, round)), "part", 0.02);
+            }
+        }
+    }
+}
+
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's
 /// root, rolled along its traced run, touches the boss's own wall along a curve, and the convex
 /// rounds read after it meet that fitted canal there tangent. The meeting, once too ill-conditioned

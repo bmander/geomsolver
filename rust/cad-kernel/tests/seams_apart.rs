@@ -291,6 +291,52 @@ fn a_closed_crease_beside_a_seam_it_does_not_cross_is_rounded_on_the_faces_its_b
     }
 }
 
+/// **A crease on a side in pieces of one surface is rolled as on the side whole** (#948): the slab
+/// parted across `x` in two at `y = part`, each half's top and round its own faces, a post's foot and
+/// its hole's mouth on both. A line drawn over the top through the post parts its crease in two runs,
+/// and past the seam the ball touches the other half's round where its crease does not reach it (the
+/// post at 17.1, parted at 3): that round was read as coming back over the line it was entered by,
+/// 1.3 off it. Each is the one ball rolled round, asked of the recipe as a run of a whole crease.
+#[test]
+fn a_crease_on_a_side_in_pieces_of_one_surface_is_rolled_as_on_the_side_whole() {
+    use cad_kernel::recipe::plan::{Mode,Plan};
+    use cad_kernel::recipe::{Body,Given,Lowered,Named,Node,Recipe,Rolled,Whole};
+    for wall in [false,true] {
+        let body = beside_a_round(wall);
+        let touch = if wall { 7. } else { 17. };
+        for part in [0.,3.] {
+            let half = |y0: f64,y1: f64| combined(&body,&cad_kernel::build::block([-40.,y0,-10.],[40.,y1,60.]).unwrap(),Op::Common,0.).unwrap();
+            let parted = named(combined(&named(half(-40.,part)),&named(half(part,40.)),Op::Union,0.).unwrap());
+            assert!((volume(&parted)-volume(&body)).abs() < 1e-9*volume(&body));
+            // apart from the kernel: the top is two faces of its plane
+            let tops = parted.faces().iter().filter(|f| matches!(f.surface,cad_kernel::geom::Surface::Plane(fr)
+                if (fr.o[2]-20.).abs() < 1e-9 && fr.z[2].abs() > 1.-1e-12)).count();
+            assert_eq!(tops,2);
+            for (op,out) in [(Op::Union,1.),(Op::Cut,-1.)] {
+                for d in [-1.,0.,0.1,0.5] {
+                    let x: f64 = touch+d;
+                    let said = format!("{op:?} at {x}, parted at {part}, a wall {wall}");
+                    let foot = if out > 0. { 10. } else { 5. };
+                    let post = prism(&disc([x,0.,foot],[0.,0.,1.],8.),0.,35.).unwrap();
+                    let whole = named(combined(&parted,&post,op,0.).unwrap());
+                    let run = Rolled {at:[x-8.,0.,20.],radius:2.,flat:None,cuts:Vec::new(),kept:Vec::new(),wedge:Vec::new(),beside:false,
+                        whole:Some(Whole {within:[[-100.;3],[100.;3]],cuts:Vec::new()})};
+                    let lowered = Lowered {pieces:Vec::new(),corners:Vec::new(),rolled:vec![run],joins:Vec::new(),gaps:Vec::new(),
+                        stratum:Some(Body {stock:0,..Body::default()}),beyond:Vec::new()};
+                    let recipe = Recipe {root:1,nodes:vec![
+                        Named {id:0,name:"body".into(),said:None,node:Node::Given(Given::of(std::sync::Arc::new(whole.clone())))},
+                        Named {id:1,name:"round".into(),said:None,node:Node::Lowered(lowered)}]};
+                    let piece = Plan::new(&recipe,Mode::Plain).unnamed().built().unwrap_or_else(|e| panic!("{said}: {e}"));
+                    let rounded = combined(&whole,&piece,op,0.).unwrap_or_else(|e| panic!("{said}: {e}"));
+                    rounded.check(1e-6).unwrap();
+                    let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_beside(x,wall,out));
+                    assert!((got-want).abs() < 1e-5*want,"{said}: its round is {got}, the ball's sections {want}");
+                }
+            }
+        }
+    }
+}
+
 /// The area the ball leaves between the boss and what it rests on, `q` (off the boss's axis, along
 /// the wall), its centre at `c`: about the centre, from the crease round to `q`.
 fn section(c: [f64;2],q: f64) -> f64 {
