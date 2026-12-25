@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A ball rolled along a whole crease reads a side in pieces of one plane as one
+  face: a boss's foot, or a hole's mouth, over the line between two flush blocks
+  beside a rounded edge is built, where it was refused.
+
 ## [0.43.0] - 2026-12-25
 
 - A STEP file's part carries curves beside its solid, a score or a bend

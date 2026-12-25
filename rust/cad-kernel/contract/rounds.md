@@ -535,7 +535,7 @@ a bore in the drum's side (its wall going round, `filled`'s loop no hole told of
 before. Gate: `rolled_on_seams::a_drums_rim_rolled_over_a_hole_in_its_top_is_the_rim_rounded_and_then_bored`.
 
 **Not built this way:** a crease that comes to nothing, one that touches one seam and crosses
-another, a side in pieces of one surface, a contact crossing a seam past an end's
+another, a side in pieces of one curved surface (of one plane, below), a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before. A contact that only touches
 a seam is rolled, and the Boolean joining its piece refuses the tangency it leaves there.
 
@@ -606,6 +606,25 @@ from the side's rim tangent to the crease at the seam — and read as a seam the
 the crease ran along it and was refused. The gate is a pocket cut with sharp corners in a plate and
 each corner filled again by what lies between the sharp corner and the round one: its top rim
 rolled round the loop takes as much as it takes from the pocket cut whole, to 1e-9.
+
+**Pieces on one plane are made one face before a whole crease is read** (#948,
+`fillet::smooth::one_faced`): a plate of two blocks flush, a boss's foot or its hole's mouth over the
+line between them. The line parts nothing, but the crease was in two runs at it, and the ball's
+contact ran along pieces of one plane. The faces meeting edge to edge on one plane are joined
+(`boolean::planes_joined`) and the edges parted there joined end to end, for the ball alone: the body
+keeps its faces. Where the joined outline passes a vertex twice (the hole's circle touching the
+plate's edge) it is walked round the vertex as the faces' own loops pass it, where `planes_joined`
+refused.
+
+**A contact run off its face beside the crease comes back over the seam it left by, or is walked
+apart** (`smooth::rolled_along`): one that goes on from the face beyond into a third (the plate's
+edge round in two pieces, the ball passing from the one the crease meets into the other and from it
+onto the top) read as back where the reading's side turned over, 1.3 off the seam, and the piece had
+a corner there on no curve of it: the Booleans refused it ("a cylinder's pieces end nowhere").
+
+Gate: `seams_apart::a_crease_on_a_side_in_pieces_of_one_surface_is_rolled_as_on_the_side_whole`
+(feet and mouths beside an edge's round and a wall's foot, the line through the post's middle and off
+it, to 1e-5 of the ball's sections).
 
 ## A run that ends on a face no closed form bounds is cut off by the face's own sheet, or past it where it has none
 

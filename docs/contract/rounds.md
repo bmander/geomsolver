@@ -640,7 +640,11 @@ cuts off at both its ends, going on across no seam (the kernel's `fillet::rolls_
 it at a few degrees, the run is the whole of its canal, carried on past each end.  And so one that
 ends nowhere and crosses no seam, whose ball runs off its face across one (the kernel's
 `fillet::rolls_over`): a boss's foot beside a plate's rounded edge, or touching its seam
-(`round_lowering::a_root_beside_a_tangent_seam_is_rolled_over_it`, to 1e-5 of the root).  **Asked for
+(`round_lowering::a_root_beside_a_tangent_seam_is_rolled_over_it`, to 1e-5 of the root).  So too
+where a line parting a side into pieces of one plane parts the crease in runs (a boss on a plate of two
+flush blocks): the kernel reads the pieces as one face, each run is its stretch of the one crease, cut
+at the line, and a run is asked whether the crease goes on past the line though no seam lies there
+(`round_lowering::a_round_on_a_side_in_pieces_of_one_surface_is_the_round_on_it_whole`).  **Asked for
 whole, a run whose own piece is refused is the kernel's rolled ball** where a face of it goes on
 tangent into another nearer the edge than the ball touches it (a roof's underside between its rim
 and the eaves' round: the ball goes on over the round, `brep::fillet::overrun`), or where a

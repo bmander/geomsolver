@@ -503,8 +503,8 @@ pub fn glued(a: &Brep,b: &Brep,tol: f64) -> Option<Brep> {
 /// where two faces of `b` lie on one plane with their material the same side and share an edge,
 /// the edge goes and their loops are walked as one face's — the first's surface, each other's
 /// uses read onto it, the outer loop first.  Edges and vertices left bounding nothing stay for
-/// `Brep::compacted`.  A vertex the joined loops leave by more than one use is refused: no walk
-/// round the face is one there.
+/// `Brep::compacted`.  Where the outline passes a vertex twice it is walked as the faces' own loops
+/// pass it, round the vertex from one edge left to the next across the edges gone.
 pub(crate) fn planes_joined(b: &Brep,tol: Tol) -> Result<Brep,KernelError> {
     let n = b.faces().len();
     let outward = |f: &Face| -> Option<V> {
@@ -536,40 +536,45 @@ pub(crate) fn planes_joined(b: &Brep,tol: Tol) -> Result<Brep,KernelError> {
     for i in 0..n { let r = root(&mut of,i); groups.entry(r).or_default().push(i); }
     let mut out = b.clone().edit();
     let mut gone = vec![false;n];
+    let all = b.uses();
     for (&host,group) in groups.iter().filter(|(_,g)| g.len() > 1) {
         let surface = b.faces()[host].surface.clone();
-        let mut uses: Vec<Coedge> = Vec::new();
-        for &fi in group {
-            for c in b.faces()[fi].loops.iter().flatten().filter(|c| !inside[c.edge.index()]) {
-                let mut c = c.clone();
-                if fi != host {
-                    // read onto the first face's plane: its parameters are another frame's
-                    let e = &b.edges()[c.edge.index()];
-                    let at = |t: f64| surface.inverse(e.point(t,b.vertices()));
-                    c.pcurve = Pcurve::Inverse {a:at(e.t[0]),b:at(e.t[1])};
-                }
-                uses.push(c);
+        // the uses left, each by its face, loop and place there
+        let left: Vec<(usize,usize,usize)> = group.iter().flat_map(|&fi| b.faces()[fi].loops.iter().enumerate()
+            .flat_map(move |(l,lp)| (0..lp.len()).map(move |k| (fi,l,k)))).filter(|&(f,l,k)| !inside[b.faces()[f].loops[l][k].edge.index()]).collect();
+        for &fi in group { gone[fi] = fi != host; }
+        let read = |(f,l,k): (usize,usize,usize)| {
+            let mut c = b.faces()[f].loops[l][k].clone();
+            if f != host {
+                // read onto the first face's plane: its parameters are another frame's
+                let e = &b.edges()[c.edge.index()];
+                let at = |t: f64| surface.inverse(e.point(t,b.vertices()));
+                c.pcurve = Pcurve::Inverse {a:at(e.t[0]),b:at(e.t[1])};
             }
-            if fi != host { gone[fi] = true; }
-        }
-        // each use followed by the one leaving the vertex it reaches
-        let mut leaving: BTreeMap<VertexId,usize> = BTreeMap::new();
-        for (k,c) in uses.iter().enumerate() {
-            if leaving.insert(b.ends(c)[0],k).is_some() {
-                return Err(KernelError::failed(format!("faces joined on one plane ({}) pass a vertex twice",b.faces()[host].name)))
+            c
+        };
+        // each use followed by the next of its own loop, and across each edge gone by the next of the
+        // loop on its other side: round the vertex to the first edge left, so a vertex the outline
+        // passes twice is passed as the faces' own loops pass it
+        let after = |(f,l,k): (usize,usize,usize)| (f,l,(k+1)%b.faces()[f].loops[l].len());
+        let followed = |u: (usize,usize,usize)| {
+            let mut n = after(u);
+            loop {
+                let e = b.faces()[n.0].loops[n.1][n.2].edge;
+                if !inside[e.index()] { return n }
+                let across = all[e.index()].iter().find(|x| (x.face.index(),x.lp,x.at) != n).expect("an edge of two uses");
+                n = after((across.face.index(),across.lp,across.at));
             }
-        }
-        let mut walked = vec![false;uses.len()];
+        };
+        let mut walked: std::collections::BTreeSet<(usize,usize,usize)> = std::collections::BTreeSet::new();
         let mut loops = Vec::new();
-        for k0 in 0..uses.len() {
+        for &first in &left {
             let mut l = Vec::new();
-            let mut k = k0;
-            while !walked[k] {
-                walked[k] = true;
-                l.push(uses[k].clone());
-                k = *leaving.get(&b.ends(&uses[k])[1]).ok_or_else(|| KernelError::failed("faces joined on one plane leave a loop open"))?;
+            let mut u = first;
+            while walked.insert(u) {
+                l.push(read(u));
+                u = followed(u);
             }
-            if k != k0 && !l.is_empty() { return Err(KernelError::failed("faces joined on one plane leave a loop open")) }
             if !l.is_empty() { loops.push(l); }
         }
         let face = Face {loops:Vec::new(),..b.faces()[host].clone()};
