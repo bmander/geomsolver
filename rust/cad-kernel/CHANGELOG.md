@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A plane a hair off a cylinder's axis (1e-11 to 1e-9) meets it in two lines
+  leaning as it does: read as an ellipse thousands of kilometres long and more, the cut
+  was refused, or beside a touch a few millionths of its volume out.
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.

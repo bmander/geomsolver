@@ -3365,18 +3365,32 @@ fn plane_cylinder(n: V,h: f64,c: &Frame,r: f64,tol: Tol) -> Vec<Curve> {
     let cos = dot(n,c.z);
     // (or so near it that the ellipse is longer than any vertex may stand (`part::FARTHEST`): its
     // parameter read a point of it to no nearer than millimetres, and its start, laid where no edge
-    // crossed it, was a vertex 6e13 off, #3DBenchy's rim cut at 1.3e-12 of its sheer's axis. The
-    // lines stand off it by that slope over the part, thousandths of the tolerance)
-    if cos.abs() <= part::PARALLEL || r/cos.abs() > part::FARTHEST {
-        let dist = h-dot(n,c.o);
-        let foot = add(c.o,scale(n,dist));
+    // crossed it, was a vertex 6e13 off, #3DBenchy's rim cut at 1.3e-12 of its sheer's axis)
+    let along = cos.abs() <= part::PARALLEL || r/cos.abs() > part::FARTHEST;
+    // (or so long that its parameter reads a point of it to no nearer than the tolerance, #948)
+    if along || f64::EPSILON*r/cos.abs() > tol.length() {
+        let across = norm(cross(c.z,n));
+        let dist = (h-dot(n,c.o))/across;
+        let e = scale(sub(n,scale(c.z,cos)),1./across);
+        let foot = add(c.o,scale(e,dist));
         let w = unit(cross(c.z,n));
         // (touching: by the gap, as for two cylinders)
-        return match plane2::chord(dist,r,plane2::Touch::Gap(tol.on_curve())) {
-            plane2::Chord::Miss => vec![],
-            plane2::Chord::Touch => vec![Curve::Line {p:foot,d:c.z}],
-            plane2::Chord::Cross(half) =>
-                vec![Curve::Line {p:add(foot,scale(w,half)),d:c.z},Curve::Line {p:sub(foot,scale(w,half)),d:c.z}],
+        match plane2::chord(dist,r,plane2::Touch::Gap(tol.on_curve())) {
+            plane2::Chord::Miss if along => return vec![],
+            plane2::Chord::Touch if along => return vec![Curve::Line {p:foot,d:c.z}],
+            // each line leaning as the plane does and round the cylinder as the chord's end goes:
+            // the ellipse's tangent, off it by the square of what the plane leans over the part,
+            // which `tol` says the size of (`geom::tolerance`)
+            plane2::Chord::Cross(half) => {
+                let slope = cos/across;
+                let over = slope*tol.length()/part::PART;
+                if along || over*over*r*r/(2.*half.powi(3)) <= 1e-3*tol.length() {
+                    let line = |s: f64| Curve::Line {p:add(foot,scale(w,s*half)),
+                        d:unit(add(c.z,add(scale(e,-slope),scale(w,s*slope*dist/half))))};
+                    return vec![line(1.),line(-1.)]
+                }
+            }
+            _ => {}
         }
     }
     let centre = add(c.o,scale(c.z,(h-dot(n,c.o))/cos));

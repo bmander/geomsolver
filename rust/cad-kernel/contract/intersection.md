@@ -592,13 +592,19 @@ hole next to it (a turned rim's chamfer from 32 out,
 
 ## A plane a hair off a cylinder's axis meets it in two lines
 
-**Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`.
+**Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`,
+`meeting::a_cylinder_cut_a_hair_off_its_axis_is_the_leaning_segments_volume`.
 
-**A plane parallel to a cylinder's axis, or leaning so little that their ellipse is longer than any
-vertex may stand (`part::FARTHEST`), meets it in two lines** (`ssi`'s `plane_cylinder`), as far off
-the ellipse over a part as that lean is, thousandths of the tolerance. Over the bar for parallel by a
-third, the 3DBenchy's rim cut along its sheer's cylinder was an ellipse 6e13 long, a point of it
-read to no nearer than millimetres, and a vertex laid at its start.
+**A plane parallel to a cylinder's axis, or leaning so little that a point of their ellipse is read
+to no nearer than the tolerance, its parameter's rounding times its length, meets it in two lines**
+(`ssi`'s `plane_cylinder`). Each leans as the plane does and goes round the cylinder as the chord's
+end goes, the ellipse's tangent: off it by the square of what the plane leans over the part, a
+thousandth of the tolerance at most, else (beside a touch, where the chord's ends run fast) the
+ellipse stays. Over the bar for parallel by a third, the 3DBenchy's rim cut along its sheer's
+cylinder was an ellipse 6e13 long, a point of it read to no nearer than millimetres, and a vertex
+laid at its start. Read as lines only where the
+ellipse was longer than any vertex may stand, a rod cut 1e-11 to 1e-9 off its axis was refused, and
+beside a touch cut 2e-5 out of its volume unsaid (#948, a round's end read off a fitted spine).
 
 ## A wall touches a plane or another wall at the reach an edge lies on it at
 
