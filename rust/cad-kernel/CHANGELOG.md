@@ -35,6 +35,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   refused as soon as a body was made of it ("off it, at 1/8 of its
   degenerate"). One standing farther off than the file's stated uncertainty
   is refused as it is read.
+- A point near an edge that bends one way and then the other is placed on
+  its right side: a bar sawn aslant read points up to 0.03 of its radius
+  inside it as outside, and a ball smaller than that, standing there, was
+  left out of a cut or counted over in a union, with no refusal. So in every
+  release before this one.
 - A STEP file's edge along a closed spline whose vertices stand either side
   of the point the spline closes at, or both a hair before it, is read as
   the stretch through that point: it was refused as running against its
@@ -397,11 +402,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A ball rolls against a lip's line past the lip's end only from there to the
   end of the run: elsewhere the line crossed a run far from the edge, and the
   round there was built up to a quarter too small, in silence, or refused.
-- A point near an edge that bends one way and then the other is placed on
-  its right side: a bar sawn aslant read points up to 0.03 of its radius
-  inside it as outside, and a ball smaller than that, standing there, was
-  left out of a cut or counted over in a union, with no refusal. So in every
-  release before this one.
 
 ## [0.42.2] - 2026-12-22
 
