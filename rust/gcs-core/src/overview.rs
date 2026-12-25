@@ -180,6 +180,10 @@ pub enum Part {
     /// A plane's own x and y at its origin — which way the view's coordinates run, which is the
     /// one thing a pane alone cannot say.
     Axis,
+    /// A set, drawn from a point on it (`set_trace`, #106): no entity's.
+    Set,
+    /// A set that is a surface, meshed from a point on it (`set_trace::meshed`, #106): no entity's.
+    Surface,
     /// The object itself: its edges, reconstructed from the views or read off the term.
     Solid,
     /// **A face of the solid**, filled — what "show solid" asks for.  Back-facing surfaces are
@@ -194,6 +198,8 @@ impl Part {
             Part::Drawn => "drawn",
             Part::Face => "face",
             Part::Axis => "axis",
+            Part::Set => "set",
+            Part::Surface => "surface",
             Part::Solid => "solid",
             Part::Shell => "shell",
         }
@@ -364,13 +370,23 @@ pub fn scene(sk: &Sketch, unit: f64, az: f64, el: f64) -> Scene {
     scene_with(sk, unit, az, el, false)
 }
 
-/// One polyline of the scene **in space**, before any projection.
+/// One polyline of the scene **in space**, before any projection — or a surface's mesh.
 #[derive(Clone, Debug)]
 pub struct Item3 {
     pub of: Option<EntRef>,
     pub in_plane: Option<EntRef>,
     pub what: Part,
     pub pts: Vec<[f64; 3]>,
+    /// Of a surface, whose corners `pts` are: the normal at each, and its triangles.
+    pub mesh: Option<(Vec<[f64; 3]>, Vec<[u32; 3]>)>,
+    /// Of a set, which use of one it is drawn from (`Sketch::set_uses`).
+    pub set: Option<usize>,
+}
+
+impl Item3 {
+    fn line(of: Option<EntRef>, in_plane: Option<EntRef>, what: Part, pts: Vec<[f64; 3]>) -> Item3 {
+        Item3 { of, in_plane, what, pts, mesh: None, set: None }
+    }
 }
 
 /// How many spans a curve traced in space is first cut into, and how many times a span is halved
@@ -478,9 +494,9 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
         let of = Some(EntRef::frame(i));
         let basis = sk.basis(i);
         let rect = pane(sk, i, &views, &places, &rule);
-        items.push(Item3 { of, in_plane: of, what: Part::Face, pts: face(&basis, rect) });
+        items.push(Item3::line(of, of, Part::Face, face(&basis, rect)));
         for arm in axes(&basis, rect) {
-            items.push(Item3 { of, in_plane: of, what: Part::Axis, pts: arm.to_vec() });
+            items.push(Item3::line(of, of, Part::Axis, arm.to_vec()));
         }
     }
     // the axes already drawn, each as its line: a later one lying on one of them is not drawn again
@@ -512,12 +528,12 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
                 continue;
             }
             lines.push((foot, d));
-            items.push(Item3 { of: Some(e), in_plane: None, what: Part::Drawn, pts: vec![tail, tip] });
+            items.push(Item3::line(Some(e), None, Part::Drawn, vec![tail, tip]));
             let u = across(d).0;
             let head = reach * 0.04;
             for sgn in [1.0, -1.0] {
                 let back = add(tip, add(scale(d, -head), scale(u, sgn * head * 0.5)));
-                items.push(Item3 { of: Some(e), in_plane: None, what: Part::Drawn, pts: vec![tip, back] });
+                items.push(Item3::line(Some(e), None, Part::Drawn, vec![tip, back]));
             }
             continue;
         }
@@ -526,19 +542,14 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
         if e.kind == EntKind::Line {
             let l = &sk.lines[e.i()];
             let end = |q: u32| sk.world_point(q as usize);
-            items.push(Item3 {
-                of: Some(e),
-                in_plane,
-                what: Part::Drawn,
-                pts: vec![end(l.p1), end(l.p2)],
-            });
+            items.push(Item3::line(Some(e), in_plane, Part::Drawn, vec![end(l.p1), end(l.p2)]));
             continue;
         }
         // a point in space traced over a parameter stands in space, in no view (#398 F)
         if e.kind == EntKind::Curve {
             let pts = sk.followed_world(e.i());
             if pts.len() >= 2 {
-                items.push(Item3 { of: Some(e), in_plane: None, what: Part::Drawn, pts });
+                items.push(Item3::line(Some(e), None, Part::Drawn, pts));
                 continue;
             }
         }
@@ -546,12 +557,8 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
             if poly.len() < 2 {
                 continue;
             }
-            items.push(Item3 {
-                of: Some(e),
-                in_plane,
-                what: Part::Drawn,
-                pts: poly.into_iter().map(|p| sk.world_in(plane, p)).collect(),
-            });
+            let pts = poly.into_iter().map(|p| sk.world_in(plane, p)).collect();
+            items.push(Item3::line(Some(e), in_plane, Part::Drawn, pts));
         }
     }
     // a curve traced in space — a spline over points in space among them (#363) — stands in
@@ -561,8 +568,19 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
             let e = EntRef::new(EntKind::Traced, i);
             let pts = traced_polyline(sk, i, unit);
             if pts.len() >= 2 {
-                items.push(Item3 { of: Some(e), in_plane: None, what: Part::Drawn, pts });
+                items.push(Item3::line(Some(e), None, Part::Drawn, pts));
             }
+        }
+    }
+    if datums {
+        for (i, plane, pts) in sets(sk) {
+            let line = Item3::line(None, plane.map(EntRef::frame), Part::Set, pts);
+            items.push(Item3 { set: Some(i), ..line });
+        }
+        for (i, sheet) in surfaces(sk) {
+            let (pts, mesh) = (sheet.pts.clone(), Some((sheet.normals.clone(), sheet.tris.clone())));
+            let (what, set) = (Part::Surface, Some(i));
+            items.push(Item3 { of: None, in_plane: None, what, pts, mesh, set });
         }
     }
     // **the object's creases, and none of its silhouettes.**  A silhouette is a fact about a
@@ -579,7 +597,7 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
             if e.smooth {
                 continue;
             }
-            items.push(Item3 { of: None, in_plane: None, what: Part::Solid, pts: vec![e.a, e.b] });
+            items.push(Item3::line(None, None, Part::Solid, vec![e.a, e.b]));
         }
     }
     items
@@ -655,6 +673,36 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
                 shade: None,
             });
         }
+    }
+    for (_, plane, pts) in sets(sk) {
+        items.push(Item {
+            of: None,
+            in_plane: plane.map(EntRef::frame),
+            what: Part::Set,
+            pts: pts.into_iter().map(&flat).collect(),
+            shade: None,
+        });
+    }
+    // a surface a set is, far first and lit from either side, since both of it are seen
+    for (_, sheet) in surfaces(sk).iter().filter(|_| shaded) {
+        let seen = eye(az, el);
+        let dir = crate::plane::cross(seen.0, seen.1);
+        let depth = |t: &[u32; 3]| -> f64 {
+            t.iter().map(|&i| crate::plane::dot(sheet.pts[i as usize], dir)).sum()
+        };
+        let mut tris = sheet.tris.clone();
+        tris.sort_by(|a, b| depth(a).total_cmp(&depth(b)));
+        items.extend(tris.iter().map(|t| {
+            let n = sheet.normals[t[0] as usize];
+            let n = if crate::plane::dot(n, dir) < 0.0 { n.map(|x| -x) } else { n };
+            Item {
+                of: None,
+                in_plane: None,
+                what: Part::Surface,
+                pts: t.iter().map(|&i| flat(sheet.pts[i as usize])).collect(),
+                shade: Some(lambert(n, &seen)),
+            }
+        }));
     }
     // **and the object itself.**  Where the document *has* a solid, that is the object and there
     // is nothing to reconstruct: its edges are the term's own, classified against the orbit's eye
@@ -769,6 +817,49 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
         }
     }
     finish(items)
+}
+
+/// **The sets a drawing puts points on** (§6.21, #106): each curve traced from a point on it that
+/// is shown, in space, by the use it is traced from, with the plane it is drawn in; one that is no
+/// curve is not drawn (`report::set_texts` says why).
+pub fn sets(sk: &Sketch) -> Vec<(usize, Option<usize>, Vec<[f64; 3]>)> {
+    crate::set_trace::pieces(sk).into_iter().filter_map(|(i, piece)| {
+        let p = sk.set_uses[i].point as usize;
+        let piece = piece.as_ref().as_ref().ok()?;
+        (piece.pts.len() >= 2 && sk.shown(EntRef::point(p)))
+            .then(|| (i, sk.plane_of(p), piece.pts.clone()))
+    }).collect()
+}
+
+/// The name a set in use `u` has in the document: `k` for `k` and for `boundary(k)`.  `None` for one
+/// with none.
+pub fn set_name(u: &crate::model::SetUse) -> Option<&str> {
+    let mut name = u.set.as_str();
+    while let Some(of) = name.strip_prefix("boundary(").and_then(|n| n.strip_suffix(')')) {
+        name = of;
+    }
+    (!u.unnamed).then_some(name)
+}
+
+/// **The surfaces a drawing puts points on** (§6.21, #106), each meshed from a point on it that is
+/// shown, by the use it is meshed from.
+pub fn surfaces(sk: &Sketch) -> Vec<(usize, crate::set_trace::Sheet)> {
+    crate::set_trace::sheets(sk).into_iter().filter_map(|(i, sheet)| {
+        let shown = sk.shown(EntRef::point(sk.set_uses[i].point as usize));
+        sheet.as_ref().as_ref().ok().filter(|_| shown).map(|s| (i, s.clone()))
+    }).collect()
+}
+
+/// The sets of `sets` whose point is drawn in a plane, or on the page, as that plane's own
+/// coordinates — where the sheet draws what is in it.
+pub fn sets_drawn(sk: &Sketch) -> Vec<Vec<(f64, f64)>> {
+    crate::set_trace::pieces(sk).into_iter().filter_map(|(i, piece)| {
+        let p = sk.set_uses[i].point as usize;
+        let piece = piece.as_ref().as_ref().ok().filter(|_| sk.points[p].z.is_none())?;
+        let basis = sk.plane_of(p).map_or_else(Basis::page, |f| sk.basis(f));
+        sk.shown(EntRef::point(p))
+            .then(|| piece.pts.iter().map(|&w| basis.view_coords(w)).collect())
+    }).collect()
 }
 
 fn finish(items: Vec<Item>) -> Scene {

@@ -42,6 +42,7 @@ crate::record!(Component { name, formals, body, span, module, set, symmetric, nu
 crate::record!(SetLit { bound, body, span });
 crate::record!(SetDecl { name, lit });
 crate::record!(Along { point, toward, key, made });
+crate::record!(Used { key, set, unnamed, point, beside });
 crate::choice!(AlongBy { Line(a0), Chart(a0) });
 crate::record!(WordDef { word, fixity, operands, types, params, body, span, module });
 crate::record!(Worded { word, ops, args, sets, through, span });
@@ -130,7 +131,7 @@ crate::choice!(Normal { Axis(a0), Seed(a0) });
 crate::record!(KidSeed { v, text, spans, span, axis, dir });
 crate::record!(DirRef { what, about, turn });
 crate::record!(AtRef { what, bearing, toward, along, by, turn, x, y, z });
-crate::record!(Relation { form, place, place_span, claim, witness, class, class_span, word, along, space,
+crate::record!(Relation { form, place, place_span, claim, witness, class, class_span, word, along, used, space,
     initially, within, name });
 crate::choice!(RelationForm { Written(a0), Canonical { kind, args, bound } });
 crate::choice!(Arg { Ref(a0), Num(a0), Int(a0), Bool(a0), Word(a0), Dim { text, span }, Seed { value, pinned

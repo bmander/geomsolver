@@ -36,6 +36,9 @@ pub(super) fn word_operand(i: usize) -> String {
     format!("#word.{i}")
 }
 
+/// The point a set's use puts on it, read by the relations its application made.
+pub(super) const ON_SET: &str = "#on";
+
 /// One of a plane's own axes (`u`, `v`) a plane's tangency is differentiated along.
 pub(super) fn plane_axis(axis: &str) -> String {
     format!("#{axis}")
@@ -99,6 +102,14 @@ pub(super) fn foot_chart(application: &str, k: u8) -> String {
 /// A set's surface, made beside it: `{set}#surface`.
 pub(super) fn surface(set: &str) -> String {
     format!("{set}{}", Member::Surface.key())
+}
+
+/// The set a set's surface is made beside (`surface`), and whether `set` is one: itself where not.
+pub(super) fn surface_of(set: &str) -> (&str, bool) {
+    match set.strip_suffix(&Member::Surface.key()) {
+        Some(of) => (of, true),
+        None => (set, false),
+    }
 }
 
 /// A region solid's probe, or a set's envelope's: `{solid}#probe`.

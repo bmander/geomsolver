@@ -280,6 +280,99 @@ pub fn parameter_text(sk: &Sketch, name: &str) -> String {
     }
 }
 
+/// **The sets a drawing puts points on** (§6.21, #106), a line each: the curve traced from the
+/// point `name` calls it, how long and how it ends, or the surface and whether it closes, and where another piece of it is, if one is
+/// found — or why it is not drawn.
+pub fn set_texts(sk: &Sketch, name: &dyn Fn(EntRef) -> Option<String>) -> Vec<String> {
+    use crate::set_trace::{beyond, elsewhere, pieces, sheets, Ends, Stop, Why};
+    let mut out: Vec<String> = Vec::new();
+    let surfaces = sheets(sk);
+    for (i, piece) in pieces(sk) {
+        let u = &sk.set_uses[i];
+        let point = EntRef::point(u.point as usize);
+        // a tangency's contact is the use's own, and called nothing a reader wrote
+        let from = match name(point).filter(|n| !n.contains('#')) {
+            Some(n) => format!("`{n}`"),
+            None => "where it is touched".to_string(),
+        };
+        let long = |v: f64| {
+            let v = crate::expr::reading(SpecKind::Length, v).parse().unwrap_or(v);
+            crate::units::Dim::LENGTH.number_text(v, sk.units)
+        };
+        // a place as the point's own drawing has it: two numbers in a plane, three in space
+        let place = |w: [f64; 3]| {
+            let at = match (sk.points[u.point as usize].z, sk.plane_of(u.point as usize)) {
+                (Some(_), _) => w.to_vec(),
+                (None, f) => {
+                    let b = f.map_or_else(crate::plane::Basis::page, |f| sk.basis(f));
+                    let (x, y) = b.view_coords(w);
+                    vec![x, y]
+                }
+            };
+            // to what a place found is good for: a zero reads as one
+            let grain = 1e-7 * sk.extent();
+            let at = at.into_iter().map(|v| if v.abs() < grain { 0.0 } else { v });
+            format!("({})", at.map(long).collect::<Vec<_>>().join(", "))
+        };
+        let said = match piece.as_ref() {
+            Ok(p) => {
+                let l = long(p.length());
+                let (first, last) = (p.pts[0], p.pts[p.pts.len() - 1]);
+                let mut s = match p.ends {
+                    Ends::Closed => format!("a closed curve {l} long, drawn from {from}"),
+                    Ends::Open { back: Stop::Bound, on: Stop::Bound } => format!(
+                        "a curve {l} long from {} to {}, drawn from {from}", place(first), place(last)),
+                    Ends::Open { back: Stop::Past, on: Stop::Past } =>
+                        format!("a curve that runs on both ways, drawn from {from}"),
+                    Ends::Open { back, .. } => format!(
+                        "a curve from {} that runs on, drawn from {from}",
+                        place(if back == Stop::Bound { first } else { last })),
+                };
+                if let Some(w) = elsewhere(sk, i, p) {
+                    s.push_str(&format!("; it is also at {}, which this piece does not reach: a \
+                                         point put on it there draws that piece", place(w)));
+                }
+                s
+            }
+            Err(Why::Surface) if sk.points[u.point as usize].z.is_none() =>
+                "not drawn: it is an area".into(),
+            Err(Why::Surface) => match surfaces.iter().find(|s| s.0 == i).map(|s| s.1.as_ref()) {
+                // another point's, said there
+                None => continue,
+                Some(Ok(s)) => {
+                    let mut said = match (s.closed(), s.past) {
+                        (true, _) => format!("a closed surface, drawn from {from}"),
+                        (_, true) => format!("a surface that runs on, drawn from {from}"),
+                        _ => format!("a surface with an edge, drawn from {from}"),
+                    };
+                    if let Some(&w) = s.lost.first() {
+                        said.push_str(&format!("; left open near {}, where it comes to a point, \
+                            crosses itself or turns too sharply to follow", place(w)));
+                    }
+                    if let Some(w) = beyond(sk, i, s) {
+                        said.push_str(&format!("; it is also at {}, which this piece does not \
+                            reach: a point put on it there draws that piece", place(w)));
+                    }
+                    said
+                }
+                Some(Err(Why::Crossing(w))) => format!("not drawn from {from}: at {} it comes to a \
+                    point, crosses itself or turns too sharply to follow", place(*w)),
+                Some(Err(_)) => format!("not drawn: {from} is not on it"),
+            },
+            Err(Why::Alone) => format!("not drawn: it is {from} alone, and nowhere beside it"),
+            Err(Why::Crossing(w)) => format!("not drawn from {from}: at {} nothing says which way it \
+                goes on — branches cross there, it comes to a point, or it only touches the view", place(*w)),
+            Err(Why::Unread(m)) => format!("not drawn from {from}: {m}"),
+            Err(Why::Broken) => format!("not drawn: {from} is not on it"),
+        };
+        let line = format!("set {}: {said}", u.set.replace('#', "."));
+        if !out.contains(&line) {
+            out.push(line);
+        }
+    }
+    out
+}
+
 /// **The materials a drawing states** (#510 P3): each as the document JSON holds it
 /// (`io::material_json`, its properties in SI), its `text` in the core's words, and `solids`, the
 /// indices of the solids made of it.
@@ -1517,10 +1610,44 @@ pub fn overview3d_json(sk: &Sketch, unit: f64, layer: crate::overview::Layer) ->
             if let Some(p) = it.in_plane {
                 o.set("plane", Json::Int(p.idx as i64));
             }
+            if let Some(i) = it.set {
+                o.set("set", Json::Int(i as i64));
+            }
+            if let Some((normals, tris)) = &it.mesh {
+                let flat = normals.iter().flatten().map(|&v| Json::Num(v)).collect();
+                o.set("normals", Json::Arr(flat));
+                let flat = tris.iter().flatten().map(|&i| Json::Int(i as i64)).collect();
+                o.set("tris", Json::Arr(flat));
+            }
             o
         })
         .collect();
     Json::Arr(items)
+}
+
+/// **The sets a drawing puts points on, as its document has them** (#106), one per use in the
+/// order of `Sketch::set_uses`: `[{set, name?, made?: [lo, hi], at?: [lo, hi]}…]` — the set as a
+/// statement names it (`boundary(k)`), or what the use wrote where it has no name; the name in
+/// that (`k`), absent for one with none; and where the document makes the set and where it states
+/// the use, in its bytes, each absent where a module does.
+pub fn sets_json(e: &crate::program::Elaborated, sk: &Sketch) -> Json {
+    let span = |s| e.program.document_stmt(s).map(|st| {
+        Json::Arr(vec![Json::Int(st.span.lo as i64), Json::Int(st.span.hi as i64)])
+    });
+    Json::Arr(sk.set_uses.iter().map(|u| {
+        let mut o = object([("set", Json::Str(u.set.clone()))]);
+        if let Some(name) = crate::overview::set_name(u) {
+            o.set("name", Json::Str(name.to_string()));
+            if let Some(made) = e.map.sets.get(name).and_then(|&s| span(s)) {
+                o.set("made", made);
+            }
+        }
+        let at = u.rows.iter().find_map(|&id| e.map.site_of_constraint(id));
+        if let Some(at) = at.and_then(|s| span(s.stmt)) {
+            o.set("at", at);
+        }
+        o
+    }).collect())
 }
 
 /// **The model outline** (#435) over `sk`, the drawing `e` made: `[{label, kind, component?,

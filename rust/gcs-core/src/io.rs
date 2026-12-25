@@ -467,6 +467,11 @@ pub fn to_json(sk: &Sketch) -> Json {
     if !duals.is_empty() {
         doc.set("duals", Json::Arr(duals));
     }
+    // each use of a set (§6.21, #106), its rows by index into `constraints`
+    let uses: Vec<Json> = sk.set_uses.iter().filter_map(|u| set_use_json(sk, u)).collect();
+    if !uses.is_empty() {
+        doc.set("set_uses", Json::Arr(uses));
+    }
     // each point drawn in further planes, by its twins (§6.7): `[point, twin]`, re-tied on load
     let twins: Vec<Json> = sk.twins.iter()
         .flat_map(|(&p, ts)| {
@@ -517,6 +522,57 @@ pub fn material_from_json(j: &Json) -> Result<crate::model::Material, String> {
         props.insert(p, v.as_f64());
     }
     Ok(Material::new(name, props)?.failing(fails))
+}
+
+/// A set's use, for the document.
+fn set_use_json(sk: &Sketch, u: &crate::model::SetUse) -> Option<Json> {
+    let written: Vec<u32> = sk.user_constraints().into_iter()
+        .filter(|c| !c.kind.of_source()).map(|c| c.id).collect();
+    let at = |id: &u32| written.iter().position(|c| c == id).map(|i| Json::Int(i as i64));
+    let turns = u.turns.iter().map(|(t, ccw)| {
+        Json::Arr(t.iter().map(|&p| Json::Int(p as i64)).chain([Json::Bool(*ccw)]).collect())
+    });
+    let mut o = object([
+        ("set", Json::Str(u.set.clone())),
+        ("point", Json::Int(u.point as i64)),
+        ("rows", Json::Arr(u.rows.iter().map(at).collect::<Option<_>>()?)),
+    ]);
+    if u.unnamed {
+        o.set("unnamed", Json::Bool(true));
+    }
+    if !u.turns.is_empty() {
+        o.set("turns", Json::Arr(turns.collect()));
+    }
+    if !u.made.is_empty() {
+        o.set("made", Json::Arr(u.made.iter().map(|&e| ref_json(e)).collect()));
+    }
+    if let Some(why) = &u.unread {
+        o.set("unread", Json::Str(why.clone()));
+    }
+    Some(o)
+}
+
+/// A set's use, read from a document (§6.21), `ids` its constraints' in order.
+fn set_use_from_json(sk: &Sketch, j: &Json, ids: &[u32]) -> Result<crate::model::SetUse, String> {
+    let empty = Json::Arr(Vec::new());
+    let of = |j: Option<&Json>, n: usize, what: &str| index(j.map_or(-1, |v| v.as_i64()), n, what);
+    let point = |j: Option<&Json>| of(j, sk.points.len(), "set_uses.point").map(|p| p as u32);
+    let turn = |t: &Json| -> Result<([u32; 3], bool), String> {
+        let t = t.arr();
+        let ccw = t.get(3).is_some_and(|v| v.as_bool());
+        Ok(([point(t.first())?, point(t.get(1))?, point(t.get(2))?], ccw))
+    };
+    Ok(crate::model::SetUse {
+        set: j.get("set").map_or_else(String::new, |v| v.as_str().to_string()),
+        unnamed: j.get("unnamed").is_some_and(|v| v.as_bool()),
+        point: point(j.get("point"))?,
+        rows: j.get("rows").unwrap_or(&empty).arr().iter()
+            .map(|r| of(Some(r), ids.len(), "set_uses.rows").map(|i| ids[i])).collect::<Result<_, _>>()?,
+        turns: j.get("turns").unwrap_or(&empty).arr().iter().map(turn).collect::<Result<_, _>>()?,
+        made: j.get("made").unwrap_or(&empty).arr().iter()
+            .map(|e| ref_from_json(sk, e, "set_uses.made")).collect::<Result<_, _>>()?,
+        unread: j.get("unread").map(|v| v.as_str().to_string()),
+    })
 }
 
 fn dual_json(d: &crate::model::Dual) -> Json {
@@ -847,6 +903,10 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
             }
         }
         ids.push(id);
+    }
+    for j in d.get("set_uses").unwrap_or(&empty).arr() {
+        let u = set_use_from_json(&sk, j, &ids)?;
+        sk.set_uses.push(u);
     }
     for (pi, along, stands_at) in built_along {
         let c = sk.frames[pi].chart.as_mut().expect("charted");
