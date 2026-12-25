@@ -503,6 +503,21 @@ nothing. Opening the band (shrunk, then grown back) is not built yet: the interp
 leaves a concave crease whose round is swept to its own centre, and the periodic one's offset of a
 net met by a moved edge near its seam is read too roughly to settle.
 
+## A moved corner and edge step from the sheet where its offset is laid
+
+**Gate:** `brep_offset::an_ellipsoid_cut_aslant_is_thickened`.
+
+**A moved corner and edge step from the sheet where its offset is laid** (#1030, `parallel::ground`):
+an offset `S + d N` is read past the sheet's domain on its continuation, so the step from the sheet
+to it, `P(u, v) − B(u, v)`, reads the sheet there too, never held at its edge. An ellipsoid cut
+aslant has its cut's highest point at the end of its net, its foot a conic farther on, and the edge
+moved from it stood six units off its corner in a solid returned as good.
+
+**A sweep returned with no Boolean after it is held to `Brep::check`** (`offset::sound`): a Boolean
+checks what it returns, so whatever `grown`, `shrunk`, `hollow`, `shelled` and a sheet of several
+pieces build is checked already; a `normal_sweep`, and a sheet thickened as one piece, are checked
+as they are returned, and refused where they fail.
+
 ## A face's sweep along its normal is exact, and a face it cannot carry is refused, never approximated
 
 **Gate:** `brep_offset::a_box_grown_is_steiners_volume_and_sharp_its_moved_faces_box`,

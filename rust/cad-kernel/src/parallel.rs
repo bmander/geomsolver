@@ -84,7 +84,7 @@ impl Parallel {
         let t = self.turn(t);
         let (q,dq) = self.of.d1(t);
         let (uv,rate) = match self.foot { Some(ref f) => { let (uv,r) = f.d1(t); (uv,Some(r)) },None => (self.base.continued_inverse(q),None) };
-        let (b,bu,bv) = self.base.d1(uv);
+        let (b,bu,bv) = ground(&self.base).d1(uv);
         let (p,pu,pv) = self.under.d1(uv);
         let [du,dv] = rate.unwrap_or_else(|| crate::geom::solved(bu,bv,dq));
         (add(q,sub(p,b)),add(dq,add(scale(sub(pu,bu),du),scale(sub(pv,bv),dv))))
@@ -101,7 +101,7 @@ impl Parallel {
         let t = self.turn(t);
         let q = self.of.point(t);
         let uv = match self.foot { Some(ref f) => f.at(t),None => self.base.continued_inverse(q) };
-        add(q,sub(self.under.point(uv),self.base.point(uv)))
+        add(q,sub(self.under.point(uv),ground(&self.base).point(uv)))
     }
     /// Where Newton seeks its point nearest `p` from (`Curve::inverse`): the foot of `p` on `under`
     /// is the foot on `base` of the point `of` is carried from, read on `of`.
@@ -124,6 +124,15 @@ impl Parallel {
         Ok(Parallel {of:self.of.reflected(m)?,base:self.base.reflected(m)?.0,under:self.under.reflected(m)?.0,d:-self.d,foot:None,
             ..*self})
     }
+}
+
+/// **A face's surface as its offset is laid on it**: a sheet's offset is read on the sheet's
+/// continuation past its domain (`Surface::Offset`), so there the sheet is too — its offset by
+/// nothing — where the sheet itself would be held at its edge and the two part by more than the
+/// distance.
+pub(crate) fn ground(base: &Surface) -> std::borrow::Cow<'_,Surface> {
+    use std::borrow::Cow;
+    match base { Surface::BSpline(f,n) => Cow::Owned(Surface::Offset(*f,n.clone(),0.)),s => Cow::Borrowed(s) }
 }
 
 impl Parallel {
