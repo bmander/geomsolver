@@ -65,7 +65,7 @@ pub use reflected::Reflected;
 
 pub(crate) use words::{among, faults as word_faults, file_number_names, texts_mut as written_texts};
 pub(crate) use interfaces::check as interface_faults;
-pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
+pub(crate) use keys::{control_of, is_of_a_set, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
 use crate::lowering::Lowered;
 

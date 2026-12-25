@@ -400,6 +400,56 @@ impl MaterialField {
         Self::operand_at(plan,plan.root(),p,op,q,0)
     }
 
+    /// The operand a reading at `p` that names `op` is of, where `op` is one piece of a sweep's tool:
+    /// itself, or the edge it and another piece meet in where that edge, not the piece, generates the
+    /// surface (`OperandId`, #1401).  At the contact a piece whose own value is still falling as the roll
+    /// goes on is not what holds the sweep there: the piece rising against it is.
+    pub(crate) fn generator(&self,p: [f64;3],op: OperandId,accuracy: f64) -> OperandId {
+        let plan = self.plan();
+        Self::generator_at(plan,plan.root(),p,op,accuracy,0).unwrap_or(op)
+    }
+
+    fn generator_at(plan: &Plan,i: OpId,p: [f64;3],op: OperandId,accuracy: f64,first: usize) -> Option<OperandId> {
+        match &plan.op(i).kind {
+            Kind::Static(_) => None,
+            Kind::Transformed {source,pose} => Self::generator_at(plan,*source,pose.inverse_point_mid(p),op,accuracy,first),
+            Kind::Union {a,b,..} | Kind::Intersection(a,b) | Kind::Difference(a,b) => {
+                let past = first+plan.op(*a).leaves;
+                if op.leaf() >= past { Self::generator_at(plan,*b,p,op,accuracy,past) } else { Self::generator_at(plan,*a,p,op,accuracy,first) }
+            }
+            Kind::Swept(source) => {
+                let (own,time) = ((op.leaf(),op.piece()?),op.time()?);
+                if op.and().is_some() { return None; }
+                let [a,b] = source.domain().bounds();
+                let value = |(leaf,k): (usize,usize),t: f64| source.motion().pose_at(t).ok().map(|m| m.inverse())
+                    .and_then(|m| source.source().leaf_value(m.point(p),OperandId::new(leaf,k),first)).filter(|v| v.is_finite());
+                let h = super::swept::SLOPE*(b-a);
+                // at a roll's own end one piece holds the sweep
+                if time-a <= h || b-time <= h { return None; }
+                let slope = |k: (usize,usize)| Some((value(k,time+h)?-value(k,time-h)?)/(2.*h));
+                let (v,falling) = (value(own,time)?,slope(own)?);
+                // level to how closely the contact time was found, a parabola's least being a root
+                // of its accuracy wide
+                let level = 1e3*accuracy.sqrt();
+                if falling.abs() <= level { return None; }
+                // from off the surface the contact is the nearest approach, the two pieces apart there by
+                // no more than the point is
+                let whole = source.motion().pose_at(time).ok().map(|m| source.source().value(m.inverse().point(p)).abs())?;
+                let apart = 2.*whole+1e3*accuracy+h*falling.abs();
+                let mut best: Option<((usize,usize),f64)> = None;
+                for leaf in first..first+plan.op(i).leaves {
+                    for k in 0..source.source().leaf_pieces(leaf,first) {
+                        if (leaf,k) == own { continue; }
+                        let Some(d) = value((leaf,k),time).map(|w| (w-v).abs()) else { continue };
+                        if d > apart || best.is_some_and(|b| b.1 <= d) { continue; }
+                        if slope((leaf,k)).is_some_and(|s| s.abs() > level && s*falling < 0.) { best = Some(((leaf,k),d)); }
+                    }
+                }
+                best.map(|(other,_)| op.edge(other))
+            }
+        }
+    }
+
     fn operand_at(plan: &Plan,i: OpId,p: [f64;3],op: OperandId,q: &Query,first: usize) -> Option<Reading> {
         let target = op.leaf();
         if target < first || target >= first+plan.op(i).leaves { return None; }
@@ -421,9 +471,35 @@ impl MaterialField {
                     let x = m.point(p);
                     if whole { Some(source.source().value(x)) } else { source.source().leaf_value(x,op,first) }
                 }).unwrap_or(f64::INFINITY);
+                // One piece's value, of any leaf of the tool, at a roll time.
+                let piece = |(leaf,k): (usize,usize),t: f64| pose(t)
+                    .and_then(|m| source.source().leaf_value(m.point(p),OperandId::new(leaf,k),first)).unwrap_or(f64::INFINITY);
+                if let (Some(k),Some(other)) = (op.piece(),op.and()) {
+                    let own = (target,k);
+                    let found = super::swept::edge(&|t| piece(own,t),&|t| piece(other,t),a,b,op.time(),q.accuracy);
+                    let inverse = pose(found.at)?;
+                    let read = |(leaf,k): (usize,usize)| source.source().leaf_reading(inverse.point(p),q,OperandId::new(leaf,k),first);
+                    let (ra,rb) = (read(own)?,read(other)?);
+                    // held by the two together, its gradient is theirs in the mix the roll is level
+                    // in (the envelope theorem); held by one alone, it says so
+                    let w = found.share;
+                    let gradient = inverse.gradient(std::array::from_fn(|i| w*ra.gradient[i]+(1.-w)*rb.gradient[i]));
+                    let operand = match found.alone { None => op,Some(true) => OperandId::new(own.0,own.1),Some(false) => OperandId::new(other.0,other.1) };
+                    return Some(Reading {value:found.value,gradient,operand:Some(operand.at_time(Some(found.at))),ambiguous:false});
+                }
                 // A time given is a continuation's, near where the least now is: a narrow window
                 // about it, widened each time the least is found at its edge.
-                let found = super::swept::follow(&value,a,b,op.time(),q.accuracy);
+                let mut found = super::swept::follow(&value,a,b,op.time(),q.accuracy);
+                // A piece the motion carries along itself (a cap turned about its own normal) reads the
+                // same at every time, so has no contact of its own: the tool is on it where the whole
+                // tool is, about the time given, or, no longer there, wherever in the roll it is
+                // (#1401).  Asked only of a point on the piece: off it the time settles nothing.
+                if !whole && found.value.abs() <= 1e3*q.accuracy && super::swept::level(&value,a,b,found,q.accuracy) {
+                    let tool = |t: f64| pose(t).map_or(f64::INFINITY,|m| source.source().value(m.point(p)));
+                    let near = super::swept::follow(&tool,a,b,Some(found.at),q.accuracy);
+                    found.at = if near.value <= 1e3*q.accuracy { near.at }
+                        else { source.minimum_hinted(p,q.accuracy,0.,q.tie,None,false).time };
+                }
                 let inverse = pose(found.at)?;
                 let r = read(inverse.point(p))?;
                 Some(Reading {gradient:inverse.gradient(r.gradient),operand:r.operand.map(|o| o.at_time(Some(found.at))),..r})
