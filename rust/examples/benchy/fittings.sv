@@ -88,9 +88,9 @@ component Nameplate() {
       (-plate_breadth / 2, 0mm), (plate_breadth / 2, 0mm), (plate_breadth / 2, plate_height),
       (-plate_breadth / 2, plate_height)
     ] { p := fix(q) point }
-    outline := (low := line(p[0], p[1])) -> round(r: plate_corner) -> (right_edge := line(p[1], p[2])) ->
-      round(r: plate_corner) -> (top := line(p[2], p[3])) -> round(r: plate_corner) ->
-      (left_edge := line(p[3], p[0])) -> round(r: plate_corner) -> close
+    outline := (low := line(p[0], p[1])) -> round(r: plate_corner) (right_edge := line(p[1], p[2])) ->
+      round(r: plate_corner) (top := line(p[2], p[3])) -> round(r: plate_corner)
+      (left_edge := line(p[3], p[0])) -> round(r: plate_corner) close
   }
   in std.side {
     foot := fix((0mm, -plate_proud)) point
