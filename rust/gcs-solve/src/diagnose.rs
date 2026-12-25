@@ -67,10 +67,13 @@ mod claims;
 mod mobile;
 mod numeric;
 mod solid_claims;
+mod surplus;
 mod witnessed;
 use numeric::{Gate, Numeric};
 pub use numeric::{parts_null_spaces, rank_and_null, removable_constraints};
 pub use parts::rank_by_parts;
+pub use surplus::{surplus, Beside};
+pub use crate::solid::on_face::FaceVerdict;
 pub use solid_claims::{
     at_samples, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
@@ -160,6 +163,9 @@ pub struct Diagnosis {
     /// for it to consume and *consuming* has no meaning.  It holds, it is refuted, or the
     /// faceting cannot tell — which is the honest third answer and not a failure.
     pub solid_claims: Vec<SolidVerdict>,
+    /// Each curve the document says lies on a face, stated and claimed, read off the exact face
+    /// (#1394); empty where the claims about solids are not judged.
+    pub on_faces: Vec<FaceVerdict>,
     /// Parameters that can move *at the configuration diagnosed*.
     pub under_params: Vec<u32>,
     pub structural_under_params: Vec<u32>,
@@ -598,6 +604,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         // and the terms over it; it enters no system, so nothing above this line can see it and
         // nothing it says can move a number.
         solid_claims: if opts.solid_claims { judge_solids(sk) } else { Vec::new() },
+        on_faces: if opts.solid_claims { crate::solid::on_face::judge(sk) } else { Vec::new() },
         under_params,
         structural_under_params: structural_under,
         components,
