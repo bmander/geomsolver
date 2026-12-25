@@ -15,7 +15,7 @@ use std
 use std.stations
 
 component Body(g: line, up: axis, front: plane, rail: path, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   rim := point in st.n, front
   rim coincident rail
   in st.n {

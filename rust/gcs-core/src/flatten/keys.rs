@@ -165,12 +165,19 @@ pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
 }
 
+/// A part `k` of what a round side is read off (#162): `{face}#{edge}#round_{k}`.
+pub(super) fn round_part(face: &str, edge: &str, k: &str) -> String {
+    format!("{face}#{edge}#round_{k}")
+}
+
 /// Whether `key` is what a face's set is read by, or its image's — such an axis, the centre of a
 /// turn, or a use's place on a curve: the solve's and no part of the drawing, so a mirrored
 /// instance's is not reflected with what its body drew (`program::mirrors`).
 pub(crate) fn is_of_a_set(key: &str) -> bool {
     let key = key.strip_suffix("#image").unwrap_or(key);
-    ["#m", "#c", "#d", "#l"].iter().any(|k| key.ends_with(k))
+    key.rsplit_once('#').is_some_and(|(_, k)| {
+        ["m", "c", "d", "l"].contains(&k.strip_prefix("round_").unwrap_or(k))
+    })
 }
 
 /// A point of the axis a partial turn's end is through: `{solid}#c`.

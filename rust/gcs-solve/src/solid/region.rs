@@ -10,7 +10,7 @@
 use crate::model::{Sketch, SolidDef};
 use std::rc::Rc;
 
-mod general;
+pub(super) mod general;
 mod meridian;
 pub use general::general;
 pub(crate) use general::measure_of;

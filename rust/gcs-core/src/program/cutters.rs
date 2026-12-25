@@ -23,7 +23,7 @@ fn tools(sk: &Sketch) -> Vec<Option<Cut>> {
     for (i, s) in sk.solids.iter().enumerate() {
         match &s.def {
             // a copy stands beside its source, which is a part or not by what else uses it
-            SolidDef::Placed { .. } => {}
+            SolidDef::Placed { .. } | SolidDef::Mirrored { .. } => {}
             SolidDef::Body { stock, on, through, bound } => {
                 let into = std::iter::once(stock).chain(on).map(|&o| (o, None));
                 let cut = through.iter().map(|&o| (o, Some(BodyWord::Cut)));
