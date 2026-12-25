@@ -324,7 +324,9 @@ came from.
   the chain's to know, so the joint says it, in a row with one root: the turn from one link's
   direction onto the other's, nil where the walk runs on and half a turn at the cusp, its cut.
   `CKind::RunsOn` is a line and an arc in one plane, `RunsOn3` the same out of the arc's plane,
-  and `TangentArcsAt` two arcs.  Not a stated orientation (`Sketch::orientations`): steering
+  and `TangentArcsAt` two arcs.  `RunsOn`'s is the turn times the radius, a length that closes with
+  the arc: a corner round may vanish at a loft's end, where an angle asked for its point closer
+  than a coordinate is rounded.  Not a stated orientation (`Sketch::orientations`): steering
   carries one point at a time and a few in all, and `rect_fillets_under` with no hint starts six
   joints doubled back.  The parser and `flatten::threads` write the at-form as before
   (`TangentArcLine`, `TangentLineCircleAt`), and `program::relations::across_views` lowers it

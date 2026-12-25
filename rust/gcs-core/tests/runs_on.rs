@@ -257,7 +257,7 @@ fn a_joint_is_named_as_it_is_written() {
 fn a_flat_may_vanish_at_a_lofts_end() {
     let source = include_str!("../../examples/lofts/square_to_circle.sv");
     assert!(!source.contains("hint("),"the section is seeded");
-    for h in [6.,7.,10.,13.,25.] {
+    for h in [6.,7.,8.,10.,12.,13.,20.,25.,50.] {
         let e = solved(&source.replace("half := 10mm",&format!("half := {h}mm")));
         let i = e.map.entity_path(&e.sketch,"transition").unwrap().i();
         let x = e.sketch.exact_solid(i).unwrap_or_else(|m| panic!("{h}: {m}"));
@@ -316,4 +316,20 @@ fn a_dragged_rectangle_keeps_its_fillets() {
         }
     }
     d.end(&mut sk);
+}
+
+/// **A side shorter than the two fillets it is between is met by looping them**: 3 1/8 between
+/// rounds of 10 is a figure, each round running on through 270°, not one doubled back at a joint.
+#[test]
+fn a_side_shorter_than_its_fillets_is_met_by_loops() {
+    let mut sk = examples::rect_fillets(100.,60.,10.,0.);
+    assert!(solve::solve(&mut sk,Default::default()).success);
+    let id = sk.constraints.iter().find(|c| c.kind == constraints::CKind::Distance).unwrap().id;
+    expr::set_dimension(&mut sk,id,"d","3 1/8").unwrap();
+    let r = solve::solve(&mut sk,Default::default());
+    assert!(r.success,"{}",r.message);
+    let at = joints(&sk);
+    assert!(at.len() == 8 && at.iter().all(|c| (c+1.).abs() < 1e-9),"{at:?}");
+    let turns: Vec<f64> = (0..4).map(|i| { let (a,b) = sk.arc_angles(i); (b-a).to_degrees() }).collect();
+    assert!(turns.iter().all(|t| (t-270.).abs() < 1e-6),"{turns:?}");
 }

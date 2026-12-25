@@ -3469,12 +3469,21 @@ fn turn_along<T: Num>(out: T, along: T, s: f64, len: T) -> T {
 }
 
 /// Columns of `runs_on`: (P, C, A, B), K = (s) — `tangent_arc_line`'s: the point a line and an arc
-/// share, the arc's centre and the line's ends.  `runs_on3`'s turn, in the plane: nil where a walk
-/// leaves one in the direction it enters the other, half a turn where it doubles back, its cut
-/// (`tangent_arcs_at`).  Degree 0, radians.
+/// share, the arc's centre and the line's ends.  `runs_on3`'s turn, in the plane, along the arc:
+/// nil where a walk leaves one in the direction it enters the other, half a turn where it doubles
+/// back, its cut (`tangent_arcs_at`).  **The turn times the radius**, a length as
+/// `tangent_arc_line`'s is, so it closes with the arc: as an angle, a corner round vanishing at a
+/// section's end asked its point to be placed closer than a coordinate's rounding, and a station
+/// there that Newton had solved was refused and solved again somewhere else (#373).  Degree 1.
 fn runs_on_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
     let (r, d) = (sub2(vec2(v, 0), vec2(v, 2)), sub2(vec2(v, 6), vec2(v, 4)));
-    [turn_along(dot2(r, d), r[0] * d[1] - r[1] * d[0], k[0], dot2(d, d).sqrt())]
+    let len = dot2(d, d).sqrt();
+    let turn = turn_along(dot2(r, d), r[0] * d[1] - r[1] * d[0], k[0], len);
+    // (a point at the centre, or a line of no length: no turn to read)
+    if dot2(r, r).val() == 0.0 || len.val() == 0.0 {
+        return [turn];
+    }
+    [turn * dot2(r, r).sqrt()]
 }
 
 /// Columns of `tangent_line_circle3`: (A, B, C, r, du, dv), K = (side) — the line's ends' hidden
@@ -4203,7 +4212,7 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("point_axis_distance_free", point_axis_distance_free_rows, n_res: 1, n_par: 10, degree: 1, n_const: 2),
     num_kernel!("tangent_arcs_at", tangent_arcs_at_rows, n_res: 1, n_par: 6, degree: 0, n_const: 1),
     num_kernel!("runs_on3", runs_on3_rows, n_res: 2, n_par: 18, degree: 0, n_const: 1),
-    num_kernel!("runs_on", runs_on_rows, n_res: 1, n_par: 8, degree: 0, n_const: 1),
+    num_kernel!("runs_on", runs_on_rows, n_res: 1, n_par: 8, degree: 1, n_const: 1),
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

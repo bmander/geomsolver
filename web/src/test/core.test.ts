@@ -1887,10 +1887,6 @@ test('a dimension written as a mixed fraction keeps the way it was written', () 
   // and it reaches the drawing, which is the point of keeping it
   assert.ok(callouts(sk, 0.1).items.some((k) => k.text === '30 1/8'));
 
-  // a side shorter than its two fillets has no figure: its line would double back over them
-  assert.equal(d.setDimension('d', '3 1/8'), null);
-  assert.ok(!solve(sk).success);
-
   assert.throws(() => d.setDimension('d', '3 1/0'));
   sk.dispose();
 });
