@@ -60,8 +60,9 @@ function names(): Names | null {
   const index = occurrences.symbols();
   if (!index) return null;
   const outline = view.outline();
-  if (joined?.index !== index || joined.outline !== outline) {
-    joined = new Names(doc.text, index, outline);
+  const sets = view.setUses();
+  if (joined?.index !== index || joined.outline !== outline || joined.sets !== sets) {
+    joined = new Names(doc.text, index, outline, sets);
   }
   return joined;
 }
@@ -504,7 +505,7 @@ function showDiags(ds: Diagnostic[]): void {
 }
 
 /** Where the thing being looked at was written down — the focused constraint, or else the first
- *  selected element.  Null when neither is, and when what is picked came out of a component and
+ *  selected element or set.  Null when neither is, and when what is picked came out of a component and
  *  so has no statement of its own in this document to point at.
  *
  *  The *policy* is here and the *lookup* is the document's: which of the two picks answers is a
@@ -513,7 +514,11 @@ function litSpan(): SourceSpan | null {
   const c = currentConstraint;
   const first = view.selected[0];
   const doc = view.doc;
-  const at = c ? doc.spanOfConstraint(c.id) : first ? doc.spanOf(first) : undefined;
+  // a set as it is made, or — written where it is used — the statement using it
+  const set = view.selectedSets[0];
+  const use = set && view.setUses()[set.of];
+  const at = c ? doc.spanOfConstraint(c.id) : first ? doc.spanOf(first)
+    : use?.made ?? use?.at;
   return at ?? null;
 }
 

@@ -1,4 +1,4 @@
-//! **Faces chosen by a point on them** (#993 stage 3, [0.291]): `when p in a`, `p` a drawn point
+//! **Faces chosen by a point on them** (#993 stage 3, [0.291]): `p in a`, `p` a drawn point
 //! and `a` a face a block runs over, holds where the point is on the face — the notation of sets,
 //! asked — so a face of a body a file gives, which has no name to write, is chosen by what is true
 //! of it, and the same face is chosen whatever order the file lists them in.  And a given body's
@@ -69,19 +69,18 @@ fn the_face_through_a_point_is_chosen() {
     let turned = format!("{}{}{}", &DRILLED[..open], faces.join(","), &DRILLED[close_at..]);
     for file in [DRILLED, INCH, &turned] {
         let b = part(file, "p := point\nfix((26mm, 15mm, 10mm)) p\n\
-            repeat a in part { when p in a { a round(r: 1mm) part } }\n");
+            on := { a | a in part.faces; p in a }\non round(r: 1mm) part\n");
         let k = kinds(&b);
         assert_eq!((k["torus"], k["cylinder"], k["plane"]), (2, 1, 6), "{k:?}");
         close(props::volume(&b), whole() - 2.0 * rim());
     }
 }
 
-/// A point on the edge of two faces is on both, and `p in a and q in b` is that edge.
+/// A point on the edge of two faces is on both, and the edge is where the faces it is on meet.
 #[test]
 fn a_point_on_an_edge_is_on_both_its_faces() {
     let points = "in std.top {\n  p := point hint((40, 12))\n  fix((40, 12)) p\n}\n";
-    let b = part(DRILLED, &format!("{points}repeat a in part {{ repeat b in part {{\n\
-        when p in a and p in b and a != b {{ a round(r: 1mm) b }} }} }}\n"));
+    let b = part(DRILLED, &format!("{points}on := {{ a | a in part.faces; p in a }}\nround(r: 1mm) on\n"));
     assert_eq!(kinds(&b)["cylinder"], 2);
     close(props::volume(&b), whole() - 30.0 * (1.0 - PI / 4.0));
 }
@@ -92,7 +91,7 @@ fn a_point_on_an_edge_is_on_both_its_faces() {
 fn the_point_is_read_where_the_drawing_solves() {
     let b = part(DRILLED, "in std.front {\n  o := point\n  fix((0, 0)) o\n  p := point hint((90, 90))\n\
         o distance(35mm, along: u) p\n  o distance(20mm, along: v) p\n}\n\
-        repeat a in part { when p in a { a round(r: 1mm) part } }\n");
+        on := { a | a in part.faces; p in a }\non round(r: 1mm) part\n");
     // the edge `y = 0`, `z = 20` is the top's and the front's: every edge of the two
     let k = kinds(&b);
     assert_eq!((k["torus"], k["cylinder"]), (1, 1 + 7), "{k:?}");
@@ -103,7 +102,7 @@ fn the_point_is_read_where_the_drawing_solves() {
 #[test]
 fn a_point_on_no_face_is_said() {
     let off = "p := point\nfix((26mm, 15mm, 22.5mm)) p\n\
-        repeat a in part { when p in a { a round(r: 1mm) part } }\n";
+        on := { a | a in part.faces; p in a }\non round(r: 1mm) part\n";
     let (e, _) = read(DRILLED, off);
     let said = gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
     assert_eq!(said.len(), 1, "{said:?}");
@@ -116,7 +115,7 @@ fn a_point_on_no_face_is_said() {
     let said = gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
     assert!(said.is_empty(), "{said:?}");
     let (prog, _) = linked_with(&format!("{GIVEN}in std.top {{\n  l := line\n}}\n\
-        repeat a in part {{ when l in a {{ a round(r: 1mm) part }} }}\n"),
+        on := {{ a | a in part.faces; l in a }}\non round(r: 1mm) part\n"),
         &|name| (name == "bracket").then(|| DRILLED.to_string()));
     let diags = elaborate(&prog).diags;
     assert!(diags.iter().any(|d| d.code.as_str() == "E103" && d.message.contains(
@@ -129,7 +128,7 @@ fn a_point_on_no_face_is_said() {
 fn a_path_past_the_binder_is_refused() {
     for cond in ["p in a.side", "p not in a.side", "p in a.nonsense", "a in a.side"] {
         let (prog, _) = linked_with(&format!("{GIVEN}p := point\nfix((26mm, 15mm, 10mm)) p\n\
-            repeat a in part {{ when {cond} {{ a round(r: 1mm) part }} }}\n"),
+            on := {{ a | a in part.faces; {cond} }}\non round(r: 1mm) part\n"),
             &|name| (name == "bracket").then(|| DRILLED.to_string()));
         let diags = elaborate(&prog).diags;
         assert!(diags.iter().any(|d| d.code.as_str() == "E103"

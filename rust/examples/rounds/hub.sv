@@ -40,10 +40,6 @@ hub := solid(bar)
 post union hub
 
 // the edges where the bar meets the post along the post's axis
-repeat f in hub.bar {
-  repeat g in hub.post {
-    when f parallel std.z and g parallel std.z {
-      f round(r: r) g
-    }
-  }
-}
+sides := { f | f in hub.bar.faces; f parallel std.z }
+wall := { g | g in hub.post.faces; g parallel std.z }
+sides round(r: r) wall
