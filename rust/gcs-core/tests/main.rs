@@ -258,6 +258,7 @@ mod prism_caps;
 mod prism_twists;
 mod prisms;
 mod program;
+mod private_arguments;
 mod progress;
 mod rack_cut;
 mod rate_of_contact;
