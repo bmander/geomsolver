@@ -645,7 +645,7 @@ fn describe_does_not_depend_on_list_position() {
 /// Shuffle the statements of a program with a seeded permutation.  Declarations and statements
 /// alike: order is exactly what P2 says means nothing.
 fn shuffle_program(text: &str, seed: u32) -> String {
-    let (prog, errs) = crate::common::parse_legacy(text);
+    let (prog, errs) = crate::common::parse(text);
     assert!(errs.is_empty(), "{:?}", errs.iter().map(|e| &e.message).collect::<Vec<_>>());
     let mut lines: Vec<String> = prog
         .root()
@@ -662,7 +662,7 @@ fn shuffle_program(text: &str, seed: u32) -> String {
 }
 
 fn elaborated(text: &str) -> gcs_core::program::Elaborated {
-    let (prog, errs) = crate::common::parse_legacy(text);
+    let (prog, errs) = crate::common::parse(text);
     assert!(errs.is_empty(), "{:?}", errs.iter().map(|e| &e.message).collect::<Vec<_>>());
     gcs_core::program::elaborate(&prog)
 }

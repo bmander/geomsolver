@@ -109,6 +109,15 @@ fn faces_meet_in_the_layer_of_the_round_that_asks() {
     for want in ["vert.taken.round", "rim.taken.round"] {
         assert_eq!(names.iter().filter(|n| *n == want).count(), 1, "{names:?}");
     }
+    // and each round's pieces, under its name too and picked by it
+    let pieces: Vec<String> = (0..e.sketch.solids.len()).map(|i| e.sketch.solid_name(i))
+        .filter(|n| n.starts_with("vert.") || n.starts_with("rim.")).collect();
+    assert!(pieces.iter().any(|n| n.starts_with("vert.taken["))
+        && pieces.iter().any(|n| n.starts_with("rim.taken[")), "{pieces:?}");
+    for n in &pieces {
+        let i = e.sketch.solid_called(n).unwrap_or_else(|m| panic!("{n}: {m}"));
+        assert_eq!(&e.sketch.solid_name(i), n);
+    }
 }
 
 /// **A path that names no face still says so** (W116), with a round's faces among those it could
@@ -146,7 +155,7 @@ fn rounds_that_cross_at_a_corner_are_built_on_either_cap() {
 }
 
 /// **A round that does not build is said by its body and its label** (#879): its solid is named
-/// by the use of the word that made it (`#17.0.….taken`), which no document wrote, so the recipe
+/// by the use of the word that made it (`#17.u0.….taken`), which no document wrote, so the recipe
 /// says what a failure is to call it.
 #[test]
 fn a_rounds_node_says_its_body_and_its_label() {

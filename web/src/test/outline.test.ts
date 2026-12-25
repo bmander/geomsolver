@@ -37,7 +37,7 @@ const DOC = 'unit mm\nuse std\nuse std.solids (cut)\n'
   + 'stock := solid(std.solids.Prism(face(rim), from: -8, to: 0))\nbore := solid(std.solids.Prism(face(h), from: -8, to: 0))\nbore cut stock\n';
 
 /** What the row carried by `path` made — by the outline's own name for it, `tip[1]` for a copy
- *  of a ring's, which the source map files as `#9.1.tip`. */
+ *  of a ring's, which the core holds by a key. */
 function ent(v: SketchView, path: string): Primitive {
   const [kind, index] = row(v, path).ents[0];
   const e = v.doc.entityOf({ kind: fromWire(kind), index });
