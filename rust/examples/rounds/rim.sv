@@ -38,13 +38,8 @@ in std.top {
 box := solid(std.solids.Prism(loop, from: 0mm, to: h))
 
 // the upright edges: where two sides, both along z, meet
-repeat f in box {
-  repeat g in box {
-    when f parallel std.z and g parallel std.z and f != g {
-      f round(r: rv) g
-    }
-  }
-}
+sides := { f | f in box.faces; f parallel std.z }
+round(r: rv) sides
 
 // the rims, over the box those rounds leave
 part := solid(box)
