@@ -27,6 +27,30 @@ still where it is seen from a frame that moves. A trace is held to over the rela
 stands on alone: through 0.334 a frame on the coupler, or a part drawn about the point, could make
 the relation E061 (#398).
 
+**[0.333] A rounded corner turns the way its sides meet.** A round's corner turns the way its two
+sides meet there in the solved figure, and a hint chooses the turn only where the statements leave
+both open. Through 0.332 the turn was read where the drawing is seeded, so an outline whose
+ordinates and dimensions place every corner still wanted a hint at each: with none, a round could
+be stated turning the wrong way, and the drawing did not solve (#904).
+
+**[0.331] Retaining rings for shafts and bores to 100 mm** (#904 C10). `std.retaining` holds DIN 471's
+rings of normal type for shafts of 8 to 100 mm, `din471_8` to `din471_100`, and DIN 472's for bores of
+10 to 100 mm, `din472_10` to `din472_100`, where it held four rows. Each number is one that two
+published tables of the standard agree in; bores of 78 and 82 mm, where they do not, are left out. A
+row is now the table's own columns, `{d, groove, m, t, band, lug, hole}`, where it stated its eyes' size
+and circle, which the standard does not give, and a negative band in a bore: a ring runs outward or
+inward as its groove is smaller or larger than `d`. A ring's groove is `m` wide, as the standard cuts
+it, where it was as wide as the ring is thick, and the ring stands against its far wall. A document
+that wrote a row of its own restates it.
+
+**[0.330] Bearings for shafts of 10 to 100 mm** (#904 C10). `std.bearings` holds ISO 15's deep-groove
+ball bearings in five series, `b6800` to `b6820`, `b6900` to `b6920`, `b6000` to `b6020`, `b6200` to
+`b6220` and `b6300` to `b6320`, where it held four rows. They are read from Koyo's catalogue
+(CAT.203EX), which a second published table agrees with in every row; 6819, which the catalogue does
+not list, is left out. A row is now what ISO 15 states, `{d, D, B}`: its `balls` and `dw`, the
+maker's and not the standard's, are gone, and a bearing's balls are drawn by a rule from its size. A
+document that wrote a row of its own drops the two.
+
 **[0.329] A relation holds to a point followed in space.** `path := trace(m over t)` of a point no
 plane holds is a curve in space to every relation: a point on it, at an instant (`y coincident(t ==
 90deg) path`) or where the solve finds it, in space or drawn in a plane, a line tangent there, and a
@@ -187,6 +211,7 @@ housing drawn with [0.298] loses that little more at its bore's mouth.
 **[0.305] Keys for shafts up to 500 mm** (#904 C10). `std.keys` holds the rest of DIN 6885-1's
 rows, `key14x9` to `key100x50`, for shafts past 44 mm and up to 500. They are read from ISO/R 773,
 whose table two published tables of DIN 6885-1 agree with in every row, [0.293]'s included.
+
 **[0.303] A curve on a face** (#1394). `score in plate.body.far` puts a drawn line, arc, circle or
 spline on a face of a solid, bounded by the face's edges: a score, a bend line, the outline of a
 weld. It lays the curve in the face's plane, adding no row where the plane it is drawn in holds it
