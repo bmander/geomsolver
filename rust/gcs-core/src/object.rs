@@ -3,15 +3,15 @@
 //! original sketch is separate from its optional solution, so a different solver can
 //! start from the authored seeds. Neither includes the process's transient caches.
 use crate::archive::{Reader, Wire};
-use crate::model::Sketch;
+use crate::model::{MeshedFrom, Sketch};
 use crate::program::Elaborated;
 use crate::solve::SolveResult;
 use crate::style::{Presented, Sheet};
 use crate::syntax::Program;
 
 pub const COMPILER: &str = env!("SOLVENT_OBJECT_ID");
-const COMPILED: &[u8] = b"SVO\x02";
-const SOLVED: &[u8] = b"SVS\x02";
+const COMPILED: &[u8] = b"SVO\x03";
+const SOLVED: &[u8] = b"SVS\x03";
 
 /// Stable over native and wasm builds, independent of timestamps, paths and word size.
 pub fn key(p: &Program) -> u64 {
@@ -111,9 +111,11 @@ pub fn archive(e: &Elaborated, solved: Option<(&Sketch, &SolveResult)>, parts: &
     let solved = solved.filter(|(_, r)| r.settled());
     if solved.is_some() { parts.put(&mut out)?; }
     e.put(&mut out)?;
+    e.sketch.meshed_from().put(&mut out)?;
     e.sketch.sheet().put(&mut out)?;
     if let Some((sk, result)) = solved {
         sk.put(&mut out)?;
+        sk.meshed_from().put(&mut out)?;
         result.put(&mut out)?;
     }
     Some(pack(key(&e.program), out, solved.is_some()))
@@ -132,10 +134,16 @@ pub fn restore(p: &Program, bytes: &[u8]) -> Option<(Elaborated, Option<Solution
     let mut e: Elaborated = r.read()?;
     if !e.ok() || e.taken { return None }
     e.program = p.clone();
+    let written: Vec<MeshedFrom> = r.read()?;
+    if !e.sketch.mesh_from(&written, &[]) { return None }
     e.sketch.presentation.set(r.read::<Sheet>()?);
     let answer = if solved {
-        let (mut sk, result): Solution = r.read()?;
+        let mut sk: Sketch = r.read()?;
+        let from: Vec<MeshedFrom> = r.read()?;
+        let result: SolveResult = r.read()?;
         if !result.settled() || sk.params.len() != e.sketch.params.len() { return None }
+        let held: Vec<_> = written.into_iter().zip(e.sketch.meshed.values().cloned()).collect();
+        if !sk.mesh_from(&from, &held) { return None }
         sk.presentation = e.sketch.presentation.clone();
         Some((sk, result))
     } else { None };
