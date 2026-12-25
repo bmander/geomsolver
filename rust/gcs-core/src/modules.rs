@@ -108,6 +108,11 @@ pub fn decode(path: &str, bytes: Vec<u8>) -> Result<String, std::string::FromUtf
 /// opened directly keep the same project imports as its assembly.  The host reads the first that
 /// exists and hands its text over; the library is asked only when none does.
 ///
+/// **`source` says how many ancestors there are**, a directory for each part of it: the core has
+/// no working directory to add any.  So a host gives the document's path from the top of what it
+/// can look in — a page's its path in the project, a host with a filesystem its absolute path,
+/// whatever was typed (#1391) — or ancestors are left out.
+///
 /// **A document is never its own module**: the candidate that is `source` itself (`foo.sv`'s
 /// `use foo`, `engine/parts.sv`'s `use engine.parts` as `../engine/parts.sv`) is not named, so
 /// `foo.sv` reads the `foo.step` beside it, and a `use` nothing else answers is a module there is
