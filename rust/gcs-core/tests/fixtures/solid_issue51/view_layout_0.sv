@@ -13,4 +13,3 @@ resultfp3 := point in front
 fix((0, 10)) resultfp3
 resultf := face(resultfp0, resultfp1, resultfp2, resultfp3, -> close)
 result := solid(std.solids.Prism(resultf, from: -1mm, to: 0mm))
-view(result) in front

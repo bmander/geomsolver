@@ -360,3 +360,35 @@ fn a_turning_chain_is_read_a_link_at_a_time() {
     let wrong = held_on_its_jacobian("chain", &sk, &parts);
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// **What the parts could not make up is combined a piece at a time**: planes each touching one
+/// fixed cylinder bear on nothing of each other's, and each leaves a row its own part is short of.
+/// The candidates on those rows were combined in one matrix of every plane's, the cube of them all
+/// (two hundred planes: most of the time a check took).  So each motion moves one plane's numbers
+/// alone, a mix of several planes' being what the one matrix gave, and holds on the Jacobian.
+#[test]
+fn planes_touching_one_cylinder_are_read_one_at_a_time() {
+    let n = 30;
+    let mut src = String::from("unit mm\nuse std\nuse std.sets\no := fix((0, 0, 0)) point\n\
+        u := fix((0, 0, 30)) point\nax := line(o, u)\nwall := std.sets.Cylinder(ax, r: 12mm)\n");
+    for k in 0..n {
+        let z = k as f64;
+        src += &format!("v{k} := plane(u: hint(dir: (-1, 1, 0)), v: hint(dir: (0, 0, 1))) \
+            hint(origin: (8.485281, 8.485281, {z}))\nv{k}.origin in boundary(wall)\n\
+            v{k} tangent(at: v{k}.origin) boundary(wall)\n");
+    }
+    let mut sk = crate::common::build(&src).sketch;
+    assert!(solve(&mut sk, SolveOpts::default()).success);
+    let d = diagnose(&mut sk, DiagnoseOptions::default());
+    assert!(d.by_parts, "past the dense limit");
+    let wrong = held_on_its_jacobian("planes", &sk, &d);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    let (j, _, null, _) = gcs_core::diagnose::parts_null_spaces(&sk);
+    // two along the cylinder, a turn on it, and the axes' lean
+    assert_eq!(null.len(), 4 * n);
+    let own = j.n_cols / n;
+    for (k, v) in null.iter().enumerate() {
+        let moved = v.iter().filter(|x| **x != 0.0).count();
+        assert!(moved <= own, "motion {k} moves {moved} numbers, a plane has {own}");
+    }
+}

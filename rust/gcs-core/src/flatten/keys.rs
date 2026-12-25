@@ -54,9 +54,11 @@ pub(super) fn plane_axis(axis: &str) -> String {
     format!("#{axis}")
 }
 
-/// The prefix of the `n`th application one use makes, `{where the use stands}#{statement}.{n}.`.
+/// The prefix of the `n`th application one use makes, `{where the use stands}#{statement}.u{n}.`:
+/// the `u` tells it from a block's copy (`block`), whose number is an index a reader writes
+/// (`vocab::public_path`).
 pub(super) fn application(prefix: &str, stmt: u32, n: usize) -> String {
-    format!("{prefix}#{stmt}.{n}.")
+    format!("{prefix}#{stmt}.u{n}.")
 }
 
 /// The prefix of a named use's application (§9.9, [0.149]), `{where the use stands}{label}#{statement}.{n}.`:
