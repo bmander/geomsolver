@@ -33,7 +33,7 @@ over t in (a, b)]) X` (`over t` where `t` names a declared `param`, none for the
 `coincident` where `X` is a face, or a family's member read at a declared parameter, `some s: p in
 F(…).f at s`), `some h: p in F at(along: n) h` as `p inside F` and `not some …` as `p outside F`,
 a distance from `{ q | q not in S }` as one with `side: inside` from `S`, and `n := x at f`, `f`
-declared `:= frame` or a `frame` formal, as `n := x in f`; `when w not in A` is the condition
+declared `:= frame` or a `frame` formal, as `n := x in f`; `w not in A` in a set of faces is the condition
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
 every diagnosis lands on the source, and the relation read from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
@@ -201,6 +201,10 @@ derivatives (`placed` on).
   apex there is no plane, and it is `Why::Crossing`.
 - *A frame's point* is read along the frame's axes, held where it stands
   (`a_point_in_a_frame_is_read_along_its_axes`).
+- *A row's constants are read where it is* (`Constraint::consts_follow`, `Local::placed_at`): a point
+  on a line in space, and two lines parallel, are held across the line as it stands, and one the body
+  makes turns with the point; across it as the drawing has it, a quarter turn on says nothing and
+  would read as a crossing (`a_line_that_turns_with_the_point_holds_it_all_the_way_round`).
 - *Two points on one curve*: what the body makes is solved for from the nearest place followed, the
   point held still (`on`, `two_places_on_one_curve_draw_it_once`).
 
@@ -517,6 +521,10 @@ functions) — is [some-points-of-sets.md](../some-points-of-sets.md).
 **Faces as sets** (#183 F1, F9): in a set's body a solid and the fields past it are a face
 reference (`model::FaceRef { solid, path, surface }`: `pad.plate.near`, `pad.boss` every face
 `boss` gave `pad`, `block`, `.surface` its whole surface).
+
+**A set whose members are faces** ([0.316], #993), `{ a | a in part.faces; … }`, is
+[language.md](language.md)'s, *A set of faces*: here it is a face reference with several paths
+(`model::Named::Set`).
 
 **Face references as resolved operands** (#188, [0.70]): a face's name is a
 `solid::faces::FacePath` (route through the operands, `document::operand_primitives`, the walk

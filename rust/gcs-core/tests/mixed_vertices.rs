@@ -205,8 +205,7 @@ fn a_boss_rounded_all_over_fills_its_foot_round_the_uprights() {
     // round each upright's round as the foot does — a ring whose ball is as wide as its circle,
     // the corner's ball — and the body is the same
     let alone = src.replace("outside := round(r: 1.5mm) part.boss\n",
-        "repeat f in part.boss { repeat g in part.boss { when f parallel std.z and g parallel std.z and f != g {\n\
-        \x20 f round(r: 1.5mm) g } } }\n");
+        "sides := { f | f in part.boss.faces; f parallel std.z }\nround(r: 1.5mm) sides\n");
     close(exported_volume(&alone, "whole"), want);
 }
 

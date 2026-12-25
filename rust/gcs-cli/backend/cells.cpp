@@ -306,4 +306,32 @@ int solvent_cad_volume(Cad* cad,int id,double* output) noexcept {
         return 0;
     });
 }
+
+// How far the volume moves with the point its faces' fluxes are taken about, over the six a shape's
+// size from its own along the axes: nought for faces that close, and where their curves in the
+// faces' parameters leave gaps at the corners, how little the figure says.
+int solvent_cad_volume_spread(Cad* cad,int id,double* output) noexcept {
+    SOLVENT_PROBE("solvent_cad_volume_spread");
+    return guarded(cad,[&] {
+        if (!output) throw std::runtime_error("volume needs an output buffer");
+        const TopoDS_Shape& shape = cad->at(id);
+        gp_XYZ sum(0,0,0);
+        std::vector<gp_XYZ> points;
+        for (TopExp_Explorer it(shape,TopAbs_VERTEX); it.More(); it.Next()) points.push_back(BRep_Tool::Pnt(TopoDS::Vertex(it.Current())).XYZ());
+        for (const gp_XYZ& p : points) sum += p;
+        if (!points.empty()) sum /= static_cast<double>(points.size());
+        double size = 0.;
+        for (const gp_XYZ& p : points) size = std::max(size,(p-sum).Modulus());
+        std::vector<TopoDS_Face> faces;
+        for (TopExp_Explorer it(shape,TopAbs_FACE); it.More(); it.Next()) faces.push_back(TopoDS::Face(it.Current()));
+        const double whole = cad->volume_of(id);
+        output[0] = 0.;
+        for (int k=0;k<6;++k) {
+            gp_XYZ p = sum;
+            p.SetCoord(k/2+1,p.Coord(k/2+1)+(k%2 ? -size : size));
+            output[0] = std::max(output[0],std::abs(flux(faces,gp_Pnt(p))-whole));
+        }
+        return 0;
+    });
+}
 }

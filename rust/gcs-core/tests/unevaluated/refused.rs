@@ -87,10 +87,10 @@ fn a_round_is_not_built_and_adds_nothing_to_what_is_said() {
     assert_eq!((said.len(), refusals(said.iter().map(|d| &d.message))), (1, 1), "{said:?}");
 }
 
-/// A block made where a face lies along a direction cannot be decided, and its refusal says why.
+/// A set of the faces that lie along a direction cannot be decided, and its refusal says why.
 #[test]
 fn a_face_read_along_a_direction_is_refused_with_the_reason() {
-    let src = format!("{BLOCKS}repeat f in left {{ when f parallel std.z {{ p := point }} }}\n");
+    let src = format!("{BLOCKS}along := {{ f | f in left.faces; f parallel std.z }}\n");
     let e = crate::common::linked::build(&src);
     let said: Vec<&str> = e.errors().map(|d| d.message.as_str()).collect();
     assert_eq!((said.len(), refusals(&said)), (1, 1), "{said:?}");

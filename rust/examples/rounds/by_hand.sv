@@ -36,12 +36,11 @@ component Rolled(a: face, b: face, r: Length) := { p |
 
 A rolled(r) B := {
   repeat a in A {
-    repeat b in B {
-      when b != a {
-        run := Rolled(a, b, r: r)
-        taken := solid(run)
-        taken cut A.body
-      }
+    others := { b | b in B.faces; b != a }
+    repeat b in others {
+      run := Rolled(a, b, r: r)
+      taken := solid(run)
+      taken cut A.body
     }
   }
 }
