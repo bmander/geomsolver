@@ -31,8 +31,8 @@ its geometry inside `in std.front { … }` (1.12). Values and solids may stand o
 - This primer is what the implementation accepts, and every quoted report came from `solventc`.
   It describes the language as it is; what changed, and when, is the
   [changelog](solvent-changelog.md)'s.
-  [`solvent-spec.md`](../solvent-spec.md) is normative but specifies constructs that do not parse
-  yet (`hint` as a statement, `path`). Section 1's examples are fragments unless they show a
+  [`solvent-spec.md`](../solvent-spec.md) is normative but specifies a construct that does not
+  parse yet (`hint` as a statement). Section 1's examples are fragments unless they show a
   report; section 2's are complete.
 
 ---
@@ -326,7 +326,7 @@ whichever is written first (`l tangent g` is `g tangent l`).
 |---|---|---|
 | `coincident` | infix | two points; a point to a line, circle, arc, spline or curve; in space, a point, line or axis to a plane, a point or line to an axis, two axes; a point to a set (1.13); a point to a line, an arc, a spline or a curve over an interval, `p coincident(t in (0, 1)) line(m, n)`, the segment, or `(t >= 0)`, a ray; a point to what a line, circle or arc sweeps about an axis, `p coincident(about: ax) l` |
 | `distance` | infix | two points (length; with `along:`, an **ordinate**: signed from the first to the second along an axis, a line, or the view's own `u`/`v`, `right`/`left`/`up`/`down` with the sign said); a point and a line, or two lines (a magnitude, `side:` picks the side); two concentric circles or arcs; a point and a plane (`along: u`/`v`/`n`); two planes (along the first's normal) |
-| `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
+| `tangent` | infix | line–circle/arc (`at: p1`/`p2` for tangency at that end; `side:` the centre's side, alone or beside `at: p1`; a line and a round in space, or in two views, touch in the round's plane, `side:` looking down its normal, read off the drawing when unsaid); circle/arc–circle/arc (`external: true/false`); arc–line (`at: start`/`end`); spline or curve–line; any path–line `at:` a point a relation holds on the path (below); a line or set to a set (1.13); a plane to a line, circle, arc or curve traced in space `at:` a point held on it — the plane through the point holding the tangent, `T tangent(at: m) k` (1.14, *Developable panels*) |
 | `equal` | infix | two lines (length) or two circles/arcs (radius) |
 | `curvature` | infix | spline or curve and a circle/arc: the osculating circle there |
 | `horizontal`, `vertical` | prefix | a line. Between two points they are `std.place`'s words (1.9): `use std.place (horizontal)`, then `a horizontal b` |
@@ -360,8 +360,10 @@ whichever is written first (`l tangent g` is `g tangent l`).
 | `l1 angle(30, sense: cw) l2` | 30° clockwise: `angle(-30)` said openly |
 | `l1 angle(l3, l4) l2` | angle `l1 → l2` equals angle `l3 → l4` |
 | `l1 angle(l3, l4, sense: cw) l2` | it equals the **mirror image** of `l3 → l4` |
+| `l1 coincident l2` | both on one endless line, wherever along it and whichever way each runs |
 | `length(40) a` | 40 along arc `a`, counter-clockwise from `start` to `end` |
 | `l tangent(side: left) c` | the circle's centre is left of `l` |
+| `l tangent(at: p1, side: left) c` | touching at `l`'s own end, already on `c`, with the centre left of `l`: which of the two tangents, with no `ccw` |
 | `p distance(5, along: n) P` | `p` is 5 along plane `P`'s normal, in space |
 | `p distance(5) std.y` | 5 from the axis's line, square to it, in space whatever view `p` is in; an axis has no `side:` |
 
@@ -429,6 +431,7 @@ their places in space; no selector is needed:
 | `a distance(30) b` | the true length |
 | `a distance(5) l`, `a distance(5) std.y`, `l1 distance(17.5) l2` | to the infinite line, or the axis; along the common perpendicular |
 | `a coincident l`, `a coincident c` | on the line's extension; on the circle in its own view |
+| `l1 coincident l2` | both on one endless line in space |
 | `l1 angle(90deg) l2` | the **unsigned** angle, strictly between 0° and 180° (say `parallel` for 0°); `angle(90deg, about: a)` the turn about `a` |
 | `parallel`, `perpendicular`, `equal` | directions, and true lengths |
 | `a midpoint l`, `a symmetry(l) b` | the midpoint in space; a half turn about the line — or about an axis, `a symmetry(std.z) b`, wherever the points are drawn |
@@ -775,7 +778,7 @@ mate rounds as it would seeded where it stands; `f parallel l` where face `f` ru
 component), a line or a frame's axis — read where the drawing solves too (a fitted face, which its
 kind does not say of, is E103) (0.204). A long condition runs onto the next line inside a
 parenthesis, or where a line ends in `and`, `or` or `not` or the next opens with `and` or `or`
-(0.219): `when f parallel std.z` then, indented below, `and g parallel std.z and f != g { … }`.
+(0.219): `when d > 0mm` then, indented below, `and n == 2 { … }`.
 There is no copy: what the body declares keeps
 its own name (`q`, `t.tip`, never `q[0]`), and is undefined where the block is not made. Refused:
 an unknown of the drawing in the condition (E040), a number against something drawn (E103), an
@@ -1280,10 +1283,10 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
 | `std.bearings` | ISO 15 bearings with their ports: the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`, `Held` |
 | `std.retaining` | DIN 471/472 rings with their ports: the rows `din471_17`, `din471_20`, `din471_25`, `din472_24`, `Ring` |
-| `std.keys` | DIN 6885-1 parallel keys with their ports, for shafts past 6 mm and up to 44: the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `Key` |
-| `std.splines` | ISO 4156 involute splines (side fit, 30° flat root) with their ports: `Spline`, `Toothed` |
-| `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, `m3` to `m30`, `bsa`, `pedal` |
-| `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 50 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
+| `std.keys` | DIN 6885-1 parallel keys with their ports, for shafts past 6 mm and up to 500: the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `key14x9`, `key16x10`, `key18x11`, `key20x12`, `key22x14`, `key25x14`, `key28x16`, `key32x18`, `key36x20`, `key40x22`, `key45x25`, `key50x28`, `key56x32`, `key63x32`, `key70x36`, `key80x40`, `key90x45`, `key100x50`, `Key` |
+| `std.splines` | ISO 4156 involute splines (side fit) with their ports: `Spline`, 30° flat root; `FormSpline`, its form one of `flat30`, `fillet30`, `fillet37_5`, `fillet45`; `Toothed`, `FormToothed` |
+| `std.threads` | screw threads of ISO 68-1's basic profile, either hand, with their ports: `Thread`, ISO 262's sizes `m3` to `m64` and their fine pitches (`m10x1_25`), each with its deviations `e`, `f` and `g`, `bsa`, `pedal` |
+| `std.seals` | rotary shaft lip seals (ISO 6194-1, shafts to 400 mm) with their port: `LipSeal`, `seal20x35x7` and the rest |
 
 **The figures of `std.shapes` name their outlines.** A `CenteredRectangle` (corners `a` … `d`, edges
 `ab` … `da`) and a `Hex` (corners `v[i]`, edges `e[i]`; 0.301) each give the closed chain `loop`, a
@@ -1328,7 +1331,8 @@ fitted to (`spindle_j := {host: spindle}`). A key is seated in its shaft and its
 the hub by the same words: `k := std.keys.Key(std.keys.key6x6, d: 20mm, L: 25mm, through: 32mm)`,
 `k.seat seats_in st.seat`, `k.way grooves bore` (`bore := {host: hub}`). So is a spline: `s := std.splines.Spline(m: 1mm,
 Z: 19, d: 20mm, L: 20mm, through: 32mm, es: 0mm)`, `s.seat seats_in st.seat`, `s.way grooves bore`; and
-a thread: `t := std.threads.Thread(std.threads.m20, L: 80mm, through: 40mm, hand: 1)`,
+a thread: `t := std.threads.Thread(std.threads.m20, L: 80mm, through: 40mm, hand: 1)`, with
+`es: -std.threads.m20.g` for a rod cut 6g,
 `t.seat seats_in st.seat`, `t.way grooves bore`; and a shaft seal, `s := std.seals.LipSeal(std.seals.seal20x35x7)`, pressed into
 a housing's face by `s.seat seats_in st.seat`. `shaft_drive/drive.sv` places its seven bearings and
 rings so.
@@ -1495,7 +1499,9 @@ is refused naming the points it leaves free. A component handed the running form
 (`Drag(o, a: a, u: u)`) rates over the caller's; the formal must be a `Scalar` or a `Length`.
 A point a motion carries (`X coincident(under: m, t == τ) x`, below) is a relation like any here,
 in the body or in `initially`: a starting circle may be a drawn point turned about an
-axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`).
+axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`). A rate as a
+turning member sees it is the rate of the point carried back by its turn, `X coincident(under: m,
+t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`).
 
 ```
 component Clothoid(A: Length, s: Length) {
@@ -2788,14 +2794,15 @@ document's root:
   surface, where that stands, its area, a point of it and what it meets — never by a number the
   file gave it: `cylinder, radius 6, axis (0, 0, 1) through (20, 15, 0), hollow; area 753.982
   about (20, 15, 10); at …; beside 2 planes`. A claim's witness says `` a face of `bracket` ``. **Choose
-  one by a condition it meets**, in a block over the body you made of it: a point on it, taken off
-  that report, or how it lies.
+  one by a condition it meets**, in a set of the faces of the body you made of it (0.316): a point on
+  it, taken off that report, or how it lies.
 
   ```
   part := solid(bracket)
   p := point
   fix((26mm, 15mm, 10mm)) p                                    // on the hole's wall
-  repeat a in part { when p in a { a round(r: 1mm) part } }    // its rims
+  wall := { a | a in part.faces; p in a }                      // the faces p is on: the wall
+  wall round(r: 1mm) part                                      // its rims
   ```
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
@@ -3034,12 +3041,12 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
   edge and its points; the prism of it and every round over that say only that they are not built
   (N080).
 - **Pick edges by the faces they lie between** (0.204): a word takes every edge where its faces
-  meet, so a block over the faces chooses. Two faces both along a direction meet in lines along
+  meet, so the sets of faces it is given choose. Two faces both along a direction meet in lines along
   it, so the edges in plan of a part drawn in plan are
-  `repeat f in hub.bar { repeat g in hub.post { when f parallel std.z and g parallel std.z {
-  f round(r: 3mm) g } } }`, and the arc where the post rises from the bar's top is left sharp
-  (`rust/examples/rounds/hub.sv`); `when f perpendicular std.z` keeps the faces square to it, and
-  `when f != hub.bar.near` leaves one out by name. Never split a solid to leave an edge unnamed.
+  `sides round(r: 3mm) wall`, `sides := { f | f in hub.bar.faces; f parallel std.z }` and `wall :=
+  { g | g in hub.post.faces; g parallel std.z }`, and the arc where the post rises from the bar's top is left sharp
+  (`rust/examples/rounds/hub.sv`); `f perpendicular std.z` keeps the faces square to it, and
+  `f != hub.bar.near` leaves one out by name. Never split a solid to leave an edge unnamed.
 - Each acts on the body after its other terms: a round reads the faces the cuts and unions left,
   and not another round's — unless it names that round, or rounds a solid of the rounded body
   (both below). Two rounds that name nothing of each other each read the body before either,
@@ -3068,8 +3075,8 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
   arcs the first round left, one tangent run:
 
   ```sv
-  repeat f in box { repeat g in box { when f parallel std.z and g parallel std.z and f != g {
-    f round(r: 5mm) g } } }
+  sides := { f | f in box.faces; f parallel std.z }
+  round(r: 5mm) sides
   part := solid(box)                       // the box as its rounds leave it
   part.box.near round(r: 1mm) part.box     // the top against every face of it, the rounds' too
   part.box.far chamfer(d: 1mm) part.box
@@ -3150,11 +3157,16 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `angle(a, b, at: p) <= 180deg` | at a convex edge (the material's angle there) |
 | `p in crease.ends` | stopped by the faces the edge ends on (none at a tangent seam the round goes on across; an edge in pieces, the nearest piece's) |
 | `meeting := { q \| q in boundary(a.side); q in boundary(b.side); q in crease.ends }` | where the surfaces meet, short of where the edge ends |
-| `repeat a in A { repeat b in B { when b != a { … } } }` | a copy per pair of faces, each made where the two differ |
-| `when c in B and c != a { … }` | made where `c` is one of `B`'s faces and not `a` |
-| `when b != a and b meets a { … }` | made where the two faces share an edge or a corner |
-| `when a parallel std.z { … }` | made where face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
-| `when p in a { … }` | made where the drawn point `p` is on face `a` (0.291) |
+| `repeat a in A { others := { b \| b in B.faces; b != a }`, then `repeat b in others { … } }` | a copy per pair of faces that differ |
+| `{ c \| c in A.faces; c in B; c != a }` | the faces of `A` that are among `B`'s, and not `a` |
+| `{ b \| b in B.faces; b != a; b meets a }` | those that share an edge or a corner with `a` |
+| `top := { a \| a in part.faces; a perpendicular std.z }` | a set of faces: those of `part` each condition holds of (0.316) |
+| `top round(r: 1mm) part`, `repeat a in top { … }`, `a not in top` in another set | the set, wherever a path naming faces goes |
+| `q in wall.side` | the side of a set's one surface; E040 where its faces lie on several |
+| `a parallel std.z` in a set | face `a` runs along `std.z` (`perpendicular`: a plane square to it) |
+| `p in a` in a set | the drawn point `p` is on face `a` (0.291) |
+| `radius(a) == 3mm`, `area(a) > 100mm^2` in a set | what face `a` measures: the radius of a cylinder or a sphere, any face's area (0.318). A plane, a cone or a torus has no one radius and is chosen by no comparison of it, `!=` included |
+| `when a meets b { … }` | E100: a `when` asks nothing of faces; name the set and `repeat` over it (0.316) |
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |
 
 `.ends`, `.surface` and `.body` are members only past a set or a solid where nothing declared

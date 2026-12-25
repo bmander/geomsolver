@@ -189,17 +189,50 @@ impl RegionShape {
     }
 }
 
+/// **Which faces of a solid a reference names**: those a path written past it does, or the
+/// members of a set of faces (#993), each a path of its own — read as the one path is, its faces
+/// theirs together.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Named {
+    /// The segments written past the solid: none for the solid's every face.
+    Path(Vec<String>),
+    /// `{ a | a in part.faces; … }`: the set's name, and the path of each face in it.
+    Set { name: String, faces: Vec<Vec<String>> },
+}
+
+impl Named {
+    /// Whether it is the solid itself, no path written past it.
+    pub fn is_whole(&self) -> bool { matches!(self, Named::Path(p) if p.is_empty()) }
+
+    /// Each path it names faces by.
+    pub fn paths(&self) -> &[Vec<String>] {
+        match self {
+            Named::Path(p) => std::slice::from_ref(p),
+            Named::Set { faces, .. } => faces,
+        }
+    }
+
+    /// What it is called, the solid it is of called `solid`: the path from it, or the set's name.
+    pub fn said(&self, solid: &str) -> String {
+        match self {
+            Named::Path(p) => std::iter::once(solid).chain(p.iter().map(String::as_str))
+                .collect::<Vec<_>>().join("."),
+            Named::Set { name, .. } => name.clone(),
+        }
+    }
+}
+
 /// A face of a solid, or the faces, as a set's body names it (#183 F1): `pad.plate.near` is
 /// solid `pad`'s faces that its operand `plate` gave it as its near cap; `pad.boss` every face
 /// `boss` gave it; `block` every face of `block`.  Read off the solid's exact boundary, as the
 /// faces stand in it (a boolean never renames).  `surface` reads the face's whole surface
 /// (`F.surface`), not its patch; `smooth` that surface carried on across its tangent seams
-/// (`F.smooth`).  `path` is the segments written past the solid, matched
+/// (`F.smooth`).  `path` is which of the solid's faces it names (`Named`), matched
 /// against each face's `solid::faces::FacePath` (#188).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FaceRef {
     pub solid: u32,
-    pub path: Vec<String>,
+    pub path: Named,
     pub surface: bool,
     /// `F.smooth` ([0.149]): the faces named and every face of the body going on from them
     /// tangent across a seam, read as one smooth surface — a distance from it, or a side of it,
@@ -342,6 +375,7 @@ impl TermNumber {
 }
 
 // Object file schema.
+crate::choice!(Named { Path(a0), Set { name, faces } });
 crate::record!(FaceRef { solid, path, surface, smooth });
 crate::choice!(Member { Sheet { rails, name }, Face { face, name } });
 crate::choice!(RegionShape { Ball { center }, Cylinder { about }, Cone { axis }, Plane { along, from, sign },

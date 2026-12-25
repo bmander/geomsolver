@@ -230,6 +230,7 @@ fn all_constraints(seed: u32) -> Sketch {
         Constraint::new(CKind::SplineLength, vec![e(spwe), Arg::Num(30.0)]),
         Constraint::two_line(CKind::EqualLength, le1, le2),
         Constraint::new(CKind::PointOnLine, vec![e(pe), e(le1)]),
+        Constraint::two_line(CKind::LineOnLine, le1, le2),
         Constraint::point_on_circle(pe, ce1),
         Constraint::point_on_circle(pe, ae),
         Constraint::radius(ce1, 2.0),
@@ -352,6 +353,7 @@ fn all_constraints(seed: u32) -> Sketch {
         // distance along a plane's normal and its ordinates, and a line on a plane — each over a
         // free plane and a held one
         Constraint::new(CKind::PointOnLine3, vec![e(qe), e(me1)]),
+        Constraint::new(CKind::LineOnLine3, vec![e(me1), e(me2)]),
         Constraint::two_line(CKind::EqualLength3, me1, me2),
         Constraint::new(CKind::LineOnPlane, vec![e(me2), e(pce)]),
         Constraint::new(CKind::LineOnPlane, vec![e(me1), e(pae)]),

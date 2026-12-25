@@ -459,7 +459,7 @@ pub(super) fn solids(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag>
             note((b.span, Some(StmtId(b.stmt))), &[solid], under);
         }
     }
-    // a statement whose `when a meets b` read a body not built where the drawing stands (#994),
+    // a statement whose `a meets b` read a body not built where the drawing stands (#994),
     // and not read again where the drawing solves or not built there either: no copy made for
     // its faces, so the statement is not built, as built on that body — or, the body built where
     // the drawing stands now but its faces not read here, said so at the statement

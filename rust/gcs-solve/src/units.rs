@@ -133,7 +133,7 @@ impl Dim {
 
     /// Whole powers of length, angle, mass, time and current, in that order: what the unit
     /// table is written in.
-    const fn of(len: i32, ang: i32, mass: i32, time: i32, current: i32) -> Dim {
+    pub(crate) const fn of(len: i32, ang: i32, mass: i32, time: i32, current: i32) -> Dim {
         const fn r(n: i32) -> Rat {
             Rat { n, d: 1 }
         }

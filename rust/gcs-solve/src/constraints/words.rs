@@ -280,6 +280,8 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             (Point, Plane) => CKind::PointOnPlane,
             (Line, Plane) => CKind::LineOnPlane,
             (Point, Axis) => CKind::PointOnAxis,
+            // two lines on one line (#904 B5), whichever way each runs
+            (Line, Line) => CKind::LineOnLine,
             // a line lying on an axis
             (Line, Axis) => CKind::LineOnAxis,
             // an axis lying in a plane
