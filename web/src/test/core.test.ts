@@ -2235,7 +2235,7 @@ test('a revolution is written by name through the edit API, and re-turned in pla
   assert.notEqual(next.sketch.shapeEpoch, epoch, 'a cached mesh is told');
   // the handle runs a quarter turn clockwise about z, seen from three quarters
   const h = turnHandle(next.sketch, 0.6, 0.5, b0);
-  assert.ok(h?.tip && Math.abs(h.turn + 90) < 1e-9, JSON.stringify(h));
+  assert.ok(h?.tip && Math.abs(h.turn! + 90) < 1e-9, JSON.stringify(h));
   assert.ok(Math.abs(turnAt(next.sketch, 0.6, 0.5, b0, ...h.tip, -80) + 90) < 1e-9);
   // `std.y` runs square to the front
   assert.match(d.revolve(['ab', 'bc', 'ck', 'ka'], [], 'std.y').refused ?? '',

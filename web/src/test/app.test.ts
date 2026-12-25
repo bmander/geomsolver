@@ -2564,8 +2564,20 @@ test('a double-click on a body opens the operand its face is of, and says what h
   doubleClickAt(view, [85, 0, 5]);
   assert.deepEqual(view.liveExtent, { kind: 'extrusion', solid: 'boss', way: 'behind', d: 9 });
   view.endExtent();
-  // a turn that starts off its face is two numbers, and has no one handle to change either by
-  const off = docView(`use std
+  // a prism through everything has no size
+  const through = docView(EXTRUDING + 'use std.solids (cut)\n'
+    + 'block := solid(std.solids.Prism(face(ab, bc, cd, da), from: -5, to: 0))\n'
+    + 'bore := solid(std.solids.Through(face(pq, qr, rs, sp)))\nbore cut block\n');
+  through.onStatus = (m) => said.push(m);
+  through.sizeAgain({
+    name: 'bore', index: through.doc.solids().find((s) => s.name === 'bore')!.index, face: 'bore.pq',
+  });
+  assert.equal(through.liveExtent, null);
+  assert.ok(said.some((m) => /change it where it is written/.test(m)), said.join('\n'));
+});
+
+test('a double-click on a turn that starts off its face opens the end it is nearer', () => {
+  const view = docView(`use std
 use std.solids
 in std.front {
   o := point hint((0, 0))
@@ -2577,12 +2589,52 @@ in std.front {
   top := line(g, h)
   up := line(h, o)
 }
-drum := solid(std.solids.Revolution(face(base, side, top, up), about: up, from: 10deg, to: 60deg))
+drum := solid(std.solids.Revolution(face(base, side, top, up), about: up, from: 5deg * 2, to: 60deg))
 `);
-  off.onStatus = (m) => said.push(m);
-  off.sizeAgain({ name: 'drum', index: off.doc.solids()[0].index, face: 'drum.side' });
-  assert.equal(off.liveExtent, null);
-  assert.ok(said.some((m) => /change it where it is written/.test(m)), said.join('\n'));
+  view.orbit = { az: 0.6, el: 0.5 };
+  const before = view.source;
+  const drum = view.doc.solids()[0].index;
+  // `up` runs down, so the middle (5, 0, 15) turned φ about it is at (5 cos φ, −5 sin φ, 15)
+  const turned = (deg: number, r = 5): [number, number, number] => {
+    const a = deg * Math.PI / 180;
+    return [r * Math.cos(a), -r * Math.sin(a), 15];
+  };
+  const live = (): { kind: string; end: string; d: number } => {
+    const l = view.liveExtent;
+    assert.ok(l && l.kind === 'turn-end', JSON.stringify(l));
+    return { ...l, d: Math.round(l.d * 1e9) / 1e9 };
+  };
+  doubleClickAt(view, turned(55, 10));
+  assert.deepEqual([live().end, live().d], ['to', 60]);
+  const arrow = view.extentArrow();
+  assert.ok(arrow?.tip && arrow.arc && arrow.arc.length > 2, 'the handle is seen from here');
+  // left where it was, its text stands
+  assert.equal(view.commitExtent('60'), null);
+  assert.equal(view.source, before);
+  // dragged, that end turns and the other keeps its text; never past the other end
+  const drag = (deg: number): void => view.sizeExtent(...seenAt(view, turned(deg)));
+  drag(90);
+  assert.equal(live().d, 90);
+  drag(5);
+  assert.equal(live().d, 90);
+  assert.equal(view.source, before, 'nothing is written while it is dragged');
+  assert.equal(view.commitExtent(), null);
+  assert.ok(view.source.includes('from: 5deg * 2, to: 90)'), view.source);
+  assert.equal(view.commitExtent('30deg * 4'), null);
+  assert.ok(view.source.includes('from: 5deg * 2, to: 30deg * 4)'), view.source);
+  assert.equal(live().d, 120);
+  // an end past the other is refused in the core's words, and what stands stands
+  assert.match(view.commitExtent('-20') ?? '', /the lesser roll/);
+  assert.ok(view.source.includes('to: 30deg * 4)'), view.source);
+  view.endExtent();
+  view.undo();
+  assert.equal(view.source, before);
+  // from the other side, the other end; put at its face, the turn is one number from there
+  view.sizeAgain({ name: 'drum', index: drum, face: 'drum.side', at: turned(15, 10) });
+  assert.deepEqual([live().end, live().d], ['from', 10]);
+  assert.equal(view.commitExtent('0'), null);
+  assert.ok(view.source.includes('from: 0, to: 60deg)'), view.source);
+  assert.equal(view.liveExtent?.kind, 'turn');
 });
 
 test('a double-click on an extrusion of uneven ends opens the end it is nearer', () => {

@@ -664,7 +664,7 @@ impl Way {
     }
 }
 
-/// One of an extrusion's two ends, as the language names it (`from:`, `to:`).
+/// One of the two ends of an extrusion or a turn, as the language names it (`from:`, `to:`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum End {
     From,
@@ -728,6 +728,34 @@ impl Sketch {
                 *s = sense;
                 Some(())
             }
+            _ => None,
+        });
+        if set.is_some() {
+            self.shape_epoch = self.shape_epoch.wrapping_add(1);
+        }
+        set.is_some()
+    }
+
+    /// Move one end of a turn that starts off its face where it stands, to `degrees` from the face
+    /// (positive right-handed about its axis) and the other end kept — `set_prism_end`'s twin
+    /// (#162 F6).  False for any other solid, for an end put on the other or past it, and for a
+    /// turn made more than whole.
+    pub fn set_turn_end(&mut self, i: usize, end: End, degrees: f64) -> bool {
+        let Some(t) = crate::solid::defined::turned(self, i) else { return false };
+        let mut ends = t.ends;
+        ends[match end { End::From => 0, End::To => 1 }] = degrees.to_radians();
+        let far = ends[1] - ends[0];
+        if !(far > 0.0 && far <= std::f64::consts::TAU + 1e-12) || !far.is_finite() {
+            return false;
+        }
+        let set = self.redefine(i, |d| match d {
+            SolidDef::Region { terms, .. } => match &mut terms.first_mut()?.shape {
+                super::RegionShape::Swept { roll, .. } => {
+                    *roll = ends.map(|a| a / t.ratio);
+                    Some(())
+                }
+                _ => None,
+            },
             _ => None,
         });
         if set.is_some() {
