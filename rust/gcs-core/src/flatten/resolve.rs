@@ -913,9 +913,10 @@ fn rewrite(
         }
         StmtKind::Relation(rel) => {
             rewrite_relation(rel, sc, look, bad, &fix);
-            // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)
+            // (`p in S`, and every point of a curve claimed so, is in the faces, whatever
+            // surface each lies on: `lowered` says which)
             if let Some(w) = rel.form.written().filter(|w| match w.lowered {
-                crate::syntax::Lowered::Set => false,
+                crate::syntax::Lowered::Set | crate::syntax::Lowered::Every => false,
                 crate::syntax::Lowered::Side => true,
                 _ => w.side().is_some(),
             }) {
@@ -953,9 +954,10 @@ fn rewrite(
             for inner in &mut c.body {
                 if let StmtKind::Relation(rel) = &mut inner.kind {
                     rewrite_relation(rel, sc, look, bad, &fix);
-            // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)
+            // (`p in S`, and every point of a curve claimed so, is in the faces, whatever
+            // surface each lies on: `lowered` says which)
             if let Some(w) = rel.form.written().filter(|w| match w.lowered {
-                crate::syntax::Lowered::Set => false,
+                crate::syntax::Lowered::Set | crate::syntax::Lowered::Every => false,
                 crate::syntax::Lowered::Side => true,
                 _ => w.side().is_some(),
             }) {

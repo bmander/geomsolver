@@ -11,6 +11,14 @@ the plane through `ax` square to its own, on one side of it, since past it the s
 and one square to `ax` sweeps no volume, each refused saying so. Through 0.340 a line off the face's plane
 was refused, E081 or E080. No syntax is added (#49).
 
+**[0.340] A curve claimed on faces of several surfaces** (#1394). `flats := { a | a in body.faces;
+a perpendicular std.z }`, `claim every q in score: q in flats`, holds where the curve is on one of the
+set's faces, whatever surface each lies on, and refuted says how far off the nearest it comes. Through
+0.327 it was E040, "`flats` has no one side", which is what a point's `.side` asks for. Stated,
+`score in flats` is E040 still, since a curve is laid in one surface. How far off a curve is said to
+come is now the most it comes and not the most at the places looked at: a score 60 mm long over a
+hole of 3 mm radius is 3 mm off, wherever along it the hole is.
+
 **[0.336] What is made in a moving frame's block is read as that frame sees it.** `in blank { cut :=
 envelope(tool over t in (a, b), under: cutter) }` is what `seen_from: blank` gives: an envelope, a
 meshing, a solid placed or swept, and a face swept in a region, as a point drawn there already was.

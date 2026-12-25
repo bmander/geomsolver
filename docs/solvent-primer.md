@@ -3056,7 +3056,8 @@ claim every q in score: q in plate.body.far   // checked, and nothing more
 The first lays a drawn line, arc, circle or spline in the flat face's plane, adding nothing where the
 view it is drawn in is that plane already, and marks the part with it: `--step`, `--step-assembly` and
 `--gltf` write it beside the solid, named `score`, once for every instance and reflected in a mirrored
-one. State it on the finished body's face, not the stock's it was cut from. A layout line that only
+one, and `--flat` draws it on the part's outline, on a layer of its own (`MARKS`, or `MARKS_FAR` on
+the face turned away). State it on the finished body's face, not the stock's it was cut from. A layout line that only
 lies in the face is written nowhere. The second is judged and marks nothing, and reads a cylinder,
 cone, sphere or torus too. Either way, off the face is said with where:
 
@@ -3068,7 +3069,8 @@ A component that repeats its scores, itself repeated, has them by two indices
 (`m[0].score[1] in body.far`); a part marked inside its component is marked in every instance. The
 sides of a face given by corners are its straight runs in order, `body.close0`, `body.close1`, … —
 name the edges and the sides have your names. A set of faces on one surface is a face here:
-`wall := { a | a in body.faces; p in a }`, `score in wall`. On a body a file gives a line is claimed so
+`wall := { a | a in body.faces; p in a }`, `score in wall`. On one of several surfaces a curve is
+claimed, `claim every q in score: q in flats`, and not stated (0.340). On a body a file gives a line is claimed so
 and not yet stated.
 
 A line drawn or held in another plane beside the face is E040, saying how far off; draw it in a view on the

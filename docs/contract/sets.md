@@ -971,7 +971,10 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   with these rows it is solved without them and each is read there, so a wrong one says nothing of
   the statements placing its plane or of a right one elsewhere.  **A set of faces** (#993) on one
   surface is the face it holds (`curve_on_set`), its carrier made under the set's own name; on
-  several it is E040.  A face of a body a file gives has no carrier: a curve is claimed on it, by a
+  several it is E040 stated, and claimed each piece of the curve is read against the faces of each
+  surface in turn (`solid::on_face::within`): on where one holds it, undecided where it passes from
+  one to another along a line their surfaces share.  How far off is the farthest it comes, closed on
+  between the places looked at (`on_face::farthest`).  A face of a body a file gives has no carrier: a curve is claimed on it, by a
   set, and stating one is E040.  `tests/line_on_face.rs` is the gate.
 
 - **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a
