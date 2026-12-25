@@ -1447,8 +1447,11 @@ NAME := trace(Component(ARGS).POINT over FORMAL in (A, B))  an instance written 
   as to any curve, and a number that does not run with `t` solves through it: the
   drawing gives the leg `theta: t`, leaves its rod `h` unbound, and `path tangent ground` solves
   the rod (`stride.sv`, `jansen.sv`, `peaucellier.sv`, `dwell.sv`). What moves with `t` must
-  place every number it moves: a coordinate it leaves free is E061, so declare the number to
-  solve instead (`param l: Length`).
+  place the traced point: a coordinate of it left free is E061, so declare the number to solve
+  instead (`param l: Length`). **A relation at an instant** is stated of a point on the trace
+  there: `y coincident(t == 90deg) path`, `swung := line(d, y)`, `ground angle(100deg) swung`
+  solves the ground's length so the rocker stands at 100° when `t` is 90°, and `coincident(t ==
+  tc)` over `param tc: Angle` solves the instant instead.
 
 The point is placed one of two ways. **Computed**: `p := point(x: XEXPR, y: YEXPR)` over the
 formals; such a component can only be traced (2.8). **By constraints**: any point the body places,

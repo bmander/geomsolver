@@ -331,6 +331,13 @@ where a rule came from.
     coordinates, a held number), as they stand (`CurveE::values`).  A row reading `t` is its kind's free twin over a tape of its text, as a
     component trace's dimension over its formal is.  The traced point is no column of the curve
     (`Sketch::entity_params` leaves a followed curve's argument out).
+  - **What the moving rows leave free is set aside** ([0.328], `followed::placed`): a point held to
+    the trace at an instant and tied to the mechanism besides (`y coincident(t == 90deg) path`,
+    `swung := line(d, y)`, `ground angle(100deg) swung`) is joined to the block through the pin
+    they share, and only the held relation places it.  The under-determined part of the block's
+    Dulmage–Mendelsohn decomposition is no part of the locus, so no row kept reads a number set
+    aside; a relation at an instant is stated so, and there is no `when` of one.
+    `tests/followed_held.rs`'s `a_ground_solves_so_the_rocker_stands_at_an_angle_at_an_instant`.
   - **One solve** (the issue's order question, decided): the locus is anchored where the drawing
     stands, at the instant `t` is held (`Sketch::curve_home`), its pose the drawing's own, so a
     solve holding a relation to the trace solves the drawing there and the trace from there
@@ -344,8 +351,8 @@ where a rule came from.
   - **Stated late** (`program::elaborate`'s `held_to_followed`): a relation naming a followed
     point is stated after every other row, once `expr::evaluate` has bound the unknowns their
     numbers read; the point is lowered then, and the numbers worked out again.  **Refused**
-    (E061, and `validate` wherever the curve is not lowered): what moves leaving free a number it
-    places (a coordinate solved through the trace is declared as a number instead, `param l:
+    (E061, and `validate` wherever the curve is not lowered): what moves leaving free the traced
+    point (a coordinate solved through the trace is declared as a number instead, `param l:
     Length`), stating more rows than it places, a row with no static kernel (a curve contact, a
     derivative), a number no point, circle or arc owns, a turned copy's, a traced point that does
     not move, nothing reading `t`, and more than `tape::MAX_VARS` outer numbers or the locus's own

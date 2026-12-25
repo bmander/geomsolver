@@ -13,7 +13,8 @@
 //!
 //! - *its rows* are the drawing's relations that move with the parameter: those reading it
 //!   (`follow::readers`) and every row joined to them through an unknown of the drawing, a row held
-//!   to a followed point aside — a design that is solved through the trace, and not the trace;
+//!   to a followed point aside — a design that is solved through the trace, and not the trace —
+//!   and with it whatever those rows leave undetermined, which only the held row places (`placed`);
 //! - *its inner unknowns* (`q`) are those rows' unknowns, the coordinates and radii the march
 //!   moves, each an entity's own scalar, so the drawing's pose there is the locus's pose;
 //! - *its columns* (`θ`) are the drawing's free values those rows read (`leg.h`, an unbound formal
@@ -55,6 +56,34 @@ fn holds_followed(sk: &Sketch, c: &Constraint) -> bool {
         }
         _ => false,
     })
+}
+
+/// **What the moving rows place**: of the rows `block` and the numbers `moved` they reach, those
+/// left once what they do not determine is set aside, and how many numbers they left free.  A
+/// point held to the trace and tied to the mechanism besides (`swung := line(d, y)`, `y` on the
+/// trace) is reached through the pin they share, and only the held relation places it: it is the
+/// design solved through the trace, not the trace.  The parting is the under-determined block of
+/// the Dulmage–Mendelsohn decomposition, so no row kept reads a number set aside.
+fn placed(
+    sk: &Sketch, block: &[usize], rows: &[usize], cols: &[Vec<u32>], moved: BTreeSet<u32>,
+) -> (Vec<usize>, BTreeSet<u32>, usize) {
+    let of: BTreeMap<u32, usize> = moved.iter().enumerate().map(|(k, &p)| (p, k)).collect();
+    let mut adj: Vec<Vec<usize>> = Vec::new();
+    let mut row_of: Vec<usize> = Vec::new();
+    for &r in block {
+        let reads: Vec<usize> = cols[r].iter().filter_map(|p| of.get(p).copied()).collect();
+        for _ in 0..sk.constraints[rows[r]].rows_in(sk) {
+            adj.push(reads.clone());
+            row_of.push(r);
+        }
+    }
+    let dm = crate::graph::dulmage_mendelsohn(&adj, moved.len());
+    let short = dm.mate_col.iter().filter(|&&r| r < 0).count();
+    let aside: BTreeSet<usize> = dm.under_rows.iter().map(|&k| row_of[k]).collect();
+    let free: BTreeSet<usize> = dm.under_cols.iter().copied().collect();
+    let block = block.iter().copied().filter(|r| !aside.contains(r)).collect();
+    let moved = moved.into_iter().enumerate().filter(|(k, _)| !free.contains(k)).map(|(_, p)| p);
+    (block, moved.collect(), short)
 }
 
 /// **Lower curve `i`, a point followed along its parameter, to the locus a relation holds to**
@@ -117,6 +146,8 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
         }
     }
     let block: Vec<usize> = (0..rows.len()).filter(|&r| taken[r]).collect();
+    // what those rows leave free is no part of the motion: a point only the held relation places
+    let (block, moved, short) = placed(sk, &block, &rows, &cols, moved);
     // each inner unknown an entity's own scalar, in the drawing's order, so a point's two are
     // side by side and its pose reads off the sheet
     let mut pose: Vec<(EntRef, usize)> = Vec::new();
@@ -135,6 +166,15 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
     if let Some(p) = moved.iter().find(|p| !slot.contains_key(p)) {
         return Err(format!("it moves `{}`, a number no point, circle or arc of the drawing owns, \
                             which a curve held to cannot carry yet", sk.params[*p as usize].name));
+    }
+    // the traced point is placed by what moves, or it is no curve: a coordinate left free is the
+    // drawing's to solve through the trace as a free value, which no coordinate is
+    if short > 0 && sk.point_params(point.i()).iter().any(|p| !moved.contains(p) && moves(*p)) {
+        let them = if short == 1 { "it" } else { "each" };
+        return Err(format!("the rows that move with `{name}` leave {short} of the numbers they \
+                            place free: a number solved through the trace is a free value — declare \
+                            {them} (`param l: Length`), or leave {them} an instance's unbound \
+                            number"));
     }
     let traced = match sk.point_params(point.i()) {
         [x, y] if slot.get(&x).is_some_and(|&s| slot.get(&y) == Some(&(s + 1))) => slot[&x],
@@ -216,17 +256,6 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
     let seeds: Vec<crate::tape::Tape> = pose.iter()
         .map(|&(e, j)| seed(sk.own_param(e, j).map_or(0.0, |p| sk.params[p as usize].value)))
         .collect();
-    // the block places what moves, all of it: a number the rows leave free does not run, and is
-    // the drawing's to solve through the trace as a free value, which no coordinate is
-    let n_res: usize = lowered.iter().map(|r| crate::kernels::KERNELS[r.kid].n_res).sum();
-    if n_res < n_q {
-        let n = n_q - n_res;
-        let them = if n == 1 { "it" } else { "each" };
-        return Err(format!("the rows that move with `{name}` leave {n} of the numbers they place \
-                            free: a number solved through the trace is a free value — declare \
-                            {them} (`param l: Length`), or leave {them} an instance's unbound \
-                            number"));
-    }
     let rates = crate::locus::Rates { rows: Vec::new(), init: Vec::new(), pose: false };
     let locus = crate::locus::Locus::new(n_outer, columns.len(), n_q, traced, w, seeds, lowered,
                                          Vec::new(), rates)?;

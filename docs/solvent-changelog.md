@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.328] A relation at an instant of a followed drawing.** A point on a trace at an instant may be
+tied to the mechanism besides: `y coincident(t == 90deg) path`, `swung := line(d, y)`, `ground
+angle(100deg) swung` solves a number of the drawing so the rocker stands at 100° when `t` is 90°.
+Through 0.327 the relations tying `y` were read as moving with `t`, and the drawing was E061, `y`
+being a number they leave free. Only the traced point left free is E061 now (#398).
+
 **[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
 std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is
