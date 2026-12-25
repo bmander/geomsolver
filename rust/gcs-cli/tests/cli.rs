@@ -3196,3 +3196,33 @@ fn interference_is_followed_over_a_declared_parameter() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// `--diff`: 0 where nothing differs, 1 where something does, 2 where a file is not read, 64 where
+/// it is not given two.
+#[test]
+fn two_step_files_are_compared() {
+    let dir = std::env::temp_dir().join(format!("solventc-diff-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let at = |name: &str| dir.join(name).to_str().unwrap().to_string();
+    let block = |to: f64| {
+        let b = gcs_core::brep::build::prism(&gcs_core::brep::build::square([0.;3],[0.,0.,1.],5.),0.,to).unwrap();
+        gcs_core::brep::step::write(&b,"block",1e-7,gcs_core::brep::step::Fit::Exact).unwrap()
+    };
+    std::fs::write(at("old.step"),block(3.)).unwrap();
+    std::fs::write(at("new.step"),block(4.)).unwrap();
+    std::fs::write(at("not.step"),"nothing").unwrap();
+    let said = |args: &[&str]| { let o = run(args); (o.status.code(),String::from_utf8_lossy(&o.stdout).into_owned(),String::from_utf8_lossy(&o.stderr).into_owned()) };
+    let (old,new,not) = (at("old.step"),at("new.step"),at("not.step"));
+    let (code,out,_) = said(&["--diff",&old,&old]);
+    assert_eq!((code,out.as_str()),(Some(0),"no difference: 1 body the same\n"));
+    let (code,out,_) = said(&["--diff",&old,&new]);
+    assert_eq!(code,Some(1));
+    assert!(out.contains("reshaped block: volume 400 mm³, was 300, its centre moved by (0, 0, 0.5)"),"{out}");
+    let (code,out,_) = said(&["--json","--diff",&old,&new]);
+    assert!(code == Some(1) && out.contains("\"reshaped\""),"{out}");
+    let (code,_,err) = said(&["--diff",&old,&not]);
+    assert!(code == Some(2) && err.contains("not.step"),"{err}");
+    assert_eq!(said(&["--diff",&old]).0,Some(64));
+    assert_eq!(said(&["--diff",&old,&new,"--lint"]).0,Some(64));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
