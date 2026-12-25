@@ -67,6 +67,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool slid, turned or screwed through a blank is cut wherever the blank
   reaches it, however thin the blank is along the tool's path: a wall thinner
   than a 360th of a slide, or a degree of a turn, was left whole.
+- A point near an edge that bends one way and then the other is placed on
+  its right side: a bar sawn aslant read points up to 0.03 of its radius
+  inside it as outside, and a ball smaller than that, standing there, was
+  left out of a cut or counted over in a union, with no refusal. So in every
+  release before this one.
 
 ## [0.43.0] - 2026-12-25
 
@@ -416,11 +421,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A ball rolls against a lip's line past the lip's end only from there to the
   end of the run: elsewhere the line crossed a run far from the edge, and the
   round there was built up to a quarter too small, in silence, or refused.
-- A point near an edge that bends one way and then the other is placed on
-  its right side: a bar sawn aslant read points up to 0.03 of its radius
-  inside it as outside, and a ball smaller than that, standing there, was
-  left out of a cut or counted over in a union, with no refusal. So in every
-  release before this one.
 
 ## [0.42.2] - 2026-12-22
 
