@@ -489,7 +489,8 @@ pub(super) fn seen<'a>(sk: &Sketch, res: &Resolver, d: &'a crate::ir::Decl)
 /// The motion node of the frame `r` names: its joint's after the joints of the frames it rides
 /// on (#383); for a frame with no joint riding on none, read over the declared parameter `over`,
 /// where the drawing puts it as `over` runs (#398 F) — and `None` for a frame nothing moves.  A
-/// line or an axis named where a frame would be is the turn about it (#748, `turn_about`).
+/// line or an axis named where a frame would be is the turn about it (#748, `turn_about`), and a
+/// reading's motion named there is itself.
 pub(super) fn frame_motion(sk: &mut Sketch, res: &Resolver, r: &Ref, over: Option<&str>)
     -> Result<Option<usize>, String> {
     let e = res.lookup(r).and_then(|e| super::resolve::follow_building(sk, res, e, r).ok())
@@ -497,6 +498,10 @@ pub(super) fn frame_motion(sk: &mut Sketch, res: &Resolver, r: &Ref, over: Optio
     // a line or an axis is the turn about it (#748), which no frame of the drawing holds
     if matches!(e.kind, EntKind::Line | EntKind::Axis) {
         return Ok(Some(turn_about(sk, res, e)));
+    }
+    // an envelope's or a meshing's own (`under: e.motion`), its observer in it
+    if e.kind == EntKind::Motion {
+        return Ok(Some(e.i()));
     }
     if e.kind != EntKind::Frame {
         return Err(format!("`{}` is {}, and a motion is read off a frame or a line it turns \
