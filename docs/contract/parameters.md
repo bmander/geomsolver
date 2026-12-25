@@ -120,18 +120,37 @@ where a rule came from.
     τ)`, `coincident(at: τ)`, an envelope's and a meshing's `from:`/`to:`, `solid(… over …)` and a
     curve written bare (`k := leg.toe over …`). The corpus is written in the new spellings and no
     solved value moved.
-- **A joint's value** (#391 S3, [0.141]): a jointed frame stands at an instant of the roll,
-  `fix(value == τ) f` beside its ratio and advance (`constraints::JOINT_VALUE`; the parser keeps
+- **A joint's value** (#391 S3, [0.141]; its movement since #398 D, [0.332]): how far the joint has
+  moved from where it is drawn, `fix(value == v) f` (`constraints::JOINT_VALUE`; the parser keeps
   the slot's text as `Arg::Dim`, so the flattener settles it as a dimension and it may read a face
-  family's running number, read again at every station, or a declared unknown).  Its joint is
-  turned `ratio · τ` and risen `advance · τ / 360°` from where it is drawn — linear in `τ`, ratio
-  and advance its slopes — and a frame stating none stands at rest, `0deg`
-  (`motions::value_of`).  The value is no number of the frame's and states no row:
+  family's running number, read again at every station, or a declared unknown): the angle turned of a
+  turn and of a screw, whose travel is its advance by it, and the length gone of a slide.  A frame
+  stating none stands at rest.
+  - **Stated once** (`program::joint_values`, E040): beside a ratio other than 1 or a slide's
+    advance the movement is said twice, and an Angle for a slide says none; each is refused with
+    what to leave out and the value that then says the same, so no document written before 0.332
+    changes what it means in silence.  A joint word whose number is read only as a slot of a `fix`
+    may leave it out (`f turns l`, `f slides l`; `flatten/words.rs`), and the slot goes with it.
+  - **Read in a dimension**: `a.value`, kept in the text by the flattener
+    (`Expansion::joint_reads`) and written in as the text of `a`'s value before anything reads a
+    number, so a row, a placed solid, a drive's law and an instant followed work out one text.
+    Joints reading one another are a linear system `v = Mv + c`, solved here and by no unknown of
+    the drawing's; a system not linear or singular is E103.
+  - **As the shared roll runs**: a joint stating none moves by its ratio or advance, one stated
+    outright turns with the roll from its value, and one reading others moves at the rate of its
+    text in theirs, which is the node's ratio (or advance) `motions` lowers it by.  One with no such
+    rate — a slide stated outright, a value nonlinear in what it reads — is read where it stands
+    and refused over the roll (`motions::carried`).  A joint over a declared parameter reads only
+    joints stated over it (E103).
+  - **Gate**: `tests/joint_values.rs`.
+
+  The node keeps an instant of the roll within: its joint turned `ratio · τ` and risen `advance ·
+  τ / 360°`, `τ` the instant at which it has moved by its value (`motions::value_of`).  The value is no number of the frame's and states no row:
   `program::motions::values` reads it off the statement into `Resolver::values`, after the
   memberships and before any reading is built, and `motions::holding` hands the `fix` the rest of
   its slots; a reconcile reads it as no gauge, so a gesture never takes the statement out
-  (`a_joints_value_survives_a_reconcile`).  An Angle, checked there once (E103, as is a declared
-  parameter read in it); refused: a value of anything but a jointed frame (E080), one given twice
+  (`a_joints_value_survives_a_reconcile`).  An Angle, or a slide's Length, checked once (E103);
+  refused: a value of anything but a jointed frame (E080), one given twice
   (E040), a frame with a value riding on another, and one a frame rides on (E080, naming
   `n := base in f`) — a frame declared in its block rides on it no more (#823, below).  What its
   `in` block draws stands where the value puts it (#398 B, below); through [0.144] anything drawn
@@ -363,8 +382,7 @@ where a rule came from.
     Jansen's leg went with its free crank (#398 L).
 - **General drives** (#391 S5, [0.143]): a joint's value that reads a declared parameter
   *drives* the frame by it — the value is a law, any expression of the parameter, and the frame
-  stands at its joint turned `ratio · law(θ)` and risen `advance · law(θ) / 360°` at the roll
-  `θ`.
+  stands at its joint moved by `law(θ)` at the roll `θ` (a screw risen `advance · law(θ) / 360°`).
   - **One clock**: a reading of the frame's motion over the roll reads the roll as that parameter,
     so the joint stands at the law's value of the roll rather than at the roll — a value of `t`
     alone is the frame undriven.  Stage 3's rule for a value that reads none stands: the joint

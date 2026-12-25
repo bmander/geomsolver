@@ -939,7 +939,9 @@ impl<'a> Walk<'a> {
     /// station was given (`a.x`, `e.p1.y`) and stands in the station: each such number is held
     /// where that geometry stands at each station (`HeldNumber::reads`, #243 L1), so the text is
     /// worked out there whatever it does with them — a product of two, a quotient — as a law in
-    /// the running number is (#243 L8).  `None` outside a station, or for a text reading none.
+    /// the running number is (#243 L8).  Outside a station, a text reading joints' values and no
+    /// other number of the geometry (`a.value`, #398 D), which the elaborator writes in.  `None`
+    /// for any other.
     ///
     /// Each geometry read is made absolute and set aside here, where the number is written and
     /// its names mean what they say (`Checks::dim_reads`): the text is settled again where it is
@@ -951,7 +953,7 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) -> Option<String> {
-        if self.in_station(scope).is_none() || !reads_geometry(text, self.units) {
+        if !reads_geometry(text, self.units) {
             return None;
         }
         let own = scope.prefix();
@@ -964,6 +966,12 @@ impl<'a> Walk<'a> {
             .filter(|w| w.contains('.') && of(w).is_none() && self.kept(w, scope).is_none())
             .map(|w| (w.clone(), format!("{own}{w}")))
             .collect();
+        // anywhere else the one number of the geometry kept is a joint's value (#398 D)
+        let joint = |w: &String| w.ends_with(&format!(".{}", crate::constraints::JOINT_VALUE));
+        if self.in_station(scope).is_none() && !(geometry.keys().all(joint) && !geometry.is_empty())
+        {
+            return None;
+        }
         let sub = substitute_with(text, |w| {
             of(w).or_else(|| self.kept(w, scope)).or_else(|| geometry.get(w).cloned())
         });

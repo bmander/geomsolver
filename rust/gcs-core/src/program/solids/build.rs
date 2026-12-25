@@ -518,7 +518,7 @@ fn under_motion(
     let slid = matches!(sweep, Sweep::Placed { along: true, .. });
     let read = match motion.as_ref().filter(|_| drawn_in || slid) {
         Some(l) if slid => super::super::motions::slide(sk, res, l),
-        Some(f) => super::super::motions::reading(sk, res, f, seen_from, None)
+        Some(f) => super::super::motions::at_value(sk, res, f)
             .map(|m| super::super::motions::undriven(sk, m)),
         // a sweep over a declared parameter reads a frame the drawing moves as it runs (#398 F)
         None => super::super::motions::reading_of(sk, res, Some(ops[0]), motion.as_ref(),

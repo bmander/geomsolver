@@ -105,6 +105,30 @@ pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body
         };
         // **a number no `fix` states is the solve's to find** (stage 5): its parameter is an
         // unknown, a column of every row reading the motion, read where it now stands
+        let moved = res.moved.get(&name).cloned();
+        if moved.is_some() && held.guide.is_some() {
+            say(diags, format!("`{name}` rides along a path, which says where it stands: it has \
+                                no value"));
+            continue;
+        }
+        // a joint whose value is stated moves as that says (#398 D): the numbers nothing else
+        // states are no unknowns, being the value's own
+        if let Some(m) = &moved {
+            let own = [(joint.ratio, held.ratio.is_none(), if m.advance.is_some() { 0.0 } else { 1.0 }),
+                       (joint.advance, held.advance.is_none() && m.advance.is_some(), 0.0)];
+            for (q, left, stands) in own {
+                if left {
+                    sk.params[q as usize].value = m.advance.filter(|_| q == joint.advance)
+                        .unwrap_or(stands);
+                    sk.params[q as usize].fixed = true;
+                }
+            }
+            held.ratio = Some(m.ratio);
+            held.advance = m.advance.or_else(|| Some(held.advance? * m.ratio));
+            if let Some(why) = &m.still {
+                res.still.insert(f as u32, why.clone());
+            }
+        }
         let free = held.ratio.is_none() || held.advance.is_none();
         let value = |q: u32| sk.params[q as usize].value;
         let (ratio, advance) = (held.ratio.unwrap_or(value(joint.ratio)),
@@ -393,7 +417,7 @@ pub(super) fn frame_motion(sk: &mut Sketch, res: &Resolver, r: &Ref, over: Optio
             return Ok(Some(m));
         }
     }
-    carried(sk, &carriers)
+    carried(sk, res, &carriers)
 }
 
 /// **A frame the drawing moves** (#398 F): frame `f`, with axes and no joint, read over the
@@ -464,7 +488,33 @@ pub(super) fn followed_in(sk: &Sketch, m: usize) -> Option<(String, String)> {
 
 /// **The motion of a path of carriers** (#383): their joints chained, outermost first —
 /// `outer(τ)·inner(τ)`, `Sketch::chain`, each pair minted once — `None` for the world.
-pub(super) fn carried(sk: &mut Sketch, carriers: &[u32]) -> Result<Option<usize>, String> {
+///
+/// A joint whose value is stated and says no movement as the roll runs is refused (#398 D): it is
+/// read at its value alone, by `x in f` (`at_value`).
+pub(super) fn carried(sk: &mut Sketch, res: &Resolver, carriers: &[u32])
+    -> Result<Option<usize>, String> {
+    if let Some((f, why)) = carriers.iter().find_map(|f| Some((f, res.still.get(f)?))) {
+        let name = name_of(res, EntRef::frame(*f as usize));
+        return Err(format!("{why}: state `{name}`'s value over a declared parameter, or over a \
+                            joint that moves, or read what is drawn in it, `n := x at {name}`"));
+    }
+    chained(sk, carriers)
+}
+
+/// The motion of the frame `f` names as `x in f` reads it, at the instant its value is: whether
+/// or not it moves as the roll runs.
+pub(super) fn at_value(sk: &mut Sketch, res: &Resolver, f: &Ref) -> Result<usize, String> {
+    let still = res.entity(sk, f).filter(|e| e.kind == EntKind::Frame
+        && res.still.contains_key(&(e.i() as u32)));
+    match still {
+        // a frame with a value rides on none
+        Some(e) => chained(sk, &[e.i() as u32])?
+            .ok_or_else(|| format!("no such frame: `{}`", crate::syntax::ref_text(f))),
+        None => reading(sk, res, f, None, None),
+    }
+}
+
+fn chained(sk: &mut Sketch, carriers: &[u32]) -> Result<Option<usize>, String> {
     // a driven joint's readings read its drive (#391 S5)
     let nodes: Vec<usize> = carriers.iter()
         .filter_map(|&f| sk.frames.get(f as usize)?.joint.as_ref()?.motion)
@@ -604,7 +654,7 @@ pub(super) fn seen(sk: &mut Sketch, source: Option<usize>, observer: Option<usiz
 pub(super) fn riding(sk: &mut Sketch, res: &Resolver, tool: EntRef, seen_from: Option<&Ref>,
                      over: Option<&str>) -> Result<Option<usize>, String> {
     let path = carriers(sk, res, tool)?;
-    let Some(source) = carried(sk, &path)? else { return Ok(None) };
+    let Some(source) = carried(sk, res, &path)? else { return Ok(None) };
     let observer = match seen_from {
         Some(g) => frame_motion(sk, res, g, over)?,
         None => None,
@@ -617,14 +667,14 @@ pub(super) fn riding(sk: &mut Sketch, res: &Resolver, tool: EntRef, seen_from: O
 pub(super) fn meshing(sk: &mut Sketch, res: &Resolver, first: EntRef, second: EntRef,
                       seen_from: Option<&Ref>) -> Result<usize, String> {
     let s = carriers(sk, res, second)?;
-    let source = carried(sk, &s)?.ok_or_else(|| format!("`{}` rides on no frame that moves: \
+    let source = carried(sk, res, &s)?.ok_or_else(|| format!("`{}` rides on no frame that moves: \
         a meshing names its second flank's frame `under:`, or the flank is drawn in it",
         name_of(res, second)))?;
     let observer = match seen_from {
         Some(g) => frame_motion(sk, res, g, None)?,
         None => {
             let o = carriers(sk, res, first)?;
-            carried(sk, &o)?
+            carried(sk, res, &o)?
         }
     };
     Ok(seen(sk, Some(source), observer).unwrap_or(source))

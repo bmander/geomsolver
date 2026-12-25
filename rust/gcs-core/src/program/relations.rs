@@ -618,6 +618,7 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     let sole = super::motions::sole(&cx.sk, &cx.map, st);
     let read = match slid {
         Some(_) => super::motions::slide(&mut cx.sk, &cx.res, under_ref),
+        None if drawn_in.is_some() => super::motions::at_value(&mut cx.sk, &cx.res, under_ref),
         None => super::motions::reading(&mut cx.sk, &cx.res, under_ref, seen_ref.as_ref(),
                                         sole.as_deref()),
     };
@@ -722,10 +723,10 @@ fn riding_point(cx: &mut Elab<'_>, r: &Relation, w: &crate::syntax::Written, see
     }
     let sk = &mut cx.sk;
     let m = (|| {
-        let s = super::motions::carried(sk, &source)?;
+        let s = super::motions::carried(sk, &cx.res, &source)?;
         let o = match seen_ref {
             Some(g) => super::motions::frame_motion(sk, &cx.res, g, None)?,
-            None => super::motions::carried(sk, &observer)?,
+            None => super::motions::carried(sk, &cx.res, &observer)?,
         };
         Ok::<_, String>(super::motions::seen(sk, s, o))
     })();

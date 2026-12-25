@@ -2262,6 +2262,13 @@ impl<'a> Walk<'a> {
         // mint it a free variable of its own, and a drawn instance and its own trace would
         // disagree about what the component says.  Refused, the statement is not emitted
         let mut refused: Vec<Span> = std::mem::take(&mut self.checks.refused);
+        let frames: BTreeSet<String> = match self.checks.dim_reads.is_empty() {
+            true => BTreeSet::new(),
+            false => self.out.iter().filter_map(|(st, ..)| match &st.kind {
+                StmtKind::Decl(d) if d.kind == EntKind::Frame => Some(d.name.key().text.clone()),
+                _ => None,
+            }).collect(),
+        };
         for (name, span, sc, key) in std::mem::take(&mut self.checks.dim_reads) {
             let segs: Vec<&str> = name.split('.').collect();
             let r = Ref {
@@ -2277,7 +2284,16 @@ impl<'a> Walk<'a> {
             // (#243 L1): held as that geometry stands at each station, never an unknown — but
             // not its own, which its solve moves
             let station = self.in_station(&sc);
-            match self.look(alias).raw(&r, &sc) {
+            let found = self.look(alias).raw(&r, &sc);
+            // a joint's value is its frame's movement, and any dimension reads it (#398 D)
+            if let Some((abs, rest)) = &found {
+                if *rest == [crate::constraints::JOINT_VALUE] && frames.contains(abs) {
+                    let read = key.unwrap_or_else(|| format!("{}{name}", sc.instance_prefix()));
+                    self.checks.joint_reads.insert(read, abs.clone());
+                    continue;
+                }
+            }
+            match found {
                 Some((abs, rest)) if !rest.is_empty() && !self.group_names.contains(&abs)
                     && station.is_some() =>
                 {

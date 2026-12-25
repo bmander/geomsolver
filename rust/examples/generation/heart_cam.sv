@@ -6,9 +6,9 @@
 // round it: the envelope of the roller as the follower slides out along its line while the cam
 // turns under it.
 //
-// The follower is driven by one law of the cam's turn `t`: its value climbs with `t` for half a
-// turn and comes back down for the other half, `180deg - abs(180deg - t)`, and its slide carries
-// it out `lift` in half a turn of that value.  Read seen from the turning cam, the follower's
+// The follower is driven by one law of the cam's turn `t`: its value, how far it is
+// out, climbs with `t` to `lift` in half a turn and comes back down in the other half,
+// `lift * (1 - abs(180deg - t) / 180deg)`.  Read seen from the turning cam, the follower's
 // roller cuts the cam.  Each half of the profile is the envelope of the roller over its half of
 // the turn (`side: near`, the side facing the cam's centre), and each half of the pitch curve,
 // the path the roller's centre takes, is the envelope of the centre itself.  The law turns a
@@ -43,8 +43,8 @@ in std.front {
 cam := frame
 cam spins(1) o
 follower := frame
-follower slides(2 * lift) path                      // out `lift` in half a turn of its value...
-fix(value == 180deg - abs(180deg - t)) follower     // ...which rises and falls uniformly
+follower slides path     // its value is how far it is out...
+fix(value == lift * (1 - abs(180deg - t) / 180deg)) follower   // ...up and down uniformly
 
 // the roller where the rise starts
 in std.front {

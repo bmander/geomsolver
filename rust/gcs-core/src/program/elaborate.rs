@@ -316,6 +316,10 @@ fn expand(
         cx.sk.hold(name, at, dim);
     }
     cx.diags.extend(expansion.diagnostics.iter().cloned());
+    // each joint's value written in where it is read (#398 D), before anything reads a number
+    let reads = std::mem::take(&mut expansion.joint_reads);
+    cx.res.moved =
+        super::joint_values::settle(&cx.sk, &mut expansion.flat, &reads, &mut cx.diags);
     cx.res.normals = expansion.normals.clone();
     cx.res.charts = expansion.charts.clone();
     cx.res.joints = expansion.joints.clone();

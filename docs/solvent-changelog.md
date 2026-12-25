@@ -4,6 +4,21 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.332] A joint's value is its movement, and is read** (#398, D). `fix(value == v) f` states how
+far the joint has moved: the angle a turn or a screw has turned, a screw's travel being its advance
+by that, and the length a slide has gone. `a.value` reads it in any dimension, another joint's value
+included, so `fix(value == -0.5 * a.value) b` turns `b` half as far as `a`, the other way, and `a
+turns l`, `a spins o` and `a slides l` leave out the number a value replaces. Joints reading one
+another are solved together where their values are linear in each other (E103 where they are not, or
+settle nothing); a joint stating no value is read where its ratio and advance put it at the roll
+asked, so a train may be written as relations between values or by `ratio:`, which stays.
+
+Through 0.331 a value was the instant of the roll the joint stood at, and `a.value` was E080. The two
+agree at ratio 1. Elsewhere the statement is now an error naming its replacement, and nothing
+changes in silence: `b turns(-0.5) l` with `fix(value == t) b` is E040 (write `b turns l`, `fix(value
+== -0.5 * t) b`), and `f slides(12mm) l` with `fix(value == 360deg * x) f` is E040 (write `f slides
+l`, `fix(value == 12mm * x) f`).
+
 **[0.323] A distance from an axis** (#904). `p distance(5mm) std.y` puts a point 5 mm from an axis's
 line, measured square to it in space whatever view the point is drawn in: what `distance` already
 said of a line across views, now of `std.x`, `std.y`, `std.z`, a frame's axes and any drawn. It is a

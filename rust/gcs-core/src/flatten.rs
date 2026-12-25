@@ -60,7 +60,7 @@ pub use faces::{CurvePlace, FaceAxis, FacePlane, RoundSide, Toward as AxisToward
 pub use bound::Bound;
 pub use reflected::Reflected;
 
-pub(crate) use words::{among, faults as word_faults, file_number_names};
+pub(crate) use words::{among, faults as word_faults, file_number_names, texts_mut as written_texts};
 pub(crate) use interfaces::check as interface_faults;
 pub(crate) use keys::{frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
@@ -488,6 +488,9 @@ pub struct Expansion {
     /// its traced body would: the name the text reads it by (`#f12.g.p2.y`), the declaration it
     /// resolved to and the fields past it — for the elaborator to hold as the geometry stands.
     pub reads: Vec<(String, String, Vec<String>)>,
+    /// Every joint's value a dimension reads (#398 D, `a.value`): the name the text reads it by,
+    /// and the frame it resolved to — for the elaborator to write in (`program::joint_values`).
+    pub joint_reads: BTreeMap<String, String>,
     /// Every pair of faces a set left apart (#625): faces it read as meeting nowhere where the
     /// drawing is seeded, which made the copy nothing — for the elaborator to read again where
     /// it is solved (`program::at_solve`).
@@ -1159,6 +1162,8 @@ struct Checks {
     /// A station's text kept whole (`Walk::station_text`) carries the key each read is written
     /// in as, its copy's own (`#3.0.e.p1.x`), so the corners of a block's copies stay apart.
     dim_reads: Vec<(String, Span, Scope, Option<String>)>,
+    /// See `Expansion::joint_reads`.
+    joint_reads: BTreeMap<String, String>,
     /// The absolute names a number given in a face family's station already reads (#243 L8,
     /// `Walk::station_text`): its geometry's, set aside where the number is written, and the
     /// unknowns it is affine in.  A text they are written into is settled with them as they are.
@@ -1786,6 +1791,7 @@ impl<'a> Walk<'a> {
             kinds: self.checks.kinds,
             held: self.held.names,
             reads: self.held.reads,
+            joint_reads: self.checks.joint_reads,
             apart: self.faces.apart.into_iter().collect(),
             pruned: self.faces.pruned,
             unmade,

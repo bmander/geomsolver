@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.323 — December 2026**
+**Specification, Draft 0.332 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -1696,11 +1696,13 @@ that rides, `from:`/`to:` and `through:` in a `solid`'s brackets, **E080**), `n 
 τ)`, `X coincident(at: τ) x`, an envelope's and a meshing's `from:`/`to:`, `solid(I(…).f over s in
 (a, b))` and a curve written bare, `k := leg.toe over theta in (a, b)`.
 
-**[0.141] A joint's value.** A jointed frame has a value: the instant of the roll it stands at
-(issue #391, stage 3), held beside its other numbers, `fix(value == τ) f`. Its joint is then turned
-`ratio · τ` and risen `advance · τ / 360°` from where it is drawn — the value linear in `τ`, the
-ratio and the advance its slopes — and a frame stating none stands at rest, `0deg`. `τ` is an Angle
-dimension, worked out where it is written: over a face family's running number it is read again at
+**[0.141] A joint's value.** A jointed frame has a value, stated beside its other numbers,
+`fix(value == v) f` (issue #391, stage 3), and **[0.332]** it is how far the joint has moved from
+where it is drawn: the **angle turned** of a joint that turns, a screw included, whose travel is its
+advance by that angle (`advance · v / 360°`), and the **length gone** of a slide. Through 0.331 it
+was the instant of the roll the joint stood at, turned by the ratio and risen by the advance, so it
+was the angle turned only at ratio 1. A frame stating none stands at rest, `0`. `v` is a dimension
+of that type (**E103** otherwise), worked out where it is written: over a face family's running number it is read again at
 every station (§6.9), and a free name in it is an unknown the solve finds; **[0.142]** over a declared parameter
 (`param t: … over (a, b)`, §6.3) it holds for every value of it, so what is drawn in the frame is a
 trajectory, followed along `t` (through 0.141, **E103**). It holds no number of the frame's own and
@@ -1717,10 +1719,42 @@ n := base at screw// `base` where the screw's value puts it
 reading `x at(under: f) τ` whose instant is the frame's value rather than the statement's, and it
 makes what `x` is, as `x at τ` does: a frame carried whole, a solid placed, a point held. `x` is
 carried from where it is drawn, whatever it rides on, and what the reading makes rides on nothing.
-A value is a jointed frame's (**E080** otherwise) and is stated once (**E040**). A frame with a
+A value is a jointed frame's (**E080** otherwise) and is stated once (**E040**). **[0.332]** It
+says the whole of the movement, so it is stated beside no other statement of it: beside a ratio
+other than 1 or beside a slide's advance it is **E040**, and so is an Angle for a slide, each naming
+what to leave out and what the value would then be. The joint's words leave the number out, `f turns
+l`, `f spins o`, `f slides l`. A frame with a
 value rides on no frame, and no frame rides on it (**E080**, naming `n := base in f`) **[0.207]** but
 one declared in its block, which is drawn there (below).
 `p := point in P` remains a point's membership: `in` after a kind is the plane it is drawn in.
+
+**[0.332] A joint's value, read** (issue #398, D). `a.value` in a dimension is the value of the
+joint `a`: an Angle for one that turns, a Length for a slide, in a joint's own value or in any other
+dimension, so one joint follows another by a relation between the two and by no word for it:
+
+```
+a := frame
+a turns l
+fix(value == 40deg) a
+b := frame
+b turns m
+fix(value == -0.5 * a.value) b                 // half as far, the other way
+rack := frame
+rack slides path
+fix(value == r * a.value / 1rad) rack          // the arc rolled off a wheel of radius `r`
+```
+
+Joints whose values read one another are a system and no order: `fix(value == 30deg - b.value / 2)
+a` with `fix(value == a.value / 2) b` holds `a` at 24° and `b` at 12°. The system is linear in the
+values it ties; one that is not, or that settles none of them (`a` at `b`'s value and `b` at `a`'s),
+is **E103**. A joint stating no value is read at the roll asked, where its ratio and its advance put
+it: `0` where the drawing stands, and as the roll runs `b` above turns `-0.5` times `a`'s own ratio,
+which is what `ratio:` says of a train. A joint that moves with the roll in proportion to nothing —
+a slide stated outright, a value that reads another's through a sine — has a place and no rate, so
+it is read where it stands, `x at f`, and over the roll is **E040**. A value over a declared
+parameter reads joints over the same one, stated: one that states none stands at rest and is
+**E103**. A frame along a path has no value to read, and an unknown ratio or advance none that is
+settled (**E080**).
 
 **[0.145] Drawn in a frame with a value.** What a jointed frame with a value draws in its `in`
 block stands where the value puts it (through 0.144, **E080**): each plane the block draws in is
@@ -1775,9 +1809,9 @@ in (carrier := frame) {
   }
 }
 carrier spins(1) o
-planet spins(-3) pin
+planet spins pin
 fix(value == t) carrier
-fix(value == t) planet
+fix(value == -3 * carrier.value) planet
 ```
 
 What is not drawn (a solid, a face, an instance making one) declared in the inner frame's block and
@@ -1838,8 +1872,8 @@ param t: Angle over (0deg, 360deg)
 cam := frame
 cam spins(1) o
 follower := frame
-follower slides(360mm) stem                             // its value in degrees is its rise in mm
-fix(value == 5deg * (1 - cos(t))) follower              // the cam's law
+follower slides stem
+fix(value == 5mm * (1 - cos(t))) follower               // the cam's law: its rise
 roller := r0 at follower// at its rise where t is held
 groove := solid({ p | some t: p in ball at(under: follower, seen_from: cam) t })   // not the cam's
 ```

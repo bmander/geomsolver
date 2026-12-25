@@ -37,6 +37,11 @@ pub(super) struct Resolver {
     /// states, as worked out text, and where it was written — what a reading of something drawn
     /// in the frame (`x in f`) is read at.  A frame stating none stands at rest, `0deg`.
     pub(super) values: BTreeMap<usize, (String, Span)>,
+    /// How each jointed frame whose value is not its shared roll moves (#398 D), by its name.
+    pub(super) moved: BTreeMap<String, super::joint_values::Moved>,
+    /// Each frame no reading over the roll reads, and why (#398 D): its value is stated, and
+    /// nothing says how it moves as the roll runs.
+    pub(super) still: BTreeMap<u32, String>,
     /// The statements holding a joint along a path (#398 C), `g coincident f.axis`: read as the
     /// frame's motion (`motions::motions`, `MotionDef::Guided`) and stating no row.
     pub(super) guides: std::collections::BTreeSet<crate::syntax::StmtId>,
