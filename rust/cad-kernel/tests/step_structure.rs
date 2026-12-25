@@ -31,7 +31,7 @@ fn leaning(o: [f64; 3], a: f64) -> Frame {
 fn bench() -> Assembly {
     let rail = prism(&square([0.; 3], UP, 5.), 0., 40.).unwrap();
     let peg = prism(&disc([0.; 3], UP, 2.), 0., 12.).unwrap();
-    let product = |name: &str, solid| Product { name: name.into(), solid, colour: None };
+    let product = |name: &str, solid| Product { name: name.into(), solid, colour: None, marks: vec![] };
     let used = |parent, child, name: &str, placement| Usage { parent, child, name: name.into(), placement };
     Assembly {
         products: vec![product("bench", None), product("trestle", None), product("rail", Some(rail)),

@@ -113,6 +113,17 @@ fn the_rod_holders_foot_is_filled() {
     assert!((after - before - 0.1701).abs() < 1e-3, "the foot is {}", after - before);
 }
 
+/// **The chimney alone is built out of the whole boat's drawing** (#63), as `--solid
+/// house.chimney.body --step` asks for it: its cap's lower rim is an arc the solve of the boat leaves
+/// 6.8e-9 mm off its radius, more than the kernel closes a corner of so small a part to.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, a few minutes: the whole boat drawn and solved")]
+fn the_chimney_is_built_alone_out_of_the_boat() {
+    let (e, sk) = drawn("benchy", &[]);
+    let s = solid(&e, &sk, "house.chimney.body", &"as written");
+    assert_eq!(s.brep.faces().len(), 7);
+}
+
 /// **The whole boat is brep-bench's** (`integration/benchy`), every part of it on, every opening and
 /// letter cut and every edge rounded: its volume, its area, its centroid (against the radius of
 /// gyration) and its inertia about it (against the largest term), each within the case's 2e-5.
