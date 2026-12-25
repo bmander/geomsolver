@@ -17,7 +17,7 @@ use crate::util::fmath::Det;
 use super::geom::{Curve,Surface,Uv,V};
 use super::nurbs::{Basis,Net};
 use super::topo::{Brep,EdgeCurve,Face,Pcurve};
-use crate::util::space::{cross,dot,norm};
+use crate::util::space::{add,cross,distance,dot,norm,scale,sub};
 
 /// Ten-point Gauss–Legendre nodes and weights on [−1, 1].
 const GAUSS: [(f64,f64);10] = [
@@ -860,19 +860,119 @@ fn spindle(a: f64,r: f64,x: f64) -> f64 {
     turns*2.*h(std::f64::consts::PI)+if y < 0. { -h(-y) } else { h(y) }
 }
 
-/// The volume the boundary encloses (negative if it is turned inside out). A boundary standing
-/// farther from the origin than ten times its size is measured moved to it (by the middle of its
-/// vertices): `X · n` there is the volume's flux plus the far point's, which cancels round the
-/// boundary, and its rounding is the far point's (a millimetre solid a kilometre out read 5e-5
-/// of itself off, #993).
+/// The volume the boundary encloses (negative if it is turned inside out), its gaps closed
+/// (`strips`). A boundary standing farther from the origin than ten times its size is measured moved
+/// to it (by the middle of its vertices): `X · n` there is the volume's flux plus the far point's,
+/// which cancels round the boundary, and its rounding is the far point's (a millimetre solid a
+/// kilometre out read 5e-5 of itself off, #993).
 pub fn volume(b: &Brep) -> f64 {
     let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
     for v in b.vertices() { for k in 0..3 { lo[k] = lo[k].min(v.p[k]); hi[k] = hi[k].max(v.p[k]); } }
     let c: V = std::array::from_fn(|k| 0.5*(lo[k]+hi[k]));
     let size = (0..3).map(|k| (hi[k]-lo[k]).powi(2)).sum::<f64>().sqrt();
-    if b.vertices().is_empty() || !(norm(c) > 10.*size) { return fluxes(b).iter().sum::<f64>()/3. }
-    let moved = b.moved(&crate::geom::Rigid {r:crate::geom::Rigid::identity().r,t:c.map(|x| -x)});
-    fluxes(&moved).iter().sum::<f64>()/3.
+    volume_about(b,if b.vertices().is_empty() || !(norm(c) > 10.*size) { [0.;3] } else { c })
+}
+
+/// The volume the boundary encloses, its gaps closed, read by the flux of `X − p`.
+fn volume_about(b: &Brep,p: V) -> f64 {
+    let moved;
+    let b = if p == [0.;3] { b } else { moved = b.moved(&crate::geom::Rigid {r:crate::geom::Rigid::identity().r,t:p.map(|x| -x)}); &moved };
+    let closed: Vec<f64> = crate::util::par::indices(b.faces().len(),|fi| {
+        let f = &b.faces()[fi];
+        if !f.loops.iter().any(|l| loose(b,l)) { return 0. }
+        // (what is misread of its normals counts by the face's own size, `middle`)
+        let q = middle(b,f);
+        let strip = strips(b,f,1,&|x,m,out| out[0] += dot(sub(x,q),m)).0[0];
+        strip-integrated(b,f,What::Field(&|_| q)).iter().flatten().map(|t| t.0+t.1).sum::<f64>()+dot(q,rim(b,f,q))
+    });
+    (fluxes(b).iter().sum::<f64>()+closed.iter().sum::<f64>())/3.
+}
+
+/// **The point a face beside a gap is measured about** (#993), the middle of its vertices. A field
+/// constant over a closed face flows through it as `½ ∮ X × dX` round its edges says (`rim`), so
+/// only what is left of the field once its value here is taken off is read over the face itself, and
+/// a face misread — a spline's, folded or collapsed at a corner — errs by its own size, not by its
+/// distance from the point the solid is measured about.
+fn middle(b: &Brep,f: &Face) -> V {
+    let (mut sum,mut n) = ([0.;3],0.);
+    for u in f.loops.iter().flatten() { for v in b.edges()[u.edge.index()].v { sum = add(sum,b.vertices()[v.index()].p); n += 1.; } }
+    scale(sum,1./f64::max(n,1.))
+}
+
+/// The gap an edge stands off its faces by, or a vertex off its edges, past which it is closed
+/// (`strips`): a hundred-thousandth of a millimetre, over what the kernel's own fitted sheets part
+/// by and under what a file's faces do. Narrower, a gap all round a solid a hundred millimetres
+/// across is some ten-millionth of its volume (structural).
+const LOOSE: f64 = 1e-5;
+
+/// Whether loop `l` has a gap to close (`LOOSE`).
+fn loose(b: &Brep,l: &[super::topo::Coedge]) -> bool {
+    l.iter().any(|u| { let e = &b.edges()[u.edge.index()]; e.tol() > LOOSE || e.v.iter().any(|v| b.vertices()[v.index()].tol() > LOOSE) })
+}
+
+/// **The strips that close a boundary whose faces do not quite meet** (#993): a face read off its
+/// loops ends where its edges' feet are on its own surface, and its neighbour where theirs are on
+/// its own, a file's tolerance apart. Between them the boundary is open, and what flows through the
+/// gap is a volume's error: a benchmark's part read 4537, 4568 or 4558 mm³ as its flux was taken
+/// along x, y or z, and any solid's ran with its distance from the origin. Here the ruled strip
+/// from each use's image on `f` out to the edge's own curve, and at each corner the triangles out
+/// to the vertex: the two faces' strips along an edge end on one curve, so the boundary they
+/// complete is closed. `to` adds one flat piece's part, its place and its normal by its area, to
+/// the `n` sums returned; beside them the volume of a tube along each edge as wide as its gap and
+/// a ball at each vertex, which is all a gap can hide, and the strips' own area. A loop closed to
+/// `LOOSE` already has none.
+fn strips(b: &Brep,f: &Face,n: usize,to: &dyn Fn(V,V,&mut [f64])) -> (Vec<f64>,f64,f64) {
+    let (mut out,mut tube,mut wide) = (vec![0.;n],0.,0.);
+    let vs = b.vertices();
+    let along = rule(4);
+    // (across the strip, where every field a measure asks for is all but constant)
+    let across = [0.5-0.5/3f64.sqrt(),0.5+0.5/3f64.sqrt()];
+    for l in f.loops.iter().filter(|l| loose(b,l)) {
+        // each use's ends in its own order: its image, its curve's, its vertex
+        let mut ends: Vec<[[V;3];2]> = Vec::new();
+        for u in l {
+            let e = &b.edges()[u.edge.index()];
+            let feet = super::topo::Feet::new(&u.pcurve,e,&f.surface,vs);
+            let way = if u.reversed { -1. } else { 1. };
+            // (an edge met by both its faces is left by both, so the strips either side still match)
+            let mut cuts: Vec<f64> = if e.tol() > LOOSE { (0..=32).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/32.).collect() } else { Vec::new() };
+            if let (EdgeCurve::Curve(c),false) = (&e.curve,cuts.is_empty()) { cuts.extend(c.breaks(e.t)); }
+            if let (Pcurve::Curve(c),false) = (&u.pcurve,cuts.is_empty()) { cuts.extend(c.breaks(e.t)); }
+            cuts.retain(|t| *t >= e.t[0] && *t <= e.t[1]);
+            cuts.sort_by(f64::total_cmp);
+            for w in cuts.windows(2) {
+                let h = 0.5*(w[1]-w[0]);
+                if !(h > 0.) { continue }
+                for &(x,weight) in &along {
+                    let (t,weight) = (0.5*(w[0]+w[1])+h*x,0.5*h*weight);
+                    let (uv,d) = feet.at_and_derivative(t);
+                    let (p,su,sv) = f.surface.d1(uv);
+                    let dp = add(scale(su,d[0]),scale(sv,d[1]));
+                    let (q,dq) = match &e.curve { EdgeCurve::Curve(c) => c.d1(t),EdgeCurve::Degenerate => (vs[e.v[0].index()].p,[0.;3]) };
+                    let gap = sub(q,p);
+                    // (half of it this face's: each edge has two uses)
+                    tube += std::f64::consts::PI*dot(gap,gap)*norm(dq)*weight;
+                    wide += 2.*norm(gap)*norm(dq)*weight;
+                    for a in across {
+                        to(add(p,scale(gap,a)),scale(cross(gap,add(scale(dp,1.-a),scale(dq,a))),way*weight),&mut out);
+                    }
+                }
+            }
+            let end = |i: usize| [f.surface.point(feet.at(e.t[i])),e.point(e.t[i],vs),vs[e.v[i].index()].p];
+            ends.push(if u.reversed { [end(1),end(0)] } else { [end(0),end(1)] });
+        }
+        for k in 0..ends.len() {
+            let ([g,p,v],[h,q,_]) = (ends[k][1],ends[(k+1)%ends.len()][0]);
+            for [a,b] in [[p,g],[g,h],[h,q]] {
+                let m = scale(cross(sub(a,v),sub(b,v)),0.5);
+                wide += norm(m);
+                to(scale(add(add(v,a),b),1./3.),m,&mut out);
+            }
+            let r = [g,h,p,q].into_iter().map(|x| distance(x,v)).fold(0.,f64::max);
+            tube += 4./3.*std::f64::consts::PI*r.powi(3);
+        }
+    }
+    (out,tube,wide)
 }
 
 /// Each face's flux `∬ X·n dA` out of the solid, side by side.
@@ -892,31 +992,84 @@ pub fn area(b: &Brep,f: &Face) -> f64 {
     integrated(b,f,What::Area).iter().flatten().map(|t| t.0+t.1).sum::<f64>().abs()
 }
 
+/// The ten monomials' powers of `t₀`, `t₁` and `t₂`, in `moments`' order.
+const POWERS: [[i32;3];10] = [[0,0,0],[1,0,0],[0,1,0],[0,0,1],[2,0,0],[0,2,0],[0,0,2],[1,1,0],[1,0,1],[0,1,1]];
+
 /// **The ten moments of the solid `b` bounds** (#953): `∫ 1`, `∫ t₀`, `∫ t₁`, `∫ t₂`, then
 /// `∫ t₀²`, `t₁²`, `t₂²`, `t₀ t₁`, `t₀ t₂`, `t₁ t₂` by volume, `t = (X − c) / h` — each by the
 /// divergence theorem the flux of a field whose divergence it is, `F = (h t₀^(a+1)/(a+1) t₁^b t₂^c,
 /// 0, 0)` for `t₀^a t₁^b t₂^c`, each face's read off its loops as the volume's is, so nothing is
 /// meshed.  Its parameters' polynomial the rule reads exactly on a polynomial sheet, its knots
 /// cut.  Only those `want` asks for are read; the rest are nought.
-pub fn moments(b: &Brep,c: V,h: f64,want: [bool;10]) -> [f64;10] {
+pub fn moments(b: &Brep,c: V,h: f64,want: [bool;10]) -> [f64;10] { moments_within(b,c,h,want).0 }
+
+/// **`moments`, and how far off each may be for the gaps in the boundary** (#993). Where the faces
+/// meet to `LOOSE` that is nought. Where they do not, the gaps are closed (`strips`), and beside
+/// each moment stands what the gaps' tubes hold, which bounds its part in them where `|t|` is
+/// within 1 of the solid, and what the faces beside them are misread by: a face's area by its
+/// normal, closed out to its edges, is `½ ∮ X × dX` round them alone, and how far the reading over
+/// the face stands from that, by the face's reach from its own `middle`, is in the volume.
+pub fn moments_within(b: &Brep,c: V,h: f64,want: [bool;10]) -> ([f64;10],[f64;10]) {
     let t = move |x: V| -> V { std::array::from_fn(|k| (x[k]-c[k])/h) };
-    let fields: [&(dyn Fn(V) -> V + Sync);10] = [
-        &|x| [h*t(x)[0],0.,0.],
-        &|x| [h*t(x)[0].powi(2)/2.,0.,0.],
-        &|x| { let t = t(x); [h*t[0]*t[1],0.,0.] },
-        &|x| { let t = t(x); [h*t[0]*t[2],0.,0.] },
-        &|x| [h*t(x)[0].powi(3)/3.,0.,0.],
-        &|x| { let t = t(x); [h*t[0]*t[1]*t[1],0.,0.] },
-        &|x| { let t = t(x); [h*t[0]*t[2]*t[2],0.,0.] },
-        &|x| { let t = t(x); [h*t[0]*t[0]/2.*t[1],0.,0.] },
-        &|x| { let t = t(x); [h*t[0]*t[0]/2.*t[2],0.,0.] },
-        &|x| { let t = t(x); [h*t[0]*t[1]*t[2],0.,0.] },
-    ];
-    std::array::from_fn(|k| if !want[k] { 0. } else {
-        crate::util::par::indices(b.faces().len(),|fi| {
-            integrated(b,&b.faces()[fi],What::Field(fields[k])).iter().flatten().map(|t| t.0+t.1).sum::<f64>()
-        }).iter().sum()
-    })
+    let along = |k: usize,x: V| -> f64 {
+        let (t,n) = (t(x),POWERS[k]);
+        h*t[0].powi(n[0]+1)*t[1].powi(n[1])*t[2].powi(n[2])/(n[0]+1) as f64
+    };
+    let over = |f: &Face,field: &(dyn Fn(V) -> V + Sync)| integrated(b,f,What::Field(field)).iter().flatten().map(|t| t.0+t.1).sum::<f64>();
+    let read = |k: usize| -> f64 {
+        crate::util::par::indices(b.faces().len(),|fi| over(&b.faces()[fi],&|x| [along(k,x),0.,0.])).iter().sum()
+    };
+    if !b.faces().iter().any(|f| f.loops.iter().any(|l| loose(b,l))) {
+        return (std::array::from_fn(|k| if want[k] { read(k) } else { 0. }),[0.;10])
+    }
+    let closing = crate::util::par::indices(b.faces().len(),|fi| {
+        let f = &b.faces()[fi];
+        if !f.loops.iter().any(|l| loose(b,l)) { return (vec![0.;13],0.) }
+        let (mut sums,tube,_) = strips(b,f,13,&|x,m,out| {
+            for k in (1..10).filter(|&k| want[k]) { out[k] += along(k,x)*m[0]; }
+            for d in 0..3 { out[10+d] += m[d]; }
+        });
+        let normal: V = std::array::from_fn(|d| { let mut e = [0.;3]; e[d] = 1.; over(f,&|_| e)+sums[10+d] });
+        let (misread,q) = (sub(normal,rim(b,f,c)),middle(b,f));
+        for k in (1..10).filter(|&k| want[k]) { sums[k] -= along(k,q)*misread[0]; }
+        let reach = f.loops.iter().flatten().flat_map(|u| b.edges()[u.edge.index()].v).map(|v| distance(b.vertices()[v.index()].p,q)).fold(0.,f64::max);
+        (sums,tube+norm(misread)*reach)
+    });
+    let off: f64 = closing.iter().map(|s| s.1).sum();
+    (std::array::from_fn(|k| match (want[k],k) {
+        (false,_) => 0.,
+        (_,0) => volume_about(b,c),
+        _ => read(k)+closing.iter().map(|s| s.0[k]).sum::<f64>(),
+    }),want.map(|w| if w { off } else { 0. }))
+}
+
+/// `½ ∮ (X − c) × dX` round face `f`'s edges' own curves, through their vertices: the area by its
+/// normal of any surface they bound. (A loop closed to `LOOSE` is read as the others are.)
+fn rim(b: &Brep,f: &Face,c: V) -> V {
+    let (vs,nodes,mut out) = (b.vertices(),rule(6),[0.;3]);
+    for l in &f.loops {
+        for u in l {
+            let e = &b.edges()[u.edge.index()];
+            let (mut part,at) = ([0.;3],|i: usize| (sub(vs[e.v[i].index()].p,c),sub(e.point(e.t[i],vs),c)));
+            if let EdgeCurve::Curve(k) = &e.curve {
+                let mut cuts: Vec<f64> = (0..=32).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/32.).collect();
+                cuts.extend(k.breaks(e.t).into_iter().filter(|t| *t > e.t[0] && *t < e.t[1]));
+                cuts.sort_by(f64::total_cmp);
+                for w in cuts.windows(2) {
+                    let h = 0.5*(w[1]-w[0]);
+                    for &(x,weight) in &nodes {
+                        let (p,d) = k.d1(0.5*(w[0]+w[1])+h*x);
+                        part = add(part,scale(cross(sub(p,c),d),0.5*h*weight));
+                    }
+                }
+            }
+            // (out from its first vertex to the curve, and back to its last)
+            let ((v,p),(w,q)) = (at(0),at(1));
+            part = add(part,scale(add(cross(v,p),cross(q,w)),0.5));
+            out = if u.reversed { sub(out,part) } else { add(out,part) };
+        }
+    }
+    out
 }
 
 /// **The ten moments of face `f` of `b`** by area, in `moments`' order and numbers: the area
@@ -924,16 +1077,19 @@ pub fn moments(b: &Brep,c: V,h: f64,want: [bool;10]) -> [f64;10] {
 /// area's.  Only those `want` asks for are read; the rest are nought.
 pub fn face_moments(b: &Brep,f: &Face,c: V,h: f64,want: [bool;10]) -> [f64;10] {
     let t = move |x: V| -> V { std::array::from_fn(|k| (x[k]-c[k])/h) };
-    let weights: [&(dyn Fn(V) -> f64 + Sync);10] = [
-        &|_| 1.,&|x| t(x)[0],&|x| t(x)[1],&|x| t(x)[2],
-        &|x| t(x)[0].powi(2),&|x| t(x)[1].powi(2),&|x| t(x)[2].powi(2),
-        &|x| { let t = t(x); t[0]*t[1] },&|x| { let t = t(x); t[0]*t[2] },&|x| { let t = t(x); t[1]*t[2] },
-    ];
-    let read = |k: usize| integrated(b,f,What::Weighed(weights[k])).iter().flatten().map(|t| t.0+t.1).sum::<f64>();
+    let read = |k: usize| {
+        let n = POWERS[k];
+        let weight = |x: V| { let t = t(x); t[0].powi(n[0])*t[1].powi(n[1])*t[2].powi(n[2]) };
+        integrated(b,f,What::Weighed(&weight)).iter().flatten().map(|t| t.0+t.1).sum::<f64>()
+    };
     let area = read(0);
     let sense = area.signum();
     std::array::from_fn(|k| if !want[k] { 0. } else if k == 0 { sense*area } else { sense*read(k) })
 }
+
+/// **How far a face's area may be off for the gaps round it** (#993): the area of the strips between
+/// it and its edges' own curves (`strips`), nought where they stand on it to `LOOSE`.
+pub fn face_hidden(b: &Brep,f: &Face) -> f64 { strips(b,f,0,&|_,_,_| {}).2 }
 
 /// The whole cells of one strip read at once on every core (`Cells::columns`) from so many on: a
 /// cell is hundreds of the integrand's reads (structural).
