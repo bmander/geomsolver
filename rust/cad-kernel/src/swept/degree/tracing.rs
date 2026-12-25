@@ -734,6 +734,82 @@ fn repeats(p: &[Seam], v: &[Seam]) -> bool {
     false
 }
 
+fn key(s: &Seam) -> [Generator; 2] {
+    let mut k = s.sides.map(|h| h.generator);
+    k.sort();
+    k
+}
+
+fn between<'a>(index: &'a BTreeMap<[Generator; 2], Vec<usize>>, s: &Seam) -> &'a [usize] {
+    index.get(&key(s)).map_or(&[], Vec::as_slice)
+}
+
+/// Whether a trim goes through a start, `within` so little of it that to
+/// follow the start would trace the trim again.
+fn passes(path: &[Seam], s: &Seam, within: f64) -> bool {
+    path.windows(2).any(|w| {
+        let d = sub(w[1].point, w[0].point);
+        let q = (dot(sub(s.point, w[0].point), d) / dot(d, d)).clamp(0., 1.);
+        norm(sub(s.point, add(w[0].point, scale(d, q)))) < within
+            && same_visit(&w[usize::from(q > 0.5)], s)
+    })
+}
+
+/// The trims through some starts, each followed both ways, and how many
+/// steps failed.
+fn both_ways(env: &Envelope, cfg: Sampling, starts: &[Seam]) -> Vec<(Vec<Seam>, usize)> {
+    // The two directions from a start do not depend on each other. Where a
+    // contact leaves its face takes longest to follow, and goes first so
+    // that none is left to run alone at the end.
+    let mut order = (0..2 * starts.len()).collect::<Vec<_>>();
+    order.sort_by_key(|&i| starts[i / 2].kind != SeamKind::Tangent);
+    let mut arms = par::map(&order, |&i| {
+        let mut errors = 0;
+        let seed = starts[i / 2];
+        let dir = [-1., 1.][i % 2];
+        let mut v = Vec::new();
+        let mut s = seed;
+        let mut ds = cfg.branch[0];
+        for _ in 0..1200 {
+            let went = env.advance(s, dir * ds);
+            match went {
+                Ok(Some(q)) => {
+                    if norm(sub(q.point, seed.point)) < 0.4 * ds {
+                        break;
+                    }
+                    s = q;
+                    v.push(q);
+                    ds = (1.5 * ds).min(cfg.branch[1]);
+                }
+                _ if ds > cfg.branch[2] => ds *= 0.5,
+                Err(_) => {
+                    errors += 1;
+                    break;
+                }
+                Ok(None) => break,
+            }
+        }
+        (i, v, errors)
+    });
+    arms.sort_by_key(|a| a.0);
+    let whole = arms.chunks_exact(2).zip(starts).map(|(arms, &seed)| {
+        let (back, ahead) = (&arms[0], &arms[1]);
+        let mut v = back.1.iter().rev().copied().collect::<Vec<_>>();
+        v.push(seed);
+        v.extend(&ahead.1);
+        (v, back.2 + ahead.2)
+    });
+    whole.collect()
+}
+
+/// Another trace of a trim there already is.
+enum Alternative {
+    /// Of this one of the paths.
+    Path(usize, Vec<Seam>),
+    /// Not followed yet, from where a path goes through.
+    Start(Seam),
+}
+
 // The reverse continuation may reach a missing corner that the first
 // pass missed. A common start alone doesn't tell which trace to keep.
 // Recompute the incidence graph and require a strict gain, preserving
@@ -742,11 +818,31 @@ fn resolve_alternatives(
     env: &Envelope,
     paths: &mut [Vec<Seam>],
     mut net: Network,
-    alternatives: Vec<(usize, Vec<Seam>)>,
-    r: f64,
+    alternatives: Vec<Alternative>,
+    cfg: Sampling,
 ) -> Network {
+    let r = cfg.reach;
+    // Only a trim with an end to meet has use for another trace of it.
+    let open = |i: usize| net.ends[i].iter().any(Option::is_none);
+    let wanted = (0..paths.len()).filter(|&i| open(i)).map(|i| key(&paths[i][0]));
+    let wanted = wanted.collect::<BTreeSet<_>>();
+    let starts = alternatives.iter().filter_map(|a| match a {
+        Alternative::Start(s) if wanted.contains(&key(s)) => Some(*s),
+        _ => None,
+    });
+    let mut traced = both_ways(env, cfg, &starts.collect::<Vec<_>>()).into_iter();
     let mut changed = 0;
-    for (i, mut candidate) in alternatives {
+    for alternative in alternatives {
+        let (i, mut candidate) = match alternative {
+            Alternative::Path(i, v) => (i, v),
+            Alternative::Start(s) if wanted.contains(&key(&s)) => {
+                let Some((v, _)) = traced.next() else { continue };
+                let same = |p: &Vec<Seam>| key(&p[0]) == key(&v[0]) && repeats(p, &v);
+                let Some(i) = paths.iter().position(same) else { continue };
+                (i, v)
+            }
+            Alternative::Start(_) => continue,
+        };
         let ends = net.ends[i];
         if ends.iter().all(Option::is_some) {
             continue;
@@ -803,17 +899,17 @@ fn recover(
     region: Option<&Region>,
 ) -> Result<Network, KernelError> {
     let now = Instant::now();
-    let key = |s: &Seam| {
-        let mut k = s.sides.map(|h| h.generator);
-        k.sort();
-        k
-    };
     let r = cfg.reach;
     let (mut pass, mut limit) = (0, 5);
     let (mut idle, mut looked) = (false, false);
     let mut cache = BTreeMap::new();
     let mut attempted = BTreeSet::new();
     let mut alternatives = Vec::new();
+    // The paths between each two sheets, in order.
+    let mut index = BTreeMap::<_, Vec<usize>>::new();
+    for (i, p) in paths.iter().enumerate() {
+        index.entry(key(&p[0])).or_default().push(i);
+    }
     loop {
         let net = timed("sew", || env.sew_with_returns(paths, r, 8. * r))?;
         let closed = net.wires.iter().filter(|w| w.closed).collect::<Vec<_>>();
@@ -836,7 +932,7 @@ fn recover(
                 say!("{} contacts leave a face unfollowed", left.len());
             }
             if left.is_empty() {
-                return Ok(resolve_alternatives(env, paths, net, alternatives, r));
+                return Ok(resolve_alternatives(env, paths, net, alternatives, cfg));
             }
             (looked, limit) = (true, pass + 5);
         }
@@ -883,11 +979,10 @@ fn recover(
                 }) {
                     continue;
                 }
-                if paths.iter().any(|p| {
-                    key(&p[0]) == key(&s)
-                        && p.iter()
-                            .any(|pt| norm(sub(pt.point, s.point)) < 0.015 && same_visit(pt, &s))
-                }) {
+                let near = |p: &Vec<Seam>| {
+                    p.iter().any(|pt| norm(sub(pt.point, s.point)) < 0.015 && same_visit(pt, &s))
+                };
+                if between(&index, &s).iter().any(|&i| near(&paths[i])) {
                     continue;
                 }
                 starts.push(s);
@@ -911,61 +1006,42 @@ fn recover(
                     s.kind as u8,
                 ))
         });
-        // The two directions from a start do not depend on each other. Where
-        // a contact leaves its face takes longest to follow, and goes first
-        // so that none is left to run alone at the end.
-        let mut order = (0..2 * starts.len()).collect::<Vec<_>>();
-        order.sort_by_key(|&i| starts[i / 2].kind != SeamKind::Tangent);
-        let mut arms = par::map(&order, |&i| {
-            let mut errors = 0;
-            let seed = starts[i / 2];
-            let dir = [-1., 1.][i % 2];
-            let mut v = Vec::new();
-            let mut s = seed;
-            let mut ds = cfg.branch[0];
-            for _ in 0..1200 {
-                let went = env.advance(s, dir * ds);
-                match went {
-                    Ok(Some(q)) => {
-                        if norm(sub(q.point, seed.point)) < 0.4 * ds {
-                            break;
-                        }
-                        s = q;
-                        v.push(q);
-                        ds = (1.5 * ds).min(cfg.branch[1]);
-                    }
-                    _ if ds > cfg.branch[2] => ds *= 0.5,
-                    Err(_) => {
-                        errors += 1;
-                        break;
-                    }
-                    Ok(None) => break,
-                }
-            }
-            (i, v, errors)
+        // Both ends of a missing trim propose it. Of the starts between two
+        // sheets one is followed first, and then those it did not come past.
+        let mut met = BTreeSet::new();
+        let (first, rest): (Vec<_>, Vec<_>) =
+            (0..starts.len()).partition(|&i| met.insert(key(&starts[i])));
+        let strands = |which: &[usize]| {
+            let seeds = which.iter().map(|&i| starts[i]).collect::<Vec<_>>();
+            let traced = both_ways(env, cfg, &seeds).into_iter().map(Some);
+            which.iter().copied().zip(traced).collect::<Vec<_>>()
+        };
+        let mut batch = strands(&first);
+        let found = batch.iter().filter_map(|(i, v)| Some((key(&starts[*i]), &v.as_ref()?.0)));
+        let found = found.collect::<BTreeMap<_, _>>();
+        let (copies, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|&i| {
+            let s = &starts[i];
+            found.get(&key(s)).is_some_and(|v| passes(v, s, 0.1 * r))
         });
-        arms.sort_by_key(|a| a.0);
-        let batch = arms.chunks_exact(2).zip(&starts).map(|(arms, &seed)| {
-            let (back, ahead) = (&arms[0], &arms[1]);
-            let mut v = back.1.iter().rev().copied().collect::<Vec<_>>();
-            v.push(seed);
-            v.extend(&ahead.1);
-            (v, back.2 + ahead.2)
-        });
+        batch.extend(strands(&rest));
+        batch.extend(copies.into_iter().map(|i| (i, None)));
+        batch.sort_by_key(|b| b.0);
         let mut added = 0;
-        for (v, errors) in batch {
+        for (i, strand) in batch {
+            let Some((v, errors)) = strand else {
+                alternatives.push(Alternative::Start(starts[i]));
+                continue;
+            };
             *failed += errors;
             if v.len() <= 1 {
                 continue;
             }
 
-            if let Some(i) = paths
-                .iter()
-                .position(|p| key(&p[0]) == key(&v[0]) && repeats(p, &v))
-            {
-                alternatives.push((i, v));
+            if let Some(&i) = between(&index, &v[0]).iter().find(|&&i| repeats(&paths[i], &v)) {
+                alternatives.push(Alternative::Path(i, v));
                 continue;
             }
+            index.entry(key(&v[0])).or_default().push(paths.len());
             paths.push(v);
             added += 1
         }
@@ -990,5 +1066,36 @@ impl Envelope<'_> {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_start_on_a_trim_is_told_from_one_beside_it() {
+        let at = |x: f64, y: f64, t: f64| {
+            let side = |i, normal| Hit {
+                generator: Face(i),
+                args: [0., 0., t],
+                normal,
+                point: [x, y, 0.],
+                distance: 0.,
+            };
+            Seam {
+                kind: SeamKind::Crossing,
+                sides: [side(1, [0., 0., 1.]), side(2, [0., 1., 0.])],
+                point: [x, y, 0.],
+                tangent: [1., 0., 0.],
+            }
+        };
+        let path = [at(0., 0., 0.5), at(1., 0., 0.501), at(2., 0., 0.502)];
+        assert!(passes(&path, &at(1.4, 5e-4, 0.5015), 1e-3));
+        assert!(passes(&path, &at(-5e-4, 0., 0.5), 1e-3));
+        // Too far off, past the end, and there at another time.
+        assert!(!passes(&path, &at(1.4, 2e-3, 0.5015), 1e-3));
+        assert!(!passes(&path, &at(2.1, 0., 0.502), 1e-3));
+        assert!(!passes(&path, &at(1.4, 0., 0.6), 1e-3));
     }
 }
