@@ -74,8 +74,8 @@ the radius a guess.
 **Seeds** go in the trailing clause, whole or by member, keys in any order:
 `p := point hint((0, 0))`, `a := arc(center: c, start: s, end: e) hint(r: 5)`. An omitted
 coordinate is 0; an omitted radius is computed from the geometry, never 0. A point with no clause
-starts off the origin and apart from other unseeded points, and a solve writes the pose it reached
-back as its clause. A point its constraints place without a choice (a midpoint, where two lines
+starts off the origin and apart from other unseeded points (one held at a number's place on a traced
+curve starts there), and a solve writes the pose it reached back as its clause. A point its constraints place without a choice (a midpoint, where two lines
 cross) needs no seed at all.
 
 **A seed may read other seeds, never solved values**: `hint((k.center.x + k.r, pin.y))`. Naming a

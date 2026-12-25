@@ -144,10 +144,11 @@ over the end another line mints, a face cut by a face below it, a plane square t
 axes, `tangent(at: h)` above what puts `h` on the curve, a seed reading a seed written below it, and
 a scenario extending one below it, `scenario B: A`; a scenario that extends itself is E041, naming
 those it does so through. A point nothing seeds still starts where the implementation puts it, so a
-drawing with several solutions may come to another of them; seed the point to choose. And two
-repairs to a solve written back: a line written over its corners and rounded, `line(p, q) ->
-round(r: 5mm)`, keeps `p` and `q`, which were overwritten with a pose; and a point solved to the
-origin with no seed is given one.
+drawing with several solutions may come to another of them; seed the point to choose. One stated at
+a place on a traced curve, `m coincident(t == 0.3) g`, starts at that place, so a plane of
+`std.stations.Frenet` faces the way its curve runs in any order. And two repairs to a solve written
+back: a line round a ring's open joint, `line(notch, next.tip) -> round(r: 5mm)`, keeps the corner it
+names, which was overwritten with a pose; and a point solved to the origin with no seed is given one.
 
 **[0.277] A face family's set takes a name** (#744). `w := { p | some s: p in Station(g, s: s).f at s }`
 and `body := solid(w)` is the family `solid({ … })` is, as a motion's sweep and every other set

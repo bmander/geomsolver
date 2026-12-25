@@ -1745,7 +1745,7 @@ impl<'a> P<'a> {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         })
     }
 

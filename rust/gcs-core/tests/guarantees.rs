@@ -543,3 +543,20 @@ fn a_point_solved_to_the_origin_is_written_back() {
     let out = committed("use std\nin std.front {\nb := point\nb coincident std.front.origin\n}\n");
     assert!(out.contains("b := point hint((0, 0))"), "{out}");
 }
+/// **A station in Frenet's frame faces the way its curve runs, whatever the order** (P2): it was
+/// started from a point nothing seeds, so three orders in sixty turned the plane over.
+#[test]
+fn a_station_faces_the_way_its_curve_runs_in_any_order() {
+    let name = "paths/frenet.sv";
+    let path = examples().join(name);
+    let prog = linked(&std::fs::read_to_string(&path).unwrap(), name, path.parent().unwrap());
+    let orders: Vec<u32> = (0..60).collect();
+    let turned: Vec<u32> = par::map(&orders, |&seed| {
+        let e = elaborate(&shuffled(&prog, seed));
+        let mut sk = e.sketch.clone();
+        assert!(solve::solve(&mut sk, Default::default()).success, "order {seed}");
+        // the binormal of a helix that climbs leans up the axis
+        (numbers(&e, &sk)["here.n.v"][2] < 0.0).then_some(seed)
+    }).into_iter().flatten().collect();
+    assert!(turned.is_empty(), "turned over in orders {turned:?}");
+}

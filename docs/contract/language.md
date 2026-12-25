@@ -945,6 +945,11 @@ before ports 0.9 s to 0.4 s.
   names no field of the kind, a field of one child given twice, and an item in the brackets of a
   kind made of nothing (an axis) are E001 at the item (`unknown_slot`): none is read by its place.  A name in a child
   slot (`line(a, q := hint(…))`) is not implemented yet.
+- **A point nothing seeds, stated at a place on a traced curve, starts there** (`m coincident(t ==
+  0.3) g`, [0.278]; `entities::stated_on_curves`), and the seeds that read it are read again: where
+  it was scattered is its creation order's, which is the statements', so `std.stations.Frenet`'s
+  plane came to face either way along its curve with the order it was written in (P2).  Gate:
+  `guarantees::a_station_faces_the_way_its_curve_runs_in_any_order`.
 - **Every seed is written in one `hint(…)` clause, and nothing else is** (Solvent §4.3, §6.4): `p :=
   point hint((0, 0))`, `c := circle(center: o) hint(r: 25)`, `point_on_spline(p, s) hint(t:
   0.4)`.  Keys in any order, an omitted coordinate is 0 — an omitted *radius* is computed from the

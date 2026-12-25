@@ -1429,6 +1429,18 @@ impl<'h> Seeds<'h> {
             sk.settle_derivation(&self.derived[i]);
         }
     }
+
+    /// Point `p` started at `at`, a place in space: in the plane it is drawn in, as that stands.
+    fn stand(&self, sk: &mut Sketch, p: usize, at: [f64; 3]) {
+        let own = sk.entity_params(EntRef::point(p));
+        match sk.plane_of(p) {
+            Some(view) => {
+                let (u, v) = sk.on_view_sheet(at, Some(view));
+                own.iter().zip([u, v]).for_each(|(&q, x)| self.write(sk, q, x));
+            }
+            None => own.iter().zip(at).for_each(|(&q, x)| self.write(sk, q, x)),
+        }
+    }
 }
 
 /// **Seeds that follow a walk** (#330): a corner a step places, and that the source wrote no seed
@@ -1605,14 +1617,7 @@ pub(super) fn sheet_seeds(
     let moved: BTreeSet<u32> = starts.iter().map(|&(p, _)| p as u32).collect();
     let seeds = Seeds::new(sk, held);
     for (p, at) in starts {
-        let own = sk.entity_params(EntRef::point(p));
-        match sk.plane_of(p) {
-            Some(view) => {
-                let (u, v) = sk.on_view_sheet(at, Some(view));
-                own.iter().zip([u, v]).for_each(|(&q, x)| seeds.write(sk, q, x));
-            }
-            None => own.iter().zip(at).for_each(|(&q, x)| seeds.write(sk, q, x)),
-        }
+        seeds.stand(sk, p, at);
     }
     let places: Vec<(u32, f64)> = sk.constraints.iter().filter(|c| sought.contains(&c.id))
         .filter_map(|c| match c.args[..] {
@@ -1627,6 +1632,35 @@ pub(super) fn sheet_seeds(
     for (t, x) in places {
         seeds.write(sk, t, x);
     }
+}
+
+/// **A point nothing seeds, stated at a place on a traced curve, starts there** (`m coincident(t ==
+/// 0.3) g`): the statement says where it is, and `scatter` knows only when it was made, which is
+/// chosen by the order of the statements (P2).  Whether any was moved, so that the seeds reading
+/// one (`q := point hint(at: m, along: g)`) are read again.
+pub(super) fn stated_on_curves(
+    sk: &mut Sketch, deferred: &[Deferred], held: &BTreeSet<u32>,
+) -> bool {
+    use crate::constraints::{Arg, CKind};
+    let loose = unseeded(sk, deferred);
+    let starts: Vec<(usize, [f64; 3])> = sk.constraints.iter()
+        .filter(|c| !c.claim && c.kind == CKind::PointOnTraced)
+        .filter_map(|c| match c.args[..] {
+            [Arg::Ent(p), Arg::Ent(on), Arg::Param(t), ..]
+                if loose.contains(&p.i()) && sk.params[t as usize].fixed =>
+            {
+                let place = [sk.params[t as usize].value, 0.0];
+                crate::traced::reading(sk, on.i(), place, crate::traced::Need::Point)
+                    .map(|r| (p.i(), r.position))
+            }
+            _ => None,
+        })
+        .collect();
+    let seeds = Seeds::new(sk, held);
+    for &(p, at) in &starts {
+        seeds.stand(sk, p, at);
+    }
+    !starts.is_empty()
 }
 
 /// **The points nothing seeded** (#904 A13): each the source wrote no seed for that still stands

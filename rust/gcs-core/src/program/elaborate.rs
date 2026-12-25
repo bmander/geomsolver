@@ -177,6 +177,10 @@ pub(super) fn elaborate_in(
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
+    if entities::stated_on_curves(&mut cx.sk, &deferred, &held) {
+        // what was said of a seed was said where it was first read (`seeds`)
+        settle_deferred(&mut cx.sk, &cx.res, &deferred, &held, &mut Vec::new());
+    }
     let Elab { sk, map, doc, sought, .. } = &mut cx;
     entities::sheet_seeds(sk, &held, sought, |c| map.site_of_constraint(c)
         .and_then(|s| doc.stmt(s.stmt)).is_some_and(crate::syntax::Stmt::reads_at));
