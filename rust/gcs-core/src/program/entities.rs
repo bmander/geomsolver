@@ -742,6 +742,7 @@ pub(super) fn traced_spline(sk: &mut Sketch, i: usize, name: String) -> Option<E
         values: Vec::new(),
         over: vec![crate::model::Running::new("t", crate::units::Dim::SCALAR, lo, hi)],
         home: [0.5 * (lo + hi), 0.0],
+        pose: Vec::new(),
         name, class: s.class.clone(),
     };
     let traced = EntRef::new(EntKind::Traced, sk.traced.len());
@@ -797,7 +798,7 @@ pub(super) fn ropes_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut supe
         sk.traced.push(crate::model::TracedE {
             body: crate::traced::Body::hung(None), args: vec![e], values: Vec::new(),
             over: vec![crate::model::Running::new("u", crate::units::Dim::SCALAR, 0.0, 1.0)],
-            home: [0.0; 2], name, class: sk.curves[i].class.clone(),
+            home: [0.0; 2], pose: Vec::new(), name, class: sk.curves[i].class.clone(),
         });
         for x in res.of.values_mut().filter(|x| **x == e) {
             *x = traced;
