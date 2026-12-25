@@ -855,10 +855,22 @@ collapsed, `G` is nought at the pole, so the value a use arrives along weighs no
 measure. Its edges' rules are settled stretch by stretch and cut where a pcurve crosses a sheet's
 knot line or an area's turning line (on a net, where its normal turns over along the use); a spindle
 torus's area is the closed form of `∫|R + r cos v|`. Each use's ends are closed to where its curve
-arrives, a hair in, so the region read is the one `sound` judges. A solid farther from the origin
-than ten times its size is measured moved to its middle (`props::volume`). Gates:
+arrives, a hair in, so the region read is the one `sound` judges. Gates:
 `step_read::the_value_a_use_arrives_at_a_pole_along_weighs_nothing`,
 `a_spindle_torus_reads_to_its_closed_form`.
+
+## A solid's volume is the same wherever it stands
+
+**Gate:** `far_from_origin::a_solid_closing_to_its_files_tolerance_measures_the_same_anywhere`.
+
+**A solid farther from the origin than its own size is measured moved to the middle of its
+vertices** (`props::volume`; #993): the flux of `X − p` differs from `X`'s by `p` along the normals'
+sum over the boundary, nought only where the faces close. A solid read from a file closes to the
+file's tolerance, so its volume about the world's origin ran with its distance from there: moved only
+past ten times its size, a fixture whose faces part by up to a hundredth of a millimetre read 2.5%
+large a metre off. Two pieces measure what the solid cut into them does, to the last digits, only
+about one point, which is `props::volume_about`'s to say
+(`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`).
 
 ## Each loop turns as its face's sense says, judged against its measured tolerances
 

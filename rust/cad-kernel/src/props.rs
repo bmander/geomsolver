@@ -860,18 +860,29 @@ fn spindle(a: f64,r: f64,x: f64) -> f64 {
     turns*2.*h(std::f64::consts::PI)+if y < 0. { -h(-y) } else { h(y) }
 }
 
-/// The volume the boundary encloses (negative if it is turned inside out). A boundary standing
-/// farther from the origin than ten times its size is measured moved to it (by the middle of its
-/// vertices): `X · n` there is the volume's flux plus the far point's, which cancels round the
-/// boundary, and its rounding is the far point's (a millimetre solid a kilometre out read 5e-5
-/// of itself off, #993).
+/// The volume the boundary encloses (negative if it is turned inside out). **A boundary whose
+/// middle (of its vertices) is farther from the origin than its size is measured moved to it**
+/// (#993): `X · n` about a point `p` off is the volume's flux plus `p`'s, which is nought only
+/// round a boundary with no gap in it. A file's solid closes to its file's tolerance, and what its
+/// faces' normals sum to over the gaps, times the distance, was in its volume up to ten times its
+/// size off: a benchmark's fixture read 2.5% large a metre from where it was drawn. An exact
+/// boundary's rounding is the far point's too (a millimetre solid a kilometre out read 5e-5 of
+/// itself off). What two pieces measure is what the solid cut into them does only about one point:
+/// `volume_about`.
 pub fn volume(b: &Brep) -> f64 {
     let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
     for v in b.vertices() { for k in 0..3 { lo[k] = lo[k].min(v.p[k]); hi[k] = hi[k].max(v.p[k]); } }
     let c: V = std::array::from_fn(|k| 0.5*(lo[k]+hi[k]));
     let size = (0..3).map(|k| (hi[k]-lo[k]).powi(2)).sum::<f64>().sqrt();
-    if b.vertices().is_empty() || !(norm(c) > 10.*size) { return fluxes(b).iter().sum::<f64>()/3. }
-    let moved = b.moved(&crate::geom::Rigid {r:crate::geom::Rigid::identity().r,t:c.map(|x| -x)});
+    volume_about(b,if b.vertices().is_empty() || !(norm(c) > size) { [0.;3] } else { c })
+}
+
+/// The volume the boundary encloses, its flux of `X − p`: `volume`'s where the faces close, and
+/// over a boundary with gaps the reading two pieces and their whole are compared by, the flux
+/// through their gaps along the cut the same in both pieces about the same `p`.
+pub fn volume_about(b: &Brep,p: V) -> f64 {
+    if norm(p) == 0. { return fluxes(b).iter().sum::<f64>()/3. }
+    let moved = b.moved(&crate::geom::Rigid {r:crate::geom::Rigid::identity().r,t:p.map(|x| -x)});
     fluxes(&moved).iter().sum::<f64>()/3.
 }
 
