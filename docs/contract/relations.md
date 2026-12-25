@@ -103,9 +103,11 @@ came from.
   kernel (`Constraint::kernel`; the run and the rise keep their constant-Jacobian kernels,
   `K::OrdinateU`/`V`); `Constraint::reads_space` asks it where `CKind::spatial` would.
   The plane forms (`q distance(d, along: u) P`) are rewritten from `P.origin` along `P.u` in
-  `program::relations::ordinate_operands`, which also refuses a plane as a direction, `n` with no
-  plane operand, and a word that also names a direction in scope; its number is a dimension
-  whatever it comes to, a literal zero as much as a name for one or `(x0 + x1) / 2` (Solvent
+  `program::relations::ordinate_operands`, which also refuses a plane as a direction and `n` with no
+  plane operand. A word that also names a line or an axis of the file is refused in the file's own
+  statements (`flatten::resolve::shadowed`), and never in a component's or a word's, which cannot see
+  it (#1580, `a_line_named_for_a_direction_word_reaches_no_text_the_file_uses`). An ordinate's number
+  is a dimension whatever it comes to, a literal zero as much as a name for one or `(x0 + x1) / 2` (Solvent
   [0.188]: through 0.187 the literal was E040, naming the level, so a component placing a point
   by its ordinates had to branch on each being zero); `a horizontal b`
   is `std.place`'s word for `level(up)` (`use std.place (horizontal)`, §9.9), and the printer
