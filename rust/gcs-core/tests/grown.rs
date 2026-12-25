@@ -385,3 +385,23 @@ fn a_body_shrunk_is_rounded_between_the_faces_it_lines() {
     let want = 36.0 * 20.0 * 8.0 - 9.0 * (1.0 - PI / 4.0) * 8.0;
     assert!((got - want).abs() < 1e-9 * want, "{got} against {want}");
 }
+
+/// **A body shrunk is one whichever of its conditions is written first** (P2): the two sets of
+/// `std.rounds.Grown` written out, the distance before the membership, came out read point by
+/// point under one name, so a round over its faces made nothing.
+#[test]
+fn a_body_shrunk_is_the_same_whichever_condition_is_first() {
+    let of = |set: &str| {
+        let e = solved(&format!("{BLOCKS}beyond := {{ c | c not in block }}\n\
+            kept := {{ p | {set} }}\nroom := solid(kept)\n"));
+        let room = ent(&e, "room").i();
+        let s = e.sketch.exact_solid(room).unwrap();
+        let v = volume(&s.brep) / s.mm.powi(3);
+        assert!((v - 36.0 * 20.0 * 8.0).abs() < 1e-9 * v, "{set}: {v}");
+        gcs_core::solid::faces::face_paths(&e.sketch, room).iter().map(|f| f.text())
+            .collect::<Vec<_>>()
+    };
+    let names = of("p in block; distance(p, beyond) >= 2mm");
+    assert!(names.iter().any(|n| n == "south"), "{names:?}");
+    assert_eq!(of("distance(p, beyond) >= 2mm; p in block"), names);
+}

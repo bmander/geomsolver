@@ -136,7 +136,8 @@ fn a_tangent_at_a_point_is_the_rate_of_its_contact() {
         let at = |n: &str| e.sketch.world_point(e.map.ent_named(n).unwrap().i());
         let d = sub(at("q"), at("m"));
         assert!((d[0] * 40.0 - d[1] * 60.0).abs() < 1e-8, "{stated}: {d:?}");
-        let named = gcs_core::io::describe_with(rate, &|x| e.map.name_of(x).cloned());
+        let named = gcs_core::io::describe_with(rate, e.map.word_of(rate.id),
+                                                &|x| e.map.name_of(x).cloned());
         let want = if stated.starts_with('g') { "g tangent(at: m) tl" } else { "rate(m over t) parallel tl" };
         assert_eq!(named, want);
     }
@@ -155,7 +156,7 @@ fn a_meshings_path_of_contact_is_its_rate_along_the_phase() {
     let one = |e: &Elaborated| {
         let c = e.sketch.constraints.iter().find(|c| c.kind == CKind::Rate).expect("a rate").clone();
         (c.params(&e.sketch), c.consts(&e.sketch), c.n_residuals(),
-         gcs_core::io::describe_with(&c, &|x| e.map.name_of(x).cloned()))
+         gcs_core::io::describe_with(&c, e.map.word_of(c.id), &|x| e.map.name_of(x).cloned()))
     };
     let (a, b) = (one(&tangent), one(&rate));
     assert_eq!((&a.0, &a.1, a.2), (&b.0, &b.1, b.2));

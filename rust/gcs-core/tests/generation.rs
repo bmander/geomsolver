@@ -33,10 +33,10 @@ use std.solids
 use std.motion (slides, spins, turns)
 component RackFlank(pitch: circle, datum: line, alpha: Angle, s0: Length, u: Angle) {
   P := point hint((pitch.center.x + pitch.r * cos(u), pitch.center.y + pitch.r * sin(u)))
-  Q := point hint((pitch.center.x + pitch.r * cos(u) - 10 * sin(u), pitch.center.y + pitch.r * sin(u) + 10 * cos(u)))
-  T := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u * pi / 180) * sin(u), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u * pi / 180) * cos(u)))
-  q := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u * pi / 180) * sin(u) + 10 * cos(u + alpha), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u * pi / 180) * cos(u) + 10 * sin(u + alpha)))
-  N := point hint((pitch.center.x + pitch.r * cos(u) - 10 * sin(u + alpha), pitch.center.y + pitch.r * sin(u) + 10 * cos(u + alpha)))
+  Q := point hint((pitch.center.x + pitch.r * cos(u) - 10mm * sin(u), pitch.center.y + pitch.r * sin(u) + 10mm * cos(u)))
+  T := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u / 1rad) * sin(u), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u / 1rad) * cos(u)))
+  q := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u / 1rad) * sin(u) + 10mm * cos(u + alpha), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u / 1rad) * cos(u) + 10mm * sin(u + alpha)))
+  N := point hint((pitch.center.x + pitch.r * cos(u) - 10mm * sin(u + alpha), pitch.center.y + pitch.r * sin(u) + 10mm * cos(u + alpha)))
   p := point hint((pitch.center.x + pitch.r * cos(u), pitch.center.y + pitch.r * sin(u)))
   rad := line(pitch.center, P)
   tl := line(P, Q)
@@ -47,7 +47,7 @@ component RackFlank(pitch: circle, datum: line, alpha: Angle, s0: Length, u: Ang
   P distance(10) Q
   rad perpendicular tl                        // the rack's pitch line, tangent there
   T coincident tl
-  T distance(s0 - pitch.r * u * pi / 180) rad // rolled without slipping
+  T distance(s0 - pitch.r * u / 1rad) rad // rolled without slipping
   T distance(10) q
   rad angle(alpha) fl                         // the flank, at the pressure angle
   P distance(10) N
@@ -137,12 +137,12 @@ o distance(26, along: u) k
 pub const TIP: &str = "\
 component RackTip(pitch: circle, datum: line, st: Length, ht: Length, rf: Length, u: Angle) {
   P := point hint((pitch.center.x + pitch.r * cos(u), pitch.center.y + pitch.r * sin(u)))
-  Q := point hint(x: pitch.center.x + pitch.r * cos(u) - 10 * sin(u), \
-                  y: pitch.center.y + pitch.r * sin(u) + 10 * cos(u))
-  C := point hint(x: pitch.center.x + (pitch.r - ht) * cos(u) - (st - pitch.r * u * pi / 180) * sin(u), \
-                  y: pitch.center.y + (pitch.r - ht) * sin(u) + (st - pitch.r * u * pi / 180) * cos(u))
-  p := point hint(x: pitch.center.x + (pitch.r - ht - rf) * cos(u) - (st - pitch.r * u * pi / 180) * sin(u), \
-                  y: pitch.center.y + (pitch.r - ht - rf) * sin(u) + (st - pitch.r * u * pi / 180) * cos(u))
+  Q := point hint(x: pitch.center.x + pitch.r * cos(u) - 10mm * sin(u), \
+                  y: pitch.center.y + pitch.r * sin(u) + 10mm * cos(u))
+  C := point hint(x: pitch.center.x + (pitch.r - ht) * cos(u) - (st - pitch.r * u / 1rad) * sin(u), \
+                  y: pitch.center.y + (pitch.r - ht) * sin(u) + (st - pitch.r * u / 1rad) * cos(u))
+  p := point hint(x: pitch.center.x + (pitch.r - ht - rf) * cos(u) - (st - pitch.r * u / 1rad) * sin(u), \
+                  y: pitch.center.y + (pitch.r - ht - rf) * sin(u) + (st - pitch.r * u / 1rad) * cos(u))
   rad := line(pitch.center, P)
   tl := line(P, Q)
   round := circle(center: C) hint(r: rf)
@@ -151,7 +151,7 @@ component RackTip(pitch: circle, datum: line, st: Length, ht: Length, rf: Length
   datum angle(u) rad
   P distance(10) Q
   rad perpendicular tl
-  C distance(st - pitch.r * u * pi / 180) rad // along the pitch line, rolled without slipping
+  C distance(st - pitch.r * u / 1rad) rad // along the pitch line, rolled without slipping
   C distance(ht) tl                           // and below it: the left of P to Q is the centre
   radius(rf) round
   p coincident round
@@ -364,7 +364,7 @@ use std
 use std.solids
 use std.motion (slides, spins, turns)
 component Involute(c: circle, phase: Angle, u: Angle) {
-  p := point(x: c.center.x + c.r * (cos(u + phase) + u * pi / 180 * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u * pi / 180 * cos(u + phase)))
+  p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 in std.front {
 o1 := point hint((0, 0))
@@ -402,17 +402,13 @@ conj := envelope(flank over t in (-12deg, 12deg), under: pinion, seen_from: gear
     assert!(checked >= 10, "only {checked} rolls cut");
 }
 
-/// A planar envelope says what is wrong with it: a side that is neither word, a tool a traced
-/// curve (not yet a cutter), a spatial rotation carrying a tool of the sheet.
+/// A planar envelope says what is wrong with it: a side that is neither word, a spatial rotation carrying a tool of the sheet.
 #[test]
 fn a_planar_envelope_refuses_what_it_cannot_cut() {
     let base = format!("{RACK}{RACK_MOTION}");
     for (tail, want) in [
         ("cut := envelope(flank over t in (0deg, 10deg), under: rack, seen_from: blank, side: left)",
          "`near` or `far`"),
-        ("st := trace(RackFlank(pitch, datum, alpha: 20, s0: 5).p over u in (-25, 25))\n\
-          cut := envelope(st over t in (0deg, 10deg), under: rack, seen_from: blank)",
-         "a traced curve cannot cut yet"),
         ("spin := frame\nspin turns(1) slide\n\
           cut := envelope(flank over t in (0deg, 10deg), under: spin)",
          "turns about a line in space"),
@@ -1081,4 +1077,307 @@ fn a_profile_keeps_the_spline_it_was_built_over() {
     assert_eq!(e.sketch.splines[lobe].ctrl.len(), ctrl);
     e.sketch.curves.clear();
     assert!(gcs_core::curve::insert_control(&mut e.sketch, lobe, 5.5).is_some());
+}
+
+/* -- a traced curve cuts (#70) ---------------------------------------------------------------- */
+
+/// A four-bar with a point `m` on its coupler: crank 10 about `o`, coupler 34 to a rocker 26 about
+/// `q`, `m` at `reach` from the crank pin and 33 from the rocker's.  Its path goes once round `o`.
+const FOUR_BAR: &str = "\
+component FourBar(o: point, q: point, reach: Length, u: Angle) {
+  datum := line(o, q)
+  a := point hint((o.x + 10mm * cos(u), o.y + 10mm * sin(u)))
+  b := point hint((o.x + 32mm, o.y + 24mm))
+  m := point hint((o.x + 14mm * cos(u), o.y + 14mm * sin(u) + 3mm))
+  crank := line(o, a)
+  length(10) crank
+  datum angle(u) crank
+  a distance(34) b
+  q distance(26) b
+  a distance(reach) m
+  b distance(33) m
+  ccw(a, q, b)
+  ccw(a, b, m)
+}
+";
+
+/// Where `FOUR_BAR`'s `m` stands at the crank angle `u` (degrees), its two assemblies chosen as the
+/// component's `ccw`s choose them: two circles met twice, and nothing of the solver.
+fn four_bar(reach: f64, u: f64) -> [f64; 2] {
+    // where circles about `p` and `q` meet, on the left of `p → q`
+    let meet = |p: [f64; 2], r: f64, q: [f64; 2], s: f64| {
+        let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+        let d = dx.hypot(dy);
+        let along = (d * d + r * r - s * s) / (2.0 * d);
+        let up = (r * r - along * along).sqrt();
+        [p[0] + (along * dx - up * dy) / d, p[1] + (along * dy + up * dx) / d]
+    };
+    let a = [10.0 * u.to_radians().cos(), 10.0 * u.to_radians().sin()];
+    let b = meet(a, 34.0, [30.0, 0.0], 26.0);
+    meet(a, reach, b, 33.0)
+}
+
+/// What a curve `c(u)` turning about the origin cuts on a blank turning the other way about
+/// `(40, 0)`, at the roll `t`, on the side nearer the instant centre: where along `c` the distance
+/// from the instant centre, `(20, 0)` turned back into the curve's drawing, is stationary — found by
+/// golden section on `c` alone — carried into the blank.
+fn conjugate(c: &dyn Fn(f64) -> [f64; 2], t: f64) -> [f64; 2] {
+    let turn = |p: [f64; 2], cx: f64, a: f64| {
+        let (s, k) = a.to_radians().sin_cos();
+        [cx + k * (p[0] - cx) - s * p[1], s * (p[0] - cx) + k * p[1]]
+    };
+    let centre = turn([20.0, 0.0], 0.0, -t);
+    let far = |u: f64| {
+        let p = c(u);
+        (p[0] - centre[0]).hypot(p[1] - centre[1])
+    };
+    let slope = |u: f64| (far(u + 1e-3) - far(u - 1e-3)) / 2e-3;
+    let k = (0..720).min_by(|&a, &b| far(0.5 * a as f64).total_cmp(&far(0.5 * b as f64))).unwrap();
+    let (mut lo, mut hi) = (0.5 * k as f64 - 0.5, 0.5 * k as f64 + 0.5);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if slope(mid) > 0.0 { hi = mid } else { lo = mid }
+    }
+    turn(turn(c(0.5 * (lo + hi)), 0.0, t), 40.0, t)
+}
+
+/// How far `conj` is from `conjugate`'s, at worst over the turn.
+fn off_conjugate(sk: &gcs_core::model::Sketch, conj: usize, reach: f64) -> f64 {
+    (0..36).map(|k| 10.0 * k as f64).map(|t| {
+        let (p, q) = (sk.curve_point(conj, t), conjugate(&|u| four_bar(reach, u), t));
+        (p.0 - q[0]).hypot(p.1 - q[1])
+    }).fold(0.0, f64::max)
+}
+
+/// **A traced coupler curve cuts a conjugate** (#70): the path of a four-bar's coupler point, which
+/// no formula in the document says, cuts the blank it turns against as the linkage solved by hand
+/// does, wherever it is asked — one roll alone, or the whole turn as it is drawn.
+#[test]
+fn a_traced_coupler_curve_cuts_its_conjugate() {
+    let lobe = "in std.front {\nq := point hint((30, 0))\nfix((30, 0)) q\n}\n\
+        lobe := trace(FourBar(o1, q, reach: 5).m over u in (0deg, 360deg))\n";
+    let e = build(&cam_pair(lobe).replace("in std.front {\no1", &format!("{FOUR_BAR}in std.front {{\no1")));
+    let conj = e.map.ent_named("conj").unwrap().i();
+    let off = off_conjugate(&e.sketch, conj, 5.0);
+    assert!(off < 1e-7, "the conjugate is {off} from the linkage's");
+    let line = e.sketch.curve_polyline(conj);
+    let n = line.len() - 1;
+    for (k, p) in line.iter().enumerate().step_by(7) {
+        let q = e.sketch.curve_point(conj, 360.0 * k as f64 / n as f64);
+        assert!((p.0 - q.0).hypot(p.1 - q.1) < 1e-9, "drawn at {p:?}, asked at {q:?}");
+    }
+}
+
+/// `cam_pair` over the four-bar's coupler curve, `m` at `reach` from the crank pin (a number, or left
+/// to the solve), with `more` after it.
+fn coupler_pair(reach: &str, more: &str) -> String {
+    let lobe = format!("in std.front {{\nq := point hint((30, 0))\nfix((30, 0)) q\n}}\n\
+        lobe := trace(FourBar(o1, q, reach: {reach}).m over u in (0deg, 360deg))\n");
+    cam_pair(&lobe).replace("in std.front {\no1", &format!("{FOUR_BAR}in std.front {{\no1")) + more
+}
+
+/// **A traced line cuts as the line** (#70): a point carried along the rack's flank by constraints
+/// alone cuts, under the rack's motion, the involute the flank itself does.
+#[test]
+fn a_traced_line_cuts_as_its_line() {
+    let e = build(&format!("{RACK}component Along(a: point, b: point, s: Length) {{\n  l := line(a, b)\n  \
+        p := point hint((a.x + s, a.y + 0.4 * s))\n  p coincident l\n  a distance(s, along: right) p\n  }}\n\
+        {RACK_MOTION}path := trace(Along(f0, f1).p over s in (-60mm, 60mm))\n\
+        cut := envelope(path over t in (-25deg, 25deg), under: rack, seen_from: blank)\n\
+        same := envelope(flank over t in (-25deg, 25deg), under: rack, seen_from: blank)\n"));
+    let (cut, same) = (e.map.ent_named("cut").unwrap().i(), e.map.ent_named("same").unwrap().i());
+    for k in 0..=10 {
+        let t = -25.0 + 5.0 * k as f64;
+        let (a, b) = (e.sketch.curve_point(cut, t), e.sketch.curve_point(same, t));
+        assert!((a.0 - b.0).hypot(a.1 - b.1) < 1e-8, "at roll {t}: {a:?} against {b:?}");
+    }
+}
+
+/// The contacts a cam's cut takes, on `conj`: `g` held on it at `(x, y)`, a line touching it and a
+/// circle osculating it.
+fn contacts(g: (f64, f64)) -> String {
+    format!("\
+in std.front {{
+g := point hint(({0}, {1}))
+fix(({0}, {1})) g
+g coincident(t == 0) conj
+m1 := point hint(({0}, {1}))
+n1 := point hint(({0}, 5))
+m1 distance(5) n1
+touch := line(m1, n1)
+o1 distance(1, along: v) m1
+touch tangent conj hint(t: 5)
+k1 := point hint((30, 1))
+osc := circle(center: k1) hint(r: 8)
+conj curvature(t == 10) osc
+}}
+", g.0, g.1)
+}
+
+/// **A link solves so that its coupler curve cuts where it is asked to** (#70): the reach left to the
+/// solve is a column of the coupler's path, so of what that cuts, and the point the conjugate must
+/// pass through finds it — for a component's path and for a point of the drawing followed along a
+/// parameter — each contact's Jacobian the differences of its rows.
+#[test]
+fn a_contact_on_a_coupler_curves_cut_solves_its_link() {
+    let g = conjugate(&|u| four_bar(6.0, u), 0.0);
+    // an instance drawn with its reach left to the solve, its crank at rest
+    let traced = coupler_pair("5", &contacts((g[0], g[1]))).replace("lobe := trace(FourBar(o1, q, reach: 5).m over",
+        "leg := FourBar(o1, q, u: 0deg) in std.front\nlobe := trace(leg.m over");
+    for (src, name) in [(traced, "leg.reach"), (followed_pair("reach", &contacts((g[0], g[1]))), "reach")] {
+        let mut e = build(&src);
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        assert!(r.success, "{}", r.message);
+        let reach = e.sketch.params[e.sketch.free_vars[name] as usize].value;
+        assert!((reach - 6.0).abs() < 1e-7, "the reach solved to {reach}");
+        crate::common::fd_jacobian(&e.sketch, 1e-3);
+        let off = off_conjugate(&e.sketch, e.map.ent_named("conj").unwrap().i(), 6.0);
+        assert!(off < 1e-6, "the conjugate is {off} from the linkage's");
+    }
+}
+
+/// The same pair, its four-bar drawn on the sheet and `m` followed as its crank turns.
+fn followed_pair(reach: &str, more: &str) -> String {
+    let declared = if reach == "reach" { "param reach: Length hint(5)\n" } else { "" };
+    cam_pair(&format!("param u: Angle over (0deg, 360deg)\n{declared}in std.front {{
+q := point hint((30, 0))
+fix((30, 0)) q
+ground := line(o1, q)
+a := point hint((10, 0))
+b := point hint((32, 24))
+m := point hint((7, 4))
+crank := line(o1, a)
+a distance(10) o1
+ground angle(u) crank
+a distance(34) b
+q distance(26) b
+a distance({reach}) m
+b distance(33) m
+}}
+lobe := trace(m over u)
+")) + more
+}
+
+/// **A point of the drawing followed as its crank turns cuts as its component's does** (#70), the
+/// linkage drawn once, on the sheet, and the profile where it is asked and where it is drawn.
+#[test]
+fn a_followed_coupler_curve_cuts_its_conjugate() {
+    let mut e = build(&followed_pair("5", ""));
+    let r = solve(&mut e.sketch, SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    let conj = e.map.ent_named("conj").unwrap().i();
+    let off = off_conjugate(&e.sketch, conj, 5.0);
+    assert!(off < 1e-7, "the conjugate is {off} from the linkage's");
+    let line = e.sketch.curve_polyline(conj);
+    assert!(line.iter().all(|p| p.0.is_finite() && p.1.is_finite()));
+}
+
+/// **A curve traced from a rate cuts** (#70): the circle whose tangent turns steadily, integrated from
+/// its start, cuts as the circle.
+#[test]
+fn a_curve_traced_from_a_rate_cuts_as_what_it_is() {
+    let e = build(&cam_pair("component Round(c: point, start: point, s: Length) {\n  p := point\n  q := point\n  \
+        arm := line(c, p)\n  tl := line(p, q)\n  length(10mm) tl\n  arm angle(90deg) tl\n  \
+        rate(p over s) parallel tl\n  rate(p over s) distance(1, along: tl)\n  \
+        initially {\n    p coincident start\n  }\n}\n\
+        in std.front {\nstart := point hint((12, 0))\nfix((12, 0)) start\nround := circle(center: lc) hint(r: 9)\n\
+        radius(9) round\n}\n\
+        lobe := trace(Round(lc, start).p over s in (0mm, 18mm * pi))\n\
+        same := envelope(round over t in (0deg, 360deg), under: cam_a, seen_from: cam_b)\n"));
+    let (cut, same) = (e.map.ent_named("conj").unwrap().i(), e.map.ent_named("same").unwrap().i());
+    for k in 0..24 {
+        let t = 15.0 * k as f64;
+        let (a, b) = (e.sketch.curve_point(cut, t), e.sketch.curve_point(same, t));
+        assert!((a.0 - b.0).hypot(a.1 - b.1) < 1e-7, "at roll {t}: {a:?} against {b:?}");
+    }
+}
+/// **Where the linkage is drawn is no part of what it cuts** (#70): an instance drawn with its crank at
+/// 200° anchors its coupler's path there, and the cut is the one its component's makes; a drawing
+/// copied keeps it, and one cut by a followed point, whose lowering is the whole drawing's, stays
+/// behind.
+#[test]
+fn a_coupler_curves_cut_is_one_wherever_its_linkage_stands() {
+    let mut e = build(&coupler_pair("5", "").replace("lobe := trace(FourBar(o1, q, reach: 5).m over",
+        "leg := FourBar(o1, q, reach: 5, u: 200deg) in std.front\nlobe := trace(leg.m over"));
+    let r = solve(&mut e.sketch, SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    let conj = e.map.ent_named("conj").unwrap().i();
+    let off = off_conjugate(&e.sketch, conj, 5.0);
+    assert!(off < 1e-7, "the conjugate is {off} from the linkage's");
+    let copied = |from: &gcs_core::model::Sketch| {
+        let mut to = gcs_core::model::Sketch::new();
+        gcs_core::graft::graft_onto(&mut to, from, (0.0, 0.0));
+        to
+    };
+    let whole = copied(&e.sketch);
+    assert_eq!(whole.curves.len(), 2);
+    let at = (0..2).find(|&i| whole.curves[i].args[0].kind == gcs_core::model::EntKind::Curve).unwrap();
+    let off = off_conjugate(&whole, at, 5.0);
+    assert!(off < 1e-7, "the copy's conjugate is {off} from the linkage's");
+    let followed = build(&followed_pair("5", ""));
+    assert_eq!(copied(&followed.sketch).curves.len(), 1);
+}
+
+/// **A followed point that cannot cut is refused** (#70), naming why at the profile, and nothing more is
+/// said of what is held to it.
+#[test]
+fn a_followed_point_that_does_not_move_cuts_nothing() {
+    let src = followed_pair("5", "in std.front {\ng := point hint((20, 0))\ng coincident conj\n}\n")
+        .replace("lobe := trace(m over u)", "lobe := trace(q over u)");
+    let (prog, errs) = crate::common::parse(&src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let e = gcs_core::program::elaborate(&prog);
+    let said: Vec<_> = e.errors().map(|d| (d.code.as_str(), d.message.clone())).collect();
+    assert!(said.len() == 1 && said[0].0 == "E080" && said[0].1.contains("does not move with `u`"), "{said:?}");
+}
+
+/// **A followed point no plane holds cuts nothing** (#70, #398 F): a relation may hold to its trace, a
+/// curve in space, and no plane's profile is cut by one.
+#[test]
+fn a_point_followed_in_space_cuts_nothing_in_the_plane() {
+    let src = followed_pair("5", "out := point hint((7, 4, 3))\nout distance(3mm) m\n\
+                                 out distance(33.2mm) b\nout distance(6mm) a\n")
+        .replace("lobe := trace(m over u)", "lobe := trace(out over u)");
+    let (prog, errs) = crate::common::parse(&src);
+    assert!(errs.is_empty(), "{errs:?}");
+    let e = gcs_core::program::elaborate(&prog);
+    let said: Vec<_> = e.errors().map(|d| (d.code.as_str(), d.message.clone())).collect();
+    assert!(said.len() == 1 && said[0].0 == "E080" && said[0].1.contains("no plane holds it"), "{said:?}");
+}
+
+/// **The conjugate is made** (#70): the cam cut by the coupler curve, extruded, is the B-rep whose
+/// volume is the hand-solved outline's area through its depth, from either spelling of the path.
+#[test]
+fn a_coupler_curves_cut_bounds_a_solid() {
+    let outline: Vec<[f64; 2]> = (0..7200).map(|k| 0.05 * k as f64)
+        .map(|t| conjugate(&|u| four_bar(5.0, u), t)).collect();
+    let area = 0.5 * outline.iter().zip(outline.iter().cycle().skip(1))
+        .map(|(p, q)| p[0] * q[1] - q[0] * p[1]).sum::<f64>().abs();
+    let cam = "cam := solid(std.solids.Prism(face(conj), from: 0, to: 6mm))\n";
+    for src in [coupler_pair("5", cam), followed_pair("5", cam)] {
+        let mut e = build(&src);
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        assert!(r.success, "{}", r.message);
+        let got = crate::common::rounds::volume(&e, "cam");
+        assert!((got - 6.0 * area).abs() < 1e-3 * area, "{got} against {}", 6.0 * area);
+    }
+}
+
+/// **A followed point's cut that does not close bounds nothing** (#70): over half a turn it is told at
+/// the face, and over a whole one that comes back elsewhere, once the drawing is solved.
+#[test]
+fn a_followed_cut_left_open_is_no_face() {
+    let cam = followed_pair("5", "cam := solid(std.solids.Prism(face(conj), from: 0, to: 6mm))\n");
+    let elaborated = |src: &str| {
+        let (prog, errs) = crate::common::parse(src);
+        assert!(errs.is_empty(), "{errs:?}");
+        gcs_core::program::elaborate(&prog)
+    };
+    let half = elaborated(&cam.replace("(0deg, 360deg), under: cam_a", "(0deg, 180deg), under: cam_a"));
+    assert!(half.errors().any(|d| d.message.contains("name the stretch")));
+    let mut slow = elaborated(&cam.replace("cam_b spins(-1)", "cam_b spins(-0.7)"));
+    assert_eq!(slow.errors().count(), 0);
+    let r = solve(&mut slow.sketch, SolveOpts::default());
+    assert!(r.success, "{}", r.message);
+    assert!(gcs_core::solid::validate(&slow.sketch, 0).is_err());
 }

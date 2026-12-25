@@ -20,7 +20,7 @@ thickness := 4mm
 // Both spindles stand upright in the page, the pitch radii apart. The two radii are drawn, and
 // they meet at the pitch point.
 in std.front {
-  construction centerline spindle := line(std.origin, hint((0, 1)))
+  construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
   private pitch := point hint((16, 0))
   pitch on_u(d: wheel_pitch) std.front
@@ -28,7 +28,7 @@ in std.front {
   private hub_up := point hint((24, 5))
   hub on_u(d: wheel_pitch + pinion_pitch) std.front
   hub_up coords(du: wheel_pitch + pinion_pitch, dv: 5mm) std.front
-  construction centerline pinion_axis := line(hub, hub_up)
+  construction pinion_axis := line(hub, hub_up)
   construction wheel_radius := line(std.origin, pitch)
   construction pinion_radius := line(hub, pitch)
 }

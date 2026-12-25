@@ -232,7 +232,7 @@ fn project_settles_refuses_and_claims() {
 fn describe_and_write_skip_the_planes() {
     let e = read(&format!("{VIEWS}a := point in front\nb := point in top\na project b\n"));
     let c = &e.sketch.user_constraints()[0];
-    let named = io::describe_with(c, &|r| e.map.name_of(r).cloned());
+    let named = io::describe_with(c, e.map.word_of(c.id), &|r| e.map.name_of(r).cloned());
     assert_eq!(named, "a project b");
     let want = format!("P{} project P{}", at(&e, "a"), at(&e, "b"));
     assert_eq!(io::describe(c), want, "and positionally, with the planes left out");

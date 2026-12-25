@@ -246,8 +246,8 @@ point in space in `P`, and `g tangent l` (either way round, `at:` too, #251) a l
 as does a line touching an arc or a circle at a point of it (`TangentCircleAt`, #243 L4:
 `std.stations.On` over an arc) — and where the line's ends are drawn elsewhere already (a chain's
 straight between bends in two planes), the tangency is the one in space, `TangentCircleAt3` (#363
-S4, [0.124]; `reading::in_space`, from `TangentCircleAt`, a joint's `TangentArcLine` or
-`TangentLineCircleAt`): two rows, `r̂·d̂` and `n̂·d̂` over the line's unit direction `d̂ = (B −
+S4, [0.124]; `reading::in_space`, from `TangentCircleAt`, `TangentArcLine` or
+`TangentLineCircleAt`; a chain's joint is `RunsOn3` there, [0.273], relations.md): two rows, `r̂·d̂` and `n̂·d̂` over the line's unit direction `d̂ = (B −
 A)/|B − A|` (degree 0, #521: a line of no length is tangent to nothing, `COLLAPSED`), the line
 square to the radius at the point and in the round's plane; at no point named, `l tangent k` with
 the line and the round not drawn in one plane is `TangentLineCircle3` (**[0.233]**,

@@ -10,7 +10,7 @@ ring := 20mm       // from the axis to the tube's centre
 tube := 6mm        // the tube's radius
 
 in std.front {
-  construction centerline spine := line(std.origin, hint((0, 1)))
+  construction spine := line(std.origin, hint((0, 1)))
   fix((0, 1)) spine.p2
   private centre := point hint((ring, 0))
   centre right_of(d: ring) std.origin

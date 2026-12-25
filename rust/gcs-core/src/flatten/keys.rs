@@ -131,6 +131,12 @@ pub(super) fn probe(solid: &str) -> String {
 
 const PROBE: &str = "#probe";
 
+/// What the `k`th name a solid's set says is known by where the solid stands in another scope
+/// than the set (`Walk::said_elsewhere`): `{solid}#name{k}`.
+pub(super) fn said_name(solid: &str, k: usize) -> String {
+    format!("{solid}#name{k}")
+}
+
 /// Whether `key` is a probe's (`probe`).
 pub(crate) fn is_probe(key: &str) -> bool {
     key.ends_with(PROBE)
@@ -144,6 +150,13 @@ pub(super) fn face_plane(face: &str) -> String {
 /// What one use of a face family's side has of its own, the set and the station it reads (#243).
 pub(super) fn use_of(n: usize) -> String {
     format!("_on{n}")
+}
+
+/// The face whose surface `set` is, one use's own (`use_of`): `{face}#surface_on{n}`'s `{face}`.
+pub(super) fn of_one_use(set: &str) -> Option<&str> {
+    let (of, n) = set.rsplit_once("_on")?;
+    let own = !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+    of.strip_suffix(&Member::Surface.key()).filter(|_| own)
 }
 
 /// The station a face family's cap is drawn at, `start` or `end`, after its instance's name.
@@ -178,13 +191,20 @@ pub(super) fn round_part(face: &str, edge: &str, k: &str) -> String {
 pub(crate) fn is_of_a_set(key: &str) -> bool {
     let key = key.strip_suffix("#image").unwrap_or(key);
     key.rsplit_once('#').is_some_and(|(_, k)| {
-        ["m", "c", "d", "l"].contains(&k.strip_prefix("round_").unwrap_or(k))
+        ["m", "c", "d", "l", "e", "t", "r"].contains(&k.strip_prefix("round_").unwrap_or(k))
     })
 }
 
 /// A point of the axis a partial turn's end is through: `{solid}#c`.
 pub(super) fn turn_centre(solid: &str) -> String {
     format!("{solid}#c")
+}
+
+/// A given body `path` read under an `in` of frame `frame`, in the body or the ring's copy named
+/// under `place` (`flatten::given`): `{place}#in[{frame}].{path}`, which no reader is shown past
+/// `{place}{path}` (`vocab::public_path`).
+pub(super) fn stood(place: &str, frame: &str, path: &str) -> String {
+    format!("{place}{}{}].{path}", crate::vocab::STOOD, frame.replace('.', "/"))
 }
 
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`

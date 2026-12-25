@@ -448,6 +448,15 @@ pub enum Fall {
     Close,
 }
 
+impl Chained {
+    /// Whether this is a worded joint that threads, `-> tangent`: two links meeting at a corner,
+    /// and what the word says of them there.
+    pub fn threads(self) -> bool {
+        matches!(self, Chained::Joint | Chained::Close
+            | Chained::Member { fall: Fall::Joint | Fall::Close, .. })
+    }
+}
+
 impl From<Fall> for Chained {
     fn from(f: Fall) -> Chained {
         match f {
@@ -1083,7 +1092,7 @@ pub struct Decl {
     /// dimension's.  It is drawn only as a curve: a component with one is traced, never
     /// instantiated on the sheet.  `None` for every placed declaration.
     pub computed: Option<[(String, Span); 2]>,
-    /// The classes it carries, in written order: `l := line(a, b) class centerline heavy`.
+    /// The classes it carries, in written order: `l := line(a, b) class ghost heavy`.
     /// Presentation, and nothing the core computes reads it (spec §14).
     pub class: Classes,
     /// Where `class …` sits in the source, so a toggle rewrites the words and not the statement
@@ -1155,6 +1164,10 @@ pub struct Decl {
     /// lines where they were written meeting — oriented, seeded and its branch stated by the
     /// elaborator from that corner (`program::rounds`).  `None` for every other declaration.
     pub round: Option<Box<Round>>,
+    /// The children a corner round gave points of their own, where the arc touches this side
+    /// (#576): the slot each was written in, now empty, and the corner this side's own text names
+    /// there — `None` where the other side names it.
+    pub rounded: Vec<(usize, Option<Ref>)>,
 }
 
 /// What a corner round rounds (`Decl::round`, #576): the line the walk arrives along, the one
@@ -1254,7 +1267,7 @@ impl Decl {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         }
     }
 
@@ -1316,7 +1329,7 @@ impl Decl {
             bare: false,
             carried: None,
             material: None,
-            round: None,
+            round: None, rounded: Vec::new(),
         }
     }
 }
@@ -1603,7 +1616,7 @@ pub enum Sweep {
     /// **The body a file gives** (#993 stage 2): what a given module contributes, named by the
     /// module's path (`bracket`) — made by the flattener where a document reads that name
     /// (`flatten::given`), never parsed.  The file and what the kernel read of it, shared.
-    Given(std::sync::Arc<crate::modules::Given>),
+    Given(Box<GivenAt>),
 }
 
 /// A face of an instance written in place, as one of the instance's numbers runs — what a face
@@ -1684,6 +1697,16 @@ impl Sweep {
                 | Sweep::Mirrored { .. } | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
         }
     }
+}
+
+/// A given body where it is read (`flatten::given`): what its file gave, the frame whose axes the
+/// file's are there (the world's where none), and the turn of each `ring`'s copy it is in,
+/// outermost first — the ring's centre, which copy, and of how many — every name absolute.
+#[derive(Clone, Debug)]
+pub struct GivenAt {
+    pub file: std::sync::Arc<crate::modules::Given>,
+    pub frame: Option<Ref>,
+    pub turns: Vec<(Ref, u32, u32)>,
 }
 
 /// Which way a partial revolution turns.  **A word, never a sign** (§9.2): a negative sweep is
@@ -2075,6 +2098,28 @@ impl Ref {
         let root = Name { text: parts.next().unwrap_or_default().to_string(), span };
         let path = parts.map(|f| Seg::Field(Name { text: f.to_string(), span })).collect();
         Ref { root, path, span }
+    }
+
+    /// `dotted` of a name that may hold indices, `plate.hole[i + 1].side`: each what a reference's
+    /// own is, text the flattener works out.
+    pub fn indexed(text: &str, span: Span) -> Ref {
+        let Some(at) = text.find('[') else { return Ref::dotted(text, span) };
+        let mut r = Ref::dotted(&text[..at], span);
+        let mut rest = &text[at..];
+        while let Some(inside) = rest.strip_prefix('[') {
+            let mut deep = 1;
+            let close = inside.find(|c| {
+                deep += (c == '[') as i32 - (c == ']') as i32;
+                deep == 0
+            }).unwrap_or(inside.len());
+            r.path.push(Seg::Index(inside[..close].to_string()));
+            rest = inside.get(close + 1..).unwrap_or("");
+            let to = rest.find('[').unwrap_or(rest.len());
+            r.path.extend(rest[..to].split('.').filter(|f| !f.is_empty())
+                .map(|f| Seg::Field(Name { text: f.to_string(), span })));
+            rest = &rest[to..];
+        }
+        r
     }
 
     /// The member the reference ends in, where the flattener read one (`S.ends`, #188).
