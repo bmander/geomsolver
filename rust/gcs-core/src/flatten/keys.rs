@@ -28,6 +28,16 @@ pub(super) const GROW: &str = "#grow";
 /// The signed distance a reach's point stands from its foot, given to the application.
 pub(super) const REACH: &str = "#reach";
 
+/// The `n`th control point of a spline, a field no source can write (`control_of`).
+pub(crate) fn control(n: usize) -> String {
+    format!("#ctrl{n}")
+}
+
+/// Which control point a field `control` names is.
+pub(crate) fn control_of(field: &str) -> Option<usize> {
+    field.strip_prefix("#ctrl")?.parse().ok()
+}
+
 /// The plane a face's edges are drawn in, after the face's name: `f0#plane`.
 pub(super) const PLANE: &str = "#plane";
 
@@ -153,6 +163,14 @@ pub(super) fn written_face(solid: &str) -> String {
 /// The axis square to a side's edge and along its face's plane: `{face}#{edge}#m`.
 pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
+}
+
+/// Whether `key` is what a face's set is read by, or its image's — such an axis, the centre of a
+/// turn, or a use's place on a curve: the solve's and no part of the drawing, so a mirrored
+/// instance's is not reflected with what its body drew (`program::mirrors`).
+pub(crate) fn is_of_a_set(key: &str) -> bool {
+    let key = key.strip_suffix("#image").unwrap_or(key);
+    ["#m", "#c", "#d", "#l"].iter().any(|k| key.ends_with(k))
 }
 
 /// A point of the axis a partial turn's end is through: `{solid}#c`.

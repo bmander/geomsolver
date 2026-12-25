@@ -239,6 +239,38 @@ impl Envelope<'_> {
         }))
     }
 
+    // A material boundary can only separate two active charts. At
+    // contact the sign test is inconclusive, so keep the full probe.
+    fn inactive_boundary(&self, seam: &Seam) -> bool {
+        seam.sides.iter().any(|h| {
+            let Some(m) = self.pose(h.args[2]) else {
+                return false;
+            };
+            match h.generator {
+                Edge(i) => {
+                    let e = self.tool.edge(self.edges[i]);
+                    if self.twins[i].is_some() {
+                        return false;
+                    }
+                    let p = e.point(h.args[0], self.tool.vertices());
+                    let eps = norm(m.velocity(p)) * 1e-10;
+                    self.edge_flow(i, h.args[0], Twist::body(m), p)
+                        .is_some_and(|[a, b]| (a > eps && b > eps) || (a < -eps && b < -eps))
+                }
+                Start(_) | End(_) => {
+                    let velocity = m.velocity(m.inverse().point(h.point));
+                    let sign = if matches!(h.generator, Start(_)) {
+                        1.
+                    } else {
+                        -1.
+                    };
+                    sign * dot(velocity, h.normal) > norm(velocity) * 1e-10
+                }
+                _ => false,
+            }
+        })
+    }
+
     // The common trim can be excluded from both open charts. Check
     // the two branch identities on opposite sides of the trim.
     pub(super) fn visible_join(&self, seam: Seam) -> Result<Option<Seam>, KernelError> {
@@ -250,6 +282,9 @@ impl Envelope<'_> {
         seam: Seam,
         width: f64,
     ) -> Result<Option<Seam>, KernelError> {
+        if seam.kind == SeamKind::Boundary && self.inactive_boundary(&seam) {
+            return Ok(None);
+        }
         if self.locally_buried(&seam) {
             return Ok(None);
         }
@@ -283,12 +318,23 @@ impl Envelope<'_> {
         let mut eps = initial;
         // At a grazing wedge a normal satisfying the .999 orientation
         // test can still reverse the sign of a ray crossing.
+        let mut forward = [Forward::default(), Forward::default()];
         if cosine > 0.05
             && eps > 0.
             && 10. * eps < self.tol * 1e9
-            && self.exterior_pair(&seam, d, scale(cross(d, tangent), eps * cosine), 10. * eps)
+            && self.exterior_pair(
+                &seam,
+                d,
+                scale(cross(d, tangent), eps * cosine),
+                10. * eps,
+                &mut forward,
+            )
         {
             return Ok(Some(seam));
+        }
+        // What is ahead can already hold everything the probes would see.
+        if self.within(point, d, 10. * eps, &forward) {
+            return Ok(None);
         }
         for _ in 0..3 {
             let across = scale(cross(d, tangent), eps * cosine);
@@ -298,7 +344,14 @@ impl Envelope<'_> {
                 .into_iter()
                 .enumerate()
             {
-                let cut = self.probe_from(x, d, tangent, &sides)?;
+                let cut = if seam.kind != SeamKind::Tangent {
+                    self.probe_from(x, d, tangent, &sides, Some(&forward[k]))?
+                } else if eps == initial {
+                    // The face alone is asked about first, below.
+                    self.balanced_probe(x, d, tangent, &sides, Some(&forward[k]))?.0.unwrap_or_default()
+                } else {
+                    self.probe_from(x, d, tangent, &sides, Some(&forward[k])).unwrap_or_default()
+                };
                 for hit in &cut {
                     for (i, side) in sides.iter().enumerate() {
                         if hit.generator != side.generator || hit.distance.abs() >= 10. * eps {
@@ -317,6 +370,7 @@ impl Envelope<'_> {
                 // Repeated visits to a moving edge can be much closer
                 // than the spacing between indexed Newton seeds.
                 if vertex && masks[k] == 0 {
+                    let inside = buried(&cut, d, 10. * eps);
                     for (i, side) in sides.iter().enumerate() {
                         if (eps <= floor
                             || cut.iter().any(|q| {
@@ -325,7 +379,7 @@ impl Envelope<'_> {
                                     && (q.args[2] - side.args[2]).abs()
                                         > 1e-3 * (self.span[1] - self.span[0])
                             }))
-                            && self.exterior_visit(x, d, tangent, *side, eps)?
+                            && self.exterior_visit_in(x, d, tangent, *side, eps, inside)?
                         {
                             masks[k] |= 1 << i;
                         }
@@ -335,11 +389,36 @@ impl Envelope<'_> {
             if matches!(masks, [1, 2] | [2, 1]) {
                 return Ok(Some(seam));
             }
+            // Next to where an edge moves along itself its sheet is a round
+            // thinner than any offset, and a line may show none of it. The
+            // boundary has no border: what is seen of the face right up to
+            // its trim goes on across, and only the edge is there to do so.
+            if seam.kind == SeamKind::Tangent && eps == initial {
+                let across = scale(cross(d, tangent), floor * cosine);
+                for &face in sides.iter().filter(|h| matches!(h.generator, Generator::Face(_))) {
+                    for x in [sub(point, across), add(point, across)] {
+                        if self.uncovered(x, d, tangent, &sides, face, floor)? {
+                            return Ok(Some(seam));
+                        }
+                    }
+                }
+            }
             // A transverse section can already have passed the next
             // crease. A missing witness on one side needs the same
             // refinement as a matched witness with a rotated normal.
             let thin = masks.contains(&0) && masks != [0, 0];
             if eps <= floor || !(turn || thin || vertex) {
+                if vertex && masks.contains(&0) {
+                    let mut seen = masks;
+                    for (k, x) in [sub(point, across), add(point, across)].into_iter().enumerate() {
+                        if masks[k] == 0 {
+                            seen[k] = self.unshown(x, d, tangent, &sides, eps, &forward[k])?;
+                        }
+                    }
+                    if matches!(seen, [1, 2] | [2, 1]) {
+                        return Ok(Some(seam));
+                    }
+                }
                 break;
             }
             eps = (eps * 0.04).max(floor);
@@ -347,13 +426,68 @@ impl Envelope<'_> {
         Ok(None)
     }
 
+    /// Which of two sides is outermost on a line beside their joint, where
+    /// the line was found to show neither. It has to pass one of them, so it
+    /// is not whole and is finished from what is known of them.
+    fn unshown(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        sides: &[Hit; 2],
+        eps: f64,
+        forward: &Forward,
+    ) -> Result<u8, KernelError> {
+        let near = |h: &Hit, i: usize| {
+            h.generator == sides[i].generator
+                && h.distance.abs() < 10. * eps
+                && dot(h.normal, sides[i].normal) > 0.999
+                && (h.args[2] - sides[i].args[2]).abs() < 1e-3 * (self.span[1] - self.span[0])
+        };
+        let shown = |hits: &[Hit]| hits.iter().any(|h| near(h, 0) || near(h, 1));
+        if shown(&self.midpoints(p, d, Some(forward))?.hits) {
+            return Ok(0);
+        }
+        let read = |hits: &[Hit], dir| {
+            let cut = self.trim(hits, dir).filter(|_| shown(hits))?;
+            let on = |i| cut.iter().any(|h| near(h, i) && dot(h.normal, dir) > 0.);
+            Some(on(0) as u8 | (on(1) as u8) << 1)
+        };
+        // What one line shows cheaply is not searched for on another.
+        let mut left = vec![];
+        for k in [0., 0.27, -0.49] {
+            let dir = add(d, scale(tangent, k));
+            let pass = self.through(p, dir, sides, 10. * eps)?;
+            if let Some(mask) = read(&pass.hits, dir) {
+                return Ok(mask);
+            }
+            left.push((pass, dir));
+        }
+        for (pass, dir) in left {
+            if let Some(mask) = read(&self.exhaust(pass, dir, sides), dir) {
+                return Ok(mask);
+            }
+        }
+        Ok(0)
+    }
+
     // Each ray must end at a different regular material witness.
     // Anything tied, buried or missing still needs the full probe with
     // restarts, tilts and offset refinement. See TraceVisibility.lean.
-    fn exterior_pair(&self, seam: &Seam, d: V, across: V, radius: f64) -> bool {
+    fn exterior_pair(
+        &self,
+        seam: &Seam,
+        d: V,
+        across: V,
+        radius: f64,
+        forward: &mut [Forward; 2],
+    ) -> bool {
         let mut mask = 0;
-        for x in [sub(seam.point, across), add(seam.point, across)] {
-            let Ok(mut hits) = self.forward_events(x, d) else {
+        for (x, cache) in [sub(seam.point, across), add(seam.point, across)]
+            .into_iter()
+            .zip(forward)
+        {
+            let Ok(mut hits) = self.forward_events(x, d, cache) else {
                 return false;
             };
             let Some((h, prior)) = hits.split_last() else {
@@ -379,6 +513,58 @@ impl Envelope<'_> {
         mask == 3
     }
 
+    /// Whether nothing lies over a face near a point of its trim. A line all
+    /// of whose crossings are found, so that they balance, settles it. Two
+    /// that are clear beyond the face do where none of them balances.
+    fn uncovered(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        near: &[Hit],
+        side: Hit,
+        eps: f64,
+    ) -> Result<bool, KernelError> {
+        const TILTS: [[f64; 2]; 6] =
+            [[0.27, 0.], [-0.49, 0.], [0.13, 0.24], [-0.21, -0.37], [0.44, -0.18], [-0.32, 0.51]];
+        let Some(seed) = index::Seed::local(self, side.generator) else {
+            return Ok(false);
+        };
+        let across = cross(d, tangent);
+        // What one line settles cheaply is not searched for on another.
+        let mut left = vec![];
+        for [a, b] in TILTS {
+            let dir = add(d, add(scale(tangent, a), scale(across, b)));
+            let line = Line::new(p, dir).ok_or_else(|| KernelError::failed("invalid trim probe"))?;
+            let Some(q) = self.solve(&seed, line, side.args) else { continue };
+            if q.distance.abs() >= 10. * eps
+                || dot(q.normal, side.normal) <= 0.999
+                || dot(q.normal, dir) <= 0.
+                || (q.args[2] - side.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
+            {
+                continue;
+            }
+            let mut pass = self.midpoints(p, dir, None)?;
+            self.restart_events(&mut pass, dir);
+            if reuse::balanced(&pass.hits, dir) {
+                if let Some(over) = suffix(&pass.hits, q, dir, self.tol * 10000.) {
+                    return Ok(over == 0);
+                }
+            }
+            left.push((pass, q, dir));
+        }
+        let mut clear = 0;
+        for (pass, q, dir) in left {
+            let hits = self.exhaust(pass, dir, near);
+            let over = suffix(&hits, q, dir, self.tol * 10000.);
+            if reuse::balanced(&hits, dir) && over.is_some() {
+                return Ok(over == Some(0));
+            }
+            clear += (over == Some(0)) as usize;
+        }
+        Ok(clear > 1)
+    }
+
     // Solve from the material witness. Count back from the positive
     // exterior to that hit, bypassing any unresolved events behind
     // it. Require two independently tilted sections (exteriorSuffix).
@@ -389,6 +575,21 @@ impl Envelope<'_> {
         tangent: V,
         side: Hit,
         eps: f64,
+    ) -> Result<bool, KernelError> {
+        self.exterior_visit_in(p, d, tangent, side, eps, false)
+    }
+
+    // The same where a whole section may have shown p `inside` the sweep.
+    // A second line that covers the witness then settles it, with no
+    // restarts to look for what would uncover it.
+    fn exterior_visit_in(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        side: Hit,
+        eps: f64,
+        inside: bool,
     ) -> Result<bool, KernelError> {
         let Some(seed) = index::Seed::local(self, side.generator) else {
             return Ok(false);
@@ -407,7 +608,12 @@ impl Envelope<'_> {
             {
                 return Ok(false);
             }
-            if !clear_suffix(&self.events(p, dir)?, q, dir, self.tol * 10000.) {
+            let room = self.tol * 10000.;
+            let pass = self.midpoints(p, dir, None)?;
+            if inside && suffix(&pass.hits, q, dir, room).is_some_and(|depth| depth > 0) {
+                return Ok(false);
+            }
+            if !clear_suffix(&self.events_from(p, dir, Some(pass))?, q, dir, room) {
                 return Ok(false);
             }
         }
@@ -449,18 +655,54 @@ impl Envelope<'_> {
     // A remote degeneracy can invalidate a section. Tilting it along
     // the seam preserves the projected side and both normal signs.
     pub(super) fn probe(&self, p: V, d: V, tangent: V) -> Result<Vec<Hit>, KernelError> {
-        self.probe_from(p, d, tangent, &[])
+        self.probe_from(p, d, tangent, &[], None)
     }
-    fn probe_from(&self, p: V, d: V, tangent: V, sides: &[Hit]) -> Result<Vec<Hit>, KernelError> {
+    pub(super) fn probe_from(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        sides: &[Hit],
+        forward: Option<&Forward>,
+    ) -> Result<Vec<Hit>, KernelError> {
+        match self.balanced_probe(p, d, tangent, sides, forward)? {
+            (Some(cut), _) => Ok(cut),
+            (None, first) => self.section_from(p, d, first),
+        }
+    }
+
+    /// The section along the first of three tilted lines that balances. If
+    /// none does, what the straight one met.
+    fn balanced_probe(
+        &self,
+        p: V,
+        d: V,
+        tangent: V,
+        sides: &[Hit],
+        forward: Option<&Forward>,
+    ) -> Result<(Option<Vec<Hit>>, Option<Midpoints>), KernelError> {
+        let mut first = None;
         for k in [0., 0.27, -0.49] {
             let dir = add(d, scale(tangent, k));
-            let mut hits = self.search(p, dir, 1)?;
-            self.restart_nearby(p, dir, sides, &mut hits)?;
-            if let Some(cut) = self.trim(&hits, dir) {
-                return Ok(cut);
+            let pass = self.midpoints(p, dir, if k == 0. { forward } else { None })?;
+            // Restarts are local to this probe. A subsequent independent
+            // section must begin with the pristine indexed events.
+            let mut local;
+            let hits = if sides.is_empty() {
+                &pass.hits
+            } else {
+                local = pass.hits.clone();
+                self.restart_nearby(p, dir, sides, &mut local)?;
+                &local
+            };
+            if let Some(cut) = self.trim(hits, dir) {
+                return Ok((Some(cut), None));
+            }
+            if k == 0. {
+                first = Some(pass);
             }
         }
-        self.section(p, d)
+        Ok((None, first))
     }
 }
 
@@ -576,6 +818,26 @@ impl Envelope<'_> {
             .find(|c| same_line(e, self.tool.edge(c.edge)))
     }
 
+    pub(super) fn rim_witness(&self, i: usize, u: f64, t: f64, m: Motion, p: V) -> Option<Hit> {
+        let e = self.tool.edge(self.edges[i]);
+        let EdgeCurve::Curve(c) = &e.curve else {
+            return None;
+        };
+        let [l, r] = self.edge_flow(i, u, Twist::body(m), p)?;
+        if !((l < 0. && r > 0.) || (l > 0. && r < 0.)) {
+            return None;
+        }
+        let (_, d) = c.d1(u);
+        let n = normalised(cross(m.vector(d), m.velocity(p)))?;
+        Some(Hit {
+            generator: Edge(i),
+            normal: scale(n, l.signum()),
+            point: m.point(p),
+            args: [u, 0., t],
+            distance: 0.,
+        })
+    }
+
     /// A cap may include an entire small face unseen in the initial
     /// sections. Try its material boundaries directly. Only emit starts
     /// for missing pairs of faces with two exposed sides.
@@ -640,6 +902,22 @@ impl Envelope<'_> {
                         distance: 0.,
                     });
                 }
+                // One retained incident cap leaves an unmatched coedge.
+                // Its other side is the moving edge, with the orientation
+                // fixed by the two one-sided speeds (CapSwitch.capBalance).
+                // Keep the same source and visibility checks as a traced rim.
+                if let [a] = caps.as_slice() {
+                    if uses.len() == 2
+                        && self.twins[i].is_none()
+                        && !known.contains(&pair([a.generator, Edge(i)]))
+                    {
+                        if let Some(edge) = self.rim_witness(i, u, t, m, p) {
+                            if let Ok(Some(s)) = self.boundary([edge, *a], a.point) {
+                                seeds.push(s);
+                            }
+                        }
+                    }
+                }
                 for (i, &a) in caps.iter().enumerate() {
                     for &b in &caps[..i] {
                         if known.contains(&pair([a.generator, b.generator])) {
@@ -661,6 +939,11 @@ impl Envelope<'_> {
 // On a transverse line, each outward crossing adds one layer
 // when traversed backwards. Refuse ambiguous simultaneous hits.
 fn clear_suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> bool {
+    suffix(hits, q, dir, tolerance) == Some(0)
+}
+
+// How many layers are left over q by what lies beyond it.
+fn suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> Option<i32> {
     let mut depth = 0;
     for h in hits.iter().rev() {
         let delta = h.distance - q.distance;
@@ -674,14 +957,25 @@ fn clear_suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> bool {
             {
                 continue;
             }
-            return false;
+            return None;
         }
         depth += if dot(h.normal, dir) > 0. { 1 } else { -1 };
         if depth < 0 {
-            return false;
+            return None;
         }
     }
-    depth == 0
+    Some(depth)
+}
+
+// Whether a section, as the pairs where it enters and leaves the sweep,
+// passes its origin inside one with nothing nearer than `radius`.
+fn buried(cut: &[Hit], d: V, radius: f64) -> bool {
+    let next = cut.partition_point(|h| h.distance <= -radius);
+    next > 0
+        && dot(cut[next - 1].normal, d) < 0.
+        && cut
+            .get(next)
+            .is_some_and(|h| h.distance >= radius && dot(h.normal, d) > 0.)
 }
 
 #[test]
@@ -704,6 +998,29 @@ fn positive_ray_distinguishes_repeated_visits() {
     assert!(!clear(&[behind, q, leave]));
     assert!(!clear(&[behind, q, enter]));
     assert!(!clear(&[q, visit(1e-9, 0.21, 1.)]));
+    assert_eq!(suffix(&[behind, q, leave], q, d, 1e-7), Some(1));
+    assert_eq!(suffix(&[behind, q, enter], q, d, 1e-7), None);
+}
+
+#[test]
+fn a_section_is_buried_only_well_inside_the_sweep() {
+    let d = [1., 0., 0.];
+    let deep = |x: &[(f64, f64)]| {
+        let cut = x.iter().map(|&(distance, sign)| Hit {
+            generator: Generator::Edge(0),
+            point: scale(d, distance),
+            normal: scale(d, sign),
+            args: [0.; 3],
+            distance,
+        });
+        buried(&cut.collect::<Vec<_>>(), d, 0.1)
+    };
+    assert!(deep(&[(-3., -1.), (-2., 1.), (-1., -1.), (1., 1.)]));
+    assert!(!deep(&[(-1., -1.), (0.05, 1.)]));
+    assert!(!deep(&[(-0.05, -1.), (1., 1.)]));
+    assert!(!deep(&[(-2., -1.), (-1., 1.), (1., -1.), (2., 1.)]));
+    assert!(!deep(&[(1., -1.), (2., 1.)]));
+    assert!(!deep(&[]));
 }
 
 // Split nonmanifold lines have independent edge records but the same
