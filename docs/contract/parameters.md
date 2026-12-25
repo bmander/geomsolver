@@ -726,6 +726,9 @@ where a rule came from.
     the coupler, its envelope square to the coupler curve at its radius and on the near side of
     the instant centre (1e-6); an RSSR's coupler midpoint traced in space against its closed form
     (1e-8), drawn in the scene; the refusals.
+  - **A rebuild** (`graft`) carries such a motion with its frame, and what is made under it, though
+    the parameter is the source's alone: a copy says which it lacks until it is elaborated
+    (`followed_frames::a_rebuilt_drawing_keeps_the_motion_of_a_frame_it_moves`).
   - **Not built**: a frame the drawing moves read by a relation the solve holds, a roll through a
     body under one (the whole roll, `solid({ p | some t: p in tool at(under: f) t })` cut from a
     body,

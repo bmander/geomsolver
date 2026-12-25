@@ -373,3 +373,26 @@ fn a_spatial_linkages_trace_is_its_closed_form() {
     assert!(scene.iter().any(|it| it.of.is_some_and(|o| o.kind == EntKind::Curve && o.i() == i)
         && it.pts.len() == pts.len()));
 }
+
+/// **A rebuild carries the motion of a frame the drawing moves** (`graft`), and the solids made
+/// under it.  It carried neither, so a copy of a plate with a groove milled in it was the plate
+/// uncut, and nothing said so.  The parameter the motion runs over is the source's alone, so a
+/// copy says which it lacks until the document it lands in is elaborated, as a followed curve's
+/// does.
+#[test]
+fn a_rebuilt_drawing_keeps_the_motion_of_a_frame_it_moves() {
+    let e = solved(&four_bar("construction groove := solid({ p | some t: p in ball at(under: \
+        coupler.axes) t })\nin std.front {\n  middle := point\n  fix((20, 10)) middle\n  \
+        outline := std.shapes.CenteredRectangle(middle, w: 40mm, h: 40mm)\n}\n\
+        plate := solid(std.solids.Prism(face(outline.loop), from: -4mm, to: 0mm))\n\
+        groove cut plate\n").replace("use std\n", "use std\nuse std.shapes\n"));
+    let named = |sk: &gcs_core::model::Sketch| -> Vec<String> {
+        sk.solids.iter().map(|s| format!("{}: {:?}", s.name, s.def)).collect()
+    };
+    let copy = gcs_core::graft::rebuild(&e.sketch, &|_| true, &[]).0;
+    assert_eq!(named(&copy), named(&e.sketch));
+    assert_eq!(copy.motions.len(), e.sketch.motions.len());
+    let plate = e.map.ent_named("plate").expect("a solid").i();
+    let why = MaterialField::read(&copy, plate, 1e-8).err().expect("nothing runs in a copy");
+    assert!(why.contains("`t` is no parameter the drawing declares"), "{why}");
+}
