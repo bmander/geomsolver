@@ -105,7 +105,8 @@ fn compile_curve(
             }
             let tape = |text: &str, span: Span| -> Result<crate::tape::Tape, (Span, String)> {
                 let ast = crate::expr::parse_in(text, units).map_err(|e| (span, e))?;
-                crate::tape::Tape::compile(&ast.body, &vars).map_err(|e| (span, e))
+                crate::tape::Tape::compile(&ast.body, &vars)
+                    .map_err(|e| (span, unread(&ast.body, &vars, e)))
             };
             let body = crate::model::CurveBody::Exprs { x: tape(x, *xspan)?, y: tape(y, *yspan)? };
             (body, Vec::new())
@@ -642,7 +643,8 @@ impl<'v> Lowering<'v> {
     /// A number's text compiled over the variable table.
     fn tape(&self, text: &str, span: Span) -> Result<crate::tape::Tape, (Span, String)> {
         let ast = crate::expr::parse_in(text, self.units).map_err(|e| (span, e))?;
-        crate::tape::Tape::compile(&ast.body, self.vars).map_err(|e| (span, e))
+        crate::tape::Tape::compile(&ast.body, self.vars)
+            .map_err(|e| (span, unread(&ast.body, self.vars, e)))
     }
 
     /// A number, as a tape.
@@ -1195,7 +1197,7 @@ fn followed(
         (Code::E040, span, format!("`{point}` is traced as `{swept}` runs, and only a point is"))
     })?;
     let Some(running) = sk.parameters.get(swept).cloned() else {
-        return Err((Code::E103, span, format!("`{swept}` is no parameter the document declares")));
+        return Err((Code::E103, span, format!("`{swept}` is no parameter declared here")));
     };
     let num = |t: &str| crate::expr::literal(t);
     let (from, to) = (num(&c.domain.0).unwrap_or(running.from), num(&c.domain.1)
@@ -1406,4 +1408,12 @@ fn curve_entity(
         pegs: Vec::new(),
         slides: Vec::new(),
     }))
+}
+
+/// `why` a curve's text did not compile over `vars`, and how a line's bearing is read where that
+/// is what it asked for (`flatten::bearing_read`).
+pub(super) fn unread(ast: &crate::expr::Ast, vars: &[String], why: String) -> String {
+    let bearing = ast.deps().into_iter().filter(|n| !vars.contains(n))
+        .map(|n| crate::flatten::bearing_read(&n)).find(|said| !said.is_empty());
+    why + &bearing.unwrap_or_default()
 }

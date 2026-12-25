@@ -42,6 +42,9 @@ pub(super) struct Elab<'p> {
     pub(super) witnesses: BTreeMap<(StmtId, Vec<crate::ir::PathStep>), u32>,
     /// The planes placed in this `elaborate`'s passes, by what they were placed from.
     pub(super) placing: &'p views::PlaceMemo,
+    /// The contacts with a spline whose place along it nothing wrote, each sought where the curve
+    /// passed nearest its point as it was stated (`entities::sheet_seeds`).
+    pub(super) sought: BTreeSet<u32>,
     /// The sweep of each claim over measurements a `claim over` holds (#74), by its place in
     /// `Expansion::measured_claims`.
     pub(super) swept: Vec<(u32, crate::model::Sweep)>,
@@ -109,6 +112,7 @@ pub(super) fn elaborate_in(
         probes: Probes::default(),
         witnesses: BTreeMap::new(),
         placing,
+        sought: BTreeSet::new(),
         swept: Vec::new(),
     };
     // what the pass before built of its solids, each entry keyed by all it read (#994)
@@ -158,6 +162,10 @@ pub(super) fn elaborate_in(
     // and each closed shell's inside at its probe (#953)
     super::developed::enclosed(&mut cx, &expansion.shells);
     let held = holds(&mut cx, &flat, &deferred, crossed);
+    // a statement that drew a point states nothing more, so the point is drawn there still: what
+    // gives a point its place after the memberships is to say so to `planes::incidences` (#141)
+    debug_assert!(cx.map.drawn.iter().all(|(&p, &v)| cx.sk.plane_of(p) == Some(v)),
+                  "a point a statement drew in a plane was placed elsewhere");
     let planar = motions(&mut cx, &flat);
     let settled = seeds(&mut cx, &deferred, &held);
     let extruded = prism_sides(&mut cx, &flat);
@@ -169,6 +177,9 @@ pub(super) fn elaborate_in(
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
+    let Elab { sk, map, doc, sought, .. } = &mut cx;
+    entities::sheet_seeds(sk, &held, sought, |c| map.site_of_constraint(c)
+        .and_then(|s| doc.stmt(s.stmt)).is_some_and(crate::syntax::Stmt::reads_at));
     let made = solids_and_surfaces(&mut cx, &flat, named, faces_settled, pose, &generated,
                                    &held_in_space);
     // the solids built to name their faces are the next pass's to start from (#994): handed over
@@ -624,7 +635,7 @@ fn memberships(
     // is a point on a curve drawn in `P`, where one kept in space is refused (`kept_off`)
     let (drawn, kept_off) = planes::incidences(
         &mut cx.sk, &cx.res, &mut cx.map, &flat.body, &flat.stating, deferred, &expansion.rings,
-        &mut cx.diags,
+        &expansion.reflected, &mut cx.diags,
     );
     // and the normal of the plane a point is drawn in, where `o.plane.normal` reads it
     planes::drawn_normals(&mut cx.sk, &cx.res);
@@ -883,7 +894,7 @@ fn walked(cx: &mut Elab<'_>, body: &[&Statement], deferred: &[Deferred],
             _ => None,
         })
         .collect();
-    entities::walk_seeds(&mut cx.sk, deferred, held, &rounds);
+    entities::walk_seeds(&mut cx.sk, &cx.res, deferred, held, &rounds);
 }
 
 /// Once the relations are stated: what each `path` formal was given runs along something, and
@@ -1101,7 +1112,7 @@ fn expressions(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
     // column, and only the expression graph allocates one — when a dimension of the drawing
     // reads it.  One nothing reads would leave the curve a column short
     for (i, cv) in sk.curves.iter().enumerate() {
-        for n in cv.unknowns.iter().filter(|n| !sk.free_vars.contains_key(*n)) {
+        for n in cv.unknowns.iter().filter(|n| sk.free_number(n).is_none()) {
             let site = map.site_of(EntRef::new(EntKind::Curve, i));
             diags.push(Diag::new(
                 Code::E103,

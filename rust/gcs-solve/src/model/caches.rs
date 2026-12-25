@@ -285,6 +285,10 @@ pub struct Caches {
     /// (`solid::paced::restated`, #684 L), against `solid::reads`, a law left unread remembered
     /// too: every entry point asks it.
     pub(crate) paced: Memo<Option<(u32, [f64; 2])>>,
+    /// Each sweep of a union within an intersection or a cut read by the union's members or whole
+    /// (`solid::distributed`, #699 A), against what the body cutting it reads: every entry point
+    /// asks it, and it is up to two admissions.
+    pub(crate) parts: Memo<bool>,
     /// Each body's faces as regions read them (`solid::faces::BodyFaces`, #183), against
     /// `solid::reads`: every round over one body reads the same stratum.
     pub faces: Memo<Result<std::sync::Arc<crate::solid::faces::BodyFaces>, String>>,
@@ -412,6 +416,7 @@ impl Caches {
             tool: self.tool.shared(),
             roll: self.roll.shared(),
             paced: self.paced.shared(),
+            parts: self.parts.shared(),
             faces: self.faces.shared(),
             whole: self.whole.shared(),
             built: self.built.shared(),

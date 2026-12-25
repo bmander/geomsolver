@@ -746,7 +746,8 @@ impl<'v> Lowering<'v> {
 
     fn tape(&self, text: &str, span: Span) -> Result<crate::tape::Tape, Fail> {
         let ast = crate::expr::parse_in(text, self.units).map_err(|e| (Code::E103, span, e))?;
-        crate::tape::Tape::compile_wide(&ast.body, self.vars).map_err(|e| (Code::E103, span, e))
+        crate::tape::Tape::compile_wide(&ast.body, self.vars)
+            .map_err(|e| (Code::E103, span, super::curves::unread(&ast.body, self.vars, e)))
     }
 
     fn constant(&self, v: f64) -> crate::tape::Tape {
@@ -764,7 +765,8 @@ impl<'v> Lowering<'v> {
         let reads = ast.body.deps();
         if !reads.iter().any(|n| self.own.contains_key(n)) {
             return crate::tape::Tape::compile_wide(&ast.body, self.vars)
-                .map(Dimension::Tape).map_err(|e| (Code::E103, span, e));
+                .map(Dimension::Tape)
+                .map_err(|e| (Code::E103, span, super::curves::unread(&ast.body, self.vars, e)));
         }
         if self.target == super::curves::Target::Init && self.second.is_some() {
             return Err((Code::E103, span, "`initially { … }` is a marched body's Cauchy data, \
@@ -782,7 +784,8 @@ impl<'v> Lowering<'v> {
                 (Some(s), _) => s,
                 (None, Some(&k)) => self.n_outer + k,
                 (None, None) => return Err((Code::E103, span,
-                                            format!("`{n}` is not something this curve can read"))),
+                                            format!("`{n}` is not something this curve can read{}",
+                                                    crate::flatten::bearing_read(n)))),
             };
             names.push(n.clone());
             cols.push(slot as u32);

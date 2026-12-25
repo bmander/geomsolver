@@ -776,7 +776,11 @@ meet at a vertex" above).
   (`carried_over`: its prism past the plane within all it is kept in), so the union is the regions'
   as before. Unioned, a run carried a hundred millimetres along the other lay inside the other's
   piece, its round all but on the other's, and where the other was cut the two caps lay in one
-  plane: the union left a tongue of a face 5 µm wide between the rounds.
+  plane: the union left a tongue of a face 5 µm wide between the rounds.  **A side shorter than its
+  two mitres has neither**: the planes halving its corners cross within its section, so its section
+  in each is cut by the other and is no longer the neighbour's; both its corners are unioned, and
+  the rounds either side of it meet past it (a block 5 wide rounded 3 all round its top, in a
+  ridge; `shallow_ends::a_side_shorter_than_its_two_mitres_is_rounded`).
 `tests/shallow_ends.rs` is the gate (the half disc's rim and the rim from a crossing, by Pappus;
 a plate's rim round a polygon two of whose sides turn 1.13° beside a reflex corner, and one whose
 side turns 7.6° back in, by the stack's mitre with each run square at a reflex corner; each to

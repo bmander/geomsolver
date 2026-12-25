@@ -369,8 +369,8 @@ pub enum CKind {
     /// Intrinsic, minted by `Sketch::axis` and nowhere else.
     AxisUnit,
     /// **A placed axis's point held at the foot of the perpendicular from the origin**: `a·d = 0`,
-    /// so it cannot slide along the axis.  Intrinsic, minted by `Sketch::place_axis` once a
-    /// relation reads where the axis is.
+    /// so it cannot slide along the axis.  Intrinsic, minted by `Sketch::axis`, and a row only
+    /// where something says where the axis is (`Sketch::placed_axes`).
     AxisFoot,
     /// A plane's origin on one of its axes: two rows, minted with the plane (`Sketch::push_plane`)
     /// and nowhere else, never serialized — a plane's axes pass through its origin.  The
@@ -1307,7 +1307,7 @@ impl CKind {
     /// everything else in the parentheses" is not a rule imposed on the library; it is a
     /// description of it, with one exception the parentheses absorb.  `None` is a constraint
     /// nobody writes: `DragTarget` is internal and `soft`, `Lift`, `AxisUnit` and `AxisFoot` are
-    /// intrinsic (`Sketch::lift_point`, `Sketch::axis`, `Sketch::place_axis`).
+    /// intrinsic (`Sketch::lift_point`, `Sketch::axis`).
     ///
     /// Several kinds share a word, and that is where the saving is: **`coincident` is nineteen
     /// kinds, `distance` nine, `tangent` thirteen**, and `horizontal`/`vertical` are a line's
@@ -1521,7 +1521,7 @@ impl CKind {
     }
 
     /// The slots naming axes whose place in space this reads, not only their direction: an axis
-    /// has a place only while something reads it (`Sketch::place_axis`).
+    /// has a place only while something reads it (`Sketch::placed_axes`).
     pub fn place_slots(self) -> &'static [usize] {
         match self {
             CKind::PointOnAxis | CKind::LineOnAxis | CKind::PlaneAxis => &[1],

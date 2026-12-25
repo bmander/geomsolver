@@ -175,6 +175,10 @@ pub const ON_CURVE: f64 = 8.;
 /// A root met flatly is the crossing within this many tolerances of the surface along its edge.
 pub const FLAT: f64 = 16.;
 
+/// A piece every point of which reads on a face it was cut apart from is on the side of it the
+/// point standing farthest off it is, where that is at least this part of the tolerance.
+pub const SIDED: f64 = 0.1;
+
 /// The least sine of the angle two surfaces meet at that `on_meeting` widens its reach for: below
 /// it, a point near both is read no farther than at it.
 pub(crate) const LEAST_SINE: f64 = 1e-4;

@@ -66,7 +66,9 @@ fn main() {
         kept.store = Some(std::rc::Rc::new(Folder(dir.into())));
         std::rc::Rc::new(kept)
     });
-    let mut e = gcs_core::program::elaborate_with(&p, kept);
+    // (a solid whose faces are named is built as the document elaborates)
+    let context = refusals(Context::from_vars(|k| std::env::var_os(k)));
+    let mut e = context.run(|| gcs_core::program::elaborate_with(&p, kept));
     for d in &e.diags {
         eprintln!("{}", d.message);
     }

@@ -448,7 +448,7 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
     null,
     { label: 'Cut', key: '⌘x', onClick: () => report(view.cutSelected(), 'cut'),
       title: 'Take the selection out of the sketch and onto the clipboard' },
-    { label: 'Copy', key: '⌘c', onClick: () => report(view.copySelected(), 'copied'),
+    { label: 'Copy', key: '⌘c', onClick: () => report(view.copySelected(), 'copied', view.clipboard?.left),
       title: 'The selection, the points that define it, and every constraint that stays inside' },
     { label: 'Paste', key: '⌘v', onClick: () => report(view.pasteClipboard(), 'pasted'),
       title: 'A copy of the clipboard, nudged clear and selected, joined to nothing' },
