@@ -2101,8 +2101,8 @@ space cut wheel
 ";
 
 /// **A swept object is pictured from its exact build** (#614), as the workspace replaces its
-/// field's preview with it: the star wheel, whose field the mesher cannot close, is drawn alone
-/// and beside the block, each in its own colour, and the run exits 0.
+/// field's preview with it: the star wheel is drawn alone and beside the block, each in its own
+/// colour, and the run exits 0.
 #[test]
 fn a_swept_object_is_pictured_from_its_exact_build() {
     let dir = std::env::temp_dir().join(format!("solventc-png-swept-{}", std::process::id()));
@@ -2132,16 +2132,50 @@ fn a_swept_object_is_pictured_from_its_exact_build() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// **A picture missing a solid fails, naming it** (#614): the star's sweep standing as an object
-/// of its own, which no kernel builds exactly and whose field the mesher cannot close, is left
-/// out of the picture — said against the picture with its solid's name, the rest still drawn and
-/// written, and the run exits 1, so a picture with a part missing is never taken for the whole.
+/// A box carried a quarter turn about the vertical and kept only where a block it never reaches
+/// stands, beside another block.
+const NOWHERE: &str = "\
+unit mm
+use std
+use std.solids (common)
+use std.place (vertical)
+use std.shapes
+use std.motion (turns)
+in std.front {
+  construction stem := vertical line(std.origin, hint((0, 10)))
+  length(10mm) stem
+}
+in std.top {
+  a := point hint((20, 0))
+  fix((20mm, 0mm)) a
+  asq := std.shapes.CenteredRectangle(a, w: 10mm, h: 10mm)
+  b := point hint((-60, 70))
+  fix((-60mm, 70mm)) b
+  bsq := std.shapes.CenteredRectangle(b, w: 10mm, h: 10mm)
+  c := point hint((60, 70))
+  fix((60mm, 70mm)) c
+  csq := std.shapes.CenteredRectangle(c, w: 10mm, h: 10mm)
+}
+tool := solid(std.solids.Prism(face(asq.loop), from: 0mm, to: 10mm))
+turn := frame
+turn turns(1) stem
+swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: turn) t })
+far := solid(std.solids.Prism(face(csq.loop), from: 0mm, to: 10mm))
+space := solid(swept)
+far common space
+block := solid(std.solids.Prism(face(bsq.loop), from: 0mm, to: 10mm))
+";
+
+/// **A picture missing a solid fails, naming it** (#614): a sweep no kernel builds exactly, with
+/// no material for its field's mesher to find a boundary of, is left out of the picture — said
+/// against the picture with its solid's name, the rest still drawn and written, and the run
+/// exits 1, so a picture with a part missing is never taken for the whole.
 #[test]
 fn a_picture_missing_a_solid_fails_naming_it() {
     let dir = std::env::temp_dir().join(format!("solventc-png-missing-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let source = dir.join("star.sv");
-    std::fs::write(&source, STAR_WHEEL).unwrap();
+    let source = dir.join("nowhere.sv");
+    std::fs::write(&source, NOWHERE).unwrap();
     let png = dir.join("p.png");
     let path = png.to_str().unwrap();
     let out = run(&[source.to_str().unwrap(), "--no-diagnose", "--no-progress", "--size", "120",
@@ -2222,6 +2256,47 @@ fn building_every_body_names_the_empty_ones() {
     let out = run(&[path,"--build"]);
     let said = String::from_utf8_lossy(&out.stdout);
     assert!(out.status.code() == Some(0) && said.contains("build: 2 solids: each holds material"),"{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// **A check that built no solid says so, and what does** (#1056): one line, a note, in the text
+/// and in `--json`, the exit and `--lint` as they were.  Nothing is said of a document with no
+/// solid, of one that does not solve, or where a solid was built: a claim judged, a picture, an
+/// export, a cut list, `--build`.
+#[test]
+fn a_check_that_builds_no_solid_says_so() {
+    let dir = std::env::temp_dir().join(format!("solventc-none-built-{}",std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let source = dir.join("part.sv");
+    let path = source.to_str().unwrap();
+    let png = dir.join("p.png");
+    let step = dir.join("p.step");
+    let note = "note: no solid was built: --build checks that each one builds and holds material";
+    let drawn = "unit mm\nuse std\nuse std.solids\nin std.top {\n  a := point\n  fix((0, 0)) a\n  \
+        c := circle(center: a) hint(r: 5)\n  radius(5mm) c\n}\n";
+    let solid = format!("{drawn}p := solid(std.solids.Prism(face(c), from: 0mm, to: 5mm))\n");
+    let claimed = format!("{solid}q := solid(std.solids.Prism(face(c), from: 6mm, to: 9mm))\n\
+        claim p clear(0.5mm) q\n");
+    let stuck = format!("{solid}radius(6mm) c\n");
+    let picture = ["--size","60","--png",png.to_str().unwrap()];
+    let export = ["--step",step.to_str().unwrap()];
+    let cases: [(&str,&[&str],i32,bool); 11] = [
+        (&solid,&[],0,true), (&solid,&["--lint"],0,true), (&solid,&["--no-diagnose"],0,true),
+        (&claimed,&["--no-check"],0,true),
+        (&claimed,&[],0,false), (&solid,&["--build"],0,false), (&solid,&["--parts"],0,false),
+        (&solid,&picture,0,false), (&solid,&export,0,false),
+        (drawn,&[],0,false), (&stuck,&[],2,false),
+    ];
+    for (text,args,exit,said) in cases {
+        std::fs::write(&source,text).unwrap();
+        let out = run(&[&[path],args].concat());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!((out.status.code(),stdout.matches(note).count()),(Some(exit),said as usize),
+            "{args:?}: {stdout}{}",String::from_utf8_lossy(&out.stderr));
+        let out = run(&[&[path,"--json"],args].concat());
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert_eq!(stdout.contains("\"notes\"") && stdout.contains(&note[6..]),said,"{args:?}: {stdout}");
+    }
     std::fs::remove_dir_all(dir).unwrap();
 }
 

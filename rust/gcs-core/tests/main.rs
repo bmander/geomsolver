@@ -362,6 +362,7 @@ mod swept_member;
 mod swept_patches;
 mod swept_rings;
 mod surfaces;
+mod swept_dips;
 mod swept_faces;
 mod swept_over_parameters;
 mod swept_slid;

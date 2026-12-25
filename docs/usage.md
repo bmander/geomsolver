@@ -141,7 +141,8 @@ build/solventc kit.sv --flat out                             # each flat part's 
 ```
 
 `--build` builds every body and writes no file: a check builds none, so a body its own statements
-leave no material passes it, and is met first by the export that refuses it. Each empty one is said
+leave no material passes it, and is met first by the export that refuses it. The check says that it
+built none, in a note (`notes` in `--json`). Each empty one is said
 with the statement that emptied it (`` `body` (part.sv:16:1) is empty: `q common body` leaves no
 material ``), a cutter's too, which would have cut nothing, and so is each that does not build. The
 exit is 1 where there is one; `build` in `--json`.
