@@ -581,8 +581,8 @@ pub(super) fn swept_path(sk: &Sketch,i: usize)
     -> Result<(crate::motion::Family,crate::brep::trajectory::Trajectory,[f64;2]),String> {
     let SolidDef::Swept {motion,..} = &sk.solids[i].def else { return Err(format!("`{}` is no sweep",sk.solids[i].name)) };
     let family = crate::motion::Family::read(sk,*motion as usize)?;
-    let path = family.trajectory()?;
-    Ok((family,path,super::roll::interval(sk,i)?))
+    let (path,roll) = family.swept_over(super::roll::interval(sk,i)?)?;
+    Ok((family,path,roll))
 }
 
 /// A body's terms but the late ones — its stock, what is on it, what cuts it, what bounds it — as

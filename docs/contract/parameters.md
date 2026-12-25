@@ -531,6 +531,11 @@ where a rule came from.
     directly, `ω = T × T′ + τ |C′| T`.  `at` carries the rate (`envelope::Motion::of_parts`), `pose_at`
     the pose; an inverse is the step undone (`back`).  No constant twist: `screw`, `turning`,
     `sliding`, `in_plane`, `in_frame`, `instantaneous` and `NormalVelocity` refuse it.
+  - **Swept, a frame along an arc or a circle is the turn it is** (#880 K1, `guide::turn`): a
+    sweep under it over a roll within the path is carried along the turn about the arc's axis,
+    over the roll read from the frame's home (`Family::swept_over`), so its tool cuts by every
+    road a turn's does.  A roll past the path's ends is left as it was, the frame standing nowhere
+    there.  Gate: `guided_frames::a_pin_carried_along_an_arc_cuts_exactly`.
   - **Enclosed over a stretch** (`Along::stretch`): samples a step `w` apart, every point within
     `|C′|·w/2` of one and every turn within `|ω|·w/2`, `|C′|` and `|C″|` bounded over the whole
     path for certain — a line's and an arc's exactly, a polynomial spline's off its hodographs'
