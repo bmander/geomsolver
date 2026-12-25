@@ -2149,6 +2149,13 @@ impl<'a> Arrangement<'a> {
         // it. Where those meetings are known — given (#880 Q1b), or found in closed form (#962's 7)
         // — the edge is read against them by one rule (`known`, `on_known`).
         let known: Vec<Option<Met>> = asked.iter().map(|&(s,other,i,fi,_,c,_)| self.known(s,&bounded[s][i],other,fi,c)).collect();
+        // (and, of those found in closed form, whose curves: each face the edge bounds, its own)
+        let by_face: Vec<Vec<Vec<Curve>>> = asked.iter().zip(&known).map(|(&(s,other,i,fi,..),known)| {
+            if !matches!(known,Some(Met::On(_,_,false))) { return Vec::new() }
+            let j = self.surface_index(other,fi);
+            bounded[s][i].iter().map(|&h| { let k = self.surface_index(s,h); self.shared.exact_curves(k,j) })
+                .filter(|cs| !cs.is_empty()).collect()
+        }).collect();
         let (solids,boxes,located,near) = (&self.solids,&self.boxes,&self.located,self.near);
         let bounded = &bounded;
         // Lazily build the support hulls only where the known meetings
@@ -2157,7 +2164,7 @@ impl<'a> Arrangement<'a> {
         let faces: Sides<Vec<_>> = Sides::new(n,|s| solids[s].faces().iter().map(|_| std::sync::OnceLock::new()).collect());
         // (and the curves given with each face sampled once for all the edges read against them)
         let samplings: Sides<Vec<super::meeting::Samplings>> = Sides::new(n,|s| solids[s].faces().iter().map(|_| Default::default()).collect());
-        let read = crate::util::par::map_in_order(&asked.iter().zip(&known).collect::<Vec<_>>(),|&(&(s,other,i,fi,e,c,speed),known)| {
+        let read = crate::util::par::map_in_order(&asked.iter().zip(&known).zip(&by_face).collect::<Vec<_>>(),|&((&(s,other,i,fi,e,c,speed),known),by_face)| {
             let started = crate::util::clock::Instant::now();
             // an edge measured off its surfaces by more than the tolerance (a fitted contact's
             // `tol`, `Brep::measure_tolerances`) is read at its own: it lies in a face it is
@@ -2188,7 +2195,7 @@ impl<'a> Arrangement<'a> {
                 }
                 meets => meets,
             };
-            let meets = at_its_ends(meets,c,e.t,surface,tol);
+            let meets = at_its_ends(meets,c,e.t,surface,by_face,tol);
             (meets,started.elapsed().as_secs_f64())
         });
         // (how many were read and what they cost all told, said before any is acted on: a refusal
@@ -3818,15 +3825,34 @@ impl<'s,'a> Touches<'s,'a> {
 /// that run's far end as a touch of its own: a vertex a hair along the edge, merged with whatever
 /// stood near (a seam's crossing of the rim), and the sheet's corner tangled. A root from which the
 /// edge runs back to its nearer end within `ON_CURVE` tolerances of the surface all the way is
-/// read at that end, a touch.
-fn at_its_ends(meets: Meets,c: &Curve,t: [f64;2],surface: &Surface,tol: Tol) -> Meets {
+/// read at that end, a touch. **But a crossing beside an end that is no
+/// vertex of the meeting stays where it is** (#711): the edge lies in each of its own faces, so it
+/// meets the surface on each one's meeting with it (`by_face`, those in closed form), and each of
+/// those takes a vertex only from within `ON_CURVE` tolerances. Where the edge crosses the surface
+/// beside its end, clear of it (`Tol::clear`), at a point on every one of them, and the end is off
+/// one, that point is the vertex. Read at the end, near as that stands to a surface a degree from
+/// one of the edge's faces, that face's meeting passed the vertex by and ran on past the face's
+/// boundary, a slit in the other's (a ball-end mill's half cylinder crossing the last pass's 1e-3
+/// from where that leaves the stock's top).
+fn at_its_ends(meets: Meets,c: &Curve,t: [f64;2],surface: &Surface,by_face: &[Vec<Curve>],tol: Tol) -> Meets {
     let Meets::At(roots) = meets else { return meets };
     let reach = tol.on_curve();
+    let on_each = |s: f64| {
+        let p = c.point(s);
+        by_face.iter().all(|cs| cs.iter().any(|g| distance(g.point(g.inverse(p)),p) <= reach))
+    };
+    // (the surface's sign at the end, and as far past the crossing)
+    let crosses = |end: f64,s: f64| {
+        let past = (s+(s-end)).clamp(t[0],t[1]);
+        surface.implicit(c.point(end))*surface.implicit(c.point(past)) < 0.
+    };
     let hugs = |a: f64,b: f64| (0..=16).all(|k| surface.implicit(c.point(a+(b-a)*k as f64/16.)).abs() <= reach);
     let mut out: Vec<(f64,bool)> = Vec::with_capacity(roots.len());
     for (s,touch) in roots {
         let end = if s-t[0] <= t[1]-s { t[0] } else { t[1] };
-        let (s,touch) = if s != end && hugs(end,s) { (end,true) } else { (s,touch) };
+        let (s,touch) = if s == end || !hugs(end,s) { (s,touch) }
+            else if distance(c.point(s),c.point(end)) > tol.clear() && !on_each(end) && on_each(s) && crosses(end,s) { (s,false) }
+            else { (end,true) };
         if !out.iter().any(|r| r.0 == s) { out.push((s,touch)) }
     }
     Meets::At(out)
