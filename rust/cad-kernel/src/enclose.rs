@@ -920,7 +920,9 @@ fn turn_within(s: &Surface,p: V,r: f64) -> Option<(V,f64)> {
 /// its rate is `T` times the guess's speed along it, `T · g'`, `g'` the guess's rate enclosed over
 /// the piece (`traced::Read::rate_over`). Each is grown by what the two ends stand off the
 /// surfaces over the sine between them, and the rate by a part in 10⁸ for the projection's own turn
-/// off `T Tᵀ`. Halved, `depth` times at most, where `ℓ` is not shown; `None` where it is not shown
+/// off `T Tᵀ`. Of a stretch whose ends are one point to a rounding (cut a rounding from one of the
+/// trace's own points) the chord has no direction to read: `u` is `T₀`, which the meeting climbs at
+/// `cos φ`, the way along it unsaid, and the piece is within `ℓ` of its ends. Halved, `depth` times at most, where `ℓ` is not shown; `None` where it is not shown
 /// then, where a surface's turning has no bound in closed form, or where the two stand within
 /// `traced::CLEAR` of tangent (its rate there is differenced: `Traced::d1`).
 fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> Option<Patch<1>> {
@@ -941,9 +943,8 @@ fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> 
     // a point's piece: the box of its rounding
     let (u,mut len) = if chord > round {
         (scale(sub(p1,p0),1./chord),chord*(1.+1e-9)+round)
-    } else if b == a {
-        ([0.;3],round)
-    } else { return split(depth) };
+    } else { ([0.;3],if b > a { 4.*round } else { round }) };
+    let sliver = b > a && !(chord > round);
     for _ in 0..6 {
         let (Some((na,da)),Some((nb,db))) = (turn_within(&tr.a,p0,len),turn_within(&tr.b,p0,len)) else { return None };
         let w0 = cross(na,nb);
@@ -953,7 +954,7 @@ fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> 
         if !(sin0-eps >= crate::traced::CLEAR) { return split(depth) }
         let phi = (eps/sin0).asin()*(1.+1e-12);
         let t0 = scale(w0,if b > a && dot(w0,u) < 0. { -1./sin0 } else { 1./sin0 });
-        let c = if b > a { (dot(u,t0).clamp(-1.,1.).acos()*(1.+1e-12)+phi).cos() } else { 1. };
+        let c = if sliver { phi.cos() } else if b > a { (dot(u,t0).clamp(-1.,1.).acos()*(1.+1e-12)+phi).cos() } else { 1. };
         if !(c > 0.) { return split(depth) }
         let need = chord/c;
         // (grown past what it needs by twice what `c` falls short of one: the ball grows with it,
@@ -962,8 +963,8 @@ fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> 
         let t = ball(t0,2.*(0.5*phi).sin()+4.*f64::EPSILON);
         let margin = round+2.*off/(sin0-eps);
         let reach = Iv::new(0.,len);
-        let at = meet3(meet3(ball(p0,len),ball(p1,len)),meet3(add3(c3(p0),scale3(t,reach)),sub3(c3(p1),scale3(t,reach))))
-            .map(|x| widened(x,margin));
+        let ends = meet3(ball(p0,len),ball(p1,len));
+        let at = if sliver { ends } else { meet3(ends,meet3(add3(c3(p0),scale3(t,reach)),sub3(c3(p1),scale3(t,reach)))) }.map(|x| widened(x,margin));
         // the rate: `T (T · g')`
         let g = tr.read().rate_over(tr,i,[f0,f1]);
         let d = scale3(t,dot3(t,g)).map(|x| widened(x,1e-8*x.mag()+round*norm(g.map(|y| y.mag()))));

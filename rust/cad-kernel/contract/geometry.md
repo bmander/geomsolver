@@ -192,7 +192,10 @@ normal stands within `κℓ` of its value there, so the meeting's tangent within
 sin θ)` about its own; turned to the piece's chord it climbs it at `c` at least, so the arc reaches
 the plane through the piece's end within `|chord| / c ≤ ℓ` and, the system of both surfaces and that
 plane having no singular Jacobian there, reaches it at the end itself — the arc in the ball, its
-tangent in the cone, its point by the mean value; halved where `ℓ` is not shown, and only where no
+tangent in the cone, its point by the mean value; a piece shorter than a rounding, whose chord has
+no direction to read, climbed along its own tangent
+(`enclosures::a_trace_cut_a_rounding_from_its_own_point_is_proved`); halved where `ℓ` is not
+shown, and only where no
 certificate holds (a sheet, a touch) by its own error bound, measured and said so (`Patch::proved`).
 Each is held to samples of itself over random boxes
 (`enclosures::every_kind_of_curve_is_held_by_its_enclosure`,
