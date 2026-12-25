@@ -1034,6 +1034,13 @@ fn heal(faces: &mut Vec<Face>,handed: &mut Known,history: &mut Vec<FaceSource>,l
     out
 }
 
+impl WEdge {
+    /// How far off its edge a use's pcurve may stand where a curve was merged into it: as far as that
+    /// curve, or the tolerance where it stood nearer, and a vertex's tolerance
+    /// (`Editor::measure_merged`).
+    fn merged_bar(&self,tol: Tol) -> Option<f64> { self.witness.is_some().then(|| self.gap.max(tol.length())+tol.length()) }
+}
+
 /// Add working edge `w` between vertices `v` to `ed`, carrying any operand edge tolerance and
 /// measuring its merge witness and end-to-vertex gaps above `floor` (`pool.tol`).
 fn add_wedge(ed: &mut Editor,w: &WEdge,v: [VertexId;2],floor: f64) -> EdgeId {
@@ -1051,6 +1058,7 @@ fn working_brep(out: &[WEdge],pool: &Pool,faces: Vec<Face>,given: Vec<Given>) ->
     for i in 0..pool.pts.len() { ed.copy_vertex(&pool.vertex(i)); }
     for w in out { add_wedge(&mut ed,w,w.v.map(VertexId),pool.tol.length()); }
     for f in faces { ed.face(f); }
+    ed.measure_merged(&out.iter().enumerate().filter_map(|(i,w)| Some((EdgeId::new(i),w.merged_bar(pool.tol)?))).collect(),pool.tol.length());
     ed.set_given(given);
     ed.finish()
 }
@@ -5123,6 +5131,7 @@ fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
         for l in &mut f.loops { for c in l { c.edge = emap[&c.edge]; } }
         result.face(f);
     }
+    result.measure_merged(&emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].merged_bar(pool.tol)?))).collect(),pool.tol.length());
     result
 }
 
