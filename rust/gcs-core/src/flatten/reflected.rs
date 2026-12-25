@@ -107,6 +107,24 @@ impl Walk<'_> {
         });
     }
 
+    /// What `abs` is the image of, where the image is not made yet: the thing mirrored by that name,
+    /// or its member.  An image of an image not made is followed to what both are of, `None` for
+    /// one of itself.
+    pub(super) fn imaged_by(&self, abs: &str, alias: &BTreeMap<String, String>) -> Option<String> {
+        let mut at = abs.to_string();
+        for _ in 0..=self.aside.reflections.len() {
+            let of = self.aside.reflections.iter().find_map(|m| {
+                let rest = at.strip_prefix(&m.name()).filter(|r| r.is_empty() || r.starts_with('.'))?;
+                Some(format!("{}{rest}", self.named_in_full(alias, m.source(), &m.scope)?))
+            });
+            match of {
+                Some(of) => at = of,
+                None => return (at != abs).then_some(at),
+            }
+        }
+        None
+    }
+
     /// The points `fix` holds whole, in the walk so far.
     fn held_points(&self, alias: &BTreeMap<String, String>) -> Held {
         self.out.iter().filter_map(|(st, _, sc)| {
