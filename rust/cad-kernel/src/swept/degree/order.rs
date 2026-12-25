@@ -7,7 +7,8 @@ use Generator::{Edge, End, Face, Start};
 use SeamKind::{Boundary, Crossing, Tangent};
 
 type Star = (Junction, Vec<EndUse>);
-fn between(x: f64, a: f64, b: f64) -> bool {
+/// Strictly between, whichever of the two is the greater.
+pub(super) fn between(x: f64, a: f64, b: f64) -> bool {
     x > a.min(b) && x < a.max(b)
 }
 
@@ -110,16 +111,24 @@ impl Envelope<'_> {
             *paths = p;
             net = n;
         }
+        net = self.finish_pinches(paths, net);
+        if net.ends.iter().flatten().any(Option::is_none) {
+            net = timed("refine", || self.refine(paths, net))?;
+            net = timed("terminal_crossings", || self.terminal_crossings(paths, net));
+            // A crossing just cut off at one end may shrink away at the other.
+            net = self.finish_pinches(paths, net);
+        }
+        Ok(net)
+    }
+
+    pub(super) fn finish_pinches(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network) -> Network {
         for idx in 0..paths.len() * 2 {
             if let Some((p, n)) = self.finish_pinch(paths, &net, EndUse::at(idx, 0)) {
                 *paths = p;
                 net = n;
             }
         }
-        if net.ends.iter().flatten().any(Option::is_none) {
-            return self.refine(paths, net);
-        }
-        Ok(net)
+        net
     }
 
     // A short, already sewn trace may be closer to its own first
@@ -132,8 +141,7 @@ impl Envelope<'_> {
         net: &Network,
         a: EndUse,
     ) -> Option<(Vec<Vec<Seam>>, Network)> {
-        if net.ends[a.arc][a.last as usize].is_some() || net.ends[a.arc][!a.last as usize].is_none()
-        {
+        if !net.is_open(a) || net.ends[a.arc][!a.last as usize].is_none() {
             return None;
         }
         // Fix the order of the inverse visits before taking Newton
@@ -142,10 +150,8 @@ impl Envelope<'_> {
         let times = end_seam(paths, a).sides.map(|h| h.args[2]);
         let visit = if times[0] < times[1] { a.other() } else { a };
         let s = end_seam(paths, visit);
-        let Face(i) = s.sides[0].generator else {
-            return None;
-        };
-        if s.kind != Crossing || s.sides[1].generator != Face(i) {
+        let own = s.sides[0].generator;
+        if s.kind != Crossing || s.sides[1].generator != own || !matches!(own, Face(_) | Edge(_)) {
             return None;
         }
         let prev = inward(paths, visit);
@@ -154,6 +160,73 @@ impl Envelope<'_> {
             return None;
         }
         let delta = sub(s.point, prev.point);
+        let mut tail = match own {
+            Face(i) => match self.face_limit(i, s, prev) {
+                Some(tail) => tail,
+                // The visits merge from opposite sides of a C2 knot, where
+                // no third derivative is common to both. Each side has its
+                // own limit. Walk the section to the one they agree on.
+                None => self.visit_tail(s, normalised(delta)?, self.size * 1e-4)?.0,
+            },
+            _ => self.edge_limit(s, prev)?,
+        };
+        let end = Junction {
+            point: tail.last()?.point,
+            sectors: vec![tail.last()?.sides[0]],
+            gap: 0.,
+        };
+        if visit.side != a.side {
+            for q in &mut tail {
+                q.sides.swap(0, 1);
+            }
+        }
+        let mut out = paths.to_vec();
+        let path = &mut out[a.arc];
+        if !a.last {
+            path.reverse()
+        }
+        // A limit the tip has all but reached takes its place.
+        if matches!(own, Edge(_)) && tail.len() == 2 {
+            path.pop();
+        }
+        path.extend_from_slice(&tail[1..]);
+        if !a.last {
+            path.reverse()
+        }
+        direct(path)?;
+        let mut vertices = net.vertices.clone();
+        vertices.push((end, vec![a]));
+        let next = Network::assemble(&out, vertices).ok()?;
+        let out = next.clipped(&out).ok()?;
+        Some((out, next))
+    }
+
+    // A moving edge's crossing with itself has one regular equation for
+    // its pinch. Both stations have to find it, ahead of the tip.
+    fn edge_limit(&self, s: Seam, prev: Seam) -> Option<Vec<Seam>> {
+        let delta = sub(s.point, prev.point);
+        let end = self.pinch(s, norm(delta))?;
+        let other = self.pinch(prev, 2. * norm(delta))?;
+        let ahead = sub(end.point, s.point);
+        // Below this, `trace_pinch` has no room for a station.
+        let reached = norm(ahead) < crate::geom::tolerance(self.size) * 64.;
+        let along = if reached { 0. } else { 0.98 };
+        if norm(sub(end.point, other.point)) > self.source_threshold()
+            || dot(ahead, delta) < along * norm(ahead) * norm(delta)
+        {
+            return None;
+        }
+        let last = Seam { point: end.point, sides: [end.sectors[0]; 2], ..s };
+        self.trace_pinch(s.sides, s.point, norm(delta)).map(|(path, _)| path).or_else(|| {
+            reached.then(|| vec![s, last])
+        })
+    }
+
+    // Solve the forward limit from two stations of one inverse branch
+    // and trace the rest of the way to it.
+    fn face_limit(&self, i: usize, s: Seam, prev: Seam) -> Option<Vec<Seam>> {
+        let delta = sub(s.point, prev.point);
+        let d = |x: Seam| x.sides[0].args[2] - x.sides[1].args[2];
         let (end, other, knot) = self
             .pinch(s, norm(delta))
             .zip(self.pinch(prev, 2. * norm(delta)))
@@ -184,7 +257,7 @@ impl Envelope<'_> {
         {
             return None;
         }
-        let mut tail = if knot {
+        if knot {
             let axis = normalised(cross(s.sides[0].normal, s.sides[1].normal))?;
             let delta = sub(end.point, s.point);
             if dot(axis, unit(delta)).abs() < 0.99 || norm(delta) > self.size * 1e-4 {
@@ -209,30 +282,10 @@ impl Envelope<'_> {
                 sides: [end.sectors[0]; 2],
                 ..s
             });
-            path
+            Some(path)
         } else {
-            self.follow_face(i, s, &end)?
-        };
-        if visit.side != a.side {
-            for q in &mut tail {
-                q.sides.swap(0, 1);
-            }
+            self.follow_face(i, s, &end)
         }
-        let mut out = paths.to_vec();
-        let path = &mut out[a.arc];
-        if !a.last {
-            path.reverse()
-        }
-        path.extend_from_slice(&tail[1..]);
-        if !a.last {
-            path.reverse()
-        }
-        direct(path)?;
-        let mut vertices = net.vertices.clone();
-        vertices.push((end, vec![a]));
-        let next = Network::assemble(&out, vertices).ok()?;
-        let out = next.clipped(&out).ok()?;
-        Some((out, next))
     }
 
     // On an open edge wire a cap return may have stopped at the rim
@@ -294,7 +347,27 @@ impl Envelope<'_> {
             let r = sub(m.point(p), n.point(q));
             let normal = cross(x, y);
             let f = dot(w, normal);
-            if norm(r) < self.tol && f.abs() < self.tol * norm(normal) {
+            let cols = [
+                m.vector(x),
+                m.vector(y),
+                sub(m.vector(w), n.vector(vel)),
+                scale(n.vector(v), -1.),
+            ];
+            let mut mat: [[f64; 4]; 4] = std::array::from_fn(|r| {
+                std::array::from_fn(|k| {
+                    if r == 3 {
+                        [g[0], g[1], g[2], 0.][k]
+                    } else {
+                        cols[k][r]
+                    }
+                })
+            });
+            let mut step = [r[0], r[1], r[2], f];
+            if !lu_solve(4, mat.as_flattened_mut(), &mut step) {
+                return None;
+            }
+            let moved = step[0].abs() * norm(x) + step[1].abs() * norm(y) + step[2].abs() * norm(w);
+            if norm(r) < self.tol && self.at_rest(f, normal, w, moved) {
                 if !self.domains[j].contains(self.tool, j, [a, b]) {
                     return None;
                 }
@@ -319,25 +392,6 @@ impl Envelope<'_> {
                     tangent,
                     kind: Crossing,
                 });
-            }
-            let cols = [
-                m.vector(x),
-                m.vector(y),
-                sub(m.vector(w), n.vector(vel)),
-                scale(n.vector(v), -1.),
-            ];
-            let mut mat: [[f64; 4]; 4] = std::array::from_fn(|r| {
-                std::array::from_fn(|k| {
-                    if r == 3 {
-                        [g[0], g[1], g[2], 0.][k]
-                    } else {
-                        cols[k][r]
-                    }
-                })
-            });
-            let mut step = [r[0], r[1], r[2], f];
-            if !lu_solve(4, mat.as_flattened_mut(), &mut step) {
-                return None;
             }
             a -= step[0];
             b -= step[1];

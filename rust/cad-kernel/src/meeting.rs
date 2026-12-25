@@ -253,9 +253,12 @@ pub(crate) fn critical_within(a: &Surface,d: [[f64;2];2],b: &Surface,tol: Tol) -
             let raw = [step[0]/k[0],step[1]/k[1]];
             // past the box's edge held on it (a touch along its edge, a pipe's end, settles there)
             let next = wrapped(a,d,[uv[0]-raw[0],uv[1]-raw[1]]);
+            let from = uv;
             uv = [next[0].clamp(d[0][0],d[0][1]),next[1].clamp(d[1][0],d[1][1])];
             if distance(a.point(uv),a.point(next)) > size/4. { break }
             if raw[0].abs() <= part::PART*w[0] && raw[1].abs() <= part::PART*w[1] { settled = true; break }
+            // (held at the box's corner, the step still leading out: it goes no further)
+            if uv == from { break }
         }
         if !settled { continue }
         let p = a.point(uv);

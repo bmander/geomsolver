@@ -3564,6 +3564,8 @@ repeat N as i { ... }
 
 Pure elaboration: N copies of the body, index `i` ∈ 0..N−1 available in expressions and hints. `next`/`prev` are illegal in `repeat` (**E020**); cross-instance references use explicit indexing `name[k]` from outside or arithmetic indexing patterns from inside. **[0.8]** A body ending mid-joint (§6.6) states its trailing joint between consecutive copies and leaves the last copy's unstated — the joint is the block's own statement, so this does not put `next` in the body's scope.
 
+**[0.322] A copy in a copy has an index of each block**, the outermost first: `hole` made in a `repeat 3 as j` within a `repeat 2 as i` is `hole[i][j]`, `hole[0][0]` to `hole[1][2]`, in a reference and wherever a name is published. Each `repeat`, `cycle` and `ring` the name is declared under, up to the instance or the document that holds it, gives one index; a `when` gives none, and an instance has its own (`row[1].hole[2]`). A name written with fewer indices than it has blocks, and at least one, is **E101**, as one with more is, and the refusal MUST list the names; it is never read as one block's index over every copy of the other's. A face path that writes a step with no index still names every copy's (`part.hole`). Inside a copy a name is read from the nearest scope out, so `hole[j]` in the outer block's body is that copy's own.
+
 ### 12.2 `cycle` — structural closure, no symmetry
 
 ```
@@ -4091,7 +4093,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E080 | a face or a solid the model cannot build (§6.8, §6.9) **[0.18]**: a loop that does not close, an edge that is not a line, an arc, a circle or a point, a circle standing *in* a loop rather than being one, **[0.19]** an edge that meets neither neighbour and so is walked two ways, a straight loop with fewer than three corners, edges in two planes, a swept solid written over anything but one face, a body made of what is not a solid, a prism swept nowhere, a feature written into a solid that is a face swept rather than a body; **[0.42]** a face over a point standing in space, and a prism's side generating in a plane the solve places (§6.15.2) |
 | E081 | invalid revolution axis (§6.9) **[0.18]** |
 | E082 | a face of a body that the body no longer has (§6.9) **[0.18]** |
-| E084 | a section whose cutting plane is not parallel to the view it is drawn in (§6.11) **[0.18]** |
+| E084 | withdrawn **[0.20]**: was a section whose cutting plane is not parallel to the view it is drawn in **[0.18]**, which the drawing refuses (§6.11) |
 | E101 | a name nothing in scope declares, or a member a scope cannot reach (§3.3, §5, §13.3) **[0.41]**; **[0.84]** a member an interface does not declare, read through a formal it types, and a type naming no interface (§8.1) |
 | E102 | **[0.48]** a relation word nothing defines where it is written (§9.9), naming the import that would where a module defines it |
 | E103 | a shape or a number the model cannot build: more children than the kind has slots (§6.1), an input whose value is not its type (§6.3), a seed reading a scalar that is not there (§6.4), a curve the model cannot trace (§6.5), an extent of the wrong dimension (§6.9), iteration over what is not a named chain (§12.8), **[0.84]** a group or an instance given where an interface asks for a member it lacks or holds of another type, and an interface's `Side` member (§8.1) |

@@ -311,7 +311,10 @@ fn built_static(sk: &Sketch,o: usize) -> Result<Brep,ExportRefusal> {
 /// what cuts it, within what bounds it, by this kernel's Booleans. A sweep cut from it directly is
 /// refused: the swept material is named apart, as `fluted` is from `drill`.  A body left with no
 /// material is built empty, with why (#617): no later statement puts material back, and an export
-/// refuses it where a drawing reads it, its volume 0 (#618).
+/// refuses it where a drawing reads it, its volume 0 (#618).  What reads the body's own faces, a
+/// round of its edges, acts on the body the rest make, after them, fills then cuts (`faces::stratum`),
+/// and a region that holds nowhere is no operand, as in a static body's recipe (#904 C9): a chamfer's
+/// fill beside its convex edge, which was built and refused.
 fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,ExportRefusal>)
     -> Result<(Brep,Option<String>),ExportRefusal> {
     no_swept_cut(sk,body)?;
@@ -321,7 +324,14 @@ fn combine(sk: &Sketch,body: usize,part: &mut dyn FnMut(usize) -> Result<Brep,Ex
     if built.faces().is_empty() {
         return Ok((built,Some(format!("its stock `{}` holds no material",sk.solid_name(*stock as usize)))))
     }
-    for (operands,op,word) in [(on,Op::Union,"union"),(through,Op::Cut,"cut"),(bound,Op::Common,"common")] {
+    let nowhere = |o: &u32| crate::solid::region::nowhere(sk,*o as usize);
+    let held = |all: &[u32]| all.iter().copied().filter(|o| !nowhere(o)).collect::<Vec<u32>>();
+    if let Some(o) = bound.iter().find(|&o| nowhere(o)) {
+        return Ok((Brep::default(),Some(format!("`{}` holds nowhere",sk.solid_said(*o as usize)))))
+    }
+    let [on,cut,on_late,cut_late] = crate::solid::faces::stratum(sk,body,held(on),held(through));
+    for (operands,op,word) in [(&on,Op::Union,"union"),(&cut,Op::Cut,"cut"),(bound,Op::Common,"common"),
+        (&on_late,Op::Union,"union"),(&cut_late,Op::Cut,"cut")] {
         for &o in operands {
             let operand = part(o as usize)?;
             let name = sk.solid_name(o as usize);
@@ -408,7 +418,8 @@ impl AllBuilt {
 /// solid and an empty one is met first by its export. A body another is made of is read for its
 /// emptiness alone — a cutter with no material cuts nothing, and the part it is of is wrong and says
 /// nothing — and what refuses it is its reader's to say. A swept one is not asked: its reader builds
-/// it whole, and its own evaluation may be a field's.
+/// it whole, and its own evaluation may be a field's. A region they are made of is read so too, by
+/// `empty_pieces`.
 pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
     if !crate::solid::EVALUATES {
         let refused = objects.iter().map(|&i| (i,crate::solid::UNEVALUATED.to_string())).collect();
@@ -416,13 +427,7 @@ pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
     }
     let _holding = sk.caches.held.open();
     let asked: std::collections::BTreeSet<usize> = objects.iter().copied().collect();
-    let (mut within,mut pending) = (std::collections::BTreeSet::new(),objects.to_vec());
-    while let Some(i) = pending.pop() {
-        for o in sk.solids[i].operands().into_iter().map(|o| o as usize) {
-            if within.insert(o) { pending.push(o); }
-        }
-    }
-    let within = within.into_iter().filter(|o| !asked.contains(o)
+    let within = made_of(sk,objects).into_iter().filter(|o| !asked.contains(o)
         && matches!(sk.solids[*o].def,crate::model::SolidDef::Body {..}) && !cad::contains_sweep(sk,*o));
     let solids: Vec<usize> = objects.iter().copied().chain(within).collect();
     supply_exact_where(sk,&|i| asked.contains(&i));
@@ -438,7 +443,50 @@ pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
         }
     }
     out.solids = solids;
+    for (i,why) in empty_pieces(sk,objects) {
+        if !asked.contains(&i) {
+            out.solids.push(i);
+            out.empty.push((i,why));
+        }
+    }
     out
+}
+
+/// Every solid `objects` are made of, themselves only where one is made of another.
+fn made_of(sk: &Sketch,objects: &[usize]) -> std::collections::BTreeSet<usize> {
+    let (mut within,mut pending) = (std::collections::BTreeSet::new(),objects.to_vec());
+    while let Some(i) = pending.pop() {
+        for o in sk.solids[i].operands().into_iter().map(|o| o as usize) {
+            if within.insert(o) { pending.push(o); }
+        }
+    }
+    within
+}
+
+/// **The regions `objects` are made of that hold no point** (#993), each with why. `{ p | … }` put on
+/// a body or cut from it says which material changes, and one whose bounds have no point in common
+/// changes none: the body is built as though the statement were not there. Asked of the regions built
+/// as the common of their terms (`region::Route::Bounded`), whose bounds are the document's own
+/// words; a round's pieces, read off a body's edges by the lowering table, are not, for a corner an
+/// edge has none of is no fault.
+pub fn empty_pieces(sk: &Sketch,objects: &[usize]) -> Vec<(usize,String)> {
+    use crate::solid::region::{route,Route};
+    let _holding = sk.caches.held.open();
+    made_of(sk,objects).into_iter()
+        .filter(|&i| matches!(sk.solids[i].def,crate::model::SolidDef::Region {..})
+            && matches!(route(sk,i),Ok(Route::Bounded(Ok(_))))
+            && sk.exact_solid(i).is_ok_and(|x| x.brep.faces().is_empty()))
+        .map(|i| (i,"its bounds have no point in common".to_string()))
+        .collect()
+}
+
+/// `empty_pieces` of solid `body`, each as a host says it beside a file or a picture of the body: a
+/// warning, for the body is what was drawn.
+pub fn empty_pieces_said(sk: &Sketch,body: usize) -> Vec<String> {
+    empty_pieces(sk,&[body]).into_iter()
+        .map(|(i,why)| format!("`{}` is empty: {why}, so it adds nothing to `{}` and takes nothing away",
+            sk.solid_name(i),sk.solid_name(body)))
+        .collect()
 }
 
 /// **What a STEP file is written to** (#961): the uncertainty it states and how near its fitted
