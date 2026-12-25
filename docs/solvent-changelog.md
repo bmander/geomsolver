@@ -13,6 +13,25 @@ over a circle or an arc is a cone, which a point is put on, a plane touches and 
 it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
 a loft's walls stay as they were.
 
+**[0.354] The modifier `centerline` is retired** (#76). An axis or a centre path is supporting
+geometry, `construction ax := line(a, b)`, and how it is drawn is its drawing's: `style m.ax {
+display: inline; dash: 12 3 2 3 }`. The word written before a declaration is refused with that, and
+so is a drawing's `.centerline`, whose built-in dash goes with it; `centerline` alone is a name now.
+Through 0.353 it was a second role beside `construction`, which nothing in the model read.
+
+**[0.352] A solid runs over its path's own number.** Under a frame along a path, `param s: Scalar
+over (0, 1)` serves `solid({ p | some s: p in tool at(under: al.f) s })` as it serves a face drawn in
+the frame. Through 0.351 it was E103, "`s` is no angle", and the number had to be written `(0rad,
+1rad)`, which still reads (#880).
+
+**[0.351] A chain is a frame's path.** `route := bend -> tangent line(k1, k2)` and
+`std.stations.Along(route, up: std.z)` make a frame that runs along the whole chain, its number from 0
+to how many links it has, sliding along the lines and turning round the arcs; a tool cut under it is
+built exactly. Two links that meet at an angle are refused by name, with the place. Through 0.350 a
+chain given to `Along` was four errors from inside the library. **A line given to `Along` is run
+along**: a solid swept under such a frame stood still, and a face drawn in it was refused, the line
+taken for a turn's axis (#880).
+
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
 the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there
@@ -113,6 +132,15 @@ and a plane read at one. A number of the drawing solves through it. Through 0.33
 still where it is seen from a frame that moves. A trace is held to over the relations its point
 stands on alone: through 0.334 a frame on the coupler, or a part drawn about the point, could make
 the relation E061 (#398).
+
+**[0.334] A point stated at a place on any path starts there.** A point nothing seeds, stated at a
+known place on a line, an arc or a spline (`m coincident(t == 0.3) g`), starts at that place, as one
+on a traced curve has since 0.278. So a station of `std.stations` starts standing on its guide. A
+sketch on the end of a loft along a spline stays where it was drawn, where the solve swung the
+station into place and carried the sketch with it; and `OnArc`'s plane has its `u` running out from
+the arc's centre, as it says, where through 0.333 it could come to run in, and a section on it half
+round. A place bounded, `t in (0.2, 0.4)`, is no one place, and such a point starts where it did.
+What a drawing states is unchanged, but where it has several solutions the one found may be another.
 
 **[0.333] A rounded corner turns the way its sides meet.** A round's corner turns the way its two
 sides meet there in the solved figure, and a hint chooses the turn only where the statements leave

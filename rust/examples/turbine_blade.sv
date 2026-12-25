@@ -168,7 +168,7 @@ foot0 := point
 tip0 := point
 fix((0mm, 0mm, 0mm)) foot0
 fix((0mm, 0mm, span)) tip0
-construction centerline stack := line(foot0, tip0)
+construction stack := line(foot0, tip0)
 param s: Scalar over (-embed / span, 1)
 airfoil := solid({ p | some s: p in Station(stack, std.y, hub, mean, tip).sec.profile at s })
 
@@ -179,7 +179,7 @@ in std.front {
   e1 := point
   fix((-30mm, -r_hub)) e0
   fix((30mm, -r_hub)) e1
-  construction centerline engine := line(e0, e1)
+  construction engine := line(e0, e1)
 
   // the platform's section through the stacking axis, each side one number
   plat := step(u: aft, v: -platform_t) (underside := line) -> step(v: 0mm) (trailing := line) ->

@@ -365,6 +365,13 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
     cx.came_to = Default::default();
     let id = settled(cx, r, st);
     super::set_uses::record(cx, r, id);
+    // a set's own number is the set's, not each use's (#108): the full callout layout leaves it
+    // out, and asking for the row draws it.  One written in place is this statement's
+    if let Some(id) = id.filter(|_| r.used.as_ref().is_some_and(|u| !u.unnamed)) {
+        if let Some(c) = cx.sk.constraint_mut(id) {
+            c.elsewhere = true;
+        }
+    }
     id
 }
 
