@@ -966,7 +966,7 @@ fn a_solid_of_sheets_is_shrunk_and_hollowed() {
 
 /// A frustum 8 high, square, half 5 at its foot and `top` at its head, its faces the foot, the
 /// head and four walls: those `sheet` marks spline sheets of degree 1, the others planes.
-fn frustum(top: f64,sheet: [bool;4]) -> Brep {
+pub(crate) fn frustum(top: f64,sheet: [bool;4]) -> Brep {
     use cad_kernel::nurbs::Net;
     let ring = |h: f64,z: f64| [[-h,-h,z],[h,-h,z],[h,h,z],[-h,h,z]];
     let (low,high) = (ring(5.,0.),ring(top,8.));
@@ -1012,8 +1012,8 @@ fn a_sheets_slab_ends_at_an_open_face_it_leans_in_over() {
 /// **A solid is the same bits on one core as on many** (`Arrangement::meetings`): a frustum of four
 /// sheets for walls with each wall's slab — its sheet run on past its edges and swept from outside
 /// to one within, as `hollow` lays it — cut from it in turn, and the slabs united in turn. Every
-/// solid on the way, built here, on every core, and on a worker of `par::indices` (one thread there,
-/// `par::threads`, as on a machine of one core and in the page), has the same points to the bit.
+/// solid on the way, built as on a machine of 1, 2, 3, 4 and 8 cores (`par::as_if`) and on a worker of
+/// `par::indices` (one thread there, as in the page), has the same points to the bit.
 /// One thread traced the meetings as they were laid, each search from where the last one ended,
 /// and many traced them ahead from no start: points up to 1.6e-14 apart.
 #[test]
@@ -1037,12 +1037,15 @@ fn a_solid_is_the_same_bits_on_one_core_as_on_many() {
             b.edges().iter().flat_map(|e| (0..=8).map(move |k| e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/8.,b.vertices()))).collect()
         };
         let bits = |p: &[V]| p.iter().flatten().map(|x| x.to_bits()).collect::<Vec<u64>>();
-        let (here,there) = (made(),cad_kernel::util::par::indices(2,|_| made()).remove(0));
-        for (k,(x,y)) in here.iter().zip(&there).enumerate() {
+        use cad_kernel::util::par::{as_if,indices};
+        let one = as_if(1,made);
+        let mut others: Vec<(String,Vec<Brep>)> = [2,3,4,8].map(|n| (format!("{n} cores"),as_if(n,made))).to_vec();
+        others.push(("a worker".into(),as_if(4,|| indices(2,|_| made()).remove(0))));
+        for (on,there) in &others { for (k,(x,y)) in one.iter().zip(there).enumerate() {
             let (p,q) = (points(x),points(y));
             let apart = p.iter().zip(&q).map(|(a,b)| cad_kernel::util::space::distance(*a,*b)).fold(0.,f64::max);
-            assert!(bits(&p) == bits(&q),"{top} at its head, slab {k}: {apart:e} apart, of {} faces and {}",x.faces().len(),y.faces().len());
-        }
+            assert!(bits(&p) == bits(&q),"{top} at its head, slab {k}, on {on}: {apart:e} apart, of {} faces and {}",x.faces().len(),y.faces().len());
+        } }
     }
 }
 

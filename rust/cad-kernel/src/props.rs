@@ -1038,7 +1038,7 @@ impl<'a> Cells<'a> {
     /// reads the workers made counted under the caller's context, which they run under (`read`).
     fn columns(&self,j: usize,ks: std::ops::Range<usize>) -> Vec<f64> {
         let cell = |k: usize| self.column(j,self.vs[k],self.vs[k+1]);
-        if ks.len() < MANY_CELLS || crate::util::par::threads() <= 1 { return ks.map(cell).collect() }
+        if ks.len() < MANY_CELLS { return ks.map(cell).collect() }
         crate::util::par::indices(ks.len(),|i| cell(ks.start+i))
     }
     /// `H_j(v)`, from the `v` knot its table was started at: the whole cells between, each read once,
