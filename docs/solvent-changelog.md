@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
+(#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
+holds `v` to the side a spline `s` of a prism's face sweeps, or to what `s` sweeps about an axis:
+both were E040, a point alone being read there. The point the plane touches at is said to be on the
+face, in either order, or it is E040: off the face no one plane touches it. A drafted prism's side
+over a circle or an arc is a cone, which a point is put on, a plane touches and a claim reads, where
+it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
+a loft's walls stay as they were.
+
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
 the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there
@@ -85,8 +94,9 @@ refused at that marker with what to write. The three spellings said one thing.
 tangent arc(sense: cw) -> tangent line(c, d)`. Between two arcs the word is the tangency at the
 point they share, what `a tangent(at: p) b` has said since 0.224 — their centres and the corner on
 one line — in a chain, between names (`a -> tangent b`) and half and half, where it was refused.
-One arc may turn inside the other or beside it: both are roots, and the hint picks. `a tangent(at:
-end) b` says the same at the first arc's own end (#952).
+The walk runs on through it (0.273): `sense:` says whether one arc turns inside the other or beside
+it. `a tangent(at: end) b`, at the first arc's own end and with no `->`, holds either way, and the
+hint picks (#952).
 
 **[0.336] What is made in a moving frame's block is read as that frame sees it.** `in blank { cut :=
 envelope(tool over t in (a, b), under: cutter) }` is what `seen_from: blank` gives: an envelope, a
@@ -531,6 +541,21 @@ the farther of the two tangents, where now every one solves and 17 do. A drawing
 between two tangents may come to the other one. A contact with no such plane, or on a set that is no
 curve in it, starts at the line's middle still.
 
+**[0.278] Statements in any order.** A statement may stand above anything it reads, in the document,
+a component, a block or a traced body (P2, #61). Through 0.277 some were refused or misread unless
+what they read came first: a solid or an envelope of a set defined below it, a chain given to a face
+family, a traced or rated component whose points stood below the relations over them, a line drawn
+over the end another line mints, a face cut by a face below it, a plane square to another's own
+axes, `tangent(at: h)` above what puts `h` on the curve, a seed reading a seed written below it, and
+a scenario extending one below it, `scenario B: A`; a scenario that extends itself is E041, naming
+those it does so through. A point nothing seeds still starts where the implementation puts it, so a
+drawing with several solutions may come to another of them; seed the point to choose. One stated at
+a place on a traced curve, `m coincident(t == 0.3) g`, starts at that place, so a plane of
+`std.stations.Frenet` faces the way its curve runs in any order. Planes that share nothing are placed
+apart, so one whose statements disagree at the seeds no longer moves another's start. And two repairs to a solve written
+back: a line round a ring's open joint, `line(notch, next.tip) -> round(r: 5mm)`, keeps the corner it
+names, which was overwritten with a pose; and a point solved to the origin with no seed is given one.
+
 **[0.277] A face family's set takes a name** (#744). `w := { p | some s: p in Station(g, s: s).f at s }`
 and `body := solid(w)` is the family `solid({ … })` is, as a motion's sweep and every other set
 already was; through 0.276 the set parsed in `solid(…)` alone. An interval of its own, `some s in (0,
@@ -552,6 +577,21 @@ otherwise free to turn, carrying no moment. Geometry pressing it between its end
 0.274 an integrand read the point and the tangent alone, a third name was E001, and `tangent(at: a)`
 at a free curve's own end was refused for want of a contact. A canonical name the integral did not
 bind (`p.y` in `integral(p.y over q)`) is E101; it was read as the point.
+
+**[0.273] A chain's `-> tangent` runs on** (#373). `a -> tangent b` says the walk leaves `a` in the
+direction it enters `b`.  A line and an arc are tangent at a cusp too, where the walk doubles back,
+and through 0.272 the hints chose which: with none, seven shipped examples solved doubled back.
+Two arcs are joined so too, turning on or turning back.
+
+In a plane and in space alike the joint is one relation with one solution, so no hint is needed to
+choose it.  The turbine blade's section is written as one chain of five arcs by it, and the square
+lofted to a circle with no hint.
+
+A document whose joint doubles back changes: it is solved the other way, or, where nothing lets it
+be, refused as unsolved, the joint named. A side shorter than the two fillets at its ends had a
+figure through 0.272, its line running backwards between them; it is met now by rounds that loop,
+each through 270°, where the drawing leaves them free to. Write a corner that may double back
+`a -> b`, with `a tangent(at: P) b` beside it, which holds either way.
 
 **[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
 reads what it is given however that is written: a list, a record or a group in place
