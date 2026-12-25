@@ -86,13 +86,13 @@ fn a_tangent_corner_is_the_at_form() {
     let tangents: Vec<String> = sk
         .user_constraints()
         .iter()
-        .filter(|c| c.kind == CKind::TangentArcLine)
+        .filter(|c| c.kind == CKind::RunsOn)
         .map(|c| gcs_core::io::describe(c))
         .collect();
     assert_eq!(tangents.len(), 4, "two in-chain corners and two across the seam");
     assert!(
-        tangents.iter().all(|t| t.contains("tangent(at:")),
-        "a corner tangency must name its end: {tangents:?}"
+        tangents.iter().all(|t| t.contains("-> tangent ")),
+        "a corner tangency is the joint's: {tangents:?}"
     );
 }
 

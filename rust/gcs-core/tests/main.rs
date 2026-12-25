@@ -322,6 +322,7 @@ mod rounds_on_swept;
 mod rounds;
 mod rounds_examples;
 mod row_scale;
+mod runs_on;
 mod scenario_view;
 mod scenarios;
 mod screwed_copies;

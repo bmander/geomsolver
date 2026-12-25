@@ -161,7 +161,7 @@ pub(super) fn bends(sk: &Sketch, steps: &[usize], scattered: &BTreeSet<usize>,
     let mut touching: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for c in &sk.constraints {
         if c.claim || !matches!(c.kind, CKind::TangentArcLine | CKind::TangentLineCircleAt
-            | CKind::TangentLineCircle | CKind::TangentCircleAt) {
+            | CKind::TangentLineCircle | CKind::TangentCircleAt | CKind::RunsOn) {
             continue;
         }
         let of = |kind: EntKind| c.args.iter().find_map(|a| match a {
