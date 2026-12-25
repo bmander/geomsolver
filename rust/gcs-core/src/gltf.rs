@@ -13,6 +13,9 @@
 //! averaged across a round face and flat across a corner — so a cylinder shades round with no
 //! smoothing pass on the far side.
 //!
+//! **A curve stated to lie on a face goes with its solid** (#1394): a node of its own under the
+//! solid's, its mesh a line strip, so a score or a bend line shows on the part and moves with it.
+//!
 //! **The container is trivial and needs no dependency.**  A `.glb` is a twelve-byte header and
 //! two chunks: a JSON manifest, which `json.rs` already writes, and one blob of the numbers.
 //! There is no compression to implement and no ZIP, which is what a `.3mf` would have wanted.
@@ -28,6 +31,12 @@ use crate::model::Sketch;
 
 /// The glTF component type for a 32-bit float, and the accessor type for a 3-vector.
 const FLOAT: i64 = 5126;
+
+/// The glTF primitive mode of a strip of lines.
+const LINE_STRIP: i64 = 3;
+
+/// A curve carried with a solid: its name, and the points of the strip it is drawn as.
+type Strip = (String, Vec<[f64; 3]>);
 
 /// **The objects of a document as a `.glb`.**  One node per solid, and under each, one node per
 /// face — so a viewer's outliner is the document's own tree of names.
@@ -59,7 +68,15 @@ pub fn checked_glb(sk: &Sketch, solids: &[usize], policy: crate::solid::Approxim
             }
         }
     }
-    let (json, bin) = build_placed(&parts, scale, Some(sk.units.name()));
+    // each solid's marks, about its own origin as its triangles are
+    let marks: Vec<Vec<Strip>> = solids.iter().zip(&parts).map(|(&i, (_, _, origin))| {
+        use crate::solid::on_face;
+        Ok(on_face::marks(sk, i, 1.0)?.into_iter().map(|(name, curve, span)| {
+            let at = |p: [f64; 3]| std::array::from_fn(|k| p[k] - origin[k]);
+            (name, on_face::chords(&curve, span).into_iter().map(at).collect())
+        }).collect())
+    }).collect::<Result<_, String>>()?;
+    let (json, bin) = build_placed(&parts, &marks, scale, Some(sk.units.name()));
     Ok(container(&json.dump(None), &bin))
 }
 
@@ -74,10 +91,11 @@ pub fn build(parts: &[(String, Mesh)], scale: f64, unit_name: Option<&str>) -> (
         for (i, v) in m.positions.iter_mut().enumerate() { *v -= origin[i % 3]; }
     }
     let parts: Vec<_> = local.iter().zip(origins).map(|((name, m), origin)| (name.clone(), m, origin)).collect();
-    build_placed(&parts, scale, unit_name)
+    build_placed(&parts, &[], scale, unit_name)
 }
 
-fn build_placed(parts: &[(String, &Mesh, [f64; 3])], scale: f64, unit_name: Option<&str>) -> (Json, Vec<u8>) {
+fn build_placed(parts: &[(String, &Mesh, [f64; 3])], marks: &[Vec<Strip>], scale: f64,
+                unit_name: Option<&str>) -> (Json, Vec<u8>) {
     let mut bin: Vec<u8> = Vec::new();
     let mut base: Vec<usize> = Vec::with_capacity(parts.len());
     for (_, m, _) in parts {
@@ -95,8 +113,13 @@ fn build_placed(parts: &[(String, &Mesh, [f64; 3])], scale: f64, unit_name: Opti
     while bin.len() % 4 != 0 {
         bin.push(0);
     }
+    // the marks' points after both, in a view of their own where there are any
+    let marks_at = bin.len();
+    for (_, points) in marks.iter().flatten() {
+        for x in points.iter().flatten() { bin.extend(((x * scale) as f32).to_le_bytes()); }
+    }
 
-    let views = Json::Arr(vec![
+    let mut views = vec![
         object(&[
             ("buffer", Json::Int(0)),
             ("byteOffset", Json::Int(0)),
@@ -107,7 +130,15 @@ fn build_placed(parts: &[(String, &Mesh, [f64; 3])], scale: f64, unit_name: Opti
             ("byteOffset", Json::Int(normals_at as i64)),
             ("byteLength", Json::Int(normals_at as i64)),
         ]),
-    ]);
+    ];
+    if bin.len() > marks_at {
+        views.push(object(&[
+            ("buffer", Json::Int(0)),
+            ("byteOffset", Json::Int(marks_at as i64)),
+            ("byteLength", Json::Int((bin.len() - marks_at) as i64)),
+        ]));
+    }
+    let mut mark_at = 0;
 
     let mut accessors: Vec<Json> = Vec::new();
     let mut meshes: Vec<Json> = Vec::new();
@@ -182,6 +213,41 @@ fn build_placed(parts: &[(String, &Mesh, [f64; 3])], scale: f64, unit_name: Opti
                 ),
             ]));
         }
+        for (path, points) in marks.get(pi).into_iter().flatten() {
+            let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+            for p in points {
+                for k in 0..3 {
+                    let x = (p[k] * scale) as f32 as f64;
+                    (lo[k], hi[k]) = (lo[k].min(x), hi[k].max(x));
+                }
+            }
+            let pos = accessors.len() as i64;
+            accessors.push(object(&[
+                ("bufferView", Json::Int(2)),
+                ("byteOffset", Json::Int(mark_at)),
+                ("componentType", Json::Int(FLOAT)),
+                ("count", Json::Int(points.len() as i64)),
+                ("type", Json::Str("VEC3".into())),
+                ("min", floats(&lo)),
+                ("max", floats(&hi)),
+            ]));
+            mark_at += points.len() as i64 * 12;
+            let strip = object(&[
+                ("attributes", object(&[("POSITION", Json::Int(pos))])),
+                ("material", Json::Int(1)),
+                ("mode", Json::Int(LINE_STRIP)),
+            ]);
+            meshes.push(object(&[
+                ("name", Json::Str(path.clone())),
+                ("primitives", Json::Arr(vec![strip])),
+            ]));
+            kids.push(Json::Int((n_parents + children.len()) as i64));
+            children.push(object(&[
+                ("name", Json::Str(path.clone())),
+                ("mesh", Json::Int(meshes.len() as i64 - 1)),
+                ("extras", object(&[("mark", Json::Str(path.clone()))])),
+            ]));
+        }
         parents.push(object(&[
             ("name", Json::Str(name.clone())),
             ("children", Json::Arr(kids)),
@@ -210,7 +276,7 @@ fn build_placed(parts: &[(String, &Mesh, [f64; 3])], scale: f64, unit_name: Opti
         ("meshes", Json::Arr(meshes)),
         (
             "materials",
-            Json::Arr(vec![object(&[
+            Json::Arr([object(&[
                 ("name", Json::Str("solvent".into())),
                 (
                     "pbrMetallicRoughness",
@@ -220,10 +286,21 @@ fn build_placed(parts: &[(String, &Mesh, [f64; 3])], scale: f64, unit_name: Opti
                         ("roughnessFactor", Json::Num(0.65)),
                     ]),
                 ),
-            ])]),
+            ])].into_iter().chain((bin.len() > marks_at).then(|| object(&[
+                // a mark is drawn dark: it has no normal, so a viewer leaves it unlit
+                ("name", Json::Str("mark".into())),
+                (
+                    "pbrMetallicRoughness",
+                    object(&[
+                        ("baseColorFactor", floats(&[0.05, 0.05, 0.05, 1.0])),
+                        ("metallicFactor", Json::Num(0.0)),
+                        ("roughnessFactor", Json::Num(1.0)),
+                    ]),
+                ),
+            ]))).collect()),
         ),
         ("accessors", Json::Arr(accessors)),
-        ("bufferViews", views),
+        ("bufferViews", Json::Arr(views)),
         ("buffers", Json::Arr(vec![object(&[("byteLength", Json::Int(bin.len() as i64))])])),
     ]);
     (doc, bin)

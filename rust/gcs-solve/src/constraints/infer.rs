@@ -355,6 +355,27 @@ fn validate_ordinate(
     Ok(())
 }
 
+/// **How far off its plane a row holds a point that is drawn in a view of that plane** (#1394):
+/// the row is no equation, a view's points standing in it by construction, so it is held already
+/// at nothing and by nothing at anything else (model units, signed along the view's normal).
+/// `None` for a row that is one.
+pub fn drawn_off(sk: &Sketch, kind: CKind, args: &[Arg]) -> Option<f64> {
+    let ent = |i: usize| args.get(i).filter(|a| matches!(a, Arg::Ent(_))).map(Arg::ent);
+    match kind {
+        CKind::PointOnPlane => {
+            let (p, f) = (ent(0)?, ent(1)?);
+            (sk.plane_of(p.i()) == Some(f.i())).then_some(0.0)
+        }
+        _ if kind.form_slot().is_some() => {
+            let (p, q, t) = (ent(0)?, ent(1)?, ent(2)?);
+            let v = shared_view(sk, p.i(), q.i())?;
+            let (i, ..) = Constraint::new(kind, args.to_vec()).dimensions().first().copied()?;
+            (t == EntRef::frame(v)).then(|| args[i].num())
+        }
+        _ => None,
+    }
+}
+
 /// What a contact's parameter runs along — a spline, a language curve, a line's or an arc's run,
 /// or a curve traced in space (#363 S1), whichever the contact names — and `None` for a kind
 /// whose own unknown runs along nothing.
