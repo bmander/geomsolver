@@ -163,6 +163,7 @@ mod swept_tube;
 mod swept_tumbles;
 mod swept_turned;
 mod swept_upright;
+mod swept_rack;
 mod swept_vertex;
 mod tapered;
 mod tolerance;
