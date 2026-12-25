@@ -70,7 +70,7 @@ through the words it uses in turn, a cycle ending it), so the instance stands in
 `d.std.D` written would make it, and the application reads the alias as an instance's datum
 (`Lookup::instance_datum`); E111 for an instance whose body reads none is said at the use's word
 (`Walk::resolve`), and `WordUse` names the instance as written beside the sets (`sets`), so the
-culprit reads `d seats(…) b`. `std.place.seats` and `std.place.raised` are the words;
+culprit reads `d seats(…) b`. `std.place.seats`, `stands` and `raised` are the words;
 `tests/frame_datums.rs` (`a_relation_word_over_an_instance_reads_its_frame_and_places_it`) is the
 gate. A point standing in space is E040 at the operand, or at the use where the operand is a word's
 body's — a relation that cannot settle says first why an operand whose name is found names nothing
@@ -165,8 +165,8 @@ by index (`judge_rings`; an instance's entity argument or a use's operand is jud
 written, `next.u` a turn, and a body reading the formal is not judged again: `WordState::arguments`,
 #226), E022 a ring in a ring, E023
 what a ring cannot turn (`rings.rs`). The ring's own turn is gauged outside (`hub horizontal
-tip[0]`). `std.shapes.Polygon`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor are
-rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
+tip[0]`). `std.shapes.Polygon` and `Hex`, `gear.sv`, `gear_trace.sv`, `ngon.sv` and the Wankel rotor
+are rings; `tests/ring.rs` and `tests/turns.rs` are the gates.
 **A block's word may be a name** ([0.182], #598): `ring := Disc(…)` is a definition like any
 (`defines` reads it before any keyword), and a statement opening with the word reads it as that
 name where `words::opens_block` says no block opens — the next token `.`, `:=`, or a constraint

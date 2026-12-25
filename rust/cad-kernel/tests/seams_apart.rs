@@ -142,3 +142,132 @@ fn a_foot_whose_crease_runs_up_a_housings_seam_is_rounded() {
     rounded_at(&body,50.,Op::Union);
     rounded_at(&body,50.,Op::Cut);
 }
+
+/// A boss of radius `PIN` standing square out of the wall `y = B` below its corner, its crease a
+/// loop up the wall and over the wall's rim, and its foot's contact a loop past the corner: the
+/// wall, the upright's round, that round's rim and the wall's rim.
+const PIN: f64 = 10.;
+const PIN_AT: [f64;2] = [51.5,14.];
+
+/// What the ball rolled round the pin leaves between it and the housing (`out` as in `left`).
+fn left_round(out: f64) -> f64 {
+    let c = |a: f64| {
+        let (x,z) = (PIN_AT[0]+(PIN+BALL)*a.cos(),PIN_AT[1]+(PIN+BALL)*a.sin());
+        let (mut lo,mut hi) = (B-RIM+1.,B+4.*BALL);
+        for _ in 0..100 { let m = 0.5*(lo+hi); if off([x,m,z])-out*BALL < 0. { lo = m } else { hi = m } }
+        [x,0.5*(lo+hi),z]
+    };
+    let pin = |p: V| unit([PIN_AT[0]-p[0],0.,PIN_AT[1]-p[2]]);
+    let wall = |p: V| unit(sub(core(p),p)).map(|w| out*w);
+    let to_pin = |o: V,w: V| {
+        let (u,v) = (o[0]-PIN_AT[0],o[2]-PIN_AT[1]);
+        let (a,h,c) = (w[0]*w[0]+w[2]*w[2],u*w[0]+v*w[2],u*u+v*v-PIN*PIN);
+        if h >= 0. || h*h < a*c { f64::INFINITY } else { (-h-(h*h-a*c).sqrt())/a }
+    };
+    let to_wall = |o: V,w: V| {
+        let mut t = 0.;
+        for _ in 0..200 {
+            let d = out*off([0,1,2].map(|i| o[i]+t*w[i]));
+            t += d;
+            if d < 1e-13 || t > 4.*PIN { break }
+        }
+        t
+    };
+    // (the spine's curvature jumps where it passes from over one face to over the next, at the wall's
+    // two seams' lines: summed between them)
+    let (rim,upright) = (((H-RIM-PIN_AT[1])/(PIN+BALL)).asin(),((A-R-PIN_AT[0])/(PIN+BALL)).acos());
+    let at = [-upright,rim,upright,PI-rim,2.*PI-upright];
+    at.windows(2).map(|s| rolled_over(&c,[s[0],s[1]],[&pin,&wall],[&to_pin,&to_wall],BALL,&[],&[])).sum()
+}
+
+/// **A crease that closes on itself, its ball's contact over other faces than its own**: the pin's
+/// foot, and the rim of a hole of its shape, held to the ball's sections. The ball was rolled on the
+/// crease's own faces run on past their edges, and the foot 1.7% too much, with nothing said.
+#[test]
+fn a_closed_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches() {
+    let body = housing();
+    for (op,out,shape) in [(Op::Union,1.,"foot"),(Op::Cut,-1.,"hole")] {
+        let pin = prism(&disc([PIN_AT[0],40.,PIN_AT[1]],[0.,1.,0.],PIN),0.,40.).unwrap();
+        let whole = named(combined(&body,&pin,op,0.).unwrap());
+        let piece = roll(&whole,[PIN_AT[0],B,PIN_AT[1]-PIN],BALL,tolerance(whole.size())).unwrap_or_else(|e| panic!("{shape}: {e}")).piece;
+        let rounded = combined(&whole,&piece,op,0.).unwrap_or_else(|e| panic!("{shape}: {e}"));
+        rounded.check(1e-6).unwrap();
+        let (got,want) = (out*(volume(&rounded)-volume(&whole)),left_round(out));
+        assert!((got-want).abs() < 1e-4*want,"{shape}: its round is {got}, the ball's sections {want}");
+    }
+}
+
+/// **A closed crease whose ball leaves the body is refused**, not rolled on a face's surface run on
+/// past its edge: a pin whose foot's ball would touch the wall below the housing's own foot, built
+/// on the wall run on down; and one whose side touches the wall's seam with the upright's round
+/// without crossing it, whose hole's rim came out 3% too small. The latter's neighbours a tenth to
+/// either side build. The foot, and a hole of the pin's shape.
+#[test]
+fn a_closed_foot_whose_ball_runs_off_the_body_is_refused() {
+    let body = housing();
+    for op in [Op::Union,Op::Cut] {
+        let round = |x: f64,z: f64,pin: f64,ball: f64| {
+            let pin_at = prism(&disc([x,40.,z],[0.,1.,0.],pin),0.,40.).unwrap();
+            let whole = named(combined(&body,&pin_at,op,0.).unwrap());
+            roll(&whole,[x,B,z-pin],ball,tolerance(whole.size()))
+        };
+        assert!(round(52.,12.,10.,3.).is_err());
+        assert!(round(A-R-9.,13.,9.,2.5).is_err());
+        for x in [A-R-9.1,A-R-8.9] { round(x,13.,9.,2.5).unwrap(); }
+    }
+}
+
+/// The area the ball leaves between the boss and what it rests on, `q` (off the boss's axis, along
+/// the wall), its centre at `c`: about the centre, from the crease round to `q`.
+fn section(c: [f64;2],q: f64) -> f64 {
+    let n = 20_000;
+    let (from,to) = ((-c[1]).atan2(-c[0]),(-c[1]).atan2(q-c[0]));
+    let span = (to-from).rem_euclid(2.*PI);
+    (0..n).map(|i| {
+        let a = from+span*(i as f64+0.5)/n as f64;
+        let (x,y) = (a.cos(),a.sin());
+        let (b,over) = (c[0]*x+c[1]*y,c[0]*c[0]+c[1]*c[1]-POST*POST);
+        let post = if b < 0. && b*b > over { -b-(b*b-over).sqrt() } else { f64::INFINITY };
+        let wall = if y < 0. { -c[1]/y } else { f64::INFINITY };
+        0.5*(post.min(wall).powi(2)-BALL*BALL)*span/n as f64
+    }).sum()
+}
+
+/// **A face that ends under the ball between a crease's two ends** is refused, not rolled over: a
+/// pocket in the wall beside the boss's foot, its near edge short of where the ball would touch the
+/// wall (14.28 off the boss's axis). The ball rests on that edge there, its section of area 0.696
+/// beside a pocket from 13.3, and the wall run on over the pocket gave 1.010: the foot came out as
+/// if the wall were whole. Over the wall and its rim alone (0), and with the contact round the
+/// corner (49.5). A pocket the ball stands clear of leaves the round what it was. Were one built, it
+/// would be less than the whole wall's by those sections' difference along the pocket, but for the
+/// millimetre and a half at each end in which the ball comes down off the pocket's ends.
+#[test]
+fn a_pocket_under_the_ball_between_its_creases_ends_is_refused() {
+    let body = housing();
+    let pocket = |near: f64,far: f64| {
+        let (a,z) = (near.min(far),near.max(far));
+        let c = [[a,B-3.],[z,B-3.],[z,B+5.],[a,B+5.]];
+        let line = |i: usize| ProfileEdge::Line {a:[c[i][0],c[i][1],6.],b:[c[(i+1)%4][0],c[(i+1)%4][1],6.]};
+        let plan = Profile {names:vec![],origin:[0.,0.,6.],normal:[0.,0.,1.],loops:vec![(0..4).map(line).collect()]};
+        combined(&body,&prism(&plan,0.,8.).unwrap(),Op::Cut,0.).unwrap()
+    };
+    let (edge,far) = (13.3,POST+BALL);
+    let on_wall = (far*far-BALL*BALL).sqrt();
+    let off = (far*far-BALL*BALL+edge*edge)/(2.*edge);
+    let areas = [section([on_wall,BALL],on_wall),section([off,(far*far-off*off).sqrt()],edge)];
+    assert!((areas[0]-1.0102).abs() < 1e-4 && (areas[1]-0.6955).abs() < 1e-4,"{areas:?}");
+    let most = left(0.,1.)-5.*(areas[0]-areas[1]);
+    for (x,side) in [(0.,1.),(49.5,-1.)] {
+        rounded_at(&pocket(x+side*14.4,x+side*21.),x,Op::Union);
+        let cut = pocket(x+side*edge,x+side*21.);
+        let post = prism(&disc([x,B,0.],[0.,0.,1.],POST),0.,H+10.).unwrap();
+        let whole = named(combined(&cut,&post,Op::Union,0.).unwrap());
+        match roll(&whole,[x,B-POST,H],BALL,tolerance(whole.size())) {
+            Err(e) => assert!(e.to_string().contains("can hold: `face"),"at {x}: {e}"),
+            Ok(rolled) => {
+                let got = volume(&combined(&whole,&rolled.piece,Op::Union,0.).unwrap())-volume(&whole);
+                panic!("at {x}: its round is {got}; at 0 the foot is {most} at most")
+            }
+        }
+    }
+}

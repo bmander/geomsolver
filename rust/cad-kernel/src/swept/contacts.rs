@@ -1354,19 +1354,27 @@ fn stretches(piece: &Piece,size: f64,carry: &crate::trajectory::Screw,surface: O
     let clear = |c: usize| (0..pts.len()).step_by(4).filter(|&j| along(j,c) > 0.05*length).map(|j| gap(inv[c],inv[j])).fold(f64::INFINITY,f64::min);
     let margin = 1e-3*size;
     let reach = 0.25*length/n as f64;
-    // (no cut within half a reach of where the piece's image turns back, or where the piece runs
-    // within a tenth of a radian of the motion's flow — a fold, or beside one: a stretch ending on
-    // the fold's path ends where its sheet's rates run together and the trim's pieces there do not
-    // close, the ring slid at 60°, its cut drawn onto the cusp, the clearest point of the swallowtail)
-    let tiny = 1e-9*size;
+    // (no cut within half a reach of a fold, or of where the piece runs within a tenth of a radian of
+    // the motion's flow, beside one: a stretch ending on the fold's path ends where its sheet's rates
+    // run together and the trim's pieces there do not close, the ring slid at 60°, its cut drawn onto
+    // the cusp, the clearest point of the swallowtail. The flow's tenth is a clearance, no reading of
+    // a fold: with the folds alone kept off, the ring pushed at 58° is refused)
     let twist = carry.twist();
     let with_flow = |i: usize| {
         let (t,v) = (crate::util::space::sub(pts[i+1],pts[i]),twist.velocity(pts[i]));
         norm_of(crate::util::space::cross(t,v)) < 0.1*norm_of(t)*norm_of(v)
     };
-    let folds: Vec<usize> = (1..pts.len()-1)
-        .filter(|&i| turns_back(diff(inv[i],inv[i-1]),diff(inv[i+1],inv[i]),tiny) || with_flow(i-1) || with_flow(i)).collect();
-    let off_folds: Vec<bool> = (0..pts.len()).map(|j| folds.iter().all(|&f| along(j,f) > 0.5*reach)).collect();
+    let mut folds: Vec<f64> = match surface {
+        Some(s) => piece_folds(piece,s,&twist).into_iter().map(|(k,w)| at[k]+w*(at[k+1]-at[k])).collect(),
+        // (a sharp edge's, whose normals turn through its fan in no length: where its sheet's two
+        // rates run together, its image turning back)
+        None => (1..pts.len()-1).filter(|&i| turns_back(diff(inv[i],inv[i-1]),diff(inv[i+1],inv[i]),1e-9*size)).map(|i| at[i]).collect(),
+    };
+    folds.extend((1..pts.len()-1).filter(|&i| with_flow(i-1) || with_flow(i)).map(|i| at[i]));
+    let off_folds: Vec<bool> = at.iter().map(|&x| folds.iter().all(|&f| {
+        let d = (x-f).abs();
+        (if piece.closed { d.min(length-d) } else { d }) > 0.5*reach
+    })).collect();
     let mut cuts: Vec<usize> = (0..=n).map(|k| at.partition_point(|&x| x < length*k as f64/n as f64).min(pts.len()-1)).collect();
     let (first,last) = (0,cuts.len()-1);
     for k in 0..cuts.len() {
@@ -1414,8 +1422,8 @@ fn stretches(piece: &Piece,size: f64,carry: &crate::trajectory::Screw,surface: O
 /// the tool's own through where its sheets leave it near the cusp: on the tool posed at an end of the
 /// roll the seam crosses a sheet's rim, the leaves' crossing path and their meetings with the face
 /// there, every corner of the pieces a tangency (the twist drill's steep flute wheel, drawn in the
-/// plane where it grinds). So the contact is read on every face of revolution, and where it folds —
-/// its image in the motion's invariants turning back — the folds' angles about the axis are taken
+/// plane where it grinds). So the contact is read on every face of revolution, and where it folds
+/// (`piece_folds`) the folds' angles about the axis are taken
 /// from the seam's, and where the seam stands within a tenth of a radian of one the tool is turned to
 /// put it in the middle of the widest gap between them (unless it stands a quarter of that gap clear). A contact running all round the axis leaves
 /// no gap clear of it, and need not: a seam across a sheet clear of its folds is an edge like any
@@ -1442,19 +1450,15 @@ fn seated(tool: &Brep,screw: &crate::trajectory::Screw,contacts: &[Contact],tol:
     if tool.faces().iter().any(|f| matches!(&f.surface,Surface::Plane(fr) if norm_of(cross(fr.z,a.z)) > 1e-9)) { return None }
     if matches!(&tool.faces()[..],[f] if matches!(f.surface,Surface::Sphere(..))) { return None }
     let (x,y) = (a.x,cross(a.z,a.x));
-    let (pitch,tiny) = (rise(screw),1e-9*tool.size());
-    // the folds: where a piece's image in the invariants turns back
+    // the folds' angles about the axis
     let mut angles: Vec<f64> = Vec::new();
     for (fi,contact) in contacts.iter().enumerate() {
         if matches!(tool.faces()[fi].surface,Surface::Plane(_)) { continue }
         let Contact::Pieces(pieces) = contact else { continue };
         for q in pieces {
-            let inv: Vec<[f64;2]> = q.points.iter().map(|&p| invariants(screw,p)).collect();
-            for i in 1..inv.len().saturating_sub(1) {
-                if turns_back(step(pitch,inv[i],inv[i-1]),step(pitch,inv[i+1],inv[i]),tiny) {
-                    let d = sub(q.points[i],a.o);
-                    angles.push(dot(d,y).atan2(dot(d,x)).rem_euclid(tau));
-                }
+            for (k,w) in piece_folds(q,&tool.faces()[fi].surface,&screw.twist()) {
+                let d = sub(crate::util::space::lerp(q.points[k],q.points[k+1],w),a.o);
+                angles.push(dot(d,y).atan2(dot(d,x)).rem_euclid(tau));
             }
         }
     }
@@ -1472,7 +1476,7 @@ fn seated(tool: &Brep,screw: &crate::trajectory::Screw,contacts: &[Contact],tol:
 
 /// **A piece's swallowtails' double points** (`stretches`, #880 T1e): the piece with each double
 /// point's two points put in it, and their indices there. Seeded where two chords of the piece's
-/// image in the carry's invariants cross with a fold between (the image turning back), and settled
+/// image in the carry's invariants cross with a fold between (`piece_folds`), and settled
 /// by Newton's method on the four equations of a double point — each of two points of the face on
 /// the contact (`Surface::normal_velocity`, nought), the two with one image — from the chords' two
 /// points; kept where it settles to the rounding, its two points apart by more than a millionth of
@@ -1495,9 +1499,9 @@ fn double_points(piece: &Piece,surface: &Surface,carry: &crate::trajectory::Scre
         inv.push(if k == 0 { x } else { let d = wrapped(x,inv[k-1]); [inv[k-1][0]+d[0],inv[k-1][1]+d[1]] });
     }
     let diff = |x: [f64;2],y: [f64;2]| [x[0]-y[0],x[1]-y[1]];
-    // the folds: where the image turns back
-    let tiny = 1e-9*size;
-    let folds: Vec<usize> = (1..pts.len()-1).filter(|&i| turns_back(diff(inv[i],inv[i-1]),diff(inv[i+1],inv[i]),tiny)).collect();
+    // the folds, each at the point of the piece nearest it
+    let mut folds: Vec<usize> = piece_folds(piece,surface,&twist).into_iter().map(|(k,w)| if w < 0.5 { k } else { k+1 }).collect();
+    folds.dedup();
     if folds.len() < 2 { return (piece.clone(),Vec::new()) }
     // the four equations at (u₁, v₁, u₂, v₂)
     let eqs = |x: [f64;4]| -> Option<[f64;4]> {
@@ -1604,6 +1608,27 @@ fn step(rise: Option<f64>,x: [f64;2],y: [f64;2]) -> [f64;2] {
     let mut d = [x[0]-y[0],x[1]-y[1]];
     if let Some(p) = rise { d[1] = (d[1]+0.5*p).rem_euclid(p)-0.5*p }
     d
+}
+
+/// **Where a piece of a constant twist's contact on `surface` folds** (#1119): each root of `F″`
+/// (`smooth::second_rate`) along it, where the motion runs along the contact and the sheet it sweeps
+/// turns back on itself — the chord of the piece it is in and how far along that, in order. The sign
+/// read at the piece's points, one within the rounding of nought passed over (`F″` nought all along
+/// is no fold's), and the root between two that differ found on the chord's parameters.
+pub fn piece_folds(piece: &Piece,surface: &Surface,twist: &Twist) -> Vec<(usize,f64)> {
+    let still = Twist {omega:[0.;3],v0:[0.;3]};
+    let read = |uv: Uv| super::smooth::second_rate(surface,uv,twist,&still);
+    let signed: Vec<(usize,f64)> = piece.uv.iter().enumerate().filter_map(|(i,&uv)| {
+        let (f,terms) = read(uv)?;
+        (f.abs() > super::smooth::FOLD_ROUNDING*terms).then_some((i,f))
+    }).collect();
+    signed.windows(2).filter(|w| (w[0].1 < 0.) != (w[1].1 < 0.)).map(|w| {
+        let [(i,a),(j,b)] = [w[0],w[1]];
+        if j > i+1 { return ((i+j)/2,0.) }
+        let (p,q) = (piece.uv[i],piece.uv[j]);
+        let at = |x: f64| read([p[0]+(q[0]-p[0])*x,p[1]+(q[1]-p[1])*x]).map(|r| r.0);
+        (i,crate::util::roots::bracketed_root(&at,0.,a,1.,b,1e-9))
+    }).collect()
 }
 
 /// Whether an image turns back at a point, the step into it `a` and out of it `b`, each past `tiny`.
