@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A corner of one solid on a plane it shares with the other is one corner
+  with the other's there, and the edge between two such is one edge, however
+  far within the plane's own reach they were measured apart: a groove's wall
+  along the flat a pocket was cut by was refused where the pocket's corner
+  stood a micrometre and a half off it.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
