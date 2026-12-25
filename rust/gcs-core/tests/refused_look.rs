@@ -5,7 +5,8 @@
 //! it reads a sweep, so the searches follow the facets drawn; a field read in closed form is read
 //! exactly, as ever.  And the refusal is known before the refinement starts, so it is said first
 //! (`Sketch::field_meshed_ahead`).
-use gcs_core::solid::{ApproximationPolicy, DrawnFrom, FieldMesher, MaterialField, Query, Resolution, Source, Want};
+use gcs_core::space;
+use gcs_core::solid::{crease, ApproximationPolicy, DrawnFrom, FieldMesher, MaterialField, Query, Resolution, Source, Want};
 
 use crate::common::{ent, text::solved};
 
@@ -259,12 +260,12 @@ fn round_across_a_round(x: f64, r: f64, wall: bool, word: &str) -> String {
 
 /// **A refused round leaves its body's picture** (#961): the hole at 20 and the boss by the wall at
 /// 10 are refused, and each is drawn from its field; the others were refused, are built since, and
-/// have fields to mesh all the same.  Each is meshed to a closed surface, and none was: two feature
-/// curves met where neither ended, or one ran over itself, and what could not be protected apart
-/// was not drawn at all.  A hole's floor met by two edges down its wall; a rim met twice by one
-/// crease, the second time cut where the first had left it (a chord across the hole); a boss's foot
-/// whose crease came round to where it began past a corner; a wall's edges running on down the
-/// plate's side flush with it.
+/// have fields to mesh all the same.  Each is meshed to a closed surface lying on its field, and
+/// none was: two feature curves met where neither ended, or one ran over itself, and what could not
+/// be protected apart was not drawn at all.  A hole's floor met by two edges down its wall; a rim
+/// met twice by one crease, the second time cut where the first had left it (a chord across the
+/// hole); a boss's foot whose crease came round to where it began past a corner; a wall's edges
+/// running on down the plate's side flush with it.
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, five bodies meshed from fields that search: make test-slow")]
 fn a_refused_rounds_body_is_drawn_where_its_edges_cross() {
@@ -280,11 +281,74 @@ fn a_refused_rounds_body_is_drawn_where_its_edges_cross() {
         }
         assert!(edges.iter().all(|(&(a, b), &n)| n == 1 && edges.get(&(b, a)) == Some(&1)), "{what}: not closed");
         let field = MaterialField::read(&e.sketch, i, 1e-10).unwrap();
-        // nine vertices in ten, not each: a few stand off the field, up to 0.3 here and 0.08 at a
-        // hole at 18, which was always drawn, where the mesher's reading of it (`cached`) is off it
-        let read: Vec<f64> = surface.vertices.iter().step_by(surface.vertices.len() / 200 + 1)
-            .map(|&v| field.query(v, &mut Query::at(v)).value.abs()).collect();
-        let on = read.iter().filter(|&&off| off < 0.01).count();
-        assert!(10 * on > 9 * read.len(), "{what}: {on} of {} vertices on the surface", read.len());
+        // the facets' own distance from the surface is a two-thousandth of the body's box, 0.044
+        for &v in surface.vertices.iter().step_by(surface.vertices.len() / 200 + 1) {
+            let off = field.query(v, &mut Query::at(v)).value.abs();
+            assert!(off < 0.05, "{what}: {v:?} is {off} off the surface");
+        }
     }
+}
+
+/// **A cell is read coarse only where its faces' centres read right too** (#961): round the mouth of
+/// a hole, or the foot of a boss, whose round runs on over another, read at the resolution a
+/// preview meshes at, nothing is off the exact field by half a finest cell.  Only the cell's own
+/// centre was tested, and a cell the round's edge crosses was let through 0.17 off beside others
+/// split, the reading jumping between them.
+#[test]
+fn a_round_read_from_its_distance_field_is_near_it_all_round() {
+    let resolution = Resolution { finest: 0.218, coarsest: 2.18, tolerance: 0.00436 };
+    for (x, r, wall, word) in [(18., 8., false, "cut"), (20., 8., false, "cut"), (10., 6., true, "union")] {
+        let e = solved(&round_across_a_round(x, r, wall, word));
+        let field = MaterialField::read(&e.sketch, ent(&e, "part").i(), 1e-10).unwrap();
+        let mut worst = (0.0f64, [0.; 3]);
+        for i in 0..360 * 12 {
+            // on the quarter circle the round of 2 has where the plate is flat, and beside the
+            // round where it is not
+            let turn = ((i / 12) as f64 + 0.3).to_radians();
+            let u = ((i % 12) as f64 + 0.5) / 12. * std::f64::consts::FRAC_PI_2;
+            let out = r + 2. - 2. * u.cos();
+            let z = if word == "cut" { 18. + 2. * u.sin() } else { 22. - 2. * u.sin() };
+            let p = [x + out * turn.cos(), out * turn.sin(), z];
+            let (cached, exact) = read(&field, p, resolution);
+            if (cached - exact).abs() > worst.0 { worst = ((cached - exact).abs(), p); }
+        }
+        assert!(worst.0 < 0.5 * resolution.finest, "{word} at {x}: {} off at {:?}", worst.0, worst.1);
+    }
+}
+
+/// **A crease that comes to nothing is not walked back** (#961): the edge of the round at the foot
+/// of the boss by the wall goes up the boss's side and is all but tangent to it at the top.  The
+/// steps shrink there, so more of the path than the last few is near: that was taken for a loop
+/// come back to, and the curve jumped back over itself, which cannot be protected.  Followed from
+/// three places on it, each step goes on from the last.
+#[test]
+fn a_crease_that_comes_to_nothing_is_not_walked_back() {
+    let e = solved(&round_across_a_round(10., 6., true, "union"));
+    let field = MaterialField::read(&e.sketch, ent(&e, "part").i(), 1e-10).unwrap();
+    let options = crease::CreaseOptions { step: 1.13, tolerance: 1e-7, time_gap: 0.1, centre: [0., 0., 25.],
+        radius: 60., max_points: 2000 };
+    let mut reached = 0;
+    for p in [[17.2736, -4.8250, 20.5469], [15.9228, -3.9289, 20.6060], [15.2889, -3.5088, 21.2982]] {
+        // the two operands that meet there, as the points about it read them
+        let mut ops = Vec::new();
+        for d in lattice([-0.2; 3], [0.2; 3], 6) {
+            let q = std::array::from_fn(|k| p[k] + d[k]);
+            if let Some(o) = field.query(q, &mut Query::at(q)).operand {
+                if !ops.contains(&o) { ops.push(o); }
+            }
+        }
+        for (i, &a) in ops.iter().enumerate() {
+            for &b in &ops[i + 1..] {
+                for c in crease::creases(&field, &[(p, [a, b])], &options) {
+                    // up to where it comes to nothing
+                    if c.points.iter().any(|x| x[2] > 22.4 && x[0] < 15.01) { reached += 1; }
+                    for w in c.points.windows(3) {
+                        let (d, e) = (space::sub(w[1], w[0]), space::sub(w[2], w[1]));
+                        assert!(space::dot(d, e) > 0., "{:?} at {:?}, on a crease ending {:?}", w[2], w[1], c.ends);
+                    }
+                }
+            }
+        }
+    }
+    assert!(reached >= 1, "no crease followed to its end");
 }
