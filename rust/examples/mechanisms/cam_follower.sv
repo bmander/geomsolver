@@ -3,10 +3,9 @@
 //
 // The follower slides on its line, its roller pressed on the cam; the cam turns at a steady
 // rate `t`.  What the follower must do is stated as one law of `t`, a rise of `h` and a fall
-// on the simple harmonic law, `180deg * (1 - cos(t))`: its slide carries it `h` out in a whole
-// turn of its value, so the value `360deg` is the whole lift.  The cam is not drawn: it is cut
-// from the law, the envelope of the roller as the follower rises and falls by it, seen from the
-// turning cam (`generation/heart_cam.sv` and its neighbours do the same).
+// on the simple harmonic law, `h * (1 - cos(t)) / 2`, the value of its slide.  The cam is not
+// drawn: it is cut from the law, the envelope of the roller as the follower rises and falls by it,
+// seen from the turning cam (`generation/heart_cam.sv` and its neighbours do the same).
 //
 // What is drawn in the follower's frame stands where the law puts it at the instant the drawing
 // stands at, so `riding`, the roller's centre drawn in the follower, and `pin`, a point of the
@@ -41,8 +40,8 @@ cam := frame
 cam spins(1) o
 fix(value == t) cam                     // the cam turns with `t`
 follower := frame
-follower slides(h) path                 // the value `360deg` is the whole lift
-fix(value == 180deg * (1 - cos(t))) follower   // out and back once a turn
+follower slides path                    // its value is how far it has slid
+fix(value == h * (1 - cos(t)) / 2) follower    // out and back once a turn
 
 // the roller where the turn starts, at the bottom of its stroke, and a pin on the cam
 in std.front {
