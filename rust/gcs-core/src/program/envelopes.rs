@@ -47,10 +47,11 @@ pub(super) fn held_envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut Sour
         // the frame it is generated under, seen from the one named — or, `under:` left out,
         // what its source rides on (#383)
         let tool = operand(0).and_then(|r| ridden(sk, res, &decls, r));
-        let motion = super::motions::reading_of(sk, res, tool, operand(1), d.seen_from.as_ref(),
-            super::motions::declared_of(d))
+        let seen = super::motions::seen(sk, res, d);
+        let motion = seen.clone().and_then(|seen| super::motions::reading_of(sk, res, tool,
+            operand(1), seen, super::motions::declared_of(d)))
             .ok().map(|m| EntRef::new(EntKind::Motion, m));
-        let rides = super::generated::observer_path(sk, res, d);
+        let rides = seen.ok().and_then(|s| super::generated::observer_path(sk, res, s));
         // a declaration that would not be built after the solve either is left to say so there —
         // its name, until then, naming nothing a relation could hold to
         let (Some(motion),Some(source),Ok(roll)) = (motion,operand(0),roll(sk,d)) else {
@@ -131,22 +132,25 @@ pub(super) fn held_meshings(sk: &mut Sketch, res: &mut Resolver, map: &mut Sourc
         let built = (|| -> Result<MeshingE,String> {
             let flanks = [flank(sk,0)?,flank(sk,1)?];
             // each flank read on its own frames where `under:` is left out (#383)
+            let seen = super::motions::seen(sk, res, d)?;
+            let over = super::motions::declared_of(d);
             let m = match operand(2) {
-                Ok(u) => super::motions::reading(sk, res, u, d.seen_from.as_ref(), None),
+                Ok(u) => super::motions::reading(sk, res, u, seen, over),
                 Err(_) => {
                     let rode = |sk: &Sketch, i: usize| match &flanks[i] {
                         Flank::Envelope(k) => Some(EntRef::new(EntKind::Envelope, *k as usize)),
                         _ => ridden(sk, res, &decls, operand(i).ok()?),
                     };
                     match (rode(sk, 0), rode(sk, 1)) {
-                        (Some(a), Some(b)) => super::motions::meshing(sk, res, a, b,
-                                                                       d.seen_from.as_ref()),
+                        (Some(a), Some(b)) => super::motions::meshing(sk, res, a, b, seen, over),
                         _ => Err("a meshing names the frame its flanks turn under, `under:`"
                             .into()),
                     }
                 }
-            }.map(|m| EntRef::new(EntKind::Motion, m))
-                .map_err(|why| format!("a meshing turns its flanks `under:` the second's frame \
+            }.and_then(|m| match super::motions::followed_in(sk, m) {
+                Some((f, over)) => Err(crate::motion::unread_march(&f, &over)),
+                None => Ok(EntRef::new(EntKind::Motion, m)),
+            }).map_err(|why| format!("a meshing turns its flanks `under:` the second's frame \
                     `seen_from:` the first's: {why}"))?;
             let ease = match d.angular_span.as_ref().and_then(|s| s.ease.as_deref()) {
                 Some(e) => {
@@ -384,8 +388,8 @@ pub(super) fn envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap
                     }
                     _ => None,
                 };
-                super::motions::reading_of(sk, res, tool, under, d.seen_from.as_ref(),
-                    super::motions::declared_of(d)).map(|m| m as u32)
+                super::motions::seen(sk, res, d).and_then(|seen| super::motions::reading_of(sk,
+                    res, tool, under, seen, super::motions::declared_of(d))).map(|m| m as u32)
             }
         };
         let operand = |i: usize, kind: EntKind| -> Result<u32,String> {
@@ -423,7 +427,8 @@ pub(super) fn envelopes(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap
                 map.bind(&value.name,e,d.name.named());
                 map.record(st,Made::Ent(e));
                 sk.envelopes.push(value);
-                let rides = super::generated::observer_path(sk, res, d);
+                let rides = super::motions::seen(sk, res, d).ok()
+                    .and_then(|s| super::generated::observer_path(sk, res, s));
                 super::generated::ride_on(sk, res, d, rides);
             }
             Err(message) => {

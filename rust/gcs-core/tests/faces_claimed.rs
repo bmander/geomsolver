@@ -94,3 +94,16 @@ fn what_a_claim_over_faces_is_not() {
         one(&src, code, &[words]);
     }
 }
+
+/// A path that names no face would hold of none, so it is said, in a claim and in a set, and no
+/// verdict given.
+#[test]
+fn a_path_that_names_no_face_is_said() {
+    for more in ["claim every b in part.dril.faces: radius(b) >= 3mm",
+                 "odd := { a | a in part.faces; every b in part.dril.faces: b == a }"] {
+        one(&format!("{more}\n"), "W116",
+            &["`part.dril` names no face of `part`", "they are named by"]);
+        let (_, e, _) = read(DRAWN, &format!("{more}\n"));
+        assert!(e.face_claims.is_empty(), "{more}");
+    }
+}

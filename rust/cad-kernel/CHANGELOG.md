@@ -30,11 +30,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   strips between a face's edges and the chords they are sampled by, and a
   gap no two solids' faces are nearer than is proved from it
   (`apart::faces_gap`, not yet on the public surface).
-- A sweep whose envelope passes the blank a second time in a thin patch is
-  refused, however fast the patch's contacts run through the roll: it was
-  built without what lies past the patch. Where those contacts are the first
-  patch's, run on past an edge of the sheet that dips into the blank, the
-  sheet is laid wider and holds them.
+- A point near an edge that bends one way and then the other is placed on
+  its right side: a bar sawn aslant read points up to 0.03 of its radius
+  inside it as outside, and a ball smaller than that, standing there, was
+  left out of a cut or counted over in a union, with no refusal. So in every
+  release before this one.
 - A STEP file's edge along a closed spline whose vertices stand either side
   of the point the spline closes at, or both a hair before it, is read as
   the stretch through that point: it was refused as running against its
@@ -48,6 +48,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool swept in its own plane cuts the same region wherever it stands: a
   gear with slight undercut, 40 mm from the world's origin, was refused as
   folding back on itself, where at the origin it was built.
+- A sweep whose envelope passes the blank a second time in a thin patch is
+  refused, however fast the patch's contacts run through the roll: it was
+  built without what lies past the patch. Where those contacts are the first
+  patch's, run on past an edge of the sheet that dips into the blank, the
+  sheet is laid wider and holds them.
 
 ## [0.43.0] - 2026-12-25
 
@@ -397,11 +402,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A ball rolls against a lip's line past the lip's end only from there to the
   end of the run: elsewhere the line crossed a run far from the edge, and the
   round there was built up to a quarter too small, in silence, or refused.
-- A point near an edge that bends one way and then the other is placed on
-  its right side: a bar sawn aslant read points up to 0.03 of its radius
-  inside it as outside, and a ball smaller than that, standing there, was
-  left out of a cut or counted over in a union, with no refusal. So in every
-  release before this one.
 
 ## [0.42.2] - 2026-12-22
 
