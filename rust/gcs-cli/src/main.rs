@@ -132,7 +132,8 @@ diagnosed, and the report says where it stands.
                         a name
     --kernel NAME       rust (default) or occt: which kernel builds a solid's STEP and STL (rust,
                         the core's own B-rep, a swept body of the generating class included;
-                        occt, where the build has it, kept as the oracle)
+                        occt, where the build has it, kept as the oracle: static solids alone,
+                        a body with swept cuts refused)
     --verify-step HOW   light (default): the written file parsed and checked against the solid,
                         its topology, surfaces and their numbers; full: that, and read back by
                         the kernel, repaired as a reader would, checked and measured
@@ -169,15 +170,18 @@ diagnosed, and the report says where it stands.
                         -std.front@-2), PLANE±LENGTH (or +-) keeps a slab that thick either side
                         (y=-12.5mm±5mm)
     --drawing PATH      the drawing whose `fill` rules colour the parts (#677) that
-                        --step-assembly writes and --png draws; unasked, the .svd beside the
-                        document with its stem (bot.svd beside bot.sv) where there is one.  A part
-                        no rule colours keeps its palette colour
+                        --step-assembly and --step write and --png draws; unasked, the .svd
+                        beside the document with its stem (bot.svd beside bot.sv) where there is
+                        one.  A part no rule colours keeps its palette colour, but in --step,
+                        which writes one part and then no colour (nor does --kernel occt)
     --solid NAME        which solid to export; defaults to the only Boolean root
     --tolerance [LENGTH] export for fabrication: the native STEP/STL within LENGTH of the exact
                         surface (default 0.01mm; a bare number is in the document's unit, and
                         mm, um, cm, m, in and thou name their own); a swept body's sheets are
                         refined into it, the STL meshed within it, and --measure judges by it.
-                        Without it the native export keeps its gross bars (no fabrication claim)
+                        Without it a body with swept cuts is held to 0.01mm all the same, its
+                        STEP's curves as near as the kernel fits them; the surfaces of any other
+                        are exact, and its STL is meshed within 0.01mm
     --measure PATH      measure an exported STEP or STL against the solid's exact surface: the
                         solid this run wrote it from, else the one --solid gives before every
                         output (repeatable; STEP requires a native OCCT build)
@@ -1328,25 +1332,26 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     let exports: Vec<&Output> = opts.outputs.iter()
         .filter(|o| matches!(o.writes, Writes::Export { .. } | Writes::Assembly(_))).collect();
     let seen = (opts.pictured() && !exports.is_empty()).then(|| sk.clone());
-    // each part's colour, the drawing's or the palette's, where an output carries it (#677)
-    let coloured = opts.pictured() || exports.iter().any(|o| matches!(o.writes, Writes::Assembly(_)));
-    let colours = if !coloured { Default::default() } else {
-        match part_colours(&sk, &e, s, opts) {
-            Ok(c) => c,
-            Err(message) => {
-                eprintln!("solventc: {message}");
-                code = 1;
-                gcs_core::colours::palette(&sk)
-            }
-        }
+    // each part's colour where an output carries it (#677): the drawing's, and the palette's for
+    // the rest where parts are told apart; one solid's STEP takes the drawing's alone (#668)
+    let coloured = opts.pictured() || exports.iter()
+        .any(|o| matches!(o.writes, Writes::Assembly(_) | Writes::Export { step: Some(_), .. }));
+    let drawn = if !coloured { Default::default() } else {
+        drawn_colours(&sk, &e, s, opts).unwrap_or_else(|message| {
+            eprintln!("solventc: {message}");
+            code = 1;
+            Default::default()
+        })
     };
+    let mut colours = if coloured { gcs_core::colours::palette(&sk) } else { Default::default() };
+    colours.extend(&drawn);
     // what the drawing leaves free, read once for every export it refuses (#996)
     let free = gcs_core::program::Free::default();
     for o in exports {
         let written = match &o.writes {
             Writes::Assembly(path) => assembly(&sk, &mut e, s, opts, path, opts.solid(&o.own), &colours,
                                                seen.as_ref(), solved, &free),
-            _ => export(&sk, &mut e, s, opts, o, seen.as_ref(), solved, &free),
+            _ => export(&sk, &mut e, s, opts, o, &drawn, seen.as_ref(), solved, &free),
         };
         if !written {
             code = 1;
@@ -1533,8 +1538,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
 /// all of it was.  `seen`, where the run draws pictures, is the sketch they read, given what it
 /// built.
 #[allow(clippy::too_many_arguments)]
-fn export(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, o: &Output, seen: Option<&Sketch>,
-          solved: bool, free: &gcs_core::program::Free) -> bool {
+#[allow(clippy::too_many_arguments)]
+fn export(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, o: &Output,
+          drawn: &std::collections::BTreeMap<usize, [u8; 3]>, seen: Option<&Sketch>, solved: bool,
+          free: &gcs_core::program::Free) -> bool {
     let Writes::Export { stl, step } = &o.writes else { return true };
     let (mut stl, mut step, solid) = (stl.clone(), step.clone(), opts.solid(&o.own));
     let mut ok = true;
@@ -1547,17 +1554,16 @@ fn export(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, o: &Output, 
     // nothing is written, so an earlier output stays as it was. The class is what the native
     // boundary construction needs; the core's field refinement (`--stl-backend refine`) needs
     // only the field, and is gated by the field-agreement probe instead.
-    // A native export admits the body itself, beside the first of its construction.
+    // OCCT builds no swept cut, so one asked of it is refused by `cad::export` without being read.
     // The faceted STL (`--stl-backend mesh`) is the solid's evaluation, its field's mesh where the
     // field is its boundary: no class is asked of it, and an exact output refused names it where
     // it writes the solid (#904 A15).
     let exact_stl = stl.is_some() && native_stl && !opts.refine;
-    let native = cfg!(feature="occt") && !cad::rust_kernel() && (step.is_some() || exact_stl);
     let mut body = None;
     if (step.is_some() || exact_stl) && solved {
         if let Ok(i) = pick_solid(sk,solid) {
             let mut b = cad::Body::read(sk,i);
-            if b.swept() && !native {
+            if b.swept() && cad::rust_kernel() {
                 if let Err(refusal) = b.admit(sk) {
                     refused(s,sk,e,i,refusal,free);
                     if exact_stl { say_field_read(sk,i); }
@@ -1598,7 +1604,8 @@ fn export(sk: &Sketch, e: &mut Elaborated, s: &Source, opts: &Opts, o: &Output, 
                 let body = body.take().filter(|b| b.index == i).unwrap_or_else(|| cad::Body::read(sk,i));
                 match tolerance(sk,opts) {
                     Err(message) => { eprintln!("solventc: {message}"); ok = false; }
-                    Ok(t) => if let Err(refusal) = cad::export(sk,&body,step.as_deref(),stl.as_deref().filter(|_| native_stl),t,seen) {
+                    Ok(t) => if let Err(refusal) = cad::export(sk,&body,step.as_deref(),stl.as_deref().filter(|_| native_stl),
+                        drawn.get(&i).map(|&c| gcs_core::colours::unit(c)),t,seen) {
                         // refused admission, nothing is written (the mesh backend's STL included)
                         if refusal.stage == cad::Stage::Admission { stl = None; }
                         refused(s,sk,e,i,refusal,free);
@@ -2121,30 +2128,27 @@ fn flat(sk: &Sketch, opts: &Opts, dir: &str, solid: Option<&str>, solved: bool)
     Ok((cut, whole))
 }
 
-/// **Each object's colour** (#677): the drawing's `fill` where `--drawing` names a `.svd`, or
-/// unasked one stands beside the document with its stem (`bot.svd` beside `bot.sv`), and the
-/// palette's for every part it leaves (`colours::parts`).  The drawing's `model` imports and
+/// **The colour the drawing gives each object** (#677): its `fill` where `--drawing` names a
+/// `.svd`, or unasked one stands beside the document with its stem (`bot.svd` beside `bot.sv`);
+/// a part it leaves is not in it (`colours::palette` colours those).  The drawing's `model` imports and
 /// `use`s are read relative to it; it colours the document where one of its models is this file.
-/// Refused, with the palette's colours left to the caller, where the drawing does not read.
-fn part_colours(sk: &Sketch, e: &Elaborated, s: &Source, opts: &Opts)
+/// Refused where the drawing does not read.
+fn drawn_colours(sk: &Sketch, e: &Elaborated, s: &Source, opts: &Opts)
     -> Result<std::collections::BTreeMap<usize, [u8; 3]>, String> {
     let beside = std::path::Path::new(&s.name).with_extension("svd");
     let path = match &opts.drawing {
         Some(p) => p.clone(),
         None if s.name.ends_with(".sv") && beside.is_file() => beside.to_string_lossy().into_owned(),
-        None => return Ok(gcs_core::colours::palette(sk)),
+        None => return Ok(Default::default()),
     };
     let text = std::fs::read_to_string(&path).map_err(|err| format!("--drawing {path}: {err}"))?;
     let model = canonical(std::path::Path::new(&s.name)).unwrap_or_else(|| s.name.clone());
     let names = gcs_core::drawing::Model { sketch: sk, names: &e.map };
-    let drawn = gcs_core::drawing::colours(&text, &path, &model, names, &mut load_beside)
+    gcs_core::drawing::colours(&text, &path, &model, names, &mut load_beside)
         .map_err(|err| {
             let (line, col) = line_col(&text, err.span.lo);
             format!("{path}:{line}:{col}: {}", err.message)
-        })?;
-    let mut colours = gcs_core::colours::palette(sk);
-    colours.extend(drawn);
-    Ok(colours)
+        })
 }
 
 /// A file a drawing reads (a `model`, a `use`), `path` relative to the file `from` that names it:

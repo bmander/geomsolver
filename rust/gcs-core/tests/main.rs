@@ -224,6 +224,7 @@ mod modules;
 mod module_search;
 mod motions;
 mod names;
+mod native_sweeps;
 mod nominal_clearance;
 mod notation;
 mod number_functions;
