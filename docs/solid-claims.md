@@ -61,6 +61,9 @@ The structured evidence includes:
   `b`), a world point on each (`atA`, `atB`), and `deepest`, true where the two
   overlap and both points are the centre of the deepest ball in their common
   material.  The text says it under a claim refuted or undecided.
+- `readFinerTo`, on a valid pose whose clearance the faceting left undecided: how
+  far what was read again finer may stand from the two surfaces, together; or
+  `notReadFiner`, why it could not be. A pose the faceting decides has neither.
 - `coverage`: sweep parameter, dimension, user units, endpoints, uniform inclusive
   sampling method and attempted count.
 - `validSamples`, `counterexample` (a complete pose or `null`), and

@@ -1,7 +1,8 @@
 //! **The verification corpus** (#510 P8): the analytic cases every analysis of #510 is held to,
 //! each a Solvent document in `rust/examples/analysis/` — a cantilever, Euler's column, Lamé's
 //! thick cylinder, Kirsch's plate with a hole, a simply supported plate's modes, NAFEMS LE1 and
-//! FV32, and as frames (#510 S0) the cantilever, the column and a beam built in at both ends.
+//! FV32, and as frames (#510 S0) the cantilever, the column, a beam built in at both ends and
+//! NAFEMS FV2's double cross.
 //! Each states its answer as the claims of a scenario, a bracket about the reference.  The gate here holds each document to what it says it is: it solves to no freedom, its body is
 //! the size its numbers say, and every bracket it claims is the closed form of its own drawing —
 //! read off the solved solid, its material and its scenario, not off its text — at the tolerance
@@ -66,7 +67,7 @@ macro_rules! case {
     };
 }
 
-pub const CASES: [Case; 11] = [
+pub const CASES: [Case; 12] = [
     case!(cantilever, "beam", Solid, (6.0, 0)),
     case!(column, "strut", Solid, (4.0, 0)),
     case!(lame, "tube", Solid, (3.0, 72)),
@@ -78,6 +79,7 @@ pub const CASES: [Case; 11] = [
     case!(cantilever_frame, "arm", Frame, (0.0, 0)),
     case!(column_frame, "strut", Frame, (0.0, 0)),
     case!(clamped_frame, "girder", Frame, (0.0, 0)),
+    case!(nafems_fv2, "cross", Frame, (0.0, 0)),
 ];
 
 /// The case named `name`.
@@ -407,6 +409,44 @@ fn clamped_frame(case: &Case, e: &Elaborated) -> Vec<Answer> {
         answer("weight", Output::Safety, None, yields * sz * 12.0 / (q * l * l), about(0.03),
                EXACT),
     ]
+}
+
+/// The benchmark's published frequencies, held to its own drawing: eight arms as long as it says,
+/// evenly about the middle they share, their section and material its own.
+fn nafems_fv2(case: &Case, e: &Elaborated) -> Vec<Answer> {
+    use gcs_core::space::{dot, norm, sub};
+    let (l, w) = closed::FV2_ARM;
+    let (l, w) = (from_si(e, l, Dim::LENGTH), from_si(e, w, Dim::LENGTH));
+    let lines = &beam(case, e).lines;
+    assert_eq!(lines.len(), 8);
+    let arms: Vec<V> = lines.iter().map(|&k| {
+        let [a, b] = e.sketch.line_ends(k).map(|p| e.sketch.world_point(p));
+        assert!(norm(a) < 1e-9 * l, "from the middle: {a:?}");
+        sub(b, a)
+    }).collect();
+    for (k, a) in arms.iter().enumerate() {
+        assert!((norm(*a) - l).abs() < 1e-9 * l, "arm {k}");
+        let turn = dot(*a, arms[(k + 1) % 8]) / (l * l);
+        assert!((turn - (PI / 4.0).cos()).abs() < 1e-9, "arm {k} to the next");
+        assert!((0..k).all(|j| norm(sub(*a, arms[j])) > 0.7 * l), "arm {k} is its own");
+    }
+    for (p, want) in [(SectionProp::A, w * w), (SectionProp::Iz, w.powi(4) / 12.0)] {
+        assert!((section(case, e, p) - want).abs() < 1e-9 * want, "{p:?}");
+    }
+    for (p, want) in [(Property::E, 200e9), (Property::Rho, 8000.0)] {
+        let got = material(case, e).get(p).unwrap();
+        assert!((got - want).abs() < 1e-12 * want, "{p:?}: {got}");
+    }
+    (0..16).map(|k| answer("fv2_modes", Output::Mode, Some(k as u32 + 1), closed::FV2[k],
+                           about(0.01), EXACT)).collect()
+}
+
+/// The double cross's frequencies as a frame reads them, its arms stretching
+/// (`closed::double_cross`), off its solved drawing.
+pub fn double_cross(case: &Case, e: &Elaborated) -> [f64; 16] {
+    let [a, iz] = [SectionProp::A, SectionProp::Iz].map(|p| section(case, e, p));
+    let l = from_si(e, closed::FV2_ARM.0, Dim::LENGTH);
+    closed::double_cross(property(case, e, Property::E), iz, property(case, e, Property::Rho), a, l)
 }
 
 /// The solid's volume, in the document's lengths.

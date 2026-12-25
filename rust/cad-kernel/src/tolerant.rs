@@ -175,6 +175,10 @@ pub const ON_CURVE: f64 = 8.;
 /// A root met flatly is the crossing within this many tolerances of the surface along its edge.
 pub const FLAT: f64 = 16.;
 
+/// A piece every point of which reads on a face it was cut apart from is on the side of it the
+/// point standing farthest off it is, where that is at least this part of the tolerance.
+pub const SIDED: f64 = 0.1;
+
 /// The least sine of the angle two surfaces meet at that `on_meeting` widens its reach for: below
 /// it, a point near both is read no farther than at it.
 pub(crate) const LEAST_SINE: f64 = 1e-4;
@@ -236,13 +240,16 @@ pub(crate) fn onto_edge(c: &Curve,t: [f64;2],p: V,tol: Tol) -> Option<Onto> {
 /// **An edge onto an edge** (the fifth rule): the piece of `a` over its stretch `ta`, between the
 /// vertices `va`, is the piece of `b` over `tb` between the same vertices where the middle of `a`
 /// stands within `ON_CURVE tol` of `b`'s curve inside its stretch; and then whether they run the
-/// same way round — the same first vertex, or (closed) tangents agreeing there.
-pub(crate) fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],vb: [u32;2],tol: Tol) -> Option<bool> {
+/// same way round — the same first vertex, or (closed) tangents agreeing there. An edge known to lie
+/// off its own faces by more, `off` (the greater of the two's tolerances), reaches as far as that
+/// (#976): the plane a pocket was clipped by, met again by a groove's side on it, ran beside the
+/// clip's own edge 1.39e-6 off that plane, two edges between the same two vertices.
+pub(crate) fn same_edge(a: &Curve,ta: [f64;2],va: [u32;2],b: &Curve,tb: [f64;2],vb: [u32;2],off: f64,tol: Tol) -> Option<bool> {
     let ma = 0.5*(ta[0]+ta[1]);
     let mid = a.point(ma);
     let mut t = b.inverse(mid);
     if let Some(period) = b.period() { t = around(t,tb[0],period); }
-    if t < tb[0]-part::PARAM_SLACK || t > tb[1]+part::PARAM_SLACK || distance(b.point(t),mid) > tol.on_curve() { return None }
+    if t < tb[0]-part::PARAM_SLACK || t > tb[1]+part::PARAM_SLACK || distance(b.point(t),mid) > tol.on_curve().max(off+tol.length()) { return None }
     Some(if va[0] != va[1] { va[0] == vb[0] } else { dot(a.tangent(ma),b.tangent(t)) > 0. })
 }
 

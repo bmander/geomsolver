@@ -93,6 +93,8 @@ const QUIET = { pane: 0.03, frame: 0.2, axis: 0.3 };
 const LABEL_PX = { size: 11, pad: 3 };
 
 /** An object's edges in pixels: as inked, and selected or under the pointer. */
+/** The least radius a finding's ball is drawn at, in pixels. */
+const MARK_PX = 5;
 const EDGE_PX = { ink: 1.25, picked: 3.5, hover: 2.5 };
 
 /** How strongly a face is tinted in the ink of what is said of it: selected, its body selected,
@@ -257,6 +259,11 @@ export class Box3D {
    *  is picked or hovered changes, or the objects are re-cut. */
   private readonly litEdges = new THREE.Group();
   private litKey: string | null = null;
+  /** **Where a finding is** (`SketchView.mark`): a ball drawn over everything, so one deep inside
+   *  two bodies is seen — the depth two share, at the point it was read. */
+  private readonly marked = new THREE.Mesh(new THREE.SphereGeometry(1, 24, 16),
+    new THREE.MeshBasicMaterial({ color: COL.conflict, transparent: true, opacity: 0.75,
+                                  depthTest: false }));
   /** **The faces selected**, and what is under the pointer, tinted over their part's colour
    *  (`Placed.tint`): rebuilt when what is picked or hovered changes, or an object is re-cut —
    *  what each face's tint is, by object, and what that was worked out from. */
@@ -284,7 +291,7 @@ export class Box3D {
   constructor(readonly canvas: HTMLCanvasElement | null) {
     this.scene.background = new THREE.Color(INK.bg);
     this.scene.add(this.datums, this.names, this.objects, this.previewed, this.litEdges,
-                   this.caps, this.scenario.group);
+                   this.marked, this.caps, this.scenario.group);
     // **light that shows the shape** (#676): a sky over a ground, so every face is lit and an
     // upward one lighter; a key over the eye's left shoulder and a fill from the right, both
     // following the eye, so the object is read for its shape from wherever it is seen; and a
@@ -324,6 +331,7 @@ export class Box3D {
     const lit = picked.length || h ? JSON.stringify([picked, h && [h.index, h.edge]]) : null;
     if (lit !== this.litKey) this.buildLit(v, lit);
     this.scenario.paint(v);
+    this.markAt(v);
     this.aim(v);
     this.chrome(v);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -333,6 +341,16 @@ export class Box3D {
     gl.render(this.scene, this.camera);
     for (const d of this.drawnNow) performance.mark('gcs:drawn', { detail: d });
     this.drawnNow.length = 0;
+  }
+
+  /** The finding's ball where it is, no smaller on the screen than can be seen. */
+  private markAt(v: SketchView): void {
+    const m = v.mark;
+    this.marked.visible = !!m;
+    if (!m) return;
+    this.marked.renderOrder = 11;
+    this.marked.position.set(...m.at);
+    this.marked.scale.setScalar(Math.max(m.r, MARK_PX * v.unit));
   }
 
   /** What the renderer drew in its last frame (`renderer.info`), and each object's triangles;
@@ -669,6 +687,19 @@ export class Box3D {
       // a curve is a figure, stroked as one is on the canvas; an axis is a datum, drawn quiet
       if (it.kind === 'traced') this.curves.push({ it, line: this.fatLine(it, false) });
       else this.frames.push({ it, line: this.lines(this.datums, [it], INK.drawn, 1)! });
+    }
+    // a set a point is put on is a curve of the drawing no entity owns, in a view or not
+    for (const it of items.filter((i) => i.part === 'set')) this.fatLine(it, false);
+    // and one that is a surface is seen through: the drawing it is made from stands behind it
+    for (const it of items.filter((i) => i.part === 'surface')) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(it.pts.flat(), 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(it.normals ?? [], 3));
+      g.setIndex(it.tris ?? []);
+      this.datums.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+        color: INK.drawn, ...SURFACE, transparent: true, opacity: 0.3, side: THREE.DoubleSide,
+        depthWrite: false, clippingPlanes: this.clipping,
+      })));
     }
   }
 

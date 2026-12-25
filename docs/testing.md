@@ -25,7 +25,7 @@ the closed forms both suites hold volumes to (`common/rounds.rs`) stand in each.
 | every push, every PR from a fork | the whole fast suite, every crate, both release artefacts, the web suite | CI: `.github/workflows/test.yml` | minutes |
 | a kernel release, tag `cad-kernel-v*` | the fast suite as on a push (the tag's push skips `test.yml`, which this calls), and the kernel's package alone: its own suite run from the package outside the workspace, its docs, semver against crates.io | CI: `.github/workflows/cad-kernel.yml` | minutes |
 | every night, on main | the slow tier, and the fast suite again in the slow build | CI: `.github/workflows/slow.yml` | hours |
-| by hand | the CalculiX oracle, OCCT's native tooth space, the tools behind `#[ignore = "a tool: …"]` | `make test-ccx`, `make test-slow OCCT=1`, `-- --ignored` | anything |
+| by hand | the CalculiX oracle, the OCCT oracles, the tools behind `#[ignore = "a tool: …"]` | `make test-ccx`, `make test-slow OCCT=1`, `-- --ignored` | anything |
 
 **CI is the gate.**  A change lands when `test` is green on its last push; nobody need run the
 whole of `make test` by hand first.  `make test` still runs it all locally, for a change whose
@@ -38,7 +38,10 @@ manifest, `lib.rs`, `std.sv`, the suite's shared helpers, or reaches half the mo
 (committed, staged, unstaged and untracked) and maps each file to the modules of the two suites
 that can see it: a test file to its module, of its own suite; a source file `src/a/b.rs` to the
 modules that name `a::b` and those called `b` or `b_…` (a kernel source to the kernel's modules
-naming it, and to the core's naming it as `brep::b`); a document to the modules naming it or its
+naming it, and to the core's naming it as `brep::b`); a private module of the solver or the
+language, whose path no test can name, also to the modules naming what its parent re-exports that
+it declares or implements (`syntax/print.rs` by `syntax::render_flat`, `solid/field/document.rs` by
+`SpatialField`), or by its parent's names where it has none; a document to the modules naming it or its
 case; a file under `docs/`, or a fixture, to the modules that read it.  The CLI's, the ABI's and
 the web suite run when their own files changed.  A suite's smoke set runs with every selection of
 it: the core's `smoke::`, `examples_sv::`, `kernel_contract::` and `every_file_is_a_module` (eight

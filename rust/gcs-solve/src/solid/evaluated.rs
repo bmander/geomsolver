@@ -5,7 +5,7 @@ use crate::{
     csg::{self, Edge, Piece},
     mesh,
 };
-use std::{cell::OnceCell, collections::BTreeSet};
+use std::{cell::{OnceCell, RefCell}, collections::BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocalPoint(pub [f64; 3]);
@@ -184,6 +184,8 @@ struct Shape {
     edges: OnceCell<Vec<Edge>>,
     mesh: OnceCell<mesh::Mesh>,
     ray_indices: OnceCell<Vec<RayIndex>>,
+    /// The connected parts of the boundary (`EvaluatedSolid::parts`).
+    parts: OnceCell<Vec<Vec<usize>>>,
     /// Where its faces meet, read off its mesh (`mesh::face_edges`).
     face_edges: OnceCell<Vec<mesh::FaceEdge>>,
     /// The edges its exact B-rep inks (`inked_edges`), in its own coordinates; none for a solid
@@ -191,8 +193,19 @@ struct Shape {
     inked: Option<std::rc::Rc<mesh::Inked>>,
     /// Its mesh as a renderer draws it (`mesh::drawn`): names nothing, so shared by a rename.
     drawn: OnceCell<std::rc::Rc<mesh::Drawn>>,
+    /// Its B-rep's faces read finer than its facets (`EvaluatedSolid::finer`), by face and round:
+    /// every pose of a claim's sweep reads the same few.
+    finer: RefCell<BTreeMap<(u32, u32), Option<std::rc::Rc<Finer>>>>,
     /// Why it is not the solid's exact build, where it is not (`EvaluatedSolid::unbuilt`, #762).
     unbuilt: Option<Unbuilt>,
+}
+
+/// One face of an exact solid's B-rep meshed finer than the solid's facets, in the solid's own
+/// coordinates, and how far those pieces may stand from the face.
+#[derive(Debug)]
+pub(crate) struct Finer {
+    pub pieces: Vec<Piece>,
+    pub error: f64,
 }
 
 const IDENTITY: [[f64; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
@@ -273,11 +286,13 @@ impl Shape {
                     .collect(),
             })),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: kept(self.face_edges.get().map(|f| f.iter().map(|e| mesh::FaceEdge {
                 faces: (re.name(&e.faces.0), re.name(&e.faces.1)),
                 segs: e.segs.clone(),
             }).collect())),
             drawn: kept(self.drawn.get().cloned()),
+            finer: RefCell::default(),
         }
     }
 }
@@ -443,8 +458,10 @@ impl EvaluatedSolid {
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
+            finer: RefCell::default(),
             unbuilt: why,
         }))
     }
@@ -569,8 +586,10 @@ impl EvaluatedSolid {
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
+            finer: RefCell::default(),
             unbuilt: None,
         }))
     }
@@ -634,8 +653,10 @@ impl EvaluatedSolid {
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
+            finer: RefCell::default(),
             unbuilt: why,
         }))
     }
@@ -736,8 +757,10 @@ impl EvaluatedSolid {
             edges: OnceCell::new(),
             mesh: OnceCell::new(),
             ray_indices: OnceCell::new(),
+            parts: OnceCell::new(),
             face_edges: OnceCell::new(),
             drawn: OnceCell::new(),
+            finer: RefCell::default(),
             unbuilt: None,
         }))
     }
@@ -930,6 +953,29 @@ impl EvaluatedSolid {
     pub(crate) fn ray_indices(&self) -> &[RayIndex] {
         let shape = &self.shape;
         shape.ray_indices.get_or_init(|| shape.csg.prims.iter().map(RayIndex::new).collect())
+    }
+    /// **The pieces of each connected part of the boundary**, by index: pieces that share a corner
+    /// are one part.  A boundary that meets another nowhere lies part by part on one side of it, so a
+    /// corner of each says where the whole solid stands: a body of two lumps has one of them inside
+    /// another where the first lump's says nothing of it.  A corner standing on another piece's
+    /// side joins nothing, which only asks of more points than there are parts.
+    pub(crate) fn parts(&self) -> &[Vec<usize>] {
+        self.shape.parts.get_or_init(|| {
+            let pieces = self.boundary();
+            let mut joined = crate::graph::UnionFind::new(pieces.len());
+            let mut first: BTreeMap<[u64; 3], usize> = BTreeMap::new();
+            for (i, p) in pieces.iter().enumerate() {
+                for x in &p.pts {
+                    // (nought and its negative are one place)
+                    let at = *first.entry(x.map(|c| (c + 0.0).to_bits())).or_insert(i);
+                    joined.union(at, i);
+                }
+            }
+            let (label, n) = joined.labels();
+            let mut parts = vec![Vec::new(); n];
+            for (i, &l) in label.iter().enumerate() { parts[l].push(i); }
+            parts
+        })
     }
     pub fn contains_world(&self, p: WorldPoint) -> bool {
         self.contains(self.to_local(p))
@@ -1154,6 +1200,25 @@ impl EvaluatedSolid {
     pub(crate) fn classifier(&self) -> &Csg {
         &self.shape.csg
     }
+    /// The exact B-rep it was meshed from, in its own coordinates (millimetres), and the B-rep face
+    /// each piece of its boundary is of; `None` for a solid evaluated any other way.
+    pub(crate) fn exact(&self) -> Option<(&super::Exact, &[u32])> {
+        self.shape.exact.as_ref().map(|(x, of)| (&**x, &of[..]))
+    }
+    /// `other`'s own coordinates in this solid's, `other` moved in space by `pose` first where one
+    /// is given: the motion `relative` carries its pieces by.
+    pub(crate) fn between(&self, other: &Self, pose: Option<crate::envelope::Motion>) -> Rigid {
+        let world = |p: [f64; 3]| pose.as_ref().map_or(p, |m| m.point(p));
+        let vector = |v: [f64; 3]| {
+            let w = other.vector_to_world(v);
+            self.vector_to_local(pose.as_ref().map_or(w, |m| m.vector(w)))
+        };
+        let columns = IDENTITY.map(vector);
+        Rigid {
+            r: std::array::from_fn(|i| std::array::from_fn(|j| columns[j][i])),
+            t: self.to_local(WorldPoint(world(other.origin.0))).0,
+        }
+    }
     /// Rebase another validated solid into this solid's frame for pairwise kernel queries, moved
     /// rigidly in space by `pose` first where one is given (a claim's roll, evaluated once).
     pub(crate) fn relative(&self, other: &Self, pose: Option<crate::envelope::Motion>) -> (Csg, Vec<Piece>) {
@@ -1163,16 +1228,7 @@ impl EvaluatedSolid {
             translate_csg(&mut csg, delta);
             return (csg, translate_pieces(other.boundary(), delta));
         }
-        // other's own coordinates to the world, moved there, and into this solid's own
-        let point = |p: [f64; 3]| {
-            let w = other.to_world(LocalPoint(p)).0;
-            let w = pose.as_ref().map_or(w, |m| m.point(w));
-            self.to_local(WorldPoint(w)).0
-        };
-        let vector = |n: [f64; 3]| {
-            let w = other.vector_to_world(n);
-            self.vector_to_local(pose.as_ref().map_or(w, |m| m.vector(w)))
-        };
+        let (point, vector) = self.rebasing(other, pose);
         // one reflected and the other not, the motion between them reflects: wound back (#578)
         let flip = self.improper() != other.improper();
         for p in &mut csg.prims {
@@ -1185,14 +1241,82 @@ impl EvaluatedSolid {
                 f.n = vector(f.n);
             }
         }
-        let pieces = other.boundary().iter().map(|q| {
+        let pieces = self.rebased(other, pose, other.boundary().iter());
+        (csg, pieces)
+    }
+    /// What carries a point and a vector of `other`'s own coordinates into this solid's own: to the
+    /// world, moved there by `pose`, and back.
+    fn rebasing<'s>(&'s self, other: &'s Self, pose: Option<crate::envelope::Motion>)
+        -> (impl Fn([f64; 3]) -> [f64; 3] + 's, impl Fn([f64; 3]) -> [f64; 3] + 's) {
+        let point = move |p: [f64; 3]| {
+            let w = other.to_world(LocalPoint(p)).0;
+            let w = pose.as_ref().map_or(w, |m| m.point(w));
+            self.to_local(WorldPoint(w)).0
+        };
+        let vector = move |n: [f64; 3]| {
+            let w = other.vector_to_world(n);
+            self.vector_to_local(pose.as_ref().map_or(w, |m| m.vector(w)))
+        };
+        (point, vector)
+    }
+    /// `pieces`, of `other`'s own coordinates, in this solid's own, `other` moved by `pose` first.
+    pub(crate) fn rebased<'p>(&self, other: &Self, pose: Option<crate::envelope::Motion>,
+                              pieces: impl Iterator<Item = &'p Piece>) -> Vec<Piece> {
+        let (point, vector) = self.rebasing(other, pose);
+        let flip = self.improper() != other.improper();
+        pieces.map(|q| {
             let mut pts: Vec<[f64; 3]> = q.pts.iter().map(|&x| point(x)).collect();
             if flip {
                 pts.reverse();
             }
             Piece { pts, n: vector(q.n), ..q.clone() }
-        }).collect();
-        (csg, pieces)
+        }).collect()
+    }
+    /// What the document calls it (`Sketch::solid_name`).
+    pub(crate) fn called(&self) -> String {
+        self.shape.called()
+    }
+    /// The face of its B-rep piece `k` of its boundary lies on; `None` for a solid whose B-rep is
+    /// not in hand — one read from its field, its facet term, or a host's mesh of its build.
+    pub(crate) fn brep_face(&self, k: usize) -> Option<u32> {
+        let (_, faces) = self.shape.exact.as_ref()?;
+        faces.get(k).copied()
+    }
+    /// **Face `face` of its B-rep read finer than its facets** (#904 A17): meshed to a sag
+    /// `FINER^round` of the solid's own, once for the shape however often it is placed.  Its error
+    /// is that sag, or what the mesher measured or the B-rep's own edges stray where that is more.
+    /// `None` where the B-rep is not in hand or the mesher refuses the face.
+    pub(crate) fn finer(&self, face: u32, round: u32) -> Option<std::rc::Rc<Finer>> {
+        let (exact, faces) = self.shape.exact.as_ref()?;
+        if let Some(found) = self.shape.finer.borrow().get(&(face, round)) {
+            return found.clone();
+        }
+        let read = || {
+            let (b, mm) = (&exact.brep, exact.mm);
+            let sag = self.sagitta() * FINER.powi(round as i32);
+            let bar = (sag * mm).min(BREP_RELATIVE_SAG * b.size());
+            let kept = |f: usize| f == face as usize;
+            let m = crate::brep::mesh::mesh_faces(b, bar, BREP_ANGULAR, &kept).ok()?;
+            let f = b.faces().get(face as usize)?;
+            let strays = f.loops.iter().flatten().map(|c| b.edges()[c.edge.index()].tol())
+                .fold(0.0, f64::max);
+            let prim = &self.shape.csg.prims[0];
+            let of = prim.facets.get(faces.iter().position(|&x| x == face)?)?;
+            let pieces: Vec<Piece> = m.tris.iter().filter_map(|t| {
+                let [a, b, c] = t.map(|i| m.pts[i as usize].map(|x| x / mm));
+                let n = crate::space::cross(crate::space::sub(b, a), crate::space::sub(c, a));
+                let l = crate::space::norm(n);
+                (l > 0.0 && l.is_finite()).then(|| Piece {
+                    pts: vec![a, b, c], n: n.map(|x| x / l), path: prim.faces[of.face].clone(),
+                    prim: 0, smooth: of.smooth,
+                })
+            }).collect();
+            let error = sag.max((m.sag + strays) / mm);
+            (!pieces.is_empty()).then(|| std::rc::Rc::new(Finer { pieces, error }))
+        };
+        let read = read();
+        self.shape.finer.borrow_mut().insert((face, round), read.clone());
+        read
     }
 
 }
@@ -1247,6 +1371,12 @@ impl Rigid {
             (0..3).map(|k| self.r[i][k] * first.r[k][j]).sum()
         }));
         Rigid { r, t: self.point(first.t) }
+    }
+    /// The motion undone.
+    pub fn inverse(&self) -> Rigid {
+        let r = std::array::from_fn(|i| std::array::from_fn(|j| self.r[j][i]));
+        let back = Rigid { r, t: [0.0; 3] };
+        Rigid { r, t: back.vector(self.t).map(|x| -x) }
     }
     /// Whether it reflects: its rotation's determinant is negative.
     pub fn improper(&self) -> bool {
@@ -1341,6 +1471,8 @@ pub fn brep_meshes() -> usize {
     BREP_MESHES.with(|n| n.get())
 }
 
+/// How much less each round of `EvaluatedSolid::finer` may sag than the one before it.
+const FINER: f64 = 0.25;
 /// The angle an exact solid's edge's chords may turn (radians): the sagitta decides on a large
 /// curve, and a small circle is cut in 64 steps a turn at least, as the facet term cuts one.
 const BREP_ANGULAR: f64 = std::f64::consts::TAU / 64.0;

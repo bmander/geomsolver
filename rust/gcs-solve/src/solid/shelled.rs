@@ -57,7 +57,7 @@ impl Shelled {
         Node::Offset {
             body: Box::new(stratum),
             by: Offset::Hollow { t: w.length(self.t), open: self.open.iter().map(|&p| w.point(p)).collect() },
-            names: Names::ByFace { joins: "round".to_string() },
+            names: Names::ByFace { joins: JOINS.to_string() },
         }
     }
 
@@ -144,6 +144,21 @@ fn recognised(sk: &Sketch, solid: usize) -> Option<Recognised> {
 pub fn stands_for(sk: &Sketch, solid: usize) -> Option<Vec<u32>> {
     recognised(sk, solid).map(|r| r.under)
 }
+
+/// What the faces of the region `solid` are called where it is a body shrunk (a sealed shell's
+/// cavity): each what the face it lines is called from that body (`south`, `form.port`), and
+/// `round` where a tube or a ball stands within a concave edge or corner.  `None` where it is no
+/// such region.
+pub fn face_names(sk: &Sketch, solid: usize) -> Option<Vec<String>> {
+    let r = recognised(sk, solid).filter(|r| r.kept.is_none())?;
+    let mut names: Vec<String> = super::faces::face_paths(sk, r.body as usize).iter()
+        .map(super::faces::FacePath::text).collect();
+    names.push(JOINS.to_string());
+    Some(names)
+}
+
+/// What a face a join makes is called.
+const JOINS: &str = "round";
 
 /// Solid `solid` built as a shell's cavity, where it is one (`None` otherwise): the construction,
 /// or why it stands not.  Remembered against what it reads: its sets' numbers and the stratum of

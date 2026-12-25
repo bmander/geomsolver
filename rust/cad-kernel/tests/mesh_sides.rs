@@ -21,3 +21,19 @@ fn a_lens_thinner_than_the_bar_is_meshed_closed() {
         }
     }
 }
+
+/// **Some of a solid's faces meshed are the whole mesh's of those faces**, triangle for triangle,
+/// and nothing else is.
+#[test]
+fn faces_meshed_alone_are_the_whole_meshs() {
+    let rod = build::prism(&build::disc([1.,2.,3.],[0.,0.,1.],5.),0.,12.).unwrap();
+    let whole = mesh::mesh(&rod,1e-3,0.1).unwrap();
+    for f in 0..rod.faces().len() {
+        let one = mesh::mesh_faces(&rod,1e-3,0.1,&|k| k == f).unwrap();
+        let of = |m: &mesh::Mesh| -> Vec<[[f64;3];3]> {
+            m.tris.iter().zip(&m.of).filter(|x| *x.1 == f as u32).map(|x| x.0.map(|i| m.pts[i as usize])).collect()
+        };
+        assert!(!one.tris.is_empty() && of(&one).len() == one.tris.len());
+        assert_eq!(of(&one),of(&whole));
+    }
+}

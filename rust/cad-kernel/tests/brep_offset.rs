@@ -14,7 +14,7 @@ use cad_kernel::query::{Located,Place};
 use cad_kernel::topo::Brep;
 use std::f64::consts::{FRAC_1_SQRT_2,PI};
 use std::sync::Arc;
-use crate::brep::{block,mesh_volume,open_sides,poly,total_area};
+use crate::brep::{block,mesh_volume,open_sides,poly,simpson,total_area};
 use crate::rounds_together::rounded_box;
 use cad_kernel::util::space::{cross,sub};
 
@@ -914,6 +914,132 @@ fn a_spline_sheet_is_thickened_on_its_exact_offset() {
     assert!(e.msg.contains("folds"),"{e}");
 }
 
+/// A lens `y = ±(4 − x²/4)`, 6 deep, its two walls spline sheets meeting along two sharp edges:
+/// what a lofted hull is made of, with a closed form.
+fn lens() -> Brep {
+    use cad_kernel::nurbs::Net;
+    let wall = |s: f64| Net::of(2,1,vec![0.,0.,0.,1.,1.,1.],vec![0.,0.,1.,1.],
+        [[-4.,0.],[0.,8.*s],[4.,0.]].map(|[x,y]| vec![[x,y,0.],[x,y,6.]]).to_vec(),None);
+    let cap = |z: f64| {
+        let arc = |s: f64| { let p = [[-4.*s,0.,z],[0.,-8.*s,z],[4.*s,0.,z]]; ProfileEdge::Spline(Arc::new(BSpline::new(2,vec![0.,0.,0.,1.,1.,1.],p.to_vec()).unwrap())) };
+        cad_kernel::build::face(&Profile {origin:[0.,0.,z],normal:[0.,0.,1.],loops:vec![vec![arc(1.),arc(-1.)]],names:Vec::new()}).unwrap()
+    };
+    let b = cad_kernel::sew::sewn(&[cad_kernel::build::sheet(wall(1.)).unwrap(),cad_kernel::build::sheet(wall(-1.)).unwrap(),cap(0.),cap(6.)],1e-7).unwrap();
+    close("the lens",volume(&b),6.*2.*(32.-32./3.));
+    b
+}
+
+/// The section of the lens at least `d` within its walls: twice the area under its upper wall's
+/// parallel curve, between where that crosses the middle line.
+fn lens_within(d: f64) -> f64 {
+    let w = |t: f64| (1.+t*t/4.).sqrt();
+    let y = |t: f64| 4.-t*t/4.-d/w(t);
+    let (mut a,mut z) = (0.,4.);
+    for _ in 0..80 { let m = 0.5*(a+z); if y(m) > 0. { a = m } else { z = m } }
+    4.*simpson(0.,a,2000,|t| y(t)*(1.-d/(2.*w(t).powi(3))))
+}
+
+/// **A sheet's face within a solid is swept as a slab run on past its edges**: a solid walled by
+/// spline sheets meeting along sharp edges is shrunk to the solid between their moved copies, and
+/// hollowed through a cap left open — its faces the ones it had, under their names. The faces'
+/// sweeps started on the edges the walls share, which no Boolean settled.
+#[test]
+fn a_solid_of_sheets_is_shrunk_and_hollowed() {
+    let b = lens();
+    for d in [0.25,1.] {
+        let k = shrunk(&b,d,Join::Round).unwrap();
+        k.check(1e-7).unwrap();
+        assert_eq!(k.faces().len(),4,"shrunk by {d}");
+        close("shrunk",volume(&k),lens_within(d)*(6.-2.*d));
+    }
+    let top = faces_through(&b,&[[0.,0.,6.]]);
+    let h = hollow(&b,&top,1.,Join::Round).unwrap();
+    h.check(1e-7).unwrap();
+    close("hollowed",volume(&h),lens_within(1.)*5.);
+    close("its shell",volume(&combined(&b,&h,Op::Cut,0.).unwrap()),volume(&b)-lens_within(1.)*5.);
+    // written for a refused Boolean's replay (`swept::dump`) and read back, its offsets among it
+    let text = cad_kernel::swept::dump::write(&h).unwrap();
+    let back = cad_kernel::swept::dump::read(&text).unwrap();
+    assert_eq!(cad_kernel::swept::dump::write(&back).unwrap(),text);
+    assert_eq!(volume(&back).to_bits(),volume(&h).to_bits());
+}
+
+/// A frustum 8 high, square, half 5 at its foot and `top` at its head, its faces the foot, the
+/// head and four walls: those `sheet` marks spline sheets of degree 1, the others planes.
+fn frustum(top: f64,sheet: [bool;4]) -> Brep {
+    use cad_kernel::nurbs::Net;
+    let ring = |h: f64,z: f64| [[-h,-h,z],[h,-h,z],[h,h,z],[-h,h,z]];
+    let (low,high) = (ring(5.,0.),ring(top,8.));
+    let flat = |q: [V;4]| {
+        let n = cross(sub(q[1],q[0]),sub(q[2],q[0]));
+        cad_kernel::build::face(&Profile {origin:q[0],normal:n,loops:vec![poly(&q)],names:Vec::new()}).unwrap()
+    };
+    let mut faces = vec![flat([low[3],low[2],low[1],low[0]]),flat(high)];
+    for k in 0..4 {
+        let [a,b,c,d] = [low[k],low[(k+1)%4],high[(k+1)%4],high[k]];
+        faces.push(if sheet[k] {
+            cad_kernel::build::sheet(Net::of(1,1,vec![0.,0.,1.,1.],vec![0.,0.,1.,1.],vec![vec![a,d],vec![b,c]],None)).unwrap()
+        } else { flat([a,b,c,d]) });
+    }
+    cad_kernel::sew::sewn(&faces,1e-7).unwrap()
+}
+
+/// **A slab ends where its wall leans in over an open face** (`offset::leans_over`): a frustum
+/// narrowing to its open head, hollowed and shelled, is the same solid whether its walls are
+/// planes, sheets, or the one beside the other: past the head's edge a wall keeps what lies within
+/// its thickness of that edge, and no more. Upright and leaning out, the walls agree as well.
+#[test]
+fn a_sheets_slab_ends_at_an_open_face_it_leans_in_over() {
+    for top in [3.,4.,5.,6.5] {
+        let made = |sheet: [bool;4]| {
+            let b = frustum(top,sheet);
+            let open = faces_through(&b,&[[0.,0.,8.]]);
+            let h = hollow(&b,&open,1.,Join::Round).unwrap();
+            h.check(1e-7).unwrap();
+            let s = shelled(&b,&open,1.,Side::In,Join::Round).unwrap();
+            s.check(1e-7).unwrap();
+            close("the frustum",volume(&h)+volume(&s),volume(&b));
+            volume(&h)
+        };
+        let flat = made([false;4]);
+        for sheet in [[true;4],[true,false,true,false],[true,false,false,false]] {
+            let got = made(sheet);
+            assert!((got/flat-1.).abs() < 1e-7,"{top} at its head, sheets {sheet:?}: {got} against {flat}");
+        }
+    }
+}
+
+/// **A round that ends on a wall offset from a sheet is cut off at it** (`Surface::sheet_net`): the
+/// lens cut across at `x = 3` and shrunk by 1, the crease of its floor and its flat end rounded.
+/// The crease ends on the two sheets' offsets, which lean across it, and the round's piece is the
+/// ball's section swept between them: what it takes is the closed form over the walls' parallel
+/// curves.  The piece's caps lie on the walls it ends on, one surface with them (`ssi::same`).
+#[test]
+fn a_round_ending_on_a_sheets_offset_is_cut_off_at_it() {
+    let (d,r) = (1.,0.6);
+    let cut = combined(&lens(),&block([-5.,-5.,-1.],[3.,5.,7.]),Op::Common,0.).unwrap();
+    let k = shrunk(&cut,d,Join::Round).unwrap();
+    k.check(1e-7).unwrap();
+    let tol = cad_kernel::geom::tolerance(k.size());
+    let round = cad_kernel::fillet::roll(&k,[2.,0.,1.],r,tol).unwrap();
+    assert!(!round.concave);
+    round.piece.check(1e-6).unwrap();
+    let got = combined(&k,&round.piece,Op::Cut,tol).unwrap();
+    got.check(1e-6).unwrap();
+    assert_eq!(got.faces().len(),k.faces().len()+1,"the round is one face more");
+    // the wall's half-breadth `x` along, over the parallel curve
+    let breadth = |x: f64| {
+        let w = |t: f64| (1.+t*t/4.).sqrt();
+        let (mut a,mut b) = (0.,4.);
+        for _ in 0..80 { let t = 0.5*(a+b); if t-d*t/(2.*w(t)) < x { a = t } else { b = t } }
+        4.-a*a/4.-d/w(a)
+    };
+    // over the ball's turn, where the section's height is smooth
+    let took = simpson(0.,0.5*PI,400,|q| 2.*breadth(2.-r+r*q.sin())*(r-r*q.cos())*r*q.cos());
+    let is = volume(&k)-volume(&got);
+    assert!((is/took-1.).abs() < 1e-6,"the round took {is}, its section between the walls {took}");
+}
+
 /// A plane cutting a rational spline's sweep square to it meets it in the spline carried along
 /// the sweep — its weights kept — and that meeting, closed on one point with no other on it, is
 /// one edge round: an elliptic bore cut through a plate, which was the plate untouched.
@@ -1072,7 +1198,7 @@ fn a_hollow_is_the_solid_less_its_wall() {
 #[test]
 fn an_elliptic_cylinder_shrunk_past_its_curvature_is_trimmed_where_its_offset_crosses_itself() {
     use cad_kernel::geom::Curve;
-    use crate::brep::{ellipse_spline,simpson};
+    use crate::brep::ellipse_spline;
     let (a,b,d,h): (f64,f64,f64,f64) = (5.,3.,2.5,10.);
     let ts = (((d*a/b).powi(2)-b*b)/(a*a-b*b)).sqrt().asin();
     // the offset at `t`, its rate `w`, its curvature `κ`, and `c'` itself

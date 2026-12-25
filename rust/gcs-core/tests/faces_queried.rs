@@ -1,4 +1,4 @@
-//! **Sets of faces** (#993, [0.301]): `top := { a | a in part.faces; a perpendicular std.z }`, the
+//! **Sets of faces** (#993, [0.316]): `top := { a | a in part.faces; a perpendicular std.z }`, the
 //! faces of a solid of which every condition holds, read wherever a path naming faces is.  The same
 //! body stands under each test twice over, drawn and given by a file: a 40 × 30 × 20 block drilled
 //! through along z by a hole of radius 6 about (20, 15), whose faces have names in the one and none

@@ -842,10 +842,13 @@ o := point
 /// has given it a shape.
 #[test]
 fn a_free_curves_length_is_drawn() {
-    let mut sk = examples::example("catenary").expect("the catenary");
-    assert!(solve(&mut sk, SolveOpts::default()).success);
-    let id = sk.constraints.iter().find(|c| c.kind == CKind::CurveLength).expect("its length").id;
-    let ks = layout(&sk, 1.0);
-    let k = ks.iter().find(|k| k.id == id).expect("a callout for the rope's length");
-    sane(k);
+    // a rope's, and a strip's, whose shape is solved with its direction (#136)
+    for key in ["catenary", "strip"] {
+        let mut sk = examples::example(key).expect(key);
+        assert!(solve(&mut sk, SolveOpts::default()).success);
+        let id = sk.constraints.iter().find(|c| c.kind == CKind::CurveLength).expect("its length").id;
+        let ks = layout(&sk, 1.0);
+        let k = ks.iter().find(|k| k.id == id).expect("a callout for the curve's length");
+        sane(k);
+    }
 }

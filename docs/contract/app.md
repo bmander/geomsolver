@@ -56,6 +56,25 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
     paste (`a_paste_into_an_empty_document_lands_in_its_unit`).  `Part` pairs the two sketches'
     points, entities and numbers from it — a constraint's own unknowns by the constraint table,
     whatever kinds it names (`a_part_pairs_a_contacts_place_on_a_traced_body`).
+  - **A traced curve is pasted as text** (`edit::copy`, `edit::paste`): a curve a component traces
+    is a statement calling that component, so a copy that has one carries, beside the figure, a
+    document of the definitions it is written over (`Clip::source`) — the component, and every
+    component, word, number, set and `use` its text reads, nothing else — and the paste is an edit
+    of the program, not a graft of the page's sketch: the definitions the document lacks, then
+    the figure as `reconcile` writes any new geometry.  A definition the document has **word for
+    word, over the same things**, is the one called; a name it uses for something else is left
+    alone and the newcomer takes another, wherever it is read.  The copy stands alone: what a
+    drawn instance left to the drawing is the number it stood at.  **The paste is held to the
+    figure**: every pasted curve is read against the one copied, scaled between the units, and
+    one that does not come out the same is refused.  Numbers handed to the call are converted;
+    a definition's text is read again in the unit it lands in, and where that changes the figure
+    each expression that comes to a plain number is given the unit it was read in, if the figure
+    stands with it so in a document of its own unit and every expression still comes to what it
+    was or to a length (`edit/paste.rs`, `stated`): a traced body's numbers are not checked for
+    dimension, so `angle(45)` and the 2 of `t / 2` are kept from being lengths there.  A curve no call says apart from its drawing (a free curve,
+    an envelope, a followed point) is left out of the copy and counted (`Clip::left`), and a cut
+    does not take it.  `tests/paste_curves.rs` is the gate, and `app.test.ts`'s `a traced curve is
+    pasted with the component it is traced by, into another unit too`.
   - **What a value refers to is the value's own to say**: each kind the walk copies whole has a
     `remapped` beside it (`FaceE`, `SolidDef`, `MotionDef`, `Held`, `CurveE`, `Constraint`, …),
     naming every field, `None` where something it cannot be without did not come along (`Held`
@@ -390,14 +409,15 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   standard plane the eye is most square to (`SketchView.facingPlane`, `toolPlane`), chosen afresh
   at each press, a document without `use std` gaining it on the first (`ensureToolPlane`, one
   undo step), and snaps only to points in a plane (`snapTarget`).  **Constrain to plane** (a
-  right-click on a plane or on a flat face of an object, `choose.ts::holding`) holds the drawing
-  to it — plane sketching, on any plane (`SketchView.heldTo`, by name; view state as the section
+  right-click on a plane or on a face of an object, flat or turned, `choose.ts::holding`) holds
+  the drawing to it — plane sketching, on any plane (`SketchView.heldTo`, by name; view state as the section
   is, let go by a load, by × on its strip (`plane-bar.ts`), by the menu's Stop constraining, and
   where an undo takes the plane away).  Every tool that draws (`draws`) draws in it, as
   `toolPlane`: its clicks read on the plane, what it mints in it, written in the plane's block
   (above).  A face is held by the plane already lying on it (`Document.facePlane`: a prism's cap
   on its profile's plane is that plane), else by one written touching it (`sketchOnFace`, one
-  undoable edit), so what is drawn follows the face (`app.test.ts`, "held to a plane, what is
+  undoable edit) — a turned face where the click met it — so what is drawn follows the face
+  (`app.test.ts`, "held to a plane, what is
   drawn is drawn in it …", "held to a face, …").  **Point here**, on a face in the same menu
   (#373), puts one point where the click met it and holds it to the face, flat or turned
   (`Document.pointOnFace`, `edit::point_on_face`: `p0 in boundary(part.ring.section.side)`), one
@@ -453,7 +473,9 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   draws what `scene3d` says stands in space — panes, axes, the axes and the curves traced in space (`IN_SPACE`: `axis`,
   `traced`; a spline over points in space is one, #363 S3) — and every object in its own
   coordinates, placed by the matrix the core gives (`core/mesh.ts::drawn`, `placement`; #412),
-  computing no coordinate.  **A curve traced in space is a figure**: stroked as the canvas strokes
+  computing no coordinate.  A set drawn from a point on it (part `set`, #106) is stroked as the core
+  gives it, in a view or in space, and one that is a surface (part `surface`) is filled, seen through and
+  lit from both sides; no entity owns either, so neither is picked.  **A curve traced in space is a figure**: stroked as the canvas strokes
   one (`paint::strokeOf` — the style's ink, width and dash, the selection's and the hover's
   weight, colour by state, a traced curve as bad as the worst of what it is traced over,
   `diagnose::entity_states`), dimmed as one is (`alphaOf`), over the solids; picked where it is
@@ -832,6 +854,19 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `Scrub.live` back to zero; the triple rocker's timeline clamped at its limit; an edit at home
   followed only once idle or asked, and one at an instant stood back there; the V-twin scrubbed
   with nothing cut again in the box.
+- **The interference panel** (#539, #540; `app/interference-panel.ts`, `app/interference.ts`,
+  *Solution ▸ Check interference…*): every pair of the solids shown checked for shared material,
+  where the drawing stands — at the instant the timeline shows — or over a parameter it declares,
+  what `solventc --interference` reports.  Asked for and never run by itself: it builds every solid
+  exactly.  An `interference` job in its own instance of the mesh worker steps the core's check
+  (`InterferenceCheck`, `clear::Checking`, FFI `gcs_interference_*`), saying where it stands and
+  what it has found so far; Stop ends it at its next step and keeps that.  The rows are the core's
+  sentences (`report::checked_json`).  **A row clicked shows its finding**: the timeline at the
+  instant the pair is worst at, its solids selected, and a ball as wide as the material is deep
+  at the point it is deepest (`SketchView.mark`, drawn over the solids).  A check is of one text,
+  one pose, one instant and one set of solids shown (`InterferenceChecking.isOf`): once any has
+  changed its findings are dimmed as an earlier drawing's and a row shows nothing.
+  `web/src/test/interference.test.ts`.
 - **The model outline** (#435; `overview::outline`, FFI `gcs_elab_outline_json`,
   `Document.outline`, `core/outline.ts`; the pane `app/outline.ts`, its verbs `app/hidden.ts`):
   every instance the document makes and its members, as a tree — an *outline*, not a feature

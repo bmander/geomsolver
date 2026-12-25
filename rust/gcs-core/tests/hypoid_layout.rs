@@ -629,9 +629,11 @@ fn a_start_on_the_wrong_side_lands_on_the_recorded_pair() {
 /// polished whole — to the 1e-9 the named-quantities gate asks, `Rescue` (the default: the pass
 /// after a failed whole-system DogLeg) and `First` (the pass before it) alike.  And from rough
 /// starts, the same layout solved at two fifths and at two and a half times its size: right in
-/// shape and wrong in size, where a whole-system DogLeg that settles comes out of `Rescue` the
-/// same solve.  The whole-system solve alone (`Off`, DogLeg then LM) is reported, not held: from
-/// the words alone it reaches the pair from no design.
+/// shape and wrong in size, where the whole-system DogLeg settles for every design and comes out
+/// of `Rescue` the same solve, bit for bit.  From the words alone the whole-system solve (`Off`,
+/// DogLeg then LM) is reported, not held: its DogLeg settles for no design.  `Off` may say
+/// `dogleg` there all the same: where LM ends with a side the drawing states broken, the side is
+/// led across and the drawing solved again (`System::led`, #1056), and the method is that solve's.
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 36 s: the hypoid layout solved")]
 fn the_layout_solves_from_its_words_alone_in_block_order() {
@@ -661,10 +663,12 @@ fn the_layout_solves_from_its_words_alone_in_block_order() {
                 match (mode,&whole) {
                     (BlockMode::Off,_) => {
                         if off.as_ref().is_some_and(|(d,_)| *d <= 1e-9) { whole_reached += 1; }
-                        whole = Some((res.settled() && res.method == "dogleg",bits));
+                        if f.is_some() {
+                            assert!(res.settled() && res.method == "dogleg","{label} {line}");
+                        }
+                        whole = Some(bits);
                     }
-                    // a whole-system DogLeg that settles here comes out of `Rescue` the same solve
-                    (BlockMode::Rescue,Some((true,x))) => assert!(&bits == x,"{label} {line}"),
+                    (BlockMode::Rescue,Some(x)) if f.is_some() => assert!(&bits == x,"{label} {line}"),
                     _ => match off {
                         Some((d,_)) if d <= 1e-9 => {}
                         None => panic!("{label}: {res:?}"),

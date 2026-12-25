@@ -788,6 +788,90 @@ fn a_part_seated_a_half_turn_round_on_a_raised_station_stands_upright() {
     }
 }
 
+/// That `inst`, a `Part` of `DISC`, stands in `pose`: its axes, right handed, and its disc's place.
+fn part_at(e: &Elaborated, inst: &str, pose: &Pose, what: &str) {
+    let pl = &e.sketch.frames[crate::common::ent(e, &format!("{inst}#frame")).i()];
+    let (u, v) = (crate::common::dir(&e.sketch, pl.u as usize),
+                  crate::common::dir(&e.sketch, pl.v as usize));
+    assert!(near(u, pose.u) && near(v, pose.v), "{what}: x {u:?}, y {v:?}");
+    let (got, want) = (at(e, &format!("{inst}.c")), pose.image([3.0, 1.0, 0.0]));
+    assert!(near(got, want), "{what}: {got:?} against {want:?}");
+}
+
+/// `src` solved with nothing left free and nothing said twice.
+fn placed_once(src: &str) -> Elaborated {
+    let mut e = solved(src);
+    let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+    assert_eq!(d.dof, 0, "{src}");
+    assert_eq!(d.n_redundant, 0, "{src}");
+    e
+}
+
+#[test]
+fn a_part_stands_by_where_its_z_and_its_y_lie() {
+    // (#1370) every way round the world's axes, z and y each named: the half turns, where a part
+    // could land reversed or mirrored with every row holding, among them
+    let axes = [("std.x", [1.0, 0.0, 0.0]), ("std.y", [0.0, 1.0, 0.0]), ("std.z", [0.0, 0.0, 1.0]),
+                ("std.back", [-1.0, 0.0, 0.0]), ("west", [0.0, -1.0, 0.0]),
+                ("down", [0.0, 0.0, -1.0])];
+    let doc = DISC.replace("(seats, raised, coords)", "(stands, raised, coords)");
+    let mut stood = 0;
+    for (z, zd) in axes {
+        for (y, yd) in axes {
+            if gcs_core::space::dot(zd, yd) != 0.0 { continue; }
+            let e = placed_once(&format!("{doc}\
+west := axis
+fix(dir == (0, -1, 0), origin == (0, 0, 0)) west
+down := axis
+fix(dir == (0, 0, -1), origin == (0, 0, 0)) down
+p := Part()
+p stands(z: {z}, y: {y}) at
+"));
+            let pose = Pose { u: gcs_core::space::cross(yd, zd), v: yd, o: [-100.0, 20.0, 75.0] };
+            part_at(&e, "p", &pose, &format!("z along {z}, y along {y}"));
+            stood += 1;
+        }
+    }
+    assert_eq!(stood, 24);
+}
+
+#[test]
+fn a_crank_stands_with_its_bore_along_the_shaft_and_no_turn_written() {
+    // (#1370) its length along a line of the drawing, its bore, the part's y, along the shaft: the
+    // pose `seats` gives at a turn of -90°, and a quarter turn about its length from that at 0°
+    let doc = |mate: &str| format!("{}\
+in std.front {{
+  hub := point
+  hub coincident std.origin
+  pin := point hint((3, -4))
+  pin coords(du: 3mm, dv: -4mm) std.front
+  throw := line(hub, pin)
+}}
+p := Part()
+p {mate} at
+", DISC.replace("(seats, raised, coords)", "(seats, stands, raised, coords)"));
+    let o = [-100.0, 20.0, 75.0];
+    // x is y × z, z the line's way
+    let pose = Pose { u: [-0.8, 0.0, -0.6], v: [0.0, 1.0, 0.0], o };
+    part_at(&placed_once(&doc("stands(z: throw, y: std.y)")), "p", &pose, "stands");
+    part_at(&placed_once(&doc("seats(turn: -90deg, up: throw, east: std.y)")), "p", &pose, "seats");
+    let round = Pose { u: [0.0, 1.0, 0.0], v: [0.8, 0.0, 0.6], o };
+    part_at(&placed_once(&doc("seats(turn: 0deg, up: throw, east: std.y)")), "p", &round, "0deg");
+}
+
+#[test]
+fn a_part_stood_by_a_y_not_square_to_its_z_keeps_its_z() {
+    // what the word says of it: the part's y is the direction's part square to z
+    let e = placed_once(&format!("{}\
+lean := axis
+fix(dir == (0, 0.8, 0.6), origin == (0, 0, 0)) lean
+p := Part()
+p stands(z: std.z, y: lean) at
+", DISC.replace("(seats, raised, coords)", "(stands, raised, coords)")));
+    let pose = Pose { u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0], o: [-100.0, 20.0, 75.0] };
+    part_at(&e, "p", &pose, "lean");
+}
+
 #[test]
 fn a_relation_word_over_an_instance_whose_body_reads_no_datum_is_refused_at_the_use() {
     let src = format!("{HANDED}{SEATS}p := Post(std.front, std.origin, len: 40mm)\nq := point\n\

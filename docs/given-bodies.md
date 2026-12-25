@@ -232,8 +232,8 @@ still said:
 | file | `solventc` |
 |---|---|
 | `shell_ap214.step`, a cube's shell | `` error[E072]: `shell`: #15: the file holds a shell-based surface model (SHELL_BASED_SURFACE_MODEL) and no solid `` |
-| `assembly_ap214.step`, two cubes by XCAF | `` error[E072]: `pair`: #376: an assembly's component (NEXT_ASSEMBLY_USAGE_OCCURRENCE): assemblies are not read yet `` |
-| `placed_ap214.step`, one cube XCAF located | `` error[E072]: `given`: #372: an assembly's component (NEXT_ASSEMBLY_USAGE_OCCURRENCE): assemblies are not read yet `` |
+| `assembly_ap214.step`, two cubes by XCAF | `` error[E072]: `pair`: #376: an assembly's component (NEXT_ASSEMBLY_USAGE_OCCURRENCE): a body is one product's, not an assembly's `` |
+| `placed_ap214.step`, one cube XCAF located | `` error[E072]: `given`: #372: an assembly's component (NEXT_ASSEMBLY_USAGE_OCCURRENCE): a body is one product's, not an assembly's `` |
 | a header with no `FILE_SCHEMA`, read by `part := solid(junk)` and `other := solid(part)` | `` error[E072]: `junk`: the file's header names no schema (FILE_SCHEMA) ``, and nothing else |
 | `two_solids_ap214.step`, two blocks in one representation | `` error[E072]: `two`: the file gives 2 solids, and a given body is one solid `` |
 | CADGenBench 240's `input.step`, 6.6 MB | `` error[E072]: `input`: #92335: face 965: its outer loop turns against the face's sense (2.5690052629002286e-4 enclosed in its parameters): the face's normal points into the material its edges bound it on `` |

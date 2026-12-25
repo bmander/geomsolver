@@ -10,7 +10,7 @@ face path) runs over its faces (F4): set aside, and where the faces are not give
 names them once the solids are built (`solid::faces::face_paths`, structural: each primitive's
 own faces under its route, `FacePath`; a body a file gives, each of its B-rep's, #993) and elaborates again (`program::Again::Faces`,
 `flatten::expand_faces`, `Walk::face_links`); which of them is a set's to say,
-`{ f | f in X.faces; f != g }` ([0.301], #993; an `if` through 0.89, a `when` through 0.300). A relation word's body may hold blocks, instances, sets and body statements (F5,
+`{ f | f in X.faces; f != g }` ([0.316], #993; an `if` through 0.89, a `when` through 0.315). A relation word's body may hold blocks, instances, sets and body statements (F5,
 `parser/definitions.rs`); `A.body` in a body statement is the solid a face path is of. **The
 stratum** (F6): a body's terms that read its faces (`faces::readers_of`: a region over them, or a
 body standing on one, [0.198], [sets.md](sets.md)'s shell) are left out of the
@@ -776,7 +776,11 @@ meet at a vertex" above).
   (`carried_over`: its prism past the plane within all it is kept in), so the union is the regions'
   as before. Unioned, a run carried a hundred millimetres along the other lay inside the other's
   piece, its round all but on the other's, and where the other was cut the two caps lay in one
-  plane: the union left a tongue of a face 5 µm wide between the rounds.
+  plane: the union left a tongue of a face 5 µm wide between the rounds.  **A side shorter than its
+  two mitres has neither**: the planes halving its corners cross within its section, so its section
+  in each is cut by the other and is no longer the neighbour's; both its corners are unioned, and
+  the rounds either side of it meet past it (a block 5 wide rounded 3 all round its top, in a
+  ridge; `shallow_ends::a_side_shorter_than_its_two_mitres_is_rounded`).
 `tests/shallow_ends.rs` is the gate (the half disc's rim and the rim from a crossing, by Pappus;
 a plate's rim round a polygon two of whose sides turn 1.13° beside a reflex corner, and one whose
 side turns 7.6° back in, by the stack's mitre with each run square at a reflex corner; each to
@@ -1718,7 +1722,10 @@ line — the field reads it, the late Boolean's `Brep::check` (`topo::NOT_MANIFO
 `recipe::body` names it. Kernel rules it found: a traced meeting arriving tangent to a line or
 conic crosses it once (`query::tangential`), and a lowered region's chains touching only along a
 line stand side by side as two shells (`recipe::beside`, where their union fails and their common
-is empty). Elaboration of many face-reading regions is linear: `flatten::Walk::region_of` reads a
+is empty; the common is asked only where the union was refused after it read which operation it is,
+`boolean::unioned_or_apart`, since an arrangement refused is refused of both alike, #948:
+`kernel_error::a_union_refused_in_its_arrangement_is_not_asked_again_as_a_common` and, in the slow
+tier, `round_lowering::two_rounds_meeting_beside_a_touch_are_searched_for_once`). Elaboration of many face-reading regions is linear: `flatten::Walk::region_of` reads a
 plain declared name without building the alias table, and
 `region::in_general_position`/`folded` key a face-reading region on `reads_own` and the strata
 (`faces::cached`'s `Arc`s), never `reads` (which walks the body's every other round). Nor is a

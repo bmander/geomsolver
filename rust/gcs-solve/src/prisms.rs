@@ -41,6 +41,12 @@ type P = [f64; 2];
 /// The most a piece of a curved side may turn, in radians: the boundary's own fineness, where a
 /// stress concentrates at a hole.
 pub const TURN: f64 = std::f64::consts::PI / 72.0;
+/// How fast an element may grow away from a curved side (`Criteria::grade`), at a reading's size.
+/// It is coarser as the size and the turn are, so a mesh twice as coarse is so in the ring about a
+/// hole too, where the most of a stress's error is made: left to the elements' angles, that ring
+/// stayed at half the hole's radius at every size, and a reading's error went unseen beside one
+/// twice as coarse.
+pub const GRADE: f64 = 0.25;
 /// The most an element's circumradius may be, as a fraction of the region's extent.
 pub const SIZE: f64 = 1.0 / 24.0;
 /// The most nodes a region's mesh may take.
@@ -260,7 +266,8 @@ impl Region {
     }
 
     /// The region meshed, its elements' circumradii at most `size` and its curved sides' pieces
-    /// turning at most `turn`.
+    /// turning at most `turn`, its elements growing away from them as much faster than `GRADE` as
+    /// they turn more than `TURN`.
     pub fn mesh_sized(&self, sk: &Sketch, named: &[P], size: f64, turn: f64)
         -> Result<Mesh, String>
     {
@@ -290,7 +297,8 @@ impl Region {
             }
             loops.push(lp);
         }
-        let criteria = Criteria { ratio: 2f64.sqrt(), size, turn, most: MOST };
+        let criteria = Criteria { ratio: 2f64.sqrt(), size, turn, grade: GRADE * turn / TURN,
+                                  most: MOST };
         mesher::mesh(&mesher::Region { loops, points: inside }, &criteria)
     }
 }
