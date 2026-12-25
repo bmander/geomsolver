@@ -132,7 +132,7 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
 - *Piece*: the one the point is on (`another_piece_is_said_and_not_drawn`); `elsewhere` projects a
   fixed grid of places on to the set and names the nearest found off it, claiming no more.
 - *Start and way*: length from the point; the determinant of the rows in the order written over the
-  tangent is positive (`oriented`).  No comparison chooses either, so neither jumps
+  tangent is positive (`oriented`), over what the body makes as well as the point.  No comparison chooses either, so neither jumps
   (`a_small_change_moves_the_parameter_little`).
 - *Ends*: closed where the place abreast of the start is the start (`meets`); else a bound or a turn,
   bisected to its edge, or `Stop::Past` the drawing's reach.
@@ -143,9 +143,31 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
 
 It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
 entity, and on the sheet (`overview::sets_drawn`), while its point is shown; `report::set_texts` is a
-line a set.  No shape is recognised.  A row that owns a place on a curve, a derivative a use in the body takes
-(a distance by a foot), a frame's point and a
-point with twins are refused by name.
+line a set.  No shape is recognised.  Refused by name: a point with
+twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
+makes an axis, an arc or a frame of its own.
+
+**What a body reads beside its point is followed with it (#106):** `Local`'s unknowns are, in order,
+the point's numbers, what the body makes (`firm`, what says two places are one), the places on
+curves its rows own (`aux_params`, in the parameter's own `scale`), and the tangent columns of its
+derivatives (`placed` on).
+
+- *A place on a spline or a curve family* runs between the curve's ends, which are bounds
+  (`Limit::Place`), and round one that closes (`curve_closed`).  A spline's row is read on the span
+  its place is in, columns and knots alike (`Row::spline`): the drawing's span is the start's alone
+  (`a_place_on_a_curve_runs_to_the_curves_ends`).
+- *A set measured from by a foot* (`reach_foot`) states derivatives along two directions at the foot.
+  The drawing gauges them by a world axis (`Toward::Chart`), which is square to the set somewhere on a
+  closed curve and would read there as a crossing; the trace holds the pair square and of unit length
+  to what each place already has (`Spread`, `squared`), which no place is singular for.  The pair's
+  hand is taken from the rows it differentiates, so the way round is not the gauge's
+  (`a_set_offset_by_a_foot_is_traced_all_the_way_round`).  A copied drawing has no tangents (they are
+  never saved): `home` solves for them first, everything placed held.  Where the foot comes to an
+  apex there is no plane, and it is `Why::Crossing`.
+- *A frame's point* is read along the frame's axes, held where it stands
+  (`a_point_in_a_frame_is_read_along_its_axes`).
+- *Two points on one curve*: what the body makes is solved for from the nearest place followed, the
+  point held still (`on`, `two_places_on_one_curve_draw_it_once`).
 
 **An equality beside a bound is as written** ([0.287]): for a drawn point, `q in S` keeps `{ p | p
 distance(30mm) o; p in near }`'s equality; only a solid's probe has its one number bounded

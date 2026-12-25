@@ -2321,16 +2321,20 @@ that is a curve it is drawn, by following it from `q`:
   is reported with a place on it, a point put there draws it, and one not found is not said to be
   absent. Two points on one piece draw it once.
 - **The parameter is length along it from `q`**, positive the way that keeps the body's statements
-  oriented: in a plane, what the first statement measures falls to the left, so a disc's edge runs
-  counter-clockwise; in space, along the cross product of the statements' gradients in the order
-  written. Both move continuously with the drawing's numbers.
+  oriented: in a plane, what a single statement of the point measures falls to the left, so a disc's
+  edge runs counter-clockwise; in space, along the cross product of two statements' gradients in the
+  order written; and for a body that makes geometry of its own, the way the same determinant gives
+  over all it makes. Both move continuously with the drawing's numbers.
+- **What the body makes goes with it** **[0.292]**: points of its own, places on a drawn spline or
+  curve, the foot a distance from another set is measured by. A place on a curve goes no further than
+  the curve does: its ends are ends of the set.
 - **It is closed** where following it comes back to `q`. Otherwise it is open, and each end is where
   a bound or a turn (`ccw`) of the body stops it, or it runs on and is drawn as far as the drawing
   reaches.
 - **It is refused, never guessed**, where the body leaves the way on open: branches cross, the curve
   comes to a point, or a surface only touches the view `q` is drawn in. The report names the place.
-  A set that is a surface is reported so and not drawn, as is one the body makes of a place on a
-  curve or of anything but relations of its point.
+  A set that is a surface is reported so and not drawn, and a body that reads what is not followed yet
+  (a surface or a motion, a frame or an arc of its own) is refused in those words.
 - Every place drawn satisfies the body itself.
 
 A trace is drawn and reported and states nothing: it adds no unknown, no equation and no name a

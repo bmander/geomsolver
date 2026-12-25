@@ -39,17 +39,12 @@ pub(super) fn record(cx: &mut Elab<'_>, r: &Relation, id: Option<u32>) {
     });
     let came_to = cx.came_to;
     let of = &mut cx.sk.set_uses[i];
-    if r.along.is_some() {
-        of.unread.get_or_insert_with(|| {
-            "its body reads which way another set runs (a distance from one, or a tangency), \
-             which is not followed yet".into()
-        });
-        return;
-    }
     match (id, came_to) {
         (Some(id), _) => of.rows.push(id),
         (None, CameTo::Turn(t, ccw)) => of.turns.push((t.map(|p| p as u32), ccw)),
         (None, CameTo::Drawn) => {}
+        // a derivative of what nothing there moves
+        (None, CameTo::Other) if r.along.is_some() => {}
         (None, CameTo::Other) => {
             let word = r.form.written().map_or("a relation", |w| w.word.text.as_str());
             of.unread.get_or_insert_with(|| {

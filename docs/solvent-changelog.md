@@ -68,6 +68,12 @@ seats it in the shaft and cuts its way there, `k.way grooves bore` cuts the hub'
 shaft its row is not for is a claim refuted. The rows past 44 mm are left out until a second
 source is read for them.
 
+**[0.292] More sets are drawn from a point on them** (#106). A curve is now followed where the body puts
+its point, or a point of its own, on a drawn spline or curve (`{ p | p coincident s }`, a spline
+raised by 5mm), where it measures from a set by a foot (2mm off a cone), and where the point is drawn
+in a frame with axes of its own. A curve's ends are ends of the set. Through 0.287 each was refused by
+name.
+
 **[0.291] A face chosen by a point on it.** `when p in a { … }`, `p` a drawn point and `a` a face a
 block runs over, is made where the point is on the face, so a face of a body a file gives, which
 has no name to write, is chosen by where it is: `repeat a in part { when p in a { a round(r: 1mm)
