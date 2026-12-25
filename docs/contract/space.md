@@ -130,7 +130,8 @@ helper: model contours with alignments, incidences, symmetry and dimensions — 
 `offset`, `right_of`/`left_of`/`above`/`below`, `coords`, `on_u`/`on_v` are pairs of those
 dimensions (an ordinate and an ordinate or a level) said as one statement, still dimensions;
 `skew` and `turned` are the same for two lines (#103's corpus pass), `P square(up: d) l` the three
-statements a plane square to a line takes (#250), and `aligned`, `leans(by)` and `faces(turn,
+statements a plane square to a line takes (#250), its normal the way `l` runs whatever it starts as
+(`relation_words::square_stands_one_way_whatever_the_plane_starts_as`), and `aligned`, `leans(by)` and `faces(turn,
 lean)` lay a plane from another ([0.238]): its axes along, turned about their `u`, or turned about
 their `v` and then leaned, all three held with no seed (`plane_lang::a_plane_lies_from_another`).
 `g seats(turn, up, east) p` is the three relations
