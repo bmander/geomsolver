@@ -581,10 +581,7 @@ impl<'a> P<'a> {
             };
             if round.is_some() {
                 hi = self.prev_hi();
-                if self.peek() == Some(&Tok::Arrow) {
-                    self.i += 1;
-                    hi = self.prev_hi();
-                }
+                self.second_marker(&mut hi, "round(…)");
                 self.skip_ends();
             }
             // a run of words, each stating a relation at this joint: `-> tangent equal` is a

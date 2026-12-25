@@ -625,7 +625,7 @@ LINK   ::= PREFIX* DECL | REF
 PREFIX ::= a one-operand constraint word         horizontal, vertical, radius(..)
          | step(u: E, dv: E, from: P)            where a line's end stands (below)
 JOINT  ::= '->' INFIX*  |  INFIX+               the marker once, before the words
-         | '->' ROUND ['->']                     a corner rounded (below)
+         | '->' ROUND                            a corner rounded (below)
 INFIX  ::= tangent | equal | any two-operand constraint word
 ROUND  ::= round(r: E)  |  '(' NAME ':=' round(r: E) ')'
 ```

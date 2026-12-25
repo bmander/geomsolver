@@ -824,7 +824,7 @@ A equal angle(30deg) B
 
 /// **A joint's `->` stands once, before its words** ([0.338], #76).  One after them, alone or as
 /// well, is refused once, at that marker, with what to write — around a word, a word with
-/// arguments, several, and before `close`; and across a line's end, which the words
+/// arguments, several, a round, and before `close`; and across a line's end, which the words
 /// themselves may still end.
 #[test]
 fn a_joints_marker_stands_once_before_its_words() {
@@ -840,8 +840,13 @@ fn a_joints_marker_stands_once_before_its_words() {
         ("line angle(30deg) -> line", "line -> angle(30deg) line", "`-> angle(…)`"),
         ("line -> equal angle(30deg) -> line", "line -> equal angle(30deg) line",
          "`-> equal angle(…)`"),
+        ("line -> round(r: 2mm) -> line", "line -> round(r: 2mm) line", "`-> round(…)`"),
+        ("line -> (k := round(r: 2mm)) ->\nline", "line -> (k := round(r: 2mm))\nline",
+         "`-> round(…)`"),
         ("line -> line -> line -> perpendicular -> close",
          "line -> line -> line -> perpendicular close", "`-> perpendicular`"),
+        ("line -> line -> line -> round(r: 2mm) -> close",
+         "line -> line -> line -> round(r: 2mm) close", "`-> round(…)`"),
     ] {
         let errs = read_errs(old);
         assert_eq!(errs.len(), 1, "{old}: {errs:?}");

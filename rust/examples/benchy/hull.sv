@@ -245,7 +245,7 @@ component Hull() {
     deck_fore := fix(x == past) point hint((40, 23.4))
     sky_fore := fix((past, 2 * past)) point
     sky_aft := fix((-past, 2 * past)) point
-    (floor := line(deck_aft, foot)) -> (ramp := line(foot, brow)) -> (ridge := round(r: 1mm)) ->
+    (floor := line(deck_aft, foot)) -> (ramp := line(foot, brow)) -> (ridge := round(r: 1mm))
       (foredeck := line(brow, deck_fore)) -> (clear_fore := line(deck_fore, sky_fore)) ->
       (clear_top := line(sky_fore, sky_aft)) -> (clear_aft := line(sky_aft, deck_aft))
     std.x angle(ramp_angle) ramp

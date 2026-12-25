@@ -575,7 +575,7 @@ PREFIX ::= a constraint name whose spec is one entity slot     // horizontal, ve
          | "step" "(" STEPARG ("," STEPARG)* ")"                // [0.101] step(u: s, dv: b)
 STEPARG ::= ("u" | "v" | "du" | "dv") ":" EXPR | "from" ":" REF
 JOINT  ::= "->" INFIX* | INFIX+                                // [0.338] the marker once, before the words
-         | "->" ROUND ["->"]                                     // [0.179] a corner rounded
+         | "->" ROUND                                            // [0.179] a corner rounded
 INFIX  ::= "tangent" | "equal" | a constraint name whose spec is two entity slots
 ROUND  ::= "round" "(" ["r" ":"] EXPR ")" | "(" NAME ":=" "round" "(" ["r" ":"] EXPR ")" ")"
 ```
