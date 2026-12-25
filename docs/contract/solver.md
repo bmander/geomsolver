@@ -453,7 +453,10 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   another's rows),
   every part's null vectors carried into later parts by minimum-norm solves and checked against
   the rows a part could not make up — only the candidates that put something on one of those
-  rows combined, the rest null vectors already (#858): exact, not a bound
+  rows combined, the rest null vectors already (#858), **and those cut into pieces in their turn**
+  (`combined`: the candidates connected by the short rows they reach — two hundred planes touching
+  one cylinder, each short of a row, were one matrix of them all;
+  `planes_touching_one_cylinder_are_read_one_at_a_time`): exact, not a bound
   (`tests/numeric_parts.rs` holds it to the whole SVD over the library, forced by parts, and over
   the large cases up to a thousand columns; past that, the engine's 4,859, to the Jacobian itself
   — every motion and dependency the parts read sent to zero by it, independent, and the rank read
