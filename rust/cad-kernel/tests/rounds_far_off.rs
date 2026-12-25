@@ -30,10 +30,17 @@ fn block(off: V,slope: f64) -> (Brep,[V;3]) {
     (body,[[15.,0.],[40.-k,k],[40.,20.]].map(|[x,y]| at(x,y,top(x))))
 }
 
+/// A refusal's words, and the place it names in them (`[x, y, z]`), if it does, as it stands from `off`.
+fn said(e: &str,off: V) -> (String,Option<V>) {
+    let Some((before,(place,after))) = e.split_once('[').and_then(|(b,r)| Some((b,r.split_once(']')?))) else { return (e.into(),None) };
+    let at: Vec<f64> = place.split(',').map(|x| x.trim().parse().unwrap()).collect();
+    (format!("{before}[]{after}"),Some(std::array::from_fn(|k| at[k]-off[k])))
+}
+
 /// The ball of the corner's own radius stands still over it while the runs either side roll on, and
 /// one of half of it rolls round; on a top so slightly tilted that the crease's vertices stand
 /// between a tenth of a micrometre and a millimetre off its sections.  Each run's piece is the one at
-/// the origin, or refused in the same words.
+/// the origin, or refused in the same words, any place they name moved as the solid is.
 #[test]
 fn a_rims_balls_are_the_same_a_metre_and_ten_off() {
     for (r,slope) in [(10.,1e-3),(10.,-1e-3),(10.,0.02),(10.,-0.02),(5.,2e-4),(5.,0.02)] {
@@ -53,7 +60,14 @@ fn a_rims_balls_are_the_same_a_metre_and_ten_off() {
                         assert_eq!(there.1,here.1,"r {r}, slope {slope}, at {off:?}");
                         assert!((there.0-here.0).abs() <= 1e-7*here.0,"r {r}, slope {slope}, at {off:?}: {} against {}",there.0,here.0);
                     }
-                    (there,here) => assert_eq!(there,here,"r {r}, slope {slope}, at {off:?}"),
+                    (Err(there),Err(here)) => {
+                        let ((words,at),(words0,at0)) = (said(there,off),said(here,[0.;3]));
+                        assert_eq!(words,words0,"r {r}, slope {slope}, at {off:?}");
+                        // (a place is said to a tenth of a micrometre)
+                        assert!(match (at,at0) { (Some(p),Some(q)) => (0..3).all(|k| (p[k]-q[k]).abs() <= 2e-4),(p,q) => p == q },
+                            "r {r}, slope {slope}, at {off:?}: {at:?} against {at0:?}");
+                    }
+                    (there,here) => panic!("r {r}, slope {slope}, at {off:?}: {there:?} against {here:?}"),
                 }
             }
         }
