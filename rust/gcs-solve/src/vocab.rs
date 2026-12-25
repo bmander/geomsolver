@@ -244,27 +244,150 @@ pub fn num(v: f64) -> String {
     format!("{v}")
 }
 
+/// The number of an application in the key a word's use makes (`#17.u0.`, `flatten::keys`): told
+/// from a block's copy (`#17.0.`), which is an index a reader writes.
+pub fn application_of(part: &str) -> Option<&str> {
+    part.strip_prefix('u').filter(|n| is_number(n))
+}
+
+fn is_number(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Internal block identity is not part of a drawing reference. `#statement.copy.name`
-/// becomes `name[copy]`, which survives inserting or reordering unrelated statements; a copy
-/// holding a copy is named by the inner one (`#3.0.#7.1.drill` is `drill[1]`), as an index is
-/// written once.  The name a solid's faces are routed by too (`SolidE::written`, #760).
+/// becomes `name[copy]`, which survives inserting or reordering unrelated statements; a copy of a
+/// block within a block's copy has an index of each, the outermost first (`#3.0.#7.1.drill` is
+/// `drill[0][1]`, [0.322]).  A word's application on the way (`#17.u0.`) is no block and adds
+/// none; where nothing else does, its number is the index (`#17.u1.filled` is `filled[1]`).  The
+/// name a solid's faces are routed by too (`SolidE::written`, #760), but for a named use's label
+/// (`rim#17.0.taken`), which is the name the document gave it: `rim.taken`.
 pub fn public_path(name: &str) -> String {
-    let block = |part: &str| part.strip_prefix('#')
-        .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+    path_of(name, true)
+}
+
+/// `public_path`, each named use's label left with its statement (`rim#17.0`): what the route of
+/// a face through a body reads (`solid::step_between`), and no reader is shown.
+pub fn written_path(name: &str) -> String {
+    path_of(name, false)
+}
+
+/// The path a reader is told `name` by, or `None` where it has none the document can say: a part
+/// the language made for itself (`rail.#srun`, a mapped face's `sec#2`).
+pub fn said_path(name: &str) -> Option<String> {
+    Some(public_path(name)).filter(|p| !p.is_empty() && !p.contains('#'))
+}
+
+/// `said_path` of each of `keys`, no two alike: where two blocks of one scope make one name, no
+/// index says which is meant, and each past the first is numbered (`a[0].x (2)`), in the order
+/// their statements are written.
+pub fn told_apart(keys: &[&str]) -> Vec<Option<String>> {
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    order.sort_by_cached_key(|&i| written_order(keys[i]));
+    let mut taken: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut said = vec![None; keys.len()];
+    for i in order {
+        let Some(path) = said_path(keys[i]) else { continue };
+        let k = taken.entry(path.clone()).or_default();
+        *k += 1;
+        said[i] = Some(if *k == 1 { path } else { format!("{path} ({k})") });
+    }
+    said
+}
+
+/// A key in the order of the statements in it: its numbers by value, so `#9.` before `#10.`.
+fn written_order(key: &str) -> Vec<(u64, String)> {
+    key.split('#').map(|part| {
+        let end = part.find(|c: char| !c.is_ascii_digit()).unwrap_or(part.len());
+        (part[..end].parse().unwrap_or(0), part[end..].to_string())
+    }).collect()
+}
+
+/// The label of a named use's key (`rim#17`, `flatten::keys::labelled`).
+fn label_of(part: &str) -> Option<&str> {
+    part.split_once('#').filter(|(l, id)| !l.is_empty() && is_number(id)).map(|(l, _)| l)
+}
+
+fn path_of(name: &str, labels: bool) -> String {
+    let block = |part: &str| part.strip_prefix('#').is_some_and(is_number);
     let mut parts = name.split('.');
     let mut path = Vec::new();
-    let mut index = None;
+    let (mut copies, mut applied) = (Vec::new(), None);
     while let Some(part) = parts.next() {
         if block(part) {
-            index = parts.next();
+            match parts.next() {
+                Some(k) => match application_of(k) {
+                    Some(n) => applied = Some(n),
+                    None => copies.push(k),
+                },
+                None => {}
+            }
             continue;
         }
-        path.push(match index.take() {
-            Some(k) => format!("{part}[{k}]"),
-            None => part.to_string(),
-        });
+        if copies.is_empty() {
+            copies.extend(applied);
+        }
+        applied = None;
+        // a label is followed by which of the use's applications it is: a mapped face's edge
+        // (`sec#2`) is not, and is no label
+        let label = label_of(part)
+            .filter(|_| labels && parts.clone().next().is_some_and(is_number));
+        let mut said = label.unwrap_or(part).to_string();
+        for k in copies.drain(..) {
+            said.push_str(&format!("[{k}]"));
+        }
+        // the first application is the name's own, and a further one is told apart
+        if let Some(n) = label.and_then(|_| parts.next()).filter(|n| *n != "0") {
+            said.push_str(&format!("[{n}]"));
+        }
+        path.push(said);
     }
     path.join(".")
+}
+
+/// Whether the public path `name` is `asked` or something under it: `cyl` reaches `cyl.pivot.x`,
+/// and `drill`, written without an index, each copy (`drill[1]`, `drill[0][1]`).  Some of a nested
+/// copy's indices name nothing: `drill[1]` never reaches `drill[1][0]` ([0.322]).
+pub fn reaches(name: &str, asked: &str) -> bool {
+    name.strip_prefix(asked).is_some_and(|r| r.is_empty() || r.starts_with('.')
+        || (r.starts_with('[') && !asked.ends_with(']')))
+}
+
+/// **An index short of a nested copy's** ([0.322]): where a name of `asked` has fewer indices than
+/// the blocks it is made in, or more, what a refusal says of it, each copy among `names` (public
+/// paths) by its full name.  `None` where that is not what is wrong with it.
+pub fn misindexed<'n>(asked: &str, names: impl Iterator<Item = &'n str>) -> Option<String> {
+    let names: Vec<&str> = names.collect();
+    // each name's first index: `row[0].hole[1]` is wrong at `row` or at `row[0].hole`
+    asked.match_indices('[').filter(|(at, _)| !asked[..*at].ends_with(']'))
+        .find_map(|(at, _)| misindexed_at(asked, at, &names))
+}
+
+/// `misindexed` of the name whose indices begin at `at`.
+fn misindexed_at(asked: &str, at: usize, names: &[&str]) -> Option<String> {
+    let name = &asked[..at];
+    let step = |s: &str| at + s[at..].find('.').unwrap_or(s.len() - at);
+    let depth = |s: &str| s[at..].matches('[').count();
+    let head = &asked[..step(asked)];
+    let mut copies: Vec<&str> = Vec::new();
+    for n in names.iter().filter(|n| n.strip_prefix(name).is_some_and(|t| t.starts_with('['))) {
+        let copy = &n[..step(n)];
+        if !copies.contains(&copy) {
+            copies.push(copy);
+        }
+    }
+    let deepest = copies.iter().map(|c| depth(c)).max()?;
+    if copies.iter().any(|c| depth(c) == depth(head)) {
+        return None;
+    }
+    const SAID: usize = 12;
+    let more = copies.len().saturating_sub(SAID);
+    let listed = copies.iter().take(SAID).map(|c| format!("`{c}`")).collect::<Vec<_>>().join(", ");
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    Some(match deepest {
+        1 => format!("`{name}` is made in one block and takes one index: {listed}{more}"),
+        n => format!("`{name}` is made in {n} blocks, one within another, and takes an index of \
+                      each, the outermost first: {listed}{more}"),
+    })
 }
 
 /// The names there are, as a refusal of one that is none lists them: `, here `ab`, `bc`` — the
@@ -280,25 +403,43 @@ pub fn here<S: AsRef<str>>(names: &[S]) -> String {
 }
 
 /// **A face's key as a reader is told it** (#993 stage 2): its `public_path` — unless it names a
-/// face of a body a file gives (`part.bracket.#given4`, `model::GIVEN_FACE`), which no written
-/// path reaches (stage 3 chooses one by what it is, never by an index): that is `` a face of
-/// `part.bracket` ``, the path up to it, all a reader can write of it.  A path is unquoted
-/// (`face_quoted` quotes it).
+/// face no written path reaches: of a body a file gives (`part.bracket.#given4`,
+/// `model::GIVEN_FACE`; stage 3 chooses one by what it is, never by an index), or a mapped
+/// section's edge the source names twice (`part.sec#2`).  That is `` a face of `part.bracket` ``,
+/// the path up to it, all a reader can write of it.  A path is unquoted (`face_quoted` quotes it).
 pub fn face_said(key: &str) -> String {
     let path = public_path(key);
-    match given_face(&path) {
-        Some(of) => format!("a face of `{of}`"),
-        None => path,
-    }
+    unwritten_face(&path).unwrap_or(path)
 }
 
 /// `face_said`, a path in backticks: what a refusal names a face by.
 pub fn face_quoted(key: &str) -> String {
     let path = public_path(key);
-    match given_face(&path) {
-        Some(of) => format!("a face of `{of}`"),
-        None => format!("`{path}`"),
+    unwritten_face(&path).unwrap_or_else(|| format!("`{path}`"))
+}
+
+/// **Several faces' keys as a reader is told them**: each path once, quoted, and the faces no path
+/// reaches counted by the body they are of (`` 2 faces of `part.bracket` ``), where each said by
+/// itself would be one phrase over again.
+pub fn faces_quoted<S: AsRef<str>>(keys: &[S]) -> Vec<String> {
+    let mut each: Vec<(String, usize)> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for key in keys.iter().map(AsRef::as_ref).filter(|&k: &&str| seen.insert(k)) {
+        let said = face_quoted(key);
+        match each.iter_mut().find(|(s, _)| *s == said) {
+            Some((_, n)) => *n += 1,
+            None => each.push((said, 1)),
+        }
     }
+    each.into_iter().map(|(said, n)| match said.strip_prefix("a face").filter(|_| n > 1) {
+        Some(of) => format!("{n} faces{of}"),
+        None => said,
+    }).collect()
+}
+
+fn unwritten_face(path: &str) -> Option<String> {
+    let at = path.split_once('#')?.0;
+    Some(at.rsplit_once('.').map_or("a face".into(), |(of, _)| format!("a face of `{of}`")))
 }
 
 /// Where `path` names a face of a body a file gives (`bracket.#given4`, `part.bracket.#given0`),
@@ -309,11 +450,14 @@ pub fn given_face(path: &str) -> Option<&str> {
 }
 
 /// **A message with every key in it said by its public path** (#948): each word that is a key
-/// a block made (`#71.0.#7.1.taken.round`, a statement's id and a copy's, then the name) or holds
+/// a block made (`#71.u0.#7.1.taken.round`, a statement's id and a copy's, then the name) or holds
 /// one (`p.#7.1.peg`, a copy's within an instance, #387) said as `public_path` says it
 /// (`taken[1].round`, `p.peg[1]`) — what a kernel names a face by, or a refusal a solid
 /// its name is shared by (`Sketch::solid_said`), shown where the document is read.  A key is `#`,
-/// digits and a dot, then more of a name; an issue's number (`#218`) is none and stays.
+/// digits and a dot, then more of a name; an issue's number (`#218`) is none and stays.  A number
+/// of a face family's station is said as its section writes it (`#f0.s` is `s`,
+/// `model::station_prefix`), and a set's surface as a reference does (`plate.far#surface` is
+/// `plate.far.surface`).  A set written in place has no name, and is called that (`` `#s382` ``).
 pub fn public_words(message: &str) -> String {
     if !message.contains('#') {
         return message.to_string();
@@ -324,11 +468,13 @@ pub fn public_words(message: &str) -> String {
         let mut parts = token.split('.').peekable();
         let mut found = false;
         while let Some(part) = parts.next() {
-            let id = part.strip_prefix('#').is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()));
-            found |= id && parts.peek().is_some();
+            let id = part.strip_prefix('#').is_some_and(is_number);
+            found |= (id || label_of(part).is_some()) && parts.peek().is_some();
         }
         found
     };
+    let station = |token: &str| token.strip_prefix("#f").and_then(|t| t.split_once('.'))
+        .is_some_and(|(n, _)| is_number(n));
     let mut out = String::with_capacity(message.len());
     let mut rest = message;
     while let Some(at) = rest.find(word) {
@@ -336,7 +482,22 @@ pub fn public_words(message: &str) -> String {
         rest = &rest[at..];
         let len = rest.find(|c: char| !word(c)).unwrap_or(rest.len());
         let token = rest[..len].trim_end_matches('.');
-        let public = if keyed(token) { public_path(token) } else { String::new() };
+        let said = token.split_once('.').filter(|_| station(token)).map_or(token, |(_, t)| t);
+        let surface = said.strip_suffix("#surface").filter(|s| !s.is_empty())
+            .map(|s| format!("{s}.surface"));
+        let said = surface.as_deref().unwrap_or(said);
+        let public = match keyed(said) {
+            true => public_path(said),
+            false if said != token => said.to_string(),
+            false => String::new(),
+        };
+        let unnamed = token.strip_prefix("#s").is_some_and(is_number);
+        if unnamed && out.ends_with('`') && rest[token.len()..].starts_with('`') {
+            out.pop();
+            out.push_str("the set written here");
+            rest = &rest[token.len() + 1..];
+            continue;
+        }
         // (a key with no name after it, `#34.0`, has no path to be said by)
         out.push_str(if public.is_empty() { token } else { &public });
         out.push_str(&rest[token.len()..len]);

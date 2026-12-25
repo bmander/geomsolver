@@ -2236,7 +2236,7 @@ test('a revolution is written by name through the edit API, and re-turned in pla
   assert.notEqual(next.sketch.shapeEpoch, epoch, 'a cached mesh is told');
   // the handle runs a quarter turn clockwise about z, seen from three quarters
   const h = turnHandle(next.sketch, 0.6, 0.5, b0);
-  assert.ok(h?.tip && Math.abs(h.turn + 90) < 1e-9, JSON.stringify(h));
+  assert.ok(h?.tip && Math.abs(h.turn! + 90) < 1e-9, JSON.stringify(h));
   assert.ok(Math.abs(turnAt(next.sketch, 0.6, 0.5, b0, ...h.tip, -80) + 90) < 1e-9);
   // `std.y` runs square to the front
   assert.match(d.revolve(['ab', 'bc', 'ck', 'ka'], [], 'std.y').refused ?? '',
@@ -2631,7 +2631,7 @@ test('a diagnostic and a source map index the string, not the core\'s bytes', ()
   const centre = d.map.entities.find((x) => x.name === 'g.center')!;
   assert.ok(centre && centre.lo > dash, 'the centre is in the map, past the em dash');
   assert.equal(text.slice(centre.lo, centre.hi), 'center := point');
-  const lo = d.map.entities.find((x) => x.name?.endsWith('.t.r.lo'))!;
+  const lo = d.map.entities.find((x) => /\.t\[0\]\.r\.lo$/.test(x.name ?? ''))!;
   assert.ok(lo, 'a flank end is in the map');
   assert.equal(text.slice(lo.lo, lo.hi), 'lo := point hint((0, 0))');
   d.dispose();

@@ -139,6 +139,10 @@ fn a_solid_index_out_of_range_names_no_solid() {
             assert_eq!(take(gcs_workspace_extrude_handle_json(sk, az, el, idx)), "null");
             assert_eq!(take(gcs_workspace_turn_handle_json(sk, az, el, idx)), "null");
             assert_eq!(gcs_sketch_set_prism(sk, idx, 0, 9.0), 0);
+            assert_eq!(gcs_sketch_set_prism_end(sk, idx, 1, 9.0), 0);
+            assert_eq!(gcs_workspace_prism_end_at(sk, idx, 0.0, 0.0, 0.0), -1);
+            assert_eq!(gcs_sketch_set_turn_end(sk, idx, 1, 9.0), 0);
+            assert_eq!(gcs_workspace_turn_end_at(sk, idx, 0.0, 0.0, 0.0), -1);
             if idx < 0 {
                 assert!(gcs_solid_glb(sk, 1, 0.0).is_null());
                 refused("glb");

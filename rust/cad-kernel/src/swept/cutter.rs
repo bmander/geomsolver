@@ -64,6 +64,8 @@ const START: f64 = 1e-12;
 const OCCURRENCE: u32 = 26;
 /// A convex corner's fan as `Loop::starts` tags it: the face before it, with this bit.
 pub(crate) const FAN: u32 = 1 << 31;
+/// The tag of a prism's side: step `k` of its profile's loop `l` as walked.
+pub(crate) fn side_tag(l: usize,k: usize) -> u32 { ((l as u32+1) << 16) | k as u32 }
 
 fn unit(a: V) -> Result<V,KernelError> {
     let n = norm(a);
@@ -191,8 +193,13 @@ pub(crate) struct Reach { pub stations: [f64;2],pub start: Anchor,pub end: Ancho
 
 /// A prism as its stations section it: its profile's loops walked in its plane (outer
 /// counter-clockwise about the extrusion), and the extrusion's extent from that plane. A drafted
-/// one's (#684 G) also what `Drafted` keeps.
-struct Extruded { walks: Vec<Vec<Seg>>,extent: [f64;2],drafted: Option<Drafted> }
+/// one's (#684 G) also what `Drafted` keeps. `faces`: the tool's face each step of a walk is of,
+/// where it was read from a B-rep (`Cutter::sided`, #212); none else.
+struct Extruded { walks: Vec<Vec<Seg>>,extent: [f64;2],drafted: Option<Drafted>,faces: Sides }
+
+/// The face each step of each walk of a prism's profile is a side of, by its solid's key and its
+/// own name (`FaceOrigin::parts`).
+type Sides = Vec<Vec<(String,String)>>;
 
 /// A drafted prism's halves, one each side of its parting plane that it runs into (#684 P), or the
 /// one: each from one ordinate to the other, with its sections there in the profile's plane, each
@@ -277,7 +284,7 @@ impl Extruded {
 /// at its station, so that a station's pieces start at the same walk lengths as its neighbours'
 /// where the profile tapers: the sheet's rows are laid at walk lengths common to every column
 /// (`contact_trace::Station`).
-struct Across { halves: Vec<Ends>,across: V,range: [f64;2],chords: Vec<[f64;2]> }
+struct Across { halves: Vec<Ends>,across: V,range: [f64;2],chords: Vec<[f64;2]>,faces: Sides }
 
 /// A stretch of a prism along its extrusion whose sides run straight from one end's section to the
 /// other's: its heights, and its sections there in the profile's plane, walk for walk and step for
@@ -439,8 +446,17 @@ impl Cutter {
                 .collect::<Result<_,KernelError>>()?;
             Some(Drafted {halves,fan:if parted { 2.*draft*CREASE_SCALE } else { 0. },lengths})
         };
-        Ok(Cutter {origin:profile.origin,axis,kind:Kind::Extruded(Extruded {walks,extent,drafted}),
+        Ok(Cutter {origin:profile.origin,axis,kind:Kind::Extruded(Extruded {walks,extent,drafted,faces:Vec::new()}),
             sections:Default::default()})
+    }
+    /// This prism with its sides named: `faces` the face over each edge of each loop of its
+    /// profile, in the profile's order, which a walk may not keep (`Seg::source`).
+    pub(crate) fn sided(mut self,faces: &[Vec<(String,String)>]) -> Cutter {
+        if let Kind::Extruded(x) = &mut self.kind {
+            x.faces = x.walks.iter().enumerate().map(|(l,walk)| walk.iter()
+                .map(|s| faces.get(l).and_then(|f| f.get(s.source)).cloned().unwrap_or_default()).collect()).collect();
+        }
+        self
     }
     /// A prism's profile, its loops walked in its plane (outer counter-clockwise about the axis),
     /// and the extrusion's extent from that plane, where its section is the same at every station;
@@ -517,15 +533,16 @@ impl Cutter {
         let (first,last) = (&halves[0].1[0],&halves[halves.len()-1].1[1]);
         let (low,high) = (Self::chords(first,self.origin,self.axis,across,reference)?,Self::chords(last,self.origin,self.axis,across,reference)?);
         if low.len() != high.len() { return Err(KernelError::failed(format!("the prism's caps' sections {reference:.4} mm across its profile differ"))) }
+        let faces = match &self.kind { Kind::Extruded(x) => x.faces.clone(),_ => Vec::new() };
         let chords = low.iter().zip(&high).map(|(a,b)| [distance(a[0].2,a[1].2),distance(b[0].2,b[1].2)]).collect();
-        Ok(Cutter {origin:self.origin,axis:self.axis,kind:Kind::Across(Across {halves,across,range,chords}),sections:Default::default()})
+        Ok(Cutter {origin:self.origin,axis:self.axis,kind:Kind::Across(Across {halves,across,range,chords,faces}),sections:Default::default()})
     }
     /// Where the plane `across·(x − origin) = c` meets `walks`' loops, paired into the chords the
     /// prism's material spans, in order along the extrusion crossed with `across`: each end its
     /// loop's side's tag (`(loop + 1) << 16 | edge`), its parameter and its point.
     fn chords(walks: &[Vec<Seg>],origin: V,axis: V,across: V,c: f64) -> Result<Vec<[(u32,f64,V);2]>,KernelError> {
         let mut found: Vec<(u32,f64,V)> = walks.iter().enumerate()
-            .flat_map(|(l,walk)| meets(walk,origin,across,c).into_iter().map(move |(k,w,p)| ((((l+1) as u32) << 16) | k as u32,w,p)))
+            .flat_map(|(l,walk)| meets(walk,origin,across,c).into_iter().map(move |(k,w,p)| (side_tag(l,k),w,p)))
             .collect();
         if found.is_empty() || found.len()%2 == 1 {
             return Err(KernelError::failed(format!("the prism's section {c:.4} mm across its profile meets it at {} points, no ends of chords",found.len())))
@@ -536,10 +553,17 @@ impl Cutter {
     }
     /// The face a piece's tag (`Loop::starts`) is a stretch of: its recipe node's name and its
     /// own (#212), whichever meeting of it; none for a fan, which is no face of the cutter's, or a
-    /// prism's side (its walk's order is not its profile's).
+    /// side of a prism not read from a B-rep (`sided`).
     pub fn face_of(&self,tag: u32) -> Option<(String,String)> {
         if tag & FAN != 0 { return None }
-        match &self.kind { Kind::Revolved {sec,..} => sec.face_of(tag & ((1 << OCCURRENCE)-1)),_ => None }
+        let tag = tag & ((1 << OCCURRENCE)-1);
+        let faces = match &self.kind {
+            Kind::Revolved {sec,..} => return sec.face_of(tag),
+            Kind::Extruded(x) => &x.faces,Kind::Across(x) => &x.faces,
+        };
+        // (a prism's side's tag, `side_tag`)
+        let (l,k) = (((tag >> 16) as usize).checked_sub(1)?,(tag & 0xffff) as usize);
+        faces.get(l)?.get(k).filter(|f| !f.0.is_empty() || !f.1.is_empty()).cloned()
     }
     /// Whether a station is an angle about the axis (else a distance along a prism).
     pub(crate) fn revolved(&self) -> bool { matches!(self.kind,Kind::Revolved {..}) }
@@ -588,7 +612,7 @@ impl Cutter {
                 let points: Vec<V> = (0..=SAMPLES_PER_PIECE)
                     .map(|j| self.at(cut,&source,j as f64/SAMPLES_PER_PIECE as f64).0).collect();
                 let lengths = match &x.drafted { Some(d) => d.lengths[l][k].clone(),None => chords(&points) };
-                Piece {face:((l as u32+1) << 16) | k as u32,reversed:false,source,points,lengths}
+                Piece {face:side_tag(l,k),reversed:false,source,points,lengths}
             }).collect();
             // convex where the walk turns left about the extrusion: the material is on its left
             let corners = (0..pieces.len()).map(|k| {

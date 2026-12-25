@@ -170,8 +170,11 @@ impl MaterialField {
         Ok(Self {node:Arc::new(node),depth,plan:Default::default()})
     }
     pub fn transformed(self,under: &Family,at: f64) -> Result<Self,Error> {
+        self.posed(under.bounds(I::point(at)?)?)
+    }
+    /// The same material where `pose` puts it, a motion or a reflection.
+    pub(crate) fn posed(self,pose: MotionBounds) -> Result<Self,Error> {
         let depth = self.depth+1;
-        let pose = under.bounds(I::point(at)?)?;
         Self::node(Node::Transformed {source:self,pose},depth)
     }
     fn combine(self,other: Self,make: impl FnOnce(Self,Self)->Node) -> Result<Self,Error> {

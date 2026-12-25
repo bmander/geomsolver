@@ -24,6 +24,16 @@ use crate::util::space::{add,cross,distance,dot,norm,scale,sub,unit};
 use crate::util::interval::Iv;
 use std::sync::Arc;
 
+/// How many Gauss–Newton steps a wall's foot is walked to in before the wall's curvature is read
+/// into them, and how many more it may take then (`Sheet::newton`): Newton's own, which settle in a
+/// few.
+const STEPS: usize = 60;
+const CURVED_STEPS: usize = 40;
+
+/// How near a wall a point still walked to after `STEPS` stands to be on it, as a part of how far
+/// out its coordinates reach: their rounding, and the wall's reading's.
+const ON_WALL: f64 = 8.*f64::EPSILON;
+
 /// How near its point a warm foot held at the domain's bound stands to be believed there, as a part
 /// of the wall's size (`Sheet::inverse`): on the point itself, to the rounding of its reading.
 const ON_FOOT: f64 = 1e-10;
@@ -1021,6 +1031,16 @@ impl Sheet {
         // layer at nought, and which of them a search takes is to be the same however it is asked)
         best.iter().map(|&(_,uv)| self.settled(p,uv)).fold(([0.;2],f64::INFINITY),|a,b| if b.1 < a.1 { b } else { a })
     }
+    /// `S_uu`, `S_us` and `S_ss`: the first the run's own, the others by a central difference of
+    /// `d1` along `s`, as a rail's (`rail`).
+    fn second(&self,[u,s]: Uv) -> [V;3] {
+        let [a,b] = self.span();
+        let h = 1e-5*(b-a);
+        let (lo,hi) = if self.ring { (s-h,s+h) } else { ((s-h).max(a),(s+h).min(b)) };
+        let ((_,ul,sl),(_,uh,sh)) = (self.d1([u,lo]),self.d1([u,hi]));
+        let w = 1./(hi-lo);
+        [self.rim(u,s).2,scale(sub(uh,ul),w),scale(sub(sh,sl),w)]
+    }
     /// `newton`, and how far its point stands from `p`.
     fn settled(&self,p: V,uv: Uv) -> (Uv,f64) { let uv = self.newton(p,uv); (uv,distance(self.d1(uv).0,p)) }
     /// **The parameters of the wall's point nearest `p`, from `uv`** — Levenberg–Marquardt over the
@@ -1035,6 +1055,11 @@ impl Sheet {
     /// `μ` small it is Gauss–Newton, as quick where the wall is well read; it stops at a foot, the
     /// offset square to both rates to their rounding, or where a step taken moves the parameters by
     /// no more than their rounding.
+    ///
+    /// A step of Gauss–Newton leaves the wall's curvature out, and comes nearer the foot each time only
+    /// by `p`'s distance over the radius it curves by: nine tenths of the way to the centre of
+    /// curvature, `STEPS` of them stood 5e-4 of the radius short. A walk not settled by then goes on
+    /// with the curvature in the step (`second`), Newton's own, and one that has is what it was.
     ///
     /// (#942 T1d-cube: beside a fan's pinch its two derivatives all but parallel, a full Gauss–Newton
     /// step from beside the foot ran along the direction the wall barely moves in, past a run's end,
@@ -1051,7 +1076,7 @@ impl Sheet {
         let mut e = sub(x,p);
         let mut off = dot(e,e);
         let mut mu = 1e-3;
-        'steps: for _ in 0..60 {
+        'steps: for step in 0..STEPS+CURVED_STEPS {
             if !(off > 0.) { break }
             let (a11,a12,a22) = (dot(su,su),dot(su,ss),dot(ss,ss));
             let (b1,b2) = (dot(su,e),dot(ss,e));
@@ -1062,11 +1087,28 @@ impl Sheet {
             // held — no step comes nearer, and each refused one is a reading of the wall)
             let level = crate::util::fmath::HALF_READ*crate::util::fmath::HALF_READ*off;
             if (at_u || b1*b1 <= level*a11) && (at_s || b2*b2 <= level*a22) { break }
+            if step == STEPS {
+                // (on the wall to the rounding of its points: how it curves moves no foot there)
+                if off.sqrt() <= ON_WALL*norm(p) { break }
+                mu = 1e-3;
+            }
+            // (still walking after `STEPS`: the wall's curvature towards `p` read into the step)
+            let curved = (step >= STEPS).then(|| self.second(uv));
+            let [c11,c12,c22] = curved.map_or([0.;3],|q| q.map(|q| dot(q,e)));
             for _ in 0..24 {
-                let (h11,h22) = (a11*(1.+mu),a22*(1.+mu));
+                let (h11,a12,h22) = (a11*(1.+mu)+c11,a12+c12,a22*(1.+mu)+c22);
                 let det = h11*h22-a12*a12;
-                if !(det > 0.) { mu *= 4.; continue }
-                let (du,ds) = ((h22*b1-a12*b2)/det,(h11*b2-a12*b1)/det);
+                if !(det > 0. && h11 > 0.) { mu *= 4.; continue }
+                let (mut du,mut ds) = ((h22*b1-a12*b2)/det,(h11*b2-a12*b1)/det);
+                // (and how the wall bends away under the step taken back: where its two rates are all
+                // but parallel, beside a fold, a straight step leaves the wall's own way and is refused
+                // unless it is short, and the walk crept)
+                if let Some([suu,sus,sss]) = curved {
+                    let bend = scale(add(add(scale(suu,du*du),scale(sus,2.*du*ds)),scale(sss,ds*ds)),0.5);
+                    let (g1,g2) = (dot(su,bend),dot(ss,bend));
+                    let (au,az) = ((h22*g1-a12*g2)/det,(h11*g2-a12*g1)/det);
+                    if au.abs() <= du.abs() && az.abs() <= ds.abs() { (du,ds) = (du+au,ds+az) }
+                }
                 let (u_free,s_free) = (uv[0]-du,uv[1]-ds);
                 let (u_held,s_held) = (bound(u_free),self.held(s_free));
                 let next = match (u_held != u_free,s_held != s_free) {

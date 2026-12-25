@@ -277,7 +277,7 @@ fn a_sketch_on_a_face_leaves_a_regions_reading_of_it() {
 #[test]
 fn a_cycle_over_a_solids_faces_has_no_order_to_close() {
     let src = format!("{BLOCK}cycle a in block {{\n  a round(r: 1mm) block.near\n}}\n");
-    let e = gcs_core::program::elaborate(&crate::common::parse_legacy(&src).0);
+    let e = gcs_core::program::elaborate(&crate::common::parse(&src).0);
     let said: Vec<_> = e.errors().map(|d| d.message.clone()).collect();
     assert!(said.iter().any(|m| m.contains("`block` is a solid, and its faces stand in no order")
         && m.contains("`repeat a in block`")), "{said:?}");

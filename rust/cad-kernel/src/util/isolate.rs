@@ -728,7 +728,7 @@ pub fn solve_by<const N: usize>(test: &dyn Test<N>,sys: &dyn System<N>,domain: [
 fn norm_inf<const N: usize>(a: &[[f64;N];N]) -> f64 { a.iter().map(|r| r.iter().map(|x| x.abs()).sum::<f64>()).fold(0.,f64::max) }
 
 /// `a`'s inverse by elimination with partial pivoting, `None` where it is singular to rounding.
-fn inverse<const N: usize>(a: [[f64;N];N]) -> Option<[[f64;N];N]> {
+pub(crate) fn inverse<const N: usize>(a: [[f64;N];N]) -> Option<[[f64;N];N]> {
     let mut m = a;
     let mut inv: [[f64;N];N] = std::array::from_fn(|i| std::array::from_fn(|j| if i == j { 1. } else { 0. }));
     let scale = norm_inf(&a);

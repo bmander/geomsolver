@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The corpus's reference table: a row a file, what the gate test (rust/gcs-core/tests/
+"""The corpus's reference table: a row a file, what the gate test (rust/cad-kernel/tests/
 step_corpus.rs) holds the kernel's reading of it to.
 
     python3 -I scripts/step-corpus/table.py measure [--jobs 2]   # brep-bench's measurer, each file
@@ -31,9 +31,10 @@ the reference: `ref_volume`, `ref_area`, `ref_from`, `bar_volume`, `bar_area` (r
   the file, OCCT's converged reading in its place): the closed forms, at the bench's own grade
   (`closed`, the case's tolerance, else 1e-6);
 * otherwise, the file's own solid as two independent readers find it. OCCT's reading counts as one
-  only where it has converged: its adaptive integration at 1e-6, 1e-8 and 1e-10 agreeing within
-  `CONVERGED` (on some files they differ by 1e-3, and its fixed rule, a call with no tolerance, by
-  up to 7e-2: OCCT's measure is no gate where it has not converged). Where both read it, the
+  only where it has converged: its volume's last two Gauss–Kronrod precisions, and its area's
+  adaptive integration at 1e-6, 1e-8 and 1e-10, each agreeing within `CONVERGED` (`oracle.py`; its
+  fixed rule, a call with no tolerance, is up to 7e-2 off: OCCT's measure is no gate where it has
+  not converged). Where both read it, the
   reference is the bench measurer's (exact geometry, about 1e-12 of the solid's size) and the bar
   `AGREE` times their difference, but no less than `FLOOR`; where one alone does, its reading,
   uncorroborated, at the file's slack: `SLACK` times its largest edge tolerance (mm, as OCCT reads
@@ -75,9 +76,9 @@ import stepscan  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(HERE))
 CORPUS = os.environ.get("STEP_CORPUS", "/home/user/step-corpus")
-COMMITTED = os.path.join(REPO, "rust", "gcs-core", "tests", "step_corpus", "reference.tsv")
-MANIFEST = os.path.join(REPO, "rust", "gcs-core", "tests", "step_corpus", "brep_bench_cases.tsv")
-ACCOUNT = os.path.join(REPO, "rust", "gcs-core", "tests", "step_corpus", "account.tsv")
+COMMITTED = os.path.join(REPO, "rust", "cad-kernel", "tests", "step_corpus", "reference.tsv")
+MANIFEST = os.path.join(REPO, "rust", "cad-kernel", "tests", "step_corpus", "brep_bench_cases.tsv")
+ACCOUNT = os.path.join(REPO, "rust", "cad-kernel", "tests", "step_corpus", "account.tsv")
 MASS = os.path.join(CORPUS, "build", "brep-bench", "harness", "mass", "target", "release", "mass")
 CONVERGED = 1e-6
 AGREE = 3.0
