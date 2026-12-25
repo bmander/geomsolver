@@ -116,7 +116,7 @@ declaration!(annotations, kind, name, children, seed, seed_text, seed_spans, hin
 crate::record!(Round { from, to, corner });
 crate::record!(CarriedFrame { source, word, args });
 crate::record!(Through { chain, start, end });
-crate::record!(Membership { plane, also, rides, span, from });
+crate::record!(Membership { plane, also, rides, stands, span, from });
 crate::choice!(Source { Written, Block, Instance });
 crate::record!(InBlock { plane, header, close, declares });
 crate::record!(AngularSpan { from, to, over, side, ease });

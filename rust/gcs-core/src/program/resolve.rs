@@ -9,6 +9,8 @@ use std::collections::BTreeMap;
 pub(super) struct Resolver {
     pub(super) of: BTreeMap<String, EntRef>,
     pub(super) declared_at: BTreeMap<String, Span>,
+    /// Every solid declared, by key: what an instance named as a set is told its body is.
+    pub(super) solids: std::collections::BTreeSet<String>,
     /// Each declaration's child slots, as the names it wrote — what `follow_building` reads
     /// where the entity itself is not built yet (build order is per kind, so a child slot that
     /// reaches into an entity of a later kind — `t := line(p3, k.start)` with `k` an arc — has
@@ -138,6 +140,19 @@ impl Resolver {
             }
         }
         Some(gone)
+    }
+
+    /// Where `r` names an instance outright, one of its solids by its name in it: `body` where it
+    /// has one, else the first it was given a name for.  `None` for anything that is an entity.
+    pub(super) fn instance_body(&self, r: &Ref) -> Option<String> {
+        if !r.path.is_empty() || self.lookup(r).is_some() {
+            return None;
+        }
+        let inside = format!("{}.", r.root.text);
+        let mut own = self.solids.range(inside.clone()..).map_while(|k| k.strip_prefix(&inside))
+            .filter(|n| !n.contains(['.', '#']));
+        let first = own.next()?;
+        Some(if first == "body" || own.any(|n| n == "body") { "body" } else { first }.to_string())
     }
 
     pub(super) fn lookup(&self, r: &Ref) -> Option<EntRef> {

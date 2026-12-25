@@ -173,6 +173,7 @@ pub(super) fn elaborate_in(
     debug_assert!(cx.map.drawn.iter().all(|(&p, &v)| cx.sk.plane_of(p) == Some(v)),
                   "a point a statement drew in a plane was placed elsewhere");
     let planar = motions(&mut cx, &flat);
+    seen_by_blocks(&mut cx, &flat);
     let settled = seeds(&mut cx, &deferred, &held);
     let extruded = prism_sides(&mut cx, &flat);
     let (generated, held_in_space) = held_envelopes(&mut cx, &flat, &planar, &extruded);
@@ -458,6 +459,9 @@ fn names(cx: &mut Elab<'_>, body: &[&Statement]) -> BTreeSet<StmtId> {
             continue;
         }
         res.declared_at.insert(key.clone(), name.span());
+        if kind == EntKind::Solid {
+            res.solids.insert(key.clone());
+        }
         if let StmtKind::Chain(c) = &st.kind {
             res.chains.insert(key.clone(), c.clone());
             if !c.closed {
@@ -726,6 +730,21 @@ fn motions(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
+/// The frame each region solid's motions are seen from, where its blocks say one (#398 E): read
+/// once the joints and the values are, before any relation puts a term on its probe.
+fn seen_by_blocks(cx: &mut Elab<'_>, flat: &Flat<'_>) {
+    let probed = |st: &&Statement| {
+        let crate::ir::Operation::Decl(d) = &st.kind else { return None };
+        let Some(crate::syntax::Sweep::Region { probe }) = &d.sweep else { return None };
+        let seen = match super::motions::seen(&cx.sk, &cx.res, d) {
+            Ok(s) => Ok(s.by.filter(|_| s.block)?.clone()),
+            Err(why) => Err(why),
+        };
+        Some((cx.res.lookup(probe)?.i(), seen))
+    };
+    cx.probes.seen = flat.body.iter().filter_map(probed).collect();
+}
+
 /// **Seeds named by geometry**, once every entity has a seed to be read: in statement order, so a
 /// seed that reads a seed read from a third is settled after both (§6.4). Where their findings
 /// stand among the diagnostics, returned: each later reading's stand there (`place_planes`).
@@ -797,7 +816,7 @@ fn constraints(
         }
         // a relation held to a point followed along a parameter is stated once the drawing it is
         // followed with is lowered (#398 A, `held_to_followed`)
-        if !followed_operands(cx, r).is_empty() {
+        if !followed_operands(cx, r).is_empty() || super::moved_points::carry(cx, r, st).is_some() {
             on_followed.push(i);
             continue;
         }
@@ -845,20 +864,37 @@ fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
 
 /// **The relations held to a point followed along a parameter** (#398 A), once every other row of
 /// the drawing is stated and the unknowns their numbers read are bound: each followed point they
-/// name lowered to the locus the solve holds to (`followed::lower`), and each relation stated —
-/// or refused (E061), naming why its point could not be lowered.
+/// name lowered to the locus the solve holds to (`followed::lower`), a point a moving frame
+/// carries first traced as one (`moved_points`), and then each relation stated — or refused
+/// (E061), naming why its point could not be lowered.  Every point is lowered before any relation
+/// is stated, so none is lowered over the ties of another's.
 fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
-    let mut lowered: BTreeMap<usize, Result<(), String>> = BTreeMap::new();
-    let mut arrays = BTreeSet::new();
+    use super::moved_points::{self, Carry};
+    let mut lowered: BTreeMap<usize, Result<Option<usize>, String>> = BTreeMap::new();
+    let mut carried: BTreeMap<Carry, (usize, usize)> = BTreeMap::new();
+    let mut ready: Vec<(usize, Option<Carry>)> = Vec::new();
     for &i in on_followed {
         let st = flat.stating[i];
         let StmtKind::Relation(r) = &st.kind else { continue };
         let mut refused = None;
         for e in followed_operands(cx, r) {
             let why = lowered.entry(e.i())
-                .or_insert_with(|| crate::followed::lower(&mut cx.sk, e.i()));
-            if let Err(m) = why {
-                refused.get_or_insert((e, m.clone()));
+                .or_insert_with(|| crate::followed::lower(&mut cx.sk, e.i(), false));
+            match why {
+                Err(m) => {
+                    refused.get_or_insert((e, m.clone()));
+                }
+                // in space it is held to, and drawn, as the curve traced in space it is lowered to
+                Ok(Some(t)) => {
+                    let traced = EntRef::new(EntKind::Traced, *t);
+                    let name = cx.map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
+                    cx.sk.traced[*t].name = name;
+                    for x in cx.res.of.values_mut().filter(|x| **x == e) {
+                        *x = traced;
+                    }
+                    cx.map.moved(e, traced);
+                }
+                Ok(None) => {}
             }
         }
         if let Some((e, m)) = refused {
@@ -869,7 +905,36 @@ fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
             cx.diags.push(Diag::on(Code::E061, st, message));
             continue;
         }
-        state(cx, r, st, &mut arrays);
+        let carry = moved_points::carry(cx, r, st);
+        if let Some(c) = carry.as_ref().filter(|c| !carried.contains_key(c)) {
+            let curve = moved_points::trace(cx, c);
+            match crate::followed::lower(&mut cx.sk, curve, true) {
+                Ok(t) => {
+                    carried.insert(c.clone(), (t.expect("held in space"), i));
+                }
+                Err(m) => {
+                    cx.diags.push(Diag::on(Code::E061, st, moved_points::refusal(cx, c, &m)));
+                    continue;
+                }
+            }
+        }
+        ready.push((i, carry));
+    }
+    for (c, &(t, i)) in &carried {
+        moved_points::tie(cx, c, t, flat.stating[i]);
+    }
+    let mut arrays = BTreeSet::new();
+    for (i, carry) in ready {
+        let st = flat.stating[i];
+        let StmtKind::Relation(r) = &st.kind else { continue };
+        let Some((c, (t, _))) = carry.and_then(|c| carried.get_key_value(&c)) else {
+            state(cx, r, st, &mut arrays);
+            continue;
+        };
+        let traced = EntRef::new(EntKind::Traced, *t);
+        for r in moved_points::stated(cx, r, c, traced, st) {
+            state(cx, &r, st, &mut arrays);
+        }
     }
 }
 
@@ -1215,6 +1280,10 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         cx.sk.roles.insert(entity, roles);
     }
     super::mirrors::roles(&mut cx.sk, &cx.res, &flat.expansion.reflected);
+    cx.map.unseen = flat.body.iter().filter_map(|st| {
+        let crate::ir::Operation::Decl(d) = &st.kind else { return None };
+        super::motions::unseen(&cx.sk, &cx.res, &cx.map, st, d)
+    }).collect();
     // a claim's witnesses (#460), held while the drawing solves: no row of it reads one
     super::witnessed::hold(&mut cx.sk, &cx.map, &mut cx.diags);
     // a dimension a part's own file draws (`Constraint::elsewhere`): its statement, or an

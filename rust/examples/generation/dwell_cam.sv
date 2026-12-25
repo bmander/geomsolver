@@ -59,14 +59,16 @@ in std.front {
   radius(rr) roller
 }
 
-// the pitch curve, stretch by stretch
-pitch_low := envelope(c over t in (0deg, 60deg), under: follower, seen_from: cam)
-pitch_rise := envelope(c over t in (60deg, 180deg), under: follower, seen_from: cam)
-pitch_high := envelope(c over t in (180deg, 240deg), under: follower, seen_from: cam)
-pitch_return := envelope(c over t in (240deg, 360deg), under: follower, seen_from: cam)
+in cam {
+  // the pitch curve, stretch by stretch
+  pitch_low := envelope(c over t in (0deg, 60deg), under: follower)
+  pitch_rise := envelope(c over t in (60deg, 180deg), under: follower)
+  pitch_high := envelope(c over t in (180deg, 240deg), under: follower)
+  pitch_return := envelope(c over t in (240deg, 360deg), under: follower)
 
-// the cam
-low := envelope(roller over t in (0deg, 60deg), under: follower, seen_from: cam, side: near)
-rise := envelope(roller over t in (60deg, 180deg), under: follower, seen_from: cam, side: near)
-high := envelope(roller over t in (180deg, 240deg), under: follower, seen_from: cam, side: near)
-return := envelope(roller over t in (240deg, 360deg), under: follower, seen_from: cam, side: near)
+  // the cam
+  low := envelope(roller over t in (0deg, 60deg), under: follower, side: near)
+  rise := envelope(roller over t in (60deg, 180deg), under: follower, side: near)
+  high := envelope(roller over t in (180deg, 240deg), under: follower, side: near)
+  return := envelope(roller over t in (240deg, 360deg), under: follower, side: near)
+}

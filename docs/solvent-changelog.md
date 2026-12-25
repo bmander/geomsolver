@@ -4,6 +4,40 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.341] A face turned about a line off its plane.** `some t in (a, b): p in sec at(under: ax) t`,
+and `std.solids.Revolution(sec, about: ax)`, which is that set, are the solid they say wherever `ax`
+stands but square to the face: built exactly, whole or in part. The face stands clear of
+the plane through `ax` square to its own, on one side of it, since past it the sweep meets itself,
+and one square to `ax` sweeps no volume, each refused saying so. Through 0.340 a line off the face's plane
+was refused, E081 or E080. No syntax is added (#49).
+
+**[0.336] What is made in a moving frame's block is read as that frame sees it.** `in blank { cut :=
+envelope(tool over t in (a, b), under: cutter) }` is what `seen_from: blank` gives: an envelope, a
+meshing, a solid placed or swept, and a face swept in a region, as a point drawn there already was.
+A tool at rest moves past the block and needs no `under:`. **This changes what such a document
+means**: through 0.335 the block was not read, and the shape was the one seen from the world, with no
+word said. `seen_from:` stays, and beside a block names the block's frame or one riding on it; another
+is E080. A point read `under:` a frame there is the world's, as it was (#398).
+
+**[0.335] A point carried by a frame the drawing moves.** `y := m at(under: coupler.axes) 90deg`,
+`coupler` placed on a linkage a declared parameter moves, is a point the solve holds to, as one a
+joint carries is: at an instant stated, written over an unknown or solved for, in space or in a view,
+and a plane read at one. A number of the drawing solves through it. Through 0.334 it was E080, and is
+still where it is seen from a frame that moves. A trace is held to over the relations its point
+stands on alone: through 0.334 a frame on the coupler, or a part drawn about the point, could make
+the relation E061 (#398).
+
+**[0.329] A relation holds to a point followed in space.** `path := trace(m over t)` of a point no
+plane holds is a curve in space to every relation: a point on it, at an instant (`y coincident(t ==
+90deg) path`) or where the solve finds it, in space or drawn in a plane, a line tangent there, and a
+free value of the drawing solved through it. Through 0.328 a relation naming one was E061 (#398).
+
+**[0.328] A relation at an instant of a followed drawing.** A point on a trace at an instant may be
+tied to the mechanism besides: `y coincident(t == 90deg) path`, `swung := line(d, y)`, `ground
+angle(100deg) swung` solves a number of the drawing so the rocker stands at 100° when `t` is 90°.
+Through 0.327 the relations tying `y` were read as moving with `t`, and the drawing was E061, `y`
+being a number they leave free. Only the traced point left free is E061 now (#398).
+
 **[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
 on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
 draws the sheet, and of a meshing the path of contact. It runs past the roll its `over` states, as a

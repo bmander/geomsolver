@@ -13,7 +13,9 @@
 //!
 //! - *its rows* are the drawing's relations that move with the parameter: those reading it
 //!   (`follow::readers`) and every row joined to them through an unknown of the drawing, a row held
-//!   to a followed point aside — a design that is solved through the trace, and not the trace;
+//!   to a followed point aside — a design that is solved through the trace, and not the trace —
+//!   and with it whatever those rows leave undetermined, which only the held row places (`placed`);
+//!   of these, the ones the point is worked out from, and none that only hang on it (`upstream`);
 //! - *its inner unknowns* (`q`) are those rows' unknowns, the coordinates and radii the march
 //!   moves, each an entity's own scalar, so the drawing's pose there is the locus's pose;
 //! - *its columns* (`θ`) are the drawing's free values those rows read (`leg.h`, an unbound formal
@@ -34,6 +36,9 @@
 //! drawing (`follow::follow`) solves the held relation at each station as a row like any other,
 //! anchored at that station — the same trace, read from where the drawing stands there.
 //!
+//! **In space** (#398 F) the same block is lowered to a traced body (`traced::Body::posed`), a point
+//! no plane holds being a curve in space's: its contacts are those every curve traced in space has.
+//!
 //! What is lowered once is the structure; every number the rows read but the parameter's is the
 //! sketch's at the moment (the pose, the columns), and a fixed number's is baked: the drawing is
 //! elaborated again when its text changes.
@@ -52,26 +57,110 @@ fn holds_followed(sk: &Sketch, c: &Constraint) -> bool {
     c.args.iter().any(|a| match a {
         Arg::Ent(e) => {
             e.kind == EntKind::Curve && e.i() < sk.curves.len() && sk.curve_followed(e.i())
+                || e.kind == EntKind::Traced && sk.traced[e.i()].followed().is_some()
         }
         _ => false,
     })
 }
 
+/// **What the moving rows place**: of the rows `block` and the numbers `moved` they reach, those
+/// left once what they do not determine is set aside, and how many numbers they left free.  A
+/// point held to the trace and tied to the mechanism besides (`swung := line(d, y)`, `y` on the
+/// trace) is reached through the pin they share, and only the held relation places it: it is the
+/// design solved through the trace, not the trace.  The parting is the under-determined block of
+/// the Dulmage–Mendelsohn decomposition, so no row kept reads a number set aside.
+fn placed(
+    sk: &Sketch, block: &[usize], rows: &[usize], cols: &[Vec<u32>], moved: BTreeSet<u32>,
+) -> (Vec<usize>, BTreeSet<u32>, usize) {
+    let of: BTreeMap<u32, usize> = moved.iter().enumerate().map(|(k, &p)| (p, k)).collect();
+    let mut adj: Vec<Vec<usize>> = Vec::new();
+    let mut row_of: Vec<usize> = Vec::new();
+    for &r in block {
+        let reads: Vec<usize> = cols[r].iter().filter_map(|p| of.get(p).copied()).collect();
+        for _ in 0..sk.constraints[rows[r]].rows_in(sk) {
+            adj.push(reads.clone());
+            row_of.push(r);
+        }
+    }
+    let dm = crate::graph::dulmage_mendelsohn(&adj, moved.len());
+    let short = dm.mate_col.iter().filter(|&&r| r < 0).count();
+    let aside: BTreeSet<usize> = dm.under_rows.iter().map(|&k| row_of[k]).collect();
+    let free: BTreeSet<usize> = dm.under_cols.iter().copied().collect();
+    let block = block.iter().copied().filter(|r| !aside.contains(r)).collect();
+    let moved = moved.into_iter().enumerate().filter(|(k, _)| !free.contains(k)).map(|(_, p)| p);
+    (block, moved.collect(), short)
+}
+
+/// **What the traced point stands on**: of the rows `block` that place the numbers `moved`, those
+/// `own` is worked out from, and the numbers they place.  A drawing hangs more on a moving point
+/// than holds it there — a frame on the coupler, a roller drawn about its middle — and what hangs
+/// on it says nothing of where it goes: carried, it is numbers read and solved for nothing, and a
+/// thing it says twice leaves the body no square system.  Each number is given an equation of its
+/// own, the first written first, and the rows followed back from `own` through what they read: a
+/// row left over is dropped where it reads a number outside them, and kept, so the body is
+/// refused, where it says again what they say.
+fn upstream(
+    sk: &Sketch, block: &[usize], rows: &[usize], cols: &[Vec<u32>], moved: &BTreeSet<u32>,
+    own: &[u32],
+) -> (Vec<usize>, BTreeSet<u32>) {
+    let of: BTreeMap<u32, usize> = moved.iter().enumerate().map(|(k, &p)| (p, k)).collect();
+    let reads: Vec<Vec<usize>> = block.iter()
+        .map(|&r| cols[r].iter().filter_map(|p| of.get(p).copied()).collect()).collect();
+    // an equation's row, and each number's equation; a row once given a number keeps one
+    fn give(e: usize, row_of: &[usize], reads: &[Vec<usize>], seen: &mut [bool],
+            mate: &mut [Option<usize>]) -> bool {
+        for &c in &reads[row_of[e]] {
+            if !std::mem::replace(&mut seen[c], true)
+                && (mate[c].is_none()
+                    || give(mate[c].expect("checked"), row_of, reads, seen, mate)) {
+                mate[c] = Some(e);
+                return true;
+            }
+        }
+        false
+    }
+    let row_of: Vec<usize> = block.iter().enumerate()
+        .flat_map(|(k, &r)| std::iter::repeat_n(k, sk.constraints[rows[r]].rows_in(sk))).collect();
+    let mut mate: Vec<Option<usize>> = vec![None; moved.len()];
+    let mut over = vec![false; block.len()];
+    for e in 0..row_of.len() {
+        if !give(e, &row_of, &reads, &mut vec![false; moved.len()], &mut mate) {
+            over[row_of[e]] = true;
+        }
+    }
+    let mut taken = vec![false; block.len()];
+    let mut wanted = vec![false; moved.len()];
+    let mut queue: Vec<usize> = own.iter().filter_map(|p| of.get(p).copied()).collect();
+    while let Some(c) = queue.pop() {
+        if std::mem::replace(&mut wanted[c], true) {
+            continue;
+        }
+        let Some(r) = mate[c].map(|e| row_of[e]) else { continue };
+        if !std::mem::replace(&mut taken[r], true) {
+            queue.extend(&reads[r]);
+        }
+    }
+    let kept = |k: &usize| taken[*k] || over[*k] && reads[*k].iter().all(|&c| wanted[c]);
+    ((0..block.len()).filter(kept).map(|k| block[k]).collect(),
+     moved.iter().enumerate().filter(|(k, _)| wanted[*k]).map(|(_, &p)| p).collect())
+}
+
 /// **Lower curve `i`, a point followed along its parameter, to the locus a relation holds to**
-/// (`CurveBody::Followed(Some(_))`): its own definition, and the curve's columns (the free values
+/// (`CurveBody::Followed(Some(_))`), or in space to the traced body one does (`space`, and the
+/// body's index returned): its own definition, and the curve's columns (the free values
 /// its rows read, `CurveE::unknowns`), values and pose (each inner unknown's entity and scalar).
 /// Why it cannot be, where it cannot: the curve is then left as drawn, held to by nothing.
-pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
+///
+/// `held`: the point is one a moving frame holds (`Sketch::draw_held`), traced where it stands in
+/// space, its three numbers in the frame columns after the free values'.
+pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, String> {
     let cv = &sk.curves[i];
     let Some(&point) = cv.args.first().filter(|e| e.kind == EntKind::Point) else {
         return Err("a followed curve traces a point".into());
     };
-    if sk.plane_of(point.i()).is_none() {
-        return Err("the point it traces stands in space, and a trace in space is held to by \
-                    nothing yet (#398): hold the relation to the drawing itself".into());
-    }
+    let in_space = sk.plane_of(point.i()).is_none();
     let name = sk.curve_defs[cv.def as usize].param.clone();
-    let held = sk.held.get(&name).map(|h| h.param)
+    let clock = sk.held.get(&name).map(|h| h.param)
         .ok_or_else(|| format!("`{name}` is no parameter the drawing holds"))?;
     let readers: BTreeSet<u32> = crate::follow::readers(sk, &name).into_iter().collect();
     if readers.is_empty() {
@@ -79,10 +168,12 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
     }
     let free: BTreeMap<u32, &String> = sk.free_numbers().map(|(n, p)| (p, n)).collect();
     let derived: BTreeSet<u32> = sk.derived().iter().map(|d| d.param).collect();
+    // what the frame holds still of the point it carries
+    let within: Vec<u32> = if held { sk.own_params(point) } else { Vec::new() };
     // what moves: an unknown of the drawing that is no free value, nor the parameter itself
     let moves = |p: u32| {
         let q = &sk.params[p as usize];
-        !q.fixed && !free.contains_key(&p) && p != held
+        !q.fixed && !free.contains_key(&p) && p != clock && !within.contains(&p)
     };
     // the rows the drawing solves, but those held to a followed point and the soft ones a drag adds
     let rows: Vec<usize> = (0..sk.constraints.len()).filter(|&k| {
@@ -117,29 +208,32 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
         }
     }
     let block: Vec<usize> = (0..rows.len()).filter(|&r| taken[r]).collect();
-    // each inner unknown an entity's own scalar, in the drawing's order, so a point's two are
-    // side by side and its pose reads off the sheet
-    let mut pose: Vec<(EntRef, usize)> = Vec::new();
-    let owners = (0..sk.points.len()).map(EntRef::point)
-        .chain((0..sk.circles.len()).map(EntRef::circle))
-        .chain((0..sk.arcs.len()).map(EntRef::arc));
-    let mut slot: BTreeMap<u32, usize> = BTreeMap::new();
-    for e in owners {
-        for (j, p) in sk.own_params(e).into_iter().enumerate() {
-            if moved.contains(&p) && !slot.contains_key(&p) {
-                slot.insert(p, pose.len());
-                pose.push((e, j));
-            }
-        }
-    }
-    if let Some(p) = moved.iter().find(|p| !slot.contains_key(p)) {
-        return Err(format!("it moves `{}`, a number no point, circle or arc of the drawing owns, \
-                            which a curve held to cannot carry yet", sk.params[*p as usize].name));
-    }
-    let traced = match sk.point_params(point.i()) {
-        [x, y] if slot.get(&x).is_some_and(|&s| slot.get(&y) == Some(&(s + 1))) => slot[&x],
-        _ => return Err(format!("the point it traces does not move with `{name}`")),
+    // what those rows leave free is no part of the motion: a point only the held relation places
+    let (block, moved, short) = placed(sk, &block, &rows, &cols, moved);
+    // the traced point is placed by what moves, or it is no curve: a coordinate left free is the
+    // drawing's to solve through the trace as a free value, which no coordinate is
+    let own = match sk.lift_of(point.i()).filter(|_| held) {
+        Some(k) => sk.lifts[k].x.to_vec(),
+        None => sk.own_params(point),
     };
+    if short > 0 && own.iter().any(|p| !moved.contains(p) && moves(*p)) {
+        let them = if short == 1 { "it" } else { "each" };
+        return Err(format!("the rows that move with `{name}` leave {short} of the numbers they \
+                            place free: a number solved through the trace is a free value — declare \
+                            {them} (`param l: Length`), or leave {them} an instance's unbound \
+                            number"));
+    }
+    // and of the rest, what it is worked out from
+    let (block, moved) = upstream(sk, &block, &rows, &cols, &moved, &own);
+    if !own.iter().all(|p| moved.contains(p))
+        || !block.iter().any(|&r| readers.contains(&sk.constraints[rows[r]].id)) {
+        return Err(format!("the point it traces does not move with `{name}`"));
+    }
+    // the traced point's own first, so they are side by side, then every other in the drawing's
+    // order: the pose, read off the sheet
+    let pose: Vec<u32> = own.iter().copied()
+        .chain(moved.iter().copied().filter(|p| !own.contains(p))).collect();
+    let slot: BTreeMap<u32, usize> = pose.iter().enumerate().map(|(k, &p)| (p, k)).collect();
     // the columns, the free values the block reads, by name; and the values, the fixed numbers
     let mut columns: BTreeSet<&String> = BTreeSet::new();
     let mut values: BTreeSet<u32> = BTreeSet::new();
@@ -151,16 +245,18 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
             }
             if let Some(n) = free.get(&p) {
                 columns.insert(n);
-            } else if !moved.contains(&p) {
+            } else if !moved.contains(&p) && !within.contains(&p) {
                 values.insert(p);
             }
         }
     }
     let columns: Vec<String> = columns.into_iter().cloned().collect();
     let value_names: Vec<String> = values.iter().map(|p| format!("#value{p}")).collect();
+    let n_theta = columns.len() + within.len();
     let vars: Vec<String> = std::iter::once(name.clone()).chain(columns.iter().cloned())
+        .chain(within.iter().map(|p| format!("#held{p}")))
         .chain(value_names.iter().cloned()).collect();
-    if vars.len() > crate::tape::MAX_VARS {
+    if !in_space && vars.len() > crate::tape::MAX_VARS {
         return Err(format!("its rows read {} numbers that do not move with `{name}`, and a curve \
                             held to reads at most {}", vars.len() - 1, crate::tape::MAX_VARS - 1));
     }
@@ -168,7 +264,8 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
     let n_q = pose.len();
     let outer: BTreeMap<u32, usize> = columns.iter().enumerate()
         .map(|(k, n)| (sk.free_vars[n], 1 + k))
-        .chain(values.iter().enumerate().map(|(k, &p)| (p, 1 + columns.len() + k)))
+        .chain(within.iter().enumerate().map(|(k, &p)| (p, 1 + columns.len() + k)))
+        .chain(values.iter().enumerate().map(|(k, &p)| (p, 1 + n_theta + k)))
         .collect();
     let at = |p: u32| outer.get(&p).copied().or_else(|| slot.get(&p).map(|s| n_outer + s));
     let mut w: Vec<crate::tape::Tape> = Vec::new();
@@ -189,7 +286,8 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
                 }
                 let Arg::Expr(e) = &c.args[slot] else { unreachable!("`reads` finds a text") };
                 let ast = crate::expr::parse_in(&e.text, sk.units)?;
-                let tape = crate::tape::Tape::compile(&ast.body, &vars)
+                let over = if in_space { &vars[..1 + columns.len()] } else { &vars[..] };
+                let tape = crate::tape::Tape::compile(&ast.body, over)
                     .map_err(|m| format!("`{}`: {m}", e.text))?;
                 let mut twin = c.clone();
                 let m = crate::expr::to_arg_units(c.arg_kind(slot), 1.0);
@@ -210,27 +308,25 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
         let consts = c.consts_on(sk, None);
         lowered.push(crate::locus::Row { kid: c.kernel_id(), cols: row_cols, consts });
     }
-    let number = |v: f64| crate::expr::Ast::Num(v, crate::units::Dim::SCALAR);
-    let seed = |v: f64| crate::tape::Tape::compile(&number(v), &vars)
-        .expect("a number always compiles");
-    let seeds: Vec<crate::tape::Tape> = pose.iter()
-        .map(|&(e, j)| seed(sk.own_param(e, j).map_or(0.0, |p| sk.params[p as usize].value)))
-        .collect();
-    // the block places what moves, all of it: a number the rows leave free does not run, and is
-    // the drawing's to solve through the trace as a free value, which no coordinate is
-    let n_res: usize = lowered.iter().map(|r| crate::kernels::KERNELS[r.kid].n_res).sum();
-    if n_res < n_q {
-        let n = n_q - n_res;
-        let them = if n == 1 { "it" } else { "each" };
-        return Err(format!("the rows that move with `{name}` leave {n} of the numbers they place \
-                            free: a number solved through the trace is a free value — declare \
-                            {them} (`param l: Length`), or leave {them} an instance's unbound \
-                            number"));
-    }
-    let rates = crate::locus::Rates { rows: Vec::new(), init: Vec::new(), pose: false };
-    let locus = crate::locus::Locus::new(n_outer, columns.len(), n_q, traced, w, seeds, lowered,
-                                         Vec::new(), rates)?;
     let value_numbers: Vec<f64> = values.iter().map(|&p| sk.params[p as usize].value).collect();
+    // a pose starts it, so its seeds are read by nothing
+    let zero = crate::expr::Ast::Num(0.0, crate::units::Dim::SCALAR);
+    let zero = crate::tape::Tape::compile(&zero, &vars[..1]).expect("a number always compiles");
+    let seeds = vec![zero; n_q];
+    if in_space {
+        let rows = lowered.into_iter().map(|r| crate::traced::Row {
+            kind: crate::traced::RowKind::Kernel(r.kid), cols: r.cols, consts: r.consts,
+        }).collect();
+        let body = crate::traced::Body::new(1, n_outer, n_theta, n_q, 0, w, seeds, rows,
+                                            Default::default())?.posed();
+        return Ok(Some(space(sk, i, body, columns, value_numbers, pose, held)));
+    }
+    let seeds = pose.iter().map(|&p| seed(sk.params[p as usize].value, &vars)).collect();
+    // each inner unknown an entity's own scalar, which its pose is read by and carried as
+    let refs = owned(sk, &pose)?;
+    let rates = crate::locus::Rates { rows: Vec::new(), init: Vec::new(), pose: false };
+    let locus = crate::locus::Locus::new(n_outer, columns.len(), n_q, 0, w, seeds, lowered,
+                                         Vec::new(), rates)?;
     let cv = &sk.curves[i];
     let shared = &sk.curve_defs[cv.def as usize];
     let def = CurveDef {
@@ -261,7 +357,50 @@ pub fn lower(sk: &mut Sketch, i: usize) -> Result<(), String> {
     cv.def = at as u32;
     cv.unknowns = columns;
     cv.values = value_numbers;
-    cv.pose = pose;
-    Ok(())
+    cv.pose = refs;
+    Ok(None)
+}
+
+/// The number `v` as a tape over `vars`.
+fn seed(v: f64, vars: &[String]) -> crate::tape::Tape {
+    crate::tape::Tape::compile(&crate::expr::Ast::Num(v, crate::units::Dim::SCALAR), vars)
+        .expect("a number always compiles")
+}
+
+/// Each of `pose`'s unknowns as an entity's own scalar: the entity, and which of its own.
+fn owned(sk: &Sketch, pose: &[u32]) -> Result<Vec<(EntRef, usize)>, String> {
+    let owners = (0..sk.points.len()).map(EntRef::point)
+        .chain((0..sk.circles.len()).map(EntRef::circle))
+        .chain((0..sk.arcs.len()).map(EntRef::arc));
+    let mut of: BTreeMap<u32, (EntRef, usize)> = BTreeMap::new();
+    for e in owners {
+        for (j, p) in sk.own_params(e).into_iter().enumerate() {
+            of.entry(p).or_insert((e, j));
+        }
+    }
+    pose.iter().map(|p| of.get(p).copied().ok_or_else(|| {
+        format!("it moves `{}`, a number no point, circle or arc of the drawing owns, which a \
+                 curve held to cannot carry yet", sk.params[*p as usize].name)
+    })).collect()
+}
+
+/// **The traced body a point followed in space is held to through** (#398 F): `body`, over the
+/// free values `columns` (the curve's own, `CurveE::unknowns`) and the fixed `values`, its pose
+/// the unknowns the march moves.  The curve is its argument, so its columns are the curve's, and
+/// after it the point a moving frame holds, where it traces one (`held`), its columns the point's.
+fn space(
+    sk: &mut Sketch, i: usize, body: crate::traced::Body, columns: Vec<String>, values: Vec<f64>,
+    pose: Vec<u32>, held: bool,
+) -> usize {
+    let cv = &mut sk.curves[i];
+    cv.unknowns = columns;
+    let (over, class) = (cv.over.clone(), cv.class.clone());
+    let twin = cv.args.first().copied().filter(|_| held);
+    let args = std::iter::once(EntRef::new(EntKind::Curve, i)).chain(twin).collect();
+    sk.traced.push(crate::model::TracedE {
+        body, args, values, over: vec![over],
+        home: [0.0; 2], pose, name: String::new(), class,
+    });
+    sk.traced.len() - 1
 }
 

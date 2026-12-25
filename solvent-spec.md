@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.327 — December 2026**
+**Specification, Draft 0.341 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -507,8 +507,8 @@ e := trace(Unwind(base, datum, phase: a0).p over u in (u0, u1))
 **Over a drawn instance.** `path := trace(leg.toe over theta in (0, 360))` names a point of an instance the drawing holds. The trace is **anchored at the drawing**: the pose the instance stands in on the sheet is where evaluation begins, and the value the instance gave the swept formal is the anchor's parameter. An instance that leaves a numeric formal **unbound** makes it an unknown of the drawing (§3.3), named under the instance (`leg.theta`) so two instances leaving the same formal unbound have two unknowns — and the anchor then follows that unknown wherever the solve puts it. This is the form a mechanism is written in: drawn once with its crank free, and traced from the same statements. **[0.37]** Every other numeric formal a drawn instance leaves unbound is an unknown of the drawing in the same way (`leg.h`), and the curve is written over it as over the entities' coordinates: it is a **column** of the curve, so a contact against the curve may solve for it — a rod's length chosen so the stride touches the ground. Only the unknown itself: a formal given an expression in an unknown (`h: 2 * k`, inside an instance that left `k` unbound) is **E103**, and so is an unknown nothing on the sheet reads, which no solve could allocate.
 
 **Over a declared parameter [0.142].** `coupler := trace(m over t)` names a point of the drawing itself, `t` a parameter the document declares (`param t: Angle over (a, b)`, §6.3): the curve is where the point stands as the drawing runs over `t`, every relation of the drawing holding at every value of it (§6.3), the drawing followed from the interval's start where it is drawn. Written with no interval it runs over the parameter's; `trace(m over t in (A, B))` runs over a stretch of it, `A < B` within it (**E103** otherwise). It is a curve of the point's view; **[0.150]** a point in space is traced in space, a curve in
-space as a traced body's is, drawn in the workspace and in no view, and held to by nothing yet
-(**E061**; through 0.149 it was **E060**). Where the drawing stops at a singular instant (§6.3) the curve ends there. **[0.144]** A relation may hold to it as to any curve of a view — a point on it at an instant, a line tangent to it, a circle osculating it — and holds at every value of `t`, as every relation does: what moves with `t` (the relations reading it, and every relation joined to them through an unknown of the drawing) places the point at each instant, and a number of the drawing that does not run with `t` — a free value, a declared unknown or an instance's unbound number — may solve through it. Where what moves leaves free a number it places, or holds what such a curve cannot read yet, a relation naming it is **E061**, saying why (through 0.143 every relation naming it was). A curve over a whole turn of an `Angle` parameter that comes back where it started is closed, as a coupler curve is. A name that is neither a component's formal nor a declared parameter, written with no interval, is **E103**.
+space as a traced body's is, drawn in the workspace and in no view; it is a curve in space to every relation, held to at an instant or where the solve finds **[0.329]**
+(through 0.328 a relation naming it was **E061**, and through 0.149 the trace was **E060**). Where the drawing stops at a singular instant (§6.3) the curve ends there. **[0.144]** A relation may hold to it as to any curve of a view — a point on it at an instant, a line tangent to it, a circle osculating it — and holds at every value of `t`, as every relation does: what moves with `t` (the relations reading it, and every relation joined to them through an unknown of the drawing) places the point at each instant, and a number of the drawing that does not run with `t` — a free value, a declared unknown or an instance's unbound number — may solve through it. **[0.328]** What the relations moving with `t` leave free is no part of the motion: a point on the curve at an instant, tied to a point of the mechanism besides (`swung := line(d, y)`), is placed by the relation holding it there, and the drawing solves through it. **[0.335]** Nor is what hangs on the traced point and does not place it: a frame on the coupler, a part drawn about the point. Where the traced point itself is left free, or what moves holds what such a curve cannot read yet, a relation naming it is **E061**, saying why (through 0.143 every relation naming it was). A curve over a whole turn of an `Angle` parameter that comes back where it started is closed, as a coupler curve is. A name that is neither a component's formal nor a declared parameter, written with no interval, is **E103**.
 
 **Closed curves [0.37].** A curve run over a whole turn of an `Angle` formal (`over theta in (0, 360)`) that comes back where it started — a crank's coupler curve, a cam's profile — is **closed**. A contact on it has no end to stop at: a parameter carried past the seam wraps round onto the interval and stays free, since the seam is only where the interval was written to begin. A curve that does not come back (an involute unwound a whole turn) is open, and a contact on it is held to its ends.
 
@@ -1354,7 +1354,7 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
   integration's, so a number over the running number that bends (`max(1 − s, 0.7)`) is read as
   written. *Non-normative:* an implementation integrates
   the station to well under "solved" and builds its walls through the integrated stations.
-- **A revolution**, **[0.199]** `std.solids.Revolution(F, about: l, from: a, to: b)`, turns a face about `l`, a line or an axis, which MUST lie in the **face's own plane** — a line drawn in another view names a direction this face knows nothing about. **[0.67]** A line lies there by membership; an axis where it is one of the plane's own axes (`std.z` on `std.front`), or where the solve puts it; a face turned about a line off its plane is refused where the solid is evaluated, naming why (**E080**). The turn is right handed about the line's own `p1 → p2` (an axis's own direction), through some angle of the interval from `a` (by default `0deg`) to `b` (by default `360deg`): `to: 90deg` a quarter, `from: -90deg, to: 0deg` the quarter the other way. The interval's ends are ordinates of the roll, signed as a prism's are; through 0.198 the turn was `about:` with `sweep:`, a **magnitude**, and **which way** the word `sense: cw | ccw` (§9.2, §9.4), each now **E001** naming the interval. An interval neither end of which is nothing is the same set and no revolution an implementation builds: a region read point by point.
+- **A revolution**, **[0.199]** `std.solids.Revolution(F, about: l, from: a, to: b)`, turns a face about `l`, a line or an axis. **[0.67]** A line lies in the face's plane by membership; an axis where it is one of the plane's own axes (`std.z` on `std.front`), or where the solve puts it. **[0.341]** `l` MAY lie off the face's plane, and the solid is the set above, the face's points at every roll of the interval. The face MUST then stand clear of the plane through `l` square to its own, on one side of it, since past it the sweep meets itself; one that touches or crosses it is refused where the solid is evaluated (**E080**). A face square to `l` sweeps no volume and is refused, **E081** where the drawing holds both and E080 where the solve places either. Through 0.340 `l` was to lie in the face's own plane. The turn is right handed about the line's own `p1 → p2` (an axis's own direction), through some angle of the interval from `a` (by default `0deg`) to `b` (by default `360deg`): `to: 90deg` a quarter, `from: -90deg, to: 0deg` the quarter the other way. The interval's ends are ordinates of the roll, signed as a prism's are; through 0.198 the turn was `about:` with `sweep:`, a **magnitude**, and **which way** the word `sense: cw | ccw` (§9.2, §9.4), each now **E001** naming the interval. An interval neither end of which is nothing is the same set and no revolution an implementation builds: a region read point by point.
 - **A body** names its **stock** in the brackets and takes its features from the **[0.32]** `union`, `cut` and **[0.22]** `common` **[0.85]** statements that name it. A solid whose brackets hold solids and no face is a body. **[0.99]** A solid whose brackets hold nothing, `pegs := solid()`, is an **empty body**: its stock is the first solid in `union` with it, so `B(s)` below is read with `S(s)` empty; which is first is no matter, the union being a set. A pattern then joins every copy alike — `repeat n as i { peg[i] union pegs }` — with none written apart as the stock. An empty body nothing is in `union` with is **E080** at its declaration, whatever cuts it. **[0.31]** A swept solid that a `union`, `cut` or `common` statement names is a body too, whose stock is its own sweep: the name means the sweep with its features wherever it is read, the sweep's faces keep their names (`plate.near`, not `plate.plate.near`), and a feature's are reached through it (`plate.hub.near`). A document wanting the bare sweep and the finished part under two names writes `body := solid(plate)` and puts the features on `body`.
 
 **The body rule, and the whole of it.**
@@ -1624,6 +1624,23 @@ that rides on none; one naming a frame for a tool drawn riding is an error, as i
 tool whose parts ride on different frames. What a reading makes rides on its observer: the profile a
 rack cuts `seen_from: blank` rides on the blank.
 
+**In a block, as its frame sees it [0.336].** What a motion makes in the block of a jointed frame is
+read as that frame sees it, as a point drawn there is: `in blank { cut := envelope(tool over t in
+(a, b), under: cutter) }` is the envelope `seen_from: blank`, and rides on the blank. So is a
+meshing, a solid placed at an instant, one swept over an interval or through a body, and a face
+swept in a region. The observer is the innermost block's frame that rides or has a joint; a plane
+drawn in between says nothing of who sees. A tool drawn at rest moves past it, by the frame's own
+motion run back, and needs no `under:`. `seen_from:` beside a block names the block's frame, which
+says it twice, or one that rides on it; any other is **E080**, as is a tool that rides as the block
+does, which stands still there, a block whose frame has a value (§6.15), and a meshing whose first
+flank does not ride on the block's frame. A frame the drawing moves (§6.15) is no observer by its
+block yet: a reading over the parameter there is **E080** where the frame moves, naming
+`seen_from:`. A solid slid along a line or stood at a frame's value (`tool at f`) is at no roll, and
+is where it is outside the block. A point is not read so: `in blank { y := m at(under: cutter) 30deg
+}` is `m` where the world sees it, and `m at(under: cutter, seen_from: blank) 30deg` where the blank
+does. `reciprocal`, `Screw` and `claim over` make nothing in a block, and name their observer as
+before.
+
 **Formals.** A component that reads a motion takes the frame, `m: frame`, and where it needs one
 the observer as a second formal, `seen_from: frame`. A `frame` formal a call leaves out is the
 instance's own frame at rest, the world. A number formal may state its default, `advance: Length =
@@ -1859,10 +1876,15 @@ in the plane (§6.15.1) and in space, `seen_from:` on either — and by a placem
 such a frame stands still, as through 0.149 every frame with no joint did. Between the stations of
 the march the frame is fitted, and a reading past what the march reached (a singular instant) is
 refused. A frame with no axes has no pose to move. The parameter is an `Angle` (**E080**
-otherwise: the roll is one). A relation the solve holds reads no march: a point carried by such a
-frame at a roll is **E080**, and a relation held to a profile generated under it is refused naming
-why — it is read after the solve, drawn and swept, and a profile under one that leaves its plane is
-**E080**.
+otherwise: the roll is one). **[0.335]** A point such a frame carries is held to as one a joint
+carries is: `y := x at(under: coupler.axes) 90deg`, `y coincident(under: coupler.axes, t == 90deg) x`,
+at an instant stated, written over an unknown or left to the solve, and a frame read at one
+(`n := std.front at(under: coupler.axes) 90deg`); a number of the drawing that does not run may solve
+through it, as through a trace (§6.5). An instant stated outside the parameter's interval is
+**E080**, as a placement's is. Seen from a frame that moves (`seen_from:`) it is **E080**, as through
+0.334 every such point was, and where what moves is more than such a body reads it is **E061**. A
+relation held to a profile generated under such a frame is refused naming why — it is read after the
+solve, drawn and swept, and a profile under one that leaves its plane is **E080**.
 
 ```
 param t: Angle over (0deg, 360deg)

@@ -23,6 +23,7 @@ mod resolve;
 mod solids;
 mod surfaces;
 mod motions;
+mod moved_points;
 mod envelopes;
 mod generated;
 mod rings;
@@ -101,6 +102,17 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
         };
         if let Err(message) = read {
             diags.push(refuse(EntRef::new(crate::model::EntKind::Motion, i), message));
+        }
+    }
+    // made in the block of a frame the drawing moves, and seen from the world (#398 E)
+    for (&e, (f, over)) in &map.unseen {
+        if crate::motion::moves(sk, *f, over) {
+            let name = |e: EntRef| map.name_of(e).cloned()
+                .unwrap_or_else(|| crate::model::entity_name(e));
+            let (e_name, f) = (name(e), name(EntRef::frame(*f)));
+            diags.push(refuse(e, format!("`{e_name}` is made in the block of `{f}`, which the \
+                drawing moves as `{over}` runs, and what is made there is not read as `{f}` sees \
+                it yet: name it, `seen_from: {f}`")));
         }
     }
     // a profile cut under a frame the drawing moves, read in its plane (#398 F)

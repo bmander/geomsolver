@@ -54,10 +54,12 @@ in std.front {
   radius(rr) roller
 }
 
-pitch_rise := envelope(c over t in (0deg, 180deg), under: follower, seen_from: cam)
-pitch_fall := envelope(c over t in (180deg, 360deg), under: follower, seen_from: cam)
-cam_rise := envelope(roller over t in (0deg, 180deg), under: follower, seen_from: cam, side: near)
-cam_fall := envelope(roller over t in (180deg, 360deg), under: follower, seen_from: cam, side: near)
+in cam {
+  pitch_rise := envelope(c over t in (0deg, 180deg), under: follower)
+  pitch_fall := envelope(c over t in (180deg, 360deg), under: follower)
+  cam_rise := envelope(roller over t in (0deg, 180deg), under: follower, side: near)
+  cam_fall := envelope(roller over t in (180deg, 360deg), under: follower, side: near)
+}
 
 // how tightly the profile bends a quarter turn in
 in std.front {
