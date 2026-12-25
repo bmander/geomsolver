@@ -274,7 +274,11 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   **A cut list is the core's** (#940): `--parts` prints `stock::text` of `stock::cut_list`, each
   part by binding (then alike by name, box and volume), its box `stock::oriented`'s — the
   smallest square to pairs of its largest flat faces' normals or its own axes — published as
-  `cutList` (`tests/stock.rs`).
+  `cutList` (`tests/stock.rs`).  `--flat DIR` writes the flat ones among those parts as DXF, what
+  is flat and what its outline is being `gcs_core::flat`'s ([solids.md](solids.md)).  The files are
+  staged and committed together, a part refused is said on stderr in the core's words and fails
+  the run, and the parts that are flat are written still
+  (`flat_parts_are_written_and_the_rest_refused`).
   Exit codes 0/1/2 are
   `Diag::severity` and `SolveResult::success`; 64 is the command line itself (`misuse`: the one
   line saying what was wrong, the synopsis and a pointer to `--help`, never the whole of it), and
@@ -289,7 +293,7 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   takes text and has no filesystem** (it runs in wasm).
   `--stl` writes binary STL through `gcs_core::mesh` (`--solid` says which).
   **A run's outputs are a list, and each solid is built once for all of them** (#592): every
-  `--stl`/`--step` pair, `--step-assembly`, `--gltf` and `--png` is an output of its own (`Writes`), and a
+  `--stl`/`--step` pair, `--step-assembly`, `--flat`, `--gltf` and `--png` is an output of its own (`Writes`), and a
   qualifier (`--solid`; `--view`, `--size`, `--hide`, `--zoom` for a picture) belongs to the last output
   before it that it qualifies, or, given before every output, to each output told none of its
   own (`Opts::qualified`).  A `--measure` reads the solid the run wrote its file from.  An option

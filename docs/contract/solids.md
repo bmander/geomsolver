@@ -702,6 +702,27 @@ placement carries inside the blank; CLI test readers zero the offset.
   drawing `--drawing PATH` names or the `.svd` beside the model with its stem (`bot.svd` beside
   `bot.sv`), and `--png` shades in them (`part_colours.rs`; the corpus case
   `examples/plates/`, `a_step_assembly_is_written_in_the_drawings_colours`).
+- **A part cut from sheet is written as its exact outline** (`flat.rs`, `dxf.rs`, #1393,
+  `solventc --flat`), read from the solid's B-rep and never from its mesh.
+  **Flat** is two parallel plane faces and every other face square to them, within `step::FIT`;
+  of the pairs that will do, the nearest together.  Any other part is refused, naming a face that
+  is not so and how (`a_part_that_is_not_flat_is_refused_by_name`,
+  `a_block_lies_on_its_largest_face`).
+  **The outline** is the boundary of every face on the seen side together: an edge two of them
+  share is none of it, collinear and concentric runs are one, a hole touching the edge at a point
+  is still a hole (`a_flush_tab_is_one_outline`, `a_hole_touching_the_edge_is_a_hole`).  The
+  seen side is the part's own top, else front, else right, and the outline is turned to lie along
+  x, never turned over, so its hand is the part's (`a_part_at_an_angle_is_its_own_outline`).
+  **A curve is written as what it is**: line, arc, ellipse, spline; one with no closed form is
+  the spline `step::fitted_spline` writes in a STEP file, and its report line says so
+  (`a_spline_side_is_a_spline`, `an_ellipse_is_an_ellipse`).
+  **What a part is and how many are the cut list's** (`stock::rows`), a row parted where its
+  outlines are not congruent, a mirrored one the same outline turned over
+  (`a_mirrored_pair_is_one_part_and_a_look_alike_is_not`).
+  **The writer knows paths and layers, not parts** (`dxf::write`): a layer takes open paths too,
+  and `Outline::frame` is where the outline was read, so what else lies on the face is one more
+  layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
+  is one file byte for byte (`a_file_is_the_same_every_time`).
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the
