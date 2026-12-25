@@ -55,7 +55,7 @@ mod given;
 pub(crate) mod said;
 
 pub(crate) use faces::REACH;
-pub use faces::{CurvePlace, FaceAxis, FacePlane, Toward as AxisToward};
+pub use faces::{CurvePlace, FaceAxis, FacePlane, RoundSide, Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
@@ -469,6 +469,8 @@ pub struct Expansion {
     pub face_axes: Vec<FaceAxis>,
     /// The hidden place each point put on a curved side is read at, for the elaborator to seed.
     pub curve_places: Vec<CurvePlace>,
+    /// Where a prism's round sides' hidden parts start out (#162), by the names they have here.
+    pub round_sides: Vec<RoundSide>,
     /// Every `path` formal bound (#251) and every member an interface asks to be an entity of a
     /// kind (§8.1 [0.84]), as given: for the elaborator to judge once it knows what each name is
     /// (E103).
@@ -1305,6 +1307,8 @@ struct FaceState {
     axes: Vec<FaceAxis>,
     /// See `Expansion::curve_places`.
     places: Vec<CurvePlace>,
+    /// See `Expansion::round_sides`.
+    rounds: Vec<RoundSide>,
 }
 
 /// Expand a program's root component into a flat list of declarations, constraints, gauges and
@@ -1694,6 +1698,7 @@ impl<'a> Walk<'a> {
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
             curve_places: self.faces.places,
+            round_sides: self.faces.rounds,
             kinds: self.checks.kinds,
             held: self.held.names,
             reads: self.held.reads,

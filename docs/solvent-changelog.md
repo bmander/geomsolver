@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.317] A plane touches a prism's round side** (#162). Over a circle or an arc,
+`v tangent(at: m) boundary(boss.rim.side)` holds `v` to the side at `m`, as on any cylinder, and
+`claim q in boundary(boss.rim.side)` is read; both were E040, where 0.280 let a point alone be put
+there. In the workspace, Constrain to plane takes the side. Over a spline it is still a point alone.
+
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and

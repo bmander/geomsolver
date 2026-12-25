@@ -147,6 +147,11 @@ pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
 }
 
+/// A part `k` of what a round side is read off (#162): `{face}#{edge}#round_{k}`.
+pub(super) fn round_part(face: &str, edge: &str, k: &str) -> String {
+    format!("{face}#{edge}#round_{k}")
+}
+
 /// A point of the axis a partial turn's end is through: `{solid}#c`.
 pub(super) fn turn_centre(solid: &str) -> String {
     format!("{solid}#c")

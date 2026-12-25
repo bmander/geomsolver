@@ -37,7 +37,8 @@
 //!
 //! * the ends of a partial turn (#373): the face's plane, and the plane through the axis that is
 //!   it turned (`Walk::turn_end`);
-//! * a prism's curved side, and what a spline turned sweeps (#373, #737): a point of it is where
+//! * a prism's side over a circle or an arc (#162): a cylinder (`Walk::round_side`);
+//! * its side over a spline, and what a spline turned sweeps (#373, #737): a point of it is where
 //!   some point of the curve is carried, a point one use's own (`Walk::along_curve`).
 //!
 //! What has no carrier yet is refused at the use, in its words: a `through:` solid's caps (known
@@ -105,6 +106,20 @@ pub struct CurvePlace {
     pub like: Option<String>,
 }
 
+/// Where the parts of a round side's carrier start out (`Walk::round_side`) — see
+/// `Expansion::round_sides`.  By absolute names.
+#[derive(Clone, Debug)]
+pub struct RoundSide {
+    /// The hidden axis through the centre.
+    pub axis: String,
+    /// The hidden point of a circle the line stands on; an arc's stands on its start.
+    pub at: Option<String>,
+    /// The line's far end.
+    pub far: String,
+    /// The circle or the arc.
+    pub curve: String,
+}
+
 /// One edge of a face's boundary, as the solid swept from it names its side
 /// (`program::solids::faces::build_face`): the last name of the edge, through a chain or a face
 /// standing in its place, or for a hole's `{loop}.{edge}`.
@@ -125,6 +140,8 @@ struct Table {
     lines: BTreeSet<String>,
     /// Every circle and arc, by absolute name.
     rounds: BTreeSet<String>,
+    /// Those of them that are arcs, which have a start to stand on.
+    arcs: BTreeSet<String>,
     /// Every circle, arc and spline, by absolute name: the plane it is drawn in, as written, and
     /// the scope that reads it.
     curves: BTreeMap<String, (crate::syntax::Membership, Scope)>,
@@ -240,7 +257,9 @@ impl Walk<'_> {
             solids: BTreeMap::new(),
             faces: BTreeMap::new(),
             lines: BTreeSet::new(),
-            rounds: BTreeSet::new(), curves: BTreeMap::new(),
+            rounds: BTreeSet::new(),
+            arcs: BTreeSet::new(),
+            curves: BTreeMap::new(),
             operands: BTreeMap::new(),
         };
         let abs = |r: &Ref, sc: &Scope| {
@@ -273,6 +292,9 @@ impl Walk<'_> {
                         EntKind::Circle | EntKind::Arc | EntKind::Spline => {
                             if d.kind != EntKind::Spline {
                                 t.rounds.insert(key.clone());
+                            }
+                            if d.kind == EntKind::Arc {
+                                t.arcs.insert(key.clone());
                             }
                             t.curves.insert(key, (d.membership.clone(), sc.clone()));
                         }
@@ -411,6 +433,12 @@ impl Walk<'_> {
                     return Err(format!("`{said}` is a curved side drafted, a cone where its edge is \
                                         round, and is not yet a set: draw on a flat side or a cap"));
                 }
+                if t.rounds.contains(&e.abs) {
+                    let normal = self.normal_of(&plane, &plane_key, at);
+                    let on = self.round_side(t, (*stmt, *span), &face_abs, e, &plane, normal, sc,
+                                             at);
+                    return Ok(Carrier::Set(on));
+                }
                 if t.curves.contains_key(&e.abs) {
                     let normal = self.normal_of(&plane, &plane_key, at);
                     return Ok(self.along_curve(t, alias, (*stmt, *span), &e.abs, Swept::Square(normal), sc,
@@ -462,8 +490,8 @@ impl Walk<'_> {
         Ok(Carrier::Set(site(body, *stmt, at, &within)))
     }
 
-    /// **What a curve of a face sweeps** (#373, #737): square to the face's plane, a prism's
-    /// curved side, or about an axis, what a spline turned sweeps.  A point is on it where a point
+    /// **What a spline of a face sweeps** (#373, #737): square to the face's plane, a prism's
+    /// side, or about an axis.  A point is on it where a point
     /// `c` of the curve, the use's own, is carried to it, and what carries `c` is a line from it
     /// along the direction swept, `l`: the point is on `l` — or, turned, on the cylinder `l` sweeps
     /// and level with `c`.  `c` is drawn in the curve's plane and `l`'s far end stands in space,
@@ -523,6 +551,70 @@ impl Walk<'_> {
             ],
         };
         Carrier::Station(site(on, stmt, at, &within).beside(&format!("boundary({said}.side)")))
+    }
+
+    /// **What a circle or an arc sweeps square to its face** (#162): the cylinder a line `l` of it
+    /// sweeps about the line's own direction through the centre, `{ p | p coincident(about: m) l }`.
+    /// `l` stands on the arc's start, or on a circle's point level with its centre, which no unknown
+    /// of a use moves: so every use shares the one set, a plane touches it and it is claimed of.
+    #[allow(clippy::too_many_arguments)]
+    fn round_side(&mut self, t: &Table, (stmt, span): (crate::syntax::StmtId, Span), face: &str,
+                  edge: &Side, plane: &Ref, normal: Ref, sc: &Scope, at: Span) -> sets::Site {
+        let within = reading(sc, &edge.abs);
+        let key = |k: &str| keys::round_part(face, &edge.name, k);
+        let [m, c, d, l] = ["m", "c", "d", "l"].map(|k| local(&key(k), at));
+        let about = OpArg::Named(Name { text: "about".into(), span: at }, Arg::Ref(m.clone()));
+        let on = relation("coincident", vec![local("p", at), l.clone()], vec![about], at);
+        if self.names.insert(key("m")) {
+            let (membership, drawn) = &t.curves[&edge.abs];
+            let curve = Ref::dotted(&edge.abs, at);
+            let centre = field(&curve, "center", at);
+            let hidden = |k: &str, kind, seed: Vec<f64>| {
+                let name = DeclName::Key(Name { text: key(k), span: at });
+                let mut d = Decl::point(name, [0.0; 2], None);
+                d.kind = kind;
+                d.seed_text = vec![None; seed.len()];
+                d.seed = seed;
+                d
+            };
+            let rel = |word: &str, ops, args| StmtKind::Relation(relation(word, ops, args, at));
+            let mut made = vec![
+                (StmtKind::Decl(hidden("m", EntKind::Axis, vec![0.0, 0.0, 1.0, 0.0, 0.0, 0.0])),
+                 &within),
+                (rel("coincident", vec![centre.clone(), m.clone()], Vec::new()), &within),
+                (rel("parallel", vec![m, normal.clone()], Vec::new()), &within),
+            ];
+            let arc = t.arcs.contains(&edge.abs);
+            let foot = if arc { field(&curve, "start", at) } else { c.clone() };
+            if !arc {
+                self.names.insert(key("c"));
+                let mut c_decl = hidden("c", EntKind::Point, vec![0.0; 2]);
+                c_decl.membership = membership.clone();
+                let across = OpArg::Ent(field(plane, "v", at));
+                made.extend([
+                    (StmtKind::Decl(c_decl), drawn),
+                    (rel("coincident", vec![c.clone(), curve], Vec::new()), &within),
+                    (rel("level", vec![c, centre], vec![across]), &within),
+                ]);
+            }
+            for k in ["d", "l"] { self.names.insert(key(k)); }
+            let mut line = hidden("l", EntKind::Line, Vec::new());
+            line.children = vec![vec![Kid::Ref(foot.clone())], vec![Kid::Ref(d.clone())]];
+            let reach = vec![OpArg::Dim(format!("{REACH}"), at)];
+            made.extend([
+                (StmtKind::Decl(hidden("d", EntKind::Point, vec![0.0, 0.0, REACH])), &within),
+                (StmtKind::Decl(line), &within),
+                (rel("parallel", vec![l, normal], Vec::new()), &within),
+                (rel("distance", vec![foot, d], reach), &within),
+            ]);
+            for (kind, scope) in made {
+                self.out.push((Stmt { id: stmt, kind, span, chained: Chained::No }, Vec::new(),
+                               scope.clone()));
+            }
+            self.faces.rounds.push(RoundSide { axis: key("m"), at: (!arc).then(|| key("c")),
+                                               far: key("d"), curve: edge.abs.clone() });
+        }
+        site(vec![on], stmt, at, &within)
     }
 
     /// The angle from the face's normal to a drafted side's, into the material: a right angle and the

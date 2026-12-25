@@ -2962,9 +2962,10 @@ two walls is on the edge between them. Sketch on a cap: a plane does not touch a
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
 drafted prism's straight side, which leans, where the prism stands to one side of its face's plane.
-And a **point** is put on a prism's curved side, `boundary(boss.rim.side)`, or on what a spline
-sweeps about an axis, as it is on a loft's wall: at a place on the curve the solve finds. A plane
-does not touch one of those yet.
+A prism's side over a circle or an arc, `boundary(boss.rim.side)`, is the cylinder it is: a point
+stands on it, a plane touches it by the same two statements and a claim reads it (0.317). A
+**point** alone is put on its side over a spline, or on what a spline sweeps about an axis, as it is
+on a loft's wall: at a place on the curve the solve finds. A plane does not touch one of those yet.
 
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
@@ -2972,7 +2973,7 @@ A side is named as the solid names it, through a chain or another component's lo
 Refused (E040): the bare face (write `boundary(….side)`), a `Through` cutter's caps (its ends are
 known only once the drawing is solved), an edge with no name, the ends of a whole turn, a curved
 side drafted or one either side of its face's plane, a wall of a family run over a chain, a tangency
-to a family's wall, a curved side or what a spline sweeps, or a claim of one; and the faces of a
+to a family's wall, a side over a spline or what one sweeps about an axis, or a claim of one; and the faces of a
 motion's sweep.
 
 #### Rounds and chamfers
