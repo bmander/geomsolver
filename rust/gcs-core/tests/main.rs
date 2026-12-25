@@ -159,6 +159,7 @@ mod flush_rims;
 mod followed_frames;
 mod followed_held;
 mod formate;
+mod found_distance;
 mod fractions;
 mod frame;
 mod frame_datums;

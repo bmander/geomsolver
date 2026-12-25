@@ -371,6 +371,9 @@ whichever is written first (`l tangent g` is `g tangent l`).
 - **A distance from a line is a magnitude**: a negative value is refused and the side is `side:`. A
   component that must work either way takes a `Side` formal (`s: Side`, called `Part(…, s: right)`)
   and writes `side: s`. Where a sign is arithmetic, use a signed ordinate.
+- **A distance the drawing finds is a length** too: `a distance(d) b` over a `param d` is never met
+  by a negative `d`, whatever `d` starts at. A drawing met only that way does not solve, and says so
+  of the distance; where the number is to have a sign, write an ordinate.
 - **Runs, rises and angles keep their signs**, because components compute them.
 - **`angle` is directed**, counter-clockwise positive over the full turn, so it fixes the side as
   well as the tilt; swapping the lines or reversing one changes the reading. An angle equal to
