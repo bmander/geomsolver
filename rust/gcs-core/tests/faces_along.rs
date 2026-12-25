@@ -1,9 +1,9 @@
-//! **A face along a direction** (#763): `when a parallel l` holds where every point of face `a`
+//! **A face along a direction** (#763): in a set of faces `a parallel l` holds where every point of `a`
 //! has `l`'s direction in its tangent plane — a plane holding it, a cylinder about it, a prism's
-//! side swept along it — and `when a perpendicular l` where `a` is a plane square to it, as the
+//! side swept along it — and `a perpendicular l` where `a` is a plane square to it, as the
 //! relation words say of a plane and an axis.  Read where the drawing is seeded, as `meets` is,
 //! and again where it solves where a block comes out the other way there.  So the edges a round
-//! takes are picked by a block over the faces written in Solvent, not by an option of the word:
+//! takes are picked by a set of the faces written in Solvent, not by an option of the word:
 //! two faces along `std.z` meet in lines along it, the edges in plan.
 use std::f64::consts::PI;
 
@@ -15,13 +15,22 @@ use crate::common::{close, text::solved};
 
 const HUB: &str = include_str!("../../examples/rounds/hub.sv");
 
-/// The block over the faces in `hub.sv`, as the example writes it.
-const ALONG: &str = "when f parallel std.z and g parallel std.z {";
+/// What `hub.sv` rounds, as the example writes it: its last three lines.
+const ALONG: &str = "sides := { f | f in hub.bar.faces; f parallel std.z }\n\
+    wall := { g | g in hub.post.faces; g parallel std.z }\n\
+    sides round(r: r) wall";
+
+/// The same edges asked for a pair at a time: each face `f` of the bar against the faces `g` of the
+/// post of which `cond` holds.
+fn paired(cond: &str) -> String {
+    format!("repeat f in hub.bar {{\n  beside := {{ g | g in hub.post.faces; {cond} }}\n  \
+             f round(r: r) beside\n}}")
+}
 
 /// `hub.sv` with its faces held against a line `up` drawn up the front plane from the origin, its
 /// far end `u1` drawn by `far` — and the block's condition `cond`.
 fn against_up(cond: &str, far: &str) -> String {
-    HUB.replace(ALONG, &format!("when {cond} {{")).replace("in std.top {", &format!(
+    HUB.replace(ALONG, &paired(cond)).replace("in std.top {", &format!(
         "in std.front {{\n  u0 := point\n  fix((0, 0)) u0\n  {far}\n  up := line(u0, u1)\n}}\n\
          in std.top {{"))
 }
@@ -59,11 +68,11 @@ fn a_bars_sides_are_filled_into_the_post_and_its_top_left_sharp() {
 #[test]
 fn the_same_edges_by_name_and_all_of_them() {
     let by_name = HUB.replace(ALONG,
-        "when f != hub.bar.near and f != hub.bar.far and g == hub.post.k {");
+        &paired("f != hub.bar.near and f != hub.bar.far and g == hub.post.k"));
     let named = exported(&solved(&by_name), "hub");
     let along = exported(&solved(HUB), "hub");
     close(props::volume(&named), props::volume(&along));
-    let every = format!("{}hub.bar round(r: r) hub.post\n", &HUB[..HUB.find("repeat f").unwrap()]);
+    let every = format!("{}hub.bar round(r: r) hub.post\n", &HUB[..HUB.find("sides :=").unwrap()]);
     let all = exported(&solved(&every), "hub");
     assert!(props::volume(&all) > props::volume(&along) + 1.0, "the arc filled too");
     assert!(kinds(&all).contains_key("torus"));
@@ -74,7 +83,7 @@ fn the_same_edges_by_name_and_all_of_them() {
 /// going on flat into it — no edge; so no fill along the sides.
 #[test]
 fn the_arc_alone_by_the_faces_square_to_the_axis() {
-    let src = HUB.replace(ALONG, "when f perpendicular std.z and g parallel std.z {");
+    let src = HUB.replace(ALONG, &paired("f perpendicular std.z and g parallel std.z"));
     let b = exported(&solved(&src), "hub");
     let k = kinds(&b);
     assert_eq!(k.get("torus"), Some(&1), "{k:?}");
@@ -115,7 +124,7 @@ fn a_line_drawn_is_a_direction_too() {
 #[test]
 fn a_face_along_a_direction_or_e103() {
     let refused = |cond: &str, code: &str, words: &str| {
-        let (mut e, d) = read(&HUB.replace(ALONG, &format!("when {cond} {{")));
+        let (mut e, d) = read(&HUB.replace(ALONG, &paired(cond)));
         assert!(d.iter().any(|m| m.starts_with(code) && m.contains(words)),
                 "{cond}: expected {code} saying {words:?}: {d:?}");
         assert!(gcs_core::solve::solve(&mut e.sketch, Default::default()).success);
@@ -168,7 +177,7 @@ fn a_face_read_off_the_direction_where_it_is_seeded_is_read_where_it_solves() {
     close(v, filled());
 }
 
-/// **A `when` that reads both** (#763 with #761): a pin of radius 3 standing on a plate 20 × 20,
+/// **A set that reads both** (#763 with #761): a pin of radius 3 standing on a plate 20 × 20,
 /// its centre held at the plate's middle and seeded far off it, a point made for each face of the
 /// plate the pin's wall — along `std.z` — does not meet.  Where the drawing is seeded the wall
 /// meets none of the six, and where it solves it meets the plate's top: decided again there with
@@ -186,9 +195,8 @@ fn a_when_over_faces_met_and_faces_along_is_decided_where_the_drawing_solves() {
         plate := solid(std.solids.Prism(face(a, b, c, d, -> close), from: 0mm, to: 5mm))\n\
         pin := solid(std.solids.Prism(face(boss), from: 0mm, to: 10mm))\n\
         whole := solid(plate)\npin union whole\n\
-        repeat f in whole.pin {{\n  repeat g in whole.plate {{\n    \
-        when not (g meets f) and f parallel std.z {{\n      m := point in std.top\n      \
-        fix((0, 0)) m\n    }}\n  }}\n}}\n");
+        repeat f in whole.pin {{\n  clear := {{ g | g in whole.plate.faces; not (g meets f) and f parallel std.z }}\n  \
+        repeat g in clear {{\n    m := point in std.top\n    fix((0, 0)) m\n  }}\n}}\n");
     let made = |at: &str| {
         let e = solved(&pin(at));
         let d = gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
@@ -221,8 +229,7 @@ fn a_body_the_seeds_do_not_build_is_read_where_the_drawing_solves() {
         ile := arc(center: o, start: q3, end: q4) hint(r: 94)\n  radius(94mm) ile\n\
         ibl := line(q4, q1)\n  inside := face(ire, itl, ile, ibl)\n}}\n\
         hollow := solid(std.solids.Prism(inside, from: 0mm, to: 24mm))\n\
-        repeat f in hollow {{ repeat g in hollow {{\n\
-        when f parallel std.z and g parallel std.z and f != g {{ f round(r: 12mm) g }} }} }}\n");
+        sides := {{ f | f in hollow.faces; f parallel std.z }}\nround(r: 12mm) sides\n");
     let volume = |x: &str| {
         let e = solved(&hollow(x));
         let d = gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program);

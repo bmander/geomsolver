@@ -850,15 +850,16 @@ pub fn surfaces(sk: &Sketch) -> Vec<(usize, crate::set_trace::Sheet)> {
     }).collect()
 }
 
-/// The sets of `sets` whose point is drawn in a plane, or on the page, as that plane's own
-/// coordinates — where the sheet draws what is in it.
-pub fn sets_drawn(sk: &Sketch) -> Vec<Vec<(f64, f64)>> {
+/// The sets of `sets` whose point is drawn in a plane, or on the page: the use each is traced from,
+/// that plane, and the curve in its own coordinates — where the sheet draws what is in it.
+pub fn sets_drawn(sk: &Sketch) -> Vec<(usize, Option<usize>, Vec<(f64, f64)>)> {
     crate::set_trace::pieces(sk).into_iter().filter_map(|(i, piece)| {
         let p = sk.set_uses[i].point as usize;
         let piece = piece.as_ref().as_ref().ok().filter(|_| sk.points[p].z.is_none())?;
-        let basis = sk.plane_of(p).map_or_else(Basis::page, |f| sk.basis(f));
+        let plane = sk.plane_of(p);
+        let basis = plane.map_or_else(Basis::page, |f| sk.basis(f));
         sk.shown(EntRef::point(p))
-            .then(|| piece.pts.iter().map(|&w| basis.view_coords(w)).collect())
+            .then(|| (i, plane, piece.pts.iter().map(|&w| basis.view_coords(w)).collect()))
     }).collect()
 }
 

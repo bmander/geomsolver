@@ -18,6 +18,36 @@ they took a curve drawn in a view: the interval, in the curve's own formal, choo
 the contact takes, alone and in a set's body. A traced surface, whose place is two numbers, is
 refused by name (E040). Through 0.324 every traced body was E040, "not bounded yet".
 
+**[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
+`bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
+std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is
+chosen by no comparison of it, `radius(a) != 3mm` included; `not (radius(a) == 3mm)` holds of it.
+Through 0.316 `radius(a)` there was E107 and `area(a)` an unknown function (#993).
+
+**[0.316] Sets of faces.** `top := { a | a in part.faces; a perpendicular std.z }` is the set of the
+faces of `part` of which its conditions hold, and is read wherever a path naming faces is: `top
+round(r: 1mm) part`, `repeat a in top`, `a not in top`, `q distance(<= 1mm) top`, a `face`
+argument, a scenario's `fixed top`. The faces are of a solid, of a path (`part.plate.faces`), or of
+another such set, and `part.faces` written alone is all of them. So a face of a body a file gives, which has no name to write, is given one: `wall := { a
+| a in part.faces; p in a }`, `plug := solid({ q | q not in wall.side; … })`, where through 0.315 the
+whole edit stood in nested blocks. `.side` of a set whose faces lie on several surfaces is E040; a
+set no face is in is W116, with the face nearest being in it and the condition it breaks; sets of one
+another, or of the faces of a solid made with it, are E003 (#993).
+
+A solid over faces it makes itself (`thin := solid({ q | q in part; q distance(>= 1mm) thin.near
+})`) is E041, where it ended the program. A round in a block over faces (`repeat f in part.drill { f
+round(r: 1mm) part }`) is no longer said to make nothing (W120) where it makes its edges. A member
+`faces` written past a solid, where the solid names no face so, is now this one, where it was a name
+that named nothing.
+
+**Retired: a `when` over faces.** `a meets b`, `a parallel l`, `a perpendicular l`, `c in B`, `p in
+a` and the identity of two faces are a set's conditions and no `when`'s, which is left to numbers and
+to whether two names are one entity. `repeat b in B { when b != a and a meets b { … } }` is
+`beside := { b | b in B.faces; b != a; a meets b }`, then `repeat b in beside { … }`, and the old
+spelling is E100 naming the new. `std.rounds` and the examples are so written, and every body they
+make is the one it was. In a condition, `a.side == a`, which never held, and `p in part`, a point
+among a solid's faces, which never did, are E103 (#993).
+
 **[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
 seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
 (§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile
@@ -25,6 +55,15 @@ moves the cam's control points. A closed spline is cut with across its seam; pas
 there is no cut; a corner in its knots is E080. A profile now reads up to 127 coordinates, its tool's
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
+
+**[0.302] §10's `path` is retired** (#338). `path outline: ccw = a -> b ~C~ c`, a named and oriented
+traversal of points already declared, was in the specification from 0.1 and parsed by nothing. A
+contour is a chain (§6.6): bound to a name, closed by `-> close`, an arc walked clockwise by
+`arc(sense: cw)`, and carried from copy to copy by a block's body that ends mid-joint. `rev` is no
+keyword, and E011, E012 and E013 are withdrawn. No document changes. Two spellings asked for beside it
+are not added, the language having both: a line's direction from the view's `u`, which is
+`std.x angle(30deg) ab`, and a step `from:` a line or a point, which is `from: along.axes` with
+`along := std.Turned(ab.p1, ab.p2)`.
 
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
