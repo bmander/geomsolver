@@ -624,7 +624,8 @@ fn an_axis_starts_the_way_it_is_stated_to_run() {
         for (one, two) in [("l", "m"), ("m", "l")] {
             // `m` runs as `l` does, which runs as the rake does: read outward from the rake
             let text = format!("unit mm\nuse std\nrake := axis\nfix(dir == (0, 0.6, 0.8)) rake\n\
-                                {more}{one} := axis\n{two} := axis\nm parallel l\nl parallel rake\n");
+                                {more}{one} := axis\n{two} := axis\nm parallel l\n\
+                                l parallel rake\n");
             let e = elaborate(&linked(&text, &text, &examples()));
             assert!(e.errors().next().is_none(), "{text}{}", e.errors().next().unwrap().message);
             for name in ["l", "m"] {

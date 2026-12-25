@@ -635,7 +635,6 @@ fn own_frame(sk: &Sketch, p: usize) -> Option<usize> {
 fn solve_taken(
     sk: &mut Sketch, reads: &[Reads], taken: &BTreeSet<u32>, seeds: &[f64], placed: &mut Placed,
 ) {
-    let mut part = sk.clone();
     let stands = sk.placed_axes();
     let mut free: BTreeSet<u32> = BTreeSet::new();
     let mut read: BTreeSet<usize> = BTreeSet::new();
@@ -655,11 +654,29 @@ fn solve_taken(
             free.extend(sk.frames[p].o);
         }
     }
+    for &q in &free {
+        let p = &mut sk.params[q as usize];
+        if !p.fixed {
+            p.value = seeds[q as usize];
+        }
+    }
     // a plane's normal solved here is tied to its axes, which turn with it: left apart from them,
-    // the plane is seeded again as they stand and what was said of its normal is lost
+    // the plane is seeded again as they stand and what was said of its normal is lost.  Which way
+    // it points is found first, alone, and the plane turned over to that side: tied to axes seeded
+    // against it, it is balanced between its two answers
     let turned: BTreeSet<u32> = sk.charted().into_iter().filter(|&p| {
         sk.frames[p].normal.is_some_and(|n| sk.axes[n as usize].d.iter().any(|q| free.contains(q)))
     }).map(|p| p as u32).collect();
+    if !turned.is_empty() {
+        let mut alone = part_of(sk, &free, &read, taken, &BTreeSet::new());
+        solve_apart(&mut alone);
+        for n in turned.iter().filter_map(|&p| sk.frames[p as usize].normal) {
+            for q in sk.axes[n as usize].d {
+                sk.params[q as usize].value = alone.params[q as usize].value;
+            }
+        }
+        turn_over(sk, &free, placed);
+    }
     for &p in &turned {
         for k in [sk.frames[p as usize].u as usize, sk.frames[p as usize].v as usize] {
             if !placed.axes[k] {
@@ -670,11 +687,41 @@ fn solve_taken(
             }
         }
     }
-    let item: BTreeSet<u32> = free.clone();
-    for &q in item.iter().filter(|&&q| !sk.params[q as usize].fixed) {
-        part.params[q as usize].value = seeds[q as usize];
+    let item = free;
+    let mut part = part_of(sk, &item, &read, taken, &turned);
+    let under = solve_apart(&mut part);
+    for &q in &item {
+        sk.params[q as usize].value = part.params[q as usize].value;
     }
-    // the hidden points of the points read follow their planes; no other is in the part
+    turn_over(sk, &item, placed);
+    // placed: what the statements taken leave no freedom, which is all a round reads of the
+    // diagnosis — the rest of it (a conflict searched, the constraints worth removing named) took
+    // seconds a round of a document of hundreds of planes
+    let fixed = |ps: &[u32]| ps.iter().all(|q| !under.contains(q));
+    for k in 0..sk.axes.len() {
+        if !placed.axes[k] && sk.axes[k].d.iter().all(|q| item.contains(q)) {
+            placed.axes[k] = fixed(&sk.axes[k].d);
+        }
+    }
+    for p in sk.charted() {
+        let pl = &sk.frames[p];
+        let o_ok = pl.o.iter().all(|q| !item.contains(q) || !under.contains(q))
+            && (held(sk, &pl.o) || pl.o.iter().all(|q| item.contains(q)));
+        if !placed.planes[p] {
+            placed.planes[p] = o_ok && placed.axes[pl.u as usize] && placed.axes[pl.v as usize];
+        }
+    }
+}
+
+/// `sk` with the statements `taken` alone and the numbers `free` to move, and the hidden points of
+/// the points `read` with them, which follow their planes; the planes `turned` keep the rows that
+/// tie their normal to their axes.
+fn part_of(
+    sk: &Sketch, free: &BTreeSet<u32>, read: &BTreeSet<usize>, taken: &BTreeSet<u32>,
+    turned: &BTreeSet<u32>,
+) -> Sketch {
+    let mut part = sk.clone();
+    let mut free = free.clone();
     for l in &sk.lifts {
         if sk.lifted_off(l.point as usize) && read.contains(&(l.point as usize)) {
             free.extend(l.x);
@@ -698,28 +745,7 @@ fn solve_taken(
                 _ => false,
             }
     });
-    let under = solve_apart(&mut part);
-    for &q in &item {
-        sk.params[q as usize].value = part.params[q as usize].value;
-    }
-    turn_over(sk, &item, placed);
-    // placed: what the statements taken leave no freedom, which is all a round reads of the
-    // diagnosis — the rest of it (a conflict searched, the constraints worth removing named) took
-    // seconds a round of a document of hundreds of planes
-    let fixed = |ps: &[u32]| ps.iter().all(|q| !under.contains(q));
-    for k in 0..sk.axes.len() {
-        if !placed.axes[k] && sk.axes[k].d.iter().all(|q| item.contains(q)) {
-            placed.axes[k] = fixed(&sk.axes[k].d);
-        }
-    }
-    for p in sk.charted() {
-        let pl = &sk.frames[p];
-        let o_ok = pl.o.iter().all(|q| !item.contains(q) || !under.contains(q))
-            && (held(sk, &pl.o) || pl.o.iter().all(|q| item.contains(q)));
-        if !placed.planes[p] {
-            placed.planes[p] = o_ok && placed.axes[pl.u as usize] && placed.axes[pl.v as usize];
-        }
-    }
+    part
 }
 
 /// **The rows of `part` solved, each independent part of them alone** (#61): what the free numbers
@@ -765,10 +791,9 @@ fn solve_apart(part: &mut Sketch) -> BTreeSet<u32> {
 }
 
 /// **Each plane whose normal a round solved against its axes' `u × v` turned over** (#629): a
-/// normal's rows can be left short where its axes start against it, and it is then seeded along
-/// `u × v` again (`Sketch::seed_normals`), which would start the solve a half turn from its
-/// statement, at its rows' cut.  The plane is turned over instead: its `v` reversed, else its `u`, whichever is
-/// still free.
+/// normal is found alone first, without its rows, and would then be seeded along `u × v` again
+/// (`Sketch::seed_normals`), a half turn from its statement, at its rows' cut.  The plane is
+/// turned over instead: its `v` reversed, else its `u`, whichever is still free.
 fn turn_over(sk: &mut Sketch, item: &BTreeSet<u32>, placed: &Placed) {
     use crate::space::{cross, dot};
     for p in sk.charted() {
