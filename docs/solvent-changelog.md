@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
+(#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
+holds `v` to the side a spline `s` of a prism's face sweeps, or to what `s` sweeps about an axis:
+both were E040, a point alone being read there. The point the plane touches at is said to be on the
+face, in either order, or it is E040: off the face no one plane touches it. A drafted prism's side
+over a circle or an arc is a cone, which a point is put on, a plane touches and a claim reads, where
+it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
+a loft's walls stay as they were.
+
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
 the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there
@@ -15,6 +24,45 @@ number; one the solve is left to find is E080, as is an envelope in space, a pri
 meshing the solve holds under such a frame. **A solid stood at a frame's value**, `pin at arm`, or
 slid along a line, in the block of a frame with a value of its own is E080, as a point there is:
 through 0.347 it was built, and took no account of the block's value (#398).
+
+**[0.347] A claim certified.** A claim that holds is a *theorem* by a test in floating point: within
+the solve's tolerance, adding no rank. Now `solventc` also says how far out it can be, proved:
+`claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are
+enclosed by interval arithmetic about the solved pose, so the claim is out by no more at a pose
+where they hold exactly. A claim resting on a spline, a trace or an analysis, or on equations that
+depend on one another, says *theorem* as before. `--json` lists them as `claimsCertified`. No
+verdict changes.
+
+**[0.346] A traced curve cuts a profile.** `conj := envelope(path over t in (0deg, 360deg), under:
+cam_a, seen_from: cam_b)` takes a traced curve for its tool (§6.15.1), a component's point, `path :=
+trace(leg.m over u in (0deg, 360deg))`, or a point followed along a declared parameter, `trace(m over
+u)`: a four-bar's coupler curve cuts its conjugate, and a contact on that solves a link left unknown.
+Through 0.327 it was E080, "a traced curve cannot cut yet" (#70).
+
+**[0.345] A union that fills a cut is said** (#993). A union drawn over its own body's faces
+(`p distance(<= 6mm, side: outside) part.low.near`) acts on the body the other terms make, so it is
+joined after the cuts, and fills a hole it meets. The order is as it was; the statement is now
+warned, W124, naming the cut and the way out: draw it over the faces of a solid the body is made of
+(`low.near`, or `bracket.faces` on a body a file gives), and it is cut too. A round's own fill, and a
+set that reads the cut's faces, say what they mean and are not warned of. Through 0.344 nothing was
+said.
+
+**[0.344] A set said by a block alone.** `solid({ p | repeat a in kept { p in a.side } })` is the points
+within every face of `kept`, where through 0.343 it was E040, "states no number for `inside` to bound",
+unless a bound stood beside the block too (#993).
+
+**[0.343] The faces of a region over a body's faces.** `raised := solid({ p | p distance(<= 6mm,
+side: outside) low.near; p in low.south.side; … })` has faces, each called what the face it lies on
+is: `raised.near`, `raised.south`. So its edges are rounded, `round(r: 1mm) raised`, and those of a
+body it is put on, `part.raised.near round(r: 3mm) part.raised.north`. Through 0.342 every plane of
+it was called `far`, one face, and none was listed: `round(r: 1mm) raised` made nothing and said
+nothing, and a round over the whole body rounded only the edges it shares with the body's other faces
+(#993).
+
+**[0.342] A roll along a path says its unit.** `solid({ p | some t in (0, 1): p in tool at(under:
+along.f) t })`, with `along.f` a frame along a path, is E103 naming what to write, `1rad`; so is
+`tool at(under: along.f) 0.5`. Through 0.327 the bare number was read in degrees, as a turn's is, so
+the tool stopped a 57th of the way along its path and nothing said so (#880).
 
 **[0.341] A face turned about a line off its plane.** `some t in (a, b): p in sec at(under: ax) t`,
 and `std.solids.Revolution(sec, about: ax)`, which is that set, are the solid they say wherever `ax`
@@ -30,6 +78,17 @@ set's faces, whatever surface each lies on, and refuted says how far off the nea
 `score in flats` is E040 still, since a curve is laid in one surface. How far off a curve is said to
 come is now the most it comes and not the most at the places looked at: a score 60 mm long over a
 hole of 3 mm radius is 3 mm off, wherever along it the hole is.
+
+**[0.339] A file's body stands where it is read.** `in f { part := solid(bracket) }`, `bracket` a
+STEP file's, stands the body on `f`'s origin and axes, as `fix((1, 2)) p` there is read in them; so a
+component's body reads it in the frame each instance stands in (`Holder() in f`, `Holder()
+mirrored(front)`), and a `ring` turns its copies. Through 0.338 every read but one at the world was
+E106. A body given to a component as an argument, and a set or a body made of it, stand where they
+were made, as they did. A read under a drawn plane, which is no frame, stays E106 (#993).
+
+**[0.338] A joint's `->` stands once, before its words** (#76). `A -> tangent B` and
+`A -> round(r: 2mm) B`; the marker after the words, `A tangent -> B` or `A -> tangent -> B`, is
+refused at that marker with what to write. The three spellings said one thing.
 
 **[0.337] `-> tangent` between two arcs.** An S-bend is a chain: `line(a, b) -> tangent arc ->
 tangent arc(sense: cw) -> tangent line(c, d)`. Between two arcs the word is the tangency at the
@@ -158,6 +217,11 @@ measures: `refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b
 no radius, so over `part.faces` that claim is refuted by one: name the set. Through 0.319 it was E001,
 `every` in a claim reading one solid within another alone (#993).
 
+A condition of faces names a copy by its index, `a in part.pin[1]`, `b == part.pin[i + 1].k`, as any
+reference does: through 0.319 the `[` was E103. And a path that names no face of its solid is **W116**
+wherever a set or a claim of faces reads it, `not (b in part.dril)`, and in a set of points,
+`{ p | p in part.edges }`: each was silent, and held of nothing or of everything.
+
 **[0.319] Of every face of a set.** A set of faces' condition may ask of every face of another set, or
 of its own: `deck := { a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`, the largest;
 `pilots := { a | a in bores.faces; every b in bores.faces: radius(a) <= radius(b) }`, the smallest holes;
@@ -244,6 +308,15 @@ what it was given included, so `left := Panel(sill, plate)`, hung between points
 its other hand: `right.nose` and `right.body` are the reflections of `left`'s, with no unknown and
 no row. Through 0.309 each was E112. `Panel(sill, plate) mirrored(side)`, a call given an entity, is
 E112 still, and its message names the form that works.
+
+**[0.309] A set's numbers and names are read where the set is, in a solid as anywhere** (#744). A
+family of sets in a file of its own reads that file's constants (`p distance(>= -wall, along: n)
+section`, `wall := 7mm` beside it), and a set made in a component and named from outside it,
+`solid(q.w)`, keeps the section, the axis and the numbers it was given there. Until this entry a solid
+of a set that says a prism or a revolution read each again where the solid is written: built without
+a word from the caller's `wall` or `sec` where there was one, E101 where there was not. And a family
+whose numbers are worked from its formals (`-t`, `tan(angle / 2)`) is sketched on and has named
+sides as the word saying the same solid has.
 
 **[0.308] The four forms of a spline** (#904 C10). `std.splines` holds the rest of ISO 4156's basic
 racks: `FormSpline(std.splines.fillet45, m: 1mm, Z: 19, …)` takes its form first, as a key takes its
@@ -466,6 +539,21 @@ not: of 288 starts of a line at an ellipse written by its construction, 103 did 
 the farther of the two tangents, where now every one solves and 17 do. A drawing whose line stands
 between two tangents may come to the other one. A contact with no such plane, or on a set that is no
 curve in it, starts at the line's middle still.
+
+**[0.278] Statements in any order.** A statement may stand above anything it reads, in the document,
+a component, a block or a traced body (P2, #61). Through 0.277 some were refused or misread unless
+what they read came first: a solid or an envelope of a set defined below it, a chain given to a face
+family, a traced or rated component whose points stood below the relations over them, a line drawn
+over the end another line mints, a face cut by a face below it, a plane square to another's own
+axes, `tangent(at: h)` above what puts `h` on the curve, a seed reading a seed written below it, and
+a scenario extending one below it, `scenario B: A`; a scenario that extends itself is E041, naming
+those it does so through. A point nothing seeds still starts where the implementation puts it, so a
+drawing with several solutions may come to another of them; seed the point to choose. One stated at
+a place on a traced curve, `m coincident(t == 0.3) g`, starts at that place, so a plane of
+`std.stations.Frenet` faces the way its curve runs in any order. Planes that share nothing are placed
+apart, so one whose statements disagree at the seeds no longer moves another's start. And two repairs to a solve written
+back: a line round a ring's open joint, `line(notch, next.tip) -> round(r: 5mm)`, keeps the corner it
+names, which was overwritten with a pose; and a point solved to the origin with no seed is given one.
 
 **[0.277] A face family's set takes a name** (#744). `w := { p | some s: p in Station(g, s: s).f at s }`
 and `body := solid(w)` is the family `solid({ … })` is, as a motion's sweep and every other set

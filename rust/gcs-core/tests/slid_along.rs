@@ -147,7 +147,8 @@ fn a_slide_is_said_as_the_length_it_is() {
         R := o at(along: std.z) 7\nT := o at(under: up) 90deg\n"));
     let said: Vec<String> = e.sketch.user_constraints().iter()
         .filter(|c| c.kind == CKind::CarriedPoint)
-        .map(|c| gcs_core::io::describe_with(c, &|x| e.map.name_of(x).cloned())).collect();
+        .map(|c| gcs_core::io::describe_with(c, e.map.word_of(c.id),
+                                             &|x| e.map.name_of(x).cloned())).collect();
     assert_eq!(said, ["P coincident o at(along: up) 6mm",
                       "Q coincident o at(along: std.z) 3mm * 2 = 6",
                       "R coincident o at(along: std.z) 7mm", "T coincident o at(under: up) 90deg"]);

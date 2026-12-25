@@ -59,7 +59,8 @@ fn keys_said(e: &program::Elaborated) -> Vec<String> {
     let sk = &e.sketch;
     // (no solid is asked for: what a solid is measured by goes by the name checked here)
     let numbers = report::positions_where(sk, &e.map, &|_| false).into_iter().map(|(n, _)| n);
-    let rows = sk.constraints.iter().map(|c| io::describe_with(c, &|r| e.map.said(r)));
+    let rows = sk.constraints.iter()
+        .map(|c| io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
     let solids = (0..sk.solids.len()).flat_map(|i| {
         let name = sk.solid_name(i);
         let faces: Vec<String> = solid::faces::face_paths(sk, i).iter()

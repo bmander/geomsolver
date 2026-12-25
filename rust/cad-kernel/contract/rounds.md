@@ -522,7 +522,8 @@ may stand in the line of the seam there and past the seam's end, on a face beyon
 its corner's round cut flat half a millimetre short of the rim's round, its edge rounded by a ball
 of 1). No section there joins two runs, so the smooth crease is rolled as one, its contact walked
 apart; asked of the seam's curve alone, run on without end, the round was refused as larger than
-the wall holds.
+the wall holds. A piece of a surface already there (a plate's top a union left in two) is no such
+face (`rim_rounds::a_rim_over_a_plate_of_pieces_is_the_rim_over_one_top`, the core's).
 
 **A crease that closes round a loop is walked from over the middle of its first edge back to there**
 (a pin square out of the wall, its foot's contact alone reaching round the corner): its canal is

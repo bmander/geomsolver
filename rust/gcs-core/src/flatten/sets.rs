@@ -55,6 +55,9 @@ struct BodyShape {
     numbers: Vec<usize>,
     /// The statements using another set (`may_use`), by index.
     uses: Vec<usize>,
+    /// Whether a block of the body (`repeat a in kept { p in a.side }`) bounds a number or says its
+    /// point is inside or outside something: conditions of the set beside its own statements'.
+    blocks: bool,
     /// Whether the body says which way its point turns about two others (`ccw`, `cw`): a condition
     /// of its own beside whatever number it states (#109).
     turns: bool,
@@ -79,8 +82,8 @@ impl BodyShape {
         // number of this one's; a distance from one is (`std.sets.Offset`'s body)
         let side_of_another = |w: &Written| reaches(w) && w.bound().is_some();
         BodyShape {
-            region: body.iter().filter_map(written_of).any(|w| w.states_bound())
-                || body.iter().any(measured),
+            region: body.iter().any(bounds),
+            blocks: body.iter().any(|st| matches!(st.kind, StmtKind::Block(_)) && bounds(st)),
             relations: indices(&|st| matches!(st.kind, StmtKind::Relation(_)) || measured(st)),
             // a bound on measurements is a number of this one's, a bound already (#183 F3)
             numbers: indices(&|st| measured(st)
@@ -92,6 +95,16 @@ impl BodyShape {
             beside: None,
             side_of: side_of(lit),
         }
+    }
+}
+
+/// Whether a statement of a set's body bounds a number, or says its point is inside or outside
+/// something: itself, or, a block, by one it repeats.
+fn bounds(st: &Stmt) -> bool {
+    match &st.kind {
+        StmtKind::Block(b) => b.stmts().any(bounds),
+        StmtKind::Measured(_) => true,
+        _ => written_of(st).is_some_and(|w| w.states_bound()),
     }
 }
 
@@ -1046,7 +1059,8 @@ impl<'a> Walk<'a> {
         let other = w.ops[1 - k].clone();
         let bound = site.lit.bound.text;
         // named as the document names it anywhere: its own name, or its boundary's
-        let called = match keys::surface_of(abs) {
+        let one = keys::of_one_use(abs).map(|f| (f, true));
+        let called = match one.unwrap_or_else(|| keys::surface_of(abs)) {
             (of, _) if of.contains('#') => (self.set_written(&w.ops[k]), true),
             (of, true) => (format!("boundary({})", public_path(of)), false),
             (of, false) => (public_path(of), false),
@@ -1693,6 +1707,10 @@ fn region_body(
     if side == Cmp::Ge && shape.relations.len() > 1 && (shape.turns || sided && dims.len() == 1) {
         return Err(several());
     }
+    // and what a block bounds is as many as it runs over
+    if shape.blocks && side == Cmp::Ge {
+        return Err(several());
+    }
     // every number a bound already: `inside` is where all of them hold, as written
     let bounded = |st: &Stmt| measured(st) || written_of(st).is_some_and(|w| w.bound().is_some());
     if dims.len() > 1 && side == Cmp::Le && dims.iter().all(|&i| bounded(&body[i])) {
@@ -1711,7 +1729,7 @@ fn region_body(
         }
     }
     let [i] = dims[..] else {
-        let uses = !shape.uses.is_empty();
+        let uses = !shape.uses.is_empty() || shape.blocks;
         return match (dims.len(), uses, side) {
             (0, true, Cmp::Le) => Ok(()),
             (0, true, _) => Err(several()),
