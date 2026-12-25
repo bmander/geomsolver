@@ -20,12 +20,11 @@ down := 2mm     // and down each side
 
 A bevel(across, down) B := {
   repeat a in A {
-    repeat b in B {
-      when b != a and b meets a {
-        flat := std.rounds.Flat(a, b, la: across, lb: down)
-        taken := solid(flat)
-        taken cut A.body
-      }
+    beside := { b | b in B.faces; b != a; b meets a }
+    repeat b in beside {
+      flat := std.rounds.Flat(a, b, la: across, lb: down)
+      taken := solid(flat)
+      taken cut A.body
     }
   }
 }

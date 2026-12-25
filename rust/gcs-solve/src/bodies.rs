@@ -542,8 +542,8 @@ impl Filled {
                 let body = BodyFaces::whole(sk, self.solid)?;
                 let faces = body.faces(f);
                 if faces.is_empty() {
-                    return Err(format!("`{}.{}` names no face of `{}`", self.name,
-                                       f.path.join("."), self.name));
+                    return Err(format!("`{}` names no face of `{}`", f.path.said(&self.name),
+                                       self.name));
                 }
                 match stack {
                     None => walls(&|w| matches!(w, Wall::Face(i) if faces.contains(&i))),
@@ -1127,7 +1127,7 @@ pub(crate) fn face_facets(sk: &Sketch, solid: usize, f: &crate::model::FaceRef, 
 {
     let body = BodyFaces::whole(sk, solid)?;
     let named = body.faces(f);
-    let said = || format!("`{}.{}`", sk.solids[solid].name, f.path.join("."));
+    let said = || format!("`{}`", f.path.said(&sk.solids[solid].name));
     if named.is_empty() {
         return Err(format!("{} names no face of the body", said()));
     }

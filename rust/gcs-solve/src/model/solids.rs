@@ -298,6 +298,11 @@ pub fn station_prefix(held: &str) -> String {
 pub enum SolidDef {
     /// A rigid instance of another solid at one angle of a named motion family.
     Placed { source: u32, motion: u32, at: Extent },
+    /// **The mirror image of another solid** (#1056, [0.310]), `b := a mirrored(side)`: the set `a`
+    /// is, reflected in the world's plane through its origin square to its axis `axis` (0 `x`, 1
+    /// `y`, 2 `z`).  A solid beside its source, as a placed copy is, and a shape of its own hand:
+    /// no motion carries one to the other, so nothing reads the two as one part.
+    Mirrored { source: u32, axis: u8 },
     /// Continuous material swept under a named motion over its roll (`Roll`): an interval
     /// stated, or the one its tool takes through a body.
     Swept { source: u32, motion: u32, roll: Roll },
@@ -842,10 +847,17 @@ impl SolidE {
         self.written.as_deref().unwrap_or(&self.name)
     }
 
+    /// Whether it stands beside what it is read of — a placed copy, a mirror image — which is still
+    /// where it was drawn, a part or not by what else uses it.
+    pub fn stands_beside(&self) -> bool {
+        matches!(self.def, SolidDef::Placed { .. } | SolidDef::Mirrored { .. })
+    }
+
     /// Boolean operands only; a through-extent target is a separate evaluation dependency.
     pub fn operands(&self) -> Vec<u32> {
         match &self.def {
-            SolidDef::Placed { source, .. } | SolidDef::Swept { source, .. } => vec![*source],
+            SolidDef::Placed { source, .. } | SolidDef::Mirrored { source, .. }
+                | SolidDef::Swept { source, .. } => vec![*source],
             SolidDef::Prism { .. } | SolidDef::Revolve { .. } | SolidDef::Through { .. }
                 | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(_) => {
                 Vec::new()
@@ -878,8 +890,8 @@ impl SolidE {
         match &self.def {
             SolidDef::Prism { face, .. } | SolidDef::Revolve { face, .. } | SolidDef::Through { face, .. } => Some(*face),
             // a family's face is its station's, at one station of many: no profile to sweep
-            SolidDef::Body { .. } | SolidDef::Placed { .. } | SolidDef::Swept { .. }
-                | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(_) => None,
+            SolidDef::Body { .. } | SolidDef::Placed { .. } | SolidDef::Mirrored { .. }
+                | SolidDef::Swept { .. } | SolidDef::Region { .. } | SolidDef::Family { .. } | SolidDef::Given(_) => None,
         }
     }
 }
@@ -897,15 +909,16 @@ impl SolidE {
 ///
 /// **A copy is not made of its source** (#904 A10): `b := a at(under: m) τ` stands a second solid
 /// of `a`'s shape, and `a` is still where it was drawn, so being read at a value does not make
-/// `a` a feature — only being made into something else does.  A sweep is made of its stock: the
-/// swept body is what the stock passes through.
+/// `a` a feature — only being made into something else does; and no more is its mirror image,
+/// `b := a mirrored(side)`.  A sweep is made of its stock: the swept body is what the stock passes
+/// through.
 ///
 /// **A body a file gives is never an object** (#993 stage 2): it is what the document reads, an
 /// operand of what it makes, however it is read — a body's stock, a set's membership, a claim's,
 /// a tool — and never a part of its own in the report, the cut list, the picture or an assembly.
 pub fn objects(sk: &Sketch) -> Vec<usize> {
     let mut used = vec![false; sk.solids.len()];
-    for s in sk.solids.iter().filter(|s| !matches!(s.def, SolidDef::Placed { .. })) {
+    for s in sk.solids.iter().filter(|s| !s.stands_beside()) {
         for o in s.operands() {
             if let Some(u) = used.get_mut(o as usize) {
                 *u = true;
@@ -1012,6 +1025,9 @@ impl SolidDef {
         Some(match self {
             SolidDef::Placed { source, motion: m, at } => {
                 SolidDef::Placed { source: solid(*source)?, motion: motion(*m)?, at: at.clone() }
+            }
+            SolidDef::Mirrored { source, axis } => {
+                SolidDef::Mirrored { source: solid(*source)?, axis: *axis }
             }
             SolidDef::Swept { source, motion: m, roll } => SolidDef::Swept {
                 source: solid(*source)?,
@@ -1207,7 +1223,7 @@ crate::record!(SolidBearing { solid, path, stmt, span });
 crate::record!(SolidClaim { requirement, a, b, over, stmt });
 crate::choice!(SolidDef { Placed { source, motion, at }, Swept { source, motion, roll }, Prism { face, from,
     to, draft }, Through { face }, Revolve { face, axis, sweep, sense }, Body { stock, on, through, bound },
-    Region { probe, terms }, Family { face, station, over, legs }, Given(a0) });
+    Region { probe, terms }, Family { face, station, over, legs }, Given(a0), Mirrored { source, axis } });
 crate::record!(SolidE { def, name, class, written, material, binding });
 crate::choice!(SolidRequirement { Inside, Fits { gap }, Clear { gap } });
 crate::record!(SurfaceE { solid, edge, span, name, class });

@@ -537,6 +537,9 @@ fn set_use_json(sk: &Sketch, u: &crate::model::SetUse) -> Option<Json> {
         ("point", Json::Int(u.point as i64)),
         ("rows", Json::Arr(u.rows.iter().map(at).collect::<Option<_>>()?)),
     ]);
+    if u.unnamed {
+        o.set("unnamed", Json::Bool(true));
+    }
     if !u.turns.is_empty() {
         o.set("turns", Json::Arr(turns.collect()));
     }
@@ -561,6 +564,7 @@ fn set_use_from_json(sk: &Sketch, j: &Json, ids: &[u32]) -> Result<crate::model:
     };
     Ok(crate::model::SetUse {
         set: j.get("set").map_or_else(String::new, |v| v.as_str().to_string()),
+        unnamed: j.get("unnamed").is_some_and(|v| v.as_bool()),
         point: point(j.get("point"))?,
         rows: j.get("rows").unwrap_or(&empty).arr().iter()
             .map(|r| of(Some(r), ids.len(), "set_uses.rows").map(|i| ids[i])).collect::<Result<_, _>>()?,

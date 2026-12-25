@@ -256,14 +256,35 @@ reading of the body and the body itself take the same image.  Every document tha
 `a_mirrored_component_may_declare_a_plane_of_its_own`,
 `a_round_meets_a_mirrored_solid_where_its_image_is`).
 
-**A named thing mirrored** ([0.238]): `b := a mirrored(front)`, a point, a line, a spline or a sheet
-(`Decl::carried` with the word `syntax::MIRRORED`), is set aside as the walk meets it and written
-out once every name is known (`flatten::reflected`): the declaration of its kind over its points'
-images, a sheet's over its rails' points', each image a point of the document given its
-representative's numbers by `program::mirrors::reflected` (`Mirror::beside`: what it is the image of
-is drawn too), so it adds no unknown and no row.  A point's image is made once, and a point a `fix`
-holds at nothing across the mirror is its own.  E112 for any other kind, in a plane's block, and in
-a body whose datums are not the world's.  Gates: `mirrored::a_point_and_a_line_are_mirrored_by_name`,
+**A named thing mirrored** ([0.238], [0.310]): `b := a mirrored(front)`, a point, a line, an arc, a
+circle, a spline, a sheet, a solid or an instance (`Decl::carried` with the word
+`syntax::MIRRORED`), is set aside as the walk meets it and written out once every name is known
+(`flatten::reflected`): the declaration of its kind over its points' images, a sheet's over its
+rails' points', each image a point of the document given its representative's numbers by
+`program::mirrors::reflected` (`Mirror::beside`: what it is the image of is drawn too), so it adds
+no unknown and no row.  A point's image is made once, and a point a `fix` holds at nothing across
+the mirror is its own.  A point in a frame's own coordinates has the same numbers in the frame's
+image, the third negated (its `u × v` runs the other way from its normal's image).  A circle's image
+is given its radius, and an arc's its radius and its sense: where the image is drawn in the plane
+itself, its axes kept, it runs the other way round (`mirrors::reflected`'s set, read by
+`entities::arcs_in_space`).  **A solid's** is a solid of its own (`Sweep::Mirrored`,
+`model::SolidDef::Mirrored`), evaluated from its source (solids.md). **An instance's image is the
+image of what it drew** (`Walk::reflect_instance`, #1056): each declaration under the instance's
+prefix, and each name under it that reaches one (a formal, a group's member, a chain's end), under
+the image's prefix, a repeated block's copies by their index. It is no instance, so it has no
+arguments to be parted from, no binding and no witness, and is refused of nothing that a mirrored
+call is refused for being given; what has no image by name (a face, a plane, a value) is left out,
+and a reference to it is E101; one that draws a curve with a rule of its own, a surface or an
+envelope is refused whole, a figure less one of its curves being another figure.  It is written once everything under the prefix is (`sheets::waits`),
+an image of an image after the image, and one of a member of an image after that.  What an image
+within is drawn as is what its source is (`mirrors::roles`): scaffolding is scaffolding, and a
+feature's image is construction, no object.  The name in E112 of a mirrored call not closed is this
+form's (`flatten::bound`).  E112 for any other kind, for an instance that is or holds a mirrored
+placement, in a plane's block, and in a body whose datums are not the world's. Gates:
+`mirrored::a_point_and_a_line_are_mirrored_by_name`, `mirrored::an_instance_is_mirrored_by_name`,
+`mirrored::an_arc_mirrored_by_name_runs_over_its_reflection`,
+`mirrored::a_solid_is_mirrored_by_name`, `mirrored::what_stands_in_a_frame_is_mirrored_by_name`,
+`mirrored::a_mirrored_call_given_a_point_names_the_form_that_works`,
 `mirrored::an_image_takes_no_freedom_and_adds_none`,
 `mirrored::what_is_not_mirrored_by_name_is_refused`,
 `sheets_over_curves::a_mirrored_sheet_shares_the_points_held_on_the_mirror`.
@@ -313,16 +334,24 @@ requirements) and no statements; it adds nothing to the drawing.  Its rules are
 ([0.191], [numbers.md](numbers.md)). Two names that are not numbers compare by
 **identity**: `a == b`/`a != b` (`Cond::Cmp` over two `Ast::Var`, a side not in `vals`) holds as
 `Walk::stands_for` resolves them — the absolute name through every alias, so a formal is what
-its call gave and a face repeat's binder its face — and `c in B` (`Cond::In`, made by
-`parse_condition_in` only) as `Walk::faces_named` lists `B`'s faces. The walk answers through
+its call gave. The walk answers through
 `values::Names` (`expand::Asked`), reading only the aliases a condition names (`resolve::Lazy`,
 as the whole table would resolve them, and held to it under debug assertions on a small walk). A number
-against something drawn is E103, something drawn compared as a number E103, `in` over what
-names no faces E103, a name standing for nothing E101; `expr::decide` refuses `Cond::In`. So a
-block over faces has no filter of its own: `repeat b in B if …` is a syntax error naming
-`repeat b in B { when b != a { … } }` (`std.rounds`' `round`, `chamfer`), and a switch is `when
-flag == 1`, never `repeat flag` — the count of zero or one named its copies (`sm[0]`), a `when`
-keeps the name (`sm`).
+against something drawn is E103, something drawn compared as a number E103, a name standing for
+nothing E101. A switch is `when flag == 1`, never `repeat flag` — the count of zero or one named its
+copies (`sm[0]`), a `when` keeps the name (`sm`).
+
+**A `when` asks nothing of faces ([0.316], #993).** `a meets b`, `a parallel l`, `a perpendicular l`
+and `in` ask only of faces, and `a == b` does where either name is a face's or a set of them's
+(`Walk::asks_faces`, over `Cond::compared`): each is a **set of faces'** to ask (*A set of faces*,
+below), and a `when` that does is **E100** at its condition, once, naming the set to write. So one
+place decides what is read of faces, keeps it, and reads it again where the drawing solves, and a
+block over faces runs over those it wants: `beside := { b | b in B.faces; b != a; a meets b }`,
+`repeat b in beside` (`std.rounds`' `round` and `chamfer`). `repeat b in B if …` is a syntax error
+naming that. The tests themselves are the next three paragraphs'; `c in B` is `Walk::faces_named`'s
+list of `B`, its left a face (E103 where it is none, a point being asked of one face), and a path
+past a face (`a.side`) is E103 on either side of any of them (`values::decide`). Gate:
+`when::a_when_that_asks_of_faces_is_retired`, `when::a_path_past_a_face_is_refused`.
 
 **Faces that meet ([0.187], #625).** `a meets b` (`Cond::Meets`, made by `parse_condition_in`
 only, refused by `expr::decide`) holds where two faces of one solid share an edge or a corner of
@@ -365,39 +394,30 @@ document's statement (`FaceState::at`, carried in `Pending::at`), kept in `Sourc
 form `crossed` is kept in too), and `elaborate` names every solid's faces again — once (its
 `pose`): `solids_and_surfaces` stands the sketch there by key (`program::stand`, the writer
 `holds` uses for `crossed`) while it reads each `Meets`, and puts the seeds back. A document with
-no `Apart` is solved by its caller alone.  So too a solid whose faces a `when` held against a
+no `Apart` is solved by its caller alone.  So too a solid whose faces a set held against a
 direction but whose boundary the seeds do not build (an arc's ends seeded off its circle by
 thousandths, #948): its E103 is said only where it is not built where the drawing solves either
 (`Expansion::unread`, `SourceMap::unread`, read again by `at_solve` where E103s are all the pass
 refused; `faces_along::a_body_the_seeds_do_not_build_is_read_where_the_drawing_solves`).
 `program::at_solve::read_again` reads it again in `solid_diagnostics` where the drawing is solved: a pair
 that meets there is E080, once per statement and solid.
-**Only the faces meeting one are copied (#994).**  A block over a solid's faces whose body
-is one `when` asking, among the conditions it joins by `and`, `v meets y` — `v` what each copy
-calls its face, `y` a face of the same solid read before the block (a round's `b` against `a`, a
-corner's `c` against `a`) — makes nothing of a face `meets` reads apart from `y`, whatever else it
-asks; so the walk copies only the faces meeting `y` (`Walk::adjacent`, read off `Meets`, each copy
-under its own index as every copy is), and its first face whatever it meets, so a condition that
-cannot be decided is said as it was.  The pairs it leaves are kept as one record of the block
-(`flatten::Pruned`: `y`, the block's faces, and the place and layer of each read apart), and
+**Only the faces meeting one are asked (#994).**  A set of faces one of whose conditions, or of
+those it joins by `and`, is `v meets y` — `v` its own name for the face, `y` a face of the same
+solid (a round's `b` against `a`, a corner's `c` against `a`) — holds none `meets` reads apart from
+`y`, whatever else it asks; so it asks its conditions only of the faces meeting `y`
+(`Walk::apart_from`, read off `Meets`), and of its first face whatever it meets, so a condition that
+cannot be decided is said as it was.  The pairs it leaves are kept as one record of the set
+(`flatten::Pruned`: `y`, the faces it is of, and the place and layer of each read apart), and
 every reader takes the `Apart`s and these as one list of the pairs read apart
 (`flatten::read_apart`, `SourceMap::read_apart`): read where the drawing solves
 (`at_solve::read_again`) and by W120 (`at_solve::unmade`, `Walk::unmade`) — every one as if its
 other conditions held, so a face newly meeting `y` there elaborates at that pose, though another
 condition would have left it out too.  Not where `y` is
 no face, is of another solid (refused where it is asked) or of a boundary that cannot say: every
-face is copied.  A `when` looks a face up by its name (`FaceState::index`; `c in B` by `Names::
+face is asked.  A face is looked up by its name (`FaceState::index`; `c in B` by `Names::
 among`), not through every face listed.  So a body's round walks its edges and corners, not
-every pair and three of its faces: `tests/blanket.rs`.
-**Not yet one rule:** the copies are decided before they are made for this one shape of block
-alone (`std.rounds`' words are all of it); any other block a `when` gates — two statements, a
-`when` nested in a `when`, `meets` under `or`, a corner's second `meets` — makes every copy and
-reads each `meets` in it.  Deciding every `meets` conjunct before the copy moves what a pair read
-apart is kept as: one a made copy's `when` reads apart is an `Apart` only where it alone left the
-block out, and named as the `when` asked it (`c meets b`: `c`, then `b`); one never copied is a
-`Pruned` pair whatever else the `when` asks, named `y` first.  So E080 at such a statement would
-name another pair first, or one the other way round, and a pair another condition left out would
-be read again where the drawing solves — a language-visible change, to be made with its version.
+every pair and three of its faces: `tests/blanket.rs`.  The first `meets` alone prunes; a corner's
+second is asked of each face the first leaves, an `Apart` only where it alone left the face out.
 `std.rounds`' `round` and `chamfer` pair
 only faces that meet and round only threes that meet pairwise; `tests/meets.rs` is the gate (the
 block's 24 pairs and 48 corners, #625's four turned spokes against two crossed bars; #761's pin
@@ -421,13 +441,13 @@ seeds still where that pass refused anything or the solve does not settle. The d
 once a walk has asked for it (`Expansion::directions_wanted`, read by `program::at_solve::direction`
 — an axis or a line by `analysis::direction`, a frame's `u`, `v` and `normal` or `n` off its basis
 — and carried in `Again::Faces` with the faces, one `flatten::Named`, a pass more), so `std.z` in a
-body standing in a frame is the frame's normal, and a document asking none reads none. A `when` is
-decided as a truth over what it read of faces (`values::decided`, the one walk of its `and`, `or`
-and `not`; `flatten::Truth`, each `meets` and `parallel` a `Truth::Read` with its answer, every
+body standing in a frame is the frame's normal, and a document asking none reads none. A set's
+conditions are decided as a truth over what they read of faces (`values::decided_all`, the one walk
+of their `and`, `or` and `not`; `flatten::Truth`, each `meets` and `parallel` a `Truth::Read` with its answer, every
 other condition decided), and one that read a face along a direction is kept with that truth and
-its reads (`flatten::WhenRead`, `FaceRead`: a pair of faces met or not, a face along a direction,
+its reads (`flatten::SetRead`, `FaceRead`: a pair of faces met or not, a face along a direction,
 or an answer no pose changes; `SourceMap::along`). `program::at_solve::read_again` decides it again
-with every read as the drawing is solved — so `when not (g meets f) and f parallel std.z` turns
+with every read as the drawing is solved — so `not (g meets f) and f parallel std.z` turns
 with either — and where it comes out the other way, `at_solve` gives the pose, and the document is
 elaborated once more there, the faces and the directions asked of read at it (`Named::clear`
 keeps the directions' names, so they are read with the faces); where it still does, in
@@ -459,6 +479,55 @@ none (#993)**: `a.side`, or any step past a whole face's name, on either side of
 naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
 and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
+**What a face measures ([0.318], #993).** `radius(a)` and `area(a)` in a set of faces' condition,
+compared as numbers are.  `area` is read only there (`expr::OF_FACES`, `parse_face_condition_in`):
+elsewhere the name is `std.measures`' word or a function's.  A comparison that measures faces is one
+read (`FaceRead::Measured`), kept as the comparison itself, the document's numbers written in it
+(`Cond::map_vars`), and the faces it names each in its layer, so it is asked again whole where the
+drawing solves; `MeasuredRead::decide` is the one rule at both, two numbers one by `Cmp::stands`.  A
+face answers by `ListedFaces::measures`: its radius where every patch's surface is a cylinder or a
+sphere of one radius however made (`BodyFaces::patch_radius`), its area by the kernel's quadrature
+off its loops, read once a patch (`patch_area`).  **A face with no radius, or none of it left, makes
+the comparison false, whichever it is**, `!=` with the rest, its dimensions checked all the same; so
+`not (…)` of it holds.  One comparison is one truth: no third value is kept.  Gate:
+`tests/faces_measured.rs`.
+
+**A set of faces ([0.316], #993).** `top := { a | a in part.faces; a perpendicular std.z }` is a
+statement of its own (`StmtKind::Faces`, `syntax::FaceSet`), told from a set of points by its first
+statement alone (`words::faces_at`, asked by the parser, the notation and every lookahead), its other
+statements kept as conditions' text, as a `when`'s is, so the notation lowers none of them.
+**It alone asks of faces** (`flatten/queries.rs`): `Walk::ask_faces`
+decides its conditions of one face and `Walk::hear` keeps what they read, so a
+member is read in its layer, read apart, read again where the drawing solves and said where it still
+turns (E080, naming the set, `SetRead::set`).  The bound name is an override in
+`Asked` (`expand::Bound`), no alias a face, and `a meets b` in a condition prunes
+(`apart_from`, above): a set is made in the faces its solid lists, never their square.  **It is made as
+soon as it can be, and once**: where the walk meets it, or with the pending blocks
+(`settle_queries`, before each is expanded), so one may be of a set written after it; a try that
+does not make it keeps nothing.  Its solid's faces not named, it waits (`Waiting`) and is *unmade*:
+what reads it is unmade with it that pass and nothing said (`unmade_by_refusal`) — but for a solid's
+term over its own faces, made without it, whose faces those are (`Read::only_of`).  What still waits
+when no more is to be named is of a solid made with it, **E003** (`elaborate::made_with`); sets of
+one another are E003 (`last_queries`); a region over the faces of a body made with it is E041
+(`solid::faces::reads_itself`, a body's own readers exempt as `without` takes them out), which
+overflowed the stack through 0.315.
+**It is read as the faces in it, wherever a path is** (`queries::Read`, in `resolve::rewrite`): one
+face as that face's own path, so nothing downstream tells the set from the path (the recognisers
+included); several as `Seg::Faces`, and past the resolver `model::Named::Set`, a face each path
+matches being named (`FacePath::named_by`).  A block, a condition and a set read one listing
+(`Walk::listing`), and a member keeps its place in the solid's list.  `.faces` past a path is that
+path (`past_faces`), unless a face the solid lists is so named.  `.side` is one surface's
+(`ListedFaces::one_surface`, `BodyFaces::same_surface`): of several, E040, whichever way the side is
+written.  **An empty set is said once, at the set** (W116, `holds_none`: the face breaking the fewest
+conditions, and which), or left to W122 where a point is on none of the faces it asked; an operand
+over none is E080.  **A set in a block is one for each copy**, and empty in some is an answer: one
+the document writes in its own statement is W116 where every copy leaves it empty
+(`FaceState::empty`), a word's own never, its statement being judged as it stands (W120).  A set
+made in a copy stands, for W120, for what it is chosen of (`Listing::within`): `round`'s `beside` is
+its `B`, and is so named.  A round inside a block over faces is judged by the block's faces and the round's
+other operand (`at_solve::unmade`), so a copy that makes its edges is never W120.  Gate:
+`tests/faces_queried.rs`, each case over one body drawn and given.
+
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
 to, and stops every body (`Walk::overflowed`); the elaborator builds nothing of the expansion
@@ -469,7 +538,7 @@ threes of them meet, or that its boundary does not say which, so every two are t
 run it over fewer at once (`blanket::an_expansion_past_its_limit_over_faces_says_what_it_ran_over`);
 the same tally is said to whoever listens as the first such block is expanded
 (`progress::Work::expand`).  **And it is refused before it is made** (#994,
-`Walk::projection`): the tally counts the copies its `when`s will hold — each pair that meets
+`Walk::projection`): the tally counts the copies its sets will hold — each pair that meets
 reached both ways and each three in its six orders, as `std.rounds`' words reach them, or every
 two and three of a body a sweep cuts (`Unread::Field`), whose faces are all taken to meet — and
 after each of the statement's blocks over faces is expanded, the statements its copies have made

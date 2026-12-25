@@ -60,6 +60,17 @@ fn a_solid_slid_along_a_line_is_one_part_placed() {
     assert_eq!(parts.len(), 1, "{:?}", gcs_core::stock::text(&e.sketch, &parts));
 }
 
+/// **A copy slid has its other hand, and an image is slid** as any solid is.
+#[test]
+fn a_slide_and_a_mirror_image_compose() {
+    let e = solved(&format!("{BRICK}course := brick at(along: std.z) 7mm\n\
+        other := course mirrored(side)\nraised := other at(along: std.z) 7mm\n"));
+    let (_, lo, hi) = measured(&e, "raised");
+    for (got, want) in lo.into_iter().chain(hi).zip([-6.0, 3.0, 14.0, -2.0, 7.0, 16.0]) {
+        assert!((got - want).abs() < 1e-9, "{lo:?} {hi:?}");
+    }
+}
+
 /// **A point and a plane slid**: the point declared by name and one held there, the plane whole
 /// and drawn in; the length in any unit, a bare number the document's.  What rides on a jointed
 /// frame is slid from where it is drawn.

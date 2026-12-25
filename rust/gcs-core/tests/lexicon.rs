@@ -24,7 +24,8 @@ const DOC: &str = "unit mm\nuse std\nuse std.solids\nin std.front {\n\
     k3 := point hint((105, 10))\n  sp := spline(k0, k1, k2, k3)\n\
     v0 := point hint((0, -20))\n  v1 := point hint((30, -20))\n  rope := curve(v0, v1)\n\
     f := face(l, m, lc, o)\n}\nax := axis hint(dir: (0, 1, 0))\nbx := axis hint(dir: (0, 0, 1))\n\
-    body := solid(std.solids.Prism(f, from: 0mm, to: 8mm))\n";
+    body := solid(std.solids.Prism(f, from: 0mm, to: 8mm))\n\
+    S := { p | p distance(30mm) c }\n";
 
 fn request(id: &str, args: &[(&str, &str)], plane: Option<&str>) -> WordRequest {
     WordRequest {
@@ -265,6 +266,7 @@ fn every_built_in_pair_writes() {
         ("point", &["t", "u"]), ("line", &["g", "h"]), ("circle", &["k", "kk"]), ("arc", &["w", "w"]),
         ("spline", &["sp", "sp"]), ("curve", &["rope", "rope"]), ("plane", &["std.top", "std.side"]),
         ("axis", &["ax", "bx"]), ("face", &["f", "f"]), ("solid", &["body", "body"]),
+        ("set", &["S", "S"]),
     ];
     let named = |k: &str, i: usize| of_kind.iter().find(|(n, _)| *n == k).map(|(_, v)| v[i]);
     let mut refused = Vec::new();

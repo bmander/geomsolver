@@ -194,6 +194,17 @@ fn next_id() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// **Where an end of family `si` lies** (#162): the plane its section stands in there, and the
+/// middle of the section's outline.
+pub(super) fn cap(sk: &Sketch, si: usize, end: bool) -> Result<(Basis, V), String> {
+    let f = built(sk, si, REPORT_UNIT)?;
+    let at = if end { f.stations.last() } else { f.stations.first() };
+    let at = at.ok_or("it has no stations")?;
+    let ring = at.page.first().ok_or("its section is no face")?;
+    let (x, y) = super::ring_centroid(ring);
+    Ok((at.basis, at.basis.lift(x, y)))
+}
+
 /// **What family `si`'s boundary reads** (`MemoKey::boundary`): its stepping at `REPORT_UNIT`, by
 /// its own number — one stepping is remembered for every drawing its stations read alike, however
 /// the rest of each stands (`stepping`) — and the carry its statements say, or why it is not

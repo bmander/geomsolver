@@ -104,6 +104,14 @@ pub(super) fn surface(set: &str) -> String {
     format!("{set}{}", Member::Surface.key())
 }
 
+/// The set a set's surface is made beside (`surface`), and whether `set` is one: itself where not.
+pub(super) fn surface_of(set: &str) -> (&str, bool) {
+    match set.strip_suffix(&Member::Surface.key()) {
+        Some(of) => (of, true),
+        None => (set, false),
+    }
+}
+
 /// A region solid's probe, or a set's envelope's: `{solid}#probe`.
 pub(super) fn probe(solid: &str) -> String {
     format!("{solid}{PROBE}")
@@ -145,6 +153,11 @@ pub(super) fn written_face(solid: &str) -> String {
 /// The axis square to a side's edge and along its face's plane: `{face}#{edge}#m`.
 pub(super) fn side_axis(face: &str, edge: &str) -> String {
     format!("{face}#{edge}#m")
+}
+
+/// A part `k` of what a round side is read off (#162): `{face}#{edge}#round_{k}`.
+pub(super) fn round_part(face: &str, edge: &str, k: &str) -> String {
+    format!("{face}#{edge}#round_{k}")
 }
 
 /// A point of the axis a partial turn's end is through: `{solid}#c`.

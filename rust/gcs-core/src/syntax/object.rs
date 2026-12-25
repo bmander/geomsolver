@@ -41,8 +41,9 @@ crate::choice!(CurveTarget { Drawn(a0), Anon(a0, a1) });
 crate::record!(Component { name, formals, body, span, module, set, symmetric, number });
 crate::record!(SetLit { bound, body, span });
 crate::record!(SetDecl { name, lit });
+crate::record!(FaceSet { name, bound, of, conds, span });
 crate::record!(Along { point, toward, key, made });
-crate::record!(Used { key, set, point, beside });
+crate::record!(Used { key, set, unnamed, point, beside });
 crate::choice!(AlongBy { Line(a0), Chart(a0) });
 crate::record!(WordDef { word, fixity, operands, types, params, body, span, module });
 crate::record!(Worded { word, ops, args, sets, through, span });
@@ -55,7 +56,7 @@ crate::choice!(Chained { No, Link, InPlace(a0), Prefix, Joint, Infix, Stuck, Mem
 crate::choice!(Fall { Joint, Infix, Stuck, Close });
 crate::choice!(StmtKind { Decl(a0), Chain(a0), Relation(a0), Branch(a0), Instance(a0), Param(a0), Group(a0),
     Block(a0), Style(a0), SolidRel(a0), ClaimOver(a0), Derived(a0), Unit(a0), Set(a0), Minimize(a0),
-    Measured(a0), Scenario(a0), Beam(a0), ValueClaim(a0) });
+    Measured(a0), Scenario(a0), Beam(a0), ValueClaim(a0), Faces(a0) });
 crate::record!(NamedChain { annotations, name, links, closed });
 crate::record!(StyleRule { name, style, props, span });
 crate::record!(Minimize { curve, maximize, terms, span });
@@ -124,7 +125,7 @@ crate::record!(EaseSpec { about, along, profile, lengthwise });
 crate::choice!(Sweep { Placed { motion, at, along }, Swept { motion, from, to, over },
     Rolled { motion }, Prism {
     from, to, draft }, Depth { depth, draft }, Through, Revolve { axis, from, to }, Body, Region { probe },
-    Family(a0), Given(a0) });
+    Family(a0), Given(a0), Mirrored { axis } });
 crate::record!(FamilySpec { instance, face, swept, domain, held, legs });
 crate::choice!(Sense { Ccw, Cw });
 crate::choice!(Kid { Ref(a0), Hint(a0), Face { decl, span }, Trim { curve, from, to, span } });
@@ -138,7 +139,7 @@ crate::choice!(RelationForm { Written(a0), Canonical { kind, args, bound } });
 crate::choice!(Arg { Ref(a0), Num(a0), Int(a0), Bool(a0), Word(a0), Dim { text, span }, Seed { value, pinned
     }, SeedExpr { text, pinned, span }, Tie { name, seed, m, c, span } });
 crate::record!(Ref { root, path, span });
-crate::choice!(Seg { Field(a0), Index(a0), Member(a0) });
+crate::choice!(Seg { Field(a0), Index(a0), Member(a0), Faces(a0, a1) });
 crate::choice!(Member { Ends, Surface, Body, Smooth });
 crate::record!(Branch { key, value });
 crate::choice!(Lowered { No, Set, Side, Every });

@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.315 — December 2026**
+**Specification, Draft 0.318 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -22,7 +22,7 @@ These principles are binding on the rest of the specification. Where a detailed 
 Passing an entity as an instance argument makes two names refer to *one* entity **[0.13]** (a port once did too; §7). Aliasing has zero solver cost and cannot be violated. A constraint always relates *distinct* entities and always contributes residual equations (or inequalities) to the system.
 
 **P2 — Component bodies are unordered.**
-Statements within a component body form a set. Reordering the statements of a body MUST NOT change the meaning of a program. Statements interact only through the entities they name. The only ordered contexts in the language are the interiors of single statements where order is semantic (path traversals, argument lists).
+Statements within a component body form a set. Reordering the statements of a body MUST NOT change the meaning of a program. Statements interact only through the entities they name. The only ordered contexts in the language are the interiors of single statements where order is semantic (a chain's links, a face's walk, argument lists).
 
 **[0.2]** P2 binds the *document* as well as the program text: every piece of state a document carries MUST be attached to the statement it qualifies, and MUST NOT be keyed by a statement's position in a body or by an entity's index (§13.1). Without that rule P2 is an assertion an implementation can satisfy in the parser and lose in the file format — and it fails silently, which is the worst way for it to fail.
 
@@ -52,7 +52,7 @@ MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are used as in RFC 2119. Text marked
 ## 2. Lexical structure
 
 - **Identifiers:** `[A-Za-z_][A-Za-z0-9_]*`. Component names are conventionally capitalized; this is not enforced.
-- **Keywords:** `component`, `param`, `point`, `circle`, `line`, `frame`, `path`, `repeat`, `cycle`, `ring`, **[0.72]** `when`, `about`, `as`, `next`, `prev`, `hint`, `at`, `fix`, `ccw`, `cw`, `rev`, `true`, `false`, **[0.2]** `curve`, `over`, `spline` (and `ellipse`, until **[0.15]** made the ellipse a library component — `Ellipse` in `std`, a computed point on a datum traced as a curve, whose contacts are the curve's; an implementation keeps the word only to refuse it). **[0.7]** `unit`, `class` and `style` in, `construction` out; every constraint is a prefix or an infix operator (§9.2), so `coincident`, `equal`, `tangent`, `curvature`, `symmetry` and `distance` are the words a statement is written with — it is a class now, and the base sheet is what draws it dashed (§13.2). **[0.4]** In a chain (§6.6) the word `close` is meaningful *contextually*; it is not reserved, and an entity may bear it as a name. **[0.19]** It is read the same way after `->` inside a `face`'s brackets (§6.8), which is the other place the language draws a loop. **[0.8]** `to` is retired: the plain corner is the `->` marker, and threading is stated at the joint rather than inferred from the operands. **[0.5]** A coordinate seed is written `hint at` (§6.4). **[0.7]** Every seed is written in one `hint(…)` clause (§4.3, §6.4); `hint at REF` kept its own form inside a trace block (§6.5.1) until **[0.14]**, when a place became the `at:` and `bearing:` keys of the same clause — `hint(at: REF, bearing: β)` — so `at` after `hint` is refused, and `bearing` is a key and no keyword. **[0.10]** `plane`, `in`, `project` and `fold` in (§6.7); `from` is contextual there as it is in a trace family. **[0.42]** `axis` in; `frame`, `fold`, and `from`, `offset` and `through` as a plane's labels, out — a plane's brackets take `u:` and `v:` and nothing else. **[0.13]** `port` is retired (§7); an implementation keeps the word only to refuse it. **[0.18]** `face` and `solid` are element keywords (§6.8, §6.9) and `view` and `section` open a statement (§6.11); `cut` is the body rule's own word and `on` gains a reading over two solids (§9.2), so both join the operator words a name may not be. **[0.32]** `union` is the body rule's too, and joins them; `on` loses its reading over two solids. **[0.42]** `on` is no constraint word: `coincident` says incidence (§9.2). **[0.20]** `view` and `section` leave model source for the drawing (§6.11). The eight labels a solid's brackets take — `from`, `to`, `depth`, `through`, `along`, `about`, `sweep`, `sense` — are **contextual**: they are read as labels inside the brackets that take them and are reserved nowhere, so a `param` or a point may still bear any of them as a name (`face := -(fw + D / 2)` is idiomatic). A declaration's *name*, however, may not be an element keyword, and three shipped examples renamed a line that had been called `face`. **[0.94]** `meshing` is an element keyword (§6.15.4); one shipped example renamed a motion that had been called it. **[0.164]** `scenario` is a keyword (§9.11); the words of a scenario's lines — `fixed`, `pinned`, `load`, `pressure`, `accelerate` and the outputs — are contextual, read so only there. **[0.165]** `of` is a keyword, a solid's trailer as `in` is (§6.9); `material` is contextual, read so only as a definition's call. **[0.166]** `beam` is contextual, read so only as a definition's call (§9.11), and `of` trails it as it does a solid. **[0.170]** At the head of a scenario's line `plane` opens a reading of a solid in its plane, and `stress` and `strain` after it are contextual, read so only there. **[0.182]** `repeat`, `cycle`, `ring` and `when` open a block only where a header follows them: a definition may bear one as a name (`ring := Gear(…)`), and a statement that starts with it is about that name where the next token is `.` or a constraint word with no `{` opened on the line (`ring.std.origin coincident hub`, `ring coincident hub`) — neither of which a block's header, a count, a condition or a walk running on its line to the `{`, begins with. **[0.206]** `cut`, `union` and `common` are words of `std.solids` (§6.9), no longer reserved: a file may name a thing so. `every` is read in a claim, `claim every q in a: q in b` (§9.8). **[0.186]** `ccw` and `cw` are calls and nothing else (§9.6): a definition may bear either as a name (`cw := ConjugateWheel(…)`), and the word with no `(` after it is that name wherever it stands — opening a statement (`claim cw.body clear(1mm) ccw.body`, `cw.rim.center coincident hub`) or after a constraint word (`hub coincident cw.rim.center`).
+- **Keywords:** `component`, `param`, `point`, `circle`, `line`, `frame`, `path`, `repeat`, `cycle`, `ring`, **[0.72]** `when`, `about`, `as`, `next`, `prev`, `hint`, `at`, `fix`, `ccw`, `cw`, `true`, `false`, **[0.2]** `curve`, `over`, `spline` (and `ellipse`, until **[0.15]** made the ellipse a library component — `Ellipse` in `std`, a computed point on a datum traced as a curve, whose contacts are the curve's; an implementation keeps the word only to refuse it). **[0.7]** `unit`, `class` and `style` in, `construction` out; every constraint is a prefix or an infix operator (§9.2), so `coincident`, `equal`, `tangent`, `curvature`, `symmetry` and `distance` are the words a statement is written with — it is a class now, and the base sheet is what draws it dashed (§13.2). **[0.4]** In a chain (§6.6) the word `close` is meaningful *contextually*; it is not reserved, and an entity may bear it as a name. **[0.19]** It is read the same way after `->` inside a `face`'s brackets (§6.8), which is the other place the language draws a loop. **[0.8]** `to` is retired: the plain corner is the `->` marker, and threading is stated at the joint rather than inferred from the operands. **[0.5]** A coordinate seed is written `hint at` (§6.4). **[0.7]** Every seed is written in one `hint(…)` clause (§4.3, §6.4); `hint at REF` kept its own form inside a trace block (§6.5.1) until **[0.14]**, when a place became the `at:` and `bearing:` keys of the same clause — `hint(at: REF, bearing: β)` — so `at` after `hint` is refused, and `bearing` is a key and no keyword. **[0.10]** `plane`, `in`, `project` and `fold` in (§6.7); `from` is contextual there as it is in a trace family. **[0.42]** `axis` in; `frame`, `fold`, and `from`, `offset` and `through` as a plane's labels, out — a plane's brackets take `u:` and `v:` and nothing else. **[0.13]** `port` is retired (§7); an implementation keeps the word only to refuse it. **[0.18]** `face` and `solid` are element keywords (§6.8, §6.9) and `view` and `section` open a statement (§6.11); `cut` is the body rule's own word and `on` gains a reading over two solids (§9.2), so both join the operator words a name may not be. **[0.32]** `union` is the body rule's too, and joins them; `on` loses its reading over two solids. **[0.42]** `on` is no constraint word: `coincident` says incidence (§9.2). **[0.20]** `view` and `section` leave model source for the drawing (§6.11). The eight labels a solid's brackets take — `from`, `to`, `depth`, `through`, `along`, `about`, `sweep`, `sense` — are **contextual**: they are read as labels inside the brackets that take them and are reserved nowhere, so a `param` or a point may still bear any of them as a name (`face := -(fw + D / 2)` is idiomatic). A declaration's *name*, however, may not be an element keyword, and three shipped examples renamed a line that had been called `face`. **[0.94]** `meshing` is an element keyword (§6.15.4); one shipped example renamed a motion that had been called it. **[0.164]** `scenario` is a keyword (§9.11); the words of a scenario's lines — `fixed`, `pinned`, `load`, `pressure`, `accelerate` and the outputs — are contextual, read so only there. **[0.165]** `of` is a keyword, a solid's trailer as `in` is (§6.9); `material` is contextual, read so only as a definition's call. **[0.166]** `beam` is contextual, read so only as a definition's call (§9.11), and `of` trails it as it does a solid. **[0.170]** At the head of a scenario's line `plane` opens a reading of a solid in its plane, and `stress` and `strain` after it are contextual, read so only there. **[0.182]** `repeat`, `cycle`, `ring` and `when` open a block only where a header follows them: a definition may bear one as a name (`ring := Gear(…)`), and a statement that starts with it is about that name where the next token is `.` or a constraint word with no `{` opened on the line (`ring.std.origin coincident hub`, `ring coincident hub`) — neither of which a block's header, a count, a condition or a walk running on its line to the `{`, begins with. **[0.206]** `cut`, `union` and `common` are words of `std.solids` (§6.9), no longer reserved: a file may name a thing so. `every` is read in a claim, `claim every q in a: q in b` (§9.8). **[0.186]** `ccw` and `cw` are calls and nothing else (§9.6): a definition may bear either as a name (`cw := ConjugateWheel(…)`), and the word with no `(` after it is that name wherever it stands — opening a statement (`claim cw.body clear(1mm) ccw.body`, `cw.rim.center coincident hub`) or after a constraint word (`hub coincident cw.rim.center`).
 - **Literals:** decimal numbers with optional unit suffix (`10`, `2.5mm`, `30deg`). The constant `tau` (= 2π) and `pi` are predefined.
 - **Comments:** `//` to end of line; `/* ... */` nesting not required.
 - **Operators and punctuation:** `== + - * / ( ) { } [ ] , : . := -> ~ @`
@@ -289,7 +289,7 @@ Every statement belongs to exactly one class. The classification is normative be
 | **Declaration** | entity declarations, `param`, groups (`{…}`, §8.1), curves (§6.5), instance declarations, **[0.18]** the body rule (`union`, `cut` and **[0.85]** `common` over two solids, §6.9) **[0.32]** | introduces entities/aliases |
 | **Constraint** | relations (prefix and infix words, §9.2), `==` equations, **pinned seeds (`==`, §4.3) [0.2]**, orientation predicates, arc-branch and tangency-side decorations, `ring` symmetry, gauge statements | **yes** |
 | **Seed** *(was Hint)* | the `hint` statement (§11), **and every seed written inline in a `hint(…)` clause (§4.3, §6.4) [0.2] [0.7]** | **no (P3)** |
-| **Structure** | `repeat`/`cycle` blocks, `path` declarations (net of their derived constraints, §10.4), **[0.18]** `view` and `section` (§6.11), which ask for a picture and declare nothing — **[0.20]** in a `.svd` drawing, never in model source | organizational |
+| **Structure** | `repeat`/`cycle` blocks, **[0.18]** `view` and `section` (§6.11), which ask for a picture and declare nothing — **[0.20]** in a `.svd` drawing, never in model source | organizational |
 
 ### 4.3 Seeds and pins: `hint(…)` and `==` **[0.2]** **[0.7]**
 
@@ -646,7 +646,7 @@ The **frame** is `from: P`, a plane — its origin and its axes, `P.u` and `P.v`
 
 A closed walk of steps leaves its last edge to close it, as SVG's `z` does: a link with no step, whatever the others leave. Stating every relative step round a loop states the closure twice — two rows of no rank, which the diagnosis names. **The corners start where the walk puts them**: a corner a step places, and the source wrote no seed for, is seeded from its line's start, or from the frame's origin, by the step's numbers, in statement order and twice round, so a closed walk whose first corner its last step places starts there. Nothing is restated in a `hint`, and the seeds follow the numbers. A step measured in a frame other than its line's view, or over an unknown, leaves its corner where it was minted.
 
-*Non-normative:* chains and paths (§10) answer different questions. A path is a traversal of geometry that already exists — vertices, the circles its arc segments lie on, orientation and branch rules, for boundary composition and export. A chain *declares* the geometry: it is how a contour's elements, their meetings and the levels on its straight runs are written down in the first place. The case library's fillet rectangle is the canonical chain; its longhand form states the same sketch in thirty statements.
+*Non-normative:* a chain *declares* its geometry: it is how a contour's elements, their meetings and the levels on its straight runs are written down in the first place. The case library's fillet rectangle is the canonical chain; its longhand form states the same sketch in thirty statements.
 
 ### 6.7 Planes and projection **[0.10]** **[0.42]**
 
@@ -1044,7 +1044,7 @@ edge among `X`'s faces. `A chamfer(d: 1mm) B` cuts every such edge by the flat `
 face, measured from the other face's surface, and `chamfer(d: 1mm) X` every edge among `X`'s.
 Faces that do not meet make nothing, so `block.near round(r: 2mm) block` rounds the near rim
 alone, its runs mitred where they cross at the corners; **[0.187]** the words pair only faces
-that meet (`b meets a`, §12.9), and three at a corner only where each meets the other two. **[0.204]** Which of the edges a word takes is said by the faces it is given, and a block over the faces picks them as finely as the edges differ: `repeat f in A { repeat g in B { when f parallel std.z and g parallel std.z { f round(r: 3mm) g } } }` rounds only the edges along `std.z` — two faces each along a direction meet in lines along it — and no option of the word says it. Each is a relation word whose body makes
+that meet (`b meets a`, §12.9), and three at a corner only where each meets the other two. **[0.204]** Which of the edges a word takes is said by the faces it is given, and a set of faces (§6.21) picks them as finely as the edges differ: `sides round(r: 3mm) wall`, `sides := { f | f in A.faces; f parallel std.z }` and `wall` the same of `B`, rounds only the edges along `std.z` — two faces each along a direction meet in lines along it — and no option of the word says it. Each is a relation word whose body makes
 solids from sets over the faces (`std.rounds.Run`, `std.rounds.Fill`, `std.rounds.Corner`,
 `std.rounds.CornerFill`, `std.rounds.Flat`, `std.rounds.FlatFill`) and joins them to the body the
 faces are of (§9.9), so a document may define its own the same way. **[0.148]** Each of those sets
@@ -2253,6 +2253,38 @@ call binds them (§4.1) and read by its name as an instance's are (`shaft.r`, `s
 numeric formal left unbound an unknown of the drawing (§6.3). A set with no statement is a syntax
 error.
 
+**[0.316] A set of faces.** A set literal whose first statement puts its bound name in `X.faces` is
+a set whose members are faces and not points:
+
+```
+top  := { a | a in part.faces; a perpendicular std.z }
+wall := { a | a in part.faces; p in a }
+rest := { a | a in top.faces; a not in wall }
+```
+
+`X` is a solid (its every face), a path naming faces of one (`part.plate.faces`, those faces), or a
+set of faces (its members); anything else is **E103**. `X.faces` MAY be written wherever a set of
+faces may, and is that set; a face a solid itself names `faces` is read first. The statements after
+the first are **conditions**, each what is asked of faces (§12.9) with the bound name naming
+the face, and a face is a member where every one holds. They are decided where
+the drawing stands, and again where it solves — and one no number or name decides is refused at the
+set (**E101**, **E103**). The bound name is the set's own, whatever else has it.
+
+A set of faces is read **wherever a path naming faces is**, as the faces in it: a round's or a
+chamfer's operand (also in place after the word, `round(r: 1mm) { a | a in part.faces; p in a }`),
+the range of a `repeat`, `a in S` and `a not in S` in a condition, a `face` argument, a scenario's
+line, and an operand in a set's body, where a point is in it that is in one of its faces and a
+distance from it is to the nearest. Its members keep the solid's order, and a block over it numbers
+its copies along the set. `.body` is the body they are
+faces of. **`.side` is one surface's**: `p in S.side` and `boundary(S.side)` are read of a set whose
+faces lie on one surface, and are **E040** of one whose faces lie on several.
+
+A set MAY be written before what it is of. Sets of faces defined in terms of one another, and one of
+the faces of a solid made with it, are **E003**; a solid over faces it makes itself is **E041**. A
+set no face is in is **W116** at the set, naming the face that breaks the fewest of its conditions
+and which — or **W122**, where it asks which faces a drawn point is on and it is on none — and what
+is made over it makes nothing and says nothing more; an operand it leaves with no face is **E080**.
+
 **[0.148] A family may say it is the same set in any order of some of its formals**: `component
 Run(a: face, b: face, r: Length) symmetric(a, b) := { p | … }`, after the formals and before
 `:=`. Each item names a formal, or a tuple of formals that change places together —
@@ -2297,8 +2329,10 @@ drawn (below):
   surface, one condition (the contact's three unknowns against its two rows on `l`, the body's
   rows against the geometry it declares, and the derivatives' against the tangents), the same
   count `distance(r)` from a sphere's centre states, and regular, the contact being an unknown
-  of its own rather than a double root of the line's distance. The contact starts at `l`'s
-  middle. `tangent` to a set from anything but a line or a set is **E040**, and so is a claimed
+  of its own rather than a double root of the line's distance. The contact starts where `S`, met by
+  the plane `l` is drawn in, runs along `l` as drawn, the nearest `l` of such places, and what the
+  body declares starts there with it **[0.279]**; where there is no such plane or no such curve, at
+  `l`'s middle. `tangent` to a set from anything but a line or a set is **E040**, and so is a claimed
   tangency.
 - **A set whose body is a circle's is the circle** **[0.54]**: `k := { p | p coincident P; p
   distance(r) o }` — the two statements in either order and either way round, and nothing else —
@@ -2932,15 +2966,28 @@ right of one binding are one evaluation — reflected by an improper rigid motio
 senses turned and its loops walked the other way round, each surface placed right-handed again, the
 mesh's winding turned where it is written.
 
-**[0.238] A named thing mirrored.** `NAME := REF mirrored(P)`, `REF` a point, a line, a spline or a
-sheet (§6) the body has and `P` as above, declares its image in the world's datum plane `P`: a line
+**[0.238] A named thing mirrored.** `NAME := REF mirrored(P)`, `REF` a point, a line, a spline, a
+sheet (§6) or, **[0.310]**, an arc, a circle, a solid or an instance the body has and `P` as above, declares its image in the world's datum plane `P`: a line
 between its ends' images, a spline over its control points' images with its knots and weights, a
 sheet whose rails are its rails' images — so `NAME at v` is the image of `REF at v`. The image's numbers are its source's with the reversed one negated, so it adds no unknown and no
 equation; both are drawn. A point's image is one point however many things are read over it, and a
 point a `fix` holds on the mirror is its own image, so a sheet and its image share the points they
-meet at. It is **E112** of anything else (a circle, a face, a solid; an instance is mirrored where it
-is called), in a plane's `in` block, and in a body that stands in a frame of its own or is itself
-mirrored, whose datums are not the world's.
+meet at. It is **E112** of anything else (a face, a plane, a motion), in a plane's `in` block, and in a body
+that stands in a frame of its own or is itself mirrored, whose datums are not the world's.
+
+**[0.310]** A circle's image has its source's radius, and an arc's is the reflection of the arc its
+source is, whichever way that runs in the plane the image is drawn in. A solid's image is the set
+of its points reflected: the solid as every statement of the document leaves it, a proper B-rep
+evaluated from its source and owning nothing. **An instance's image is the image of what it drew**:
+for each point, line, arc, circle, spline, sheet and solid its body made, or was given under a
+formal's name, `NAME.path` is the image of `REF.path`; what has no image by name has none under
+`NAME`. It need not be closed, since what it was given is reflected with it, and it is not an
+instance: it has no arguments, no binding and no rows, and a solid of it is a part exactly where its
+source's is. An image MAY be mirrored again. It is **E112** of an instance that draws a curve given by a rule, a
+surface or an envelope, which this draft does not reflect, and of one that is, or holds, a
+mirrored placement ([0.178]), whose names are its preimage's. *Non-normative:* the reference
+implementation builds a swept body once and reflects the build, and in this draft refuses at its
+export a body cut by the image of a sweep itself.
 
 ## 9. Constraints
 
@@ -3323,12 +3370,11 @@ body's declarations are. That is how the standard library says `round` and `cham
 ```
 A relieved(d) B := {
   repeat a in A {
-    repeat b in B {
-      when b != a {
-        groove := { p | p distance(<= d) a; p distance(<= d) b; p in a; p in b }
-        relief := solid(groove)
-        relief cut A.body
-      }
+    others := { b | b in B.faces; b != a }
+    repeat b in others {
+      groove := { p | p distance(<= d) a; p distance(<= d) b; p in a; p in b }
+      relief := solid(groove)
+      relief cut A.body
     }
   }
 }
@@ -3429,41 +3475,20 @@ This draft analyses frames, solids read in their plane and solids read in three 
 
 Through 0.221 `integral(…)` outside an energy (§9.10) and `density(…)` were **E001**, and the six measure words were the language's own (§9.11).
 
-## 10. Paths
+## 10. Paths *(retired)* **[0.302]**
 
-Paths are the one ordered construct (P2, exception). The reference implementation does not parse them yet. A path is a directed traversal of vertices connected by segments.
+Through 0.301 this section specified `path NAME: ccw = a -> b ~C~ c`, a named and oriented traversal of points already declared, its arc segments, and fragments of one composed by their ends into a boundary. No implementation read it. A contour is a chain (§6.6), which declares the edges it walks, and what this section was for is said there:
 
-### 10.1 Grammar
+| through 0.301 | now |
+|---|---|
+| a named traversal, `path outline: ccw = …` | a chain bound to a name, `outline := line(a, b) -> line -> …` (§6.6) |
+| a segment between points already declared | a link given them, `line(a, b)`, or one naming a line or an arc drawn elsewhere (§6.6 **[0.253]**) |
+| the way an arc is walked: the path's orientation, or `rev` against it | the arc's own, counter-clockwise from its start or `arc(sense: cw)` (§6.9 **[0.128]**), and a chain MAY enter one at its end (**[0.129]**) |
+| an arc segment's ends held to its circle (§10.4) | the arc's own ends, and each corner one point by the threading of `->` (§6.6) |
+| fragments composed by their ends (§10.5) | a block's body ending mid-joint, `-> }`, threaded onto the next copy (§6.6) |
+| a boundary that closes, E013 where it does not | `-> close` (§6.6), and a face's loop, **E080** where two edges do not meet (§6.8) |
 
-```
-path outline: ccw = lead -> tl ~tip~ tr -> trail
-```
-
-- `path NAME : ORIENT = PATHEXPR` declares a named path with orientation `ccw` or `cw`.
-- A bare `PATHEXPR` statement is an anonymous **path fragment** (used for splicing, §10.5).
-- Segments: `a -> b` is a straight segment; `a ~C~ b` is an arc on circle `C`; `a ~C rev~ b` is the reversed-branch arc (§10.3). **[0.44]** `~` is `hint` (§4.3), so the arc segment wants another delimiter when paths are implemented.
-
-### 10.2 Orientation
-
-Every path or fragment containing an arc segment MUST have an orientation, either declared (`: ccw`) or inherited (§10.5). A closed path's declared orientation MUST match the winding of its solved vertex sequence; mismatch is a solve-time error (**E011**).
-
-### 10.3 Arc branch rule (the consistent default)
-
-> **An arc segment traverses its circle in the direction of the path's orientation.**
-
-In a `ccw` path, `a ~C~ b` is the counterclockwise arc on `C` from `a` to `b`; in a `cw` path, the clockwise arc. The decoration `rev` selects the opposite branch. `rev` is constraint-class (P3): it changes the solution set of the *shape* (and, where arc-length or containment constraints reference the path, of the coordinate system too).
-
-*Non-normative:* this rule makes convex-ish boundaries annotation-free. Tracing a gear outline counterclockwise, every tip arc and every root gap arc is counterclockwise on its own circle; no segment needs `rev`.
-
-### 10.4 Derived constraints
-
-An arc segment `a ~C~ b` implies `coincident(C, a)` and `coincident(C, b)`. These derived incidences enter the constraint store subject to deduplication (§14.3), so restating them explicitly is legal and free.
-
-### 10.5 Fragment composition
-
-Path fragments compose by **endpoint identity**: two fragments whose end and start vertices are the same alias class concatenate. A fragment without declared orientation inherits the orientation of the (unique) named path it composes into; if composition is ambiguous or orientations conflict, error **E012**. A set of fragments whose composition closes (every vertex has in-degree = out-degree = 1) forms a closed boundary; implementations MUST report boundaries that fail to close when a closed boundary is demanded by export (**E013**).
-
-*Non-normative:* this is how the gear outline is assembled: each `Tooth` contributes `lead → tl ⌒ tr → trail`, and the `ring` body contributes the gap arc `t.trail ~root~ next.t.lead`. Under ring elaboration the fragments chain around and close at instance N−1 → 0 with no seam case.
+`path` is still the type of a component's formal that takes any edge or curve a point runs along (§4.1 **[0.79]**), and E011, E012 and E013 are withdrawn with the section.
 
 ---
 
@@ -3571,7 +3596,7 @@ One copy per link of a named chain (§6.6), in traversal order, with `e` a refer
 
 **Walks in step** **[0.113]**: `cycle (ea, eb) in (a, b) { … }` runs several walks — chains or faces — together, copy `k` naming the link `k` of each, as many names as walks (a syntax error otherwise). The walks MUST have as many links (**E080**, naming what each walk is), and a `cycle` MUST walk only loops. Two faces pair their edges so by their places in the walks: this is the whole of correspondence between sketches drawn apart (§6.9 [0.113]).
 
-**Over a solid's faces** **[0.69]**: `repeat a in X { … }`, `X` a solid or a face path (§6.9), makes one copy per face `X` names, `a` the face (a face path itself, §6.21): a prism's `near`, `far` and a side per edge of its section, a revolution's wall per edge and, where the turn is partial, `start` and `end`, a body's every operand's faces under the operand's name (`pad.plate.near`). The faces are read off what the solid is made of, so one a Boolean ate is listed still and names nothing (§6.21); they are known once the solids are built, so the block is expanded then. **[0.91]** Which copies make anything is a `when` in the body (§12.9): `repeat b in B { when b != a { … } }`, `repeat c in A { when c in B and c != a { … } }`. A condition written after the face path (`repeat b in B if b != a`) is a syntax error; *0.69 through 0.89 kept copies by one, `f in X` and `f != g` joined by `and`.*
+**Over a solid's faces** **[0.69]**: `repeat a in X { … }`, `X` a solid or a face path (§6.9), makes one copy per face `X` names, `a` the face (a face path itself, §6.21): a prism's `near`, `far` and a side per edge of its section, a revolution's wall per edge and, where the turn is partial, `start` and `end`, a body's every operand's faces under the operand's name (`pad.plate.near`). The faces are read off what the solid is made of, so one a Boolean ate is listed still and names nothing (§6.21); they are known once the solids are built, so the block is expanded then. **[0.316]** Which faces it runs over is a set of them's to say (§6.21): `others := { b | b in B.faces; b != a }`, `repeat b in others { … }`. A condition written after the face path (`repeat b in B if b != a`) is a syntax error, and one of faces in a `when` in the body is **E100**; *0.69 through 0.89 kept copies by the one, 0.91 through 0.300 by the other.*
 
 ### 12.9 `when` — a block made or not by a condition **[0.72]**
 
@@ -3581,19 +3606,25 @@ when COND { ... }
 
 The body is made **once** where `COND` holds and **not at all** where it does not. The condition is decided at elaboration, over the numbers in scope where the block stands — the document's values and inputs with a value, a module's numbers by their paths, a component's formals bound by its call, an enclosing block's index — so it is a choice of what the program *is*, never of where the solve goes. It stands where `repeat` does: at the top level of a document, in a component body, and inside another block.
 
-`COND` is comparisons of two numbers, `<`, `<=`, `>`, `>=`, `==` and `!=`, joined by `and`, `or` and `not` (`or` binds loosest, then `and`, then `not`); a parenthesis holds a number or a condition. **[0.219]** A condition runs on past a line's end inside a parenthesis, and where its line ends in `and`, `or` or `not` or the next opens with `and` or `or`, as a chain runs on past a line ending in a joint (§6.6): `when f parallel std.z⏎ and g parallel std.z { … }`. So `and`, `or` and `not` are reserved: no name may be one (§1.3). A number alone is no condition, and a comparison is no number. Each comparison is between two numbers of one dimension, as `+` is (§3.3): `relief > 0mm`, not `relief > 0`; two dimensions are **E103**. The comparison is exact, with no tolerance, so `<` and `==` are never both true. Every comparison is worked out, so a mistake on a side `and` or `or` could skip is still said.
+`COND` is comparisons of two numbers, `<`, `<=`, `>`, `>=`, `==` and `!=`, joined by `and`, `or` and `not` (`or` binds loosest, then `and`, then `not`); a parenthesis holds a number or a condition. **[0.219]** A condition runs on past a line's end inside a parenthesis, and where its line ends in `and`, `or` or `not` or the next opens with `and` or `or`, as a chain runs on past a line ending in a joint (§6.6): `when relief > 0mm⏎ and n == 2 { … }`. So `and`, `or` and `not` are reserved: no name may be one (§1.3). A number alone is no condition, and a comparison is no number. Each comparison is between two numbers of one dimension, as `+` is (§3.3): `relief > 0mm`, not `relief > 0`; two dimensions are **E103**. The comparison is exact, with no tolerance, so `<` and `==` are never both true. Every comparison is worked out, so a mistake on a side `and` or `or` could skip is still said.
 
-**[0.91] Identity.** Two names of which one is no number compare by what they stand for: `a == b` holds where both name the same thing — an entity, or a face (§6.21) — reached through every formal and binder (a formal is what its call gave it, a face repeat's binder its face), and `a != b` where they do not. `c in B` holds where what `c` names is one of the faces the face path `B` names (§6.9). These join numbers' comparisons under `and`, `or` and `not` alike, and are decided where the block is elaborated — inside a block over a solid's faces, once the faces are named (§12.8). A number on one side and something drawn on the other is **E103**, as is something drawn under `<`, `<=`, `>` or `>=`, and `in` over what names no faces; a name that stands for nothing is **E101**. `when` is thereby the language's one conditional of statements: a switch is `when flag == 1 { … }`, never a `repeat` over a count of zero or one, which named what it made as copies. **[0.191]** A number that differs by case is one statement, `if(flag == 1, 3mm, 5mm)` (§3.3).
+**[0.91] Identity.** Two names of which one is no number compare by what they stand for: `a == b` holds where both name the same entity, reached through every formal and binder (a formal is what its call gave it), and `a != b` where they do not. These join numbers' comparisons under `and`, `or` and `not` alike, and are decided where the block is elaborated. A number on one side and something drawn on the other is **E103**, as is something drawn under `<`, `<=`, `>` or `>=`; a name that stands for nothing is **E101**. `when` is thereby the language's one conditional of statements: a switch is `when flag == 1 { … }`, never a `repeat` over a count of zero or one, which named what it made as copies. **[0.191]** A number that differs by case is one statement, `if(flag == 1, 3mm, 5mm)` (§3.3).
 
-**[0.187] Faces that meet.** `a meets b` holds where `a` and `b` name faces of one solid (a face repeat's binders, §12.8) that share a point of its boundary — an edge or a corner — as the solid is made by the terms that do not read its faces (§6.21), so a face a Boolean ate meets none. It is decided where the block is elaborated, and so first **where the drawing is seeded** (§4.3); **[0.202]** where a pair the condition read apart there meets where the drawing solves, it is decided again **where the drawing solves** — the document elaborated once more, every solid's faces read at the pose that solve reached — so a block is made for faces that meet in the drawing as solved, whatever the seeds of the shapes they belong to, and no seed is a design number (a circle whose radius only `radius(r)` says, a part placed by a mate, a rectangle in a turned frame). Only a solve that settles is read so: a pose a solve stopped at is no answer. A pair still read apart that meets where the drawing then solves left out a copy that would have made something, and is **E080** at the document's statement that made the block, naming the two faces. **[0.223]** Two faces of different solids are **E103**, said once at the document's statement that made the block, and the block is made for neither: an edge is two faces of one body meeting, so a round or a chamfer between a face of `wall` and a face of `plate` that no `union` makes one is no edge of anything, and where a body is made of both (`wall` and `plate` unioned into `part`) the refusal names them through it (`part.wall.far`, `part.plate.near`), the edge the author meant; through 0.222 they were taken to meet, and the round read one solid's faces by the other's numbers (#961). A face a round of the solid made that the faces it reads do not have is taken to meet. **[0.229]** A body that builds nothing where the drawing is seeded (a short side between two corner rounds seeded with their ends past each other) has no faces that meet there: `meets` is decided for it where the drawing solves, and where the body is not built there either, the statement is said not built, built on that body; a body a sweep cuts, whose boundary is its field's, still has every two faces taken to meet. A name that is no face is **E103**. It is what lets a word over a body's faces in pairs and threes — `std`'s `round` and `chamfer` (§6.9) — make copies only for faces that touch: a body lists every face of every operand, eaten or not, and its threes are as many as the cube of them.
+**[0.316] What is asked of faces is asked in a set of them** (§6.21), never in a `when`: the conditions of the next five paragraphs, and `a == b` where either is a face, are a set's, joined there with comparisons of numbers. A `when` that asks one, as it might through 0.315, is **E100** at its condition, naming the set to write: `repeat a in part { when a meets b { … } }` is `chosen := { a | a in part.faces; a meets b }` and `repeat a in chosen { … }`, the same faces chosen.
+
+**[0.91] Faces by identity.** `a == b` holds where both name one face, reached through every formal and binder, and `a != b` where they do not. `c in B` holds where the face `c` is one of those `B` names, `B` a face path (§6.9) or a set of faces. `in` over what names no faces is **E103**, as is a `c` that is no face.
+
+**[0.187] Faces that meet.** `a meets b` holds where `a` and `b` name faces of one solid (a face repeat's binders, §12.8) that share a point of its boundary — an edge or a corner — as the solid is made by the terms that do not read its faces (§6.21), so a face a Boolean ate meets none. It is decided where the set is elaborated, and so first **where the drawing is seeded** (§4.3); **[0.202]** where a pair the condition read apart there meets where the drawing solves, it is decided again **where the drawing solves** — the document elaborated once more, every solid's faces read at the pose that solve reached — so a block is made for faces that meet in the drawing as solved, whatever the seeds of the shapes they belong to, and no seed is a design number (a circle whose radius only `radius(r)` says, a part placed by a mate, a rectangle in a turned frame). Only a solve that settles is read so: a pose a solve stopped at is no answer. A pair still read apart that meets where the drawing then solves left out a copy that would have made something, and is **E080** at the document's statement that made the block, naming the two faces. **[0.223]** Two faces of different solids are **E103**, said once at the document's statement that made the block, and the block is made for neither: an edge is two faces of one body meeting, so a round or a chamfer between a face of `wall` and a face of `plate` that no `union` makes one is no edge of anything, and where a body is made of both (`wall` and `plate` unioned into `part`) the refusal names them through it (`part.wall.far`, `part.plate.near`), the edge the author meant; through 0.222 they were taken to meet, and the round read one solid's faces by the other's numbers (#961). A face a round of the solid made that the faces it reads do not have is taken to meet. **[0.229]** A body that builds nothing where the drawing is seeded (a short side between two corner rounds seeded with their ends past each other) has no faces that meet there: `meets` is decided for it where the drawing solves, and where the body is not built there either, the statement is said not built, built on that body; a body a sweep cuts, whose boundary is its field's, still has every two faces taken to meet. A name that is no face is **E103**. It is what lets a word over a body's faces in pairs and threes — `std`'s `round` and `chamfer` (§6.9) — make copies only for faces that touch: a body lists every face of every operand, eaten or not, and its threes are as many as the cube of them.
 
 **[0.204] A face along a direction.** `a parallel l` holds where `a` names a face of a solid (a face repeat's binder, §12.8) whose surface has `l`'s direction in its tangent plane at every point of the face — a plane holding the direction, a cylinder about a line along it, a side swept along it — and `a perpendicular l` where the face lies in a plane square to it: what the relation words say of a plane and an axis (§6.7), asked of a face rather than stated. `l` names a direction drawn: an axis (`std.z`, which in a body standing in a frame is the frame's own, §6.7), a line, from its first point to its second, or a frame's axis. A face in pieces holds where every piece does, and a face a Boolean ate holds nowhere. The surface is read by its kind and exactly — a cone, a sphere or a torus holds `parallel` of no direction, and anything but a plane holds `perpendicular` of none — and a face whose kind does not say (a fitted surface, a blend, a face family's wall), or one a round of the solid made that the faces it reads do not have, is **E103** naming it, as is a name that is no face or no direction drawn. Like `meets` it is decided first **where the drawing is seeded**, and, where a block it decides comes out the other way with its faces and its direction read as the drawing solves, decided again **where the drawing solves** (**[0.202]**'s pose, with `meets`'s), so a line held along an axis but seeded leaning, or a part turned into place by a mate, picks its edges as it would seeded where it stands. A block that still comes out the other way where the drawing then solves made a copy that should not have been made, or left out one that should, and is **E080** at the document's statement that made the block, naming each face read the other way; a face that turns without changing what its block decides is said nothing of. It is how the edges a round takes are picked by their direction, in Solvent, from a body's faces: two faces both `parallel` to `l` meet in lines along it, so a part drawn in plan has its edges in plan picked by `parallel std.z`, and the edges round a post rising from a face by `perpendicular std.z` on that face.
 
 **[0.291] A point on a face.** `p in a` holds where `p` names a drawn point and `a` a face of a solid (a face repeat's binder, §12.8), and the point is on the face, its edges among its points; `p not in a` where it is not. It is the notation's own `in` (§6.21), asked rather than stated. Like `a parallel l` it is decided where the drawing stands and again **where the drawing solves**, the point and the face both read there, and is **E080** where it still comes out the other way. It is how a face that has no name to write is chosen — one of a body a file gives (§14.4), which a document knows by where it is and how it lies, and never by the number or the place the file gave it, so a file written again with its faces in another order makes the same drawing. A point on an edge is on both faces it bounds. Where a statement's blocks ask a point of a solid's faces and it is on none of them, nothing is chosen, and it is **W122** at the statement, with how far the nearest face is. A name on the left that is neither a face nor a point drawn is **E103**, and so, on either side of any `in`, is a path that runs on past a face (`p in a.side`, `c in block.near.side`): it names no face.
 
+**[0.318] What a face measures.** In a set of faces' condition `radius(a)` is the radius of the cylinder or the sphere the face `a` lies on and `area(a)` its area, `integral(1 over p in a)`, numbers compared as any two are, with the document's arithmetic and with another face's: `radius(a) == 3mm`, `area(a) > 2 * area(b)`. A face in pieces has a radius where every piece has that one, and the area of them together. Every other face — a plane, a cone, a torus, a fitted surface — has no one radius, and **a comparison that reads the radius of a face with none does not hold, whichever comparison it is**: `radius(a) != 3mm` leaves the planes out as `radius(a) == 3mm` does, and `not (radius(a) == 3mm)`, the condition denied, holds of them. So with either measure of a face a Boolean ate, of which there is nothing. The face is the solid's as made by the terms that do not read its faces, as for `meets`, and is read where the drawing solves, two numbers within the solve's tolerance of each other being one, and is **E080** where it still comes out the other way. What is measured is one face: a solid, or a set of several, is **E103**, as is a number of another dimension, and any other measurement of the drawing, or of what is no face, is **E107**. Anywhere else `radius` measures a circle or an arc (§6.14) and `area` is no measurement.
+
 **A `when` repeats nothing, so it has no index and no copy.** What its body declares is named as if written beside the block — `p_in`, and in a component `t.tip` — never with a copy's index, and is reached from outside by that name; where the condition does not hold, nothing of the body is made, and a name only it declares is undefined (**E101**). The numbers a body defines are its own. A statement inside it is one statement as any is (§12.7), reached once or not at all, so a solve writes its seeds back as at the top level (§4.3). An index binder (`as i`) and a body ending mid-joint (§6.6), which threads onto a next copy there is none of, are syntax errors.
 
-A condition that reads a name nothing in scope gives a number is **E101**; one that reads an unknown of the drawing — an input with no value, a formal no call binds, a value over either — is **E040**: the block is made before there is a solve to give it a number. **[0.290]** A condition over numbers MAY measure the drawing (§6.14), `when length(wall) > 96in { ... }`: it is decided where the drawing solves without the block, as a measured count is read (§12), two numbers within the solve's tolerance of each other being one, and it MUST be decided so where the drawing solves with the block as made (**E107**). One that also asks of faces MUST NOT measure (**E107**).
+A condition that reads a name nothing in scope gives a number is **E101**; one that reads an unknown of the drawing — an input with no value, a formal no call binds, a value over either — is **E040**: the block is made before there is a solve to give it a number. **[0.290]** A condition over numbers MAY measure the drawing (§6.14), `when length(wall) > 96in { ... }`: it is decided where the drawing solves without the block, as a measured count is read (§12), two numbers within the solve's tolerance of each other being one, and it MUST be decided so where the drawing solves with the block as made (**E107**). A condition of a set of faces MUST NOT measure anything but a face (**E107**).
 
 ```
 when design.tip_relief > 0mm {
@@ -3757,8 +3788,7 @@ Elaboration lowers a program to the **kernel form** consumed by solvers. The pip
 1. **Instance expansion.** Recursively inline component bodies for the root's instance tree, freshening names by instance path. `repeat`/`cycle` unroll; **[0.72]** a `when` is decided and its body inlined once or dropped. `ring` either unrolls to `cycle` + symmetry constraints (§12.3) or lowers to quotient form (§12.4); the two MUST be solution-equivalent.
 2. **Alias resolution.** Union-find over all names, merging classes for: entity-typed arguments and constructor entity-arguments. Each class gets one representative entity. Type mismatch within a class is an error (**E040**).
 3. **Definitional substitution.** Definitional equalities (constructor value-arguments, and values and inputs with a value — `NAME := EXPR`, `param NAME := EXPR`, §6.3) are substituted, METAFONT-style: they are not residuals and consume no solver iterations. A cyclic definitional dependency is an error (**E041**).
-4. **Constraint collection.** Predicate statements, `==` equations, derived path incidences (§10.4), symmetry constraints, and gauges are collected into the constraint store.
-5. **Path assembly.** Fragments compose per §10.5 into boundary curves attached to the model as derived objects.
+4. **Constraint collection.** Predicate statements, `==` equations, symmetry constraints, and gauges are collected into the constraint store.
 
 ### 14.2 Kernel form
 
@@ -3770,7 +3800,6 @@ Kernel := {
   entities:    [ { id, type, dof, orbit: Fixed | Orbit(group, size N), seed? } ],
   constraints: [ { pred, args: [ (entity, power) ], params, class: Eq|Ineq, span } ],
   gauges:      [ ... ],
-  paths:       [ ordered segment lists over (entity, power) refs ],
 }
 ```
 
@@ -3990,12 +4019,10 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 |---|---|
 | E001 | redeclaration within a body; **[0.199]** a label of `solid(…)`, or `sweep(…)`, each retired and refused naming its replacement (§6.9) |
 | E002 | a block's index or edge binder over a name already in scope |
-| E003 | a component instantiation nothing ends: reached again while it is being expanded, given the numbers it was given there, or nested past the implementation's depth (§8) **[0.75]**; an interface holding itself through its members (§8.1) **[0.84]** |
+| E003 | a component instantiation nothing ends: reached again while it is being expanded, given the numbers it was given there, or nested past the implementation's depth (§8) **[0.75]**; an interface holding itself through its members (§8.1) **[0.84]**; sets of faces defined in terms of one another, or of the faces of a solid made with it (§6.21) **[0.316]** |
 | E004 | a positional argument that binds a value parameter, or that follows a labelled one (§4.1) **[0.17]**; **[0.152]** a value given by position to a relation word of two or more parameters (§9.9) |
 | E010 | withdrawn: an undecorated `tangent` between circles reads its branch off the seed (§9.5) |
-| E011 | closed path winding contradicts declared orientation |
-| E012 | ambiguous or conflicting path-fragment composition |
-| E013 | boundary fails to close where closure demanded |
+| E011, E012, E013 | withdrawn **[0.302]** with paths (§10): a path's winding, its fragments' composition, and its closing |
 | E014 | withdrawn: a hint expression reading an unseeded quantity reads its provisional seed (§6.4, §11) |
 | E015 | a `ring`'s index read inside it (**[0.47]** any read, not only a hint) |
 | E020 | `next`/`prev` where no `cycle` closes the copies: in a `repeat`, or in no block |
@@ -4005,7 +4032,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E030 | retired **[0.34]**: a `fix` states its numbers (E040 where it does not) |
 | E031 | two gauges that disagree: a number held at two values, or a triangle oriented both ways (§13) **[0.52]** |
 | E040 | type mismatch within an alias class |
-| E041 | cyclic definitional dependency (**[0.18]** a solid made of itself, §6.9; a plane folded from itself until 0.42) |
+| E041 | cyclic definitional dependency (**[0.18]** a solid made of itself, §6.9; **[0.316]** a solid over faces it makes itself; a plane folded from itself until 0.42) |
 | E050 | inconsistent system (no solution); report a minimal infeasible subset when computable |
 | E060 | a point put on two different planes (§6.7) **[0.10]**; **[0.42]** a circle, an arc or a spline over a point standing in space (**[0.126]** a spline there is a curve in space, §6.4; **[0.127]** an arc there is drawn in the plane through its points, a circle in the one square to its `normal:`) |
 | E061 | `project` refused: a point on no plane, both on one plane, or parallel planes (§6.7) **[0.10]**; a point drawn in a plane asked whether it is on it, or how far off it along its normal **[0.24]**; two points of one view, or a point with itself, measured where the row is identically nothing **[0.46]** |
@@ -4030,7 +4057,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E108 | a part whose rows leave one of its own unknowns free, so that a parent would have to place it from outside (§8.2) **[0.162]** |
 | E109 | a part stating a fact about what it is given rather than about what it makes: a row of none of its own unknowns, or past what they take (§8.2) **[0.162]** |
 | E111 | an instance's datums read from outside (`b.std.z`, §8) where its definition's body, and those of the definitions it calls, read no standard datum: it is placed by its arguments, so a relation on its frame would place nothing **[0.171]** |
-| E112 | a mirrored instance (`mirrored(front)`, §8.2) the reflection cannot be made of: one that is not closed — given an entity, a group carrying one or an unknown, which reflected would no longer touch its body — and, in this draft, one in a `ring` or in another mirrored body, or one whose body declares a frame, a curve or a motion, or a plane or an axis where it stands in a frame of its own **[0.178]**, **[0.238]**; or a named thing (`a mirrored(front)`) that has no image by name, or is mirrored where the datums are not the world's **[0.238]** |
+| E112 | a mirrored instance (`mirrored(front)`, §8.2) the reflection cannot be made of: one that is not closed — given an entity, a group carrying one or an unknown, which reflected would no longer touch its body — and, in this draft, one in a `ring` or in another mirrored body, or one whose body declares a frame, a curve or a motion, or a plane or an axis where it stands in a frame of its own **[0.178]**, **[0.238]**; or a named thing (`a mirrored(front)`) that has no image by name, or is mirrored where the datums are not the world's **[0.238]**, **[0.310]** |
 
 **[0.18]** The reference implementation raises all four (**[0.42]** E083 is gone, with `against`). A negative sweep and a picture asked of the wrong kind are **E040** by the rules those codes already state (a magnitude written with a sign, §9.2 **[0.17]**; a kind mismatch, §14.1), and an unresolved name in any of these statements is **E101**, so no new code is spent on either.
 
@@ -4048,11 +4075,11 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | W112 | a `param`, formal or block binder declared over a built-in name (§3.3, §5) — the built-in is what an expression reads **[0.17]** |
 | W113 | two planes lying on one another, with a relation reading points drawn in each: one plane in space, read twice (§6.7) **[0.42]** |
 | W114 | a free curve whose length nothing holds and no length makes its energy stationary in (§9.10) **[0.57]** |
-| W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]** |
+| W116 | a face path a block over a solid's faces runs over (a round's, a chamfer's, §12.8) that names no face of the solid: the block makes nothing **[0.203]**; or a set of faces no face is in (§6.21) **[0.316]** |
 | W117 | a solid a claim over a frame's roll names (§9.8) placed at an instant of another frame's motion: the sweep turns only what is placed under the frame it names, so the solid stands still **[0.214]** |
 | W120 | a round or a chamfer (§12.8) whose faces are the solid's but meet in no edge of it where the drawing is solved — nowhere, at a corner alone, along tangent seams alone, all taken in by the body's other terms, or one face alone: it makes nothing **[0.223]** |
 | W121 | a trace whose body is had nowhere at its anchor where the drawing is solved (§6.5): no place of its points was found that meets its relations, or only one turned against an orientation it states **[0.259]** |
-| W122 | a drawn point a `when p in a` asks a solid's faces of (§12.9) that is on none of them where the drawing is solved: no face is chosen by it **[0.291]** |
+| W122 | a drawn point a set of faces' `p in a` asks a solid's faces of (§12.9) that is on none of them where the drawing is solved: no face is chosen by it **[0.291]** |
 
 ### 16.3 DOF ledger
 
@@ -4114,7 +4141,7 @@ involute.** A textbook 1.25·m dedendum on a small tooth count puts the root cir
 circle, where `u0` has no real value; a conforming implementation reports that rather than fudging
 it.
 
-The 0.1 source is kept below as written, since §18.2 and §18.3 walk through it. None of its spellings parse now: `port` (§7), `on(…)` and `angle(…) == e` as calls (§9.2), `param R = …` (§6.3), a radius as a constructor argument (§4.3), `frame` (§6.7) and `t: Tooth(…)` (§5) are retired, and `ring`, `path` and the `hint` statement are specified and not implemented.
+The 0.1 source is kept below as written, since §18.2 and §18.3 walk through it. None of its spellings parse now: `port` (§7), `on(…)` and `angle(…) == e` as calls (§9.2), `param R = …` (§6.3), a radius as a constructor argument (§4.3), `frame` (§6.7) and `t: Tooth(…)` (§5) are retired, `path` (§10) with them **[0.302]**, and the `hint` statement is specified and not implemented.
 
 ### 18.1 Source
 
@@ -4161,7 +4188,7 @@ component Gear(N: Int, m: Length) {
 
 - **Aliasing:** `pitch.center`, `tip.center`, `root.center`, `f0.origin`, and `center` form one class. `Tooth`'s formals `root`, `tip` alias the gear's circles (entity-typed arguments). The three circles' radii are definitional (`R`, `R+m`, `R−1.25m` substitute out).
 - **Ring lowering:** group G = C_N about `center`. Ring-local free entities: one representative each of `t.lead`, `t.trail`, `t.tl`, `t.tr` (orbit size N). `center` and the circles pass the §12.5 invariance criterion (`Fixed`). The gap constraints reference `(t.lead, +1)`.
-- **Paths:** each Tooth contributes `lead → tl ⌒tip tr → trail` (ccw); the ring body contributes `t.trail ⌒root (t.lead,+1)`, inheriting ccw. Composition closes after N teeth and N gaps: one closed ccw boundary. All arcs take the default branch (ccw on their circles) — zero `rev` decorations, per §10.3.
+- **Paths:** each Tooth contributes `lead → tl ⌒tip tr → trail` (ccw); the ring body contributes `t.trail ⌒root (t.lead,+1)`, inheriting ccw. Composition closes after N teeth and N gaps: one closed ccw boundary. All arcs take the default branch (ccw on their circles) — zero `rev` decorations. (Paths are retired **[0.302]**; §10 says how each part is written.)
 - **Deduplication:** the arc-derived incidences `coincident(tip, tl)`, `coincident(tip, tr)`, `coincident(root, trail)`, `coincident(root, (lead,+1))` duplicate the explicit `coincident` constraints (the last after symmetry transport) and merge in the store.
 
 ### 18.3 DOF ledger (quotient system)
@@ -4219,6 +4246,8 @@ component      = "component" IDENT "(" [ formals ] ")"
 symmetric      = "symmetric" "(" sym_item "," sym_item { "," sym_item } ")" ;   (* §6.21 [0.148] *)
 sym_item       = IDENT | "(" IDENT { "," IDENT } ")" ;
 set_lit        = "{" IDENT "|" statement { ( ";" | NEWLINE ) statement } "}" ;  (* §6.21 [0.49] *)
+face_set       = "{" IDENT "|" IDENT "in" ref "." "faces"
+                 { ( ";" | NEWLINE ) truth } "}" ;           (* a set of faces, §6.21 [0.316] *)
 formals        = formal { "," formal } ;
 formal         = IDENT ":" type [ "in" IDENT ] ; (* [0.95] a point formal's plane *)
 type           = num_type | "Side"                                   (* §4.1 [0.17] *)
@@ -4229,8 +4258,7 @@ type           = num_type | "Side"                                   (* §4.1 [0
                | IDENT { "." IDENT } ;  (* an interface, a group of its shape: §8.1 [0.84] *)
 
 statement      = definition | input | relation | gauge | branch | block | in_block
-               | unit_decl | body_rel | claim_over | energy | measured | equation | hint
-               | path_decl | frag ;
+               | unit_decl | body_rel | claim_over | energy | measured | equation | hint ;
 measured       = expr ( "<=" | ">=" ) expr ;   (* in a set's body, §6.21 [0.69]: each side a sum of
                                                   numbers and measurements, each times a number *)
 equation       = [ "claim" ] expr ( "==" | "<=" | ">=" ) expr ;  (* §9.12 [0.222]: an `integral`
@@ -4249,7 +4277,7 @@ unit_decl      = "unit" IDENT ;                                           (* §3
 (* §5 [0.29]: a name is defined by `NAME := VALUE` and in no other way, and what stands after
    `:=` says what the name is.  An element or an instance may also be written with no name. *)
 definition     = { role } [ IDENT ":=" ] ( chain | instance )
-               | IDENT ":=" ref "mirrored" "(" ( "front" | "top" | "side" ) ")"   (* §8.2 [0.238] *)
+               | IDENT ":=" ref "mirrored" "(" ( "front" | "top" | "side" ) ")"   (* §8.2 [0.238], [0.310] *)
                | IDENT ":=" ( expr | group | vector | list | curve | set_lit | material | beam ) ;
                  (* a value, a group, a vector, a list (§12.10 [0.193]), a curve, a set (§6.21
                     [0.49]), a material, a frame's members *)
@@ -4393,12 +4421,7 @@ pin            = vector | ref                              (* the point itself [
 branch         = "branch" "(" KEY "," [ "-" ] digits ")" ; (* a recorded root choice, §13.1; KEY is
                                                               the raw text up to the comma *)
 
-path_decl      = "path" IDENT ":" orient "=" path_expr ;  (* §10; unimplemented, and its `=` is no
-                                                              token since [0.29]: to respell *)
-frag           = path_expr ;                               (* statement-level fragment *)
 orient         = "ccw" | "cw" ;
-path_expr      = ref seg ref { seg ref } ;
-seg            = "->" | "~" ref [ "rev" ] "~" ;           (* `~` is `hint` since [0.44]: to respell *)
 
 hint           = "hint" ref hint_clause ;                  (* §11; unimplemented *)
 
@@ -4427,7 +4450,7 @@ addop          = "+" | "-" ;
 mulop          = "*" | "/" ;
 ```
 
-Parsing note: a statement is told by its first tokens. `NAME :=` is a definition, and the token after `:=` settles which: `{` a group, **[0.193]** `[` a list, `over` in the statement a curve, a call an instance, an element keyword or a prefix word a chain, anything else a value (§6.3). `param` opens an input and `in REF {` a block of membership. A constraint word opens a prefix relation, or a call for `ccw`/`cw` (**[0.186]** where `(` follows; otherwise either is a name the document defined), which also appear as orientation keywords after `:` in `path`, where context disambiguates. Otherwise a `ref` comes first, and the word after it, read by a lookahead past the dotted path, is a constraint word, `@`, or `cut`, `common` [0.85] (`bound` [0.22]) or `union` [0.32], which relate no geometry and have no residual for the operator machinery to settle them into. **[0.182]** `repeat`, `cycle`, `ring` and `when` open a block unless the next token is `.` or a constraint word with no `{` on the line, when they are a name the document defined (§1.3). **[0.18]** `view`, `section` and `dimensions` open a statement and are therefore not names; **[0.20]** model source refuses them as presentation (§13.2). **[0.69]** A statement opening on a measurement, or comparing two sides by `<=` or `>=` outside every bracket, is a bound on measurements (`measured`).
+Parsing note: a statement is told by its first tokens. `NAME :=` is a definition, and the token after `:=` settles which: `{` a group, **[0.193]** `[` a list, `over` in the statement a curve, a call an instance, an element keyword or a prefix word a chain, anything else a value (§6.3). `param` opens an input and `in REF {` a block of membership. A constraint word opens a prefix relation, or a call for `ccw`/`cw` (**[0.186]** where `(` follows; otherwise either is a name the document defined). Otherwise a `ref` comes first, and the word after it, read by a lookahead past the dotted path, is a constraint word, `@`, or `cut`, `common` [0.85] (`bound` [0.22]) or `union` [0.32], which relate no geometry and have no residual for the operator machinery to settle them into. **[0.182]** `repeat`, `cycle`, `ring` and `when` open a block unless the next token is `.` or a constraint word with no `{` on the line, when they are a name the document defined (§1.3). **[0.18]** `view`, `section` and `dimensions` open a statement and are therefore not names; **[0.20]** model source refuses them as presentation (§13.2). **[0.69]** A statement opening on a measurement, or comparing two sides by `<=` or `>=` outside every bracket, is a bound on measurements (`measured`).
 
 **[0.2] Note on a number read verbatim.** After the `:=` of a value (0.2–0.6: the `==` after a predicate's closing parenthesis, which §9.2 retired), an implementation MAY take the rest of the logical line verbatim rather than tokenizing it, and hand that text to whatever evaluates dimension expressions. This is not laziness: `3 1/2` is three and a half and `31/2` is a division, and that rule belongs to one tokenizer. Two copies of it are two rules the moment one is edited. An `==` *inside* an argument list is the pin of §4.3 and is lexed normally; the two never meet. **[0.7]** A trailing `hint(…)` ends the verbatim region, since it is a clause of the statement and not part of the number.
 

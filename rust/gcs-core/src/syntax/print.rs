@@ -53,6 +53,10 @@ fn in_place(body: &[super::Stmt]) -> Held {
                 write_set(&mut text, &s.lit);
                 s.name.text.clone()
             }
+            StmtKind::Faces(s) => {
+                write_faces(&mut text, s);
+                s.name.text.clone()
+            }
             _ => continue,
         };
         held.entry(host).or_default().push((st.id, key, text));
@@ -98,6 +102,18 @@ fn write_set(out: &mut String, lit: &super::SetLit) {
         [one] => out.push_str(&format!("{{ {} | {one} }}", lit.bound.text)),
         many => out.push_str(&format!("{{ {} |\n  {}\n}}", lit.bound.text, many.join("\n  "))),
     }
+}
+
+/// `{ a | a in part.faces; … }`: a set of faces as it is written.
+pub(crate) fn write_faces(out: &mut String, s: &super::FaceSet) {
+    let a = &s.bound.text;
+    out.push_str(&format!("{{ {a} | {a} in "));
+    write_ref(out, &s.of);
+    out.push_str(".faces");
+    for (cond, _) in &s.conds {
+        out.push_str(&format!("; {cond}"));
+    }
+    out.push_str(" }");
 }
 
 /// Export the flat subset and update component and statement spans.
@@ -423,6 +439,10 @@ fn write_stmt(out: &mut String, k: &StmtKind) {
         StmtKind::Set(s) => {
             out.push_str(&format!("{} := ", s.name.text));
             write_set(out, &s.lit);
+        }
+        StmtKind::Faces(s) => {
+            out.push_str(&format!("{} := ", s.name.text));
+            write_faces(out, s);
         }
         StmtKind::Block(_) | StmtKind::ClaimOver(_) | StmtKind::Chain(_) => {
             unreachable!("validated before printing")
@@ -813,7 +833,8 @@ fn sweep_parts(s: &Sweep) -> Vec<String> {
     match s {
         // a reading at an instant or over an interval is no `solid(…)`'s (#391 S2): `write_decl`
         // writes it whole
-        Sweep::Swept { .. } | Sweep::Rolled { .. } | Sweep::Placed { .. } => Vec::new(),
+        Sweep::Swept { .. } | Sweep::Rolled { .. } | Sweep::Placed { .. }
+            | Sweep::Mirrored { .. } => Vec::new(),
         // a region's operand is the set the flattener applied to its probe: nothing to print
         Sweep::Body | Sweep::Region { .. } => Vec::new(),
         // a given body is the module's, written nowhere but its `use`

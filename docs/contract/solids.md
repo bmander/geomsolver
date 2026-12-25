@@ -330,6 +330,19 @@ placement carries inside the blank; CLI test readers zero the offset.
   covers and its bearings, spacers and locknuts are mirrored: 17 builds for its objects before, 14
   after (three figures under six placements), every one of its 226 solids' vertices the same to
   5·10⁻¹² mm.
+  **A solid mirrored by name is a solid of its own** (#1056, [0.310]; `SolidDef::Mirrored`: its source
+  and the world axis reversed): no unknown, no operand of its own statement, and its source as the
+  whole drawing leaves it.  It is a placement by an improper pose wherever a placement is read: the
+  recipe's `Node::Placed` with a reflection's matrix, the document's leaves read through `Put` (its
+  facets' loops walked the other way), a field's `Snapshot::reflected`, a bound's
+  `MotionBounds::reflection`.  Named by itself it is an object, whatever its source is; one an
+  instance's image holds is an object only where its source is (`program::mirrors::roles`).  A body
+  that cuts sweeps is built once and its image that build reflected (`cad::placed_swept`,
+  `Exact::placed`: whole, its sector's pattern not kept), in the export, the display and what the
+  drawing is supplied; the image of a sweep itself cuts nothing yet, refused by name
+  (`cad::swept_cut`).  A face of an image is read off its source and is no operand.  Gates:
+  `mirrored::a_solid_is_mirrored_by_name`, `mirrored::a_named_image_is_a_part_of_an_assembly`,
+  `mirrored::a_swept_bodys_image_is_its_build_reflected`.
   **A boolean takes its operands whole and gives back what it did not cut whole** (`csg.rs`,
   #313).  Each operand's polygons are clipped against the *other's* tree, never handed back as
   their own tree cut them (a ring's inner wall's planes cross its caps: 3,600 facets came back as
@@ -900,7 +913,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   too) — so the copies of one component are told apart, and an N080 never names a face by its
   key (`` `w.p.#a477` ``).  The statement whose term writes the face says nothing more.
   **A round is refused, some, only as its body is built** (#387), never alone: a statement whose
-  `when a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
+  `a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
   drawing stands at, which solid it leads to, says that one once at its statement and itself as
   N080 pointing there — not the refusal over again at every round of a body the first is unioned
   into, and never at the one that failed
@@ -1540,8 +1553,9 @@ face meets — and never by the file's own number, name or order, so a file writ
 program, its faces in another order, reads and edits the same.  `face_paths` lists its faces, as
 any solid's, each by a key no path writes (`Given::face_name`, a `#` in it), so a block runs over
 them and `round(r: 1mm) part` rounds every edge the file gave (through 0.290 it listed none, and
-the word made nothing and said nothing); which of them a statement means is a `when`'s to say:
-`p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A point on a face*).
+the word made nothing and said nothing); which of them a statement means is said by a
+set of them: `p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A set
+of faces*).
 Gate: `faces_chosen::every_edge_of_a_given_body_is_rounded`,
 `faces_chosen::the_face_through_a_point_is_chosen` (the same whichever way the file lists its
 faces, and in inches).  **No reader is shown their keys**: `--where part`

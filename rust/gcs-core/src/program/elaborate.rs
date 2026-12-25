@@ -301,6 +301,7 @@ fn expand(
     cx.map.unread = std::mem::take(&mut expansion.unread);
     cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
+    cx.map.sets = std::mem::take(&mut expansion.sets);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
     cx.map.instances = expansion.instances.iter().filter(|i| !i.drawn || !i.path.is_empty())
@@ -691,11 +692,12 @@ fn holds(
     cx.diags.extend(views::origins_on_axes(&mut cx.sk, &cx.map));
     views::stand_axes(&mut cx.sk);
     // the images of what is mirrored by name, before a curve over them is asked where it is drawn
-    super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected, &mut cx.diags);
+    let turned = super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected,
+                                           &mut cx.diags);
     entities::splines_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
-    entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, &back, &mut cx.diags);
+    entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, [&back, &turned], &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
     entities::drawn_in_planes(&cx.sk, &cx.map, &mut cx.diags);
     entities::axes_along(&mut cx.sk, deferred);
@@ -738,6 +740,7 @@ fn prism_sides(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     planes::face_planes(sk, res, &flat.expansion.face_planes, &flat.expansion.face_axes, diags);
     planes::curve_places(sk, res, &flat.expansion.curve_places);
+    planes::round_sides(sk, res, &flat.expansion.round_sides);
     generated::extruded_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
@@ -990,7 +993,7 @@ fn solids_and_surfaces(
     // mirrored instance made where its image is (#578)
     super::bound::stamp(sk, res, &flat.expansion.instances, &flat.expansion.rings);
     super::solids::carry_legs(sk);
-    // faces of two solids a `when` asked whether they meet (#961), said where the bodies are known
+    // faces of two solids a set asked whether they meet (#961), said where the bodies are known
     super::solids::across(sk, res, &flat.expansion.across, diags);
     // the faces of the solids a block runs over, named for the next pass (#183 F4)
     // (named again too where its rounds have come to stand in other layers, #879: which faces
@@ -1001,6 +1004,9 @@ fn solids_and_surfaces(
         let unnamed = flat.expansion.face_repeats.iter()
             .any(|abs| res.of.get(abs).is_some_and(|e| e.kind == EntKind::Solid));
         map.unfaced = unnamed || !flat.expansion.directions_wanted.is_empty();
+        if !map.unfaced {
+            made_with(&flat.expansion.face_sets, diags);
+        }
         surfaces::surfaces(sk, res, map, body, skip, diags);
         envelopes::envelopes(sk, res, map, body, generated, held, diags);
         return Ok(());
@@ -1026,7 +1032,7 @@ fn solids_and_surfaces(
     let first: BTreeSet<usize> = unnamed.iter().filter(|(abs, ..)| !named.faces.contains_key(abs))
         .filter_map(|(abs, ..)| res.of.get(abs)).map(|e| e.i()).collect();
     unnamed.retain(|(abs, ..)| !res.of.get(abs).is_some_and(|e| stands_on(read, e.i(), &first)));
-    // and each direction a `when` held a face against and was not given (#763), or was before
+    // and each direction a set held a face against and was not given (#763), or was before
     // the faces were cleared to be named at another pose: read with them
     let wanted: BTreeSet<&String> = flat.expansion.directions_wanted.iter().chain(&named.asked)
         .filter(|name| !named.directions.contains_key(*name)).collect();
@@ -1054,9 +1060,27 @@ fn solids_and_surfaces(
     if !unnamed.is_empty() || !drawn.is_empty() {
         return Err(Again::Faces(Named { faces: unnamed, directions: drawn, ..Named::default() }));
     }
+    made_with(&flat.expansion.face_sets, diags);
     surfaces::surfaces(sk, res, map, body, skip, diags);
     envelopes::envelopes(sk, res, map, body, generated, held, diags);
     Ok(())
+}
+
+/// **A set of the faces of a solid made with it** (#993): what stands of the sets no pass could make
+/// (`Expansion::face_sets`) once no more faces are to be named, each said once — the solid is made
+/// only once the set is, and its faces are there only once it is made.  Nothing where something else
+/// was refused, which is why the solid is not there.
+fn made_with(waiting: &[crate::flatten::Waiting], diags: &mut Vec<Diag>) {
+    if diags.iter().any(|d| d.severity() == super::Severity::Error) {
+        return;
+    }
+    for w in waiting {
+        if !diags.iter().any(|d| d.span == w.at && d.code == Code::E003) {
+            diags.push(Diag::new(Code::E003, w.at, None, format!(
+                "`{}` is of the faces of `{1}`, and `{1}` is made with it: a set of faces is of a \
+                 solid made without it", w.called, super::public_path(&w.solid))));
+        }
+    }
 }
 
 /// Whether solid `i` reaches one of `these` among its operands, however far down: another body,
@@ -1141,6 +1165,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
     super::set_uses::settle(&mut cx);
+    super::set_uses::start_contacts(&mut cx);
 
     // Roles follow creation provenance, including unnamed children. Referenced geometry
     // belongs to its own declaration, even when a construction component borrows it.
@@ -1161,6 +1186,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         roles.witness = roles.witness.map(|k| cx.witness_block(StmtId(k), &path));
         cx.sk.roles.insert(entity, roles);
     }
+    super::mirrors::roles(&mut cx.sk, &cx.res, &flat.expansion.reflected);
     // a claim's witnesses (#460), held while the drawing solves: no row of it reads one
     super::witnessed::hold(&mut cx.sk, &cx.map, &mut cx.diags);
     // a dimension a part's own file draws (`Constraint::elsewhere`): its statement, or an
