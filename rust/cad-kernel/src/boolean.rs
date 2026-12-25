@@ -1071,6 +1071,10 @@ impl WEdge {
 /// them. Leaning less, where the three meet is not said by what was measured, and is refused by name.
 const LEANING: f64 = 0.1;
 
+/// What part of a face's area a use's integral is settled to, a tolerance over the solid's size of it:
+/// the measuring's own bar (`props::integrated`), which a face's pieces add up to it within.
+const MEASURED: f64 = 1e-4;
+
 /// How far from two faces' meeting, the sine of whose angle is `sine`, a crossing of an edge measured
 /// `own` off its own face may stand: off one face by that much is that over the sine along the other,
 /// as `Tol::on_meeting` has it for the tolerance. An edge on its faces has the tolerance's alone.
@@ -3487,6 +3491,7 @@ impl<'a> Arrangement<'a> {
     /// pieces, and an error is the first face's to have one.
     fn faces_split(&self,meetings: &Meetings,split: &Split) -> Result<Vec<(Side,usize,Vec<Vec<Half>>)>,KernelError> {
         let faces: Vec<(Side,usize)> = self.solids.all().into_iter().flat_map(|s| (0..self.solids[s].faces().len()).map(move |fi| (s,fi))).collect();
+        let loose = loose_at(&split.out,&self.pool);
         let split = crate::util::par::over(MANY,&faces,|&(s,fi)| -> Result<Vec<Vec<Vec<Half>>>,KernelError> {
             let f = &self.solids[s].faces()[fi];
             let (halves,loop_ends) = self.boundary_halves(s,fi,split);
@@ -3521,7 +3526,7 @@ impl<'a> Arrangement<'a> {
             // an edge of the other a traced meeting lay along
             for &(we,_,_) in meetings.along_edges.iter().filter(|&&(_,o,face)| o == s && face == fi) { inside(we,&mut cut); }
             if s != Side::A { self.say.cut_network(s,fi,f,meetings,split,&self.pool); }
-            let pieces = pieces_of_face(f,&cut.halves,&split.out,&self.pool,self.tol).inspect_err(|_| {
+            let pieces = pieces_of_face(f,&cut.halves,&split.out,&loose,&self.pool,self.tol).inspect_err(|_| {
                 if super::debug() { eprintln!("pieces: of operand {} face {fi}, {:?}",s.0,f.surface) }
             })?;
             self.adding_up(s,fi,&cut.halves,&pieces,&split.out)?;
@@ -3598,7 +3603,7 @@ impl<'a> Arrangement<'a> {
             strips += gap(h).max(tol)*along;
         }
         let corners: f64 = ends.values().map(|&(n,d)| n as f64*d*d).sum();
-        let budget = 1e-4*whole*uses as f64*tol/self.solids[s].size().max(tol);
+        let budget = MEASURED*whole*uses as f64*tol/self.solids[s].size().max(tol);
         let within = corners+2.*strips+budget;
         if self.say.debug { eprintln!("pieces: of operand {} face {fi}, loose, add up to {sum:e} of {whole:e}: {:e} off, within {within:e}",s.0,sum-whole) }
         if (sum-whole).abs() <= within { return Ok(()) }
@@ -5594,7 +5599,7 @@ fn nodes_apart(halves: &[Half],nodes: &[(u32,Uv)],ends: &[(usize,usize)]) -> Opt
 }
 
 /// The face split into pieces by its halves: each piece its outer cycle and its holes.
-fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -> Result<Vec<Vec<Vec<Half>>>,KernelError> {
+fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],loose: &[f64],pool: &Pool,tol: Tol) -> Result<Vec<Vec<Vec<Half>>>,KernelError> {
     // (an edge all within the tolerance of one point bounds nothing: a piece of a
     // curve within reach of a pole, inverted onto a surface whose parameters run round the pole — a
     // sheet's rim on a coincident face beside the turn's axis — spanning the pole's line in them)
@@ -5616,6 +5621,8 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
     // up to the edge's gap: two are one node as far apart as both stand off it, read as lengths in
     // the parameters)
     let mut slack: Vec<f64> = Vec::new();
+    // (`loose`: only where an edge ending there was measured off its faces, of this one's or another's —
+    // the tool's face has none of its own: an exact body's corner is its nodes' width alone)
     let mut node_of = |v: u32,uv: Uv,off: f64| -> usize {
         let mine = of_vertex.entry(v).or_default();
         if let Some(&i) = mine.iter().find(|&&i| {
@@ -5636,8 +5643,8 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],pool: &Pool,tol: Tol) -
         let e = &out[h.edge as usize];
         let (v0,v1) = if h.along { (e.v[0],e.v[1]) } else { (e.v[1],e.v[0]) };
         let off = |v: u32,uv: Uv| match e.curve {
-            EdgeCurve::Curve(_) => distance(f.surface.point(uv),pool.pts[v as usize]),
-            EdgeCurve::Degenerate => 0.,
+            EdgeCurve::Curve(_) if loose[v as usize] > 0. => distance(f.surface.point(uv),pool.pts[v as usize]),
+            _ => 0.,
         };
         (node_of(v0,h.from,off(v0,h.from)),node_of(v1,h.to,off(v1,h.to)))
     }).collect();
