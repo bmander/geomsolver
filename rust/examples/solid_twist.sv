@@ -14,7 +14,7 @@ reach := 12mm
 // The section at station `s`: each corner the square's mixed with the diamond's, in the plane
 // square to the guide there.
 component Twisted(g: line, up: axis, half: Length, reach: Length, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   in st.n {
     a := point
     b := point

@@ -160,6 +160,18 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   a theorem — `report::measured_claim_text` and `measured_claims_json` (`measuredClaims`).  The
   drawing is the same with one deleted.  `tests/claim.rs`'s
   `a_claim_over_measurements_is_judged_where_the_drawing_solved` is the gate.
+- **A claim over a set of faces is an `every` no face asks** (#993, [0.320]).  `claim every b in
+  S.faces: COND` is a value claim's text (`ValueClaim::over_faces`; the notation passes it on where
+  the range ends in `.faces`, and lowers `every q in a: q in b` as before).  The walk sets it aside
+  (`Aside::claims`) until every set of faces is made, then reads it as a set's condition is, with no
+  bound face (`Walk::claim_faces`), so what is wrong with it is said in the same words and a solid whose
+  faces are not named yet is waited for.  What is kept is the one `EveryRead`
+  (`Expansion::face_claims`), never judged where the drawing is seeded: `program::judge_faces` reads
+  its solids at the solved pose and goes over every face, by the rule a set's own `every` is decided
+  by (`EveryRead::each`, `MeasuredRead::decide`).  **It chooses nothing**: no E080 of it, no W116, no
+  W120.  Refuted, it names the first face, counts the rest, and says each measurement the condition
+  makes of that face, one it has none of included; over no face it holds, said
+  (`report::face_claim_text`, `face_claims_json`, `faceClaims`).  Gate: `tests/faces_claimed.rs`.
 - **A block's count may measure the solved drawing** (#1056, [0.289]).  `repeat ceil(length(rafter)
   / 7in) as i`, and a `cycle`'s or a `ring`'s count, is no number where the walk stands: the walk
   records the block (`flatten::Counted`: its arithmetic, the numbers it reads and the scopes its

@@ -1376,3 +1376,61 @@ integers. Detecting the bracket, checking local chart regularity,
 continuing with floating-point Newton steps, and classifying global
 coverage remain numerical. A successful local solve still needs wire
 and solid validation.
+
+### Self-crossings of one face
+
+[Pleat.lean](Pleat.lean) counts the folds between two exposed visits to
+one face from the sign of θ. [Pleat.md](Pleat.md) describes the search in
+`src/swept/degree/pleat.rs`.
+
+### Contacts beside the traced ones
+
+[ContactLeaves.lean](ContactLeaves.lean) accompanies
+`src/swept/degree/leaves.rs`. A grid of section lines can pass over a
+narrow contact, such as one along the stroke of a letter. A contact
+leaves its face where the speed through the face vanishes along one of
+the face's edges, so those zeros are searched for too, and traced from.
+
+* `missed`: how deep a contact between two sampled stations can be.
+* `between`: the predicted time of a zero stays in its cell.
+* `covered`: a point deep enough in the source at another pose is buried.
+* `unseen`, `shown`: a line that balances can still have missed two
+  sheets. One sent through sheets that are known has to show them.
+
+[Swallowtail.lean](Swallowtail.lean) accompanies
+`src/swept/degree/swallowtail.rs`: a moving vertex that runs under another
+visit of one of its own edges, between sheets no line can tell apart.
+
+* `mirror`, `pinch`: two visits to one place are mirror images about the
+  pinch, where the third arc of the corner ends.
+* `cover`, `third`, `thread`: which side the cover is on, that one edge
+  meets itself, and how the crossing is continued past equal normals.
+* `through`, `sectors`, `touch`: a face's contact with the edge runs on
+  through the pinch, and what the edge sweeps on the two sides of it touches
+  there only. `src/swept/degree/turned.rs` parts the contact at that point.
+
+Whether a vertex's path shows between two such corners is proved with an
+empty ball, as in [ExposureBall.lean](ExposureBall.lean).
+
+### From trims to a shell
+
+[ShellFit.lean](ShellFit.lean) accompanies `src/swept/shell/`. Run
+`lean -DwarningAsError=true ShellFit.lean`.
+
+A region of the envelope is fitted as one spline over a chart, and each
+stretch of trim as one spline in space and in the charts of the two faces
+it separates.
+
+* `graph`: over a direction in which the contact equation only grows, a
+  region has at most one point per ray.
+* `divide`, `bridge`, `part`: cutting a ring, joining a hole to it and
+  parting an edge at a station keep every edge used once each way.
+* `blend`, `step`, `twist`: a sheet run on past its bounds is the same
+  polynomial, a small Newton step needs no second evaluation, and the
+  penalty on twist leaves translated curves alone.
+* `corners`, `shadow`, `direction`: the best direction to see a set of
+  gradients from is that of the point of their hull nearest the origin.
+* `budget`, `round`: how the fit, the shared edge and the rounding of the
+  written poles add up.
+
+The bounds are hypotheses. The code measures the misses at samples.

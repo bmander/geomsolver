@@ -46,8 +46,12 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   another at an offset, and a drag's `Part` is the same walk.  **The document's file is its source**
   (#6; `web/src/app/files.ts`): Save writes `view.source` as `sketch.sv` (a draft as typed, a
   project's file under its name), Open reads a `.sv`, and the JSON of a sketch — which holds no
-  comment, component or curve family — is only imported, never written by the app.  `io::dumps` is
-  still what the Rust tests and the benchmarks compare against.
+  comment, component or curve family — is only imported, never written by the app: one relating
+  something to a curve is refused saying the file never held it (`io::ref_from_json`).  **The JSON
+  writer is the tests'** (`io::dumps`, FFI `gcs_sketch_to_json`, `web/src/test/saved.ts`), and kept
+  for being independent of the printer: two sketches compared by their source both go through it, and
+  a field it dropped would be missed in neither.  No module of the page reaches it
+  (`the app writes no JSON of a sketch`).
   - **The walk's answer is a `Renumbering`**: each source entity to the one it became, each
     stated constraint to its copy, and what was made in the order it was made.  `rebuild` (a
     sketch of its own: the source's unit, presentation and root choices) and `graft_onto` (added

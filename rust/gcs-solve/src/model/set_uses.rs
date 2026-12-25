@@ -3,7 +3,7 @@
 //! and grafted; no unknown and no row of the drawing, only which rows are the set's — what
 //! `set_trace` reads the set by.
 
-use super::{EntRef, Sketch};
+use super::{EntRef, Owner, Sketch};
 use crate::constraints::Constraint;
 
 /// One use of a set at a point.
@@ -33,6 +33,19 @@ impl SetUse {
     /// The use's rows on the drawing, or `None` where one is gone.
     pub fn stated<'s>(&self, sk: &'s Sketch) -> Option<Vec<&'s Constraint>> {
         self.rows.iter().map(|&id| sk.constraint(id)).collect()
+    }
+
+    /// Whether what `of` derives rows from is of the body's own making: an arc's ends on its circle,
+    /// an axis of unit length and its place on it.  A point's hidden place in space is no row of the
+    /// set's: it goes where the point's own numbers put it.
+    pub fn owns(&self, of: Owner) -> bool {
+        let made = |e: EntRef| self.made.contains(&e);
+        match of {
+            Owner::Axis(a) => made(EntRef::axis(a as usize)),
+            Owner::Arc(a) => made(EntRef::arc(a as usize)),
+            Owner::Frame(_) | Owner::Normal(_) | Owner::Round(_) | Owner::Lift(_)
+            | Owner::Twin(..) | Owner::Developed(_) => false,
+        }
     }
 }
 

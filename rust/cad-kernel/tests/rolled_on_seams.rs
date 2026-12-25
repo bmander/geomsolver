@@ -160,6 +160,40 @@ fn a_closed_convex_rim_rolled_over_a_hole_in_its_side_is_the_rim_rounded_and_the
     }
 }
 
+/// **So is one between two faces alone, crossing no seam** (#948): a drum's rim over a bore through its
+/// top, a blind one and a slot, each short of the rim and under the ball, once refused for want of the
+/// top there. And with a post standing in the bore clear of the ball, what the round takes is the same.
+/// Refused: a boss where the ball touches the top, the bore with its lip rounded, and a bore in the
+/// drum's side, whose wall goes round.
+#[test]
+fn a_drums_rim_rolled_over_a_hole_in_its_top_is_the_rim_rounded_and_then_bored() {
+    use cad_kernel::build::disc;
+    let rod = |x: f64,r: f64,from: f64,to: f64| prism(&disc([x,0.,from],[0.,0.,1.],r),0.,to-from).unwrap();
+    let cut = |s: &Brep,by: &Brep| combined(s,by,Op::Cut,0.).unwrap();
+    let joined = |s: &Brep,by: &Brep| combined(s,by,Op::Union,0.).unwrap();
+    let rolled = |s: &Brep| cad_kernel::roll(s,[-30.,0.,20.],3.,tolerance(s.size()));
+    let drum = named(rod(0.,30.,0.,20.));
+    let round = cut(&drum,&rolled(&drum).unwrap().piece);
+    let bore = rod(24.5,4.,-1.,21.);
+    for (what,hole) in [("bore",bore.clone()),("blind",rod(24.5,4.,12.,21.)),("slot",block([22.,-4.,10.],[28.5,4.,21.]).unwrap())] {
+        let bored = named(cut(&drum,&hole));
+        let rounded = cut(&bored,&rolled(&bored).unwrap_or_else(|e| panic!("{what}: {e}")).piece);
+        rounded.check(1e-6).unwrap();
+        let (got,want) = (volume(&rounded),volume(&cut(&round,&hole)));
+        assert!((got-want).abs() < 1e-9*want,"{what}: rounded over it {got}, bored after {want}");
+    }
+    let bored = named(cut(&drum,&bore));
+    let took = |s: &Brep| volume(s)-volume(&cut(s,&rolled(s).unwrap().piece));
+    let posted = named(joined(&bored,&rod(24.5,2.,0.,25.)));
+    assert!((took(&posted)-took(&bored)).abs() < 1e-6*took(&bored));
+    let lip = cad_kernel::roll(&bored,[20.5,0.,20.],0.4,tolerance(bored.size())).unwrap();
+    let side = prism(&disc([0.,0.,15.],[1.,0.,0.],3.),0.,40.).unwrap();
+    for (what,body) in [("boss",joined(&drum,&rod(24.5,4.,10.,25.))),("lip",cut(&bored,&lip.piece)),("side",cut(&drum,&side))] {
+        let refused = rolled(&named(body)).err().unwrap_or_else(|| panic!("the {what} is rolled over")).to_string();
+        assert!(refused.contains("can hold"),"{what}: {refused}");
+    }
+}
+
 /// A pocket of the slanted block's shape in a plate, its floor's crease rolled from y = 0 round to
 /// y = 0: as much filled as the block's rim took (its floor is the block's bottom rim).
 #[test]
