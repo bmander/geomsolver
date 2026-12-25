@@ -20,7 +20,7 @@ use crate::tolerant::Tol;
 mod overrun;
 mod past;
 mod smooth;
-pub use smooth::{rolls_cut,rolls_on};
+pub use smooth::{rolls_cut,rolls_on,rolls_over};
 pub(crate) use smooth::{roll_whole,whole_key};
 
 const TAU: f64 = std::f64::consts::TAU;
@@ -515,7 +515,12 @@ const TURNED: f64 = 10.*std::f64::consts::PI/180.;
 /// touches all three faces. Any other run is `roll_across`'s.
 fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     let pivots = Pivots::default();
-    let first = roll_part(b,at,r,tol,&[],false,Some(&pivots))?;
+    // (a crease closing on one face, its ball running off it across a seam the crease does not cross:
+    // what the run's own construction refuses for want of the face is walked over the faces there, #948)
+    let first = match roll_part(b,at,r,tol,&[],false,Some(&pivots)) {
+        Err(why) if !why.about.is_empty() => return smooth::round_ring(b,at,r,tol).and_then(Result::ok).ok_or(why),
+        first => first?,
+    };
     if first.trims.is_empty() { return Ok(first) }
     let m = meeting(b,at,tol)?;
     // each run: what it rolled and its two sides, by their faces

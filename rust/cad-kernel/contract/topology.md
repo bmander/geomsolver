@@ -141,6 +141,19 @@ an edge and an edge onto an edge within `ON_CURVE` tolerances, a point onto a me
 `on_meeting`, a flat root onto a crossing within `FLAT`, a sliver into its edge — applied once, in
 that order.
 
+## An edge another curve was merged into is measured against its faces' own pcurves
+
+**Gate:** `swept_general::one_arm_of_a_tilted_star_is_cut_its_merged_edges_measured`.
+
+An edge stands off the faces of a curve merged into it by as far as that curve stood from it, past
+the tolerance where the two part by more (`merged`). That is read curve against curve, and `check`
+reads the edge against the pcurve, which ends at the vertex's foot. So once the faces are laid each
+such edge is measured on them (`Editor::measure_merged`, by `standing`, as every tolerance is). **A
+measure is taken only past the tolerance, and up to the merged curve's gap (the tolerance, where the
+gap is less) and one tolerance more, the vertex's**: a pcurve farther off is wrong, and `check`
+refuses it. (Beside a corner of a tilted star's sweep the gap read
+1.6100163e-7 and the pcurve 3.4e-13 more, past what `check` allows for rounding.)
+
 ## Two faces' surfaces within ON_CURVE tolerances of each other over what both faces' boxes hold are one surface
 
 **Gate:** `brep_coincident::a_pad_leaning_a_hair_off_a_plate_is_united_with_it`,
