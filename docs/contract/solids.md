@@ -356,6 +356,16 @@ placement carries inside the blank; CLI test readers zero the offset.
   never refined and was dropped, the whole face with it.  `tests/seated_ball.rs` is the gate: a
   solved radius flipped builds the solid of the positive radius, and a ball seated in another
   frame (finding 19 of `shaft_drive`'s README, a bearing's balls) meshes whole.
+  **A profile's corners are the drawing's points** (`solid/cad.rs`'s `arc_through`, #63): an edge
+  and the next share a point, and the solve holds an arc to it within a tolerance the whole
+  drawing's size sets, where a kernel closes the corner to one the profile's sets, so a small part
+  of a large drawing was refused, "loop 0 does not close", for a miss of 1.1e-8 mm.  A line and a
+  fitted curve end at their points as drawn; an arc that misses one of its own by more than a
+  quarter of the kernel's tolerance is written as the circle through both, its centre the nearest
+  such to the solved one's.  One within that is written as solved, to the last digit, and one out
+  by more than a solved drawing's may be (`solve::SOLVED` of its extent) is written as solved too,
+  the kernel's to refuse.  Gates: `revolve::a_small_turned_part_of_a_large_drawing_closes_at_its_arcs`
+  and, slow, `benchy::the_chimney_is_built_alone_out_of_the_boat`.
   `tests/solid.rs` is the gate and checks against **arithmetic, not a second kernel**: a block is
   `w·h·d`, a bore takes exactly its faceted polygon, a flush bore and one drilled past are one
   solid, a boss's shared face counts once, a revolution is Pappus.  `tests/solid_lang.rs` holds
