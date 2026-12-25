@@ -283,7 +283,7 @@ export function insertControl(v: SketchView, curve: Spline, x: number, y: number
   const made = curve.insertControl(curve.closest(x, y).t);
   if (!made) {
     v.dropUndo();
-    v.onStatus('no room for another control point there');
+    v.onStatus('no control point can be added there');
     return;
   }
   v.selected = [made];

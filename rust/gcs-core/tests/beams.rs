@@ -9,7 +9,7 @@ use gcs_core::model::{Applied, Output, SectionProp};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::syntax::{parse, StmtKind};
 
-use crate::analysis_corpus::{read as read_case, Reading, CASES};
+use crate::analysis_corpus::{double_cross, read as read_case, Reading, CASES};
 
 /// Each requirement's answer under each scenario of `e`, in the order written:
 /// `(scenario, output, count, answer)`.
@@ -28,14 +28,15 @@ fn answers(e: &Elaborated) -> Vec<(String, Output, Option<u32>, Option<Result<f6
 /// corpus reads it (`Case::answers`), and keeps every claim it states: to rounding where the
 /// cubic is the beam's exact deflection — a load at a joint, a load spread evenly, the stress
 /// they give, a mass — and within 1e-5 where it approximates, a mode and a buckling load, the
-/// member cut into `beams::PIECES` between its joints.
+/// member cut into `beams::PIECES` between its joints.  NAFEMS FV2 is published as beams that do
+/// not stretch: its claims are kept here, and its frequencies held to its frame's own below.
 #[test]
 fn every_frame_case_answers_its_reference() {
     for case in CASES.iter().filter(|c| c.reading == Reading::Frame) {
         let e = read_case(case);
         let want = (case.answers)(case, &e);
         let got = answers(&e);
-        for (scenario, output, count, answer) in &got {
+        for (scenario, output, count, answer) in got.iter().filter(|_| case.name != "nafems_fv2") {
             let v = answer.clone().expect("about a frame").unwrap_or_else(|m| {
                 panic!("{}: `{scenario}` {output:?} has no answer: {m}", case.name)
             });
@@ -54,6 +55,32 @@ fn every_frame_case_answers_its_reference() {
             }
             assert!(read.words.is_empty(), "{}: {:?}", case.name, read.words);
         }
+    }
+}
+
+/// **NAFEMS FV2's double cross answers its frame's own sixteen frequencies**, seven alike twice over
+/// and none of a ring missed: eight members at one joint, their far ends pinned, their lines held
+/// across their plane.  Each is over the exact one (`closed::double_cross`: the arms stretch, and
+/// where the middle moves the frequency is under the rest of its ring), as a consistent mass's is,
+/// by no more than the cubic's own error at the arm's `PIECES`: `(βh)⁴ / 1440` of the frequency.
+#[test]
+fn the_double_cross_answers_its_frames_own_frequencies() {
+    let case = CASES.iter().find(|c| c.name == "nafems_fv2").unwrap();
+    let e = read_case(case);
+    let exact = double_cross(case, &e);
+    let got: Vec<f64> = answers(&e).into_iter().step_by(2)
+        .map(|(_, output, _, a)| {
+            assert_eq!(output, Output::Mode);
+            a.expect("about a frame").expect("an answer")
+        }).collect();
+    assert_eq!(got.len(), 16);
+    // βL of a frequency, from the first's, π
+    let pieces = |f: f64| std::f64::consts::PI * (f / exact[0]).sqrt() / beams::PIECES as f64;
+    for (k, (&v, &f)) in got.iter().zip(&exact).enumerate() {
+        let over = (v - f) / f;
+        let cubic = pieces(f).powi(4) / 1440.0;
+        assert!(over > -1e-9 && over < 1.05 * cubic, "mode {}: {v} over {f} by {over}, {cubic}",
+                k + 1);
     }
 }
 
