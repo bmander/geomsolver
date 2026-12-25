@@ -138,6 +138,31 @@ impl SpatialField {
         }
     }
 
+    /// `value(p)` where it is between `lo` and `hi`, and elsewhere a number on its side of them, no
+    /// farther past than it is: a Boolean's second operand asked only for what the first leaves
+    /// open, and a region's terms (`RegionField::value_under`) no further than settles them.  A
+    /// round cut from a body is searched for only where it may be nearer than the body's own
+    /// boundary.
+    pub fn within(&self,p: [f64;3],lo: f64,hi: f64) -> f64 {
+        match self.node.as_ref() {
+            Node::Revolved(_) | Node::Extruded(_) | Node::Built(_) => self.value(p),
+            Node::Region(source) => source.value_under(p,hi),
+            Node::Transformed {source,pose} => source.within(pose.inverse_point_mid(p),lo,hi),
+            Node::Union(a,b) => {
+                let x = a.within(p,lo,hi);
+                if x <= lo { x } else { x.min(b.within(p,lo,hi.min(x))) }
+            }
+            Node::Intersection(a,b) => {
+                let x = a.within(p,lo,hi);
+                if x >= hi { x } else { x.max(b.within(p,lo.max(x),hi)) }
+            }
+            Node::Difference(a,b) => {
+                let x = a.within(p,lo,hi);
+                if x >= hi { x } else { x.max(-b.within(p,-hi,-lo.max(x))) }
+            }
+        }
+    }
+
     /// A number with `value(p)`'s sign, a region's terms read no further than settles it
     /// (`RegionField::sign`).
     pub fn sign(&self,p: [f64;3]) -> f64 {
@@ -206,7 +231,7 @@ impl SpatialField {
         let key = super::memo::bits([resolution.finest,resolution.coarsest,resolution.tolerance]);
         let adf = adfs.entry(key).or_insert_with(|| Adf::new(root,resolution));
         Some(adf.read(p,&mut |q| {
-            let v = self.value(q);
+            let v = self.within(q,-reach,reach);
             if v.is_nan() { v } else { v.clamp(-reach,reach) }
         }))
     }
