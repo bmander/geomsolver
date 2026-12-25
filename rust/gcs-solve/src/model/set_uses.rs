@@ -9,8 +9,11 @@ use crate::constraints::Constraint;
 /// One use of a set at a point.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetUse {
-    /// The set, as the use wrote it.
+    /// The set: its name in the document wherever the use stands (`u.ball`, `boundary(k)`), or what
+    /// the use wrote where it has none.
     pub set: String,
+    /// Whether it has none: a set written in place, or made in a block's copy.
+    pub unnamed: bool,
     /// The point it is used at.
     pub point: u32,
     /// The constraints its body stated of that point, by id, in the order written: its equations,
@@ -34,4 +37,4 @@ impl SetUse {
 }
 
 // Object file schema.
-crate::record!(SetUse { set, point, rows, turns, made, unread });
+crate::record!(SetUse { set, unnamed, point, rows, turns, made, unread });
