@@ -510,45 +510,58 @@ fn place(e: &Elaborated, n: &str) -> [f64; 3] {
 }
 
 /// **A point carried by a frame the drawing moves** (#398 F) stands where the closed form's pose
-/// puts it: one on the coupler, and one drawn on the ground, taken with the coupler from where the
-/// drawing stands; round the whole turn, its Jacobian held to differences.  Followed, it stays, and
-/// nothing it is written over is drawn or declared.
+/// puts it, round the whole turn, its Jacobian held to differences; and nothing it is written over is
+/// drawn or declared.  Followed, one the coupler holds is set aside (`follow::Still`): the same to
+/// the bit at every station, which marches the linkage at none.
 #[test]
 fn a_point_a_coupler_carries_is_where_its_pose_puts_it() {
     let at = [0, 40, 90, 200, 330, 360];
     let src: String = at.iter()
-        .map(|t| format!("m{t} := m at(under: coupler.axes) {t}deg\n\
-                          d{t} := d at(under: coupler.axes) {t}deg\n")).collect();
+        .map(|t| format!("m{t} := m at(under: coupler.axes) {t}deg\n")).collect();
     let mut e = solved(&four_bar(&src));
     for t in at {
-        let near = |n: &str, want: [f64; 3]| {
-            let got = place(&e, &format!("{n}{t}"));
-            assert!(gcs_core::space::distance(got, want) < 1e-8, "{n} at {t}: {got:?} {want:?}");
-        };
-        near("m", midpoint(t as f64));
-        near("d", borne([G, 0.0], t as f64));
+        let (got, want) = (place(&e, &format!("m{t}")), midpoint(t as f64));
+        assert!(gcs_core::space::distance(got, want) < 1e-8, "at {t}: {got:?} {want:?}");
     }
     crate::common::fd_jacobian(&e.sketch, 1e-5);
     // one trace a point carried, however many instants it is read at
-    assert_eq!(e.sketch.traced.len(), 2);
+    assert_eq!(e.sketch.traced.len(), 1);
     let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
     assert_eq!(d.dof, 0);
     // none of it is drawn
     let owned = e.sketch.carried_owned();
-    assert_eq!(owned.len(), 2 * 3 + 2 * at.len());
+    assert_eq!(owned.len(), 3 + at.len());
     let drawn = gcs_core::overview::scene3d(&e.sketch, 1.0);
     assert!(!drawn.iter().any(|it| it.of.is_some_and(|x| owned.contains(&x)
         || x.kind == EntKind::Traced)));
-    // the coupler holds `m`, so where it carries it to is the same from wherever the drawing stands
     let f = gcs_core::follow::followed(&e.sketch, "t");
     let f = f.as_ref().as_ref().expect("followed");
     assert!(f.singular.is_none() && f.reached() == 360.0);
     let m90 = e.map.ent_named("m90").unwrap().i();
     let mut sk = e.sketch.clone();
-    for s in f.stations.iter().step_by(9) {
+    for s in &f.stations {
         sk.set_x(&s.x);
-        assert!(gcs_core::space::distance(sk.lifted(m90), midpoint(90.0)) < 1e-7, "at {}", s.at);
+        assert_eq!(sk.lifted(m90), e.sketch.lifted(m90), "at {}", s.at);
     }
+}
+
+/// **A point the frame does not hold is carried from where the drawing stands**: the ground's `d`,
+/// taken with the coupler from there, stands elsewhere at each station, so its contact reads the
+/// parameter (`Still::strayed`) and is solved with the march.
+#[test]
+fn a_ground_point_a_coupler_carries_goes_from_where_the_drawing_stands() {
+    let e = solved(&four_bar("n := d at(under: coupler.axes) 90deg\n"));
+    let n = e.map.ent_named("n").unwrap().i();
+    let want = borne([G, 0.0], 90.0);
+    assert!(gcs_core::space::distance(e.sketch.lifted(n), want) < 1e-8);
+    let f = gcs_core::follow::followed(&e.sketch, "t");
+    let f = f.as_ref().as_ref().expect("followed");
+    assert!(f.singular.is_none() && f.reached() == 360.0);
+    // standing at the instant itself, it is carried nowhere
+    let mut sk = e.sketch.clone();
+    f.put(&mut sk, 90.0).unwrap();
+    let there = sk.lifted(n);
+    assert!(gcs_core::space::distance(there, [G, 0.0, 0.0]) < 1e-7, "{there:?}");
 }
 
 /// **In the view it is drawn in, a carried point is its two numbers there**, as one a joint

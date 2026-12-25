@@ -345,6 +345,15 @@ where a rule came from.
     neither spends the numbers a curve reads (`tape::MAX_VARS`) nor leaves the body no square
     system.  A row that says again what the kept ones say is kept, and the body refused.
     `tests/followed_frames.rs`'s `what_hangs_on_a_traced_point_is_no_part_of_its_trace`.
+  - **A point carried to an instant is no part of a march** ([0.335], `Still::carried`): `y := m
+    at(under: f) τ` is held to the trace of a point `f` holds, so while that point stands still in
+    `f` its contact is the same at every instant, and is set aside like any still block: `y` keeps
+    its numbers to the bit.  Each station judges it (`Still::strayed`, to the solve's own reach): a
+    point that moves in the frame, as a ground point does in a coupler's, puts its contact among
+    the readers and the march is made again — carried then from where each station stands, right and
+    slow, since each solves a contact that marches the linkage itself.
+    `tests/followed_frames.rs`'s `a_point_a_coupler_carries_is_where_its_pose_puts_it` and
+    `a_ground_point_a_coupler_carries_goes_from_where_the_drawing_stands`.
   - **One solve** (the issue's order question, decided): the locus is anchored where the drawing
     stands, at the instant `t` is held (`Sketch::curve_home`), its pose the drawing's own, so a
     solve holding a relation to the trace solves the drawing there and the trace from there
