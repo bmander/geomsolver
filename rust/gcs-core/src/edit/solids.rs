@@ -317,6 +317,39 @@ fn turn_edit(e: &Elaborated, prog: &Program, solid: usize, angle: &str) -> Resul
     })
 }
 
+/// Rewrite one end of revolution `solid`, `from:` or `to:`, the other kept as it is written (#162
+/// F6): a turn that starts off its face, which no one number says.  `angle` is the text written, a
+/// number in degrees from the face, positive right-handed about the axis.
+pub fn set_turn_end(e: &Elaborated, prog: &Program, solid: usize, end: crate::model::End,
+                    angle: &str) -> Edit {
+    use crate::model::End;
+    let angle = angle.trim();
+    let text = angle.parse::<f64>().map_or_else(|_| angle.to_string(), num);
+    let moved_end = resweep(e, prog, solid, |was| {
+        let syntax::Sweep::Revolve { axis, from, to } = was else {
+            return Err("that solid is not turned about anything".into());
+        };
+        let moved = Some(syntax::Arg::Dim { text: text.clone(), span: Span::default() });
+        let (from, to) = match end {
+            End::From => (moved, to.clone()),
+            End::To => (from.clone(), moved),
+        };
+        Ok(syntax::Sweep::Revolve { axis: axis.clone(), from, to })
+    });
+    // two ends off the face say an interval the elaborator reads either way round: an end moved
+    // past the other is refused here, as one from the face is there
+    Edit::refused_or(prog, moved_end.and_then(|edit| {
+        let (mut next, _) = syntax::parse(&edit.text);
+        crate::modules::relink(&mut next, prog);
+        let sk = crate::program::elaborate(&next).sketch;
+        match crate::solid::defined::turned(&sk, solid) {
+            Some(t) if !(t.ends[0] < t.ends[1]) => Err("a turn runs `from:` the lesser roll `to:` \
+                the greater: that end would be on the other or past it".into()),
+            _ => Ok(edit),
+        }
+    }))
+}
+
 /// Which way revolution `solid` turns now: what its ends came to where they were evaluated
 /// (#747), never their text — the elaborated solid's sense.  Where the ABI has handed the sketch to
 /// a handle of its own, the program is elaborated again rather than that handle read: a drag's
