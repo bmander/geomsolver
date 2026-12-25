@@ -15,6 +15,7 @@
  * column.
  */
 import type { Level, Pictured, ScenarioMark } from './scenario.js';
+import { ClaimJudge, type SolidClaim } from './claims.js';
 import { Constraint } from './constraints.js';
 import { Kind, KINDS, Primitive, Sketch, fromWire } from './model.js';
 import type { SweepEnd, Way } from './model.js';
@@ -293,6 +294,18 @@ export class Document {
    *  again after each solve; empty for a document with no scenario. */
   scenarios(): Scenario[] {
     return takeJson<Scenario[]>(core().gcs_elab_scenarios_json(this.h, this.sketch.handle)) ?? [];
+  }
+
+  /** **The claims that read the drawing's solids**, judged or not: those about solids, then those
+   *  over a set of faces. */
+  claims(): SolidClaim[] {
+    return takeJson<SolidClaim[]>(core().gcs_elab_claims_json(this.h, this.sketch.handle)) ?? [];
+  }
+
+  /** Judge those claims a step at a time, at the pose the sketch stands in now: a copy, so the
+   *  document may change or go meanwhile. */
+  judgeClaims(): ClaimJudge {
+    return ClaimJudge.create(this.h, this.sketch.handle);
   }
 
   /** **What every load scenario says, and how the drawing moves under scenario `drawn`** — its

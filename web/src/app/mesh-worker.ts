@@ -17,7 +17,7 @@
  * Another checks the solids shown for shared material when a person asks (an `interference` job,
  * `interference.ts`): a solid built or a pair measured at a time (`InterferenceCheck`), saying
  * where it stands and what it has found so far. */
-import { ClaimJudge, solidClaims } from '../core/claims.js';
+import type { ClaimJudge } from '../core/claims.js';
 import { InterferenceCheck } from '../core/interference.js';
 import { objects } from '../core/mesh.js';
 import { install, receive } from '../core/modules.js';
@@ -163,7 +163,7 @@ async function judge(job: Extract<ClaimJob, { kind: 'claims' }>): Promise<void> 
   try {
     doc = Document.read(job.text);
     doc.sketch.setX(job.x);
-    const why = unpairedClaims(job.claims, solidClaims(doc.sketch));
+    const why = unpairedClaims(job.claims, doc.claims());
     if (why) throw new Error(why);
   } catch (e) {
     scope.postMessage({ id: job.id, error: String(e) });
@@ -171,7 +171,7 @@ async function judge(job: Extract<ClaimJob, { kind: 'claims' }>): Promise<void> 
   }
   let judge: ClaimJudge | null = null;
   try {
-    judge = ClaimJudge.create(doc.sketch);
+    judge = doc.judgeClaims();
     let shown = -Infinity, claim = -1;
     for (;;) {
       const progress = judge.progress();

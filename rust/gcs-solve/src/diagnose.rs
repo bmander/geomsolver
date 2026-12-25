@@ -75,7 +75,7 @@ pub use parts::rank_by_parts;
 pub use surplus::{surplus, Beside};
 pub use crate::solid::on_face::FaceVerdict;
 pub use solid_claims::{
-    at_samples, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
+    at_samples, current_pose, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
 };
 

@@ -33,6 +33,8 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+mod judging;
+pub use judging::{stated_json, ClaimsJudge};
 pub use at_solve::{judge_faces, FacesJudged};
 mod laid;
 mod counted;

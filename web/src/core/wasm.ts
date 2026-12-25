@@ -262,8 +262,8 @@ export interface Abi {
   gcs_sketch_refuse_object(h: number, idx: number, ptr: number, len: number): number;
   gcs_sketch_object_states(h: number): number;
   gcs_exact_builder_free(b: number): void;
-  gcs_sketch_solid_claims_json(h: number): number;
-  gcs_claim_judge_new(h: number): number;
+  gcs_elab_claims_json(h: number, s: number): number;
+  gcs_claim_judge_new(h: number, s: number): number;
   gcs_claim_judge_step(j: number): number;
   gcs_claim_judge_progress(j: number): number;
   gcs_claim_judge_verdicts_json(j: number): number;
