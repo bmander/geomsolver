@@ -25,6 +25,19 @@ The analytic snapshots are made of parts too (`GeneratedEnvelope::new`, `Trimmed
 `BoundaryVertex::new`, `JunctionVertex::new`, `SpatialEdge::new`, `SpatialFaceBoundary::new`).
 `tests/swept_faces.rs` is the gate.
 
+A prism's sheet under a motion in its section's plane (`swept::extruded`, a rack's) is cut and
+named the same way, by the side of the prism each stretch is a section of (`cutter::side_tag`; the
+prism read off a B-rep names each side by its face, `Cutter::sided`) (#904 C9): it was one face with
+no name, so `body.indexed[0].left` answered to nothing. A body built as **one sector turned round** is
+named as one built whole: each copy's cut faces under the placement that stands there
+(`Sector::keys`, `pattern::Built::rename`), where every copy had carried the sector's own
+placement, one tooth space's name on all of them. A copy's spline edges are cut
+to their stretch as its sheets are (`pattern::pattern`), an edge between two of a sheet's faces
+being drawn along the whole of the cutter's. A planar sweep's envelope and a planar
+subtraction's region are one surface over every side of the cutter: their faces are named by the
+cut alone, and what names one of the cutter's faces there is told which cannot be read
+(`BodyFaces::unnamed_over`). Gate: `rounds_on_swept.rs`, and the kernel's `swept_named.rs`.
+
 **A frame's joint is its motion** (#383 stage 3, [frames plan](../frames-plan.md)): a frame's
 `axis`, `ratio` and `advance` are minted where a reference names them (`Expansion::joints`, read in
 `program::entities` by `Sketch::mint_joint`: an `AxisE`, its direction seeded along z then by
@@ -3403,8 +3416,13 @@ apart and join the other way, so a piece stands in other company at one turn tha
 piece whose life ends beyond the reach has no wall there (`Folding::Gone`), one whose life ends within
 it is refused. **A piece is near the reach where any point of it is** (`Smooth::reaching`), read no
 farther apart than half the margin read past the reach: a corner of a stretch within the ring
-between two points read ended its walls open in the blank. Gates:
-`swept_smooth::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
+between two points read ended its walls open in the blank. **A curve's point lost from where it
+stood is sought from its neighbour** (`Smooth::threaded`): the seven points a contact curve is held
+by are each sought from where the station had them, then by a walk from the curve's end, then from
+the nearest of them found; only a curve no way runs along is refused (a worm offset 29 mm, one
+point of seven lost at an instant between two stations). Gates:
+`swept_smooth::a_contact_curve_is_followed_at_any_instant_between_two_stations`,
+`…::a_root_goes_over_a_vertex_of_the_tool_onto_its_groups_next_edge`,
 `…::a_piece_is_followed_through_the_instant_its_root_is_on_a_vertex`,
 `…::a_piece_with_any_point_within_the_reach_is_read_as_reaching_it`, and whole, against the
 definition, `…::spiroids_off_the_nominal_are_hobbed_as_they_are_defined` (slow tier).
@@ -5999,7 +6017,10 @@ B-rep** (`Subtraction::read`, `Prismatic::along`): the plane is square to the fi
 faces' normals the motion keeps at five rolls (P1), and every face is a cap (a plane square to it),
 a side (a plane or a cylinder along it) or a leaning side (a plane, or a cone about a line along
 it), the sides across any one height leaning alike — by one draft, or none (Q1, refused naming the
-face and a point of it: a slanted cut, a side of a prism lying across the plane, a torus).  Its
+face and a point of it: a slanted cut, a side of a prism lying across the plane, a torus).  The
+plane is read about the tool's own middle, never the world's origin (#668): the region's tolerances
+are taken from how far the section reaches from it, so a cut is one cut wherever it stands
+(`swept_dispatch::a_racks_region_is_the_same_wherever_the_gear_stands`).  Its
 section at a height is the face the B-rep, cut there by a half-space (`build::kept`), leaves on the
 plane, read from the slab's side of a cap at a cap's own height; each loop's lines and arcs walked
 with the material on the left from the step on the tool's first face (each face told apart by its
@@ -6102,7 +6123,9 @@ of one placement about one axis (`solid::sector::indexing`), from a blank alike 
 built as one sector (`brep::sweep::sector`): its side runs midway across the gaps
 between neighbours' contacts (`sector::Boundary`, sliced by spheres about the blank's centres or
 planes square to the axis — a spiral tooth space turns most of a pitch, so no flat half-plane
-clears it), is read back against gaps and field, and with its pitch turn splits the blank (remade
+clears it; a contact on the border of two slices is read in both, so that a body gives the same side
+wherever it stands, #668: the kernel's `swept_sector::contacts_on_the_borders_of_slices_are_read_wherever_the_body_stands`),
+is read back against gaps and field, and with its pitch turn splits the blank (remade
 about the axis). Its material is turned and sewn (`brep::pattern`, no
 face intersected); a ring's pieces are moved into one period and split at the seam so rings close
 on an iso line. A failed premise builds whole and says why. Faces and volume are the whole

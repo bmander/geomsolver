@@ -393,7 +393,20 @@ came from.
   E040.  A side the parser could not know the kind of (a reference) that names a curve declared
   before the round is E040 once, at the round, naming it (`program::names`, #948), and nothing
   of the round made or stated — its `re.p2` named nothing an arc has, said at 1:1, and each row
-  over an arc never built followed.  `Sketch::rounds` (`model::Round`) carries each, and `model::overruns` says after a solve,
+  over an arc never built followed.
+  **A corner nothing seeded turns the way its sides meet in the solved figure** ([0.333], #904
+  B14).  A round whose turn was read off a point still where `scatter` minted it — its corner, or
+  the far end of a side — is `SourceMap::loose`.  Once the document is elaborated,
+  `rounds::placed` solves the figure without its rounds (each side's end coincident with its
+  corner; no row over a round's arc, radius or touching points; of the rest only what the loose
+  corners reach)
+  and compares each loose round's turn there.  One turning otherwise has the document elaborated
+  again, once, those corners started where that solve put them (`elaborate`'s `corners`, a seed
+  and never held).  Where none does, or the figure does not settle, the seeds stand: a drawing
+  whose turns were right is the drawing it was, to the bit.  Rows that measure a round itself (a
+  span to its arc's middle, `star_handle.sv`) are not the figure's without it, so a corner only
+  they place keeps its hint.
+  `Sketch::rounds` (`model::Round`) carries each, and `model::overruns` says after a solve,
   in `Diagnosis::warnings`, a round past its line's end (with the radius that fits) and two
   overlapping on one line.  `render_flat` refuses it.  `tests/corner_rounds.rs` is the gate: the
   slot's pocket to `rounds/slot.sv`'s longhand to 1e-9 in volume, drafted and with its solid
@@ -404,6 +417,15 @@ came from.
   whose two sides name the one corner `next.tip` and `tip` — and a side with one rounded end
   records the other beside the name
   (`corner_rounds::a_solve_written_back_keeps_the_corners_named`).
+- **Two arcs tangent at the corner they meet at** (#952, [0.337]): `a -> tangent b` states
+  `TangentCirclesAt` at the corner, the relation `a tangent(at: p) b` states at any point both
+  hold (#962).  `constraints::tangency_at` names the end, `at: end` of the arc written first — an
+  arc's, never a circle's, which has none — and `program::relations::settle` reads that word as the
+  point it is (`a.end`), so a chain's joint, a corner between names (`flatten::threads`) and the
+  app's Tangent (`tangencyAt`) say one row.  The row holds the two centres and the corner on one
+  line and says nothing of which side: one arc inside the other and side by side are two regular
+  roots, full rank at each, and the seed picks.  `threads::two_arcs_are_tangent_at_their_corner`
+  is the gate.
 - **A round's side may be an arc** (#962, [0.224]): `A -> round(r: R) B` where either side, or
   both, is an arc the chain declares.  The construction is one for every pair: **the round is the
   circle of radius `R` tangent to both sides inside the corner**, its centre on each side's offset

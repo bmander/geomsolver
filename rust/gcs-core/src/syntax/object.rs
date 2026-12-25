@@ -55,15 +55,13 @@ crate::choice!(Chained { No, Link, InPlace(a0), Prefix, Joint, Infix, Stuck, Mem
     Close });
 crate::choice!(Fall { Joint, Infix, Stuck, Close });
 crate::choice!(StmtKind { Decl(a0), Chain(a0), Relation(a0), Branch(a0), Instance(a0), Param(a0), Group(a0),
-    Block(a0), Style(a0), SolidRel(a0), ClaimOver(a0), Derived(a0), Unit(a0), Set(a0), Minimize(a0),
+    Block(a0), SolidRel(a0), ClaimOver(a0), Unit(a0), Set(a0), Minimize(a0),
     Measured(a0), Scenario(a0), Beam(a0), ValueClaim(a0), Faces(a0) });
 crate::record!(NamedChain { annotations, name, links, closed });
-crate::record!(StyleRule { name, style, props, span });
 crate::record!(Minimize { curve, maximize, terms, span });
 crate::record!(Integral { coef, point, tangent, curvature, body, body_span, span });
 crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, measured, span });
 crate::record!(ValueClaim { text, span });
-crate::record!(DerivedDecl { name, solid, plane, at, dims, class, span });
 crate::record!(SolidRel { word, what, body, span });
 crate::record!(Instance { annotations, name, component, args, span, membership, class, mirror });
 crate::record!(Mirrored { plane, span });
@@ -116,7 +114,7 @@ declaration!(annotations, kind, name, children, seed, seed_text, seed_spans, hin
 crate::record!(Round { from, to, corner });
 crate::record!(CarriedFrame { source, word, args });
 crate::record!(Through { chain, start, end });
-crate::record!(Membership { plane, also, rides, span, from });
+crate::record!(Membership { plane, also, rides, stands, span, from });
 crate::choice!(Source { Written, Block, Instance });
 crate::record!(InBlock { plane, header, close, declares });
 crate::record!(AngularSpan { from, to, over, side, ease });

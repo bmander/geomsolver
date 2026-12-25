@@ -11,15 +11,15 @@ use gcs_core::{
 use std::rc::Rc;
 
 fn read(source: &str) -> program::Elaborated {
-    let (p, errors) = crate::common::parse_legacy(source);
+    let (p, errors) = crate::common::parse(source);
     assert!(errors.is_empty(), "{errors:?}");
     let mut e = program::elaborate(&p);
     assert!(e.ok(), "{:?}", e.diags);
     assert!(solve::solve(&mut e.sketch, Default::default()).success);
     e
 }
-const BOX: &str = include_str!("fixtures/solid_issue51/view_layout_0.legacy");
-const BORE: &str = include_str!("fixtures/solid_issue51/ghost_dimension_through.legacy");
+const BOX: &str = include_str!("fixtures/solid_issue51/view_layout_0.sv");
+const BORE: &str = include_str!("fixtures/solid_issue51/ghost_dimension_through.sv");
 fn index(e: &program::Elaborated) -> usize {
     e.map.ent_named("result").unwrap().i()
 }
@@ -195,6 +195,7 @@ fn translation_keeps_local_geometry_collision_and_export_triangles() {
 fn scale_and_page_layout_do_not_supply_geometric_tolerances() {
     for scale in [1e-6, 1.0, 1e6] {
         let mut e = read(BOX);
+        crate::common::pictures::view(&mut e, "result", "front");
         let i = index(&e);
         for p in &e.sketch.points {
             e.sketch.params[p.x as usize].value *= scale;

@@ -11,7 +11,7 @@ mod guide;
 use crate::brep::trajectory::{Along, Path as _, Stretch};
 type Guide = Along<crate::path::Path>;
 mod track;
-pub use track::Track;
+pub use track::{moves, past, Track};
 pub(crate) use track::{window, Ride};
 
 use crate::{envelope::Motion,model::{MotionDef,Sketch}};
@@ -260,6 +260,17 @@ impl Family {
 
     /// The lowered trajectory (`trajectory`), as it is held.
     pub fn path(&self) -> Result<&Trajectory,String> { self.lowered.as_ref().map_err(Clone::clone) }
+
+    /// **What a sweep over `roll` is carried along** (#880 K1): `trajectory` over that roll; and
+    /// for a frame along an arc or a circle, over a roll within it, the turn it is there and the
+    /// roll that stands the turn at the same poses (`guide::turn`), so its sweep is built as any
+    /// turn's is.  Past the path's ends a frame stands nowhere, and a turn would carry on.
+    pub fn swept_over(&self,roll: [f64;2]) -> Result<(Trajectory,[f64;2]),String> {
+        if let Step::Guided {ref guide,back} = *self.root() {
+            if let Some((turn,roll)) = guide::turn(guide,back,roll) { return Ok((Trajectory::Twist(turn),roll)) }
+        }
+        Ok((self.trajectory()?,roll))
+    }
 
     fn lowered(&self,k: usize) -> Result<Trajectory,String> {
         let paced = |path: Trajectory,law: &Option<Law>| match law {

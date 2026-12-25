@@ -139,8 +139,8 @@ fn a_bearing_seated_by_its_port_takes_its_room_and_its_ring_its_groove() {
     let v = volumes(&FITTED.replace("JOINT", MATES), &["housing", "shaft"]);
     // the housing less the bearing's room, its outside's cylinder a millimetre past either side
     let housing = PI * 625. * 20. - PI * 256. * 9.;
-    // the shaft less the ring's groove, 1.2 mm wide from the groove's 19 mm out past its 20 mm
-    let shaft = PI * 100. * 60. - PI * (100. - 90.25) * 1.2;
+    // the shaft less the ring's groove, 1.3 mm wide from the groove's 19 mm out past its 20 mm
+    let shaft = PI * 100. * 60. - PI * (100. - 90.25) * 1.3;
     assert!((v[0] - housing).abs() < 1e-6 * housing, "{} against {housing}", v[0]);
     assert!((v[1] - shaft).abs() < 1e-6 * shaft, "{} against {shaft}", v[1]);
 }
@@ -290,6 +290,133 @@ fn a_key_in_a_shaft_it_is_not_for_is_a_claim_refuted() {
     };
     assert_eq!(claims("key6x6"), [true, true]);
     assert_eq!(claims("key8x7"), [false, true]);
+}
+
+/// **The rows of `std.bearings` are the five series over their bores, 10 to 100 mm** (#904 C10):
+/// each series' bores run in step, and at every bore a heavier series is larger across and leaves
+/// room for its balls' tracks between its sides.
+#[test]
+fn the_bearings_rows_run_over_the_bores_of_five_series() {
+    let mut text = "unit mm\nuse std.bearings\n".to_string();
+    let mut n = 0;
+    let mut say = |claim: String| {
+        text += &format!("claim {claim}\n");
+        n += 1;
+    };
+    for code in 0..=20 {
+        let bore = [10, 12, 15, 17].get(code).copied().unwrap_or(5 * code);
+        let mut lighter: Option<String> = None;
+        for series in ["68", "69", "60", "62", "63"] {
+            // 6819 is not in the catalogue the rows are read from
+            if (series, code) == ("68", 19) {
+                continue;
+            }
+            let row = format!("std.bearings.b{series}{code:02}");
+            say(format!("{row}.d == {bore}mm"));
+            say(format!("0.312 * ({row}.D - {row}.d) < {row}.B"));
+            if let Some(l) = lighter.replace(row.clone()) {
+                say(format!("{l}.D < {row}.D"));
+            }
+        }
+    }
+    let e = determined(&text);
+    assert_eq!(e.value_claims.len(), n);
+    assert!(e.value_claims.iter().all(|c| c.holds));
+}
+
+/// **A bearing is drawn from its three numbers** (#904 C10): each ring the band its size leaves
+/// either side of the balls, less the track turned into it, and as many balls as the makers put in
+/// one of its size — a 6204's eight, a 6205's nine, a 6804's fourteen.
+#[test]
+fn a_bearing_is_its_rings_and_as_many_balls_as_its_size_takes() {
+    for (row, [d, outside, b], balls) in [("b6204", [20., 47., 14.], 8.),
+                                          ("b6205", [25., 52., 15.], 9.),
+                                          ("b6804", [20., 32., 7.], 14.),
+                                          ("b6320", [100., 215., 47.], 9.)] {
+        let v = volumes(&format!("unit mm\nuse std\nuse std.bearings\n\
+            b := std.bearings.Bearing(std.bearings.{row})\n"),
+            &["b.inner_ring", "b.outer_ring", "b.ball_set"]);
+        let (dw, rm): (f64, f64) = (0.3 * (outside - d), (d + outside) / 4.);
+        // the track's round past the shoulder: a segment of its circle, and its moment
+        let (rho, h): (f64, f64) = (0.52 * dw, 0.35 * dw);
+        let half = (rho * rho - h * h).sqrt();
+        let area = rho * rho * (h / rho).acos() - h * half;
+        let moment = 2. / 3. * half.powi(3);
+        let ring = |r0: f64, r1: f64| PI * (r1 * r1 - r0 * r0) * b;
+        let inner = ring(d / 2., rm - h) - 2. * PI * (rm * area - moment);
+        let outer = ring(rm + h, outside / 2.) - 2. * PI * (rm * area + moment);
+        for (got, want) in v.iter().zip([inner, outer, balls * PI / 6. * dw.powi(3)]) {
+            assert!((got - want).abs() < 1e-6 * want, "{row}: {v:?} against {want}");
+        }
+    }
+}
+
+/// **The rows of `std.retaining` are rings that fit their grooves** (#904 C10): a shaft's groove
+/// within the shaft and a bore's outside the bore, a tenth or 0.15 mm wider than the ring is
+/// thick, the band deeper than the groove, and the lug past the band with room for its hole.
+#[test]
+fn the_retaining_rings_rows_fit_their_grooves() {
+    let shafts = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 28, 29, 30,
+                  32, 34, 35, 36, 38, 40, 42, 45, 48, 50, 52, 55, 56, 58, 60, 62, 63, 65, 68, 70,
+                  72, 75, 78, 80, 82, 85, 88, 90, 95, 100];
+    let bores = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 24, 25, 26, 28, 30, 31, 32, 34,
+                 35, 36, 37, 38, 40, 42, 45, 47, 48, 50, 52, 55, 56, 58, 60, 62, 63, 65, 68, 70, 72,
+                 75, 80, 85, 88, 90, 92, 95, 98, 100];
+    let mut text = "unit mm\nuse std.retaining\n".to_string();
+    let rows = shafts.map(|d| (471, d)).into_iter().chain(bores.map(|d| (472, d)));
+    for (din, d) in rows {
+        let r = format!("std.retaining.din{din}_{d}");
+        let deep = if din == 471 { format!("({r}.d - {r}.groove)") }
+                   else { format!("({r}.groove - {r}.d)") };
+        for claim in [format!("{r}.d == {d}mm"), format!("{deep} > 0.3mm"),
+                      format!("abs({r}.m - {r}.t - 0.125mm) < 0.026mm"),
+                      format!("{r}.band > {deep} / 2"),
+                      format!("{r}.lug - {r}.band / 2 > {r}.hole + 0.4mm")] {
+            text += &format!("claim {claim}\n");
+        }
+    }
+    let e = determined(&text);
+    assert_eq!(e.value_claims.len(), 5 * (shafts.len() + bores.len()));
+    assert!(e.value_claims.iter().all(|c| c.holds));
+}
+
+/// **A ring is its band and two eyes, each with its hole through** (#904 C10), on a shaft and in a
+/// bore, its hole whole where it reaches into the band; and the groove it takes is the table's
+/// width, from the wall the ring stands against toward what it holds.
+#[test]
+fn a_retaining_ring_is_its_band_and_two_eyes() {
+    for (row, [groove, t, band, lug, hole], out) in [
+        ("din471_8", [7.6, 0.8, 1.5, 3.2, 1.2], 1.),
+        ("din471_20", [19., 1.2, 2.6, 4., 2.], 1.),
+        ("din472_24", [25.2, 1.2, 2.6, 4.4, 2.], -1.),
+        ("din472_100", [103.5, 3., 8.4, 9.2, 3.5], -1.),
+    ] {
+        let v = volumes(&format!("unit mm\nuse std\nuse std.retaining\n\
+            r := std.retaining.Ring(std.retaining.{row})\n"), &["r.ring.body"]);
+        let (near, far): (f64, f64) = (groove / 2., groove / 2. + out * band);
+        let eye: f64 = lug - band / 2.;
+        let centre = groove / 2. + out * (lug - eye / 2.);
+        // each eye past the band, by the arc it takes of each circle about the axis there
+        let past = simpson(far, groove / 2. + out * lug, 4000, |r| {
+            let cos = (centre * centre + r * r - eye * eye / 4.) / (2. * centre * r);
+            2. * r * cos.clamp(-1., 1.).acos()
+        }).abs();
+        let ring = 320. / 360. * PI * (far * far - near * near).abs();
+        let want = t * (ring + 2. * past - PI / 2. * hole * hole);
+        assert!((v[0] - want).abs() < 1e-5 * want, "{row}: {v:?} against {want}");
+    }
+}
+
+/// **A ring stands against the wall of its groove away from what it holds** (#904 C10): the
+/// groove's 1.3 mm run from the ring's far side, 4.7 mm down the shaft, back past its near one.
+#[test]
+fn a_retaining_rings_groove_is_wider_toward_what_it_holds() {
+    let e = determined(&FITTED.replace("JOINT", MATES));
+    let shaft = built(&e, "shaft").0.solid;
+    let cut = PI * (100. - 90.25) * 1.3;
+    // the first moment along the axis, of a shaft whose middle is its origin less that groove
+    let m = props::moments(&shaft, [0.; 3], 1., [true; 10]);
+    assert!((m[3] - 4.05 * cut).abs() < 1e-6 * cut, "{m:?} against {}", 4.05 * cut);
 }
 
 /// A shaft 20 across with a hub 30 long on it, a spline of 19 teeth and module 1 seated in the

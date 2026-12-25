@@ -16,7 +16,7 @@ use gcs_core::examples;
 use gcs_core::model::EntRef;
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::syntax::{highlight, Chained, Tint};
-use crate::common::{parse_legacy as parse, STD_POINTS};
+use crate::common::{parse, STD_POINTS};
 
 /// The shipped fillet case as it was written *longhand* — the independent witness the chain
 /// spelling is held against.
@@ -112,6 +112,13 @@ fn read_as(src: &str) -> Elaborated {
         "does not elaborate: {:?}",
         e.errors().map(|d| d.message.clone()).collect::<Vec<_>>()
     );
+    e
+}
+
+/// `src` read with a callout's `at (t, r)`, which a model is refused (`common::presented`).
+fn placed(src: &str) -> Elaborated {
+    let e = elaborate(&crate::common::presented(&crate::common::front(src)));
+    assert!(e.ok(), "{:?}", e.errors().map(|d| d.message.clone()).collect::<Vec<_>>());
     e
 }
 
@@ -305,7 +312,7 @@ fn a_corner_of_implicit_points() {
 
 /// The joint vocabulary maps to the regular forms and refuses the rest: two straight runs
 /// meeting tangent are collinear (parallel over the shared point), `perpendicular` joins lines
-/// only, two arcs have no regular tangency to state, and a circle has no ends at all.
+/// only, two arcs touch at the point they share (#952), and a circle has no ends at all.
 #[test]
 fn the_vocabulary_is_the_regular_forms_or_a_refusal() {
     let e = read(
@@ -336,7 +343,10 @@ c := point hint((5, 5))
                 c := point hint((5, 5))\nd := point hint((15, 5))\n\
                 (k := arc(center: c, start: p1, end: p2) hint(r: 5)) -> tangent \
                 (m := arc(center: d, start: p2, end: p3) hint(r: 5))\n";
-    refuses(arcs, "already meet there");
+    let e = read(arcs);
+    let at: Vec<_> = e.sketch.user_constraints().into_iter()
+        .filter(|c| c.kind == CKind::TangentCirclesAt).map(|c| c.args[2].ent()).collect();
+    assert_eq!(at, vec![EntRef::point(1)], "the two arcs' tangency is at `p2`");
 
     let circle = "p1 := point hint((0, 0))\np2 := point hint((10, 0))\nc := point hint((5, 5))\n\
                   (q := circle(center: c) hint(r: 5)) -> (b := line(p1, p2))\n";
@@ -869,16 +879,18 @@ fn a_comment_between_words_survives_the_splice() {
     read(&out.text);
 }
 
-/// A word the desugarer refused still holds the joint's text: it emitted no statement, so no
-/// doom can count it, and deleting the sibling's constraint must not compose the whole-joint
-/// splice and take the refused word — and its diagnostic — along.
+/// A refused word still holds the joint's text: it made no constraint, so no doom can count it,
+/// and deleting the sibling's constraint must not compose the whole-joint splice and take the
+/// refused word — and its diagnostic — along.
 #[test]
 fn a_refused_word_holds_its_joint() {
     let src = "c1 := point hint((0, 0))\nc2 := point hint((30, 0))\n\
-               (a := arc(center: c1)) -> tangent equal (b := arc(center: c2))\n";
+               (a := arc(center: c1)) -> parallel equal (b := arc(center: c2))\n";
     let (prog, errs) = parse(src);
-    assert!(!errs.is_empty(), "the threaded arc-arc tangent is refused, which is the point");
+    assert!(errs.is_empty(), "{errs:?}");
     let e = elaborate(&prog);
+    assert!(e.errors().any(|d| d.message.contains("`parallel` does not relate")),
+        "two arcs have no direction to be parallel in, which is the point");
     let eq = e
         .sketch
         .user_constraints()
@@ -888,7 +900,7 @@ fn a_refused_word_holds_its_joint() {
         .id;
     let out = edit::remove(&e, &prog, &e.sketch, &[], &[eq]);
     assert!(out.refused.is_none(), "{:?}", out.refused);
-    assert!(out.text.contains("tangent"), "the refused word stays: {}", out.text);
+    assert!(out.text.contains("parallel"), "the refused word stays: {}", out.text);
 }
 
 /// What no set of splices can unpick is refused whole: an entity standing as a name link
@@ -920,7 +932,8 @@ A equal B equal C
 /// a line stating several relations refuses it rather than guessing which.
 #[test]
 fn a_placement_names_the_lines_one_relation() {
-    let e = read(&format!("{PTS}B := line(p3, p4)\n(a := line(p1, p2)) angle(30deg) B at (2, 5)\n"));
+    let e = placed(&format!(
+        "{PTS}B := line(p3, p4)\n(a := line(p1, p2)) angle(30deg) B at (2, 5)\n"));
     let d = e
         .sketch
         .user_constraints()
@@ -931,14 +944,15 @@ fn a_placement_names_the_lines_one_relation() {
     assert_eq!(e.sketch.placements.get(&d).copied(), Some((2.0, 5.0)));
 
     let (_, errs) = parse("A equal angle(30deg) B at (0.5, 10)\n");
-    assert!(!errs.is_empty(), "several relations leave a placement nothing to name");
+    assert!(errs.iter().any(|e| e.message.contains("placement")),
+            "several relations leave a placement nothing to name: {errs:?}");
 }
 
 /// An unthreaded joint's break takes the trailing clauses with it: a placement qualifies the
 /// dimension being deleted, and left standing behind the taken name-link it would dangle.
 #[test]
 fn a_break_takes_the_trailing_placement_with_it() {
-    let e = read(
+    let e = placed(
         "p1 := point hint((0, 0))\np2 := point hint((10, 0))\np3 := point hint((10, 8))\n\
          p4 := point hint((0, 9))\nB := line(p3, p4)\n\
          (a := line(p1, p2)) angle(30deg) B at (0.5, 10)\n",
@@ -1522,7 +1536,7 @@ p := point hint((40, 40))
 /// asked by the chain's joints and — through the registry's `tangencyAt` — by the app's Tangent
 /// button.  An arc's own end is read first, then a line's (against a circle or an arc's rim, so
 /// a line end held on an arc's rim is no double root either); two lines are collinear; two
-/// round things have no form left.  The `at:` word always names an end of the operand written
+/// round things touch at an arc's end (#952).  The `at:` word always names an end of the operand written
 /// first, and every entry settles, through `infix_op`, to the kind whose words take it.
 #[test]
 fn one_table_names_the_regular_tangency() {
@@ -1563,10 +1577,18 @@ fn one_table_names_the_regular_tangency() {
         tangency_at(side(Line, Some("p2")), side(Line, Some("p1"))),
         Some(TangentAt { word: "parallel", swap: false, at: None })
     );
-    // no regular form: two round things, a rim against a rim, a spline (its contact owns a
-    // parameter, a form of its own)
-    assert_eq!(tangency_at(side(Arc, Some("end")), side(Arc, Some("start"))), None);
-    assert_eq!(tangency_at(side(Arc, Some("end")), side(Circle, None)), None);
+    // two round things at an arc's end, the first's where both have one there
+    assert_eq!(
+        form(side(Arc, Some("end")), side(Arc, Some("start"))),
+        Some((CKind::TangentCirclesAt, false, Some("end")))
+    );
+    assert_eq!(
+        form(side(Circle, None), side(Arc, Some("start"))),
+        Some((CKind::TangentCirclesAt, true, Some("start")))
+    );
+    // no regular form: a rim against a rim, a spline (its contact owns a parameter, a form of its
+    // own)
+    assert_eq!(tangency_at(side(Arc, None), side(Circle, None)), None);
     assert_eq!(tangency_at(side(Line, None), side(Circle, None)), None);
     assert_eq!(tangency_at(side(Line, Some("p1")), side(Spline, None)), None);
     // a side not known yet takes the form its declared neighbour names
@@ -1610,13 +1632,25 @@ fn one_table_names_the_regular_tangency() {
         find("arc", None, "line", Some("p1")),
         Some(("TangentLineCircleAt", Some("p1")))
     );
-    assert_eq!(find("arc", Some("end"), "arc", Some("start")), None);
-    // every entry's selector is one its kind's `at` slot takes
+    assert_eq!(
+        find("arc", Some("end"), "arc", Some("start")),
+        Some(("TangentCirclesAt", Some("end")))
+    );
+    assert_eq!(find("arc", None, "circle", None), None);
+    // every entry's selector is one its kind's `at` slot takes, a word of it or — where the slot is
+    // a point — the end it names of the side written first
     for t in entries {
         let kind = CKind::from_name(word(t, "type").unwrap()).unwrap();
         if let Some(w) = word(t, "at") {
             let slot = kind.spec().iter().position(|(n, _)| *n == "at").unwrap();
-            assert!(kind.words(slot).unwrap().contains(&w), "{kind:?} at: {w}");
+            let first = if t.get("swap").unwrap().as_bool() { "b" } else { "a" };
+            let ends = EntKind::parse(word(t, first).unwrap()).unwrap().fields();
+            let takes = match kind.words(slot) {
+                Some(words) => words.contains(&w),
+                None => kind.spec()[slot].1 == gcs_core::constraints::SpecKind::Point
+                    && ends.iter().any(|(n, _)| *n == w),
+            };
+            assert!(takes, "{kind:?} at: {w}");
         }
     }
 }

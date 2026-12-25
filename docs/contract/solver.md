@@ -453,7 +453,10 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   another's rows),
   every part's null vectors carried into later parts by minimum-norm solves and checked against
   the rows a part could not make up — only the candidates that put something on one of those
-  rows combined, the rest null vectors already (#858): exact, not a bound
+  rows combined, the rest null vectors already (#858), **and those cut into pieces in their turn**
+  (`combined`: the candidates connected by the short rows they reach — two hundred planes touching
+  one cylinder, each short of a row, were one matrix of them all;
+  `planes_touching_one_cylinder_are_read_one_at_a_time`): exact, not a bound
   (`tests/numeric_parts.rs` holds it to the whole SVD over the library, forced by parts, and over
   the large cases up to a thousand columns; past that, the engine's 4,859, to the Jacobian itself
   — every motion and dependency the parts read sent to zero by it, independent, and the rank read
@@ -552,7 +555,14 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   and one side of the cutter's axis or the other, and from its own solution and start alone the
   shaft drive written back found its kinks or not by the thirteenth digit of its hints
   (`written_back::a_kink_is_found_by_crossing_one_bound_and_then_the_other`, and in the slow tier
-  `the_shaft_drive_written_back_solves_at_every_last_digit`). Constants read off the pose
+  `the_shaft_drive_written_back_solves_at_every_last_digit`). **Nor is a root that collapses a
+  line a row reads by its direction one of the block's** (`Search::directions`, by
+  `solve::collapsed`'s rule and tolerance, for a line the block places an end of): the rows hold
+  there whatever else, a bound at zero holds at its edge, and the blocks after it, solved off such
+  a figure, come to nothing. The hypoid's pinion cone so stood with its apex and its foot on one
+  point (`written_back::a_block_does_not_rest_on_a_line_of_no_length`). It is asked only where a
+  search is made, so a drawing stating no bound and no orientation is judged whole, at its end, as
+  before; so is a tangency at a cusp. Constants read off the pose
   (`CKind::reads_pose`) are refreshed before each block (`refresh_consts`) and put back for the
   polish. A steered solve whose crossings leave a bound or a stated orientation broken runs the
   pass from its start (not under `BlockMode::Off`). **A drawing is judged at its own size**: a failed document solve ending more

@@ -25,7 +25,7 @@ pub use measured::{Integration, Measured, Measurement, Measuring};
 pub(crate) use highlight::with_comments;
 pub use names::{entity_name, hidden, name_uses, NameUse};
 pub use crate::model::kind_initial;
-pub use parser::{parse, parse_from, parse_legacy, parse_with_limits, ParseLimits};
+pub use parser::{parse, parse_from, parse_with_limits, ParseLimits};
 pub(crate) use parser::{reference_at, sweep_of, SweepParts, SWEPT_RETIRED};
 pub use print::{bounded, operator_text, render_flat, write_stmt_to, PrintError};
 pub(crate) use print::{sel_text, write_faces, written_parts};
@@ -38,7 +38,7 @@ pub use crate::vocab::{camel, num, one_of, snake, BodyWord, Cmp, Span};
 
 use crate::constraints::{CKind, Fixity};
 use crate::model::EntKind;
-use crate::style::{Classes, Style};
+use crate::style::Classes;
 use crate::units::Quantity;
 pub(crate) use names::{build_rank, names_bound, slots, decl_head, ref_text, under_root};
 pub(crate) use print::{negated, solid_word, turned};
@@ -477,8 +477,6 @@ pub enum StmtKind {
     Group(GroupDecl),
     /// `repeat`, `cycle` — see `Block`.
     Block(Block),
-    /// Parse a style block, retaining property spans for diagnostics.
-    Style(StyleRule),
     /// A body operation (§6.9): `cut` subtracts, `union` unites, `common` intersects.
     /// Relations are folded into the stock body after declarations are built.
     SolidRel(SolidRel),
@@ -486,8 +484,6 @@ pub enum StmtKind {
     /// drawing runs along one of its own free variables (§9.8).  Structure-class: it says how the
     /// claims inside it are judged and asserts nothing itself.
     ClaimOver(ClaimOver),
-    /// A derived view or section, expanded from its source body on the target plane.
-    Derived(DerivedDecl),
     /// `unit mm` — what the document's numbers are in (spec §3.3).  A bare number in a `Length`
     /// slot is that unit, and a suffixed literal converts to it; a document that says nothing is
     /// in **millimetres** ([0.93]), exactly as if it said `unit mm`.
@@ -524,9 +520,8 @@ impl StmtKind {
             StmtKind::Group(g) => Some(&g.name),
             StmtKind::Set(d) => Some(&d.name),
             StmtKind::Faces(d) => Some(&d.name),
-            StmtKind::Derived(d) => Some(d.name.key()),
             StmtKind::Beam(b) => Some(&b.name),
-            StmtKind::Relation(_) | StmtKind::Branch(_) | StmtKind::Block(_) | StmtKind::Style(_)
+            StmtKind::Relation(_) | StmtKind::Branch(_) | StmtKind::Block(_)
             | StmtKind::SolidRel(_) | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
             | StmtKind::Minimize(_) | StmtKind::Measured(_) | StmtKind::Scenario(_)
             | StmtKind::ValueClaim(_) => None,
@@ -542,16 +537,6 @@ pub struct NamedChain {
     pub name: DeclName,
     pub links: Vec<Ref>,
     pub closed: bool,
-}
-
-/// Resolved style properties, their written order, and the declaration span.
-#[derive(Clone, Debug)]
-pub struct StyleRule {
-    pub name: Name,
-    pub style: Style,
-    /// The property names as written, in order, so the printer says what the source said.
-    pub props: Vec<String>,
-    pub span: Span,
 }
 
 /// `k minimizes TERM + TERM …` (or `maximizes`): a sum of integrals along the curve `k`, each
@@ -605,23 +590,6 @@ pub struct ClaimOver {
 #[derive(Clone, Debug)]
 pub struct ValueClaim {
     pub text: String,
-    pub span: Span,
-}
-
-/// A picture asked of a solid (§6.11).
-#[derive(Clone, Debug)]
-pub struct DerivedDecl {
-    pub name: DeclName,
-    /// What it is a picture *of*.
-    pub solid: Ref,
-    /// The view it is drawn in.
-    pub plane: Ref,
-    /// A section's cutting plane; `None` for a plain view.
-    pub at: Option<Ref>,
-    /// `dimensions(body) in views.right` — **the sheet as a report** (§6.12): the callouts a
-    /// machine can decide, laid out by the engine that lays out every other callout.
-    pub dims: bool,
-    pub class: Classes,
     pub span: Span,
 }
 
@@ -1251,6 +1219,12 @@ pub struct Through {
 }
 
 impl Decl {
+    /// Whether it may read a motion — a solid, an envelope, a meshing: seen, where a frame that
+    /// moves has it in its block, as that frame sees it (`Membership::stands`).
+    pub fn reads_motion(&self) -> bool {
+        matches!(self.kind, EntKind::Solid | EntKind::Envelope | EntKind::Meshing)
+    }
+
     /// A point built rather than parsed: seeded at `seed`, or at a place, with no clause in any
     /// text to write a solve back into.
     pub fn point(name: DeclName, seed: [f64; 2], seed_at: Option<AtRef>) -> Decl {
@@ -1363,6 +1337,10 @@ pub struct Membership {
     /// on each (its carriers are their joints), and is drawn in the innermost of the path that
     /// has axes — `plane` last.
     rides: Vec<Ref>,
+    /// The frames of the `in` blocks around what is read and not drawn — a solid, an envelope, a
+    /// meshing (#398 E) — outermost first: no plane of its, but where it stands, so a reading of
+    /// a motion there is as the innermost that moves sees it.
+    stands: Vec<Ref>,
     /// Where the clause is, or an empty span where one would go — `class_span`'s idiom.
     span: Span,
     from: Source,
@@ -1383,8 +1361,8 @@ pub enum Source {
 impl Membership {
     /// The statement's own clause, as parsed.
     pub fn written_at(plane: Ref, span: Span) -> Membership {
-        Membership { plane: Some(plane), also: Vec::new(), rides: Vec::new(), span,
-                     from: Source::Written }
+        Membership { plane: Some(plane), also: Vec::new(), rides: Vec::new(),
+                     stands: Vec::new(), span, from: Source::Written }
     }
 
     /// The same, on further planes too (`in P, G`).
@@ -1412,6 +1390,16 @@ impl Membership {
         &mut self.rides
     }
 
+    /// The frames of the blocks a reading stands in (#398 E), outermost first.
+    pub fn stands(&self) -> &[Ref] {
+        &self.stands
+    }
+
+    /// The same, to rescope.
+    pub fn stands_mut(&mut self) -> &mut Vec<Ref> {
+        &mut self.stands
+    }
+
     /// Ride on a frame around everything it is in already: an `in` block outside the one, or
     /// the clause, that gave it its plane (#383).
     pub fn ride_in(&mut self, frame: &Ref) {
@@ -1426,6 +1414,11 @@ impl Membership {
         if self.plane.as_ref().is_some_and(&gone) {
             self.plane = self.rides.pop();
         }
+    }
+
+    /// The same for a reading, which is drawn in none of them and stands in each (`stands`).
+    pub fn standing(&self) -> Membership {
+        Membership { stands: self.path().cloned().collect(), ..Membership::default() }
     }
 
     /// Every frame it is in, outermost first: the blocks' and then its plane.

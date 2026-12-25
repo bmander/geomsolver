@@ -344,6 +344,33 @@ against something drawn is E103, something drawn compared as a number E103, a na
 nothing E101. A switch is `when flag == 1`, never `repeat flag` — the count of zero or one named its
 copies (`sm[0]`), a `when` keeps the name (`sm`).
 
+**A copy's name ([0.322]).** `vocab::public_path` is the one spelling of a key as a reader writes it:
+an index of each block the name is made in, the outermost first (`#10.0.#9.1.hole` is `hole[0][1]`),
+and `resolve::copy_of` the one reading of it, matching the whole run of a key's copies against the
+whole run of indices, so a name with too few or too many is no copy and `vocab::misindexed` says the
+full names (E101; a reference, a face path, `--solid` and `--where` alike). What stands before the
+indices is a container, resolved by itself, so `row[1].hole[2]` reads as it is published. A `when`
+makes no key. **A word's application is spelled apart from a copy** (`keys::application`, `#17.u0.`
+where a copy is `#17.0.`): its number is no index a document wrote, and gives none to what a block's
+copy holds. Gates: `copies::a_copy_in_a_copy_is_named_by_an_index_of_each_block`,
+`copies::an_index_short_of_a_nested_copy_is_refused_with_the_full_names`,
+`face_names::a_grid_of_holes_is_36_names`.
+
+**No name a reader is told holds a `#`.** What a report, a diagnosis, a refusal, a constraint list
+and the page call a thing is `vocab::said_path` of its key (`SourceMap::said` of an entity), and a
+sentence quoting a key goes through `vocab::public_words` (`io::describe_with` does). A named use's
+label is the name the document gave it (`port_rim#17.0.taken` is `port_rim.taken`; `written_path`
+keeps the statement, for the route of a face alone); a section's number is said as its section
+writes it (`#f0.s` is `s`). A part the language made for itself (`rail.#srun`) has no name: the
+report leaves it out, and a sentence says its kind and index (`L4`). A face no path reaches is a
+face of its body, and several are counted (`vocab::face_said`, `faces_quoted`). Where two blocks of one scope make one name, the report
+and the page number it (`a[0].x (2)`, `vocab::told_apart`). `--solid`
+picks by the same number and by no key (`Sketch::solid_called`). Gate:
+`every_example::every_example_and_library_module_elaborates` holds every example and library module
+to it; `copies::a_report_of_a_copy_holds_no_key`,
+`copies::solids_of_one_name_are_picked_by_their_number`,
+`rim_rounds::faces_meet_in_the_layer_of_the_round_that_asks`.
+
 **A `when` asks nothing of faces ([0.316], #993).** `a meets b`, `a parallel l`, `a perpendicular l`
 and `in` ask only of faces, and `a == b` does where either name is a face's or a set of them's
 (`Walk::asks_faces`, over `Cond::compared`): each is a **set of faces'** to ask (*A set of faces*,
@@ -617,6 +644,10 @@ there), and a body traced in space resolves `p.x` against the points it declares
 the dimension (`program::traced::Lowering::dimension`); curves.md's "A number the body places"
 says what it becomes.  A trace in a plane compiles its dimensions over the formals and the geometry
 alone, so there the name is still E103 ("not something this curve can read").
+A number a call gives as a text over the curve's variables (`k: s / A^2`) is kept under the
+formal's name inside the instance (`Walk::keep_call`): bound, never the unknown an unbound formal is,
+and the same read as `c.k` by the caller's relations and definitions
+(`traced_rates::a_number_over_the_running_formal_is_handed_on`).
 
 **Every braced definition is a function of its arguments and of the frame its instance stands in**
 (§8.2, [0.162], [0.176], #461, #562, [plan](../parts-plan.md)).  There is one definition form:
@@ -1294,7 +1325,12 @@ before ports 0.9 s to 0.4 s.
   no name to write refused rather than taken as the whole body; `retext` and `adopt` hold, and the
   outline has one row, the body (`edits_over_a_given_body_are_made_or_refused_in_words`).  The
   library's case is `rust/examples/given/bought_block.sv`, its file beside it, held by
-  `every_example` and `the_librarys_case_drills_a_bought_block`.  `tests/given_bodies.rs` is the
+  `every_example` and `the_librarys_case_drills_a_bought_block`; the same block changed, its top
+  and its bore, is `altered_block.sv` (`the_librarys_case_alters_a_bought_block`).  **A given body is
+  changed by the piece of space that changes** (#993), said by the sides of the faces round it and
+  united or cut: a bore filled, widened or narrowed, a top raised or lowered, each to its closed form
+  (`a_given_body_is_changed_by_the_piece_that_changes`); a piece is every place on those sides, two
+  opposite holes alike (`a_piece_said_by_sides_is_every_place_on_them`).  `tests/given_bodies.rs` is the
   gate, the stage's own (`a_document_naming_a_file_exports_the_same_solid`) among it.
 - **`port` is retired** (issue #47, item 1).  Everything an instance makes is reached by its dotted
   name (`five.s[0].p1`).  The **computed point** is `p := point(x: xexpr, y: yexpr)`
@@ -1367,10 +1403,10 @@ before ports 0.9 s to 0.4 s.
   the solved pose in as the clause.  A component's points take the same clause; `gear.sv` /
   `gear_trace.sv` state theirs (else a flank's first step can reach the mirror branch).
 - **Presentation is a separate statement from what the drawing is** (`style.rs`, Solvent §13.2).
-  A declaration carries a **class** (`datum := line(o, q) class construction`) and a top-level
+  A declaration carries a **class** (`datum := line(o, q) class construction`) and a drawing's
   `style .NAME { dash: 7 4; width: 0.5; color: #888888 }` says what a class looks like.
   **No algorithm in the core consults a class**.  `construction` is a class, not a word:
-  `style .construction { dash: 7 4 }` is the one rule in `style::base()`, which a document may
+  `style .construction { dash: 7 4 }` is the one rule in `style::base()`, which a drawing may
   override.  **The core resolves and the front end strokes**: `paint.ts` reads `ent.style` (dash,
   width, colour) and knows what a class is nowhere; `app/edit.ts`'s toggle sets and clears the
   *name*.  A sheet's lengths are **screen pixels**, never world units.  An unmatched class is not
@@ -1378,9 +1414,11 @@ before ports 0.9 s to 0.4 s.
   whole base sheet under the whole document's, each in written order, so a document beats what
   ships whichever class it is written on.  A base rule states only what its class **adds**
   (`.reference` is the lighter ink only; a reference dimension is `class dimension reference`).
-  A value the sheet cannot read (`color:` with nothing after it) is **dropped**, as an unknown
-  property is.  `Sketch::style_epoch` is bumped by the one write path (`set_class`, `set_sheet`)
-  so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
+  A value the sheet cannot read (`color:` with nothing after it) is **refused** by the drawing's
+  parser, as an unknown property is.  A model's parser refuses `style`, `view`, `section` and
+  `dimensions` once each, stepping over the braces (`drawings_own`,
+  `style::a_drawings_statement_is_refused_in_a_model`).  `Sketch::style_epoch` is bumped by the
+  one write path (`set_class`, `set_sheet`) so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
   and never writes it.
 
 - **A chain is a named traversal** (§6.6; issue #49, item 3). `profile := line -> … -> close`

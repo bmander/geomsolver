@@ -41,7 +41,11 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
     for r in &f.faces {
         let fs = body.faces(r);
         if fs.is_empty() {
-            return Ok(Vec::new());
+            return match body.unnamed_over(r) {
+                Some([face, cut]) => Err(format!("`{face}` names a face that its body's exact boundary does not: the faces `{cut}` made there \
+                    are built as one that carries no name of their own, so which of them this is cannot be read")),
+                None => Ok(Vec::new()),
+            };
         }
         groups.push(fs);
     }
@@ -333,6 +337,8 @@ fn corner_at(body: &crate::solid::faces::BodyFaces, ids: &[usize], vertex: V, wi
 #[allow(clippy::too_many_arguments)]
 fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within: bool, section: Section, spill: &Spill,
     units: crate::units::Units, chains: &Chains, whole: bool) -> Result<Vec<Piece>, String> {
+    // the kernel's tolerance over the body (`geom::tolerance` of its box's diagonal)
+    let tol = { let (lo, hi) = body.bounds(); crate::brep::geom::tolerance(distance(lo, hi)) };
     let edges = body.edges_between(ga, gb);
     // an edge's two faces, `ga`'s first; none where it is not between two
     let ordered = |e: u32| match *body.faces_of(e) {
@@ -369,6 +375,14 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
             if let Some(k) = rolled_on(body, &run, section, whole) {
                 return Ok(Piece::Rolled(k));
             }
+            // (a sheet cut into faces, as a swept cut's is where its cutter's faces meet (#212): the
+            // kernel's run is along all of it, and this one its stretch, cut square to its edge at
+            // each end where the sheet goes on, #904)
+            let sheet = {
+                let (b, mm, _) = body.brep();
+                let along: Vec<usize> = run.iter().map(|&e| e as usize).collect();
+                crate::brep::fillet::sheet_run(b, &along, [ga, gb], tol * mm).map(|stops| stretch(body, &run, &stops))
+            };
             let e = run[0];
             let at = body.middle(e);
             let run_ends = body.run_ends(&run);
@@ -383,9 +397,9 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
                     let tight = |g: &usize| body.cylinder(*g).map(|c| c.2).or_else(|| body.torus(*g).map(|t| t.3))
                         .is_some_and(|radius| (radius - r).abs() <= 1e-9 * (r + norm(at)));
                     let crossed = run_ends.iter().any(|&(_, _, v)| body.cut_across(&run, v));
-                    let stands = ga.iter().chain(gb).any(tight) && !crossed;
+                    let stands = sheet.is_none() && ga.iter().chain(gb).any(tight) && !crossed;
                     Rolled { at, r, flat: None, ends, cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(),
-                        beyond: None, beside: None, stands, whole: None }
+                        beyond: None, beside: None, stands, whole: sheet }
                 }
                 Section::Flat { la, lb } => {
                     let Some((fa, fb)) = ordered(e) else {
@@ -395,7 +409,7 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
                     let t = toward(body.normal(fb, at), within);
                     let w = normalised(sub(t, scale(na, dot(t, na)))).ok_or("faces meeting tangent")?;
                     Rolled { at, r: 0.0, flat: Some(([la, lb], add(at, scale(w, 0.5 * la)))), ends, cuts: Vec::new(),
-                        kept: Vec::new(), wedge: Vec::new(), beyond: None, beside: None, stands: false, whole: None }
+                        kept: Vec::new(), wedge: Vec::new(), beyond: None, beside: None, stands: false, whole: sheet }
                 }
             }))
         }).collect();
@@ -418,8 +432,6 @@ fn run(body: &crate::solid::faces::BodyFaces, ga: &[usize], gb: &[usize], within
     // so where it comes back past an end is the set's own extent there; in several runs each point
     // is read against the ends of the run nearest it, #881)
     let one = body.runs(&edges).len() == 1;
-    // the kernel's tolerance over the body (`geom::tolerance` of its box's diagonal)
-    let tol = { let (lo, hi) = body.bounds(); crate::brep::geom::tolerance(distance(lo, hi)) };
     for &edge in edges.iter().filter(|&&e| body.convex(e) == Some(within)) {
         if let Some(why) = nearly_tangent(body, edge, &ends, section, tol, units.name()) {
             return Err(why);
@@ -539,21 +551,28 @@ fn rolled_on(body: &crate::solid::faces::BodyFaces, run: &[u32], section: Sectio
     if along && !whole && !ends_at.is_empty() {
         return None;
     }
-    let (lo, hi) = body.bounds();
-    let reach = distance(lo, hi);
-    let cuts: Vec<(V, V, f64)> =
-        run_ends.iter().filter(|&&(_, _, vid)| !ends_at.contains(&vid)).map(|&(v, d, _)| (v, d, reach)).collect();
+    let whole = stretch(body, run, &ends_at);
     if !along {
+        let cuts = whole.cuts;
         return Some(Rolled { at, r, flat: None, ends, cuts, kept: Vec::new(), wedge: Vec::new(), beyond: None,
             beside: None, stands: false, whole: None });
     }
     // a crease round a loop, or cut off by a face: the whole crease's one piece, kept about the box
     // the run's edges stand in (a loop comes back past the planes it is cut at)
+    Some(Rolled { at, r, flat: None, ends, cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(), beyond: None,
+        beside: None, stands: false, whole: Some(whole) })
+}
+
+/// The stretch of a crease `run` is, the crease's one piece ending at the vertices `stops`: the box the
+/// run's edges stand in, and a cut square to the run at each of its ends that is none of those.
+fn stretch(body: &crate::solid::faces::BodyFaces, run: &[u32], stops: &[u32]) -> Whole {
     let points: Vec<V> = run.iter().flat_map(|&e| (0..=8).map(move |k| body.along(e, k as f64 / 8.0))).collect();
     let lo = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::INFINITY, f64::min));
     let hi = std::array::from_fn(|i| points.iter().map(|p| p[i]).fold(f64::NEG_INFINITY, f64::max));
-    Some(Rolled { at, r, flat: None, ends, cuts: Vec::new(), kept: Vec::new(), wedge: Vec::new(), beyond: None,
-        beside: None, stands: false, whole: Some(Whole { within: [lo, hi], cuts }) })
+    let (low, high) = body.bounds();
+    let reach = distance(low, high);
+    let cuts = body.run_ends(run).iter().filter(|&&(_, _, vid)| !stops.contains(&vid)).map(|&(v, d, _)| (v, d, reach)).collect();
+    Whole { within: [lo, hi], cuts }
 }
 
 /// **A ball no larger than each face holds** (#994), for a run carried along a straight edge or a

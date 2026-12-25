@@ -211,11 +211,13 @@ pub fn one_body_of(sk: &Sketch, a: (usize, &str), b: (usize, &str))
 }
 
 /// Whether segment `written` of a face path names segment `mine` of a face's name: the same, or
-/// `mine` a copy of it (`drill` names `drill[1]`; `drill[1]` names only itself).
+/// `mine` a copy of it (`drill` names `drill[1]` and `drill[0][1]`; `drill[1]` names only itself,
+/// never a nested copy's `drill[1][0]`, [0.322]).
 pub fn same_step(written: &str, mine: &str) -> bool {
     let copy = |k: &str| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit());
-    written == mine || mine.strip_prefix(written).and_then(|r| r.strip_prefix('['))
-        .and_then(|r| r.strip_suffix(']')).is_some_and(copy)
+    written == mine || (!written.ends_with(']') && mine.strip_prefix(written)
+        .and_then(|r| r.strip_prefix('[')).and_then(|r| r.strip_suffix(']'))
+        .is_some_and(|r| r.split("][").all(copy)))
 }
 
 /// The solids that read body `i`'s faces, and those of each layer it stands on (a stock of its

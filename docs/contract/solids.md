@@ -282,7 +282,18 @@ placement carries inside the blank; CLI test readers zero the offset.
   a closed instance's swept body whose motions are the instance's own is its binding's first
   unmirrored solid's build placed, built once a drawing and tolerance (`Sketch::bound_where`,
   `Caches::swept_exact`, `brep::export::exact`;
-  `swept_speed::two_closed_instances_of_a_swept_gear_are_built_once_and_placed`) — a solid redefined where it
+  `swept_speed::two_closed_instances_of_a_swept_gear_are_built_once_and_placed`) —
+  and followed on from there: **a swept solid that only says another is a copy of it** (#668,
+  `Sketch::copied`), whether it is a placement of it (`x in f`, `x at τ`) or a body of its stock and
+  nothing more (`gear := solid(g.gear)`), through as many of these and as many bindings as there are
+  to the one solid the build is of; so nine planets, each made in an instance of its own numbers
+  (unequal keys) about a gear of one binding, turned to its own mesh and carried to its place, are
+  one job to a page (`Sketch::object_jobs`), one part to an assembly and one to the cut list and the
+  palette (a drawing's `fill` stays the one instance's it names, below).  Its faces are named as its own build names them, by the body each was made in, under its
+  own instance's prefix (`model::Naming`), and routed by the steps it is said through.  A mirrored
+  solid ends the chain (it is its own evaluation reflected), and so does a sweep that is no body.
+  A solid with no sweep is its binding's alone: a placement of one names its faces its own, and is
+  its own evaluation (`swept_speed::gears_that_only_say_one_gear_are_one_build`) — a solid redefined where it
   stands (`Sketch::redefine`: `join_body`, `set_prism`, `set_turn`, a stratum's body) loses its
   stamp, a refusal of the representative's is asked of the copy itself, and
   `graft` drops the stamp.  Keyed by provenance, never by content: equal content is the tests'
@@ -760,6 +771,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   cut list and the colours too (`colours::carried`;
   `step_assembly::a_copy_a_motion_carries_is_a_use_of_its_part`,
   `stock::copies_a_motion_carries_are_one_row`).
+  A swept one is followed further, to the solid it is a build of (`Sketch::copied`, #668), by the
+  assembly, the cut list and the palette (`colours::built`) — **never by a drawing's `fill`**, which
+  is a statement about the instance it names: sharing a build moves no stated colour, and a gear
+  that only says another, coloured apart from it, is a part of its own, the one build written in each
+  (`swept_speed::gears_that_only_say_one_gear_are_one_build`).
   Any other object is written where it stands and used at the root's axes.  A part is written
   once however often it is used: each use a next assembly usage occurrence, its shape the
   transformation carrying the child's axes onto its placement, each an item of its
@@ -820,6 +836,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   and `Outline::frame` is where the outline was read, so what else lies on the face is one more
   layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
   is one file byte for byte (`a_file_is_the_same_every_time`).
+  **What is marked on a part is of the part** (#1394, `Sketch::marks_on`): on `MARKS` where it lies
+  on the face seen and on `MARKS_FAR` where on the other, as seen through the part, so none is
+  written as if it were on the face in view (`marks_are_on_a_layer_for_each_face`).  Two parts are
+  one file only where their marks lay on each other's with their outlines, and turning over changes
+  a mark's face (`Outline::near`, `far`, read by `carried`): a mirrored pair that is marked is two
+  files (`parts_marked_apart_are_files_apart`, `a_mirrored_pair_that_is_marked_is_two_parts`).  A
+  mark on the cut edge is said, never dropped in silence (`a_mark_no_layer_holds_is_said`).
 - **Two models differ by the bodies that are not one set of points** (`differ.rs`, #1056,
   `solventc --diff`), read from two STEP files as assemblies (`step_read::assembly`).
   **The same where they stand** is told by the volumes, the centres of mass, and each one's
@@ -912,7 +935,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   `hub.body`, `part.joint[1].pad.near` for a copy's, [0.203], #760, [sets.md](sets.md)).
   A name whose face a boolean ate is a *fact the report carries*, never an error.
   E080 a face that is not a loop on one plane, E081 a revolution's axis, E082 a face a body no
-  longer has, E084 a section cut across its own view.
+  longer has.  A section cut across its own view is the drawing's to refuse (`drawing::render`).
 - **A solid is called by the name the language reads it by** (#904 A14, `Sketch::solid_name`):
   a block's copy by its index on the declaration it holds (`vocab::public_path`) — the `pin` copy
   1 of a `repeat` in an instance `box` makes is `box.pin[1]`, the `body` of an instance `planet`
@@ -923,10 +946,11 @@ placement carries inside the blank; CLI test readers zero the offset.
   refusal of export, glTF nodes, an STL's header and a STEP product, the objects the page is
   handed — and a refusal is placed by the solid it so names (`program::refusal_site` reads the
   name or the key).  **A name picks a solid by one rule** (`Sketch::solid_called`, `solventc --solid`):
-  the name a solid is called, or its key; a name a block's copies go by without their index
-  (`box.pin`) is refused saying each copy, one two solids go by (a copy of a block within a
-  block's copy, its index written once) saying their keys, and one nothing goes by saying the
-  objects there are, so the name to write is learnt from the refusal.
+  the name a solid is called, never its key; a name a block's copies go by without their index
+  (`box.pin`) is refused saying each copy, one with an index short of a nested copy's
+  (`peg[1]` of `peg[0][1]`, [0.322]) saying the full names, one two solids go by numbering them
+  in the order they are written (`pad[0] (2)`, which picks one), and one nothing goes by saying
+  the objects there are, so the name to write is learnt from the refusal.
   `a_solid_a_blocks_copy_makes_is_called_by_its_index` (`tests/face_names.rs`).
 - **One cause is said once** (#572, `program::refused`).  After the solve a solid is refused
   (E080) in its own words only where nothing it is built on is refused (`solid::built_on`: its
@@ -1046,7 +1070,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   `Sketch::field_meshed_ahead`: the `Unbuilt` the evaluation will carry, from what it asks first —
   validation and the routes' refusals — never the mesh): the refinement is what such a look waits
   on, and a slow one is then told from a hang with its cause known at once
-  (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  `--where` says it too,
+  (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  Asked only whether it builds
+  (`--build`, `export::all_built`), an object so refused is answered with that line and its field is
+  not meshed at all (`refused_look::a_refused_round_is_said_not_built_without_its_field_meshed`).
+  `--where` says it too,
   before the measures (#996: a casting's measures waited minutes on a stand-in said nowhere), and
   where the stand-in could not be made says why rather than that the name measures nothing; and
   the time is the stand-in's — `progress::Work::stand_in`, `meshed part from its material field,
@@ -1500,9 +1527,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   pad inside the ring uncut, beyond it and drilled, a boss bored through, two lost hubs and two
   drilled copies, the remedy of a body bored first).
 
-- **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  `view(body) in
-  views.right` and `section(body, at: swing) in views.front` are *outputs*: no `Int` draw flag, no
-  `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
+- **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  A `.svd`'s
+  `view right(m.body)` and `section across(m.body) from front cut m.swing` are *outputs*: no
+  `Int` draw flag, no `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
   Three draughtsman's rules.  **A corner is drawn and a tessellation seam is not** — a `smooth`
   seam is drawn only where it is a *silhouette*.  **What the material covers is dashed, not
   dropped** — the eye's ray is classified against the term and the piece carries `.hidden`.

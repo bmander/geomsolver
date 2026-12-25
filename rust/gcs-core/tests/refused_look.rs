@@ -5,7 +5,8 @@
 //! it reads a sweep, so the searches follow the facets drawn; a field read in closed form is read
 //! exactly, as ever.  And the refusal is known before the refinement starts, so it is said first
 //! (`Sketch::field_meshed_ahead`).
-use gcs_core::solid::{ApproximationPolicy, DrawnFrom, MaterialField, Query, Resolution, Source, Want};
+use gcs_core::space;
+use gcs_core::solid::{crease, ApproximationPolicy, DrawnFrom, FieldMesher, MaterialField, Query, Resolution, Source, Want};
 
 use crate::common::{ent, text::solved};
 
@@ -89,6 +90,30 @@ fn a_refused_round_is_said_before_its_field_is_meshed() {
     assert_eq!(e.sketch.field_meshed_ahead(ent(&e, "post").i()), None);
     let dome = solved(include_str!("../../examples/rounds/dome.sv"));
     assert_eq!(dome.sketch.field_meshed_ahead(ent(&dome, "drum").i()), None);
+}
+
+/// **Asked whether it builds, a refused round is answered with why, and its field is not meshed**
+/// (#961): `--build` gave the mesher a minute on a pocket's floor round wider than its corner, and led
+/// with the mesher's own refusal, that its curves could not be protected. Said at once, in the words
+/// that name the corner and the ball.
+#[test]
+fn a_refused_round_is_said_not_built_without_its_field_meshed() {
+    let e = solved("unit mm\nuse std\nuse std.solids (cut)\nuse std.rounds (round)\nin std.top {\n  a := point\n  b := point\n  \
+        c := point\n  d := point\n  fix((-60, -40)) a\n  fix((60, -40)) b\n  fix((60, 40)) c\n  fix((-60, 40)) d\n  \
+        plate_f := face(a, b, c, d, -> close)\n  p := point\n  q := point\n  r := point\n  s := point\n  fix((-30, -20)) p\n  \
+        fix((30, -20)) q\n  fix((30, 20)) r\n  fix((-30, 20)) s\n  (e0 := line(p, q)) -> (k1 := round(r: 5mm)) \
+        (e1 := line(q, r)) -> (k2 := round(r: 5mm)) (e2 := line(r, s)) -> (k3 := round(r: 5mm)) (e3 := line(s, p)) \
+        -> (k0 := round(r: 5mm)) close\n  pocket_f := face(e0, k1, e1, k2, e2, k3, e3, k0)\n}\n\
+        plate := solid(std.solids.Prism(plate_f, from: 0mm, to: 20mm))\n\
+        pocket := solid(std.solids.Prism(pocket_f, from: 10mm, to: 21mm))\npocket cut plate\n\
+        plate.pocket.far round(r: 8mm) plate.pocket\n");
+    let i = ent(&e, "plate").i();
+    let clock = std::time::Instant::now();
+    let found = gcs_core::brep::export::all_built(&e.sketch, &[i]);
+    assert!(clock.elapsed().as_secs_f64() < 5.0, "its field was meshed: {:?}", clock.elapsed());
+    assert!(found.refused.is_empty() && !found.sound(), "{:?}", found.refused);
+    let [(of, why)] = &found.drawn[..] else { panic!("{} said not built", found.drawn.len()) };
+    assert!(*of == i && why.why.contains("of radius 8mm") && why.why.contains("tighter than the ball"), "{}", why.why);
 }
 
 /// A mesher reads a field that searches from its adaptive distance field: within the cells' reach
@@ -231,4 +256,123 @@ fn the_nearest_face_and_edge_read_by_their_boxes_are_the_scans() {
             }
         }
     }
+}
+
+/// A plate 60 by 60 by 20, its top edge at x = 30 rounded to 5, or a wall ten thick and 50 high
+/// standing on that end of it with the corner between them filled to 5; and a cylinder at `x`, cut
+/// from it or joined to it, rounded to 2 where it meets the plate's top.
+fn round_across_a_round(x: f64, r: f64, wall: bool, word: &str) -> String {
+    let block = |n: &str, x0: f64, x1: f64| {
+        let at = [(x0, -30.), (x1, -30.), (x1, 30.), (x0, 30.)];
+        let points: String = at.iter().enumerate()
+            .map(|(i, (x, y))| format!("  {n}{i} := point\n  fix(({x}, {y})) {n}{i}\n")).collect();
+        let sides: String = (0..4).map(|i| format!("  {n}s{i} := line({n}{i}, {n}{})\n", (i + 1) % 4)).collect();
+        format!("{points}{sides}  {n}f := face({n}s0, {n}s1, {n}s2, {n}s3)\n")
+    };
+    let (walled, top) = if wall { (block("w", 20., 30.), 40.) } else { (String::new(), 35.) };
+    let edge = if wall {
+        "wa := solid(std.solids.Prism(wf, from: 0mm, to: 50mm))\np0 := solid(base)\nwa union p0\n\
+         p0.wa.ws3 round(r: 5mm) p0.base.near\n"
+    } else { "p0 := solid(base)\np0.base.near round(r: 5mm) p0.base.bs1\n" };
+    format!("unit mm\nuse std\nuse std.solids\nuse std.solids (cut, union)\nuse std.rounds (round)\n\
+        in std.top {{\n{}{walled}  kc := point\n  fix(({x}, 0)) kc\n\
+        \x20 kk := circle(center: kc) hint(r: {r})\n  radius({r}mm) kk\n  kf := face(kk)\n}}\n\
+        base := solid(std.solids.Prism(bf, from: 0mm, to: 20mm))\n\
+        bo := solid(std.solids.Prism(kf, from: 10mm, to: {top}mm))\n{edge}\
+        part := solid(p0)\nbo {word} part\npart.bo round(r: 2mm) part.p0.base.near\n", block("b", -30., 30.))
+}
+
+/// **A refused round leaves its body's picture** (#961): the hole at 20 and the boss by the wall at
+/// 10 are refused, and each is drawn from its field; the others were refused, are built since, and
+/// have fields to mesh all the same.  Each is meshed to a closed surface lying on its field, and
+/// none was: two feature curves met where neither ended, or one ran over itself, and what could not
+/// be protected apart was not drawn at all.  A hole's floor met by two edges down its wall; a rim
+/// met twice by one crease, the second time cut where the first had left it (a chord across the
+/// hole); a boss's foot whose crease came round to where it began past a corner; a wall's edges
+/// running on down the plate's side flush with it.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, five bodies meshed from fields that search: make test-slow")]
+fn a_refused_rounds_body_is_drawn_where_its_edges_cross() {
+    for (x, r, wall, word) in [(20., 8., false, "cut"), (17.5, 8., false, "cut"), (17.001, 8., false, "union"),
+                               (8., 6., true, "union"), (10., 6., true, "union")] {
+        let what = format!("{word} at {x}, wall {wall}");
+        let e = solved(&round_across_a_round(x, r, wall, word));
+        let i = e.map.ent_named("part").unwrap().i();
+        let surface = FieldMesher::new(&e.sketch, i).unwrap().finish().unwrap_or_else(|why| panic!("{what}: {why}"));
+        let mut edges = std::collections::BTreeMap::new();
+        for t in &surface.triangles {
+            for j in 0..3 { *edges.entry((t[j], t[(j + 1) % 3])).or_insert(0) += 1; }
+        }
+        assert!(edges.iter().all(|(&(a, b), &n)| n == 1 && edges.get(&(b, a)) == Some(&1)), "{what}: not closed");
+        let field = MaterialField::read(&e.sketch, i, 1e-10).unwrap();
+        // the facets' own distance from the surface is a two-thousandth of the body's box, 0.044
+        for &v in surface.vertices.iter().step_by(surface.vertices.len() / 200 + 1) {
+            let off = field.query(v, &mut Query::at(v)).value.abs();
+            assert!(off < 0.05, "{what}: {v:?} is {off} off the surface");
+        }
+    }
+}
+
+/// **A cell is read coarse only where its faces' centres read right too** (#961): round the mouth of
+/// a hole, or the foot of a boss, whose round runs on over another, read at the resolution a
+/// preview meshes at, nothing is off the exact field by half a finest cell.  Only the cell's own
+/// centre was tested, and a cell the round's edge crosses was let through 0.17 off beside others
+/// split, the reading jumping between them.
+#[test]
+fn a_round_read_from_its_distance_field_is_near_it_all_round() {
+    let resolution = Resolution { finest: 0.218, coarsest: 2.18, tolerance: 0.00436 };
+    for (x, r, wall, word) in [(18., 8., false, "cut"), (20., 8., false, "cut"), (10., 6., true, "union")] {
+        let e = solved(&round_across_a_round(x, r, wall, word));
+        let field = MaterialField::read(&e.sketch, ent(&e, "part").i(), 1e-10).unwrap();
+        let mut worst = (0.0f64, [0.; 3]);
+        for i in 0..360 * 12 {
+            // on the quarter circle the round of 2 has where the plate is flat, and beside the
+            // round where it is not
+            let turn = ((i / 12) as f64 + 0.3).to_radians();
+            let u = ((i % 12) as f64 + 0.5) / 12. * std::f64::consts::FRAC_PI_2;
+            let out = r + 2. - 2. * u.cos();
+            let z = if word == "cut" { 18. + 2. * u.sin() } else { 22. - 2. * u.sin() };
+            let p = [x + out * turn.cos(), out * turn.sin(), z];
+            let (cached, exact) = read(&field, p, resolution);
+            if (cached - exact).abs() > worst.0 { worst = ((cached - exact).abs(), p); }
+        }
+        assert!(worst.0 < 0.5 * resolution.finest, "{word} at {x}: {} off at {:?}", worst.0, worst.1);
+    }
+}
+
+/// **A crease that comes to nothing is not walked back** (#961): the edge of the round at the foot
+/// of the boss by the wall goes up the boss's side and is all but tangent to it at the top.  The
+/// steps shrink there, so more of the path than the last few is near: that was taken for a loop
+/// come back to, and the curve jumped back over itself, which cannot be protected.  Followed from
+/// three places on it, each step goes on from the last.
+#[test]
+fn a_crease_that_comes_to_nothing_is_not_walked_back() {
+    let e = solved(&round_across_a_round(10., 6., true, "union"));
+    let field = MaterialField::read(&e.sketch, ent(&e, "part").i(), 1e-10).unwrap();
+    let options = crease::CreaseOptions { step: 1.13, tolerance: 1e-7, time_gap: 0.1, centre: [0., 0., 25.],
+        radius: 60., max_points: 2000 };
+    let mut reached = 0;
+    for p in [[17.2736, -4.8250, 20.5469], [15.9228, -3.9289, 20.6060], [15.2889, -3.5088, 21.2982]] {
+        // the two operands that meet there, as the points about it read them
+        let mut ops = Vec::new();
+        for d in lattice([-0.2; 3], [0.2; 3], 6) {
+            let q = std::array::from_fn(|k| p[k] + d[k]);
+            if let Some(o) = field.query(q, &mut Query::at(q)).operand {
+                if !ops.contains(&o) { ops.push(o); }
+            }
+        }
+        for (i, &a) in ops.iter().enumerate() {
+            for &b in &ops[i + 1..] {
+                for c in crease::creases(&field, &[(p, [a, b])], &options) {
+                    // up to where it comes to nothing
+                    if c.points.iter().any(|x| x[2] > 22.4 && x[0] < 15.01) { reached += 1; }
+                    for w in c.points.windows(3) {
+                        let (d, e) = (space::sub(w[1], w[0]), space::sub(w[2], w[1]));
+                        assert!(space::dot(d, e) > 0., "{:?} at {:?}, on a crease ending {:?}", w[2], w[1], c.ends);
+                    }
+                }
+            }
+        }
+    }
+    assert!(reached >= 1, "no crease followed to its end");
 }

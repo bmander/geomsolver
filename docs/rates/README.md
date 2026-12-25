@@ -712,4 +712,15 @@ and no new spelling: `relative_to:` on a rate is not added.
 - The normal stated by condition (1) and the skew pair, D0's `formate_contact`: its surface of
   action is read off a formed gear, which no document states yet (#326 R5). There no transverse
   plane is kept, so finding 1's gauge has to be found for it.
-- `spherical_contact`, by the same idiom, is not written.
+
+### On intersecting shafts (2026-12-25)
+
+[`rates/spherical_contact.sv`](../../rust/examples/rates/spherical_contact.sv) is D0's
+`spherical_contact` by the same idiom: a bevel pair, 20:40 at 20°, the contact line the pitch line at
+phase 0. No code. The line is within 1e-10 of the pitch line turned `sin(base)` a radian about the
+apex in the plane of action, on 2 pieces and on 16, and the flank satisfies the spherical involute's
+own equation. Here D0's gauge, the line square to itself, is the right one: it keeps every point at
+its distance from the apex, so nothing leaves the line drawn (finding 1). The flank ends where the
+plane of action touches the base cone, at 23.09° by the closed form, and the march is refused at
+22.86° on 32 pieces (finding 2). The plane is handed to the body as a line along its normal: a body
+traced in space takes points, lines, motions and curves, and no plane or axis.

@@ -73,7 +73,7 @@ fn a_rounded_racks_envelope_takes_no_span_at_its_rounds_ends() {
             let read = Screwed::read(&[walk], normal.z, [-15., 15.], world, &program).expect("a rack's screw");
             let tip = rack.pitch() + rack.ha;
             let inside = |points: &[V]| Ok(points.iter().map(|p| p[0].hypot(p[1]) < tip && p[2].abs() < 5.).collect());
-            match screwed("space", &read, [-60., 60.], &inside, None, &say) {
+            match screwed("space", &read, [-60., 60.], &inside, None, &|_| String::new(), &say) {
                 Ok(fitted) => { assert!(fitted.error < 1.125e-4); most = most.max(fitted.sheet.rows) }
                 Err(why) => refused.push(format!("{teeth} teeth, {hf} deep, {off:e} off: {}", why.message)),
             }
