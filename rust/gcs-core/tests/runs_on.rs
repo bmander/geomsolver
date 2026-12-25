@@ -241,7 +241,7 @@ fn a_joint_is_named_as_it_is_written() {
         let e = solved(&source);
         let said: Vec<_> = e.sketch.user_constraints().iter()
             .filter(|c| c.kind.operator().is_some_and(|(w,_)| w == "tangent"))
-            .map(|c| io::describe_with(c,&|x| e.map.name_of(x).cloned())).collect();
+            .map(|c| io::describe_with(c,None,&|x| e.map.name_of(x).cloned())).collect();
         assert_eq!(said,[want]);
         let mut p = program::to_program(&e.sketch);
         let text = syntax::render_flat(&mut p).unwrap().to_string();

@@ -3459,7 +3459,7 @@ fn tangent_circle_at3_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 2] {
 /// the point, `n̂ × r̂`, onto `s` times the line's `d̂`, and `n̂·d̂`.  `s` (`runs_along`) is the
 /// line's sense where a walk leaves one in the direction it enters the other, so the turn is nil
 /// there and half a turn where it doubles back, its cut (`tangent_arcs_at`).  Degree 0.
-fn runs_on3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
+fn runs_on3_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 2] {
     let r = vunit(vsub(vec3(v, 0), vec3(v, 3)));
     let run = vsub(vec3(v, 9), vec3(v, 6));
     let d = vunit(run);
@@ -3472,12 +3472,16 @@ fn runs_on3_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 2] {
 /// the line's length.  Read by its direction as `tangent_arc_line` is, floored as that is: a line
 /// shorter than `MIN_LINE_LEN` turns by its share of it and one of no length not at all, so a
 /// section whose flat vanishes at its end is solved there too (`direction_lines`).
-fn turn_along<T: Num>(out: T, along: T, s: f64, len: T) -> T {
-    if out.val() == 0.0 && along.val() == 0.0 {
+fn turn_along<T: Row>(out: T, along: T, s: f64, len: T) -> T {
+    if out.nought() && along.nought() {
         return out;
     }
     let turn = T::atan2(T::cst(s) * out, T::cst(s) * along);
-    if len.val() < MIN_LINE_LEN { turn * len / T::cst(MIN_LINE_LEN) } else { turn }
+    match len.under(T::cst(MIN_LINE_LEN)) {
+        Some(true) => turn * len / T::cst(MIN_LINE_LEN),
+        Some(false) => turn,
+        None => T::unknown(),
+    }
 }
 
 /// Columns of `runs_on`: (P, C, A, B), K = (s) — `tangent_arc_line`'s: the point a line and an arc
@@ -3487,12 +3491,12 @@ fn turn_along<T: Num>(out: T, along: T, s: f64, len: T) -> T {
 /// `tangent_arc_line`'s is, so it closes with the arc: as an angle, a corner round vanishing at a
 /// section's end asked its point to be placed closer than a coordinate's rounding, and a station
 /// there that Newton had solved was refused and solved again somewhere else (#373).  Degree 1.
-fn runs_on_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn runs_on_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let (r, d) = (sub2(vec2(v, 0), vec2(v, 2)), sub2(vec2(v, 6), vec2(v, 4)));
     let len = dot2(d, d).sqrt();
     let turn = turn_along(dot2(r, d), r[0] * d[1] - r[1] * d[0], k[0], len);
     // (a point at the centre, or a line of no length: no turn to read)
-    if dot2(r, r).val() == 0.0 || len.val() == 0.0 {
+    if dot2(r, r).nought() || len.nought() {
         return [turn];
     }
     [turn * dot2(r, r).sqrt()]
@@ -3881,7 +3885,7 @@ fn tangent_circles_at_rows<T: Row>(v: &[T], _k: &[f64]) -> [T; 1] {
 /// in the direction it enters the other, and half a turn where it doubles back, which
 /// `tangent_circles_at` cannot tell apart.  Its cut stands at that cusp, the pose farthest from
 /// the solution, so a descent runs away from it (`wrap_turn`).  Degree 0, radians.
-fn tangent_arcs_at_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+fn tangent_arcs_at_rows<T: Row>(v: &[T], k: &[f64]) -> [T; 1] {
     let (p, a, b) = (vec2(v, 0), vec2(v, 2), vec2(v, 4));
     let (u, w) = (sub2(p, a), sub2(p, b));
     let s = T::cst(k[0]);

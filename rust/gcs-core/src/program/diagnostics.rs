@@ -45,7 +45,7 @@ pub enum Code {
     /// type mismatch within an alias class
     E040,
     /// a cyclic definitional dependency: a value defined in terms of itself, a group nested in
-    /// itself, a body made of itself (§11)
+    /// itself, a body made of itself (§11), a scenario extending itself
     E041,
     /// a point given two planes (§6.7)
     E060,

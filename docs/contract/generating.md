@@ -209,6 +209,17 @@ joint (a round's end) as a convex corner with no fan, `swept_dispatch::a_smooth_
 points over their fans, `generate::cut_at`, Hermite spans, extruded; `Family::in_frame`), else
 traced (`sweep::traced` kept to compare). `tests/extruded_envelope.rs`, `rack_cut.rs`.
 
+**A piece of a profile's cut is left off its sheet by proof, not by samples (#699):** the sheet runs
+over the pieces that reach the blank, and one is left out only where the blank's field proves its
+whole stretch clear (`swept::extruded::reaches`): the field is one-Lipschitz, so a patch of the
+sheet whose middle reads more than the patch reaches from it holds no point of the blank, and one
+not so proven is halved, to the fit's bar. The sheet's ends, and a helical one's rims, are held out
+of the blank the same way. (Asked at nine heights, a hoop standing between two of them kept its
+whole ring where the rack should have cut it, written with nothing said.)
+`swept_rack::a_rack_cuts_a_hoop_thinner_than_any_spacing_of_its_heights`,
+`rack_cut::a_flange_thinner_than_the_heights_a_flank_was_asked_at_is_cut`,
+`…::a_hoop_thinner_than_the_heights_a_flank_was_asked_at_is_not_left_whole`.
+
 **A helical rack's flank is its transverse envelope carried up a helix (#826):** an undrafted prism
 of lines and arcs whose extrusion leans along the rack's slide, under a slide seen from a turn (a
 helical rack against the blank it cuts), is the same set slid along its extrusion, so its section
@@ -494,6 +505,18 @@ walk by walk, as F3 was: every walk and every screw's sheet the suite makes writ
 precision before and after, the same to the bit.  (Read through `Twist::body` and `Sinusoid::roots`
 instead, the walk moves by an ulp, and that alone turns three triangles of the whole turn's mesh over
 (`the_wheel_turned_once_leaves_its_shadow_all_round`): the mesher's, F4's to mend.)
+
+**A path through the blank is read by how far off the blank stands (#699):** whether a point of the
+characteristic reaches the blank is asked along its path (`constant_twist::reach`), and between two
+reads the path is proven clear: `dispatch::Blank::clear` says how far about a point none of the
+blank stands (the drawing's, its one-Lipschitz field), and the next read is that far on, the least
+step a 64th of the old one (a degree of turn, or a 360th of a slide). Read at those steps alone, a
+wall thinner than one was passed, the characteristic stopped short of what only that wall reached,
+and it was left whole. What a placement's checks took to be clear a later one must be clear within
+too, to be read alike (`admission::Reads::clear`). A blank that does not say is read by steps. The
+characteristic itself is still read at its rings: a wall thinner than their spacing along the tool
+is passed by. `swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
+`solid_sweeps_examples::a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it`.
 
 **The tool read from its B-rep (#721 F1, #828 F1a; `brep::swept::read`, `Tool::read(&Brep, scale)`):**
 the kernel reads a sweep's tool off the boundary it builds, by its faces' surfaces and the edges

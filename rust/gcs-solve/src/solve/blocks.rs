@@ -337,9 +337,18 @@ impl System {
             if p.contacts {
                 self.seed_attempt(s, z, &b.cols, &mut attempt);
             }
+            // one that came to no root before comes to none again
+            let key = self.start_key(&mut sub, z, &attempt, opts);
+            if key.as_ref().is_some_and(|k| self.rootless.contains(k)) {
+                continue;
+            }
+            self.searched += 1;
             let (mut fine, mut info) = self.solve_block(&sub, z, &attempt, opts);
             if !fine {
                 (fine, info) = self.follow_block(&sub, z, &attempt, opts);
+            }
+            if !fine {
+                self.rootless.extend(key);
             }
             (p.nfev, p.njev) = (p.nfev + info.nfev, p.njev + info.njev);
             if fine {

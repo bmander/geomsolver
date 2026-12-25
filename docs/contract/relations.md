@@ -439,8 +439,10 @@ came from.
   slot's pocket to `rounds/slot.sv`'s longhand to 1e-9 in volume, drafted and with its solid
   round, the inside fillet drawn from its end, the star handle at DOF 0 on one root.
   **A solve written back leaves the corner's name**: a side's end the round takes is seeded from the
-  corner and has no pose to record (`edit::seeds::rounded_ends`), so `line(a, b)` stays as written
-  and a side with one rounded end records the other beside the name
+  corner and has no pose to record, and `round_corner` keeps the name each side wrote where it
+  empties the slot (`Decl::rounded`), so `line(a, b)` stays as written — a ring's open joint too,
+  whose two sides name the one corner `next.tip` and `tip` — and a side with one rounded end
+  records the other beside the name
   (`corner_rounds::a_solve_written_back_keeps_the_corners_named`).
 - **Two arcs tangent at the corner they meet at** (#952, [0.337]): `a tangent(at: end) b`
   states `TangentCirclesAt` at the corner, the relation `a tangent(at: p) b` states at any point both
