@@ -757,6 +757,48 @@ fn a_closed_edge_on_a_spline_runs_round_from_its_vertex() {
     reads("a cylinder whose circles start off their vertices", &text, PI * r * r * h, TAU * r * r + TAU * r * h, 1e-9);
 }
 
+/// A cylinder of radius 4 and height 7 whose top circle is a closed rational B-spline starting at
+/// `+x`, bounded by two vertices at the angles `at`: the first's edge to the second along the spline,
+/// and `back`, what closes the loop from the second to the first — along the spline too, or the line
+/// between them. The file's stated uncertainty `u`.
+fn drum_with_two_vertices(at: [f64; 2], along: bool, u: &str) -> String {
+    let (r, h) = (4., 7.);
+    let w = FRAC_PI_4.cos();
+    let ring: Vec<V> = [(1., 0.), (1., 1.), (0., 1.), (-1., 1.), (-1., 0.), (-1., -1.), (0., -1.), (1., -1.), (1., 0.)].iter().map(|&(x, y)| [r * x, r * y, h]).collect();
+    let on = |t: f64, z: f64| [r * t.cos(), r * t.sin(), z];
+    let mut e = Ents::new();
+    let [p, q] = at.map(|t| e.vertex(on(t, h)));
+    let b = e.vertex(on(at[0], 0.));
+    let ct = rational_curve(&mut e, &ring, &[1., w, 1., w, 1., w, 1., w, 1.], &[3, 2, 2, 2, 3], &[0., 0.25, 0.5, 0.75, 1.]);
+    let cb = e.circle([0.; 3], [0., 0., 1.], [1., 0., 0.], r);
+    let back = if along { ct } else { segment(&mut e, on(at[1], h), on(at[0], h)) };
+    let (eb, round, back) = (e.edge(b, b, cb, true), e.edge(p, q, ct, true), e.edge(q, p, back, true));
+    let seam = segment(&mut e, on(at[0], 0.), on(at[0], h));
+    let es = e.edge(b, p, seam, true);
+    let side = e.place([0.; 3], [0., 0., 1.], [1., 0., 0.]);
+    let side = e.add(format!("CYLINDRICAL_SURFACE('',#{side},{})", real(r)));
+    let bottom = e.plane([0.; 3], [0., 0., 1.], [1., 0., 0.]);
+    let top = e.plane([0., 0., h], [0., 0., 1.], [1., 0., 0.]);
+    let faces = [e.face(&[(eb, false)], false, bottom, false), e.face(&[(round, true), (back, true)], false, top, true),
+        e.face(&[(eb, true), (es, true), (back, false), (round, false), (es, false)], false, side, true)];
+    e.file(&faces).replace("LENGTH_MEASURE(1.E-07)", &format!("LENGTH_MEASURE({u})"))
+}
+
+/// **An edge along a closed spline runs through the point the spline closes at where its second
+/// vertex comes before its first** (an `edge_curve` runs from its start to its end in the
+/// sense it states; CADGenBench 217, edge #2590): its vertices both a few thousandths before
+/// that point, within the file's uncertainty of it, it is the whole spline, and the hair back
+/// between them an edge of its own; and either side of it, it is the stretch through it.
+#[test]
+fn an_edge_runs_through_the_point_its_closed_spline_closes_at() {
+    let (v, a) = (PI * 16. * 7., TAU * 16. + TAU * 4. * 7.);
+    reads("its vertices a hair before it", &drum_with_two_vertices([-1e-4, -3e-4], false, "1.E-02"), v, a, 1e-4);
+    reads("one a hair either side of it", &drum_with_two_vertices([1e-4, -3e-4], false, "1.E-02"), v, a, 1e-4);
+    reads("its vertices far either side of it", &drum_with_two_vertices([-FRAC_PI_2, FRAC_PI_2], true, "1.E-07"), v, a, 1e-9);
+    reads("and the other way about", &drum_with_two_vertices([FRAC_PI_2, -FRAC_PI_2], true, "1.E-07"), v, a, 1e-9);
+    reads("the point itself its second vertex", &drum_with_two_vertices([-FRAC_PI_2, 0.], true, "1.E-07"), v, a, 1e-9);
+}
+
 /// A cylinder of radius `side` between `z = 0` and `z = h`, its seam at `+x`, whose top edge's
 /// geometry is a `SURFACE_CURVE` of the circle of radius `r` in space and two curves in its faces'
 /// parameters — the top plane's the circle of radius `r + δ` (run at the edge's own angle), the

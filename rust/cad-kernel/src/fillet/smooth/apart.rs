@@ -435,7 +435,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
             .chain([end.p,across(c,e,r)]).collect();
         let carry = |f: usize| { let s = &b.faces()[f].surface; match s {
             Surface::Extrusion(..) => super::super::carried_on(s,&on),
-            _ => super::super::run_on_past(s,&on).unwrap_or_else(|| reframed(s,&on)),
+            _ => super::super::run_on_past(s,&on,false).unwrap_or_else(|| reframed(s,&on)),
         } };
         let own = end.own.map(carry);
         let meeting = Traced::new(own[0].clone(),own[1].clone(),Vec::new(),false);
@@ -569,7 +569,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
                 let own = &b.faces()[f].surface;
                 let surface = match own {
                     Surface::Extrusion(..) => super::super::carried_on(own,&pts),
-                    _ => super::super::run_on_past(own,&pts).unwrap_or_else(|| reframed(own,&pts)),
+                    _ => super::super::run_on_past(own,&pts,false).unwrap_or_else(|| reframed(own,&pts)),
                 };
                 let l = closed_loop(out.as_brep(),&es,&surface)?;
                 let turns = surface.periods().iter().zip(l.turn).any(|(p,t)| p.is_some_and(|p| (t/p).round() != 0.));
