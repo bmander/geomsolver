@@ -299,7 +299,10 @@ fn through_node(profile: &Section,uses: &[Use],built: &BTreeMap<i64,Brep>) -> Bu
 fn region_node(pieces: &[Kept],built: &BTreeMap<i64,Brep>,built_names: &BTreeMap<i64,String>,floor: f64) -> Built {
     let mut solid: Option<Brep> = None;
     for piece in pieces {
-        let b = piece.node.built(built,built_names,floor)?;
+        let mut b = piece.node.built(built,built_names,floor)?;
+        if let Some(face) = &piece.face {
+            b.rename_faces(|_,n| *n = FaceOrigin::face(face.clone()));
+        }
         solid = Some(match solid {
             None if piece.keep => b,
             None => return Err(KernelError::failed("recipe: a region's first piece is one it keeps within")),

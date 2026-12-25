@@ -152,7 +152,7 @@ impl Node {
             Node::Through {profile,uses} => Node::Through {profile:profile.clone(),
                 uses:uses.iter().map(|u| Use {sources:all(&u.sources),matrix:u.matrix}).collect()},
             Node::Body(b) => Node::Body(body(b)),
-            Node::Region(kept) => Node::Region(kept.iter().map(|k| Kept {node:k.node.relabeled(f),keep:k.keep}).collect()),
+            Node::Region(kept) => Node::Region(kept.iter().map(|k| Kept {node:k.node.relabeled(f),..k.clone()}).collect()),
             Node::Grown {body,pieces} => Node::Grown {body:f(*body),pieces:pieces.iter().map(|p| p.relabeled(f)).collect()},
             Node::Glued(pieces) => Node::Glued(pieces.iter().map(|p| p.relabeled(f)).collect()),
             Node::Lowered(l) => Node::Lowered(Lowered {stratum:l.stratum.as_ref().map(body),..l.clone()}),
@@ -213,9 +213,11 @@ pub struct Body { pub stock: i64,pub on: Vec<i64>,pub cut: Vec<i64>,pub bound: V
     /// writer asked at a tolerance of its own (`graph::Solid::combined`); nothing for a drawing's.
     pub floor: f64 }
 
-/// A piece of a `Region`: a primitive, and whether the region keeps within it (else outside it).
+/// A piece of a `Region`: a primitive, whether the region keeps within it (else outside it), and
+/// what every face it gives the region is called, where they are called one thing (a half-space's
+/// block, whose plane is a prism's cap and no edge's side).
 #[derive(Clone,Debug)]
-pub struct Kept { pub node: Node,pub keep: bool }
+pub struct Kept { pub node: Node,pub keep: bool,pub face: Option<String> }
 
 /// A `Lowered` node: its runs and rings, the corners' balls, the rolled runs, and which pieces
 /// meet at a shared section (`joins`, indices into the pieces then the corners then the rolled).
