@@ -94,7 +94,7 @@ fn the_walk_crosses_a_corner_partway_along_a_face() {
     let tool = Tool::read(&windowed(),1.).unwrap();
     let path = Trajectory::Twist(turn());
     let sweep = Generating {tool:&tool,path:&path,roll:[0.,0.5],whole:false,mm:1.};
-    let walked: Characteristic = check_screw(&sweep,&inside,None,&Sampling::default(),None)
+    let walked: Characteristic = check_screw(&sweep,&inside,&|_| None,None,&Sampling::default(),None)
         .unwrap_or_else(|e| panic!("the walk: {e:?}")).0;
     let worst = walked.nodes.iter().map(|n| off(n.position)).fold(0.,f64::max);
     let lowest = walked.nodes.iter().map(|n| n.position[2]).fold(f64::INFINITY,f64::min);
@@ -129,7 +129,7 @@ fn a_partial_revolution_is_walked_as_its_whole_turn() {
     let walk = |tool: &Tool| {
         let sweep = Generating {tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
         let extent = Plate.extent().map(|(lo,hi)| screw.extent(lo,hi,cad_kernel::trajectory::Motion::identity()));
-        check_screw(&sweep,&|p| Plate.inside(p),extent,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
+        check_screw(&sweep,&|p| Plate.inside(p),&|_| None,extent,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
     };
     alike("three quarters",&walk(&Tool::read(&drum(0.),1.).unwrap()),&walk(&quarters));
 }
@@ -170,7 +170,7 @@ fn a_corner_where_the_points_part_is_walked_round_on_a_partial_revolution() {
     let walk = |tool: &Brep| {
         let tool = Tool::read(tool,1.).unwrap();
         let sweep = Generating {tool:&tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
-        check_screw(&sweep,&blank,None,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
+        check_screw(&sweep,&blank,&|_| None,None,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
     };
     let whole = walk(&barrel(0.,std::f64::consts::TAU));
     eprintln!("the whole barrel's fans {:?}",whole.fans());
@@ -239,7 +239,7 @@ fn a_nodes_angle_to_the_motion_is_its_faces_own() {
     for rows in [30,100] {
         let sweep = Generating {tool:&tool,path:&path,roll:[0.,PI],whole:false,mm:1.};
         let options = Sampling {rows,..Sampling::default()};
-        let walked: Characteristic = check_screw(&sweep,&inside,None,&options,None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0;
+        let walked: Characteristic = check_screw(&sweep,&inside,&|_| None,None,&options,None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0;
         let way = unit(screw.velocity([0.;3]));
         let [first,last] = walked.reach;
         let nodes = &walked.nodes[first.max(1)..=last.min(walked.nodes.len()-2)];

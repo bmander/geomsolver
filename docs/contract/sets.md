@@ -362,6 +362,15 @@ field's, which a face kept within a ball, a torus, a cylinder, a cone or its con
 as the shapes' own do (`region::general`), else the box of the bodies it reads grown by its own
 diagonal — so a region reaching past that is cut off there and the gate refuses it.
 `tests/face_edits.rs` (brep-bench's `edit/` cases, to closed forms) is the gate.
+**Its faces are its own, each called what the face it lies on is** ([0.343], `faces::term_face`: a
+term's set's name, else the face's path from its body, else the set of faces it is), listed by
+`face_paths` and built so (a half-space's plane by its piece's `face`, being its block's cap), so
+`round(r: 1mm) raised` finds its edges; but a region that reads the faces of the body listed is a
+round's or an edit's of that body and lists only what a set names.
+`region_faces::a_region_over_a_bodys_faces_is_rounded_as_the_block_it_is`.
+What a set's blocks bound is bounds of the set as its own statements' are (`BodyShape::blocks`,
+[0.344]): `{ p | repeat a in kept { p in a.side } }` is a region with no other line, and outside it is
+a union, as of any several (`face_edits::a_set_said_by_a_block_alone_is_its_bounds`).
 
 **A drawn face's prism is a primitive of a region** (#1056): `some h: p in sec at(along: n) h` in a
 set no entry of `solid::defined` recognises is the prism over `sec` (`bounded::Shape::Prism`), kept
@@ -880,7 +889,9 @@ by what its terms say and never by the word that wrote them; the recipe walk ask
 node it is built on (`Route::built_on`).  **A body shrunk names its faces by the ones they line** ([0.271],
 `shelled::face_names`), as a cavity does: `inner.body.south`, `inner.body.form.port` the inside of a
 hull's port flank, `round` within a concave edge, so the rounds of a well sunk in a hull are written
-between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`).
+between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`), and either
+of its set's two conditions may be written first (P2,
+`grown::a_body_shrunk_is_the_same_whichever_condition_is_first`).
 **The construction is the kernel's own offset**
 (`brep::offset::grown`, rust/cad-kernel/contract/offsets.md): the recipe's `offset` node
 (`Node::Offset`, `Offset::Grown`, its body a `placed` node of the body's own, unmoved), every face
@@ -1029,13 +1040,27 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   edge sweeps: `M` a hidden axis through the centre along the face's normal, `L` a hidden line
   parallel to it from the arc's start, or from a hidden point of the circle level with its centre.
   No unknown of a use moves either, so the set is every use's, a plane touches it and a claim reads
-  it. All of it starts where it stands (`planes::round_sides`).  **What a spline sweeps square to
+  it. All of it starts where it stands (`planes::round_sides`).  **Drafted** (#162, [0.356]) it is
+  the cone the same `L` sweeps leaning: square to a hidden axis square to the radius it stands at
+  the end of, and at the draft from the normal, into the material where it starts out
+  (`solid::material_within`); either side of the face's plane it is two cones, refused.  **What a
+  spline sweeps square to
   its plane, or about an
   axis** (#373, #737, [0.280], `Walk::along_curve`) is read at a place of the use's own, a hidden
   point `C` on the curve and a line `L` from it along the direction swept: `p coincident L`, or
   turned, `p level(L) C` and `p coincident(about: ax) L`. So it too is one use's
-  (`Carrier::Station`), and a tangency or a claim is refused as a family's side's is, below.
-  Refused at the use (E040): a through prism's caps, a curved side drafted, the edge turned about,
+  (`Carrier::Station`), and a claim is refused as a family's side's is, below.  **A plane touches
+  it**
+  (#162, [0.356], `Walk::tangent_line`) at a point said to be on it: `v tangent(at: p)` finds the
+  place `C` that `p in boundary(S)` made, in whichever order the two are written, draws the curve's
+  tangent line `T` there, and touches what `T` sweeps, `{ q | q coincident(about: ax) T }` or,
+  square to the
+  plane, `{ q | q level(M) C }` with `M` square to `T` and the normal.  Two surfaces swept alike by
+  curves touching at `C` touch all along what `C` sweeps, so the rows are an ordinary set's
+  derivative
+  and none is said twice.  With no such `p in`, it is E040 naming the line to write.
+  Refused at the use (E040): a through prism's caps, a side over a spline drafted, the edge turned
+  about,
   a motion's sweep.
   **A face family's side** (#243, #737, [0.270]) is `{ p | p coincident e }`, `e` the edge at *a
   station of the use's own*: the family's call walked once more beside the drawn station
@@ -1064,6 +1089,7 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `a_drafted_side_that_is_no_one_plane_is_refused`,
   `a_point_on_what_a_spline_sweeps_stands_out_as_the_spline_does`,
   `a_point_on_a_curved_side_is_on_the_curve_carried`, `a_plane_touches_a_prisms_round_side`,
+  `a_plane_touches_what_a_spline_sweeps`, `a_plane_touches_a_drafted_round_side`,
   `what_a_curved_side_cannot_say_is_refused`,
   `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
@@ -1075,12 +1101,15 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   flat one (a line square to the axis) has a plane lying on it for `face_plane` to find; a cone's
   tip is refused, no one plane touching it there.  The app offers it as Constrain to plane
   (app.md).  **On a prism's round side** (#162) it touches at the click, out of the material, a
-  hole's side facing its centre (`carrier::walled`).  **On an end or a leaning side** the plane lies
+  hole's side facing its centre (`carrier::walled`), a drafted one square to the cone; over a spline
+  at the place on it nearest the click (`carrier::splined`), and on what one sweeps about an axis at
+  the place nearest in the half plane the click stands in.  **On an end or a leaning side** the
+  plane lies
   on the face, and is found lying there: an end of a partial turn is the profile's plane or it
   turned as far as the solid goes, a drafted side leans off the normal into the material, a face
   family's end is the plane its section stands in there (`family::cap`).  Refused, the cause said:
-  an end of a whole turn, a drafted side either side of the face's plane or over a round edge, a
-  prism's side over a spline and a family's wall.
+  an end of a whole turn, a drafted side either side of the face's plane or over a spline, and
+  a family's wall.
   A plane dropped from a plane states `P distance(d) v` and is sized as an
   extrusion is (`LiveExtent` kind `offset`, `workspace::offset_handle`/`offset_at`; previewed by
   the constraint's number and a solve, written once by `set_dimension`).  `tests/face_sets.rs`

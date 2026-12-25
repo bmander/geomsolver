@@ -643,6 +643,10 @@ impl<'a> Walk<'a> {
             };
             // a spline that came with fewer control points than it had is not the tool this profile was
             // built over (#70): the profile's columns are its, so it stays behind
+            // and one cut by a followed point holds what that was lowered to, which stays behind
+            if src.curve_through_followed(i) && !src.curve_followed(i) {
+                continue;
+            }
             if matches!(def.body, crate::model::CurveBody::Envelope(_)) {
                 let columns: usize = moved.args.iter().map(|&e| dst.entity_params(e).len()).sum();
                 if 1 + columns + moved.values.len() != def.vars.len() {

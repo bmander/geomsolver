@@ -35,6 +35,7 @@ pub mod deformed;
 pub mod delaunay;
 pub mod eigen;
 pub mod diagnose;
+pub mod enclosure;
 pub mod envelope;
 pub mod expr;
 pub mod extremal;

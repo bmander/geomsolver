@@ -838,6 +838,13 @@ lying on the fan beside it could be proved there in no piece. It contains every 
 rates, and closes on the sampled spread to within 1.5 times at 1/64 of the strip. It is not proved (`Patch::proved` false)
 until an interval Newton step on the root proves it.
 
+**A search is proved where what decided it was** (`query::general`, `Told`): a box dropped or a root
+certified by an enclosure that is not proved makes the reading measured, whichever of the curve and
+the surface it was, and one such read on the way to smaller, proved boxes does not
+(`exact_runs::a_line_across_a_measured_wall_is_counted_measured`). It was the curve's enclosure
+alone that was asked, so a line against a contact wall was counted proved while the wall's was
+measured.
+
 ## A candidate fan is parted by its incident faces' contact rails
 
 **Gate:** `swept_candidates::a_chain_touch_between_looks_is_a_root`,
@@ -1002,6 +1009,17 @@ curve comes sixteen times nearer, so the fit is at the curve's own roughness) or
 foot Newton's method holds on the domain's edge is sought again across a closed net's seam and from
 beside a collapsed row, and only a strictly nearer foot is taken (a point on a ball's net with poles
 was read 2.19 off).
+
+## A sheet's foot is no farther off than a place its search stood
+
+**Gate:** `net_inverse::a_point_beside_a_corner_the_sheet_folds_at_is_read_there`.
+
+**A sheet's foot is no farther off than a place its search stood** (`geom::net_search`, `Stood`):
+by a corner where the sheet's two rates run along one line, Newton's method comes to the foot and
+does not settle, rounding turning its steps until they run out. The nearest place it stood so is
+kept, and given where the foot the poles' starts settle on stands farther off (a point on a
+tapered worm's wall was read 10.7 off it, on another part of the wall, the search having stood
+7e-11 from it).
 
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
 
