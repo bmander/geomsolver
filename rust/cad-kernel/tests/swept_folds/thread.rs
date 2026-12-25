@@ -328,3 +328,69 @@ fn the_graph_selects_a_checked_thread_sweep() {
     let (estimate,error) = volume(&w,TAU,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
     assert!((props::volume(&b)-estimate).abs() <= error);
 }
+
+/// **A point on a wall folded back beside itself has its foot there** (#1121): on each candidate
+/// sheet of the thread's roll, a point's foot is the point, within five millionths where two layers
+/// all but meet. Sought from the four grid points nearest it, all on the other layer, the foot was
+/// 1.2e-5 off over 0.8 rad and up to 5.5e-2 over a whole turn, its normal turned about.
+fn feet_stand(turn: f64) {
+    const N: usize = 60;
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let (sheets,_) = strips::candidate_sheets(&tool,&w.motion(),[0.,turn],geom::tolerance(tool.size())).unwrap();
+    let mut read = 0;
+    for (i,b) in sheets.iter().enumerate() {
+        let s = &b.faces()[0].surface;
+        let geom::Surface::Defined(_,d) = s else { continue };
+        let Some(wall) = d.of::<cad_kernel::family::Sheet>() else { continue };
+        let spans = &wall.stations.spans;
+        let (v0,v1) = (spans[0][0],spans[spans.len()-1][1]);
+        for k in 0..N*N {
+            let uv = [((k%N) as f64+0.41)/N as f64,v0+(v1-v0)*((k/N) as f64+0.57)/N as f64];
+            let p = s.point(uv);
+            let foot = s.inverse(p);
+            let off = cad_kernel::util::space::distance(s.point(foot),p);
+            assert!(off <= 5e-6,"roll {turn}, sheet {i} at {uv:?}: its foot at {foot:?}, {off:e} off");
+            read += 1;
+        }
+    }
+    assert!(read >= 20*N*N,"{read}");
+}
+
+#[test]
+fn a_point_on_a_folded_walls_layer_has_its_foot_there() { feet_stand(0.8); }
+
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the candidate walls of a whole turn")]
+fn a_point_on_a_folded_walls_layer_has_its_foot_there_over_a_turn() { feet_stand(TAU); }
+
+/// **The thread is read right beside its folds** (#1121): over 0.8 rad, each face's way out at a
+/// point of it is its own normal there, and a point five microns inside the solid is in it. By the
+/// other layer's foot three or four of these normals were turned about, as the last foot found lay,
+/// and the point was called out while the walls' boxes were as loose as they were.
+#[test]
+#[cfg_attr(not(feature="slow"),ignore="slow tier, the strip road over 0.8 rad")]
+fn a_point_beside_a_threads_fold_is_read_on_its_own_layer() {
+    const N: usize = 40;
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let tol = geom::tolerance(tool.size());
+    let b = strips::built(&tool,&w.motion(),[0.,0.8],0.01,tol).unwrap();
+    let on = cad_kernel::Located::new(&b,tol);
+    let p = [37.80305688239427,36.07660929684185,-2.772889049612448];
+    assert!(held(&w,0.8,4000.,p));
+    assert_eq!(on.solid_place(p),cad_kernel::Place::In);
+    let (mut read,mut turned) = (0usize,Vec::new());
+    for (fi,f) in b.faces().iter().enumerate() {
+        let [[u0,v0],[u1,v1]] = on.parameter_box(fi);
+        for k in 0..N*N {
+            let uv = [u0+(u1-u0)*((k%N) as f64+0.41)/N as f64,v0+(v1-v0)*((k/N) as f64+0.57)/N as f64];
+            if !on.holds_parameters(fi,uv) { continue }
+            let (p,Some(n)) = (f.surface.point(uv),f.surface.normal(uv)) else { continue };
+            let along: f64 = on.outward(fi,p).map_or(0.,|out| (0..3).map(|i| out[i]*n[i]).sum());
+            read += 1;
+            if (along < 0.) != f.reversed || along == 0. { turned.push((fi,p,along)) }
+        }
+    }
+    assert!(read > 70_000 && turned.is_empty(),"{} of {read}: {:?}",turned.len(),&turned[..turned.len().min(6)]);
+}

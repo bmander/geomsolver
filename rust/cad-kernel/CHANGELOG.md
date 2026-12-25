@@ -306,6 +306,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The box of a wall swept by a moving contact is little larger than the
   wall: over a long roll it stood metres past it, and a built sweep was
   checked too coarsely by it.
+- A point lying on a wall that folds back beside itself has its foot there:
+  it could be up to 0.05 mm off, on the other layer, its normal turned
+  about, and the check of a built sweep refused a solid that was right.
 
 ## [0.42.2] - 2026-12-22
 

@@ -312,7 +312,14 @@ grid's nearest point (a layered wall's nearest four), and a foot it settles held
 domain and off its point is searched again from the nearest four (`HELD_STARTS`): a wall that
 slides along itself (the tapered thread's over a whole turn) has its grid's nearest point to a point
 lying on it a turn's part away, from which Newton's method walked to the start rim and was held
-there 4.8e-3 off, and the piece holding the point was read by that foot. A foot refined from a hint
+there 4.8e-3 off, and the piece holding the point was read by that foot. A layered wall's foot still
+off its point is sought from each place its grid comes near (`searched_layers`: every grid point
+nearer than its neighbours, of each piece whose box is as near as that foot): the four nearest may
+all lie on the layer the point is not on, and the tapered thread's wall gave a point lying on it a
+foot up to 5.5e-2 off with its normal turned about, so the judge of its whole turn read a face
+facing in that faces out (#1121,
+`swept_folds::thread::a_point_on_a_folded_walls_layer_has_its_foot_there`). Within some 1.5e-6 of
+where two layers cross, one's foot is still taken for the other's. A foot refined from a hint
 (`Surface::inverse_near`) is on its patch within a millionth of that size, and two of a blend's
 sections are one within the tolerance of theirs (`geom::tolerance`). The size is the patch's: a
 wall's the box its pieces' boxes fill (`Sheet::size`), a blend's the box of its two sections (not of
