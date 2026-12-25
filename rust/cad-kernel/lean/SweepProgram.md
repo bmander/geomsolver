@@ -1529,7 +1529,10 @@ as one B-rep. It is not in the default dispatch.
 
 1. **Trims** — [`degree::tracing`](../src/swept/degree/tracing.rs) finds
    where every sheet starts and stops, each station solved on the source
-   and its motion. A wire left open is an error.
+   and its motion. Traces start on a grid of section lines and where a
+   contact leaves its face, which is found on the source's own edges
+   ([ContactLeaves.lean](ContactLeaves.lean)). A wire left open is an
+   error.
 2. **Regions** — the wires of one generator become regions with holes,
    cut where a contact folds or closes on itself.
 3. **Sheets** — a region is divided until a projection holds it as a
@@ -1554,8 +1557,35 @@ result is one solid of 1,697 faces, 4,833 edges and six shells, with every
 edge used once each way. Run-to-run times on the same machine varied by
 as much as 40%.
 
-**What is not shown.** The tracer searches from 192 cells of time and a
-grid of sections, so a component smaller than those could be missed. The
-misses of a fit are measured at samples. The four variations of the
-motion in the bench's `check_benchy_variations.py` still leave wires open
-and are refused.
+**What closing does not show.** An envelope that closes can still have
+left something out. The first one that closed ran flat over the lettering
+of the stern, whose strokes left ridges up to 5 µm deep between two lines
+of the grid. Every edge was used once each way and the solid was valid.
+A check that uses none of this program found it: carry points of the
+boundary back through the motion and measure how far outside the boat they
+stay ([`swept_check`](../examples/swept_check.rs)). Now the ridges are
+there, and the worst sample of that face is off by 0.017 µm.
+
+A closed shell can also have faces no one can use. Each edge was used once
+each way while at eleven places a loop crossed itself by more than its
+edges' tolerance, by 2.9 µm at the widest. The kernel's mesher and its STEP
+reader refuse such a face. The check reads every loop in the chart of its
+face, and now finds no such place.
+
+**What is not shown.** A contact is looked for at 192 cells of time, on a
+grid of sections and at stations 0.1 mm apart along each edge, so a
+component smaller than those could be missed. The misses of a fit are
+measured at samples.
+
+**What does not work.** The boat closes at this rounding of its motion.
+Two other ways of computing the same pose and the same acceleration, equal
+to 13 digits, left 16 and 23 ends open after the first pass where this one
+leaves 7, at other corners a few micrometres across, and the retries that
+close the 7 did not close those. The arithmetic is the same on every
+machine, so the result is too, but nothing here shows that a nearby motion
+closes. The four variations of the motion in the bench's
+`check_benchy_variations.py` leave wires open and are refused, and so were
+17 of 60 random bars under random tumbles. The other 43 closed and meshed.
+Where both contacts of an edge show on both sides of its pinch, the four
+ends should share one vertex and do not yet: a cube of side 16 tumbled over
+a short path is closed with a face whose loop crosses itself.

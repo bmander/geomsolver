@@ -47,6 +47,40 @@ theorem third {E V : Type} (own other : E) (t s : V) (apart : t ≠ s)
     path.2 = cross.1 ∧ path.1.1 = cross.2.1 ∧ path.1 ≠ cross.2 := by
   subst left; subst right; simp [apart]
 
+/- Beyond the pinch. An edge moves through its two faces at the rates a and
+   b, the products of their normals with its velocity. It sweeps a sheet of
+   the boundary where one face opens and the other closes, a*b < 0. -/
+
+-- At the pinch the velocity is c times the edge's direction d, which lies
+-- in both faces, so the contact of either face with the edge is there too.
+theorem through {F : Type} [CommRing F] (nx ny nz dx dy dz c : F)
+    (tangent : nx*dx + ny*dy + nz*dz = 0) :
+    nx*(c*dx) + ny*(c*dy) + nz*(c*dz) = 0 := by grind
+
+section
+variable {R : Type} [CommRing R] [LE R] [LT R] [Std.IsLinearOrder R]
+  [Std.LawfulOrderLT R] [OrderedRing R]
+
+-- What the edge sweeps is two opposite sectors of the rates,
+theorem sectors (a b : R) (swept : a*b < 0) : (a < 0 ∧ 0 < b) ∨ (b < 0 ∧ 0 < a) := by
+  by_cases x : 0 ≤ a <;> by_cases y : 0 ≤ b
+  · have := OrderedRing.mul_nonneg x y
+    grind
+  · by_cases z : a = 0
+    · subst z; grind [Semiring.zero_mul]
+    · grind
+  · by_cases z : b = 0
+    · subst z; grind [Semiring.mul_zero]
+    · grind
+  · have := OrderedRing.mul_nonneg (show 0 ≤ -a by grind) (show 0 ≤ -b by grind)
+    grind
+
+-- and their closures share the pinch and nothing else. A trim drawn past
+-- it on one side would join two regions by a neck that is not there.
+theorem touch (a b : R) (one : a ≤ 0 ∧ 0 ≤ b) (other : b ≤ 0 ∧ 0 ≤ a) : a = 0 ∧ b = 0 := by
+  grind
+end
+
 -- The traced crossing is continued in both edges' parameters and times.
 -- Its rows are the difference of two positions and one along the chord.
 -- At nearly equal normals the section's determinant vanishes and this

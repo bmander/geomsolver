@@ -461,6 +461,28 @@ fn thin(m: &Material, arcs: &Arcs, size: V, piece: &Piece, least: f64) -> bool {
     wide(&|a| [0, 1, 2].map(|k| a.args[k] * size[k])).min(wide(&|a| a.world)) < least
 }
 
+/// Whether a cut leaves a ring nearly along it. The curves drawn through
+/// the two could cross there.
+fn grazes(m: &Material, arcs: &Arcs, piece: &Piece, new: usize) -> bool {
+    piece.rings.iter().any(|r| {
+        let f = m.flatten(arcs, r);
+        let n = f.len();
+        (0..n).any(|i| {
+            let (a, b) = (f[(i + n - 1) % n].used, f[i].used);
+            if a == b || (r[a].arc >= new) == (r[b].arc >= new) {
+                return false;
+            }
+            // Both sides as far from the corner, while they are short of it.
+            let go = |way: usize| {
+                (1..n.min(400)).map(|k| f[(i + k * way) % n].world).take_while(|p| distance(*p, f[i].world) < 0.02).last()
+            };
+            let (Some(p), Some(q)) = (go(n - 1), go(1)) else { return false };
+            let (p, q) = (sub(p, f[i].world), sub(q, f[i].world));
+            matches!((normalised(p), normalised(q)), (Some(p), Some(q)) if distance(p, q) < 0.03)
+        })
+    })
+}
+
 /// Below this rate a sheet has no normal to speak of.
 const PINCH: f64 = 1e-4;
 
@@ -697,7 +719,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     let base = arcs.cuts.len();
     let mut found = None;
     // A cut beside a trim leaves a sliver. That is the last resort.
-    let widths = if folded { vec![5e-3] } else { vec![3e-3, 1e-4] };
+    let widths = if folded { vec![5e-3] } else { vec![3e-3, 1e-3, 3e-4, 1e-4] };
     // A pleat runs on inside, where no trim tells how far. The cut has to
     // clear it, so the cuts themselves are read.
     let pleated = |f: &[At]| {
@@ -729,6 +751,10 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             parts
         };
         if parts.len() < 2 || parts.iter().any(|p| thin(m, arcs, size, p, least)) {
+            continue;
+        }
+        let new = arcs.traced.len() + base;
+        if least > 1e-4 && parts.iter().any(|p| grazes(m, arcs, p, new)) {
             continue;
         }
         if pleat {

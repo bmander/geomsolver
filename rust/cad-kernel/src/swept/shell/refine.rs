@@ -6,7 +6,15 @@
 //! coincide and the least change is still unique.
 use super::piece::Material;
 use super::source::Source;
-use crate::{geom::Surface, swept::degree::Seam, util::space::*, V};
+use crate::{
+    geom::Surface,
+    swept::degree::{Seam, SeamKind},
+    util::{
+        linalg::{min_norm_solve, Mat},
+        space::*,
+    },
+    V,
+};
 
 struct Arc<'a> {
     sides: [Material<'a>; 2],
@@ -22,6 +30,10 @@ struct Arc<'a> {
     /// A smooth join lies on the end of one source surface: its side, the
     /// coordinate and its value there. Nothing else places it sideways.
     end: Option<(usize, usize, f64)>,
+    /// A face's contact with its own edge: the side of the face.
+    own: Option<usize>,
+    /// How far apart its two sides are where it was traced.
+    held: f64,
 }
 
 impl Arc<'_> {
@@ -35,6 +47,65 @@ impl Arc<'_> {
         let Some(p) = normalised(cross(n, e)) else { return 1. };
         let image = |e: V| (0..3).fold([0.; 3], |v, k| add(v, scale(t[k], e[k] / self.size[s][k])));
         super::tensor::firm([image(p), image(cross(n, p))])
+    }
+    /// Whether a new station of a crossing keeps the two visits of a traced
+    /// one apart. A generator crosses itself with the visits either way
+    /// round, which are close beside a pinch. Two that share a vertex of the
+    /// tool also meet all along that vertex's path, at one time.
+    fn keeps_visits(&self, a: &Seam, b: &Seam) -> bool {
+        use crate::swept::degree::Generator::{Edge, Face};
+        let moves = a.sides.iter().all(|h| matches!(h.generator, Edge(_) | Face(_)));
+        if self.cut || a.kind != SeamKind::Crossing || !moves {
+            return true;
+        }
+        if a.sides[0].generator != a.sides[1].generator {
+            let apart = |z: &Seam| z.sides[0].args[2] - z.sides[1].args[2];
+            let (a, b) = (apart(a), apart(b));
+            return a.abs() < 1e-9 || a.signum() * b > 0.02 * a.abs();
+        }
+        let apart = |z: &Seam| [0, 1, 2].map(|k| (z.sides[0].args[k] - z.sides[1].args[k]) * self.size[0][k]);
+        let (a, b) = (apart(a), apart(b));
+        // At the pinch itself they are one.
+        norm(a).min(norm(b)) < 1e-9 || dot(a, b) > 0.
+    }
+    /// A contact on the edge of its own face. The edge's sheet and the
+    /// face's are tangent there, so meeting in one point leaves it loose
+    /// sideways by the root of what the edge is off its face. The same
+    /// time on both sides holds it.
+    fn contact(&self, z: &mut Seam, s: usize, from: V, along: V) -> Option<f64> {
+        let e = 1 - s;
+        let size = [self.size[e][0], self.size[s][0], self.size[s][1], self.size[e][2]];
+        z.sides[s].args[2] = z.sides[e].args[2];
+        for _ in 0..12 {
+            let ([p, q], [d, f], g, grad) = {
+                let (a, b) = (self.sides[e].jet(z.sides[e].args)?, self.sides[s].jet(z.sides[s].args)?);
+                ([a.0, b.0], [a.1, b.1], b.2, b.3)
+            };
+            let l = norm([0, 1, 2].map(|k| grad[k] / size[k + 1])).max(1e-12);
+            let mut rows = Vec::with_capacity(20);
+            for k in 0..3 {
+                rows.extend([d[0][k] / size[0], -f[0][k] / size[1], -f[1][k] / size[2], (d[2][k] - f[2][k]) / size[3]]);
+            }
+            rows.extend([0., grad[0] / size[1] / l, grad[1] / size[2] / l, grad[2] / size[3] / l]);
+            rows.extend([dot(along, d[0]) / size[0], 0., 0., dot(along, d[2]) / size[3]]);
+            let w = sub(p, q);
+            let r = [w[0], w[1], w[2], g / l, dot(along, sub(p, from))];
+            let (x, rank) = min_norm_solve(&Mat::from_vec(5, 4, rows), &r, 1e-12);
+            if rank != 4 || !x.iter().all(|x| x.is_finite()) {
+                return None;
+            }
+            z.point = scale(add(p, q), 0.5);
+            z.sides.iter_mut().for_each(|h| h.point = z.point);
+            if x.iter().all(|x| x.abs() < 1e-10) {
+                return Some((norm(w) - self.held).max(0.));
+            }
+            z.sides[e].args[0] -= x[0] / size[0];
+            z.sides[s].args[0] -= x[1] / size[1];
+            z.sides[s].args[1] -= x[2] / size[2];
+            z.sides[e].args[2] -= x[3] / size[3];
+            z.sides[s].args[2] = z.sides[e].args[2];
+        }
+        None
     }
     /// Rows of the six equations in the six scaled unknowns: the common
     /// point, both constraints and the position along the arc.
@@ -99,6 +170,9 @@ impl Arc<'_> {
             z.point = point;
             z.sides.iter_mut().for_each(|h| h.point = point);
             return Some(gap);
+        }
+        if let Some(s) = self.own {
+            return self.contact(z, s, from, along);
         }
         if let Some(s) = self.rim {
             let own = z.sides[1 - s].args;
@@ -336,7 +410,13 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
             })
         })
         .flatten();
-    let mut arc = Arc { sides, size, rim, end, close, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
+    let own = match line[0].sides.map(|h| h.generator) {
+        _ if line.iter().any(|z| z.kind != SeamKind::Tangent) => None,
+        [Edge(_), Face(_)] => Some(1),
+        [Face(_), Edge(_)] => Some(0),
+        _ => None,
+    };
+    let mut arc = Arc { sides, size, rim, end, own, held: 0., close, cut: line.iter().all(|z| z.sides[0].generator == z.sides[1].generator && z.sides[0].args == z.sides[1].args) };
     if arc.end.is_some() {
         let mut held = out.clone();
         let fits = (1..out.len() - 1).all(|i| {
@@ -358,6 +438,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
             }
         }
     }
+    arc.held = 3. * start;
     let knots = [0, 1].map(|s| super::solve::creases(&arc.sides[s]));
     let mut split = vec![out[0]];
     for w in out.windows(2) {
@@ -386,7 +467,14 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
         let mut next = vec![out[0]];
         let mut fresh = vec![];
         for i in 0..n - 1 {
-            if open[i] && s[i + 1] - s[i] > if pass > 8 && arc.rim.is_none() { 3e-4 } else if n < least { 1e-6 } else { 2e-4 } {
+            // Two sheets that nearly touch meet in a line no nearer than this
+            // sideways. Stations as close as that would only zigzag.
+            let across = |z: &Seam| norm(cross(z.sides[0].normal, z.sides[1].normal)).max(1e-12);
+            let loose = match line[0].kind {
+                SeamKind::Crossing => 32. * arc.close / across(&out[i]).min(across(&out[i + 1])),
+                _ => 0.,
+            };
+            if open[i] && s[i + 1] - s[i] > loose && s[i + 1] - s[i] > if pass > 8 && arc.rim.is_none() { 3e-4 } else if n < least { 1e-6 } else { 2e-4 } {
                 // The cubic, then the chord, then nearer either station.
                 // A turn the trace cut across lies up to the chord away.
                 let gap = s[i + 1] - s[i];
@@ -409,7 +497,8 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
                     }
                     let Some(e) = arc.correct(&mut z) else { continue };
                     let mut moved = distance(z.point, guess.point);
-                    if e > 5. * arc.close || moved > far * gap.min(1.) {
+                    let keeps = out[i..i + 2].iter().all(|a| arc.keeps_visits(a, &z));
+                    if e > 5. * arc.close || moved > far * gap.min(1.) || !keeps {
                         continue;
                     }
                     for k in 0..2 {
@@ -448,5 +537,26 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> (Vec<Seam>, f
             open.fill(true);
         }
     }
+    for _ in 0..2 {
+        past_cusp(&mut out);
+        out.reverse();
+    }
     (out, kept, start)
+}
+
+/// A contact can be solved to end just before a cusp of its own and run
+/// back over its end. What lies between is below anything the sheets can
+/// tell, and the trim starts where it goes on for good.
+fn past_cusp(line: &mut Vec<Seam>) {
+    const NEAR: f64 = 2e-3;
+    let from = line[0].point;
+    let Some(far) = line.iter().position(|z| distance(z.point, from) > NEAR) else { return };
+    let Some(way) = normalised(sub(line[far].point, from)) else { return };
+    let ahead = |z: &Seam| dot(sub(z.point, from), way);
+    if line[1..far].iter().all(|z| ahead(z) > -1e-5) {
+        return;
+    }
+    let least = (1..far).min_by(|&a, &b| ahead(&line[a]).total_cmp(&ahead(&line[b]))).unwrap();
+    let on = (least..=far).find(|&k| ahead(&line[k]) > 0.1 * NEAR).unwrap();
+    line.drain(1..on);
 }

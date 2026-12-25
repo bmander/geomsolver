@@ -135,6 +135,7 @@ impl Envelope<'_> {
         }
         let net = timed("bridge_creases", || self.bridge_creases(paths, net, reach));
         let net = timed("bridge_pinches", || self.bridge_pinches(paths, net, reach));
+        let net = timed("corner_paths", || self.corner_paths(paths, net, reach));
         let net = timed("swallowtails", || self.swallowtails(paths, net, reach));
         // A newly recovered pinch can lie inside an existing contact.
         // Separate its two edge sectors before walking the panels.
@@ -256,6 +257,11 @@ impl Envelope<'_> {
         Some((path, corner, end))
     }
 
+    /// The least distance from a corner to a pinch that is still an arc.
+    pub(super) fn shortest_pinch(&self, edge: bool) -> f64 {
+        64. * if edge { crate::geom::tolerance(self.size) } else { self.source_threshold() }
+    }
+
     pub(super) fn trace_pinch(
         &self,
         mut sides: [Hit; 2],
@@ -289,12 +295,9 @@ impl Envelope<'_> {
         let delta = sub(end.point, s.point);
         // Edge pinches solve on one space curve. No inherited
         // pcurve discrepancy enters their separation test.
-        let (threshold, steps) = if matches!(sides[0].generator, Generator::Edge(_)) {
-            (crate::geom::tolerance(self.size), 8)
-        } else {
-            (self.source_threshold(), 16)
-        };
-        if norm(delta) < threshold * 64. {
+        let edge = matches!(sides[0].generator, Generator::Edge(_));
+        let steps = if edge { 8 } else { 16 };
+        if norm(delta) < self.shortest_pinch(edge) {
             return None;
         }
         let sign = dot(delta, tangent).signum();
@@ -813,7 +816,7 @@ impl Envelope<'_> {
         Ok(net)
     }
 
-    fn speed_orders(&self, stations: [Seam; 4]) -> Option<[f64; 4]> {
+    pub(super) fn speed_orders(&self, stations: [Seam; 4]) -> Option<[f64; 4]> {
         let Generator::Edge(i) = stations[0].sides[0].generator else {
             return None;
         };

@@ -78,6 +78,7 @@ pub fn trims(tool: &Brep, path: &Trajectory, intervals: usize, allowance: f64) -
     if (ends, wires) != (0, 0) {
         return Err(KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open")));
     }
+    let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
     canonicalize(best)
 }
 
@@ -92,7 +93,7 @@ pub fn same_lift(a: Hit, b: Hit) -> bool {
         && dot(a.normal, b.normal) > 1. - 1e-12
 }
 
-// A two-station tangent can collapse when both ends are clipped to
+// A two-station contact or crossing can collapse when both ends are clipped to
 // the same vertex. Remove only a singleton edge wire with identical
 // edge parameters and no interior samples. Its incident face must
 // continue through that vertex in the very same material chart.
@@ -114,23 +115,24 @@ pub fn canonicalize((mut paths, mut net): Tracing) -> Result<Tracing, KernelErro
         let edge = u.side;
         let face = 1 - edge;
         if j != k
-            || a.kind != SeamKind::Tangent
+            || !matches!(a.kind, SeamKind::Tangent | SeamKind::Crossing)
             || b.kind != a.kind
             || a.point != v.point
             || b.point != v.point
             || a.sides[edge].args != b.sides[edge].args
             || !matches!(a.sides[face].generator, Face(_))
             || !same_lift(a.sides[face], b.sides[face])
-            || fan.len() != 4
+            || fan.len() < 4
         {
             continue;
         }
         let Some(m) = fan.iter().position(|z| z.arc == i && z.side == face) else {
             continue;
         };
-        if fan[(m + 1) % 4].arc != i
-            || !same_lift(v.sectors[m], v.sectors[(m + 2) % 4])
-            || fan[(m + 2) % 4].arc == fan[(m + 3) % 4].arc
+        let count = fan.len();
+        if fan[(m + 1) % count].arc != i
+            || !same_lift(v.sectors[m], v.sectors[(m + 2) % count])
+            || (count == 4 && fan[(m + 2) % 4].arc == fan[(m + 3) % 4].arc)
         {
             continue;
         }
@@ -162,7 +164,7 @@ pub fn canonicalize((mut paths, mut net): Tracing) -> Result<Tracing, KernelErro
         }
         net.wires.retain(|w| !w.uses.is_empty());
         paths = net.clipped(&paths)?;
-        say!("Contracted {} collapsed tangent loops", remove.len());
+        say!("Contracted {} collapsed loops", remove.len());
     }
     for (v, fan) in &net.vertices {
         for (k, u) in fan.iter().enumerate() {
@@ -789,7 +791,7 @@ fn resolve_alternatives(
 
 /// Whether loops of trims thinner than the grid are looked for. They are
 /// found, and some of what they lead to is not closed yet.
-const LEAVES: bool = false;
+const LEAVES: bool = true;
 
 // Recover branches missed by the longer initial steps. Predictions
 // only seed continuation. Every station is solved and clipped again.
