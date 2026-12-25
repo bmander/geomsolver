@@ -747,9 +747,12 @@ left := Boss()
 right := Boss() mirrored(side)
 {more}
 ");
-    let (e, sk) = solved(&doc("q := point hint((26, 7, 2))\nq in boundary(left.body.rim.side)"));
+    // (a part's point as the document reads it, the image's where it is mirrored)
+    let (e, sk) = solved(&doc("q := point hint((26, 7, 2))\nq in boundary(left.body.rim.side)\n\
+        l := point hint((26, 0, 2))\nl coincident left.z\n\
+        r := point hint((-26, 0, 2))\nr coincident right.z"));
     let x = 5.0 + 364f64.sqrt();
-    for (n, x) in [("left.z", x), ("right.z", -x)] {
+    for (n, x) in [("l", x), ("r", -x)] {
         assert!((stands(&sk, &e, n)[0] - x).abs() < 1e-7, "{n}: {:?}", stands(&sk, &e, n));
     }
     let q = stands(&sk, &e, "q");
