@@ -653,11 +653,8 @@ fn revolve(
             return None;
         }
     };
-    // a turn is an interval of the roll (#737): none runs from the greater to the lesser
     if a.value > b.value {
-        say(Code::E040, st.span, format!("no roll is at least `{}` and at most `{}`: a turn \
-            runs `from:` the lesser roll `to:` the greater, so one the other way round from its \
-            face is `from: -90deg, to: 0deg`", a.text, b.text));
+        say(Code::E040, st.span, runs_back(&a.text, &b.text));
         return None;
     }
     if a.value == b.value {
@@ -677,6 +674,13 @@ fn revolve(
         (false, Sense::Ccw) => Extent { text: b.text, value },
     };
     Some(SolidDef::Revolve { face, axis: ax, sweep, sense })
+}
+
+/// What a turn whose ends run from the greater roll to the lesser is told, `a` and `b` as written: a
+/// turn is an interval of the roll (#737), and no roll is in that one ([0.353]).
+pub fn runs_back(a: &str, b: &str) -> String {
+    format!("no roll is at least `{a}` and at most `{b}`: a turn runs `from:` the lesser roll `to:` \
+        the greater, so one the other way round from its face is `from: -90deg, to: 0deg`")
 }
 
 /// A body over other solids: the first its stock, the rest in `union` with it.  **An empty body**,

@@ -980,6 +980,10 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept, st: &Stmt)
         return Err((None, format!("`({}, {})` is no interval of angles stated: a roll's ends are \
                                    numbers no unknown reads", lo.0, hi.0)));
     };
+    // one that turns from its face is a sweep of the evaluator's, held to the same (`revolve`)
+    if a > b {
+        return Err((None, super::solids::runs_back(&lo.0, &hi.0)));
+    }
     let sole = super::motions::sole(&cx.sk, &cx.map, st);
     let m = super::motions::reading(&mut cx.sk, &cx.res, under, seen.as_ref(), sole.as_deref())
         .map_err(|message| (Some(under.span), message))?;
