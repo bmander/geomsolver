@@ -148,7 +148,7 @@ would call it, `boundary(u.k)` for an instance's (`flatten/sets.rs::expand_use`)
 where it has no name (`unnamed`); `report::set_texts` is a
 line a set.  No shape is recognised.  Refused by name: a point with
 twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
-makes an axis, an arc or a frame of its own.
+draws in a plane of its own, an arc or a circle through points in space with it.
 
 **A set that is a surface is meshed from a point on it (#106, [0.284]):** `set_trace::sheet`, over the
 same system of unknowns and rows, for a point standing in space.  A lattice of cells is followed from
@@ -203,6 +203,12 @@ derivatives (`placed` on).
   on a line in space, and two lines parallel, are held across the line as it stands, and one the body
   makes turns with the point; across it as the drawing has it, a quarter turn on says nothing and
   would read as a crossing (`a_line_that_turns_with_the_point_holds_it_all_the_way_round`).
+- *An arc or an axis the body makes* comes with the rows the model derives from it, which no
+  statement of the body wrote (`SetUse::owns`, `Origin::Intrinsic`): the arc's ends on its circle, the
+  axis's unit length and its place on it (`an_arc_the_body_draws_goes_with_the_point`,
+  `an_axis_the_body_makes_turns_with_the_point`).  A point's hidden place in space is no row of the
+  trace: it is where the point's own numbers put it.  A body whose only say is in a declaration, `k :=
+  arc(p, f, a)`, states no relation of the point and registers no use.
 - *Two points on one curve*: what the body makes is solved for from the nearest place followed, the
   point held still (`on`, `two_places_on_one_curve_draw_it_once`).
 

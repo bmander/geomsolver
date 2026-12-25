@@ -43,7 +43,7 @@ use crate::fmath::Det;
 use crate::constraints::{Arg, Constraint};
 use crate::kernels::KernelKey;
 use crate::linalg::{lu_det_sign, lu_factor, lu_solve, min_norm_solve, norm, svd, Mat};
-use crate::model::{orientation_xy, EntKind, EntRef, SetUse, Sketch};
+use crate::model::{orientation_xy, EntKind, EntRef, Origin, SetUse, Sketch};
 use crate::space::{add, distance, dot as dot3, scale, sub};
 use crate::vocab::Cmp;
 
@@ -360,8 +360,10 @@ impl<'s> Local<'s> {
             return Err(Why::Unread("it reads one direction along another set and not both".into()));
         }
         // what the body makes stands where its own rows put it, and moves as they do
-        let intrinsic = sk.constraints.iter().filter(|c| {
-            c.is_intrinsic() && c.along.is_some_and(|d| duals.binary_search(&d).is_ok())
+        let intrinsic = sk.constraints.iter().filter(|c| match (c.along, c.origin) {
+            (Some(d), _) => c.is_intrinsic() && duals.binary_search(&d).is_ok(),
+            (None, Origin::Intrinsic(of)) => u.owns(of),
+            _ => false,
         });
         let stated: Vec<&Constraint> = stated.into_iter().chain(intrinsic).collect();
         for c in &stated {
