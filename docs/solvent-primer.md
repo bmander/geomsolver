@@ -1048,8 +1048,9 @@ t0 := Rung(l0, r0, len: 50)
   `trace` runs.
 - **Everything an instance makes is public by dotted name** (`t0.e`, `five.s[0].p1`) unless
   declared `private`. `construction` marks purpose, independently: shown in the editor, hidden on
-  sheets unless styled. A private entity may still be passed explicitly to another component,
-  itself or as a group's member (`Tip({o: o})`).
+  sheets unless styled. A `construction` solid is never a part: say it of a cutter, or of the solid
+  you cut with where the part of that shape is to be exported too. A private entity may still be
+  passed explicitly to another component, itself or as a group's member (`Tip({o: o})`).
 
 - **A component may call itself**, directly or through others, when a `when` over the numbers it
   is given ends it (1.7): each level is an instance named under the last (`d.s.s.m`). A call given
@@ -2109,6 +2110,16 @@ drawing; it means what its uses say:
 - **A set whose body is a circle's is the circle**: `k := { p | p coincident std.front; p
   distance(25mm) o }`, `o` drawn in `std.front`, is drawn, dragged, dimensioned and swept exactly as
   `circle(center: o)` with `radius(25mm)`.
+- **Any other curve is drawn from a point on it** (0.287): put one there, `q in S`, and the piece of
+  the set `q` stands on is drawn, in `q`'s plane or in space, with nothing more to write. So an
+  ellipse is its construction with a point on it, and `{ p | p distance(30mm) c; p distance(30mm)
+  d }` is the circle two spheres meet in. `ccw(a, b, p)` or a bound beside the equality (`p in near`)
+  makes it an arc. The body may put a point on a spline or a traced curve, or measure from a cone.
+  A second piece needs a point of its own; `solventc` says where one is, how long
+  each curve is, and why a set is not drawn (a place where branches cross).
+- **So is a surface** (0.284): with `q` in space, `q in S` draws the sphere, the cylinder or the cone
+  `S` is, whole where it closes or a bound ends it (`p distance(<= 40mm) a` beside the equality), else
+  as far as the drawing reaches.
 
 **The library's sets** (`use std.sets`) are regions, and draw nothing; each is a centre or a line
 and a number or two, which may be left unbound as an unknown (`r: hint(10mm)`; the solve writes it
@@ -2768,7 +2779,8 @@ document's root:
   ```
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
-  far off the nearest is; one on an edge is on both its faces. A face of a given body cannot yet be
+  far off the nearest is; one on an edge is on both its faces. Name the face itself: `p in a.side`
+  is E103, for a path past a face names none. A face of a given body cannot yet be
   deleted or moved (#993 stage 4), and a face path over it that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.

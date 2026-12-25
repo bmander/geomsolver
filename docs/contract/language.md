@@ -454,7 +454,10 @@ its own (`ListedFaces::through`): the figures a report prints a place to, so a p
 says so with another condition.  **A selection of nothing is said**: a point on none of the faces a
 statement asked it of, where the drawing is solved, is **W122** there, with how far the nearest is
 (`at_solve::off_every_face`) — never where a block was made by it (`p not in a`), nor where a face
-is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.
+is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.  **A path past a face names
+none (#993)**: `a.side`, or any step past a whole face's name, on either side of an `in` is E103
+naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
+and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
 
 **The expansion's limit is said once (#625).** A walk past `MAX_FLAT` statements says one E103
 at the root body's statement it was walking (`FaceState::at`), naming where in a module it had got
@@ -1064,6 +1067,17 @@ before ports 0.9 s to 0.4 s.
   words since #464, `rolls` since #562), W203 on a word that may leave a number to the solve
   (`std.motion.Screw`'s pitch, a joint's ratio: a word's parameter left out is E040); W205 is a
   heuristic, since a flag chooses a model as often as a picture.
+- **A solid said to be a part and used as a tool is said by the lint** (#1056; `program::cutters`,
+  **W208**).  A part is what nothing else is made of (`model::objects`), so a leftover cutter is
+  exported and a part that came to notch another is not; `construction` on a solid says it is
+  neither, and there is no other word for a cutter or a part.  Named, each at the statement that
+  makes it, once: a solid only cut with that is made `of` a material; one of a block's copies only
+  cut with, where another copy is a part; and a worked solid (a body with material taken or added)
+  only cut with, where an instance of its definition drawn beside it makes a part.  A definition of
+  a bare shape is a rod in one place and a bore in another, and a gear is a part of a gearbox and
+  the shaper inside its ring's definition, so neither is named.  Read of the solids' terms,
+  building none, so a leftover cutter with no copy to tell it by is `--interference`'s to find.
+  `tests/cutters.rs`.
 - **A call is the entities by position and the numbers by label** (Solvent §4.1,
   `flatten::check_call`).  `Cylinder(swing, side, top, piv, rod, across, dir: dir, fw: fw, o_s: o_s,
   o_t: o_t)`: an argument bound by position must fill an *entity* formal and must stand before every

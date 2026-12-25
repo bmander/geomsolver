@@ -35,6 +35,10 @@ pub(super) struct Elab<'p> {
     pub(super) map: SourceMap,
     pub(super) diags: Vec<Diag>,
     pub(super) duals: BTreeMap<String, usize>,
+    /// Each use of a set that puts a point on it, by the key the flattener gave it, into
+    /// `Sketch::set_uses` (`set_uses::record`), and what the relation being stated came to.
+    pub(super) set_uses: BTreeMap<String, usize>,
+    pub(super) came_to: super::set_uses::CameTo,
     pub(super) gauges: Gauges,
     pub(super) probes: Probes,
     /// Each `claim { … }` block (#460), by its id and the path of the copy it was written in,
@@ -108,6 +112,8 @@ pub(super) fn elaborate_in(
         map: SourceMap::default(),
         diags: Vec::new(),
         duals: BTreeMap::new(),
+        set_uses: BTreeMap::new(),
+        came_to: Default::default(),
         gauges: Gauges::default(),
         probes: Probes::default(),
         witnesses: BTreeMap::new(),
@@ -1141,6 +1147,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         }
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
+    super::set_uses::settle(&mut cx);
 
     // Roles follow creation provenance, including unnamed children. Referenced geometry
     // belongs to its own declaration, even when a construction component borrows it.

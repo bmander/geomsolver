@@ -1835,6 +1835,9 @@ pub struct Relation {
     pub word: Option<Worded>,
     /// Set by the flattener on a set's body row stated as its derivative (§6.21).
     pub along: Option<Along>,
+    /// Set by the flattener on every relation the body of a set states of the point a use puts on
+    /// it (§6.21, #106).
+    pub used: Option<Used>,
     /// Set by the flattener on every relation a set's body made (§6.21): a set is points in
     /// space, so the relation is the one in space wherever its operands are drawn
     /// (`program::reading::in_space`).
@@ -1873,12 +1876,27 @@ impl Relation {
             class_span: Span::default(),
             word: None,
             along: None,
+            used: None,
             space: false,
             initially: false,
             within: Vec::new(),
             name: None,
         }
     }
+}
+
+/// The use of a set a relation of its body was stated by (`Relation::used`): the relations of one
+/// use are the set, at the use's point.
+#[derive(Clone, Debug)]
+pub struct Used {
+    /// The use's own prefix, which its relations and what its body makes share.
+    pub key: String,
+    /// The set, as the source calls it.
+    pub set: String,
+    /// The point put on it.
+    pub point: Ref,
+    /// What its body states that is no relation, if anything: such a set is not its relations.
+    pub beside: bool,
 }
 
 /// Parsed operators and generated registry calls are mutually exclusive.

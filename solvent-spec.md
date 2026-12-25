@@ -2258,8 +2258,9 @@ instance, stamped with the roles and classes the first was, as a name for the fi
 said to do to a body, as the first copy's (§12.1, §12.7), so a word reaching an edge both ways
 states it once.
 
-**A set adds nothing to the drawing**: no unknown, no equation, nothing drawn. What it means is
-said where it is used, by two words:
+**A set adds nothing to the drawing**: no unknown and no equation. What it means is said where it
+is used, by two words; **[0.287]** and where a use puts a point on it, the curve it is there is
+drawn (below):
 
 - **A set may be written where it is used** **[0.50]**, on the right of `coincident` or
   `tangent` (**[0.69]** and of `inside` or `outside`): `q coincident { p | p distance(5mm) c }`,
@@ -2296,7 +2297,8 @@ said where it is used, by two words:
   dimensioned and swept to a solid as that circle is, `face(k)` included. `q coincident k` is a
   point on the circle; `l tangent k` still reads the body's rows (above), whatever the set is drawn
   as. Where `P` is no plane or `o` stands off it, the body says something else — a line's points
-  at a distance, a sphere cut off its centre — and the set is a set, drawn as nothing. Whether `o`
+  at a distance, a sphere cut off its centre — and the set is a set, drawn as nothing
+  but from a point on it (below). Whether `o`
   is drawn in `P` is read once every statement has said where its points are, a use of another
   set included (`o coincident on`, `on := { p | p coincident P }`). *Non-normative:* which of the
   two a set is drawn as changes its rows and its callout, never the drawing's solutions; an
@@ -2317,6 +2319,47 @@ said where it is used, by two words:
   the conditions is the other: the statement is no surplus, and the diagnosis reads the
   dependency as how the tangency is made, said nowhere. *Non-normative:* an implementation finds
   that dependency by rank, not by knowing the shape; a set's library body carries no shape.
+
+**A set is drawn from a point on it** **[0.287]**. No parameterisation of a set is stated, and
+there is no way to state one: it is found from the predicate. Where a statement puts a point `q` on
+a set — `q in S`, or the contact of `l tangent S` — then with everything else where it stands, the
+places `S`'s body allows `q` are the set, read where `q` is drawn: in its plane, or in space. Where
+that is a curve it is drawn, by following it from `q`; where it is a surface in space it is drawn too
+(**[0.284]**, below):
+
+- **The piece `q` stands on is drawn**, whole. A set may be in several pieces; another that is found
+  is reported with a place on it, a point put there draws it, and one not found is not said to be
+  absent. Two points on one piece draw it once.
+- **The parameter is length along it from `q`**, positive the way that keeps the body's statements
+  oriented: in a plane, what a single statement of the point measures falls to the left, so a disc's
+  edge runs counter-clockwise; in space, along the cross product of two statements' gradients in the
+  order written; and for a body that makes geometry of its own, the way the same determinant gives
+  over all it makes. Both move continuously with the drawing's numbers.
+- **What the body makes goes with it** **[0.292]**: points of its own, places on a drawn spline or
+  curve, the foot a distance from another set is measured by. A place on a curve goes no further than
+  the curve does: its ends are ends of the set.
+- **It is closed** where following it comes back to `q`. Otherwise it is open, and each end is where
+  a bound or a turn (`ccw`) of the body stops it, or it runs on and is drawn as far as the drawing
+  reaches.
+- **It is refused, never guessed**, where the body leaves the way on open: branches cross, the curve
+  comes to a point, or a surface only touches the view `q` is drawn in. The report names the place.
+  A body that reads what is not followed yet (a surface or a motion, a frame or an arc of its own) is
+  refused in those words, and what a view cuts from a set as an area is reported so and not drawn.
+- Every place drawn satisfies the body itself.
+
+**[0.284] A surface is drawn from a point on it** in the same way: `q in S`, `q` in space and `S` the
+points a distance from a centre, is the sphere. The piece `q` stands on is drawn, once however many
+points stand on it: whole where it closes or its bounds end it near the drawing, and otherwise as far
+as the drawing reaches from `q`. Where it comes to a point, crosses itself or turns too sharply to
+follow, it is left open there and the report names the place. Another piece that is found is reported,
+as a curve's is. What a surface has no answer to is a parameter: none is given it.
+
+A trace is drawn and reported and states nothing: it adds no unknown, no equation and no name a
+statement may read.
+
+A body that states an equality beside its bounds — `{ p | p distance(30mm) o; p in near }`, an arc —
+is stated of a drawn point as written, its equality kept (**[0.205]**; through 0.286 `q in S` read
+the equality as one more bound, or was **E040** where the body's own numbers were two).
 
 **A set's body is read in space wherever its point is drawn** **[0.65]**. A set is points in space,
 so each relation its body states is the relation in space (§9.2) even where every operand is drawn
@@ -3535,7 +3578,7 @@ The body is made **once** where `COND` holds and **not at all** where it does no
 
 **[0.204] A face along a direction.** `a parallel l` holds where `a` names a face of a solid (a face repeat's binder, §12.8) whose surface has `l`'s direction in its tangent plane at every point of the face — a plane holding the direction, a cylinder about a line along it, a side swept along it — and `a perpendicular l` where the face lies in a plane square to it: what the relation words say of a plane and an axis (§6.7), asked of a face rather than stated. `l` names a direction drawn: an axis (`std.z`, which in a body standing in a frame is the frame's own, §6.7), a line, from its first point to its second, or a frame's axis. A face in pieces holds where every piece does, and a face a Boolean ate holds nowhere. The surface is read by its kind and exactly — a cone, a sphere or a torus holds `parallel` of no direction, and anything but a plane holds `perpendicular` of none — and a face whose kind does not say (a fitted surface, a blend, a face family's wall), or one a round of the solid made that the faces it reads do not have, is **E103** naming it, as is a name that is no face or no direction drawn. Like `meets` it is decided first **where the drawing is seeded**, and, where a block it decides comes out the other way with its faces and its direction read as the drawing solves, decided again **where the drawing solves** (**[0.202]**'s pose, with `meets`'s), so a line held along an axis but seeded leaning, or a part turned into place by a mate, picks its edges as it would seeded where it stands. A block that still comes out the other way where the drawing then solves made a copy that should not have been made, or left out one that should, and is **E080** at the document's statement that made the block, naming each face read the other way; a face that turns without changing what its block decides is said nothing of. It is how the edges a round takes are picked by their direction, in Solvent, from a body's faces: two faces both `parallel` to `l` meet in lines along it, so a part drawn in plan has its edges in plan picked by `parallel std.z`, and the edges round a post rising from a face by `perpendicular std.z` on that face.
 
-**[0.291] A point on a face.** `p in a` holds where `p` names a drawn point and `a` a face of a solid (a face repeat's binder, §12.8), and the point is on the face, its edges among its points; `p not in a` where it is not. It is the notation's own `in` (§6.21), asked rather than stated. Like `a parallel l` it is decided where the drawing stands and again **where the drawing solves**, the point and the face both read there, and is **E080** where it still comes out the other way. It is how a face that has no name to write is chosen — one of a body a file gives (§14.4), which a document knows by where it is and how it lies, and never by the number or the place the file gave it, so a file written again with its faces in another order makes the same drawing. A point on an edge is on both faces it bounds. Where a statement's blocks ask a point of a solid's faces and it is on none of them, nothing is chosen, and it is **W122** at the statement, with how far the nearest face is. A name on the left that is neither a face nor a point drawn is **E103**.
+**[0.291] A point on a face.** `p in a` holds where `p` names a drawn point and `a` a face of a solid (a face repeat's binder, §12.8), and the point is on the face, its edges among its points; `p not in a` where it is not. It is the notation's own `in` (§6.21), asked rather than stated. Like `a parallel l` it is decided where the drawing stands and again **where the drawing solves**, the point and the face both read there, and is **E080** where it still comes out the other way. It is how a face that has no name to write is chosen — one of a body a file gives (§14.4), which a document knows by where it is and how it lies, and never by the number or the place the file gave it, so a file written again with its faces in another order makes the same drawing. A point on an edge is on both faces it bounds. Where a statement's blocks ask a point of a solid's faces and it is on none of them, nothing is chosen, and it is **W122** at the statement, with how far the nearest face is. A name on the left that is neither a face nor a point drawn is **E103**, and so, on either side of any `in`, is a path that runs on past a face (`p in a.side`, `c in block.near.side`): it names no face.
 
 **A `when` repeats nothing, so it has no index and no copy.** What its body declares is named as if written beside the block — `p_in`, and in a component `t.tip` — never with a copy's index, and is reached from outside by that name; where the condition does not hold, nothing of the body is made, and a name only it declares is undefined (**E101**). The numbers a body defines are its own. A statement inside it is one statement as any is (§12.7), reached once or not at all, so a solve writes its seeds back as at the top level (§4.3). An index binder (`as i`) and a body ending mid-joint (§6.6), which threads onto a next copy there is none of, are syntax errors.
 
