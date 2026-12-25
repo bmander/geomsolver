@@ -1355,10 +1355,10 @@ before ports 0.9 s to 0.4 s.
   the solved pose in as the clause.  A component's points take the same clause; `gear.sv` /
   `gear_trace.sv` state theirs (else a flank's first step can reach the mirror branch).
 - **Presentation is a separate statement from what the drawing is** (`style.rs`, Solvent §13.2).
-  A declaration carries a **class** (`datum := line(o, q) class construction`) and a top-level
+  A declaration carries a **class** (`datum := line(o, q) class construction`) and a drawing's
   `style .NAME { dash: 7 4; width: 0.5; color: #888888 }` says what a class looks like.
   **No algorithm in the core consults a class**.  `construction` is a class, not a word:
-  `style .construction { dash: 7 4 }` is the one rule in `style::base()`, which a document may
+  `style .construction { dash: 7 4 }` is the one rule in `style::base()`, which a drawing may
   override.  **The core resolves and the front end strokes**: `paint.ts` reads `ent.style` (dash,
   width, colour) and knows what a class is nowhere; `app/edit.ts`'s toggle sets and clears the
   *name*.  A sheet's lengths are **screen pixels**, never world units.  An unmatched class is not
@@ -1366,8 +1366,10 @@ before ports 0.9 s to 0.4 s.
   whole base sheet under the whole document's, each in written order, so a document beats what
   ships whichever class it is written on.  A base rule states only what its class **adds**
   (`.reference` is the lighter ink only; a reference dimension is `class dimension reference`).
-  A value the sheet cannot read (`color:` with nothing after it) is **dropped**, as an unknown
-  property is.  `Sketch::style_epoch` is bumped by the one write path (`set_class`, `set_sheet`)
+  A value the sheet cannot read (`color:` with nothing after it) is **refused** by the drawing's
+  parser, as an unknown property is.  A model's parser refuses `style`, `view`, `section` and
+  `dimensions` once each, stepping over the braces (`drawings_own`,
+  `style::a_drawings_statement_is_refused_in_a_model`).  `Sketch::style_epoch` is bumped by the one write path (`set_class`, `set_sheet`)
   so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
   and never writes it.
 

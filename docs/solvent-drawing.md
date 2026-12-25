@@ -321,6 +321,7 @@ drawings (`rust/examples/vtwin/*.svd`) show the separation.
 
 Model serialization and editor reconciliation omit styles, classes, and callout placements,
 while preserving semantic geometry roles (`construction`, `centerline`).
-`syntax::parse_legacy` reads presentation clauses for the core's own renderer fixtures; neither
-the CLI nor the browser accepts `.sv` source through it. Low-level rendering APIs keep their
+No parser reads a model's presentation: `style`, `view`, `section` and `dimensions` are refused
+where they stand and leave nothing in the tree, and `drawing::render` and `drawing::preview` ask
+the sketch for pictures (`Sketch::derived`, `Sketch::set_sheet`). Low-level rendering APIs keep their
 presentation structures as adapters, independently of the model language.
