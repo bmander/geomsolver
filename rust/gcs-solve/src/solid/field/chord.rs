@@ -3,8 +3,8 @@
 //! a stretch of roll by it (`swept::RollSearch`): a point's path over the stretch is within the
 //! square of the stretch of its chord, where the speed alone puts it within the stretch, so a
 //! stretch beside a contact the tool slides along is dropped by its width squared. A half-plane, a
-//! disk, and a loop's lines and arcs are read exactly; what has no closed form over a segment (a
-//! conic's arc, a drafted loop's sections, a region, a built body) by its ends, one-Lipschitz
+//! disk, and a loop's lines and arcs, drafted (`Sections::along`) or not, are read exactly; what has
+//! no closed form over a segment (a conic's arc, a region, a built body) by its ends, one-Lipschitz
 //! between them (`by_ends`), and `SpatialField::chorded` says whether any was.
 #[allow(unused_imports)]
 use crate::fmath::Det;
@@ -173,7 +173,7 @@ impl ExtrudedField {
         let (ca,cb) = (self.frame_of(a),self.frame_of(b));
         let (pa,pb,wa,wb) = ([ca[0],ca[1]],[cb[0],cb[1]],ca[2],cb[2]);
         let side = match &self.sections {
-            Some(s) => by_ends(s.value(pa,wa),s.value(pb,wb),dist(ca,cb)),
+            Some(s) => s.along(pa,wa,pb,wb).unwrap_or_else(|| by_ends(s.value(pa,wa),s.value(pb,wb),dist(ca,cb))),
             None => {
                 let [t,c] = self.draft;
                 let part = |p: P,q: P,w: f64,v: f64| self.profile.tilted(p,q,w.abs()*t,v.abs()*t).map(|x| x*c);
@@ -191,7 +191,7 @@ impl ExtrudedField {
         let [lo,hi] = self.range.bounds();
         greater(side,greater(straight(lo-wa,lo-wb),straight(wa-hi,wb-hi)))
     }
-    pub(super) fn chorded(&self) -> bool { self.sections.is_none() && self.profile.chorded() && (self.draft[0] == 0. || self.profile.tilts()) }
+    pub(super) fn chorded(&self) -> bool { self.sections.is_some() || self.profile.chorded() && (self.draft[0] == 0. || self.profile.tilts()) }
 }
 
 impl RegionField { pub(super) fn along(&self,a: [f64;3],b: [f64;3]) -> Range { by_ends(self.value(a),self.value(b),dist(a,b)) } }
