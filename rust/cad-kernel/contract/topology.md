@@ -67,6 +67,23 @@ It is read once of a boundary an editor has finished and kept by its copies (`Br
 boundary being edited read as it stands
 (`sheet_reads::a_boundary_changed_after_its_box_was_read_is_boxed_again`).
 
+## An edge's nearest point is sought within its stretch
+
+**Gate:** `edge_feet::half_an_ellipse_is_read_inside_its_ends`,
+`edge_feet::a_spline_cut_short_is_read_inside_its_ends`,
+`edge_feet::a_groove_screwed_round_a_rod_is_read_along_its_edges`.
+
+**An edge's nearest point is sought within its stretch** (`topo::nearest_on`, behind
+`Located::nearest` and `nearest_feature`; #699). Where the whole curve's nearest point lies in the
+stretch it is the edge's. Where it lies past an end, the edge may still pass nearer than either end,
+and is searched for it (`nearest_within`): stretches read nearest first by the curve's enclosure, one
+drawing nearer all the way to an end read at the end, one nowhere nearer than the best dropped, any
+other halved, to a billionth of the distance or 256 halvings, whichever is first. A line and an arc
+need no search, and nor does a point whose nearest end is as near as the whole curve comes. A traced
+curve's chords over the stretch are read in place of its enclosure, which is a proof through both its
+surfaces and too dear to ask at every point. Held to the end alone, half an ellipse, 6 by
+3 and its ends those of its longer axis, was read at 6.0008 from a point it passes at 3.1.
+
 ## An edge's gap is measured as a reader measures it
 
 **Gate:** `swept_tube::the_crossed_members_combine`.

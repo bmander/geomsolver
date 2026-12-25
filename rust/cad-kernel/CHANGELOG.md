@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The nearest point of an edge (`Located::nearest`, `nearest_feature`) is
+  sought within the edge: where its whole curve comes nearest past the edge's
+  end, an end was answered even where the edge passes nearer between them.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
