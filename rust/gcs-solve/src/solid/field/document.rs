@@ -350,7 +350,7 @@ fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections
                 // a body a file gives (#993 stage 2): its own exact boundary, read whole where
                 // the nearest point of every face's surface is a closed form; else refused, never
                 // a field of some other solid
-                SolidDef::Given(_) => boundary_field(sk,i,"the body its file gives")?,
+                SolidDef::Given(..) => boundary_field(sk,i,"the body its file gives")?,
                 // a face family (#243): what its section sweeps, read whole as the shell it is
                 // built as, where every wall of it is one of those surfaces too
                 SolidDef::Family {..} => boundary_field(sk,i,"the face family")?,

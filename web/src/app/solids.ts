@@ -79,7 +79,7 @@ export function revolveAt(v: SketchView, sx: number, sy: number, cut = false): v
   v.highlight = [];
   madeSolid(v, e, `revolved about ${about}`, (solid) => {
     const h = turnHandleOf(v, solid);
-    return h ? { kind: 'turn', solid, d: h.turn } : null;
+    return h && h.turn !== null ? { kind: 'turn', solid, d: h.turn } : null;
   });
 }
 

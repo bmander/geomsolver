@@ -15,10 +15,10 @@
  * everywhere at once (View ▸ Show; `SketchView.kinds`), and the core told so as it is told what is
  * hidden (`Sketch::set_kinds`).  A tool shows the kinds it needs while it is down (`toolKinds`).
  *
- * **A part is closed** (#679): what an instance that makes an object draws to make it — its
- * planes, axes, sketches, points, fixed marks and callouts, at any depth — is out of the way until
- * the instance is *opened* (`SketchView.opened`), when the rest of the assembly is dimmed.  The
- * root's own drawing is drawn; a document with no such instance opens as it always did.
+ * **A part is closed** (#679): what an instance that makes an object, or that an object made outside
+ * it is made of (#668), draws to make it — its planes, axes, sketches, points, fixed marks and
+ * callouts, at any depth — is out of the way until the instance is *opened*
+ * (`SketchView.opened`), when the rest of the assembly is dimmed.  The root's own drawing is drawn; a document with no such instance opens as it always did.
  *
  * A row shown by its eye is shown whatever closes it (`SketchView.shownRows`); a row chosen from
  * the outline, or a plane to draw on, whatever its kind (`SketchView.shownAnyway`). */
@@ -72,7 +72,8 @@ export function* walk(rows: readonly Row[], above: Row[] = []): Generator<[Row, 
 /** Whether a row is an object where it was made: not an operand listed under one. */
 const isObject = (r: Row): boolean => r.kind === 'solid' && !r.operand;
 
-/** **Whether a row is a part** (#679): an instance that makes an object, as the core says. */
+/** **Whether a row is a part** (#679): an instance that makes an object, or that one made outside it
+ *  is made of (#668), as the core says. */
 export const isPart = (r: Row): boolean => !!r.part;
 
 /** The innermost part of `rows`, read outermost first, or null. */

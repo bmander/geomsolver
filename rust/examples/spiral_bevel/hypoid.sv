@@ -19,7 +19,9 @@ param pinion_teeth := 24
 param gear_teeth := 48
 param mean_module := 2mm
 // The shafts: their angle, and their offset (the common perpendicular's length). No offset is a
-// bevel pair with a common apex; any other, a hypoid.
+// bevel pair with a common apex; any other, a hypoid.  Making it small, or 0mm, changes which two
+// flanks tie nearest undercut, so the tie stated over `pair.margins` below changes with it: left as
+// it is, a bound does not hold and the pair does not solve.
 param shaft_angle := 90deg
 param offset := 25mm
 // The crown's spiral angle at M.

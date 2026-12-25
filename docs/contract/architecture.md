@@ -343,7 +343,12 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   and each static body they are made of read for its emptiness alone, since a cutter with no
   material leaves its part uncut and says nothing.  The empty ones are named with the statement
   that emptied each, and an object with no exact build with why; the exit is 1 where there is
-  either (`building_every_body_names_the_empty_ones`).  The check says in one note that it built
+  either (`building_every_body_names_the_empty_ones`).  **A region they are made of that holds no
+  point is empty too** (#993, `brep::export::empty_pieces`: "its bounds have no point in common"),
+  asked of those built as the common of their terms, not of a round's pieces: `--build` names it,
+  and each file and picture of a body it is united with or cut from is said against
+  (`empty_pieces_said`), the exit unchanged, since the body is built as though the statement were
+  not there (`a_piece_that_holds_no_point_is_said`).  The check says in one note that it built
   none and that `--build` checks them (`report::none_built_text`; `notes` in `--json`), where the
   document has a solid, it solved, and nothing the run was asked built one
   (`a_check_that_builds_no_solid_says_so`).  An object drawn from its field or its facet
@@ -451,7 +456,8 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   instance of it (`Program::document_stmt`) — so a run that spends its time anywhere says where
   (`tests/progress.rs`, `cli.rs`'s `a_run_says_its_stages_and_their_times`).
   **Every claim is answered**: the report says each claim over the drawing's geometry under its
-  verdict — `claim theorem`, `claim refuted`, `claim independent` — the one that holds as well as
+  verdict — `claim theorem` (its margin after it where one is proved, `report::certified_text`,
+  solver.md), `claim refuted`, `claim independent` — the one that holds as well as
   the one that does not (#904 B10, `a_claim_that_holds_is_said`), as one over values, over
   measurements or about solids is said either way.
   **`--no-check` judges no claim about solids**, a curve said to lie on a face (#1394) counted with

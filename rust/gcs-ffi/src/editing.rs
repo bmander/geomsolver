@@ -34,7 +34,7 @@ pub unsafe extern "C" fn gcs_elab_describe(h: *mut Elaborated, s: *mut Sketch, i
         let sk = sk(s);
         out_str(
             sk.constraint(id as u32)
-                .map(|c| io::describe_with(c, &|x| e.map.name_of(x).cloned()))
+                .map(|c| io::describe_with(c, e.map.word_of(c.id), &|x| e.map.said(x)))
                 .unwrap_or_default(),
         )
     })
@@ -161,7 +161,8 @@ pub unsafe extern "C" fn gcs_elab_revolve(h: *mut Elaborated, ptr: *const u8, le
 }
 
 /// Rewrite how solid `solid` is swept — `{way: "behind" | "front" | "both", thick}`, an
-/// extrusion's thickness the way it runs, or a sweep outright, `{depth?, from?, to?, …}`:
+/// extrusion's thickness the way it runs, or a sweep outright, `{depth?, from?, to?, …}`, one end
+/// alone moving that end of a prism:
 /// `edit::set_sweep`.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_elab_set_sweep(h: *mut Elaborated, solid: i32, ptr: *const u8,
@@ -190,6 +191,23 @@ pub unsafe extern "C" fn gcs_elab_set_turn(h: *mut Elaborated, solid: i32, ptr: 
     })
 }
 
+/// Rewrite one end of revolution `solid` (`end` 0 `from`, 1 `to`) to `angle` as written, the other
+/// kept: `edit::set_turn_end`.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_set_turn_end(h: *mut Elaborated, solid: i32, end: i32,
+                                               ptr: *const u8, len: usize) -> *mut u8 {
+    use gcs_core::model::End;
+    guard(std::ptr::null_mut(), move || {
+        let angle = as_str(ptr, len);
+        let Some(solid) = index(solid) else {
+            set_error(format!("{solid} names no solid"));
+            return std::ptr::null_mut();
+        };
+        let end = if end == 0 { End::From } else { End::To };
+        out_edit(gcs_core::edit::set_turn_end(&*h, &(*h).program, solid, end, angle))
+    })
+}
+
 /// Re-extrude prism `i` where it stands, `d` thick the way `way` says (0 behind, 1 in front, 2
 /// both) — the preview an extrusion being sized shows before the source is written:
 /// `Sketch::set_prism`.  1 done, 0 not a prism.
@@ -200,12 +218,36 @@ pub unsafe extern "C" fn gcs_sketch_set_prism(h: *mut Sketch, i: i32, way: i32, 
     guard(0, move || i32::from(index(i).is_some_and(|i| sk(h).set_prism(i, way, d))))
 }
 
+/// Move one end of prism `i` where it stands, `at` along its normal (`end` 0 `from`, 1 `to`), the
+/// other kept: `Sketch::set_prism_end`.  1 done, 0 not a prism, or an end put on the other or
+/// past it.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_sketch_set_prism_end(
+    h: *mut Sketch, i: i32, end: i32, at: f64,
+) -> i32 {
+    use gcs_core::model::End;
+    let end = if end == 0 { End::From } else { End::To };
+    guard(0, move || i32::from(index(i).is_some_and(|i| sk(h).set_prism_end(i, end, at))))
+}
+
 /// Re-turn revolution `i` where it stands through `degrees`, signed (negative clockwise about its
 /// axis) — the preview a revolution being sized shows before the source is written:
 /// `Sketch::set_turn`.  1 done, 0 not a revolution.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_sketch_set_turn(h: *mut Sketch, i: i32, degrees: f64) -> i32 {
     guard(0, move || i32::from(index(i).is_some_and(|i| sk(h).set_turn(i, degrees))))
+}
+
+/// Move one end of revolution `i`, one that starts off its face, where it stands to `degrees` from
+/// the face (`end` 0 `from`, 1 `to`), the other kept: `Sketch::set_turn_end`.  1 done, 0 for any
+/// other solid, or an end put on the other or past it.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_sketch_set_turn_end(
+    h: *mut Sketch, i: i32, end: i32, degrees: f64,
+) -> i32 {
+    use gcs_core::model::End;
+    let end = if end == 0 { End::From } else { End::To };
+    guard(0, move || i32::from(index(i).is_some_and(|i| sk(h).set_turn_end(i, end, degrees))))
 }
 
 /// Bumped whenever a solid's shape changes in place (`set_prism`, `set_turn`): what a cached mesh

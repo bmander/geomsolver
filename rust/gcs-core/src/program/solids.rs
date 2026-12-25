@@ -53,7 +53,6 @@ pub(super) fn solids(
         crate::solid::defined::membership(sk, i);
     }
     layers(sk, map, diags);
-    derived(sk, res, map, body, skip, diags);
     made_of_itself(sk, body, diags);
     // nor of its own faces, which are there only once it is made (#993)
     while let Some(i) = crate::solid::faces::reads_itself(sk) {
@@ -256,7 +255,7 @@ fn body_rule(
         match body_operands(sk, res, r) {
             // **a given body is never extended** (#993 stage 2): it is the file's, and stays
             // nameable as given — the body a statement makes of it is named, and extended
-            Ok((_, b)) if matches!(sk.solids[b.i()].def, SolidDef::Given(_)) => {
+            Ok((_, b)) if matches!(sk.solids[b.i()].def, SolidDef::Given(..)) => {
                 let given = &r.body.root.text;
                 // the fix in the author's own words: the statement as written there — a word of
                 // their own (`drill bore bracket`) or the primitive — with the body named for the
@@ -416,87 +415,6 @@ fn declared_at(body: &[&Stmt], name: &str) -> Span {
                             if d.kind == EntKind::Solid && d.name.key().text == name))
         .map(|st| st.span)
         .unwrap_or_default()
-}
-
-/// The pictures the document asks for (§6.11): views and sections of a solid in a plane.
-fn derived(
-    sk: &mut Sketch,
-    res: &mut Resolver,
-    map: &mut SourceMap,
-    body: &[&Stmt],
-    skip: &BTreeSet<StmtId>,
-    diags: &mut Vec<Diag>,
-) {
-    for st in body {
-        let StmtKind::Derived(d) = &st.kind else { continue };
-        if skip.contains(&st.id) {
-            continue;
-        }
-        let mut say = |code: Code, span: Span, m: String| {
-            diags.push(Diag::within(code, span, st.id, m));
-        };
-        let find = |r: &crate::syntax::Ref, want: EntKind| match res.lookup(r) {
-            Some(e) if e.kind == want => Ok(e.idx),
-            Some(e) => Err((
-                Code::E040,
-                r.span,
-                format!(
-                    "a {} is asked of {}, and `{}` is {}",
-                    if want == EntKind::Solid { "picture" } else { "view" },
-                    want.a(),
-                    r.root.text,
-                    e.kind.a()
-                ),
-            )),
-            None => Err((Code::E101, r.span, format!("no such entity: `{}`", r.root.text))),
-        };
-        let solid = match find(&d.solid, EntKind::Solid) {
-            Ok(i) => i,
-            Err((c, sp, m)) => {
-                say(c, sp, m);
-                continue;
-            }
-        };
-        let plane = match find(&d.plane, EntKind::Frame) {
-            Ok(i) => i,
-            Err((c, sp, m)) => {
-                say(c, sp, m);
-                continue;
-            }
-        };
-        let at = match &d.at {
-            None => None,
-            Some(r) => match find(r, EntKind::Frame) {
-                Ok(i) => Some(i),
-                Err((c, sp, m)) => {
-                    say(c, sp, m);
-                    continue;
-                }
-            },
-        };
-        // **a section is drawn in a view parallel to the cut**, or the true shape it shows is
-        // not the shape it is a section of
-        if let Some(a) = at {
-            let (pa, pb) = (sk.basis(a as usize), sk.basis(plane as usize));
-            if crate::plane::fold_line(&pa, &pb).is_some() {
-                say(
-                    Code::E084,
-                    d.span,
-                    "a section is drawn in a view parallel to the plane it is cut at".into(),
-                );
-                continue;
-            }
-        }
-        sk.derived.push(crate::model::DerivedE {
-            solid,
-            plane: Some(plane),
-            at,
-            dims: d.dims,
-            name: d.name.key().text.clone(),
-            class: d.class.clone(),
-        });
-        map.record(st, Made::Gauge);
-    }
 }
 
 /// **A body may not be made of itself** — the term walk would not terminate, and the

@@ -1274,6 +1274,34 @@ fn extend<const N: usize>(knots: &[f64],poles: &[Vec<[f64;N]>],p: usize,high: bo
     (k,q)
 }
 
+/// A clamped B-spline of degree `p` along its first index, its end span (`high`, else its first) longer
+/// by `by`: `extend`'s curve with no knot at the old end, the poles reaching past it read off the end
+/// span's polynomial, each its blossom at the pole's own knots.
+fn lengthen<const N: usize>(knots: &[f64],poles: &[Vec<[f64;N]>],p: usize,high: bool,by: f64) -> (Vec<f64>,Vec<Vec<[f64;N]>>) {
+    if !high {
+        let back: Vec<f64> = knots.iter().rev().map(|k| -k).collect();
+        let rows: Vec<Vec<[f64;N]>> = poles.iter().rev().cloned().collect();
+        let (k,q) = lengthen(&back,&rows,p,true,by);
+        return (k.iter().rev().map(|k| -k).collect(),q.into_iter().rev().collect())
+    }
+    let n = poles.len();
+    let z = knots[n];
+    let a = knots[..n].iter().copied().filter(|&k| k < z).fold(f64::NEG_INFINITY,f64::max);
+    let (_,bezier) = segment(knots,poles,p,a,z);
+    let mut k = knots.to_vec();
+    k[n..].fill(z+by);
+    let mut q = poles.to_vec();
+    for (i,pole) in q.iter_mut().enumerate().skip(n-p) {
+        let mut level = bezier.clone();
+        for &t in &k[i+1..=i+p] {
+            let t = (t-a)/(z-a);
+            level = level.windows(2).map(|w| w[0].iter().zip(&w[1]).map(|(x,y)| std::array::from_fn(|c| (1.-t)*x[c]+t*y[c])).collect()).collect();
+        }
+        *pole = level.swap_remove(0);
+    }
+    (k,q)
+}
+
 /// A tensor-product B-spline surface: `poles[i][j]` the pole at `u` index `i` and `v` index `j`, and
 /// for a rational one `weights[i][j]` its weight. After editing any field in place call
 /// [`Net::forget`] before reading the net again, to discard derived indices and enclosures.
@@ -1575,14 +1603,24 @@ impl Net {
     /// rational — `next`'s weights are `self`'s along that row times one factor: the net whose
     /// first part is `self` and whose rest is `next` moved on along `u` to start where `self` ends,
     /// the knot between them of multiplicity `du` (the two meet with their points continuous, as
-    /// two faces cut from one sheet do), `next`'s weights scaled by that factor (which moves no
-    /// point of it). `None` where they do not so meet.
+    /// two faces cut from one sheet do), on `self`'s `v` knots, `next`'s weights scaled by that
+    /// factor (which moves no point of it). `None` where they do not so meet.
     pub fn joined_u(&self,next: &Net,tol: f64) -> Option<Net> {
         let du = self.du;
         if next.du != du || next.dv != self.dv || self.weights.is_some() != next.weights.is_some() { return None }
-        let same = |a: &[f64],b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(x,y)| (x-y).abs() <= 1e-12*(1.+x.abs()));
-        if !same(&self.vknots,&next.vknots) { return None }
-        let clamped = |k: &[f64]| k.len() > 2*du+2 && clamped(k,du);
+        // (the `v` knots alike to rounding, or, two nets fitted to one sheet each on its own, as near as
+        // moves no point of `next` farther than `tol`: a knot moved moves the net's points by no more
+        // than as far along its derivative along `v`, which its differences of poles bound)
+        if self.vknots.len() != next.vknots.len() { return None }
+        let moved = self.vknots.iter().zip(&next.vknots).map(|(x,y)| (x-y).abs()).fold(0.,f64::max);
+        if self.vknots.iter().zip(&next.vknots).any(|(x,y)| (x-y).abs() > 1e-12*(1.+x.abs())) {
+            if next.is_rational() { return None }
+            let (dv,k) = (self.dv,&next.vknots);
+            let rate = next.poles.iter().flat_map(|row| row.windows(2).enumerate())
+                .map(|(j,w)| dv as f64*crate::util::space::distance(w[0],w[1])/(k[j+dv+1]-k[j+1])).fold(0.,f64::max);
+            if !(moved*rate <= tol) { return None }
+        }
+        let clamped = |k: &[f64]| k.len() >= 2*du+2 && clamped(k,du);
         if !clamped(&self.uknots) || !clamped(&next.uknots) { return None }
         let (last,first) = (self.poles.last()?,&next.poles[0]);
         let apart = |(p,q): (&V,&V)| crate::util::space::distance(*p,*q) > tol;
@@ -1684,6 +1722,19 @@ impl Net {
             net.poles = (0..cols[0].len()).map(|i| cols.iter().map(|c| c[i]).collect()).collect();
         }
         Some(net)
+    }
+    /// `extended`'s surface with no knot at the old edge (`lengthen`), so none the sheet's curvature
+    /// may jump across is read there (`curvature_seams`): the end span itself longer by `by`. None for
+    /// a rational net or one not clamped at its ends.
+    pub(crate) fn lengthened(&self,k: usize,high: bool,by: f64) -> Option<Net> {
+        if self.weights.is_some() || !clamped(&self.uknots,self.du) || !clamped(&self.vknots,self.dv) { return None }
+        let turned = |rows: &[Vec<V>]| -> Vec<Vec<V>> { (0..rows[0].len()).map(|j| rows.iter().map(|r| r[j]).collect()).collect() };
+        if k == 0 {
+            let (uknots,poles) = lengthen(&self.uknots,&self.poles,self.du,high,by);
+            return Net::of(self.du,self.dv,uknots,self.vknots.clone(),poles,None).into()
+        }
+        let (vknots,cols) = lengthen(&self.vknots,&turned(&self.poles),self.dv,high,by);
+        Net::of(self.du,self.dv,self.uknots.clone(),vknots,turned(&cols),None).into()
     }
     /// **The sheet run on past an edge along its rate across it** (`BSpline::run_on`'s straight
     /// span, a sheet's): `by` along `u` (`k` 0) or `v` (`k` 1), past the end (`high`) or before
@@ -1864,7 +1915,7 @@ pub(crate) fn fit_net_refined(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,nu: u
 /// its sites, then each column of their poles along `v` (`net_of_rows`); and how far it misses
 /// between each two of `tu` (the worst along each stretch) and between each two rows
 /// (`misses_across`, `misses_along`).
-fn net_through(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,tu: &[f64],tv: &[f64]) -> Option<(Net,Vec<f64>,f64)> {
+pub(crate) fn net_through(f: &dyn Fn(f64,f64) -> V,du: usize,dv: usize,tu: &[f64],tv: &[f64]) -> Option<(Net,Vec<f64>,f64)> {
     let rows: Vec<BSpline> = tv.iter().map(|&v| interpolate(&tu.iter().map(|&u| f(u,v)).collect::<Vec<_>>(),tu,du))
         .collect::<Option<_>>()?;
     let net = net_of_rows(&rows,tv,dv)?;

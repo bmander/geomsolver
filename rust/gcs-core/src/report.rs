@@ -173,6 +173,16 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
         ("saidTwice", ids(&d.said_twice)),
         ("expected", ids(&d.expected)),
         ("claimsTheorem", ids(&d.claims_theorem)),
+        // the theorems whose margin is proved, `[id, margin]`: empty where none was asked for
+        (
+            "claimsCertified",
+            Json::Arr(
+                d.claims_certified
+                    .iter()
+                    .map(|&(id, m)| Json::Arr(vec![Json::Int(id as i64), m.into()]))
+                    .collect(),
+            ),
+        ),
         ("claimsViolated", ids(&d.claims_violated)),
         ("claimsConsuming", ids(&d.claims_consuming)),
         ("boundsViolated", ids(&d.bounds_violated)),
@@ -919,6 +929,21 @@ pub fn measured_claims_json(units: crate::units::Units, claims: &[crate::program
     }).collect())
 }
 
+/// **The margin proved of a claim that holds** (§9.7, #61), as a report says it beside the claim:
+/// two figures, rounded up, so what is printed is proved too, and none finer than the doubles the
+/// drawing's numbers are.
+pub fn certified_text(margin: f64) -> String {
+    let margin = margin.max(1e-16);
+    let shown = |m: f64| format!("{m:.1e}");
+    let mut s = shown(margin);
+    // the nearest two figures may be under it: the next two are not
+    if s.parse::<f64>().is_ok_and(|v| v < margin) {
+        let unit = 0.1 * 10f64.powi(margin.log10().floor() as i32);
+        s = shown(s.parse::<f64>().unwrap_or(margin) + unit);
+    }
+    format!("certified to {s}")
+}
+
 /// **`value_claim_text` as JSON** (#596): per claim over values, in the order walked, its
 /// `claim` as written, `holds`, the `values` it reads (`values_json`) and its `text`.
 pub fn value_claims_json(units: crate::units::Units, claims: &[crate::flatten::ValueClaimed])
@@ -1196,6 +1221,16 @@ fn asked_by(n: &str, asked: &dyn Fn(&str) -> bool) -> bool {
     asked(n) || (n.contains('#') && asked(&crate::program::public_path(n)))
 }
 
+/// **What `asked` names, where the document names nothing there**: nothing, or — an index short of
+/// a nested copy's ([0.322]) — the copies it could have meant.
+pub fn nothing_named(map: &crate::program::SourceMap, asked: &str) -> String {
+    let names: Vec<String> = map.names.values().flatten().map(|n| crate::program::public_path(n))
+        .collect();
+    let why = crate::vocab::misindexed(asked, names.iter().map(String::as_str))
+        .map_or(String::new(), |m| format!(": {m}"));
+    format!("the source names nothing there{why}")
+}
+
 /// **A solid asked about that is not built, said** (#994): for each solid `asked` takes one of the
 /// names of whose evaluation is refused, what refuses it, said under that name — where
 /// `positions_where` reads no measure of it, so a reader asking for `part.volume` is told why
@@ -1224,21 +1259,13 @@ pub fn solids_refused_where(sk: &Sketch, map: &crate::program::SourceMap, p: &cr
 
 /// **The names a reader is told, as a reader writes them** (#940): a copy of a repeated block,
 /// which the elaborator keys by its statement (`#53.0.c0.x`), by the path a reference writes
-/// (`c0[0].x`, `public_path`), so a report survives a line moved above it.  Where two copies come
-/// to one path (a copy holding a copy is named by the inner index alone), both keep their keys.
+/// (`c0[0].x`, `public_path`), so a report survives a line moved above it.  A part the language
+/// made for itself has no such path (`rail.#srun`) and is not reported, and two of one name are
+/// told apart (`vocab::told_apart`).
 fn published(out: std::collections::BTreeMap<String, f64>) -> Vec<(String, f64)> {
-    use crate::program::public_path;
-    if !out.keys().any(|n| n.contains('#')) {
-        return out.into_iter().collect();
-    }
-    let mut taken: std::collections::BTreeMap<String, usize> = Default::default();
-    let named: Vec<(String, String, f64)> = out.into_iter().map(|(n, v)| {
-        let p = public_path(&n);
-        *taken.entry(p.clone()).or_default() += 1;
-        (n, p, v)
-    }).collect();
-    let mut kept: Vec<(String, f64)> = named.into_iter()
-        .map(|(n, p, v)| (if taken[&p] == 1 { p } else { n }, v)).collect();
+    let said = crate::vocab::told_apart(&out.keys().map(String::as_str).collect::<Vec<_>>());
+    let mut kept: Vec<(String, f64)> = said.into_iter().zip(out.into_values())
+        .filter_map(|(n, v)| Some((n?, v))).collect();
     kept.sort_by(|a, b| a.0.cmp(&b.0));
     kept
 }
@@ -2005,7 +2032,7 @@ pub fn traced_text(sk: &Sketch, i: usize) -> String {
                        lines_text(on, reach, t.home[0], (domain[0][0], domain[0][1])));
     }
     let what = if t.formals() == 2 { "a surface" } else { "a curve" };
-    let k = crate::traced::consts_of(t);
+    let k = crate::traced::consts_of(sk, t);
     let theta = crate::traced::theta(sk, t);
     let n = 12;
     let grid = |d: [f64; 2], j: usize, n: usize| d[0] + (d[1] - d[0]) * j as f64 / n as f64;

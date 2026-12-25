@@ -35,7 +35,10 @@ F(…).f at s`), `some h: p in F at(along: n) h` as `p inside F` and `not some �
 a distance from `{ q | q not in S }` as one with `side: inside` from `S`, and `n := x at f`, `f`
 declared `:= frame` or a `frame` formal, as `n := x in f`; `w not in A` in a set of faces is the condition
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
-every diagnosis lands on the source, and the relation read from a lowered word is marked
+every diagnosis lands on the source — an instance named where a set or an entity is wanted, `p in
+x`, is refused naming the solid it holds, `x.body` (#49, `relations::whole_instance`,
+`body_words::an_instance_where_a_solid_is_wanted_names_the_solid_in_it`) — and the relation read
+from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
 matches the word's start, its span widened over its parentheses). A quantifier's `under:` and
 `seen_from:` are references, and among a set's other statements only a face's patch is swept: a
@@ -298,7 +301,10 @@ pose's `sense:`, so a lifted program keeps the root.
 arc, `{ p | p coincident c; ccw(b, a, p) }` — applied with the body to a point put in the set and to a
 tangency's contact, held as any stated orientation is ([solver.md](solver.md)) and stated of no derivative.  It
 makes the set no region (`BodyShape::region`), so an arc may be touched; beside a number it is a
-condition of its own (`BodyShape::turns`), so `not in` the two is E040.  `tests/bounded_sets.rs`.
+condition of its own (`BodyShape::turns`), so `not in` the two is E040.  A side of another set beside
+one number is two conditions as well, `{ q | q in one; q distance(<= 5mm) b }` (`region_body`): a solid
+reads its outside as the complement and a drawn point's is E040, and neither turns the number alone.
+`tests/bounded_sets.rs`, `offsets::outside_sides_and_bounds_is_where_any_one_fails`.
 A contact's place bounded in a body, `p coincident(t in (0, 1)) k`, is one too, its bound the
 contact's (relations.md).
 
@@ -356,6 +362,15 @@ field's, which a face kept within a ball, a torus, a cylinder, a cone or its con
 as the shapes' own do (`region::general`), else the box of the bodies it reads grown by its own
 diagonal — so a region reaching past that is cut off there and the gate refuses it.
 `tests/face_edits.rs` (brep-bench's `edit/` cases, to closed forms) is the gate.
+**Its faces are its own, each called what the face it lies on is** ([0.343], `faces::term_face`: a
+term's set's name, else the face's path from its body, else the set of faces it is), listed by
+`face_paths` and built so (a half-space's plane by its piece's `face`, being its block's cap), so
+`round(r: 1mm) raised` finds its edges; but a region that reads the faces of the body listed is a
+round's or an edit's of that body and lists only what a set names.
+`region_faces::a_region_over_a_bodys_faces_is_rounded_as_the_block_it_is`.
+What a set's blocks bound is bounds of the set as its own statements' are (`BodyShape::blocks`,
+[0.344]): `{ p | repeat a in kept { p in a.side } }` is a region with no other line, and outside it is
+a union, as of any several (`face_edits::a_set_said_by_a_block_alone_is_its_bounds`).
 
 **A drawn face's prism is a primitive of a region** (#1056): `some h: p in sec at(along: n) h` in a
 set no entry of `solid::defined` recognises is the prism over `sec` (`bounded::Shape::Prism`), kept
@@ -458,15 +473,25 @@ carries the point into the face (`screwed_sets::a_screwed_sections_reading_is_a_
 a triangle pointing at the axis up a steep screw, pair by pair and point by point).  A screw's
 level crossing is read as it was, by the one roll that carries the point back to the plane: its
 value moves faster than the point far from the axis, so a sweep of such a body is not yet held to
-its field.  A turn's is read about a line in the face's plane as before.  Refused, by `Carried::checked` and so by the
+its field.  A turn's is read about a line in the face's plane as before.  **A turn about a line off it**
+([0.341], #49 item 8; `Crossing::Round`, `Reading::about_line`) carries each point back to the face's
+plane twice a turn, at two places mirror images in the plane through the line square to the face's:
+so a face on one side of that plane is met there once, and is read there — the point's height held
+to those the face spans, its way out no less than half how near the face comes, the face's value over
+the stretch of that place against the point; past the interval's ends the roll as an arc, no greater
+than the face's least reading within that half, where the angle turns fast.  It is finite everywhere
+and one-Lipschitz.  Refused, by `Carried::checked` and so by the
 field and the route alike, with its reason: a screw's face leaning on its axis, an axial face that
 reaches the axis or — carried more than a turn — spans as much as the screw rises a turn (the sweep
-meets itself), a slide along the face's plane, a turn about a line off it; a motion that is no
+meets itself), a slide along the face's plane, a turn about a line square to it or
+about one off it whose face touches or crosses the plane through the line square to its own (past it the sweep meets
+itself; read off the edges exactly, `Edge::bounds_along`); a motion that is no
 constant twist (several steps, a law) is refused by the field.  It names no running parameter, so a
 component's body writes it as the document's does, where a face family cannot stand.  Its faces are
 named off the definition alone (`carried::face_names`, read by `face_paths`): the section's sides
 by their edges, then `start` and `end` (none for a turn through a whole one), as the kernel names
-the build.  `tests/screwed_sets.rs` is the gate.  Where a solid's set has a body of one
+the build.  `tests/screwed_sets.rs` is the gate,
+`tests/turned_sets.rs` that of a turn off the plane.  Where a solid's set has a body of one
 statement saying a sweep, the flattener reads it as the sweep of the same points (`flatten/said.rs`,
 off its parsed statements, in place or under a name; the parser reads none, #744): `solid({ p | p inside(under: m,
 seen_from: g, over t in (a, b)) tool })` the motion sweep (`SolidDef::Swept`, a stated roll), `over
@@ -543,15 +568,15 @@ reference (`model::FaceRef { solid, path, surface }`: `pad.plate.near`, `pad.bos
 `solid::faces::FacePath` (route through the operands, `document::operand_primitives`, the walk
 `exact::build` names faces by, placed copies included — `Exact::named` keeps each face's two
 halves — then the face's own name); `FacePath::matches` (segments from the first, never a
-suffix; [0.157] a step written without an index naming a copy's, `drill` for `drill[1]`,
-`same_step`) is the one rule, read by `BodyFaces::faces` and the flattener's `face_links`, and
+suffix; [0.157] a step written without an index naming a copy's, `drill` for `drill[1]`
+and `drill[0][1]`, never `drill[1]` for `drill[1][0]`, `same_step`) is the one rule, read by `BodyFaces::faces` and the flattener's `face_links`, and
 `face_paths` enumerates the same walk with `SolidE::caps`, the one cap table. **An operand's step
 is its path as the body's scope writes it** ([0.203], #760; `document::step_through`, over two
 written names `step_between`, the one reading — `operand_primitives`, `past_step`, the layers'
 labels, the recipe's per-body `steps` the kernel names faces by (a node has no step of its own),
 and the flattener's carrier of a face set, `flatten::faces`): the operand's `SolidE::written`
 name (its `public_path`, each block copy on the way an index on the declaration it holds,
-`#7.1.joint.pad` → `joint[1].pad`, a copy in a copy the inner's)
+`#7.1.joint.pad` → `joint[1].pad`, a copy in a copy an index of each, `drill[0][1]`, [0.322])
 past the body's scope, whole, so `hub.body` and `spine.body` unioned into `part` are
 `part.hub.body` and `part.spine.body`; from its first hidden segment on (a use's `#17`, `rim#17`)
 it is `route_step`'s, labels and leaf (`rim.taken`), and an operand outside the scope is
@@ -961,7 +986,10 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   with these rows it is solved without them and each is read there, so a wrong one says nothing of
   the statements placing its plane or of a right one elsewhere.  **A set of faces** (#993) on one
   surface is the face it holds (`curve_on_set`), its carrier made under the set's own name; on
-  several it is E040.  A face of a body a file gives has no carrier: a curve is claimed on it, by a
+  several it is E040 stated, and claimed each piece of the curve is read against the faces of each
+  surface in turn (`solid::on_face::within`): on where one holds it, undecided where it passes from
+  one to another along a line their surfaces share.  How far off is the farthest it comes, closed on
+  between the places looked at (`on_face::farthest`).  A face of a body a file gives has no carrier: a curve is claimed on it, by a
   set, and stating one is E040.  `tests/line_on_face.rs` is the gate.
 
 - **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a

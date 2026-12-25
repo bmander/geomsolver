@@ -145,7 +145,7 @@ pub fn is_step(text: &str) -> bool {
 pub const MODULE_STMTS: u32 = 1 << 30;
 
 /// Where the ids of statements no text holds start, past every module's (#993's review, R10):
-/// a given body's declaration (`flatten::given`) is `GIVEN_STMTS` plus its module's index, and a
+/// a given body's declaration (`flatten::given`) is `GIVEN_STMTS` plus its place among those read, and a
 /// distance's foot's statements (`flatten::sets`, `FOOT_STMTS`) count down from the top — so
 /// neither is ever a statement of the document, a module, or each other.
 pub const GIVEN_STMTS: u32 = 3 << 30;
@@ -291,6 +291,7 @@ fn link_from(
             f.module = Some(k);
             f
         }));
+        prog.frames.extend(mp.frames);
         let previewed = mp.preview.is_some();
         prog.modules.push(Module {
             name, text, base, via, root, uses: mp.uses, previewed, given: None,

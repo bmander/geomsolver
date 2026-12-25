@@ -387,18 +387,31 @@ impl Section {
 
 /// What a turned meridian is the meridian of: a round face's contact (#780 C3), or a sharp circle
 /// of the tool (#780 L2); or, posed only, the loop along which a cylinder holding that circle at a
-/// pose crosses its ring (`Crossing`), or where a plane cuts a contact's surface (`Section`).
+/// pose crosses its ring (`Crossing`), or where a plane cuts a contact's surface (`Section`); or a
+/// segment of a line skew to the axis, a section's side turned about a line off its plane (`Line`).
 #[derive(Clone,Copy,Debug,PartialEq)]
-pub enum Source { Contact(Contact),Rim(Rim),Crossing(Crossing),Section(Section) }
+pub enum Source { Contact(Contact),Rim(Rim),Crossing(Crossing),Section(Section),Line(Line) }
+
+/// **A line's segment turned** (#49): from `a` at 0 to `b` at 1, in the turn's own frame. Skew to the
+/// axis, its meridian is a hyperbola's, `ρ²` a quadratic of `z`: a sheet of a hyperboloid.
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub struct Line { pub a: V,pub b: V }
+
+impl Line {
+    /// Its point at the jet `v`.
+    pub(crate) fn point<T: Num>(&self,v: Jet<T>) -> J3<T> {
+        std::array::from_fn(|i| Jet::of(self.a[i])+v.times(self.b[i]-self.a[i]))
+    }
+}
 
 impl Source {
     /// Its point at the jet of its parameter, in the turn's frame: the contact's at the face's slant,
     /// the circle's at its angle.
     pub(crate) fn point<T: Num>(&self,v: Jet<T>) -> J3<T> {
-        match self { Source::Contact(c) => c.point(v).0,Source::Rim(c) => c.point(v),Source::Crossing(c) => c.point(v),Source::Section(c) => c.point(v) }
+        match self { Source::Contact(c) => c.point(v).0,Source::Rim(c) => c.point(v),Source::Crossing(c) => c.point(v),Source::Section(c) => c.point(v),Source::Line(c) => c.point(v) }
     }
-    /// The period of its parameter: an angle's, `2π`, for all but a contact's slant.
-    pub(crate) fn period(&self) -> Option<f64> { (!matches!(self,Source::Contact(_))).then_some(std::f64::consts::TAU) }
+    /// The period of its parameter: an angle's, `2π`, for all but a contact's slant and a line's length.
+    pub(crate) fn period(&self) -> Option<f64> { (!matches!(self,Source::Contact(_) | Source::Line(_))).then_some(std::f64::consts::TAU) }
     /// Where its point at `v` goes in `(ρ, z)` about the turn's axis, each with its jet.
     pub fn meridian<T: Num>(&self,v: Jet<T>) -> [Jet<T>;2] {
         let [r2,z] = self.meridian2(v);
@@ -438,6 +451,8 @@ impl Turned {
     pub fn meridian(frame: Frame,contact: Contact,span: [f64;2]) -> Turned { Turned::of(frame,Source::Contact(contact),span,false) }
     /// The meridian of the sharp circle `rim` turned about `frame`'s axis, over the angles `span`.
     pub fn rim(frame: Frame,rim: Rim,span: [f64;2]) -> Turned { Turned::of(frame,Source::Rim(rim),span,false) }
+    /// The meridian of the segment `line` turned about `frame`'s axis.
+    pub fn line(frame: Frame,line: Line) -> Turned { Turned::of(frame,Source::Line(line),[0.,1.],false) }
     /// The plane it lies in, where it is a plane's cut (`Section`): its unit normal and offset, in
     /// the world.
     pub(crate) fn plane(&self) -> Option<(V,f64)> {

@@ -91,11 +91,12 @@ pub(crate) struct Panes {
 }
 
 /// The rule the panes and axes are drawn by: off the drawing and the workspace (`WORKSPACE_MM`),
-/// or — an assembly shown on its parts (`Sketch::on_parts`, #679) with an object built — off the
-/// objects alone (`PART_DATUM`), what is hidden left out.
+/// or — an assembly shown on its parts (`Sketch::on_parts`, #679) — off the objects alone
+/// (`PART_DATUM`), what is hidden left out: those built, or while none is yet (#668, a host
+/// building them elsewhere) the drawing they are made from (`drawn_side`).
 pub(crate) fn panes(sk: &Sketch) -> Panes {
     if sk.on_parts {
-        if let Some(side) = objects_side(sk) {
+        if let Some(side) = objects_side(sk).or_else(|| drawn_side(sk)) {
             let span = side * PART_DATUM;
             return Panes { least: span, span, shown_only: true, reach: span / 2.0 };
         }
@@ -121,6 +122,18 @@ fn objects_side(sk: &Sketch) -> Option<f64> {
     let side = side_of(sk, &shown);
     *sk.caches.objects_side.borrow_mut() = Some((sk.get_x(), epochs, shown, side));
     side
+}
+
+/// How large the objects shown are taken for before one is built: the larger side of the box round
+/// the whole drawing, hidden or not, since it is what they are made from.  `None` with no object
+/// shown, or nothing drawn to say.
+fn drawn_side(sk: &Sketch) -> Option<f64> {
+    if shown_objects(sk).is_empty() || sk.points.is_empty() {
+        return None;
+    }
+    let (x0, y0, x1, y1) = sk.bbox();
+    let side = (x1 - x0).max(y1 - y0);
+    (side > 0.0).then_some(side)
 }
 
 /// The largest side of the box round each of `objects` that builds.
@@ -417,6 +430,10 @@ pub(crate) fn traced_drawn(sk: &Sketch) -> impl Iterator<Item = usize> + '_ {
 /// surface, and where the body cannot be read.
 pub fn traced_polyline(sk: &Sketch, i: usize, unit: f64) -> Vec<[f64; 3]> {
     use crate::space::{add, distance, scale};
+    // a followed point's is the drawing's march, which ends where the drawing does (#398 F)
+    if let Some(c) = sk.traced.get(i).and_then(|t| t.followed()) {
+        return sk.followed_world(c);
+    }
     let Some(t) = sk.traced.get(i).filter(|t| t.formals() == 1) else { return Vec::new() };
     let [lo, hi] = t.domain()[0];
     let at = |u: f64| crate::traced::reading(sk, i, [u, 0.0], crate::traced::Need::Point)
@@ -545,7 +562,11 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
             items.push(Item3::line(Some(e), in_plane, Part::Drawn, vec![end(l.p1), end(l.p2)]));
             continue;
         }
-        // a point in space traced over a parameter stands in space, in no view (#398 F)
+        // a point in space traced over a parameter stands in space, in no view (#398 F), and is
+        // drawn as the traced curve it is lowered to where a relation holds to it
+        if e.kind == EntKind::Curve && sk.followed_body(e.i()).is_some() {
+            continue;
+        }
         if e.kind == EntKind::Curve {
             let pts = sk.followed_world(e.i());
             if pts.len() >= 2 {

@@ -48,6 +48,7 @@ use super::*;
 use super::apply::local;
 use crate::model::EntKind;
 use crate::program::public_path;
+use crate::vocab::written_path;
 use crate::constraints::Fixity::Infix;
 use crate::syntax::{Arg, Chained, DeclName, Lowered, Member, OpArg, Relation, SetLit, Sweep, Worded};
 
@@ -209,8 +210,7 @@ impl Walk<'_> {
             _ => false,
         };
         let by_path = |st: &Stmt| by_path(st) || !self.faces.sets.is_empty();
-        let given: BTreeSet<String> = self.standard.given.paths().collect();
-        if given.is_empty() && !self.out.iter().any(|(st, ..)| solid(st))
+        if !self.standard.given.any() && !self.out.iter().any(|(st, ..)| solid(st))
             || !self.out.iter().any(|(st, ..)| by_path(st))
         {
             return;
@@ -246,7 +246,7 @@ impl Walk<'_> {
         for (i, k, span, abs, rest, like) in wanted {
             if !table.solids.contains_key(&abs) && !table.operands.contains_key(&abs) {
                 // (a file's body has faces a curve is read against, and none of them drawn here)
-                if given.contains(&abs) {
+                if self.standard.given.gives(&abs) {
                     self.curve_on_face(&table, &alias, (i, k), span, &abs, &rest, None);
                 }
                 continue; // not a solid: whatever it is, it is someone else's to read
@@ -605,7 +605,7 @@ impl Walk<'_> {
                 break;
             }
             let past = |o: &String| {
-                let step = crate::solid::step_between(&public_path(&solid), &public_path(o));
+                let step = crate::solid::step_between(&written_path(&solid), &written_path(o));
                 crate::solid::route_past(&step, steps).map(|r| (o.clone(), r))
             };
             let Some((next, r)) = t.operands.get(&solid).and_then(|ops| ops.iter().find_map(past))

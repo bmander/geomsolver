@@ -54,9 +54,11 @@ pub(super) fn plane_axis(axis: &str) -> String {
     format!("#{axis}")
 }
 
-/// The prefix of the `n`th application one use makes, `{where the use stands}#{statement}.{n}.`.
+/// The prefix of the `n`th application one use makes, `{where the use stands}#{statement}.u{n}.`:
+/// the `u` tells it from a block's copy (`block`), whose number is an index a reader writes
+/// (`vocab::public_path`).
 pub(super) fn application(prefix: &str, stmt: u32, n: usize) -> String {
-    format!("{prefix}#{stmt}.{n}.")
+    format!("{prefix}#{stmt}.u{n}.")
 }
 
 /// The prefix of a named use's application (§9.9, [0.149]), `{where the use stands}{label}#{statement}.{n}.`:
@@ -129,6 +131,12 @@ pub(super) fn probe(solid: &str) -> String {
 
 const PROBE: &str = "#probe";
 
+/// What the `k`th name a solid's set says is known by where the solid stands in another scope
+/// than the set (`Walk::said_elsewhere`): `{solid}#name{k}`.
+pub(super) fn said_name(solid: &str, k: usize) -> String {
+    format!("{solid}#name{k}")
+}
+
 /// Whether `key` is a probe's (`probe`).
 pub(crate) fn is_probe(key: &str) -> bool {
     key.ends_with(PROBE)
@@ -183,6 +191,13 @@ pub(crate) fn is_of_a_set(key: &str) -> bool {
 /// A point of the axis a partial turn's end is through: `{solid}#c`.
 pub(super) fn turn_centre(solid: &str) -> String {
     format!("{solid}#c")
+}
+
+/// A given body `path` read under an `in` of frame `frame`, in the body or the ring's copy named
+/// under `place` (`flatten::given`): `{place}#in[{frame}].{path}`, which no reader is shown past
+/// `{place}{path}` (`vocab::public_path`).
+pub(super) fn stood(place: &str, frame: &str, path: &str) -> String {
+    format!("{place}{}{}].{path}", crate::vocab::STOOD, frame.replace('.', "/"))
 }
 
 /// The prefix a frame's own standard datums are made under (#542), `{frame}#std.`: what `std.front`
