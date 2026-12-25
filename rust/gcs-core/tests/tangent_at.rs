@@ -161,7 +161,8 @@ fn the_tangent_at_a_point_travels_with_its_contact() {
         .sketch
         .user_constraints()
         .iter()
-        .map(|c| gcs_core::io::describe_with(c, &|x| e.map.name_of(x).cloned()))
+        .map(|c| gcs_core::io::describe_with(c, e.map.word_of(c.id),
+                                             &|x| e.map.name_of(x).cloned()))
         .collect();
     assert!(said.iter().any(|s| s == "g tangent(at: m) tl"), "{said:?}");
     // a sketch read back from its JSON shares the place again

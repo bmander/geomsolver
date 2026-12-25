@@ -1198,7 +1198,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             }
             for (id, why) in &d.out_of_reach {
                 if let Some(c) = sk.constraint(*id) {
-                    println!("  {}: {why}", io::describe_with(c, &|r| e.map.said(r)));
+                    println!("  {}: {why}",
+                             io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
                 }
             }
             report_set(&sk, &e.map, "over", &d.over);
@@ -1227,7 +1228,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // what each energy came to, in its statement's words (#121)
             for &(id, v) in &d.extrema {
                 if let Some(c) = sk.constraint(id) {
-                    println!("  {}: {}", v.name(), io::describe_with(c, &|r| e.map.said(r)));
+                    println!("  {}: {}", v.name(),
+                             io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
                 }
             }
             // the claims about solids, in the core's own words: what was asked, what was
@@ -1802,7 +1804,7 @@ fn report_set(sk: &Sketch, map: &gcs_core::program::SourceMap, what: &str, ids: 
     for id in ids.iter().take(SHOW) {
         if let Some(c) = sk.constraint(*id) {
             let name = |e| map.said(e);
-            println!("  {what}: {}", io::describe_among(sk, c, ids, &name));
+            println!("  {what}: {}", io::describe_among(sk, map, c, ids, &name));
         }
     }
     if ids.len() > SHOW {
