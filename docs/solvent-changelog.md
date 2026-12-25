@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.308] The four forms of a spline** (#904 C10). `std.splines` holds the rest of ISO 4156's basic
+racks: a `Spline` takes its form first, as a key takes its size, `Spline(std.splines.fillet45, m:
+1mm, Z: 19, …)`, one of `flat30`, `fillet30`, `fillet37_5` and `fillet45`. A call written for [0.294],
+which had only the flat root at 30 degrees, says `std.splines.flat30` first. The hub's roots, at its
+major diameter, are drawn sharp in every form.
+
 **[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
 `clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
 deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,

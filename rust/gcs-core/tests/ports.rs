@@ -255,25 +255,28 @@ fn a_key_in_a_shaft_it_is_not_for_is_a_claim_refuted() {
 
 /// A shaft 20 across with a hub 30 long on it, a spline of 19 teeth and module 1 seated in the
 /// shaft at 13 and broached through the hub.
-fn splined(es: f64) -> String {
+fn splined(form: &str, es: f64) -> String {
     KEYED.replace("use std.keys", "use std.splines")
         .replace("q not in std.sets.Cylinder(ax, r: 10mm)", "q not in std.sets.Cylinder(ax, r: 9mm)")
         .replace("k := std.keys.Key(std.keys.SIZE, d: 20mm, L: 25mm, through: 32mm)", &format!(
-            "k := std.splines.Spline(m: 1mm, Z: 19, d: 20mm, L: 20mm, through: 32mm, es: {es}mm)"))
+            "k := std.splines.Spline(std.splines.{form}, m: 1mm, Z: 19, \
+             d: 20mm, L: 20mm, through: 32mm, es: {es}mm)"))
 }
 
-/// Half the angle of the space the basic rack of ISO 4156's 30° flat root spline (module 1, 19
-/// teeth, stood `shift` out) leaves at the radius `r`: a point of the rack's side `x` out and
-/// `w(x)` from its middle stands at `r` when the rack has rolled to `y − w(x)`, the blank turned as
-/// far as that is on the pitch circle; the space is what the farthest of them clears.
-fn space_at(r: f64, shift: f64) -> f64 {
-    let (rp, lean) = (9.5, (PI / 6.).tan());
-    let tip = rp + shift - 0.75;
+/// Half the angle of the space the basic rack of ISO 4156 (module 1, 19 teeth, its flanks `alpha`
+/// from the radius, its tip `hf` in from its reference line and rounded `rho` at its corners, stood
+/// `shift` out) leaves at the radius `r`: a point of the rack's side `x` out and `w(x)` from its
+/// middle stands at `r` when the rack has rolled to `y − w(x)`, the blank turned as far as that is
+/// on the pitch circle; the space is what the farthest of them clears.
+fn space_at(r: f64, shift: f64, [alpha, hf, rho]: [f64; 3]) -> f64 {
+    let (rp, lean) = (9.5, alpha.tan());
+    let tip = rp + shift - hf;
+    // the corner's round: its centre `rho` in from the crest and as far from the flank
+    let middle = PI / 4. - (hf - rho) * lean - rho / alpha.cos();
     let side = |x: f64| {
         let t = x - tip;
-        if t >= 0.1 { return PI / 4. + (x - rp - shift) * lean }
-        // the corner's round, 0.2: its centre as far in from the flank as from the crest
-        PI / 4. - 0.75 * lean - 0.2 * lean + (0.04 - (t - 0.2) * (t - 0.2)).max(0.).sqrt()
+        if t >= rho * (1. - alpha.sin()) { return PI / 4. + (x - rp - shift) * lean }
+        middle + (rho * rho - (t - rho) * (t - rho)).max(0.).sqrt()
     };
     let n = 4000;
     (0..=n).flat_map(|i| {
@@ -299,24 +302,33 @@ fn simpson(a: f64, b: f64, n: usize, f: impl Fn(f64) -> f64) -> f64 {
 /// prism's cut read as concave and refused.
 #[test]
 fn a_spline_cuts_the_shaft_and_the_hub_as_its_basic_rack_does() {
-    for es in [0., -0.05] {
-        let v = volumes(&splined(es), &["shaft", "hub"]);
-        let shift = es / 2. / (PI / 6.).tan();
+    // each form's angle, how far its teeth reach out and its spaces in, its rack's round, and how
+    // far in its flank is straight: ISO 4156's figures 3 to 6
+    for (form, deg, ha, hf, rho, hs, es) in [
+        ("flat30", 30f64, 0.5, 0.75, 0.2, 0.6, 0.), ("flat30", 30., 0.5, 0.75, 0.2, 0.6, -0.05),
+        ("fillet30", 30., 0.5, 0.9, 0.4, 0.6, 0.), ("fillet37_5", 37.5, 0.45, 0.7, 0.3, 0.55, 0.),
+        ("fillet45", 45., 0.4, 0.6, 0.25, 0.5, -0.05),
+    ] {
+        let alpha = deg.to_radians();
+        let v = volumes(&splined(form, es), &["shaft", "hub"]);
+        let shift = es / 2. / alpha.tan();
         // the shaft turned to its major diameter over the teeth, less nineteen spaces
-        let (root, tip) = (8.75 + shift, 10. + shift);
-        let spaces = 19. * simpson(root, tip, 2000, |r| 2. * space_at(r, shift) * r);
+        let (root, tip) = (9.5 - hf + shift, 9.5 + ha + shift);
+        let spaces = 19. * simpson(root, tip, 2000,
+                                   |r| 2. * space_at(r, shift, [alpha, hf, rho]) * r);
         let shaft = PI * 100. * 60. - 20. * (PI * (100. - tip * tip) + spaces);
-        assert!((v[0] - shaft).abs() < 2e-6 * shaft, "es {es}: the shaft {} against {shaft}", v[0]);
+        assert!((v[0] - shaft).abs() < 2e-6 * shaft,
+                "{form} {es}: the shaft {} against {shaft}", v[0]);
         // the hub: a disc to the minor diameter, and from there nineteen spaces to the major, each
         // as wide at `r` as a tooth: half a pitch at the pitch circle, less by the involute
-        let rb = 9.5 * (PI / 6.).cos();
-        let roll = 9.5 * 0.5 - 1.2;
+        let rb = 9.5 * alpha.cos();
+        let roll = 9.5 * alpha.sin() - hs / alpha.sin();
         let minor = (rb * rb + roll * roll).sqrt() + 0.1;
         let inv = |a: f64| a.tan() - a;
-        let half = |r: f64| PI / 38. + inv(PI / 6.) - inv((rb / r).acos());
-        let teeth = 19. * simpson(minor, 10.25, 2000, |r| 2. * half(r) * r);
+        let half = |r: f64| PI / 38. + inv(alpha) - inv((rb / r).acos());
+        let teeth = 19. * simpson(minor, 9.5 + hf, 2000, |r| 2. * half(r) * r);
         let hub = PI * 400. * 30. - 30. * (PI * minor * minor + teeth);
-        assert!((v[1] - hub).abs() < 2e-6 * hub, "es {es}: the hub {} against {hub}", v[1]);
+        assert!((v[1] - hub).abs() < 2e-6 * hub, "{form} {es}: the hub {} against {hub}", v[1]);
     }
 }
 
