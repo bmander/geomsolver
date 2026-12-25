@@ -227,47 +227,9 @@ fn source(env: &Envelope, g: Generator, [u, v, _]: Box3) -> Option<Source<2>> {
     (p.proved && p.at.iter().all(|x| x.0.is_some())).then_some(p)
 }
 
-// Second partials are used only for the normal-speed row. Differentiate
-// in the stored frame so no exact orthogonality of floating axes is needed.
+// Second partials are used only for the normal-speed row.
 fn second(s: &Surface, [u, v, _]: Box3, p: &Source<2>) -> Option<[I3; 3]> {
-    let (su, cu) = iv(u).sin_cos();
-    let f = s.frame();
-    let radial = add3(scale3(c3(f.x), cu), scale3(c3(f.y), su));
-    let along = add3(scale3(c3(f.x), -su), scale3(c3(f.y), cu));
-    let z = zero();
-    let round = |r: Iv, d: Iv, dd: I3| [scale3(radial, -r), scale3(along, d), dd];
-    Some(match s {
-        Surface::Plane(_) => [z; 3],
-        Surface::Cylinder(_, r) => round(Iv::point(*r), Iv::point(0.), z),
-        Surface::Cone(_, r, a) => {
-            let sa = Iv::point(*a).sin_cos().0;
-            round(Iv::point(*r) + iv(v) * sa, sa, z)
-        }
-        Surface::Sphere(_, _) | Surface::Torus(..) => {
-            let (big, r) = match s {
-                Surface::Torus(_, a, b) => (*a, *b),
-                Surface::Sphere(_, r) => (0., *r),
-                _ => unreachable!(),
-            };
-            let (sv, cv) = iv(v).sin_cos();
-            round(
-                Iv::point(big) + cv.times(r),
-                sv.times(-r),
-                add3(scale3(radial, cv.times(-r)), scale3(c3(f.z), sv.times(-r))),
-            )
-        }
-        Surface::BSpline(_, n) => n.second_partials(u, v, p)?,
-        Surface::Extrusion(_, c) => {
-            let a = match &**c {
-                Curve::Line { .. } => z,
-                Curve::BSpline(n) => n.acceleration(u, c.enclose([u]).at, p.d[0])?,
-                Curve::Circle(h, _) | Curve::Ellipse(h, ..) => sub3(c3(h.o), c.enclose([u]).at),
-                _ => return None,
-            };
-            [a, z, z]
-        }
-        _ => return None,
-    })
+    crate::enclose::second_partials(s, [u, v], p)
 }
 
 // Exact line equations even for oblique queries. A computed orthonormal

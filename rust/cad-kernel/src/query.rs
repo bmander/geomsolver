@@ -1571,10 +1571,12 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
         return Ok((Meets::At(found.into_iter().map(|r| (sys.natural(0,r.at[0].clamp(0.,1.)),r.touch)).collect()),proved && c.enclose([sys.range[1]]).proved))
     }
     let Some([pu,pv]) = reach_of(surface,&whole) else { return Err(Uncertified::NoForm) };
+    // whether every box was read by proved enclosures, the curve's and the surface's
+    let proved = std::cell::Cell::new(proved);
     // the meeting over one box of the surface's parameters, isolated and certified
     let over = |pu: [f64;2],pv: [f64;2],[a,b]: [f64;2]| -> Result<Vec<(f64,bool)>,Uncertified> {
         let sys = Meeting {curve,surface,range:[[a,b],pu,pv],tol,
-            edge:LineEdge::new(curve),wall:surface.defined().and_then(LineWindow::new)};
+            edge:LineEdge::new(curve),wall:surface.defined().and_then(LineWindow::new),proved:true.into(),read:true.into()};
         // the resolution a touch is read to: the tolerance over the farthest any unknown carries a
         // point across the box (read at its middle and corners)
         let reach = (0..9).map(|k| {
@@ -1584,7 +1586,9 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
         }).fold(0.,f64::max);
         let width = tol.bracket()/reach.max(part::NOUGHT);
         let near = |x: [f64;3]| { let (fx,_) = crate::util::isolate::System::at(&sys,x); norm(fx) <= tol.length() };
-        let found = crate::util::isolate::solve::<3>(&sys,[[0.,1.];3],width,&near).map_err(refuse)?;
+        let found = crate::util::isolate::solve_by::<3>(&Told(&sys),&sys,[[0.,1.];3],width,&near).map_err(refuse)?;
+        // (a touch is what its boxes left undecided: measured where any of them was)
+        if !sys.proved.get() || !sys.read.get() && found.iter().any(|r| r.touch) { proved.set(false) }
         Ok(found.into_iter().map(|r| (sys.natural(0,r.at[0].clamp(0.,1.)),r.touch)).collect())
     };
     // **a net read span by span**: its knot spans whose control points' box the curve can reach
@@ -1641,7 +1645,7 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
                     _ => merged.push((t,touch)),
                 }
             }
-            return Ok((Meets::At(merged),proved))
+            return Ok((Meets::At(merged),proved.get()))
         }
     }
     // **any other curve read once over the whole of the surface's parameters**, and against a net
@@ -1652,8 +1656,8 @@ fn general(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Result<
     match (over(pu,pv,[a,b]),surface) {
         // (a rational net's spans boxed as a polynomial one's, `net_index`)
         (Err(Uncertified::Gave(GaveUp::Most)),Surface::BSpline(_,net)) =>
-            Ok((Meets::At(reached(curve,[a,b],net,tol,&over)?),proved)),
-        (found,_) => Ok((Meets::At(found?),proved)),
+            Ok((Meets::At(reached(curve,[a,b],net,tol,&over)?),proved.get())),
+        (found,_) => Ok((Meets::At(found?),proved.get())),
     }
 }
 
@@ -1942,6 +1946,9 @@ fn banded(f: Iv,g: [Iv;3],tol: Tol) -> bool {
 struct Meeting<'a> {
     curve: &'a Curve,surface: &'a Surface,range: [[f64;2];3],tol: Tol,
     edge: Option<LineEdge<'a>>,wall: Option<LineWindow<'a>>,
+    /// Whether every box decided was decided by proved enclosures (`Told`), and whether every
+    /// enclosure read since a box was begun was one.
+    proved: std::cell::Cell<bool>,read: std::cell::Cell<bool>,
 }
 
 /// Same restrictions as Rim::enclose and Rail::enclose, keeping
@@ -1985,10 +1992,28 @@ fn natural_box<const N: usize>(range: &[[f64;2];N],bx: &[[f64;2];N]) -> [[f64;2]
 /// Each unknown's stretch's length across `range`, enclosed.
 fn widths<const N: usize>(range: &[[f64;2];N]) -> [Iv;N] { std::array::from_fn(|k| Iv::point(range[k][1])-Iv::point(range[k][0])) }
 
+/// **The default test, telling what it decided a box by**: a box dropped, or certified, on an
+/// enclosure that is not proved (`Patch::proved`: a contact's wall where its root is not isolated)
+/// leaves the search measured; one it left undecided, and so halved, does not.
+struct Told<'a,'b>(&'a Meeting<'b>);
+
+impl crate::util::isolate::Test<3> for Told<'_,'_> {
+    fn read(&self,sys: &dyn crate::util::isolate::System<3>,bx: &[[f64;2];3]) -> crate::util::isolate::Verdict<3> {
+        use crate::util::isolate::{Krawczyk,Verdict};
+        let before = self.0.read.replace(true);
+        let told = Krawczyk.read(sys,bx);
+        if !matches!(told,Verdict::Unsure) && !self.0.read.get() { self.0.proved.set(false) }
+        self.0.read.set(before && self.0.read.get());
+        told
+    }
+    fn settle(&self,sys: &dyn crate::util::isolate::System<3>,within: [[f64;2];3]) -> Option<[f64;3]> { crate::util::isolate::Krawczyk.settle(sys,within) }
+}
+
 impl Meeting<'_> {
     fn enclosures(&self,[t,u,v]: [[f64;2];3]) -> (Patch<1>,Patch<2>) {
         let c = self.edge.as_ref().map_or_else(||self.curve.enclose([t]),|e|e.over(t));
         let s = self.wall.as_ref().map_or_else(||self.surface.enclose([u,v]),|w|w.over([u,v]));
+        if !(c.proved && s.proved) { self.read.set(false) }
         (c,s)
     }
 

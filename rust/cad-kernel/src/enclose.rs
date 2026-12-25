@@ -56,6 +56,8 @@
 //!   reading through it is profiled as measured.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
+mod contact;
+pub(crate) use contact::Tile;
 pub(crate) mod sheets;
 pub(crate) mod tiles;
 use crate::geom::{Carry,Curve,Frame,Surface,Traced,V};
@@ -1367,6 +1369,72 @@ impl Enclosed<2> for Surface {
     }
 }
 
+/// **A surface's second partials `S_uu`, `S_uv`, `S_vv` over a box**, `p` its own enclosure there: the
+/// plane, the quadrics and the torus in closed form — differentiated in the stored frame, so nothing
+/// asks its floating axes to be square — a net's by its spans (`Net::second_partials`), an extrusion's
+/// its profile's, a blend's its edges' and its carry's. `None` for the rest, read in series (`jets::surface`) at several times the cost.
+pub(crate) fn second_partials(s: &Surface,[u,v]: [[f64;2];2],p: &Patch<2>) -> Option<[I3;3]> {
+    let (su,cu) = iv(u).sin_cos();
+    let f = s.frame();
+    let radial = add3(scale3(c3(f.x),cu),scale3(c3(f.y),su));
+    let along = add3(scale3(c3(f.x),-su),scale3(c3(f.y),cu));
+    let z = [Iv::point(0.);3];
+    let round = |r: Iv,d: Iv,dd: I3| [scale3(radial,-r),scale3(along,d),dd];
+    Some(match s {
+        Surface::Plane(_) => [z;3],
+        Surface::Cylinder(_,r) => round(Iv::point(*r),Iv::point(0.),z),
+        Surface::Cone(_,r,a) => { let sa = Iv::point(*a).sin_cos().0; round(Iv::point(*r)+iv(v)*sa,sa,z) }
+        &Surface::Sphere(_,r) | &Surface::Torus(_,_,r) => {
+            let big = if let Surface::Torus(_,b,_) = s { *b } else { 0. };
+            let (sv,cv) = iv(v).sin_cos();
+            round(Iv::point(big)+cv.times(r),sv.times(-r),add3(scale3(radial,cv.times(-r)),scale3(c3(f.z),sv.times(-r))))
+        }
+        Surface::BSpline(_,n) => n.second_partials(u,v,p)?,
+        Surface::Extrusion(_,c) => {
+            let a = acceleration(c,u)?;
+            [a,z,z]
+        }
+        Surface::Defined(_,d) => blend_second_partials(d.of::<Blend>()?,[u,v])?,
+        _ => return None,
+    })
+}
+
+/// A curve's second derivative over a stretch: a line's nought, a conic's towards its centre, a
+/// spline's by its spans.
+fn acceleration(c: &Curve,t: [f64;2]) -> Option<I3> {
+    match c {
+        Curve::Line {..} => Some([Iv::point(0.);3]),
+        Curve::BSpline(n) => { let e = c.enclose([t]); n.acceleration(t,e.at,e.d[0]) }
+        Curve::Circle(h,_) | Curve::Ellipse(h,..) => Some(sub3(c3(h.o),c.enclose([t]).at)),
+        _ => None,
+    }
+}
+
+/// A blend's second partials: with `p = (1 − v) A + v B` carried by `C_v`, and `K d` a direction's
+/// rate under the carry (`θ a × d` a screw's, nought a line's), `S_uu = C p_uu`,
+/// `S_uv = C p_uv + K C p_u` and `S_vv = 2 K C p_v + K` of the carry's rate at the point.
+fn blend_second_partials(b: &Blend,[u,v]: [[f64;2];2]) -> Option<[I3;3]> {
+    let (uv,vv) = (iv(u),iv(v));
+    let edge = |c: &Curve,t: [f64;2]| -> Option<(I3,I3,I3)> {
+        let (t0,dt) = (Iv::point(t[0]),Iv::point(t[1])-Iv::point(t[0]));
+        let over = (t0+uv*dt).bounds()?;
+        let e = c.enclose([over]);
+        Some((e.at,scale3(e.d[0],dt),scale3(acceleration(c,over)?,dt*dt)))
+    };
+    let ((a,a1,a2),(b0,b1,b2)) = (edge(&b.a,b.ta)?,edge(&b.b,b.tb)?);
+    let back = Iv::point(1.)-vv;
+    let carried = Carried::new(&b.carry,vv);
+    let rate = |d: I3| match b.carry {
+        Carry::Line {..} => [Iv::point(0.);3],
+        Carry::Screw {axis,angle,..} => scale3(cross3(c3(axis),d),Iv::point(angle)),
+    };
+    let mix = |x: I3,y: I3| add3(scale3(x,back),scale3(y,vv));
+    let q = carried.at(mix(a,b0));
+    Some([carried.dir(mix(a2,b2)),
+        add3(carried.dir(sub3(b1,a1)),rate(carried.dir(mix(a1,b1)))),
+        add3(scale3(rate(carried.dir(sub3(b0,a))),Iv::point(2.)),rate(carried.rate(q)))])
+}
+
 /// **A tube about a conic over a box** (`Surface::Tube`): the conic `(a cos u, b sin u)` on the
 /// frame `h`, the tube's plane's normal `σ z` (`σ` ±1), its normal in the plane `σ (b cos u, a sin
 /// u) / L` with `L = √(a² sin² u + b² cos² u)` the conic's speed, and that normal's rate by the
@@ -1524,7 +1592,7 @@ impl Enclosed<2> for Blend {
 /// ruling fraction. Only the last affine step depends on u. Keep the
 /// station interval, its derivatives and its centre together so a hit
 /// preserves both the direct and mean-value enclosures.
-struct LinePiece {
+pub(crate) struct LinePiece {
     j: usize, span: [f64;2], n: [Iv;6], dn: [Iv;6], centre: [Iv;6],
 }
 
@@ -1572,9 +1640,64 @@ impl Enclosed<2> for crate::family::Sheet {
 }
 
 impl crate::family::Sheet {
+    /// The wall over `u` and the stations `[lo, hi]` of its piece `j` (the end pieces run on past
+    /// the interval's ends).
+    pub(crate) fn piece_enclosed(&self,j: usize,u: [f64;2],[lo,hi]: [f64;2],mut recent: Option<&mut Vec<LinePiece>>) -> Patch<2> {
+        let (uv,sp) = (iv(u),self.stations.spans[j]);
+        let st = &self.stations;
+        let (mid,half) = (Iv::point(0.5)*(Iv::point(sp[0])+Iv::point(sp[1])),Iv::point(0.5)*(Iv::point(sp[1])-Iv::point(sp[0])));
+        let t = (Iv::new(lo,hi)-mid)/half;
+        let (um,sm) = (0.5*(u[0]+u[1]),0.5*(lo+hi));
+        let (mut p,c) = if matches!(self.run,crate::family::Run::Line) {
+            let read = || LinePiece::read(self,j,[lo,hi],t,(Iv::point(sm)-mid)/half,half);
+            let centre = Iv::point(um);
+            if let Some(pieces) = recent.as_deref_mut() {
+                if let Some(piece) = pieces.iter().rev().find(|p| p.j == j && p.span == [lo,hi]) {
+                    piece.at(uv,centre)
+                } else {
+                    if pieces.len() == 16 { pieces.clear() }
+                    pieces.push(read());
+                    pieces.last().unwrap().at(uv,centre)
+                }
+            } else { read().at(uv,centre) }
+        } else {
+            let read = |t: Iv| -> (Vec<Iv>,Vec<Iv>) { self.coefficients(j).iter().map(|&a| {
+                // the number's coefficients in `t` (kept), then Horner's rule for it and its rate
+                let value = a.iter().rev().fold(Iv::point(0.),|acc,&x| acc*t+x);
+                let rate = (1..6).rev().fold(Iv::point(0.),|acc,k| acc*t+a[k]*Iv::point(k as f64))/half;
+                (value,rate)
+            }).unzip() };
+            let (n,dn) = read(t);
+            let mut p = run_enclosed(&self.run,&n,&dn,uv);
+            // (the point also by the mean value form about the box's middle, its rates the box's: a
+            // pose's turn read in intervals widens a point far from its origin by its distance
+            // times the turn, which the form does not)
+            // (a contact's middle, where its root is not proved, is the sheet's own point there —
+            // its root polished, exact to its
+            // rounding — not its series read in intervals: those stand off the root by the
+            // coefficients' hold and the series' miss, which along a strip running a turn and a
+            // half up a thread's flank was 1.7e-6 for a box of any size, thirty times the
+            // kernel's tolerance, and a rail touching a wall was left a box no search could part)
+            let middle = { let (nm,dnm) = read((Iv::point(sm)-mid)/half); run_enclosed(&self.run,&nm,&dnm,Iv::point(um)) };
+            if !middle.proved { p.proved = false }
+            let c = match self.run {
+                _ if middle.proved => middle.at,
+                crate::family::Run::Contact(_) if sm >= st.spans[0][0] && sm <= st.spans[st.spans.len()-1][1] => {
+                    let x = crate::geom::SurfaceDefinition::d1(self,[um,sm]).0;
+                    let pad = 1e-13*(1.+x.iter().fold(0f64,|a,v| a.max(v.abs())));
+                    x.map(|v| Iv::new(v-pad,v+pad))
+                }
+                _ => middle.at,
+            };
+            (p,c)
+        };
+        let (du,ds) = (uv-Iv::point(um),Iv::new(lo,hi)-Iv::point(sm));
+        p.at = std::array::from_fn(|k| p.at[k].meet(c[k]+p.d[0][k]*du+p.d[1][k]*ds));
+        p
+    }
+
     fn enclosed_with(&self,[u,s]: [[f64;2];2],mut recent: Option<&mut Vec<LinePiece>>) -> Patch<2> {
         let (s0,s1) = (s[0].min(s[1]),s[0].max(s[1]));
-        let uv = iv(u);
         let st = &self.stations;
         let mut out: Option<Patch<2>> = None;
         // Keep both pieces at a join, and the first or last for
@@ -1586,50 +1709,7 @@ impl crate::family::Sheet {
             // the end pieces take what lies past them
             let (lo,hi) = (if j == 0 { s0 } else { s0.max(sp[0]) },if last { s1 } else { s1.min(sp[1]) });
             if lo > hi { continue }
-            let (mid,half) = (Iv::point(0.5)*(Iv::point(sp[0])+Iv::point(sp[1])),Iv::point(0.5)*(Iv::point(sp[1])-Iv::point(sp[0])));
-            let t = (Iv::new(lo,hi)-mid)/half;
-            let (um,sm) = (0.5*(u[0]+u[1]),0.5*(lo+hi));
-            let (mut p,c) = if matches!(self.run,crate::family::Run::Line) {
-                let read = || LinePiece::read(self,j,[lo,hi],t,(Iv::point(sm)-mid)/half,half);
-                let centre = Iv::point(um);
-                if let Some(pieces) = recent.as_deref_mut() {
-                    if let Some(piece) = pieces.iter().rev().find(|p| p.j == j && p.span == [lo,hi]) {
-                        piece.at(uv,centre)
-                    } else {
-                        if pieces.len() == 16 { pieces.clear() }
-                        pieces.push(read());
-                        pieces.last().unwrap().at(uv,centre)
-                    }
-                } else { read().at(uv,centre) }
-            } else {
-                let read = |t: Iv| -> (Vec<Iv>,Vec<Iv>) { self.coefficients(j).iter().map(|&a| {
-                    // the number's coefficients in `t` (kept), then Horner's rule for it and its rate
-                    let value = a.iter().rev().fold(Iv::point(0.),|acc,&x| acc*t+x);
-                    let rate = (1..6).rev().fold(Iv::point(0.),|acc,k| acc*t+a[k]*Iv::point(k as f64))/half;
-                    (value,rate)
-                }).unzip() };
-                let (n,dn) = read(t);
-                let p = run_enclosed(&self.run,&n,&dn,uv);
-                // (the point also by the mean value form about the box's middle, its rates the box's: a
-                // pose's turn read in intervals widens a point far from its origin by its distance
-                // times the turn, which the form does not)
-                // (a contact's middle is the sheet's own point there — its root polished, exact to its
-                // rounding — not its series read in intervals: those stand off the root by the
-                // coefficients' hold and the series' miss, which along a strip running a turn and a
-                // half up a thread's flank was 1.7e-6 for a box of any size, thirty times the
-                // kernel's tolerance, and a rail touching a wall was left a box no search could part)
-                let c = match self.run {
-                    crate::family::Run::Contact(_) if sm >= st.spans[0][0] && sm <= st.spans[st.spans.len()-1][1] => {
-                        let x = crate::geom::SurfaceDefinition::d1(self,[um,sm]).0;
-                        let pad = 1e-13*(1.+x.iter().fold(0f64,|a,v| a.max(v.abs())));
-                        x.map(|v| Iv::new(v-pad,v+pad))
-                    }
-                    _ => { let (nm,dnm) = read((Iv::point(sm)-mid)/half); run_enclosed(&self.run,&nm,&dnm,Iv::point(um)).at }
-                };
-                (p,c)
-            };
-            let (du,ds) = (uv-Iv::point(um),Iv::new(lo,hi)-Iv::point(sm));
-            p.at = std::array::from_fn(|k| p.at[k].meet(c[k]+p.d[0][k]*du+p.d[1][k]*ds));
+            let p = self.contact_tiled(j,u,[lo,hi]).unwrap_or_else(|| self.piece_enclosed(j,u,[lo,hi],recent.as_deref_mut()));
             out = Some(match out { None => p,Some(h) => h.hull(p) });
         }
         out.unwrap_or(Patch::ANY)
@@ -1687,13 +1767,22 @@ pub(crate) fn run_enclosed(run: &crate::family::Run,n: &[Iv],dn: &[Iv],u: Iv) ->
             let along = turn(e.d[0]);
             Patch {at:add3(v3(n,0),turn(e.at)),d:[scale3(along,t1-t0),add3(moved,scale3(along,dt0+u*(dt1-dt0)))],proved:e.proved}
         }
-        // a contact posed: its root along its series across over `u`, within twice its measured
-        // miss and its coefficients' hold (`Across::slack`) of it, its rate in `u` the series' and
-        // its rate in `s` the coefficients' rates' series (unproved: the root is not enclosed
-        // by an interval Newton step, nor the polynomial's miss bounded); the strip's patch over
-        // the box, its point posed and its rates `S_u ∂u + S_v ∂v` through the strip's parameters
+        // a contact posed: the strip's patch over the box at its root, its point posed and its
+        // rates `S_u ∂u + S_v ∂v` through the strip's parameters — the root enclosed from the
+        // contact's own equation (`contact`), or, where that proves nothing (a box too wide, a
+        // surface with no second partials enclosed), read along its series across over `u`, within
+        // twice its measured miss and its coefficients' hold (`Across::slack`) of it, its rate in
+        // `u` the series' and in `s` the coefficients' rates' series, and said measured
         Run::Contact(x) => {
             use crate::family::{CONTACT_ENDS,CONTACT_MISS,CONTACT_SEEDS,summed_enclosed};
+            let posed = |at: I3,[lu,ls]: [I3;2],proved: bool| -> Patch<2> {
+                let (ax,ay,dx,dy) = (v3(n,3),v3(n,6),v3(dn,3),v3(dn,6));
+                let (az,dz) = (cross3(ax,ay),add3(cross3(dx,ay),cross3(ax,dy)));
+                let turn = |d: I3| add3(add3(scale3(ax,d[0]),scale3(ay,d[1])),scale3(az,d[2]));
+                let moved = add3(v3(dn,0),add3(add3(scale3(dx,at[0]),scale3(dy,at[1])),scale3(dz,at[2])));
+                Patch {at:add3(v3(n,0),turn(at)),d:[turn(lu),add3(moved,turn(ls))],proved}
+            };
+            if let Some(p) = contact::contact(x,n,dn,u) { return posed(p.at,p.d,true) }
             let (p,dp) = summed_enclosed(&n[CONTACT_SEEDS..],u);
             let (ps,_) = summed_enclosed(&dn[CONTACT_SEEDS..],u);
             let slack = x.slack(n.len()-CONTACT_SEEDS)+2.*n[CONTACT_MISS].hi().max(0.);
@@ -1715,12 +1804,7 @@ pub(crate) fn run_enclosed(run: &crate::family::Run,n: &[Iv],dn: &[Iv],u: Iv) ->
             let (Some(b0),Some(b1)) = (uv[0].bounds(),uv[1].bounds()) else { return Patch::ANY };
             let e = x.surface.enclose([b0,b1]);
             let local = |da: Iv,dt: Iv| add3(scale3(e.d[0],pa[0]*da+pt[0]*dt),scale3(e.d[1],pa[1]*da+pt[1]*dt));
-            let (lu,ls) = (local(dp,dt),local(ps,dts));
-            let (ax,ay,dx,dy) = (v3(n,3),v3(n,6),v3(dn,3),v3(dn,6));
-            let (az,dz) = (cross3(ax,ay),add3(cross3(dx,ay),cross3(ax,dy)));
-            let turn = |d: I3| add3(add3(scale3(ax,d[0]),scale3(ay,d[1])),scale3(az,d[2]));
-            let moved = add3(v3(dn,0),add3(add3(scale3(dx,e.at[0]),scale3(dy,e.at[1])),scale3(dz,e.at[2])));
-            Patch {at:add3(v3(n,0),turn(e.at)),d:[turn(lu),add3(moved,turn(ls))],proved:false}
+            posed(e.at,[local(dp,dt),local(ps,dts)],false)
         }
     }
 }

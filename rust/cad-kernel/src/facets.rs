@@ -33,7 +33,8 @@
 //! intervals its halvings round to, so the pieces cover the triangle.
 //!
 //! **No bound** (`Stray::Open`, naming the kind of surface) where the enclosure is not proved
-//! (`Patch::proved`: a trace beside a touch, a contact wall's rate) or knows nothing (a pipe
+//! (`Patch::proved`: a trace beside a touch, a contact wall whose root
+//! is not isolated) or knows nothing (a pipe
 //! about a curve that is no conic).
 use crate::enclose::{c3,sub3,Enclosed,I3};
 use crate::geom::{Surface,Uv,V};

@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The wall a tool's surface leaves where it touches its own motion is
+  enclosed with a proof, its contact isolated by interval Newton: a curve's
+  crossing of it was read by a measured bound while said to be proved, and
+  on a wall whose series was coarse some crossings were refused.
 - A traced meeting with a sheet on either side (an extrusion, a
   revolution, a blend, a family's wall, a net, an offset) is enclosed with
   a proof, as one of two analytic surfaces is: a search through it was

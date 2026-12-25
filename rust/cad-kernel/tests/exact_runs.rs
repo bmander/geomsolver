@@ -180,7 +180,7 @@ fn a_contact_run_touches_to_its_rounding() {
 }
 
 /// **A posed run's enclosure holds it**: over random boxes of `(u, s)`, every sample's point lies in
-/// the enclosure of its box — a carried run's rates too, its curve's enclosure proved.
+/// the enclosure of its box and its rates too, the enclosure proved.
 #[test]
 fn a_posed_run_is_held_by_its_enclosure() {
     let path = in_mesh();
@@ -191,14 +191,14 @@ fn a_posed_run_is_held_by_its_enclosure() {
     let contact = sheet(Run::Contact(Arc::new(across.clone())),1.,&|s| contact_numbers(&path,&across,33,s));
     let mut rng = Rng::new(3);
     let holds = |iv: Iv,x: f64| iv.lo()-1e-9*(1.+x.abs()) <= x && x <= iv.hi()+1e-9*(1.+x.abs());
-    for (what,w,roll,proved) in [("carried",&carried,3.,true),("contact",&contact,1.,false)] {
+    for (what,w,roll) in [("carried",&carried,3.),("contact",&contact,1.)] {
         for _ in 0..60 {
             // (boxes from the whole sheet down to a 1/256 of it a side, as a search halves them)
             let size = 0.5f64.powi(rng.uniform(0.,8.) as i32);
             let (u0,s0) = (rng.uniform(0.,1.-size),rng.uniform(0.,roll*(1.-size)));
             let (u1,s1) = (u0+size,s0+roll*size);
             let e = Enclosed::enclose(w,[[u0,u1],[s0,s1]]);
-            assert!(e.proved == proved,"a {what} run's enclosure proved: {}",e.proved);
+            assert!(e.proved,"a {what} run's enclosure over a box {size} of the sheet a side: not proved");
             let mut spread = [(f64::INFINITY,f64::NEG_INFINITY);3];
             for i in 0..=4 {
                 for j in 0..=4 {
@@ -225,4 +225,66 @@ fn a_posed_run_is_held_by_its_enclosure() {
 }
 
 
+/// **A contact's wall is enclosed with a proof** (#814): over boxes from a millionth of the wall to
+/// a quarter, its enclosure is proved — the root enclosed from the contact's own equation, no measured
+/// miss of a series — holds the wall's points and both its rates, and is no more than half as wide
+/// again as what the wall spans over it.
+#[test]
+fn a_contacts_wall_is_enclosed_with_a_proof() {
+    let w = contact_wall();
+    let mut rng = Rng::new(814);
+    for size in [1e-6,1e-3,1e-2,3e-2,0.1,0.25] {
+        let (mut proved,mut loose) = (0,0f64);
+        for _ in 0..60 {
+            let (u,s) = (rng.uniform(0.,1.-size),rng.uniform(0.,1.-size));
+            let e = Enclosed::<2>::enclose(&w,[[u,u+size],[s,s+size]]);
+            proved += e.proved as usize;
+            let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
+            for i in 0..=4 { for j in 0..=4 {
+                let uv = [u+size*i as f64/4.,s+size*j as f64/4.];
+                let (x,du,ds) = read(&w,uv);
+                for (k,(iv,v)) in e.at.iter().chain(e.d.iter().flatten()).zip(x.iter().chain(&du).chain(&ds)).enumerate() {
+                    let by = 1e-9*(1.+v.abs());
+                    assert!(iv.lo()-by <= *v && *v <= iv.hi()+by,"box {size} at {uv:?}, {k}: {v} outside {iv:?}");
+                }
+                for k in 0..3 { lo[k] = lo[k].min(x[k]); hi[k] = hi[k].max(x[k]); }
+            } }
+            let across = |f: &dyn Fn(usize) -> f64| (0..3).map(f).fold(0f64,f64::max);
+            loose = loose.max(across(&|k| e.at[k].hi()-e.at[k].lo())/across(&|k| hi[k]-lo[k]));
+        }
+        assert_eq!(proved,60,"boxes of {size} proved");
+        assert!(loose < 1.5,"boxes of {size}: {loose} times the span");
+    }
+}
 
+/// **A line across a contact's wall is read with a proof** (#814): forty lines through its points,
+/// square to it or at a slant, each search counted proved and its crossing at the point — over a
+/// wall of 9 seeds, whose series' miss kept some of them refused and the rest measured, and of 129,
+/// as a sweep's roads seed theirs.
+#[test]
+fn a_line_across_a_contacts_wall_is_read_with_a_proof() {
+    use cad_kernel::geom::{Curve,DefinedSurface};
+    use cad_kernel::query::{curve_surface,Meets};
+    use cad_kernel::util::meter::{within,Budget,Meter};
+    let (path,across) = (in_mesh(),strip());
+    for seeds in [9,129] {
+        let w = sheet(Run::Contact(Arc::new(across.clone())),1.,&|s| contact_numbers(&path,&across,seeds,s));
+        let wall = Surface::Defined(Frame::WORLD,DefinedSurface::new(w.clone()));
+        let m = Meter::new(Budget::UNLIMITED);
+        let mut rng = Rng::new(815);
+        within(&m,|| for _ in 0..40 {
+            let uv = [rng.uniform(0.05,0.95),rng.uniform(0.05,0.95)];
+            let (x,du,ds) = read(&w,uv);
+            let n = cross(du,ds);
+            let slant = rng.uniform(-0.5,0.5);
+            let d: V = std::array::from_fn(|k| n[k]/norm(n)+slant*du[k]/norm(du));
+            let l = norm(d);
+            let d = d.map(|x| x/l);
+            let line = Curve::Line {p:sub(x,d),d};
+            let Meets::At(at) = curve_surface(&line,[0.,2.],&wall,1e-7) else { panic!("{seeds} seeds, {uv:?}: no reading") };
+            let off = at.iter().map(|r| (r.0-1.).abs()).fold(1.,f64::min);
+            assert!(off <= 1e-7,"{seeds} seeds, {uv:?}: the crossing {off:e} off its point");
+        });
+        assert_eq!(m.crossings("line","family"),[40,0],"{seeds} seeds, proved and measured");
+    }
+}

@@ -203,7 +203,7 @@ surfaces' enclosures give over the box — a box past a sheet's edge, or past a 
 on, read on the sheet carried on from there, the arc within it where its parameter runs one way
 between two ends within (`traced_meeting::a_trace_on_a_sheet_is_proved`); a stretch on a sheet
 proved whole or measured whole; and only where no certificate holds (a touch, a sheet whose own
-enclosure is not proved: a family's contact wall) by its own error bound, measured and said so
+enclosure is not proved: a contact wall where its root is not isolated) by its own error bound, measured and said so
 (`Patch::proved`).
 Each is held to samples of itself over random boxes
 (`enclosures::every_kind_of_curve_is_held_by_its_enclosure`,
@@ -803,18 +803,29 @@ strip's two ends, the root's Chebyshev series across (`family::contact_numbers`,
 the series, its partials by the implicit function theorem, so the wall touches the tool to the
 root's rounding at every point. Each coefficient is held between stations to `SEED_HOLD` (1e-10) of
 the strip, and a road chooses the series' length by its miss, doubling until within that. **Its
-enclosure** is the series enclosed term by term (`chebyshev_range`; Clenshaw's recurrence in
-intervals widens by `1 + √2` a step), widened by its coefficients' hold and twice its miss, the
-surface's enclosure read over the root's box. The point is also met by the mean-value form, about
-the sheet's own point at the box's middle (its root polished, exact to its rounding) with the
-box's enclosed rates. Those rates are the series', widened by a millionth of themselves and by
-the slack times the series' length squared (Markov's bound on a polynomial's rate). On the
-thread's walls the series' rates stand within 1.2e-8 of the root's. So the enclosure narrows
-with its box to the rounding and has no floor: about the series alone it stopped at 1.7e-6, along
-a strip running a turn and a half up a flank, thirty times the kernel's tolerance, and a rail
-lying on the fan beside it could be proved there in no piece. It contains every point and both
-rates, and closes on the sampled spread to within 1.5 times at 1/64 of the strip. It is not proved (`Patch::proved` false)
-until an interval Newton step on the root proves it.
+enclosure is the root's own** (#814, `enclose::contact`): over a box, `g = N · (v₀ + ω × S)` and its
+rates `g_a`, `g_t` are read in intervals from the surface's second partials
+(`enclose::second_partials`, else `jets::surface`), and an interval Newton step landing inside its
+stretch, `g_a` off nought there, shows one root on each line across and no other. It is the root
+the wall is read at: the stretch holds what Newton's method from the series' value can step to,
+`g_a` changing by less than twice over it. The root's rates are `−g_t ∂t / g_a`, no series' rate, and
+the enclosure is proved. A box too wide to isolate the root in is the hull of the tiles it covers
+(`enclose::Tile`, kept by the sheet: each halved until its root is proved, at most `DEEPEST` times and
+`MOST` in all), so a search drops most of a wall while its boxes are wide. It contains every point
+and both rates and is within half as wide again as what the wall spans, from a millionth of it to a
+quarter (`exact_runs::a_contacts_wall_is_enclosed_with_a_proof`), and a line's crossing of the wall is
+read with a proof (`…::a_line_across_a_contacts_wall_is_read_with_a_proof`). Where the root is not
+isolated (a surface with no second partials enclosed, a contact running along its own strip) the
+series is enclosed term by term instead (`chebyshev_range`), widened by its coefficients' hold and
+twice its miss, its rates widened by a millionth of themselves and by the slack times the series'
+length squared, the point met by the mean-value form about the sheet's own point at the box's
+middle; and that is measured, and said so (`Patch::proved` false).
+
+**A search is proved where what decided it was** (`query::general`): a box dropped or a root
+certified by an enclosure that is not proved makes the reading measured, whichever of the curve and
+the surface it was, and one such read on the way to smaller, proved boxes does not. It was
+the curve's enclosure alone that was asked, so a line against a contact wall was counted proved
+while the wall's was measured.
 
 ## A candidate fan is parted by its incident faces' contact rails
 

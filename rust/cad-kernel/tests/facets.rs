@@ -27,12 +27,13 @@ fn sampled(s: &Surface,uv: [Uv;3],near: &[[V;3]],n: usize) -> f64 {
 }
 
 /// The surfaces the enclosures are gated on and the two they are gated on apart: a sheet's offset,
-/// and a cylinder over a trace whose curvature is bounded.
+/// and a contact's wall (`exact_runs`).
 fn proved_surfaces() -> Vec<(&'static str,Surface,[[f64;2];2])> {
     let mut all = crate::enclosures::surfaces();
     let net = |what: &str| all.iter().find(|x| x.0 == what).map(|x| x.1.clone()).unwrap();
     let Surface::BSpline(f,n) = net("a quintic net") else { panic!("a net") };
     all.push(("a net's offset",Surface::Offset(f,n,0.3),[[0.,1.],[0.,1.]]));
+    all.push(("a contact's wall",Surface::Defined(Frame::WORLD,DefinedSurface::new(crate::exact_runs::contact_wall())),[[0.,1.],[0.,1.]]));
     all
 }
 
@@ -69,8 +70,7 @@ fn a_facets_bound_is_never_under_what_is_sampled() {
 }
 
 /// **A kind with no proved bound says so by its name**: a cylinder over a trace that comes to a
-/// touch, a contact's wall (its root and its rates are held by a miss measured) and a pipe about a curve that
-/// is no conic have none, whatever their facet.
+/// touch and a pipe about a curve that is no conic have none, whatever their facet.
 #[test]
 fn a_surface_with_no_proved_enclosure_is_named() {
     let spline = crate::enclosures::surfaces().into_iter().find_map(|(what,s,_)| match s {
@@ -83,7 +83,6 @@ fn a_surface_with_no_proved_enclosure_is_named() {
     assert!(traced.pts.iter().all(|&p| traced.a.implicit(p).abs() < 1e-12 && traced.b.implicit(p).abs() < 1e-12));
     for (what,s,kind) in [
         ("a pipe about a spline",Surface::Tube(Frame::WORLD,spline,0.1),"tube"),
-        ("a contact's wall",Surface::Defined(Frame::WORLD,DefinedSurface::new(crate::exact_runs::contact_wall())),"family"),
         ("a trace that touches",Surface::Extrusion(Frame::about([0.,0.,0.],[0.,0.,1.]),Arc::new(Curve::Traced(Arc::new(traced)))),"extrusion"),
     ] {
         let uv = [[0.,0.],[0.4,0.],[0.2,0.3]];
