@@ -85,6 +85,8 @@ pub struct SourceMap {
     /// Every statement whose `a meets b` read a solid not built where the drawing stands
     /// (#994): not built, as built on that body (`program::refused::solids`).
     pub(crate) unbuilt: Vec<crate::flatten::Unbuilt>,
+    /// Each set the document can name, by that name, and the statement making it.
+    pub sets: BTreeMap<String, StmtId>,
     /// Each number a `fix` held, with the path of the statement holding it: whose `fix` it was.
     /// A gauge makes no constraint, so no `of_constraint` site says so.
     pub holds: Vec<(u32, InstPath)>,
@@ -481,5 +483,6 @@ crate::record!(Instanced { path, prefix, comp, drawn });
 crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
-    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, every, unread, unbuilt, holds, chosen,
+    twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, every, unread, unbuilt,
+    sets, holds, chosen,
     unseeded, joined; counted });

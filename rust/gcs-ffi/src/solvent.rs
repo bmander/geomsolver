@@ -364,6 +364,13 @@ pub unsafe extern "C" fn gcs_elab_outline_json(h: *mut Elaborated, s: *mut Sketc
     json_out(move || report::outline_json(&*h, sk(s)))
 }
 
+/// **The sets the drawing puts points on, as the document has them** — `report::sets_json`, spans in
+/// the document's bytes.  The live sketch is `s`, as `gcs_elab_outline_json`'s is.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_sets_json(h: *mut Elaborated, s: *mut Sketch) -> *mut u8 {
+    json_out(move || report::sets_json(&*h, sk(s)))
+}
+
 /// Where statement `stmt` of the document (not of a module it uses) was written, as byte offsets
 /// `[lo, hi]` into `out`: 0, or −1 where the document has no such statement — a claim a module's
 /// component states, say, which has no place in this text.
