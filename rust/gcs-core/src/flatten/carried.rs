@@ -101,6 +101,7 @@ fn solid(st: &Stmt, d: &Decl) -> Stmt {
         sweep: Some(Sweep::Placed { motion: named(c, "under").or(drawn), at }),
         seen_from: named(c, "seen_from"),
         list_span: Span::new(c.source.span.lo as usize, st.span.hi as usize),
+        membership: d.membership.standing(),
         ..Decl::point(d.name.clone(), [0.0; 2], None)
     };
     Stmt { id: st.id, kind: StmtKind::Decl(placed), span: st.span, chained: Chained::No }

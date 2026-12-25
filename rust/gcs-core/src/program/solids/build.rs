@@ -40,6 +40,13 @@ pub(super) fn build_solid(
         }
         Some(Ok(e)) => (e.value != 0.0).then(|| radians(e)),
     };
+    // a set some motion sweeps a face into, read before its terms are taken
+    let swept_into = match sweep {
+        Sweep::Region { probe } => res.lookup(probe).and_then(|p| probes.terms.get(&p.i()))
+            .is_some_and(|ts| ts.iter()
+                .any(|t| matches!(t.shape, crate::model::RegionShape::Swept { .. }))),
+        _ => false,
+    };
     let def = match sweep {
         // a region: the bounds its set put on the probe, gathered as they were stated (§6.21)
         Sweep::Region { probe } => region(sk, res, probe, st, probes, &mut say)?,
@@ -58,7 +65,13 @@ pub(super) fn build_solid(
             return None;
         }
         Sweep::Placed { .. } | Sweep::Swept { .. } | Sweep::Rolled { .. } => {
-            under_motion(sk, res, map, sweep, d.seen_from.as_ref(), &ops, st, &mut say)?
+            match super::super::motions::seen(sk, res, d) {
+                Ok(seen) => under_motion(sk, res, map, sweep, seen, &ops, st, &mut say)?,
+                Err(why) => {
+                    say(Code::E080, st.span, why);
+                    return None;
+                }
+            }
         }
         // through everything (#737): bounded by no body of its own, but by each it is cut from
         Sweep::Through => SolidDef::Through { face: one_face(&ops, st, &mut say)? },
@@ -125,8 +138,16 @@ pub(super) fn build_solid(
     sk.solids[i].material = d.material.as_ref().map(crate::syntax::ref_text)
         .filter(|m| sk.materials.contains_key(m));
     // a sweep rides on its observer (#383): the material a generating cut leaves is the blank's
-    if matches!(sweep, Sweep::Swept { .. } | Sweep::Rolled { .. }) {
-        if let Some(path) = super::super::generated::observer_path(sk, res, d) {
+    // — and in a frame's block, whatever reads a motion there rides on that (#398 E)
+    let seen = super::super::motions::seen(sk, res, d).unwrap_or_default();
+    let reads = match sweep {
+        Sweep::Swept { .. } | Sweep::Rolled { .. } => true,
+        Sweep::Placed { .. } => seen.block,
+        Sweep::Region { .. } => seen.block && swept_into,
+        _ => false,
+    };
+    if reads {
+        if let Some(path) = super::super::generated::observer_path(sk, res, seen) {
             sk.rides.insert(EntRef::solid(i), path);
         }
     }
@@ -490,7 +511,7 @@ fn under_motion(
     res: &Resolver,
     map: &SourceMap,
     sweep: &Sweep,
-    seen_from: Option<&crate::syntax::Ref>,
+    seen: super::super::motions::Seen<'_>,
     ops: &[EntRef],
     st: &Stmt,
     say: &mut impl FnMut(Code, Span, String),
@@ -510,11 +531,11 @@ fn under_motion(
     let drawn_in = matches!(sweep, Sweep::Placed { at: crate::syntax::Arg::Word(w), .. }
         if w == crate::syntax::DRAWN_IN);
     let read = match motion.as_ref().filter(|_| drawn_in) {
-        Some(f) => super::super::motions::reading(sk, res, f, seen_from, None)
+        Some(f) => super::super::motions::reading(sk, res, f, seen, None)
             .map(|m| super::super::motions::undriven(sk, m)),
         // a sweep over a declared parameter reads a frame the drawing moves as it runs (#398 F)
         None => super::super::motions::reading_of(sk, res, Some(ops[0]), motion.as_ref(),
-            seen_from, match sweep {
+            seen, match sweep {
                 Sweep::Swept { over, .. } => super::super::motions::declared(Some(over))
                     .map(str::to_string),
                 // at an instant, the one parameter declared where it stands

@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.335 — December 2026**
+**Specification, Draft 0.336 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -1610,6 +1610,21 @@ b): p in tool at t })` and `solid({ p | some t: p in tool at(seen_from: G) t })`
 that rides on none; one naming a frame for a tool drawn riding is an error, as is a reading of a
 tool whose parts ride on different frames. What a reading makes rides on its observer: the profile a
 rack cuts `seen_from: blank` rides on the blank.
+
+**In a block, as its frame sees it [0.336].** What a motion makes in the block of a jointed frame is
+read as that frame sees it, as a point drawn there is: `in blank { cut := envelope(tool over t in
+(a, b), under: cutter) }` is the envelope `seen_from: blank`, and rides on the blank. So is a
+meshing, a solid placed at an instant, one swept over an interval or through a body, and a face
+swept in a region. The observer is the innermost block's frame that rides or has a joint; a plane
+drawn in between says nothing of who sees. A tool drawn at rest moves past it, by the frame's own
+motion run back, and needs no `under:`. `seen_from:` beside a block names the block's frame, which
+says it twice, or one that rides on it; any other is **E080**, as is a tool that rides as the block
+does, which stands still there, a block whose frame has a value (§6.15), and a meshing whose first
+flank does not ride on the block's frame. A frame the drawing moves (§6.15) is no observer by its
+block yet: a reading over the parameter there is **E080** where the frame moves, naming
+`seen_from:`. A point is not read so: `in blank { y := m at(under: cutter) 30deg }` is `m` where the
+world sees it, and `m at(under: cutter, seen_from: blank) 30deg` where the blank does. `reciprocal`,
+`Screw` and `claim over` make nothing in a block, and name their observer as before.
 
 **Formals.** A component that reads a motion takes the frame, `m: frame`, and where it needs one
 the observer as a second formal, `seen_from: frame`. A `frame` formal a call leaves out is the

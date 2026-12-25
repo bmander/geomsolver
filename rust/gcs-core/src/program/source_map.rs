@@ -36,6 +36,10 @@ pub struct SourceMap {
     /// The points a `coincident` drew in a plane (§6.7, #105), to the plane: their membership is
     /// that statement's, and no clause of their declarations says it.
     pub(crate) drawn: BTreeMap<usize, usize>,
+    /// What reads a motion over a declared parameter in the block of a frame the drawing may move
+    /// (#398 E), to that frame and the parameter: seen from the world, it is refused after the
+    /// solve where the frame does move (`motions::unseen`).
+    pub(crate) unseen: BTreeMap<EntRef, (usize, String)>,
     /// Each twin of a point drawn in several planes (§6.7), to the point: a twin is called by the
     /// point's name, and written by it, since a statement naming the point reads it there.
     pub(crate) twin_of: BTreeMap<EntRef, EntRef>,
@@ -479,5 +483,5 @@ crate::choice!(Made { Ent(a0), Con(a0), Gauge });
 crate::record!(Site { stmt, span, path });
 crate::record!(SourceMap { private_names, called, of_entity, of_constraint, names, writable, by_name, made, drawn,
     twin_of, image_of, read_as, held_within, instances, unfaced, apart, pruned, unmade, along, unread, unbuilt, sets,
-    holds, chosen,
+    holds, chosen, unseen,
     unseeded, joined; counted });

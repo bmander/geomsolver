@@ -173,6 +173,7 @@ pub(super) fn elaborate_in(
     debug_assert!(cx.map.drawn.iter().all(|(&p, &v)| cx.sk.plane_of(p) == Some(v)),
                   "a point a statement drew in a plane was placed elsewhere");
     let planar = motions(&mut cx, &flat);
+    seen_by_blocks(&mut cx, &flat);
     let settled = seeds(&mut cx, &deferred, &held);
     let extruded = prism_sides(&mut cx, &flat);
     let (generated, held_in_space) = held_envelopes(&mut cx, &flat, &planar, &extruded);
@@ -722,6 +723,21 @@ fn motions(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     generated::planar_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
+/// The frame each region solid's motions are seen from, where its blocks say one (#398 E): read
+/// once the joints and the values are, before any relation puts a term on its probe.
+fn seen_by_blocks(cx: &mut Elab<'_>, flat: &Flat<'_>) {
+    let probed = |st: &&Statement| {
+        let crate::ir::Operation::Decl(d) = &st.kind else { return None };
+        let Some(crate::syntax::Sweep::Region { probe }) = &d.sweep else { return None };
+        let seen = match super::motions::seen(&cx.sk, &cx.res, d) {
+            Ok(s) => Ok(s.by.filter(|_| s.block)?.clone()),
+            Err(why) => Err(why),
+        };
+        Some((cx.res.lookup(probe)?.i(), seen))
+    };
+    cx.probes.seen = flat.body.iter().filter_map(probed).collect();
+}
+
 /// **Seeds named by geometry**, once every entity has a seed to be read: in statement order, so a
 /// seed that reads a seed read from a third is settled after both (§6.4). Where their findings
 /// stand among the diagnostics, returned: each later reading's stand there (`place_planes`).
@@ -1230,6 +1246,10 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         roles.witness = roles.witness.map(|k| cx.witness_block(StmtId(k), &path));
         cx.sk.roles.insert(entity, roles);
     }
+    cx.map.unseen = flat.body.iter().filter_map(|st| {
+        let crate::ir::Operation::Decl(d) = &st.kind else { return None };
+        super::motions::unseen(&cx.sk, &cx.res, &cx.map, st, d)
+    }).collect();
     // a claim's witnesses (#460), held while the drawing solves: no row of it reads one
     super::witnessed::hold(&mut cx.sk, &cx.map, &mut cx.diags);
     // a dimension a part's own file draws (`Constraint::elsewhere`): its statement, or an

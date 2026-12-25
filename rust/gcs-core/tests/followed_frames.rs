@@ -637,3 +637,28 @@ fn a_gesture_beside_a_carried_point_writes_itself_alone() {
     assert_eq!(drawn.names, vec!["p0"]);
     assert!(!drawn.text.contains('#'), "{}", drawn.text);
 }
+
+/// **Made in the block of a frame the drawing moves** (#398 E): what the coupler's block makes is
+/// not read as the coupler sees it yet, and says so, naming what does (`seen_from:`).  In the block of a frame no parameter moves, it is read as before.
+#[test]
+fn what_is_made_in_the_couplers_block_says_it_is_not_seen_from_it() {
+    let disc = "in std.front {\n  k := point\n  fix((0, 30)) k\n  r := circle(center: k)\n  radius(3) r\n}\n\
+                turn := frame\nturn spins(1) a\n";
+    let reading = "p := envelope(r over t, under: turn)";
+    let with_motion = |s: &str| s.replacen("use std\n", "use std\nuse std.motion (spins)\n", 1);
+    let said = |frame: &str| {
+        let e = solved(&with_motion(&four_bar(&format!("{disc}still := std.Turned(a, d) in std.front\n\
+                                           in {frame} {{\n  {reading}\n}}\n"))));
+        gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program).iter()
+            .map(|d| d.message.clone()).filter(|m| m.contains("made in the block")).collect::<Vec<_>>()
+    };
+    let refused = said("coupler.axes");
+    assert!(refused.len() == 1 && refused[0].contains("seen_from: coupler.axes"), "{refused:?}");
+    assert!(said("still.axes").is_empty(), "{:?}", said("still.axes"));
+    // written as it says, it is read
+    let named = with_motion(&four_bar(&format!("{disc}in coupler.axes {{\n  p := envelope(r over t, \
+                                                under: turn, seen_from: coupler.axes)\n}}\n")));
+    let e = solved(&named);
+    let left = gcs_core::program::solid_diagnostics(&e.sketch, &e.map, &e.program);
+    assert!(left.is_empty(), "{:?}", left.iter().map(|d| &d.message).collect::<Vec<_>>());
+}

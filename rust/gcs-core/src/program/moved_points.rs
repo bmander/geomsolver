@@ -51,7 +51,7 @@ pub(super) fn carry(cx: &mut Elab<'_>, r: &Relation, st: &Statement) -> Option<C
         return None;
     }
     let sole = super::motions::sole(&cx.sk, &cx.map, st)?;
-    let m = super::motions::reading(&mut cx.sk, &cx.res, under, None, Some(&sole)).ok()?;
+    let m = super::motions::reading(&mut cx.sk, &cx.res, under, Default::default(), Some(&sole)).ok()?;
     match &cx.sk.motions[m].def {
         MotionDef::Followed { frame, over } =>
             Some(Carry { frame: *frame, over: over.clone(), point: x }),

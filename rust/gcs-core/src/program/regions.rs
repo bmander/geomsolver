@@ -30,6 +30,9 @@ pub(super) struct Probes {
     /// The set points a quantifier's relation was refused at, said once: no solid of them is
     /// refused again for want of a term.
     pub refused: std::collections::BTreeSet<usize>,
+    /// Per probe whose solid stands in the block of a frame that moves, that frame, which sees
+    /// what a motion sweeps there (`motions::seen`) — or why it cannot.
+    pub seen: BTreeMap<usize, Result<crate::syntax::Ref, String>>,
 }
 
 impl Probes {

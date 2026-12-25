@@ -357,7 +357,7 @@ pub(super) fn value_of(sk: &Sketch, res: &Resolver, f: &Ref)
 /// no joint itself carries nothing, and is refused naming how to turn it.  `over` is the declared
 /// parameter the reading runs over, where it runs over one: a frame with no joint is then where
 /// the drawing puts it as that runs (#398 F, `followed`).
-pub(super) fn reading(sk: &mut Sketch, res: &Resolver, under: &Ref, seen_from: Option<&Ref>,
+pub(super) fn reading(sk: &mut Sketch, res: &Resolver, under: &Ref, seen: Seen<'_>,
                       over: Option<&str>) -> Result<usize, String> {
     let source = frame_motion(sk, res, under, over)?.ok_or_else(|| {
         let name = crate::syntax::ref_text(under);
@@ -365,9 +365,67 @@ pub(super) fn reading(sk: &mut Sketch, res: &Resolver, under: &Ref, seen_from: O
                  `{name} turns(r) l`, `{name} spins(r) o`, `{name} slides(a) l` — or the \
                  drawing moves it as a declared parameter runs, read over it, `over t`")
     })?;
-    let Some(g) = seen_from else { return Ok(source) };
+    let Some(g) = seen.by else { return Ok(source) };
     let Some(observer) = frame_motion(sk, res, g, over)? else { return Ok(source) };
+    if seen.block && source == observer {
+        return Err(still(&format!("what is `under: {}`", crate::syntax::ref_text(under)), seen.by));
+    }
     Ok(relative(sk, source, observer))
+}
+
+/// Why a reading in a frame's block of what moves as the frame does is none.
+fn still(what: &str, frame: Option<&Ref>) -> String {
+    let f = frame.map(crate::syntax::ref_text).unwrap_or_default();
+    format!("what is made in `{f}`'s block is read as `{f}` sees it, and {what} stands still \
+             there: write the reading outside the block, or read what moves past `{f}`")
+}
+
+/// **The frame a reading is seen from** (#398 E): the one `seen_from:` names, or the innermost
+/// frame that moves of the blocks its declaration stands in.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Seen<'a> {
+    pub by: Option<&'a Ref>,
+    /// The block says it: what is made rides on it, and what it carries stands still in it.
+    pub block: bool,
+}
+
+impl<'a> Seen<'a> {
+    /// As `seen_from:` names it, wherever the reading is written.
+    pub(super) fn from(by: Option<&'a Ref>) -> Seen<'a> {
+        Seen { by, block: false }
+    }
+}
+
+/// **What `d` makes is read as the frame whose block it is in sees it** (#398 E), as a point
+/// drawn there is: the innermost frame of its blocks a joint moves.  `seen_from:` names the same
+/// frame, or one that rides on it — a definition's own observer, the definition standing in the
+/// block — and any other contradicts the block.  A frame with a value carries the drawing in its
+/// block, which a reading of a motion there does not follow yet.
+pub(super) fn seen<'a>(sk: &Sketch, res: &Resolver, d: &'a crate::ir::Decl)
+    -> Result<Seen<'a>, String> {
+    let written = d.seen_from.as_ref();
+    let frame = |r: &Ref| res.lookup(r)
+        .and_then(|e| super::resolve::follow_building(sk, res, e, r).ok())
+        .filter(|e| e.kind == EntKind::Frame);
+    let moves = d.membership.stands().iter().rev().find_map(|r| {
+        let carriers = sk.carriers(frame(r)?).unwrap_or_default();
+        (!carriers.is_empty()).then_some((r, carriers))
+    });
+    let Some((block, carriers)) = moves else { return Ok(Seen::from(written)) };
+    let (name, f) = (d.name.key().text.as_str(), crate::syntax::ref_text(block));
+    if carriers.iter().any(|c| res.values.contains_key(&(*c as usize))) {
+        return Err(format!("`{name}` reads a motion in the block of `{f}`, which has a value: a \
+            value carries what is drawn there, and what a motion makes is not carried yet — make \
+            it outside the block, and place it, `at {f}`"));
+    }
+    let Some(g) = written else { return Ok(Seen { by: Some(block), block: true }) };
+    let within = frame(g).is_some_and(|e| sk.carriers(e).is_ok_and(|c| c.starts_with(&carriers)));
+    if within {
+        return Ok(Seen::from(written));
+    }
+    Err(format!("`{name}` is in `{f}`'s block, so it is read as `{f}` sees it, and `seen_from:` \
+                 names `{}`: leave `seen_from:` out, or make it outside the block",
+                crate::syntax::ref_text(g)))
 }
 
 /// The motion node of the frame `r` names: its joint's after the joints of the frames it rides
@@ -540,9 +598,39 @@ fn path_names(res: &Resolver, path: &[u32]) -> String {
     frames.join(" in ")
 }
 
+/// **A reading over a declared parameter in the block of a frame with axes and no joint, held
+/// nowhere** — one the drawing may move as the parameter runs (#398 F) — naming no observer: what
+/// it made, that frame and the parameter.  Whether the frame moves is the march's to say, so it is
+/// judged after the solve (`solid_diagnostics`); a reading is not seen from one by its block yet.
+pub(super) fn unseen(sk: &Sketch, res: &Resolver, map: &SourceMap, st: &Statement,
+                     d: &crate::ir::Decl) -> Option<(EntRef, (usize, String))> {
+    use crate::syntax::Sweep;
+    if sk.parameters.is_empty() || d.membership.stands().is_empty() || d.seen_from.is_some()
+        || seen(sk, res, d).map_or(true, |s| s.by.is_some()) {
+        return None;
+    }
+    let made = *res.of.get(&d.name.key().text)?;
+    let over = match &d.sweep {
+        // a face swept as the parameter runs is a family of the drawing's own, read under none
+        Some(Sweep::Swept { .. }) if !matches!(sk.solids.get(made.i())?.def,
+            crate::model::SolidDef::Swept { .. }) => return None,
+        Some(Sweep::Swept { over, .. }) => declared(Some(over))?.to_string(),
+        Some(Sweep::Placed { at: crate::syntax::Arg::Word(_), .. }) => return None,
+        Some(Sweep::Placed { .. }) => sole(sk, map, st)?,
+        Some(_) => return None,
+        None => declared_of(d)?.to_string(),
+    };
+    let f = d.membership.stands().iter().rev().find_map(|r| {
+        let e = super::resolve::follow_building(sk, res, res.lookup(r)?, r).ok()?;
+        (e.kind == EntKind::Frame && sk.frames[e.i()].chart.is_some()
+            && !sk.plane_fixed(e.i())).then_some(e.i())
+    })?;
+    Some((made, (f, over)))
+}
+
 /// Motion node `source` seen from `observer`: the relative of the two, `source` alone where the
 /// observer rests, the observer's inverse where the source rests, and `None` where both do.
-pub(super) fn seen(sk: &mut Sketch, source: Option<usize>, observer: Option<usize>)
+pub(super) fn seen_by(sk: &mut Sketch, source: Option<usize>, observer: Option<usize>)
     -> Option<usize> {
     match (source, observer) {
         (Some(s), Some(o)) => Some(relative(sk, s, o)),
@@ -555,42 +643,54 @@ pub(super) fn seen(sk: &mut Sketch, source: Option<usize>, observer: Option<usiz
 /// **A reading that leaves `under:` out** (#383): the motion of what `tool` rides on, seen from
 /// the frame `seen_from` names where it names one — `Ok(None)` where `tool` rides on nothing,
 /// which such a reading cannot carry.
-pub(super) fn riding(sk: &mut Sketch, res: &Resolver, tool: EntRef, seen_from: Option<&Ref>,
+///
+/// In a frame's block, what rests in the world moves past it — a tool that stands while the blank
+/// turns — and what rides as the frame does stands still, which is no reading.
+pub(super) fn riding(sk: &mut Sketch, res: &Resolver, tool: EntRef, seen: Seen<'_>,
                      over: Option<&str>) -> Result<Option<usize>, String> {
     let path = carriers(sk, res, tool)?;
-    let Some(source) = carried(sk, &path)? else { return Ok(None) };
-    let observer = match seen_from {
+    let source = carried(sk, &path)?;
+    if source.is_none() && !seen.block {
+        return Ok(None);
+    }
+    let observer = match seen.by {
         Some(g) => frame_motion(sk, res, g, over)?,
         None => None,
     };
-    Ok(seen(sk, Some(source), observer))
+    if seen.block && source == observer {
+        return Err(still(&format!("`{}`", name_of(res, tool)), seen.by));
+    }
+    Ok(seen_by(sk, source, observer))
 }
 
 /// **Two flanks meshing, read on their frames** (#383): the second's frames seen from the
 /// first's — or from the frame `seen_from` names — where the meshing leaves `under:` out.
 pub(super) fn meshing(sk: &mut Sketch, res: &Resolver, first: EntRef, second: EntRef,
-                      seen_from: Option<&Ref>) -> Result<usize, String> {
+                      seen: Seen<'_>) -> Result<usize, String> {
     let s = carriers(sk, res, second)?;
     let source = carried(sk, &s)?.ok_or_else(|| format!("`{}` rides on no frame that moves: \
         a meshing names its second flank's frame `under:`, or the flank is drawn in it",
         name_of(res, second)))?;
-    let observer = match seen_from {
+    let own = |sk: &mut Sketch| carriers(sk, res, first).and_then(|o| carried(sk, &o));
+    let observer = match seen.by {
         Some(g) => frame_motion(sk, res, g, None)?,
-        None => {
-            let o = carriers(sk, res, first)?;
-            carried(sk, &o)?
-        }
+        None => own(sk)?,
     };
-    Ok(seen(sk, Some(source), observer).unwrap_or(source))
+    if seen.block && own(sk)? != observer {
+        let f = seen.by.map(crate::syntax::ref_text).unwrap_or_default();
+        return Err(format!("a meshing is read as its first flank's frame sees the second, and \
+            `{}` does not ride on `{f}`, whose block this is in", name_of(res, first)));
+    }
+    Ok(seen_by(sk, Some(source), observer).unwrap_or(source))
 }
 
 /// **What a reading of `tool` is under** (#383): the frame `under` names, seen from the one
 /// `seen_from` names (refused where `tool` rides already), or with `under:` left out what `tool`
 /// rides on — refused where it rides on nothing that moves.
 pub(super) fn reading_of(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>,
-                         under: Option<&Ref>, seen_from: Option<&Ref>, over: Option<&str>)
+                         under: Option<&Ref>, seen: Seen<'_>, over: Option<&str>)
     -> Result<usize, String> {
-    let m = read_under(sk, res, tool, under, seen_from, over)?;
+    let m = read_under(sk, res, tool, under, seen, over)?;
     // the roll is an angle, and a drive (#391 S5) or a frame the drawing moves (#398 F) read over
     // it runs over one
     let what = |sk: &Sketch, over: &str| {
@@ -615,19 +715,19 @@ pub(super) fn reading_of(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>,
 }
 
 fn read_under(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>, under: Option<&Ref>,
-              seen_from: Option<&Ref>, over: Option<&str>) -> Result<usize, String> {
+              seen: Seen<'_>, over: Option<&str>) -> Result<usize, String> {
     let Some(tool) = tool else {
         return match under {
-            Some(u) => reading(sk, res, u, seen_from, over),
+            Some(u) => reading(sk, res, u, seen, over),
             None => Err("a reading names the frame it is under, `under: f`".into()),
         };
     };
     match under {
         Some(u) => match under_riding(sk, res, tool) {
             Some(why) => Err(why),
-            None => reading(sk, res, u, seen_from, over),
+            None => reading(sk, res, u, seen, over),
         },
-        None => riding(sk, res, tool, seen_from, over)?.ok_or_else(|| format!(
+        None => riding(sk, res, tool, seen, over)?.ok_or_else(|| format!(
             "`{}` rides on no frame that moves: a reading of it names one, `under: f`, or it is \
              drawn `in` the frame that carries it", name_of(res, tool))),
     }

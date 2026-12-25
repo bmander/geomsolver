@@ -7,6 +7,7 @@ use super::regions::{
     ends_term, face_term, probe_of, region_term, settled_number, term_name, term_number,
     written_number,
 };
+use super::motions::Seen;
 use super::{Code, Diag, Elab, SourceMap};
 use crate::constraints::{seed_omitted_named, Arg as CArg, CKind, Constraint, SpecKind};
 use crate::ir::{PathStep, Relation, ResolvedRelation, Statement as Stmt};
@@ -612,8 +613,8 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     // the instant is the frame's value
     let value = drawn_in.and_then(|_| super::motions::value_of(&cx.sk, &cx.res, under_ref));
     let sole = super::motions::sole(&cx.sk, &cx.map, st);
-    let m = match super::motions::reading(&mut cx.sk, &cx.res, under_ref, seen_ref.as_ref(),
-                                          sole.as_deref()) {
+    let m = match super::motions::reading(&mut cx.sk, &cx.res, under_ref,
+                                          Seen::from(seen_ref.as_ref()), sole.as_deref()) {
         Ok(m) => m,
         Err(message) => {
             cx.diags.push(Diag::within(Code::E040, under_ref.span, st.id, message));
@@ -704,7 +705,7 @@ fn riding_point(cx: &mut Elab<'_>, r: &Relation, w: &crate::syntax::Written, see
             Some(g) => super::motions::frame_motion(sk, &cx.res, g, None)?,
             None => super::motions::carried(sk, &observer)?,
         };
-        Ok::<_, String>(super::motions::seen(sk, s, o))
+        Ok::<_, String>(super::motions::seen_by(sk, s, o))
     })();
     let m = match m {
         Ok(Some(m)) => m,
@@ -914,7 +915,13 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept, st: &Stmt)
                                    numbers no unknown reads", lo.0, hi.0)));
     };
     let sole = super::motions::sole(&cx.sk, &cx.map, st);
-    let m = super::motions::reading(&mut cx.sk, &cx.res, under, seen.as_ref(), sole.as_deref())
+    // the set's solid may stand in a moving frame's block, which sees the face swept (#398 E)
+    let seen = match (seen, cx.probes.seen.get(&point.i())) {
+        (_, Some(Err(why))) => return Err((Some(x.span), why.clone())),
+        (None, Some(Ok(block))) => Seen { by: Some(block), block: true },
+        _ => Seen::from(seen.as_ref()),
+    };
+    let m = super::motions::reading(&mut cx.sk, &cx.res, under, seen, sole.as_deref())
         .map_err(|message| (Some(under.span), message))?;
     let shape = crate::model::RegionShape::Swept { motion: m as u32, roll: [a, b],
                                                    face: face.i() as u32 };

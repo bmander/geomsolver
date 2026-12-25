@@ -1208,6 +1208,12 @@ pub struct Through {
 }
 
 impl Decl {
+    /// Whether it may read a motion — a solid, an envelope, a meshing: seen, where a frame that
+    /// moves has it in its block, as that frame sees it (`Membership::stands`).
+    pub fn reads_motion(&self) -> bool {
+        matches!(self.kind, EntKind::Solid | EntKind::Envelope | EntKind::Meshing)
+    }
+
     /// A point built rather than parsed: seeded at `seed`, or at a place, with no clause in any
     /// text to write a solve back into.
     pub fn point(name: DeclName, seed: [f64; 2], seed_at: Option<AtRef>) -> Decl {
@@ -1320,6 +1326,10 @@ pub struct Membership {
     /// on each (its carriers are their joints), and is drawn in the innermost of the path that
     /// has axes — `plane` last.
     rides: Vec<Ref>,
+    /// The frames of the `in` blocks around what is read and not drawn — a solid, an envelope, a
+    /// meshing (#398 E) — outermost first: no plane of its, but where it stands, so a reading of
+    /// a motion there is as the innermost that moves sees it.
+    stands: Vec<Ref>,
     /// Where the clause is, or an empty span where one would go — `class_span`'s idiom.
     span: Span,
     from: Source,
@@ -1340,8 +1350,8 @@ pub enum Source {
 impl Membership {
     /// The statement's own clause, as parsed.
     pub fn written_at(plane: Ref, span: Span) -> Membership {
-        Membership { plane: Some(plane), also: Vec::new(), rides: Vec::new(), span,
-                     from: Source::Written }
+        Membership { plane: Some(plane), also: Vec::new(), rides: Vec::new(),
+                     stands: Vec::new(), span, from: Source::Written }
     }
 
     /// The same, on further planes too (`in P, G`).
@@ -1369,6 +1379,16 @@ impl Membership {
         &mut self.rides
     }
 
+    /// The frames of the blocks a reading stands in (#398 E), outermost first.
+    pub fn stands(&self) -> &[Ref] {
+        &self.stands
+    }
+
+    /// The same, to rescope.
+    pub fn stands_mut(&mut self) -> &mut Vec<Ref> {
+        &mut self.stands
+    }
+
     /// Ride on a frame around everything it is in already: an `in` block outside the one, or
     /// the clause, that gave it its plane (#383).
     pub fn ride_in(&mut self, frame: &Ref) {
@@ -1383,6 +1403,11 @@ impl Membership {
         if self.plane.as_ref().is_some_and(&gone) {
             self.plane = self.rides.pop();
         }
+    }
+
+    /// The same for a reading, which is drawn in none of them and stands in each (`stands`).
+    pub fn standing(&self) -> Membership {
+        Membership { stands: self.path().cloned().collect(), ..Membership::default() }
     }
 
     /// Every frame it is in, outermost first: the blocks' and then its plane.

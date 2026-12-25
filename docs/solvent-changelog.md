@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.336] What is made in a moving frame's block is read as that frame sees it.** `in blank { cut :=
+envelope(tool over t in (a, b), under: cutter) }` is what `seen_from: blank` gives: an envelope, a
+meshing, a solid placed or swept, and a face swept in a region, as a point drawn there already was.
+A tool at rest moves past the block and needs no `under:`. **This changes what such a document
+means**: through 0.335 the block was not read, and the shape was the one seen from the world, with no
+word said. `seen_from:` stays, and beside a block names the block's frame or one riding on it; another
+is E080. A point read `under:` a frame there is the world's, as it was (#398).
+
 **[0.335] A point carried by a frame the drawing moves.** `y := m at(under: coupler.axes) 90deg`,
 `coupler` placed on a linkage a declared parameter moves, is a point the solve holds to, as one a
 joint carries is: at an instant stated, written over an unknown or solved for, in space or in a view,

@@ -11,7 +11,7 @@ mod guide;
 use crate::brep::trajectory::{Along, Path as _, Stretch};
 type Guide = Along<crate::path::Path>;
 mod track;
-pub use track::{past, Track};
+pub use track::{moves, past, Track};
 pub(crate) use track::{window, Ride};
 
 use crate::{envelope::Motion,model::{MotionDef,Sketch}};

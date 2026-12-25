@@ -3618,7 +3618,10 @@ seen_from: blank)` with `flank` drawn in the rack, `meshing(f1, f2 over t in (a,
 30deg`, `solid({ p | some t in (-20deg, 20deg): p in tool at t })` and `solid({ p | some t: p in
 tool at(seen_from: blank) t })`. `under:` stays for a tool that rides on nothing; naming it for
 one that rides is an error, as is a tool whose ends ride on different frames. What a reading makes
-rides on its observer (the profile a rack cuts rides on the blank). Two views nested draw in the
+rides on its observer (the profile a rack cuts rides on the blank). **In a moving frame's block the
+observer is that frame** (0.336): `in blank { cut := envelope(flank over t in (a, b)) }` is the cut
+`seen_from: blank`, for whatever a motion makes there; another observer written there is E080. A point read `under:` a frame is still where the world sees
+it: `in blank { y := m at(under: cutter) 30deg }`; add `seen_from: blank` for the blank's view. Two views nested draw in the
 inner one, with a warning (W115).
 
 **Two operations on what moves**: every reading of a frame's motion is one of

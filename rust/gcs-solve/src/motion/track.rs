@@ -198,6 +198,23 @@ pub fn past(f: &str, over: &Running, reached: f64, t: f64) -> String {
             crate::vocab::num(over.from), crate::vocab::num(reached), crate::vocab::num(t))
 }
 
+/// Whether the drawing moves the frame `f` as the declared parameter `over` runs: its pose at some
+/// station of the march otherwise than at the first.  Not where there is no march to read.
+pub fn moves(sk: &Sketch, f: usize, over: &str) -> bool {
+    let march = crate::follow::followed(sk, over);
+    let Ok(march) = march.as_ref() else { return false };
+    let mut copy = sk.clone();
+    crate::follow::home(&mut copy);
+    let mut first: Option<super::Pose> = None;
+    march.stations.iter().any(|s| {
+        copy.set_x(&s.x);
+        let now = super::chart_pose(&copy, f);
+        let was = first.get_or_insert(now);
+        let apart = |a: V, b: V, by: f64| norm(sub(a, b)) > 1e-9 * by;
+        apart(now.p, was.p, 1.0 + norm(was.p)) || (0..3).any(|i| apart(now.r[i], was.r[i], 1.0))
+    })
+}
+
 impl Track {
     /// **The track of frame `frame`** along the declared parameter `over`, read off the drawing's
     /// march and remembered against it (`Caches::tracks`): refused where the drawing is not

@@ -1006,8 +1006,12 @@ fn rewrite_decl(
     for r in d.membership.rides_mut() {
         fix(r, bad);
     }
-    if d.kind.bears_points() || d.kind == crate::model::EntKind::Frame {
-        let own = !from_instance && d.membership.plane().is_some();
+    for r in d.membership.stands_mut() {
+        fix(r, bad);
+    }
+    let stands = d.reads_motion();
+    if d.kind.bears_points() || d.kind == crate::model::EntKind::Frame || stands {
+        let own = stands || !from_instance && d.membership.plane().is_some();
         let around = sc.stamps.rides.iter().chain(sc.stamps.plane.iter().filter(|_| own));
         let mut outer = Vec::new();
         for ip in around {
@@ -1025,8 +1029,12 @@ fn rewrite_decl(
                 }
             }
         }
-        for r in outer.iter().rev() {
-            d.membership.ride_in(r);
+        if stands {
+            d.membership.stands_mut().splice(0..0, outer);
+        } else {
+            for r in outer.iter().rev() {
+                d.membership.ride_in(r);
+            }
         }
     }
     // a circle's normal is a name of the scope (#363 S6), as what its seed is read off is
@@ -1883,7 +1891,8 @@ impl<'a> Walk<'a> {
                     }
                     free.extend(d.membership.plane().map(|r| r.span));
                     // and the frames it rides on carry every copy alike (#383)
-                    free.extend(d.membership.rides().iter().map(|r| r.span));
+                    let around = d.membership.rides().iter().chain(d.membership.stands());
+                    free.extend(around.map(|r| r.span));
                 }
                 let mut seen = seen.into_inner();
                 seen.retain(|s| !free.contains(&s.span));
