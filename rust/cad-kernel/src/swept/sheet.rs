@@ -347,7 +347,7 @@ const SIDES: [(usize,bool);4] = [(1,false),(0,true),(1,true),(0,false)];
 
 /// The points of a sheet face's edges in the blank, with the side each is on (`SIDES`): each edge
 /// read at `EDGE_READS` points a span of the most `nodes` an edge of the grid has.
-fn edge_in_blank(face: &Brep,nodes: usize,inside: Inside) -> Result<Vec<(usize,V)>,KernelError> {
+pub(crate) fn edge_in_blank(face: &Brep,nodes: usize,inside: Inside) -> Result<Vec<(usize,V)>,KernelError> {
     let n = EDGE_READS*nodes.max(2);
     let points: Vec<(usize,V)> = face.edges().iter().enumerate().flat_map(|(side,e)| (0..=n).map(move |k| {
         (side,e.point(e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64,face.vertices()))
