@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use gcs_core::constraints::{Arg, CKind};
-use gcs_core::model::{EntKind, EntRef, Origin, Sketch};
+use gcs_core::model::{EntKind, EntRef, Origin, Sketch, SolidDef};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::rng::Rng;
 use gcs_core::syntax::{self, Program, Stmt, StmtKind};
@@ -69,11 +69,11 @@ const UNSEEDED: &[&str] = &["sundial/horizontal.sv", "sundial/polar.sv"];
 /// is chosen by nothing written, nor whether it comes to one, so only how it reads is compared.
 const SEVERAL: &[&str] = &["spiral_bevel/meshing_problem.sv"];
 
-/// **An open defect** the law found: benchy's planes are placed before the drawing is solved by a
-/// search over everything that places one (`views::solve_taken`), and from its seeds that search
-/// never settles, so its parts start where it gave up, which the order of its rows moves.  Only
-/// where it starts is not compared: what it says and holds and where it solves to are, as any
-/// document's.
+/// **An open defect** the law found: where benchy's house and name plate start follows the order of
+/// its statements.  The axes a `raised` mints are seeded by their place in the drawing, and a frame
+/// whose normal is stated is placed without the rows that hold its axes to it, so it tilts to what
+/// they were seeded at (`program::views`).  Only where it starts is not compared: what it says and
+/// holds and where it solves to, from each order's own start, are, as any document's.
 const PLACED_UNSETTLED: &[&str] = &["benchy/benchy.sv"];
 
 /// How many points, lines, circles, arcs, solids and stated relations a drawing holds.  A point
@@ -129,8 +129,8 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     let (mut ka, mut kb) = (a.sketch.clone(), b.sketch.clone());
     // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
     // whatever is seeded from one; every other start is the document's, whatever its order
-    if a.map.unseeded.is_empty() && !UNSEEDED.contains(&name) && !PLACED_UNSETTLED.contains(&name)
-    {
+    let scattered = !a.map.unseeded.is_empty() || UNSEEDED.contains(&name);
+    if !scattered && !PLACED_UNSETTLED.contains(&name) {
         if let Some(m) = moved(&numbers(a, &a.sketch), &numbers(b, &b.sketch)) {
             return Some(format!("starts otherwise: it {m}"));
         }
@@ -138,7 +138,12 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     if SEVERAL.contains(&name) {
         return None;
     }
-    start_as(&mut kb, b, a);
+    // each is solved from its own start, as whoever wrote it in that order would see it solved
+    // (one starting where another order does hid two orders of benchy that did not solve), but
+    // where the start is no statement's: that one's points are put where the first's were
+    if scattered {
+        start_as(&mut kb, b, a);
+    }
     let ra = solve::solve(&mut ka, Default::default());
     let rb = solve::solve(&mut kb, Default::default());
     if ra.success != rb.success {
@@ -246,8 +251,14 @@ fn held(heavy: bool, law: Law) {
 /// components, its blocks and its modules, it says the same of itself, holds the same things, and
 /// solves to the same drawing.
 fn any_order(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
-    let seeds = if HEAVY.contains(&name) { 1..=2 } else { 1..=1 };
-    seeds.into_iter().find_map(|seed| {
+    // (from their own starts benchy's orders 14 and 15 did not solve while its planes were placed by
+    // one search)
+    let seeds: &[u32] = match name {
+        "benchy/benchy.sv" => &[1, 2, 14, 15],
+        _ if HEAVY.contains(&name) => &[1, 2],
+        _ => &[1],
+    };
+    seeds.iter().find_map(|&seed| {
         let other = elaborate(&shuffled(prog, seed));
         differ(name, e, &other).map(|why| format!("{why}, shuffled by {seed}"))
     })
@@ -560,4 +571,60 @@ fn a_station_faces_the_way_its_curve_runs_in_any_order() {
         (numbers(&e, &sk)["here.n.v"][2] < 0.0).then_some(seed)
     }).into_iter().flatten().collect();
     assert!(turned.is_empty(), "turned over in orders {turned:?}");
+}
+
+/// **Planes with nothing in common are placed apart** (#61): one whose statements disagree at the
+/// seeds — its origin on two points drawn apart until the solve brings them together — leaves
+/// another exactly where it stands without it, wherever either is written.  Searched for together,
+/// the other came to its second answer, turned over.
+#[test]
+fn a_plane_its_seeds_contradict_moves_no_other() {
+    let head = "unit mm\nuse std\nuse std.place (aligned)\nin std.front {\n  \
+                a := point hint((10, 0))\n  b := point hint((40, 25))\n}\n\
+                at := point\nfix((7, 8, 9)) at\n";
+    let apart = "p := plane\np aligned std.top\np.origin coincident a\np.origin coincident b\n";
+    let alone = "q := plane\nq.u angle(40deg, about: q.v) std.y\n\
+                 std.x angle(100deg, about: std.z) q.u\nq.v perpendicular q.u\n\
+                 q.v perpendicular std.x\nq.origin coincident at\n";
+    let stands = |text: &str| {
+        let e = elaborate(&linked(text, text, &examples()));
+        assert!(e.errors().next().is_none(), "{text}{}", e.errors().next().unwrap().message);
+        let q = e.map.ent_named("q").unwrap();
+        let chart = e.sketch.frames[q.i()].chart.as_ref().unwrap();
+        let d = e.sketch.axes[chart.u as usize].d;
+        d.into_iter().chain(chart.o).map(|p| e.sketch.params[p as usize].value).collect::<Vec<_>>()
+    };
+    let on_its_own = stands(&format!("{head}{alone}"));
+    for text in [format!("{head}{apart}{alone}"), format!("{head}{alone}{apart}")] {
+        let got = stands(&text);
+        for (x, y) in got.iter().zip(&on_its_own) {
+            assert!((x - y).abs() < 1e-9, "{text}{got:?} and not {on_its_own:?}");
+        }
+    }
+}
+
+/// **A body over a solid written under it is that solid's** (#61), whatever stands between them:
+/// one refused there moved every later one up, and the body read another's place, or none.
+#[test]
+fn a_refused_solid_leaves_a_body_above_it_its_stock() {
+    let head = "unit mm\nuse std\nuse std.solids\nin std.front {\n  \
+                c := circle(center: std.origin) hint(r: 3)\n  radius(3) c\n  \
+                a := line(std.origin, hint((5, 5)))\n  b := line(std.origin, hint((9, 5)))\n}\n";
+    let prism = |name: &str, face: &str| {
+        format!("{name} := solid(std.solids.Prism(face({face}), from: -5mm, to: 5mm))\n")
+    };
+    for under in ["", "last"] {
+        let last = if under.is_empty() { String::new() } else { prism(under, "c") };
+        let text = format!("{head}kept := solid(peg)\nother := solid(kept)\n{}{}{last}",
+                           prism("bad", "a, b"), prism("peg", "c"));
+        let e = elaborate(&linked(&text, &text, &examples()));
+        assert!(e.errors().next().is_some(), "the open face is refused");
+        let solid = |name: &str| e.map.ent_named(name).unwrap_or_else(|| panic!("no `{name}`: {text}")).i();
+        let stock = |i: usize| match e.sketch.solids[i].def {
+            SolidDef::Body { stock, .. } => stock as usize,
+            _ => panic!("`kept` is a body"),
+        };
+        assert_eq!(stock(solid("kept")), solid("peg"), "{text}");
+        assert_eq!(stock(solid("other")), solid("kept"), "{text}");
+    }
 }

@@ -232,7 +232,8 @@ a scenario extending one below it, `scenario B: A`; a scenario that extends itse
 those it does so through. A point nothing seeds still starts where the implementation puts it, so a
 drawing with several solutions may come to another of them; seed the point to choose. One stated at
 a place on a traced curve, `m coincident(t == 0.3) g`, starts at that place, so a plane of
-`std.stations.Frenet` faces the way its curve runs in any order. And two repairs to a solve written
+`std.stations.Frenet` faces the way its curve runs in any order. Planes that share nothing are placed
+apart, so one whose statements disagree at the seeds no longer moves another's start. And two repairs to a solve written
 back: a line round a ring's open joint, `line(notch, next.tip) -> round(r: 5mm)`, keeps the corner it
 names, which was overwritten with a pose; and a point solved to the origin with no seed is given one.
 

@@ -784,7 +784,11 @@ a datum standing at its frame's place read as that frame (`views::frame_of`), so
 before the drawing is solved, its place as well as its turn, and a part seated in a seated part
 (a gearbox's rails at a table's points and headings in its base) once that part stands
 (`a_part_seated_in_another_frame_starts_where_its_seat_puts_it`,
-`parts_seated_in_a_seated_part_start_where_they_stand`). **A part mated by relations on what it
+`parts_seated_in_a_seated_part_start_where_they_stand`). **What places the planes is solved a part
+at a time** (#61, `views::solve_apart`), a part what the free numbers tie together, and what is left
+free is read of each alone: in one search a part whose statements disagree at the seeds stalled the
+rest, or sent another plane to its second answer
+(`a_plane_its_seeds_contradict_moves_no_other`). **A part mated by relations on what it
 made starts where its own solve, placed whole, puts it** (#904 A5, `program::mated`): a mate on
 its members (a gear's axis along a shaft, a pinion's square to an axis) gives nothing to seed the
 frame from before the part is solved, and the frame's six numbers are read through every point
@@ -1417,15 +1421,17 @@ document joins by being there.
   is not read by position: a development's `f` and `g` are told apart by what the rows say
   (`development_body`), not by which is first.
   *The exception*: where an unseeded point starts is its creation order's (`program::scatter`,
-  `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries the starts
-  across before it compares solutions, and a document whose unseeded points leave several answers
+  `SourceMap::unseeded`), and so may be the branch found from it.  The gate carries that document's
+  starts across before it compares solutions, **and solves every other from its own start**, as
+  whoever wrote it in that order would see it solved; one whose unseeded points leave several answers
   open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
   drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
   follows their order, and with it where along the motion the search stops.
-  *An open defect* (`PLACED_UNSETTLED`): benchy's planes are placed before the solve by one search
-  over every statement that places one (`views::solve_taken`), which from its seeds never settles,
-  so its parts start where that search gave up and the order of its rows moves that place, by up to
-  13 mm.  Only its starts are not compared: both orders solve to one drawing.
+  *An open defect* (`PLACED_UNSETTLED`): where benchy's house and name plate start still follows the
+  order of its statements, by up to 34 mm: the axes a `raised` mints are seeded by their place in the
+  drawing, and a frame whose normal is stated is placed without the rows that hold its axes to it, so
+  it tilts to what they were seeded at.  Only its starts are not compared: 24 orders of it, each
+  solved from its own start, come to one drawing.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path
