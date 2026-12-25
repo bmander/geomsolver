@@ -78,3 +78,61 @@ fn the_cell_contract_wants_one_congruent_removed_cell_per_placement() {
     assert!(contracts::cells(&[cell(10.)],&removed[..5],&[2,2]).unwrap_err().contains("1 of 0.5"));
     assert!(contracts::cells(&[cell(10.)],&removed,&[2,3]).unwrap_err().contains("one count"));
 }
+
+/// **A piece left out whole is not written** (#699): a V groove's block with a pin standing on it that
+/// no cut reaches. Built, the pin is taken off the solid with every face it had, as a second patch of
+/// contacts nobody saw once took such pieces: what is left is a sound solid whose every face but the
+/// pin's own seat lies where the drawing has one, so the probes off its faces agree, and only those
+/// in the blank see the pin gone. So it is for a body built from that one, whose blank is its
+/// operand's.
+#[test]
+fn a_piece_left_out_whole_is_refused_by_the_blank_it_was_cut_from() {
+    use gcs_core::brep::{boolean::{combined,Op},build::{disc,prism},export};
+    let e = fixtures::read(&format!("{}{}",crate::solid_sweeps_examples::text("vgroove.sv").replace("(cut)","(cut, union)"),"
+in std.top {
+  private o := point
+  private rim := circle(o) hint(r: 0.15)
+  radius(0.15mm) rim
+  o coords(du: 10mm, dv: 3.5mm) std.top
+}
+pin := solid(std.solids.Prism(face(rim), from: 9mm, to: 11mm))
+pin union block
+whole := solid(block)
+construction peg := solid(std.solids.Prism(face(rim), from: -1mm, to: 1mm))
+peg union whole
+"));
+    let around = prism(&disc([10.,3.5,10.],[0.,0.,1.],1.),0.,3.).unwrap();
+    for (name,tolerance) in [("block",None),("block",Some(gcs_core::solid::export::Tolerance::FABRICATION)),("whole",None)] {
+        let body = fixtures::solid(&e,name);
+        let (exact,_) = crate::common::saying(|say| export::exact(&e.sketch,body,None,tolerance,say));
+        let exact = exact.unwrap();
+        let (stl,said) = crate::common::saying(|say| export::stl(&e.sketch,body,&exact,tolerance,say));
+        stl.unwrap_or_else(|r| panic!("{name} {tolerance:?}: {r}"));
+        assert!(said.contains("0 in material the solid has not, 0 undecided"),"{said}");
+        let short = export::Exact {solid:combined(&exact.solid,&around,Op::Cut,0.).unwrap(),..exact};
+        short.solid.check(1e-6).unwrap();
+        let (stl,said) = crate::common::saying(|say| export::stl(&e.sketch,body,&short,tolerance,say));
+        let r = stl.expect_err("the pin is missing");
+        assert!(r.stage == Stage::Agreement && r.message.contains("is missing material the drawing leaves"),"{r}");
+        // (the check of the faces it has passed)
+        assert!(said.contains(" 0 disagree"),"{said}");
+        let at = r.witness.unwrap();
+        assert!((at[0]-10.).hypot(at[1]-3.5) < 0.15 && at[2] > 10. && at[2] < 11.,"{at:?}");
+    }
+}
+
+/// **The lattice a blank is searched on is of about two thousand points whatever its shape**: its
+/// layers no farther apart than the spacing it says, a thin side given one.
+#[test]
+fn a_blanks_lattice_is_as_many_points_thin_or_not() {
+    for side in [[10.,10.,10.],[1000.,1000.,0.001],[0.01,3000.,0.01],[300.,20.,5.]] {
+        let (points,step) = gcs_core::solid::agreement::lattice(([-1.,2.,3.],std::array::from_fn(|k| [-1.,2.,3.][k]+side[k])));
+        assert!((1500..=8000).contains(&points.len()),"{side:?}: {} points",points.len());
+        for k in 0..3 {
+            let mut at: Vec<f64> = points.iter().map(|p| p[k]-[-1.,2.,3.][k]).collect();
+            at.sort_by(f64::total_cmp);
+            assert!(at[0] > 0. && at[at.len()-1] < side[k],"{side:?}: a point outside the box");
+            assert!(at.windows(2).all(|w| w[1]-w[0] <= step*(1.+1e-9)),"{side:?}: layers over {step} apart");
+        }
+    }
+}

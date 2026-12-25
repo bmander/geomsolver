@@ -475,3 +475,118 @@ pub fn stl_triangles(bytes: &[u8],scale: f64) -> Result<(Vec<V>,Vec<[u32;3]>),St
     }
     Ok((vertices,triangles))
 }
+
+/// Probes laid off a blank's faces, and through its box, at about which `missing` spaces them.
+const BLANK_PROBES: f64 = 2000.;
+/// Probes `missing` asks the bounded field about at a time, the deepest first.
+const CONFIRMED: usize = 64;
+
+/// What `missing` found (mm).
+#[derive(Clone,Debug,Default)]
+pub struct Missing {
+    pub probes: usize,
+    /// How far any point of a blank's faces may stand from a probe's foot, and the box's lattice.
+    pub spacing: [f64;2],
+    /// Points of material outside the solid, proved by the field's enclosure, and how deep each is in
+    /// the material at least: the first found, not all.
+    pub absent: Vec<(V,f64)>,
+    /// Points the field first read so that its enclosure could not decide.
+    pub unresolved: usize,
+}
+
+/// **A piece missing from a solid cut by sweeps** (#699): points of its `blanks` (mm) the solid does
+/// not hold and `field` (`scale` mm a unit) says are material, deeper than `options.confirm`. The
+/// probes stand `options.offset` in from the blanks' faces, for what a cut leaves standing keeps some
+/// of the blank's own faces, and on a lattice through each blank's box, for a piece that keeps none.
+/// The field is read as it draws first, which reads nothing removed that is material, then each point
+/// so found by its enclosure, which alone finds one missing.
+///
+/// Sampled: a piece is sure to be found where it holds, at the offset under a face of the blank and
+/// deeper than `confirm`, every point of that face within the first spacing of one of them, or a ball
+/// within it of nine tenths the second spacing.
+pub fn missing(blanks: &[&crate::brep::topo::Brep],solid: &crate::brep::query::Located,field: &super::MaterialField,scale: f64,
+    options: &Options) -> Result<Missing,String> {
+    let mut out = Missing::default();
+    let mut points: Vec<V> = Vec::new();
+    for b in blanks {
+        let mesh = crate::brep::mesh::mesh(b,options.offset/4.,0.5).map_err(String::from)?;
+        let (off,within) = off_faces(&mesh.pts,&mesh.tris,options.offset);
+        points.extend(off);
+        let (through,step) = lattice(b.bounds());
+        points.extend(through);
+        out.spacing = [out.spacing[0].max(within),out.spacing[1].max(step)];
+    }
+    out.probes = points.len();
+    let mut found: Vec<(V,f64)> = crate::par::indices(points.len(),|i| {
+        let p = points[i];
+        if solid.solid_place(p) != crate::brep::query::Place::Out { return None }
+        let deep = -field.value(p.map(|x| x/scale))*scale;
+        (deep > options.confirm).then_some((p,deep))
+    }).into_iter().flatten().collect();
+    found.sort_by(|a,b| b.1.total_cmp(&a.1));
+    let band = Interval::point(-options.confirm/scale).map_err(|e| format!("{e:?}"))?;
+    let within = minimum::Options {value_tolerance:options.value_tolerance/scale,max_evaluations:options.max_evaluations};
+    for some in found.chunks(CONFIRMED) {
+        let read = crate::par::indices_with(some.len(),|| field.evaluator(super::cad::POSE_CACHE),|material,i| {
+            material.query(some[i].0.map(|x| Interval::point(x/scale).unwrap()),Stop::Outside(band),within,None)
+                .map(|b| b.value.bounds()).map_err(|e| format!("{e:?}"))
+        });
+        for ((p,_),read) in some.iter().zip(read) {
+            let [lo,hi] = read?.map(|x| x*scale);
+            if hi < -options.confirm { out.absent.push((*p,-hi)) } else if lo <= -options.confirm { out.unresolved += 1 }
+        }
+        if !out.absent.is_empty() { break }
+    }
+    Ok(out)
+}
+
+/// About `BLANK_PROBES` points on a lattice through a box, and how far apart its layers stand: along
+/// a side thinner than that, one layer, the others' spacing made for them alone (a sheet a thousandth
+/// as thick as it is wide is laid a hundred times as many otherwise).
+pub fn lattice((lo,hi): (V,V)) -> (Vec<V>,f64) {
+    let side: V = std::array::from_fn(|k| hi[k]-lo[k]);
+    let mut across: Vec<f64> = side.to_vec();
+    across.sort_by(|a,b| b.total_cmp(a));
+    let step = loop {
+        let step = (across.iter().product::<f64>()/BLANK_PROBES).powf(1./across.len() as f64);
+        if across.len() == 1 || across[across.len()-1] >= step { break step }
+        across.pop();
+    };
+    let n: [usize;3] = std::array::from_fn(|k| (side[k]/step).ceil().max(1.) as usize);
+    // (set off by no simple part of a step, so no plane of the drawing's own stands on it)
+    let at = |k: usize,i: usize| lo[k]+side[k]*(i as f64+[0.5237,0.4811,0.5139][k])/n[k] as f64;
+    ((0..n[0]*n[1]*n[2]).map(|i| [at(0,i%n[0]),at(1,i/n[0]%n[1]),at(2,i/n[0]/n[1])]).collect(),step)
+}
+
+/// Points `offset` in from a closed mesh's triangles, and how far any point of them may stand from
+/// one's foot. Each triangle is read in rows along its shortest side, each row and each point of a row
+/// a step apart at most, so a triangle is within a step of its own; then one point is kept of those
+/// facing one way in a cube of half a step.
+fn off_faces(pts: &[V],tris: &[[u32;3]],offset: f64) -> (Vec<V>,f64) {
+    let corners = |t: &[u32;3]| t.map(|i| pts[i as usize]);
+    let normal = |[a,b,c]: [V;3]| cross(sub(b,a),sub(c,a));
+    let area: f64 = tris.iter().map(|t| norm(normal(corners(t)))/2.).sum();
+    let step = (area/BLANK_PROBES).sqrt();
+    let mut kept: BTreeMap<([i64;3],[i8;3]),V> = BTreeMap::new();
+    for t in tris {
+        let v = corners(t);
+        let n = normal(v);
+        let length = norm(n);
+        if !(length > 0.) || !(step > 0.) { continue }
+        let n = n.map(|x| x/length);
+        let short = (0..3).min_by(|&i,&j| norm(sub(v[(i+1)%3],v[i])).total_cmp(&norm(sub(v[(j+1)%3],v[j])))).unwrap();
+        let (a,b,apex) = (v[short],v[(short+1)%3],v[(short+2)%3]);
+        let rows = (norm(sub(a,apex)).max(norm(sub(b,apex)))/step).ceil().max(1.) as usize;
+        for r in 0..rows {
+            let f = (r as f64+0.5)/rows as f64;
+            let columns = (norm(sub(b,a))*f/step).ceil().max(1.) as usize;
+            for c in 0..columns {
+                let g = (c as f64+0.5)/columns as f64;
+                let p: V = std::array::from_fn(|k| apex[k]+f*(a[k]+g*(b[k]-a[k])-apex[k]));
+                let key = (p.map(|x| (2.*x/step).floor() as i64),n.map(|x| (2.*x).round() as i8));
+                kept.entry(key).or_insert_with(|| std::array::from_fn(|k| p[k]-offset*n[k]));
+            }
+        }
+    }
+    (kept.into_values().collect(),1.9*step)
+}

@@ -356,10 +356,10 @@ pub fn finish(cut: Cut,say: &Say) -> Result<Built,ExportRefusal> {
 /// `admission::admit_body` makes) built as its graph by its plan (`planned`): as one sector
 /// patterned where the sheets took every sweep, or — where a sector's premises do not hold, which
 /// is said — whole, or refused with the stage that refused it: the stages above in turn, each
-/// sweep's sheet side by side where the target has threads.
+/// sweep's sheet side by side where the target has threads. With it the blank it was cut from (mm).
 pub fn build(sk: &Sketch,body: usize,recipe: &StaticRecipe,admission: &Admission,tolerance: Option<Tolerance>,say: &Say)
-    -> Result<Built,ExportRefusal> {
+    -> Result<(Built,crate::brep::topo::Brep),ExportRefusal> {
     let prepared = prepare(sk,body,recipe,admission,say)?;
-    planned(sk,body,recipe,&prepared,tolerance,say)
+    Ok((planned(sk,body,recipe,&prepared,tolerance,say)?,prepared.blank))
 }
 

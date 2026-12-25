@@ -34,7 +34,7 @@ impl Incremental {
         let solid = crate::brep::swept::dump::read(std::str::from_utf8(&bytes).ok()?).ok()?;
         if solid.faces().is_empty() { return None }
         solid.check(1e-8 * solid.size().max(1.)).ok()?;
-        Some(Exact { solid, pattern: None, indexed: None, swept: false, held: None, emptied: None })
+        Some(Exact { solid, pattern: None, indexed: None, swept: false, held: None, emptied: None, blanks: Vec::new() })
     }
 
     pub(crate) fn save_part(&self, id: u64, x: &Exact) {
