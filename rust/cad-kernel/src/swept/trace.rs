@@ -1071,7 +1071,7 @@ pub fn traced_sheet(name: &str,scale: f64,cutter: &Cutter,chart: Chart,inside: I
     let fitted = sheet_over(name,cutter,&mut tracer,&reach,near,tolerance,face_name,say)?;
     let held = cutter.held(&tracer,near,&reach).at(Stage::Reach)?;
     let contacts: Vec<(V,V)> = held.iter().map(|c| (c.position,c.normal)).collect();
-    if let Some(c) = super::sheet::first_off(&fitted,&contacts,tracer.unit).map(|k| held[k]) {
+    if let Some(c) = super::sheet::first_off(&fitted,&contacts,tracer.unit,tolerance).map(|k| held[k]) {
         return Err(Refused::at(Stage::Reach,format!("`{name}`: its contacts reach the blank at {:?} (time {:.1} degrees), apart from \
             the sheet laid over the others: an envelope passing the blank in two patches needs a sheet over each, and what one \
             alone leaves is not the body",c.position.map(|x| (x*1e4).round()/1e4),c.time.to_degrees())))

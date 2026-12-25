@@ -13,6 +13,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   inside it as outside, and a ball smaller than that, standing there, was
   left out of a cut or counted over in a union, with no refusal. So in every
   release before this one.
+- A sweep whose envelope passes the blank a second time in a thin patch is
+  refused, however fast the patch's contacts run through the roll: it was
+  built without what lies past the patch.
 
 ## [0.43.0] - 2026-12-25
 

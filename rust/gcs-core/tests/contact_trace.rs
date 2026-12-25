@@ -196,12 +196,15 @@ fn left(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> (Vec<V>,usize) {
 }
 
 /// The volume the post is exported at once the rolled ring is cut from it, or why it is refused.
-fn cut(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64) -> Result<f64,String> {
+fn cut(x: f64,r: f64,span: [f64;2],ratio: f64) -> Result<f64,String> { cut_to(x,r,span,ratio,None) }
+
+/// `cut` held to `tolerance` of its surfaces, none the gross bars.
+fn cut_to(x: f64,r: f64,[lo,top]: [f64;2],ratio: f64,tolerance: Option<gcs_core::solid::export::Tolerance>) -> Result<f64,String> {
     let source = format!("{}{}construction removal := solid({{ p | some t in (-75deg, 75deg): p in tool at(under: spin, seen_from: observer) t }})\n{}",
         torus(2.),cradle_roll(ratio,Observer::Skew),post(x,r,lo,top));
     let e = fixtures::read(&source);
     let say = gcs_core::brep::sweep::Say {stage:&|_| {},mark:&|_| {}};
-    gcs_core::brep::export::exact(&e.sketch,fixtures::solid(&e,"part"),None,None,&say)
+    gcs_core::brep::export::exact(&e.sketch,fixtures::solid(&e,"part"),None,tolerance,&say)
         .map(|x| gcs_core::brep::props::volume(&x.solid)).map_err(|r| r.message)
 }
 
@@ -230,6 +233,58 @@ fn a_second_patch_of_contacts_is_refused_rather_than_left_out() {
             Err(why) => assert!(second && why.contains("reach the blank at") && why.contains("two patches"),"{why}"),
         }
     }
+}
+
+/// **A second patch is found however fast its contacts run through the roll** (#699 E). Each of these
+/// posts ends a little past where the envelope comes back, `past` higher than the last height the ring
+/// sweeps whole. A place of the ring there is in contact at a time that runs through the whole roll
+/// within a hair of it, and its neighbours on the grid at no time near the blank: read a place at a
+/// time, the patch was found at none, and the posts were exported without the piece above it, in files
+/// held to 10 µm, the first four with one 0.07 deep. The same posts ending under the patch are cut to the closed form.
+#[test]
+fn a_patch_whose_contacts_run_through_the_roll_is_refused() {
+    let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
+    let posts = [(4.1423,0.1417,0.5316,0.0563,2.5227),(4.0938,0.2008,0.5967,0.0714,2.507),
+        (4.0859,0.2148,0.4161,0.0696,2.4998),(4.1657,0.1319,0.8704,0.0565,2.5073),(4.1816,0.1313,0.986,0.1257,2.4802)];
+    let wrong: Vec<String> = gcs_core::par::map(&posts,|&(x,r,lo,ratio,from)| {
+        let mut wrong = Vec::new();
+        for past in [0.004,0.02,0.1] {
+            match cut_to(x,r,[lo,from+past],ratio,file) {
+                Ok(built) => wrong.push(format!("x {x}, {past} past: exported at {built}")),
+                Err(why) if !why.contains("two patches") => wrong.push(format!("x {x}, {past} past: {why}")),
+                Err(_) => {}
+            }
+        }
+        assert!(!left(x,r,[from+0.05,from+0.1],ratio).0.is_empty(),"x {x}: nothing is left above the patch");
+        let span = [lo,from-0.01];
+        let (kept,of) = left(x,r,span,ratio);
+        let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
+        match cut_to(x,r,span,ratio,file) {
+            Ok(built) if (built-held).abs() < 5e-3*held => {}
+            other => wrong.push(format!("x {x}, under the patch: {other:?} against {held}")),
+        }
+        wrong
+    }).into_iter().flatten().collect();
+    assert!(wrong.is_empty(),"{wrong:#?}");
+}
+
+/// **A second patch is found in a cell the first crosses too** (#699 E): slivers of each of these posts
+/// stand past a second patch that shares its cell of the grid with the first, or lies beside it. A cell
+/// with a contact in it is therefore halved like any other, only less far, and the grid's places are
+/// asked for their own contacts too: without the one, the first six posts were built short, and without
+/// the other the last was, by 20 µm.
+#[test]
+fn a_patch_sharing_a_cell_with_the_first_is_refused() {
+    let file = Some(gcs_core::solid::export::Tolerance::FABRICATION);
+    let posts = [(4.322304,0.209696,[0.347963,2.125795],0.122789),(4.660664,0.380199,[0.584606,1.797729],0.06828),
+        (4.596595,0.337107,[0.229486,1.984586],0.345828),(4.398337,0.318137,[0.900206,1.637740],0.132808),
+        (4.343417,0.354673,[0.318663,1.630465],0.124815),(4.614833,0.196712,[0.37210,2.132314],0.199845),
+        (4.1642,0.3015,[0.9820,2.2775],0.3573)];
+    let wrong: Vec<String> = gcs_core::par::map(&posts,|&(x,r,span,ratio)| match cut_to(x,r,span,ratio,file) {
+        Err(why) if why.contains("two patches") => None,
+        other => Some(format!("x {x}: {other:?}")),
+    }).into_iter().flatten().collect();
+    assert!(wrong.is_empty(),"{wrong:#?}");
 }
 
 /// How the first `count` posts of a fixed random family under the rolled ring come out: built and right,
@@ -300,12 +355,14 @@ fn a_patch_leaving_the_sheet_tangent_is_refused() {
     assert!(why.contains("two patches"),"{why}");
 }
 
-/// **No sheet passes through a cell of its own split** (#699 E). The post's side stands where the ring
-/// reaches farthest, x = 4.5: the sheet cuts it below, touches it there at one point and cuts it again
-/// above. The split followed the first pass alone, the piece above went with what is removed, and the
-/// post was built 3.5% short.
+/// **A sheet that touches the blank between two passes through it is refused** (#699 E). The post's side
+/// stands where the ring reaches farthest, x = 4.5: the sheet cuts it below, touches it there at one
+/// point and cuts it again above. The split followed the first pass alone, the piece above went with
+/// what is removed, and the post was built 3.5% short. The contacts above the touch are found apart from
+/// the sheet; what a split leaves its sheet in is refused all the same, whatever found nothing before it
+/// (the kernel's `brep::a_sheet_left_inside_a_cell_of_its_split_is_refused`).
 #[test]
 fn a_sheet_touching_the_blank_between_two_passes_is_refused() {
     let why = cut(4.39,0.11,[0.5,2.35],0.25).unwrap_err();
-    assert!(why.contains("passes through a cell of its own split"),"{why}");
+    assert!(why.contains("two patches"),"{why}");
 }

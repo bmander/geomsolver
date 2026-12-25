@@ -5189,18 +5189,30 @@ a quarter millimetre outside the blank by its first rows, and by length in space
 curve is short in space crowds its rows and the fit's normal turns 90°. The gear's cut and both
 reliefs hold over 0.85 to 1.2.
 
-**A sheet is laid over every contact in the blank, or refused (#699):** the reach's grid
-(`STATIONS` by `REACH_SAMPLES` a piece) finds the band one sheet is laid over, but an envelope can
-pass a blank twice, and a second patch narrower than the grid's cells shows in none of its samples:
-the blank was then split by the first patch alone, and the piece the second would have parted went
-whole to one side, its volume wrong and nothing said. So the grid's cells near the blank with no
-contact in it are halved (`Cutter::held`, to `HALVINGS`), their corners' contacts followed past the
-roll, since a strip a contact's time crosses the whole roll in has none within it at a corner; and the
-fitted sheet must run through every contact found: its foot within twice the error the sheet was
-measured to have at its own withheld contacts, not the gross fit's bar, which can pass a small blank
-whole, and its normal within half a right angle (`sheet::first_off`). One it does not run through
+**A sheet is laid over every contact in the blank, or refused (#699):** the reach's grid (`STATIONS`
+by `REACH_SAMPLES` a piece) finds the band one sheet is laid over, but an envelope can pass a blank
+twice, and a second patch narrower than the grid's cells shows in none of its samples: the blank was
+then split by the first patch alone, and the piece the second would have parted went whole to one
+side, its volume wrong and nothing said. So the contacts are sought over the cutter and the roll
+together (`Cutter::held`), in cells a station's step by a place's by a step of the roll: a contact
+stands on each edge of a cell along which the outward speed changes sign, and a cell the envelope
+may pass within its own reach of the blank is halved each way, to `HALVINGS`; one with a contact in
+the blank in it or beside it, which the first patch crosses, only to `BESIDE`, as far as tells
+another patch in the same cell. The grid's own places are asked for their contacts besides, two near
+in time crossing no edge. Sought by its times alone, a place of the cutter at a time, a patch was
+passed by whose contacts run through the whole roll within a hair of the cutter, since the grid's
+places there are in contact far from the blank or never, and there was nothing to halve toward; at
+one instant such a patch is as wide as any. The fitted sheet must run through every contact found:
+its foot within four times the error the sheet was measured to have at its own withheld contacts
+(the contacts found are far the denser, and read up to 2.8 of it on a sheet they are all on), never
+past the tolerance the file is held to, and not the gross fit's bar, which can pass a small blank
+whole; and its normal within half a right angle (`sheet::first_off`). One it does not run through
 refuses the cut by name, at the contact ("an envelope passing the blank in two patches"). A patch
-narrower than a halved cell is still not seen, and a sheet over each patch is open.
+that passes between every edge of the cells so halved is not seen, and a sheet over each patch is
+open. (`contact_trace::a_patch_whose_contacts_run_through_the_roll_is_refused`: posts ended 4 µm to
+0.1 past where the envelope comes back, which were exported without the piece it leaves, up to 0.07
+deep, and the same ended 10 µm under it, built to the closed form;
+`contact_trace::a_patch_sharing_a_cell_with_the_first_is_refused`.)
 (`contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out`: a post the rolled
 torus cuts through once is built to its closed form; run on up to where the envelope comes back, it
 is refused. `contact_trace::a_family_of_posts_is_cut_right_or_refused`: a fixed random family of such
@@ -5223,13 +5235,13 @@ is right where each of these holds, and each is asked, its failure a refusal by 
 |---|---|---|
 | every contact the cutter's grid finds in the blank is on the sheet | `Cutter::held`, `sheet::first_off` | a patch no sheet parts: `contact_trace::a_second_patch_of_contacts_is_refused_rather_than_left_out` |
 | the sheet's edges stand clear of the blank | the reach's margins, widened | a sheet ending inside: `brep_export::a_sheet_ending_in_the_blank_is_carried_out_of_it`, `hypoid_machine::the_gears_sheet_is_traced_at_every_phase_of_its_stations` (slow) |
-| no sheet passes through a cell of its own split | `sector::split_by`, at `READS` places each way of a sheet's face | a sheet touching the blank between two passes, split along one: `contact_trace::a_sheet_touching_the_blank_between_two_passes_is_refused` |
+| no sheet passes through a cell of its own split | `sector::split_by`, at `READS` places each way of a sheet's face | a sheet touching the blank between two passes, split along one: the kernel's `brep::a_sheet_left_inside_a_cell_of_its_split_is_refused` |
 | each cell is a valid solid | `Brep::check` | a flank inverted onto another across a fan's turn, a split with no cell (#690): the sheet cut into faces, `vthread.sv` in `solid_sweeps_examples` |
 | every sample inside a cell reads one way in the material field | `sector::judge` | a sheet that did not separate it |
 | one removed cell a placement, alike, none a sliver | `solid::contracts::cells` | a meeting missed or traced twice (#695): `object_builder::a_sharp_rims_fan_builds_at_the_displays_samples`, the kernel's `brep::a_trace_keeps_a_sharp_turn_at_its_end` |
 
 The field is asked at a few points a cell, so it cannot find a small part of a cell that should have
-been parted from it: only the first row does, to the grid's halvings.
+been parted from it: only the first row does, to the cells' halvings.
 
 **A traced sheet does not depend on where its cut stands (#904 A4):** a cutter of revolutions'
 reach (`Cutter::reach`) reads its `STATIONS` stations a step apart from the half-plane
