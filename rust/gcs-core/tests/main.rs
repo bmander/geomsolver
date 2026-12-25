@@ -285,6 +285,7 @@ mod rate_examples;
 mod rational;
 mod rebuild;
 mod recursion;
+mod refilled_union;
 mod refine;
 mod refusals;
 mod refused_between;

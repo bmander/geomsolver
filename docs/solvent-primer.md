@@ -2748,6 +2748,14 @@ body's are (`body.bore.hole`).
   — `bored := solid(ring)`, `hole cut bored`, `part := solid(bored)`, `hub union part` — or cut a
   bore that leaves the hub's place.  A union that adds any material of its own the cuts leave (a
   boss bored through, standing proud of the plate) says nothing, nor one nothing cuts.
+- **Draw what is added over the faces of what the body is made of**, not over the body's own: a set
+  read from `low.near`, or from `bracket.faces` on a body a file gives, is joined with the other
+  terms and cut like them. One read from `part.low.near` or `part.faces` acts on the body the others
+  make, so it is joined **after every cut**, as a round is, and fills what a cut took where they
+  meet: `` warning[W124]: `raised` is drawn over `part`'s own faces, so it is joined after `drill`
+  is cut, and fills some of what it takes `` (0.345). One that reads the cut's own faces
+  (`p not in part.drill.hole.side`) fills it by what it says, and is not warned of. `part.faces` is
+  for what is rounded.
 - **A pattern of solids.** A solid declared inside a `ring` is one solid a copy, each
   reached by its index (`peg[3]`), as a point of the ring is. To join every copy alike, start from
   an empty body — its first `union` is its stock — or cut each from the body:
@@ -2893,6 +2901,9 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
   wall := { a | a in part.faces; p in a }                      // the faces p is on: the wall
   wall round(r: 1mm) part                                      // its rims
   ```
+
+  To draw something over a face, and not round it, choose it of the file's body, `a in bracket.faces`:
+  what is drawn over `part.faces` is joined after every cut (W124, *Bodies*).
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
   far off the nearest is; one on an edge is on both its faces. Name the face itself: `p in a.side`
@@ -3196,7 +3207,10 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
   faces meet, convex and concave alike, so one whose faces meet nowhere (`part.near round(r: 1mm)
   part.far`), only along a tangent seam (a line running on into an arc), only at a corner, whose
   faces the body took in (a block unioned inside it), or that names one face (`round(r: 1mm)
-  part.near`) makes nothing — **W120** at the statement, saying which and why. A face with an edge
+  part.near`) makes nothing — **W120** at the statement, saying which and why. Two
+  solids' faces lying flush in one plane stay two faces after a `union`, each its own solid's, with an
+  edge between them: give the set both (`{ a | a in part.faces; … }`) where a round is to run along
+  what looks like one. A face with an edge
   of no length (two coincident points joined by a line) is said once **at the face**, naming the
   edge and its points; the prism of it and every round over that say only that they are not built
   (N080).
