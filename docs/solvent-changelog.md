@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.349] A claim about solids certified.** `solventc` says of a claim between two solids how much
+nearer than was measured they may come, proved: `claim pin clear(2mm) rod — holds, certified to
+0.0011mm, measured 18`. It bounds what the solve leaves and what meshing a round surface leaves, for
+solids of extrusions and whole turns, cut and united; what is not proved is said, `not certified: …`,
+and one line beneath says that each solid's faces are taken as the kernel built them. A claim over a
+sweep is sampled as before. No verdict changes.
+
 **[0.347] A claim certified.** A claim that holds is a *theorem* by a test in floating point: within
 the solve's tolerance, adding no rank. Now `solventc` also says how far out it can be, proved:
 `claim theorem: claim P1 distance(50) P2 — certified to 3.5e-15`. The drawing's equations are

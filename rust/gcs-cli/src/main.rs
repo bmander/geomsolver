@@ -1239,6 +1239,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             for v in &d.solid_claims {
                 println!("  {}", gcs_core::report::solid_claim_text(v));
             }
+            if let Some(line) = gcs_core::report::certified_solids_text(&d.solid_claims) {
+                println!("  {line}");
+            }
             // each curve said to lie on a face (#1394): a claim answered, a statement said where
             // it does not hold
             for v in d.on_faces.iter().filter(|v| v.on.claim || v.holds() != Some(true)) {

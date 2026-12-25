@@ -1788,6 +1788,11 @@ curve and one face of a solid, flat or round: judged on the exact face, and wher
 place it leaves the face and the edge it crosses (*Sketching on a face*). It moves nothing and
 is written to no file; without `claim`, `score in body.far` does both.
 
+**A claim between solids that holds is certified where it can be** (0.349): `claim pin clear(2mm) rod
+— holds, certified to 0.0011mm, measured 18` says that where the drawing's equations hold exactly the
+two come nearer than was measured by no more than that, proved. It covers extrusions and whole turns,
+cut and united; of anything else the line ends `not certified:` and why, and the claim holds as it did.
+
 **A clearance below none is a press fit** (0.299): `claim bush clear(-0.03mm) eye` holds where no
 point of `bush` is more than 0.03 deep in `eye`, and so where they only touch or stand apart; a bolt
 drawn at its major diameter in its tapped hole is `claim bolt clear(-0.6mm) head`. Write the part
