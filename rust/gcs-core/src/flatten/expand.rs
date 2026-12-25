@@ -2877,9 +2877,14 @@ impl super::values::Names for Asked<'_, '_> {
         let found = self.ask(of, |r, sc, alias| {
             let look = self.walk.look(alias);
             let Some((abs, rest)) = look.find(r, sc) else { return Err(look.missing(r, sc)) };
-            Ok((self.walk.listing(&abs, &rest, sc.prefix())
-                    .map(|l| l.faces.iter().map(|f| format!("{}.{f}", l.solid)).collect::<Vec<_>>()),
-                abs))
+            let listing = self.walk.listing(&abs, &rest, sc.prefix());
+            // a path that names no face, misspelled, would hold of none: said as a set of it is
+            if let Some(why) = listing.as_ref().and_then(|l| l.nothing.clone()) {
+                return Err((Code::W116, format!("no face to ask in `{of}`: {why}")));
+            }
+            Ok((listing.map(|l| {
+                l.faces.iter().map(|f| format!("{}.{f}", l.solid)).collect::<Vec<_>>()
+            }), abs))
         });
         let (faces, abs) = found?;
         let Some(faces) = faces else {

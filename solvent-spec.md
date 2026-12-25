@@ -3377,8 +3377,9 @@ numbers within the solve's tolerance of each other being one; it **holds** or is
 and the drawing is the same without it. A processor MUST name a face that refutes it, and say what the
 condition measures of that face. A comparison of a radius does not hold of a face that has none, so
 `claim every b in part.faces: radius(b) >= 3mm` is refuted by a plane. A face a Boolean ate is not
-asked, and of no face at all the claim holds, which MUST be said. It is not made inside a swept claim
-(**E103**).
+asked, and of no face at all the claim holds, which MUST be said; a path that names no face of the
+solid it goes into is **W116**, here and in a set's `every`, and the claim is not judged. It is not
+made inside a swept claim (**E103**).
 
 *Non-normative:* the reference implementation says each claim over values with the values it reads
 in their units (`claim torque >= 2Nm — refuted: torque = 0.0864 N·m`), and `solventc --where NAME`
