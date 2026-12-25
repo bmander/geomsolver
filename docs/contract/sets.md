@@ -188,6 +188,10 @@ derivatives (`placed` on).
   apex there is no plane, and it is `Why::Crossing`.
 - *A frame's point* is read along the frame's axes, held where it stands
   (`a_point_in_a_frame_is_read_along_its_axes`).
+- *A row's constants are read where it is* (`Constraint::consts_follow`, `Local::placed_at`): a point
+  on a line in space, and two lines parallel, are held across the line as it stands, and one the body
+  makes turns with the point; across it as the drawing has it, a quarter turn on says nothing and
+  would read as a crossing (`a_line_that_turns_with_the_point_holds_it_all_the_way_round`).
 - *Two points on one curve*: what the body makes is solved for from the nearest place followed, the
   point held still (`on`, `two_places_on_one_curve_draw_it_once`).
 

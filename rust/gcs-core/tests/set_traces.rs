@@ -226,6 +226,24 @@ fn a_surface_and_a_lone_place_are_no_curves() {
     assert_eq!(p, Err(Why::Alone));
 }
 
+/// **A line the body makes turns as the point goes round**, and what says a point is on it, or
+/// another line parallel to it, is read across it as it stands there: a quarter turn on from where
+/// the drawing stands, neither says less than it did.
+#[test]
+fn a_line_that_turns_with_the_point_holds_it_all_the_way_round() {
+    let n = [3.0, 5.0, 30.0];
+    for says in ["p coincident l", "k := line(c, p)\n  k parallel l"] {
+        let (_, sk, p) = curve(&format!("c := point\nd := point\nfix((0, 0, 0)) c\nfix((3, 5, 30)) d\n\
+            ax := line(c, d)\nS := {{ p |\n  m := point hint((10, 1, 0))\n  l := line(c, m)\n  \
+            c distance(10mm) m\n  l perpendicular ax\n  {says}\n  p distance(20mm) c\n}}\n\
+            q := point hint((19, 3, 0))\nq in S\n"));
+        assert_eq!(p.ends, Ends::Closed);
+        held(&sk, &p, |w| norm(w) - 20.0);
+        held(&sk, &p, |w| dot(w, n) / norm(n));
+        close_to(p.length(), std::f64::consts::TAU * 20.0, 1e-2);
+    }
+}
+
 /// The cone of a half-angle of 30 degrees about the line from `apex` to the middle of the drawing,
 /// and a set 2mm from it, read in the plane `z = 0`.
 fn off_a_cone(apex: &str, from: &str, seed: (f64, f64)) -> String {
