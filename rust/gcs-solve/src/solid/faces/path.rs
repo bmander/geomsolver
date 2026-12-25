@@ -106,6 +106,10 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                 }
                 return v;
             }
+            // a body shrunk: each face by the one of the body it lines, as its boundary names it
+            SolidDef::Region { .. } if let Some(v) = crate::solid::shelled::face_names(sk, p) => {
+                return v;
+            }
             SolidDef::Region { terms, .. } => {
                 // a round's own bounds that no set names (`p inside a`) lie on the faces it
                 // rounds: no face of its own a path could write ([0.149])

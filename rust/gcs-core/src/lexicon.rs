@@ -208,7 +208,8 @@ const DOCS: &[(&str, &str)] = &[
     ("tangent", "Two things touch. Order carries meaning: an arc tangent to a line is at the arc's end."),
     ("equal", "Two lines the same length, or two circles or arcs the same radius."),
     ("curvature", "A circle osculates a curve where they touch."),
-    ("level", "Two points share an ordinate along a direction."),
+    ("level", "Two points with no step between them along a direction: level(up) is the same \
+               height, level(right) one straight above the other."),
     ("angle", "Directed, counter-clockwise from the first line to the second; or one angle equal \
                to another."),
     ("midpoint", "A point halfway along a line."),
@@ -580,13 +581,14 @@ fn language() -> Vec<Entry> {
 /* -- the words a module or the document defines ------------------------------------- */
 
 /// The modules a person draws with: the standard library and the hardware module.
-const VOCABULARY: [(&str, &str); 17] = [
+const VOCABULARY: [(&str, &str); 19] = [
     ("std", "Geometry"), ("std.place", "Placement"), ("std.shapes", "Geometry"),
     ("std.sets", "Sets"), ("std.solids", "Faces & solids"), ("std.rounds", "Rounds"),
     ("std.panels", "Sets"), ("std.stations", "Stations"), ("std.motion", "Motion"),
     ("std.ports", "Parts"), ("std.bearings", "Parts"), ("std.retaining", "Parts"),
-    ("std.splines", "Parts"), ("std.keys", "Parts"), ("std.measures", "Dimensions"),
-    ("std.gears", "Values"), ("hardware", "Parts"),
+    ("std.seals", "Parts"), ("std.threads", "Parts"), ("std.splines", "Parts"),
+    ("std.keys", "Parts"), ("std.measures", "Dimensions"), ("std.gears", "Values"),
+    ("hardware", "Parts"),
 ];
 
 /// The first sentence of the comment written above a definition at `lo` in `text`.

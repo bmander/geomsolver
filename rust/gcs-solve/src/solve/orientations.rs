@@ -136,6 +136,14 @@ pub(super) fn line_of(
     Some([others.next()?, others.next()?])
 }
 
+/// The height of the point of the stated orientation `key` a solve carries (`carried`) over the
+/// line through the other two, as `across` reads it.
+pub(super) fn reading(sk: &Sketch, key: &str, free: &std::collections::BTreeSet<u32>)
+    -> Option<f64> {
+    let t = triangle(sk, key)?;
+    height_of(sk, t, carried(sk, t, free)?)
+}
+
 /// Where the point of the stated orientation `key` a solve carries is carried to (`across`),
 /// nearest first, as the drawing stands: its mirror in the line through the other two, where that
 /// is on the stated side by more than the solve's tolerance, then half that line's length onto
@@ -143,7 +151,7 @@ pub(super) fn line_of(
 /// one of a sliver whose least height is another's, has no mirror that holds.  Empty where no
 /// point of it moves, or the other two stand on one another and draw no line.  `tol` is the
 /// solve's own, `bound_tol(sk)`.
-fn aims(sk: &Sketch, key: &str, tol: f64, free: &std::collections::BTreeSet<u32>) -> Vec<f64> {
+pub(super) fn aims(sk: &Sketch, key: &str, tol: f64, free: &std::collections::BTreeSet<u32>) -> Vec<f64> {
     let (Some(t), Some(&sign)) = (triangle(sk, key), sk.orientations.get(key)) else {
         return Vec::new();
     };

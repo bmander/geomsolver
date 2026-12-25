@@ -195,11 +195,75 @@ fn solid_bounds(sk: &Sketch, parts: &[usize], frame: Basis, span: Span)
     })))
 }
 
+/// The points whose box is the box round what a sketch view strokes of `e`, in the view's
+/// coordinates: tight where its plane lies turned in the one drawn, where `sketch_bounds` maps the
+/// corners of `e`'s own box.  Nothing for a kind `svg::entity` strokes nothing for.
+fn ink(sk: &Sketch, e: EntRef, unit: f64, map: Option<&(Basis, Basis)>,
+       polys: &[Vec<(f64, f64)>]) -> Vec<(f64, f64)>
+{
+    let to = |p: (f64, f64)| map.map_or(p, |(from, to)| to.view_coords(from.lift(p.0, p.1)));
+    let i = e.i();
+    match e.kind {
+        EntKind::Point => vec![to(sk.point_xy(i))],
+        EntKind::Line => [sk.lines[i].p1, sk.lines[i].p2].map(|p| to(sk.point_xy(p as usize))).into(),
+        EntKind::Circle => {
+            let c = to(sk.point_xy(sk.circles[i].center as usize));
+            let r = sk.params[sk.circles[i].radius as usize].value.abs();
+            vec![(c.0 - r, c.1 - r), (c.0 + r, c.1 + r)]
+        }
+        EntKind::Arc => {
+            let (o, x) = (to((0.0, 0.0)), to((1.0, 0.0)));
+            let turn = (x.1 - o.1).datan2(x.0 - o.0);
+            sk.arc_extremes_turned(i, turn).into_iter().map(to).collect()
+        }
+        EntKind::Spline => crate::curve::tessellate(sk, i, unit).into_iter().map(to).collect(),
+        EntKind::Curve => polys[i].iter().copied().map(to).collect(),
+        EntKind::Face | EntKind::Solid | EntKind::Surface | EntKind::Motion | EntKind::Envelope
+        | EntKind::Meshing | EntKind::Traced | EntKind::Axis | EntKind::Frame => Vec::new(),
+    }
+}
+
+/// How far past an edge of the paper, in millimetres, is past it: well under a stroke's width, and
+/// over what a solve or a chord leaves of geometry drawn up to the edge.
+const EDGE_MM: f64 = 0.01;
+
+/// **What a view is told whose geometry does not lie within its sheet** (#1373): `drawn` the box
+/// round the strokes it shows, on the page in millimetres, y down.  Its dimensions are not
+/// weighed: the box `at ANCHOR` and `scale fit` read, which the words offer, is the geometry's.
+fn off_sheet(s: &Sheet, v: &View, [x0, y0, x1, y1]: [f64; 4]) -> Option<Warning> {
+    let (w, h) = s.size;
+    let past: Vec<String> = [(-x0, "left"), (x1 - w, "right"), (-y0, "top"), (y1 - h, "bottom")]
+        .into_iter().filter(|&(by, _)| by > EDGE_MM)
+        .map(|(by, edge)| format!("{} mm past its {edge} edge", crate::json::fmt_g(by, 4)))
+        .collect();
+    let (last, rest) = past.split_last()?;
+    let past = if rest.is_empty() { last.clone() } else { format!("{} and {last}", rest.join(", ")) };
+    let kind = if v.sketch { "sketch" } else if v.cut.is_some() { "section" } else { "view" };
+    let off = if x1 < 0.0 || x0 > w || y1 < 0.0 || y0 > h { "lies wholly off" } else { "runs off" };
+    Some(Warning { code: OFF_SHEET, span: v.span, message: format!(
+        "{kind} `{}` {off} sheet `{}`, reaching {past}: `at center (X, Y)` places what it draws by \
+         its middle, and `scale fit (W, H)` sizes it to a box on the paper", v.name, s.name) })
+}
+
+/// A sheet drawn, and what it is told though it is.
+#[derive(Clone, Debug)]
+pub struct Rendered {
+    pub svg: String,
+    pub warnings: Vec<Warning>,
+}
+
+/// `render_sheet`'s SVG alone.
+pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Option<&str>)
+    -> Result<String, Error>
+{
+    render_sheet(doc, models, sheet).map(|r| r.svg)
+}
+
 /// Compile one sheet to SVG. This reads model snapshots, including names and measurements;
 /// it never reparses, elaborates, or solves geometry. Paper coordinates are independent of
 /// every plane/point in the model. SVG dimensions are physical mm, styles are CSS pixels.
-pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Option<&str>)
-    -> Result<String, Error>
+pub fn render_sheet(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Option<&str>)
+    -> Result<Rendered, Error>
 {
     let s = match sheet {
         Some(name) => doc.sheets.iter().find(|s| s.name == name)
@@ -219,6 +283,7 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
     }
     let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{}mm\" height=\"{}mm\" viewBox=\"0 0 {} {}\">\n<title>{}</title>\n",
         n(s.size.0), n(s.size.1), n(s.size.0 * PX_MM), n(s.size.1 * PX_MM), esc(&s.name));
+    let mut warnings = Vec::new();
     for v in &s.views {
         // what it draws, each a path of the one model: a picture is of one solved drawing
         let first = v.targets.first().ok_or_else(|| error(v.span, "a view of nothing"))?;
@@ -367,6 +432,8 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
         };
         let at = |p: (f64, f64)| (origin.0 + p.0 * scale, origin.1 - p.1 * scale);
         let figure = |value: f64| s.figures.text(value, model.sketch.units);
+        // the page points of the geometry it shows, whose box is held to the paper
+        let mut shown: Vec<(f64, f64)> = Vec::new();
         out.push_str(&format!("<g id=\"{}\" fill=\"none\" stroke-linecap=\"round\">\n", esc(&v.name)));
         if v.sketch {
             let polys: Vec<_> = (0..sk.curves.len()).map(|i| sk.curve_polyline(i)).collect();
@@ -375,6 +442,7 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
                 let style = point_styles.get(&e).cloned().unwrap_or_else(|| sk.style_of(e));
                 if !style.shown() { continue }
                 let map = crate::program::drawn_plane(&sk, e).and_then(|q| lying.get(&q));
+                shown.extend(ink(&sk, e, unit, map, &polys).into_iter().map(at));
                 let at = |p: (f64, f64)| {
                     at(map.map_or(p, |(from, to)| to.view_coords(from.lift(p.0, p.1))))
                 };
@@ -423,7 +491,11 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
                 classes.0.extend(sk.class_of(e).0);
                 let style = crate::style::resolve(sk.sheet(), &classes);
                 if !style.shown() { continue }
-                let pts: Vec<_> = stroke.pts.into_iter().map(|p| { let p = at(p); format!("{},{}", n(p.0), n(p.1)) }).collect();
+                let pts: Vec<_> = stroke.pts.into_iter().map(|p| {
+                    let p = at(p);
+                    shown.push(p);
+                    format!("{},{}", n(p.0), n(p.1))
+                }).collect();
                 out.push_str(&format!("<polyline data-path=\"{}\" points=\"{}\" stroke=\"{}\" stroke-width=\"{}\"",
                     esc(&stroke.path), pts.join(" "), esc(style.color.as_deref().unwrap_or("#000000")), n(style.width.unwrap_or(1.8))));
                 if let Some(dash) = &style.dash {
@@ -457,6 +529,9 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
             }
         }
         out.push_str("</g>\n");
+        let drawn = crate::renderer::bounds_of(shown.into_iter()
+            .filter(|p| p.0.is_finite() && p.1.is_finite()));
+        warnings.extend(drawn.and_then(|b| off_sheet(s, v, b.map(|x| x / PX_MM))));
         if !v.annotations.is_empty() && !v.sketch {
             return Err(error(v.span, "named constraint annotations belong in a sketch view; solid views support `dimensions in VIEW`"));
         }
@@ -533,7 +608,7 @@ pub fn render(doc: &Document, models: &BTreeMap<String, Model<'_>>, sheet: Optio
             n(label.at.0 * PX_MM), n(label.at.1 * PX_MM), esc(&label.text)));
     }
     out.push_str("</svg>\n");
-    Ok(out)
+    Ok(Rendered { svg: out, warnings })
 }
 
 /// **The colours a drawing gives a model's parts** (#677): each rule outside a sheet that states

@@ -141,7 +141,7 @@ fn build_solids(
         let name = d.name.key().text.clone();
         let first_face = sk.faces.len();
         let first_line = sk.lines.len();
-        match build_solid(sk, res, d, st, probes, diags) {
+        match build_solid(sk, res, map, d, st, probes, diags) {
             Some(i) => {
                 let e = EntRef::solid(i);
                 // where phase 1 put it: a solid makes nothing past itself while the solids are

@@ -359,10 +359,11 @@ a distance(5) b
     assert!(diags.iter().any(|d| d.code.as_str() == "W113"), "{diags:?}");
 }
 
-/// **W113 is said where the document holds it** (#904 A13): a part seated with its front on the
-/// world's reads its own `std.front` — a datum `std`'s `FrameDatums` declares — through the
-/// mate, which is said at the instance's line, naming the datum as the document reads it, and
-/// never at a line of `std` about an anonymous plane.
+/// **W113 is said where the document holds it** (#904 A13): a point drawn in the front and
+/// dimensioned from one drawn in the front of a part seated on it reads the part's own
+/// `std.front` — a datum `std`'s `FrameDatums` declares — which is said at the instance's line,
+/// naming the datum as the document reads it, and never at a line of `std` about an anonymous
+/// plane.
 #[test]
 fn a_part_seated_on_the_front_is_said_at_its_instance() {
     let src = "\
@@ -380,6 +381,8 @@ down parallel(sense: opposite) std.z
 std.origin coincident down
 plate := Plate()
 plate seats(turn: 180deg, up: down, east: std.x) std.origin
+in std.front { q := point hint((-20mm, 30mm)) }
+q distance(30mm) plate.c
 ";
     let mut e = read(src);
     assert!(solve(&mut e.sketch, SolveOpts::default()).success);
@@ -389,6 +392,109 @@ plate seats(turn: 180deg, up: down, east: std.x) std.origin
     let line = src.lines().position(|l| l.starts_with("plate := Plate()")).unwrap() as u32 + 1;
     assert_eq!(w[0].at(e.text()).0, line, "{:?}", w[0]);
     assert!(w[0].message.starts_with("`plate.std.front` lies on `std.front`"), "{:?}", w[0]);
+}
+
+/// The W113s of `mates` said of two parts, `bar` and `other`, whose fronts come out on the world's,
+/// where a pin and an arm are drawn.
+fn coplanar_said(mates: &str) -> Vec<String> {
+    let e = read(&format!("\
+unit mm
+use std
+use std.place (seats, right_of)
+component Bar() {{
+  in std.front {{
+    c := radius(5mm) circle(center: std.origin)
+    k := point hint((20mm, 0mm))
+    k right_of(d: 20mm) std.origin
+  }}
+}}
+in std.front {{
+  o := point
+  fix((0, 0)) o
+  pin := point hint((0, 30))
+  fix((0, 30)) pin
+  arm := line(o, pin)
+  q := point hint((50, 30))
+}}
+bar := Bar()
+other := Bar()
+{mates}"));
+    let mut sk = e.sketch.clone();
+    assert!(solve(&mut sk, SolveOpts::default()).success, "{mates}");
+    solid_diagnostics(&sk, &e.map, &e.program).iter()
+        .filter(|d| d.code.as_str() == "W113").map(|d| d.message.clone()).collect()
+}
+
+/// **A relation that places an instance is no W113** (#1374): the mate's `std.origin` on a point
+/// drawn in the plane the part's front comes out on has no form in the plane to write instead.
+/// Told by what it reads, so the mate is quiet through `seats`, written out, onto the world's
+/// origin, onto another part's origin or a point drawn in it, and with its headings read off
+/// lines of two such planes.
+#[test]
+fn a_mate_on_a_plane_the_part_lies_on_is_quiet() {
+    let other = "other seats(turn: 0deg, up: std.z, east: std.x) o\n";
+    for mates in [
+        "bar seats(turn: -90deg, up: arm, east: std.y) pin\n".to_string(),
+        "bar.std.origin coincident pin\nbar.std.z parallel(sense: same) arm\n\
+         std.y angle(-90deg, about: arm) bar.std.x\n".to_string(),
+        "pin coincident bar.std.origin\nbar.std.z parallel(sense: same) arm\n\
+         bar.std.x parallel(sense: same) std.x\n".to_string(),
+        "bar seats(turn: 0deg, up: std.z, east: std.x) std.origin\n".to_string(),
+        format!("{other}bar seats(turn: 0deg, up: std.z, east: std.x) other.std.origin\n"),
+        format!("{other}bar seats(turn: 0deg, up: std.z, east: std.x) other.k\n"),
+        format!("{other}other_arm := line(other.std.origin, other.k)\n\
+                 bar seats(turn: 0deg, up: arm, east: other_arm) pin\n"),
+    ] {
+        assert_eq!(coplanar_said(&mates), Vec::<String>::new(), "{mates}");
+    }
+}
+
+/// **And what is drawn in a seated part is still said** (#1374): a point of the world's front held
+/// to one drawn in the part's, or to a circle drawn there about its `std.origin`, and two parts'
+/// drawings held to one another — the plane would do for each — whatever placed the part.
+#[test]
+fn a_relation_to_what_a_seated_part_draws_is_still_said() {
+    let seat = "bar seats(turn: 0deg, up: std.z, east: std.x) pin\n";
+    for (mates, what) in [
+        ("q distance(40mm) pin\nq distance(30mm) bar.k\n", "`bar.std.front` lies on `std.front`"),
+        ("q coincident bar.c\n", "`bar.std.front` lies on `std.front`"),
+        ("other.std.z parallel(sense: same) std.z\nother.std.x parallel(sense: same) std.x\n\
+          other.k coincident bar.k\n", "`other.std.front` lies on `bar.std.front`"),
+    ] {
+        let mates = format!("{seat}{mates}");
+        let said = coplanar_said(&mates);
+        assert!(said.len() == 1 && said[0].starts_with(what), "{mates}: {said:?}");
+    }
+}
+
+/// **A part's own origin, read inside the part, places nothing** (#1374): a point in a plane the
+/// part declares on its front, held to its `std.origin`, is said in a seated part as it is in one
+/// drawn where it stands.
+#[test]
+fn a_parts_origin_read_within_it_is_still_said() {
+    for seat in ["", "bar seats(turn: 0deg, up: std.z, east: std.x) pin\n"] {
+        let e = read(&format!("\
+unit mm
+use std
+use std.place (seats)
+component Bar() {{
+  own := plane(u: hint(dir: std.x), v: hint(dir: std.z))
+  own.u parallel(sense: same) std.x
+  own.v parallel(sense: same) std.z
+  std.origin coincident own.origin
+  k := point hint((20mm, 0mm)) in own
+  k distance(20mm) std.origin
+  k level(v) own
+}}
+pin := point in std.front
+fix((0, 30)) pin
+bar := Bar()
+{seat}"));
+        let mut sk = e.sketch.clone();
+        assert!(solve(&mut sk, SolveOpts::default()).success, "{seat}");
+        let diags = solid_diagnostics(&sk, &e.map, &e.program);
+        assert_eq!(diags.iter().filter(|d| d.code.as_str() == "W113").count(), 1, "{diags:?}");
+    }
 }
 
 /// A plane is two axes and a place: what is not an axis or a line is refused at the slot, and a

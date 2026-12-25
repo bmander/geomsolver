@@ -28,7 +28,16 @@ where a rule came from.
   `ParamDecl` with `Input::over` (`syntax::Over`: the two ends' text, the word's span),
   `P::param_over`. It says what it is (`Length`, `Angle` or `Scalar`; none, or `Int`, is a syntax
   error), takes no `:=` and no `hint(…)` (syntax errors: it is neither a value nor an unknown),
-  and stands where a `param` may (the parser refuses one in a component or a block). A module's is
+  and stands at a document's top level or among a component's own statements (the parser refuses
+  one in a block). **A component's is each instance's own** ([0.271], `Walk::parameter`): it is
+  recorded under its absolute name, `hull.v`, and a name it is read by finds the one the innermost
+  body that sees it declares — its own, never its caller's: what a body reads from outside is a
+  formal. So a hull owns the number its loft runs over, and two hulls run apart. A stretch of it
+  names it as the whole does (`claim over v in (a, b)`, `trace(p over v in (a, b))`), and a lifted
+  program writes it under a name that parses (`hull_v`).
+  `face_family::a_component_owns_the_number_its_body_runs_over`,
+  `face_family::a_stretch_of_a_components_number_is_its_own` and
+  `face_family::a_components_number_is_lifted_under_a_name` are the gates. A module's is
   its drawing's (#593, [0.181]): `modules::link` leaves it out of the root it keeps, as it leaves
   the preview, so a part declaring one is `use`d as it stands, and no table of a module's numbers
   (`module_params`, `file_number_names`, an import's `defines`) has it — `tests/modules.rs`'s
@@ -43,8 +52,8 @@ where a rule came from.
 - **A declared parameter is read by a reading over the roll** (#391 S2, [0.140]), and since S4 by
   the document's relations (below): `over t` with no interval (`syntax::RunsOver::declared`) names
   it, and `Walk::declared_interval` writes its ends into the reading's `from`/`to` before they are
-  settled — a parameter of another type than `Angle`, or a name the document declares none by (a
-  component's body sees no parameter), is E103 at the name. Through S3 a dimension reading one was
+  settled — a parameter of another type than `Angle`, or a name no parameter is declared by in the
+  body it is read in, is E103 at the name. Through S3 a dimension reading one was
   E103 and the relation refused (`Walk::runs`, `values::runs`, `settle_dim`, `Checks::refused`);
   that refusal now stands only where the document's relations are not — a component's body
   (`out_of_reach` says it first) — so no free variable is ever made of its name.
@@ -164,7 +173,7 @@ where a rule came from.
     `expr::evaluate` reading it at whatever value the param stands at.  **The drawing stands at
     the interval's start** (rest, the epic's question 2 for a declared parameter), so a document
     reading one solves and draws as one instant of itself.  A value reading one is E103
-    (`work_out`, `running`: "a value is worked out once"), and a component's body sees none.  A
+    (`work_out`, `running`: "a value is worked out once").  A
     joint's value may read one (`motions::values` reads `Sketch::held`), so what is drawn in the
     frame is a trajectory (`tests/parameters.rs`,
     `a_joints_value_may_run_over_a_declared_parameter`, against the motion's closed form).
@@ -435,8 +444,8 @@ where a rule came from.
   - **A face family reads its parameter as declared**: `solid({ p | some s: p in Station(…).f at
     s })` ([0.199], [0.205]; `p coincident(over s) Station(…).f` through 0.204;
     `sweep(Station(…).f over s)` through 0.198), `s` a `param s: … over (a, b)` of the document
-    (`Walk::family_parameter`; a component's body sees none,
-    E103, so a family stands in the document), its interval the family's.  The formal that runs
+    (`Walk::family_parameter`) or of the
+    component the family stands in ([0.271]), its interval the family's.  The formal that runs
     is the one the call gives the parameter by name (`some s2: p in Tube(hose, std.x, r: r, s:
     s2).f at s2`:
     the argument is taken off the call, the formal left unbound as before) or else the one named
@@ -663,8 +672,8 @@ where a rule came from.
     `motions::followed`): `under:` or `seen_from:` naming such a frame in a reading whose `over`
     names a declared parameter (`motions::declared`, a `RunsOver` the flattener filled) is
     `MotionDef::Followed { frame, over }`, minted once; a placement at an instant and a point
-    carried at one name no parameter and read the document's one, where it declares one
-    (`motions::sole`).  Anywhere else the frame stands still, as every frame with no joint did.
+    carried at one name no parameter and read the one declared where they stand, by the innermost
+    component around them declaring any, else by the document (`motions::sole`).  Anywhere else the frame stands still, as every frame with no joint did.
     The roll is the parameter (one clock, as for a drive), so it is an `Angle` (`reading_of`,
     E080; the flattener's E103 says it first for a sweep).
   - **The track** (`motion::Track`, `Caches::tracks` against the march by identity): the frame at

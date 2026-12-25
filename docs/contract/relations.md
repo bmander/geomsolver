@@ -384,6 +384,10 @@ came from.
   overlapping on one line.  `render_flat` refuses it.  `tests/corner_rounds.rs` is the gate: the
   slot's pocket to `rounds/slot.sv`'s longhand to 1e-9 in volume, drafted and with its solid
   round, the inside fillet drawn from its end, the star handle at DOF 0 on one root.
+  **A solve written back leaves the corner's name**: a side's end the round takes is seeded from the
+  corner and has no pose to record (`edit::seeds::rounded_ends`), so `line(a, b)` stays as written
+  and a side with one rounded end records the other beside the name
+  (`corner_rounds::a_solve_written_back_keeps_the_corners_named`).
 - **A round's side may be an arc** (#962, [0.224]): `A -> round(r: R) B` where either side, or
   both, is an arc the chain declares.  The construction is one for every pair: **the round is the
   circle of radius `R` tangent to both sides inside the corner**, its centre on each side's offset
@@ -438,8 +442,10 @@ came from.
   source writes, read along the page's words `u` and `v`); a step with neither is E040.
   **Seeds follow the walk**: every point minted with no seed is recorded (`Deferred::Scattered`),
   and once the relations are stated `entities::walk_seeds` sets each such corner a step places
-  from its line's start or the view's origin, in statement order, twice round — over a page or a
-  coordinate ordinate only, and never over a number naming an unknown, whose provisional zero
+  from its line's start or the frame's origin, in statement order, twice round — along the
+  directions its frame has in the view (`bends::Way`): the page's, or the lines of axes turned in
+  it (`from: tilted.axes`), read where the walk has put what they stand on.  An ordinate read in
+  space, its frame not drawn in the line's view, is not walked, and never over a number naming an unknown, whose provisional zero
   would collapse the line.  **It goes on through an arc** touching the runs either side of it, a
   link or a corner round (#338, `program::bends`): the arc's far end, centre and radius follow from
   where the run before ends and which way it goes, the stated radius, the arc's turn (a round's

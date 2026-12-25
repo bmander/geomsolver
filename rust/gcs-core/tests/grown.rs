@@ -45,7 +45,7 @@ const TURNED: &str = "unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rou
     o := point\nfix((0, 0)) o\nrim := radius(5mm) circle(center: o)\n\
     h := point\nfix((40, 0)) h\nhx := point\nfix((50, 0)) hx\nref := line(h, hx)\n\
     hexes := std.shapes.Polygon(h, ref, n: 6, r: 6mm, phase: 0deg)\n\
-    hex := face(hexes.v[0], hexes.v[1], hexes.v[2], hexes.v[3], hexes.v[4], hexes.v[5], -> close)\n\
+    hex := face(hexes.e)\n\
     p0 := point\np1 := point\np2 := point\np3 := point\n\
     fix((80, -20)) p0\nfix((120, -20)) p1\nfix((120, 20)) p2\nfix((80, 20)) p3\n\
     (ps := line(p0, p1)) -> (pe := line(p1, p2)) -> (pn := line(p2, p3)) -> (pw := line(p3, p0)) -> close\n\
@@ -369,4 +369,19 @@ fn a_cylinder_cut_aslant_grown_past_its_curvature_is_built_exactly() {
     let field = MaterialField::read(&e.sketch, ent(&e, "grown.body").i(), 1e-10).unwrap();
     let v = field.side([6.800641, -0.441038, 3.929878]);
     assert!((v + 0.072066840388743).abs() <= 1e-6, "{v}");
+}
+
+/// **A body shrunk is rounded between the faces it lines** ([0.271], `shelled::face_names`): the
+/// block 40 × 24 × 12 shrunk by 2, a block 36 × 20 × 8, one upright of it rounded to 3 by the names
+/// the block's own walls have.  Its faces had none, and a round between them was refused.
+#[test]
+fn a_body_shrunk_is_rounded_between_the_faces_it_lines() {
+    let blocks = BLOCKS.replace("use std.rounds\n", "use std.rounds\nuse std.rounds (round)\n");
+    let e = solved(&format!("{blocks}inner := std.rounds.Grown(block, d: -2mm)\n\
+        room := solid(inner.body)\n\
+        room.inner.body.south round(r: 3mm) room.inner.body.west\n"));
+    let s = e.sketch.exact_solid(ent(&e, "room").i()).unwrap();
+    let got = volume(&s.brep) / s.mm.powi(3);
+    let want = 36.0 * 20.0 * 8.0 - 9.0 * (1.0 - PI / 4.0) * 8.0;
+    assert!((got - want).abs() < 1e-9 * want, "{got} against {want}");
 }

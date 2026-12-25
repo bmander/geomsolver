@@ -1,0 +1,12 @@
+// Presentation of cable.sv. Model geometry is independent of this drawing.
+model m from "cable.sv"
+
+// the cable lies in no plane drawn, and a sheet's sketch shows what is drawn in one: the sheet
+// says what it is, and the model shows it in space
+sheet drawing {
+  size (297mm, 210mm)
+  label "A CABLE BETWEEN TWO POSTS" at (14mm, 18mm)
+  label "A curve 13 m long between two points in space, its height along it least" at (14mm, 28mm)
+  label "It hangs in the upright plane through both posts, a catenary" at (14mm, 38mm)
+  label "The cable stands in space: open cable.sv to turn it, and drag the lamp along it" at (14mm, 48mm)
+}

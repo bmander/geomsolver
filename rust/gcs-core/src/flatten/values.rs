@@ -77,6 +77,21 @@ fn out_of_reach(name: &str, vals: &Vals, scope: &Scope) -> Option<(Code, String)
     None
 }
 
+/// What a reading of `name` as a number is told besides where `name` is `l.angle` (#46): a line
+/// has no number for which way it points, a relation states it, and the number is the relation's.
+/// Empty for every other name.
+pub(crate) fn bearing_read(name: &str) -> String {
+    match name.strip_suffix(".angle") {
+        Some(l) if !l.is_empty() => {
+            // (one the source cannot write is said by its last part)
+            let l = if crate::syntax::hidden(l) { l.rsplit('.').next().unwrap_or(l) } else { l };
+            format!("; a line's bearing is stated by a relation, `std.front.u angle(th) {l}`, and \
+                     read as that relation's own number, `th`")
+        }
+        _ => String::new(),
+    }
+}
+
 /// What a `when` asks the walk about names that are not numbers (#267): what one stands for,
 /// as one absolute name, and the faces one names.
 pub(super) trait Names {
@@ -306,7 +321,7 @@ fn claimed(
             None => {
                 let (code, e) = out_of_reach(&name, env, scope).unwrap_or_else(|| (Code::E101,
                     format!("`{name}` is not a number here: a claim over values compares the \
-                             numbers the document names")));
+                             numbers the document names{}", bearing_read(&name))));
                 return Err(said(code, e));
             }
             Some(Aff { free: Some(u), .. }) => {
@@ -400,7 +415,8 @@ fn measured(text: &str, c: &Cond, env: &Vals, scope: &Scope)
             None => {
                 let (code, e) = out_of_reach(&name, env, scope).unwrap_or_else(|| (Code::E101,
                     format!("`{name}` is not a number here: a claim compares the numbers the \
-                             document names and what it measures of the solved drawing")));
+                             document names and what it measures of the solved drawing{}",
+                             bearing_read(&name))));
                 return Err(said(code, e));
             }
             Some(Aff { free: Some(u), .. }) => {
@@ -518,7 +534,7 @@ fn unbound_read<T: Table + ?Sized>(n: &str, env: &T, declared: &BTreeMap<String,
             return format!("`{owner}` has {has}, not `{member}`");
         }
     }
-    format!("`{n}` is not a number here — nothing in scope gives it one")
+    format!("`{n}` is not a number here — nothing in scope gives it one{}", bearing_read(n))
 }
 
 /// The words a text reading a definition that did not work out is refused in (#824): marked by
@@ -692,7 +708,7 @@ fn of_vals_in<'a, T: Table + ?Sized>(
 
 /// An integrand settled (#121): the scope's numbers written in, and the point and tangent it is
 /// read at renamed `p` and `t` whatever the document called them — so what reaches the sketch is
-/// text over `p.x`, `p.y`, `t.x`, `t.y` and nothing else.  A name it reads that is none of those
+/// text over `p.x`, `p.y`, `t.x`, `t.y`, `kappa` and nothing else.  A name it reads that is none of those
 /// and no number in scope is refused here, naming it: an energy is over its curve's shape, and an
 /// unknown inside one would be a second thing to minimise over.
 pub(crate) fn settle_integrand(
@@ -702,6 +718,12 @@ pub(crate) fn settle_integrand(
 ) -> Result<String, String> {
     let bound = |w: &str| -> Option<Result<String, String>> {
         let (root, field) = w.split_once('.').unwrap_or((w, ""));
+        if t.curvature.as_ref().is_some_and(|n| n.text == root) {
+            return Some(match field {
+                "" => Ok(crate::variational::CURVATURE.to_string()),
+                _ => Err(format!("`{w}`: the curvature is a number, and has no part")),
+            });
+        }
         let canon = if root == t.point.text {
             "p"
         } else if t.tangent.as_ref().is_some_and(|n| n.text == root) {
@@ -710,12 +732,22 @@ pub(crate) fn settle_integrand(
             return None;
         };
         Some(match field {
-            "x" | "y" => Ok(format!("{canon}.{field}")),
+            "x" | "y" | "z" => Ok(format!("{canon}.{field}")),
             _ => Err(format!(
-                "`{w}`: {} has an `x` and a `y` and nothing else",
+                "`{w}`: {} has an `x` and a `y`, in space a `z`, and nothing else",
                 if canon == "p" { "the point running along the curve" } else { "its tangent" }
             )),
         })
+    };
+    let no_number = |d: &str| {
+        let more = |n: &Option<crate::syntax::Name>, what: &str| {
+            n.as_ref().map_or(String::new(), |n| format!(", its {what} `{}`", n.text))
+        };
+        format!(
+            "`{d}` is no number in scope: an integrand reads the point `{}` it runs along{}{} and \
+             numbers",
+            t.point.text, more(&t.tangent, "tangent"), more(&t.curvature, "curvature"),
+        )
     };
     let fault = std::cell::RefCell::new(None);
     let number = of_vals(vals, units);
@@ -725,7 +757,13 @@ pub(crate) fn settle_integrand(
             fault.borrow_mut().get_or_insert(e);
             None
         }
-        None => number(w),
+        None => number(w).or_else(|| {
+            // the name it is stated in, of something this integral does not name
+            if crate::variational::BOUND.contains(&w) {
+                fault.borrow_mut().get_or_insert_with(|| no_number(w));
+            }
+            None
+        }),
     });
     if let Some(e) = fault.into_inner() {
         return Err(e);
@@ -737,12 +775,7 @@ pub(crate) fn settle_integrand(
             .to_string());
     }
     if let Some(d) = parsed.body.deps().iter().find(|d| !crate::variational::BOUND.contains(&d.as_str())) {
-        return Err(format!(
-            "`{d}` is no number in scope: an integrand reads the point `{}` it runs along{} and \
-             numbers",
-            t.point.text,
-            t.tangent.as_ref().map_or(String::new(), |n| format!(", its tangent `{}`", n.text)),
-        ));
+        return Err(no_number(d));
     }
     Ok(text)
 }
@@ -845,9 +878,7 @@ impl<'a> Walk<'a> {
         vals: &Vals,
         scope: &Scope,
     ) -> Option<String> {
-        let station = self.held.names.keys()
-            .any(|h| scope.instance_prefix().starts_with(crate::model::station_prefix(h).as_str()));
-        if !station || !reads_geometry(text, self.units) {
+        if self.in_station(scope).is_none() || !reads_geometry(text, self.units) {
             return None;
         }
         let own = scope.prefix();
@@ -926,6 +957,22 @@ impl<'a> Walk<'a> {
             None => &self.held.texts,
         };
         scope.prefixes.iter().find_map(|p| texts.get(&format!("{p}{name}")).cloned())
+    }
+
+    /// **The declared parameter a name says** in `scope` (#391 S1): the one the innermost body
+    /// that sees it declares, under its absolute name — `hull.v` in the body of `hull`, the
+    /// document's `v` at its top level.  A body sees its own and never its caller's: what a
+    /// component reads from outside is a formal.
+    pub(super) fn parameter(&self, name: &str, scope: &Scope) -> Option<&crate::model::Running> {
+        scope.prefixes.iter().find_map(|p| self.parameters.get(&format!("{p}{name}")))
+    }
+
+    /// The prefix of the face family's station `scope` stands in, where it stands in one.  A
+    /// declared parameter is held too, and is no station's: what it runs is the drawing.
+    pub(super) fn in_station(&self, scope: &Scope) -> Option<String> {
+        self.held.names.keys().filter(|h| !self.parameters.contains_key(*h))
+            .map(|h| crate::model::station_prefix(h))
+            .find(|p| scope.instance_prefix().starts_with(p.as_str()))
     }
 
     /// Whether a bare name is a parameter axis the document declares (#391 S1) and nothing in
@@ -1182,7 +1229,7 @@ impl<'a> Walk<'a> {
         // one table for every alias the body makes, shared; a file's group named by the key
         // the file holds it under, read from nowhere in particular (`file_group`)
         let at = Scope { vals: std::rc::Rc::new(vals.clone()), ..scope.clone() };
-        let root = Scope::absolute(scope.access.clone());
+        let root = Scope::absolute();
         for (name, reference, absolute) in self.named_first(references, &prefix) {
             let abs = format!("{prefix}{name}");
             self.checks.group_fields.push((abs.clone(), reference.span));
@@ -1992,7 +2039,8 @@ impl<'a> Walk<'a> {
 
     /// **A parameter axis** (#391 S1, `param t: Angle over (a, b)`): its interval worked out
     /// over the numbers in scope — two numbers of the declared type, the first below the second
-    /// — and recorded once (`Expansion::parameters`).  Of the document, as an unknown is.
+    /// — and recorded once (`Expansion::parameters`) under its absolute name: the document's `t`,
+    /// or `hull.v` where the body of the instance `hull` declares it, one for each instance.
     fn parameter_axis(
         &mut self,
         pd: &crate::syntax::ParamDecl,
@@ -2001,9 +2049,11 @@ impl<'a> Walk<'a> {
         scope: &Scope,
     ) {
         let name = &pd.name.text;
-        if scope.module.is_some() || !scope.prefix().is_empty() {
+        // a file's own is run by no drawing; and a body traced is drawn nowhere, its formal the
+        // number that runs
+        if self.sym.is_some() || scope.module.is_some() && scope.prefix().is_empty() {
             let m = format!("`{name}` runs over an interval: a parameter belongs to the document \
-                             that draws it");
+                             that draws it, or to a component it draws");
             self.err(Code::E040, pd.name.span, m);
             return;
         }
@@ -2036,13 +2086,14 @@ impl<'a> Walk<'a> {
             self.err(Code::E103, over.span, m);
             return;
         }
-        self.parameters.insert(name.clone(), crate::model::Running::new(name.clone(), ty.dim(),
-                                                                         from, to));
+        let abs = format!("{}{name}", scope.prefix());
+        self.parameters.insert(abs.clone(), crate::model::Running::new(abs.clone(), ty.dim(),
+                                                                       from, to));
         // a relation reading it holds for every value of it (#391 S4): it is read as a number
         // held where the drawing stands, its interval's start, as a face family's station reads
         // its running number — never an unknown, and never a value's
-        vals.insert(name.clone(), free(name.clone(), ty));
-        self.held.names.insert(name.clone(), (ty.dim(), from));
+        vals.insert(name.clone(), free(abs.clone(), ty));
+        self.held.names.insert(abs, (ty.dim(), from));
     }
 
     /// `steel := material(E: 200GPa, nu: 0.3)` (#510 P3): a group whose members, worked out as

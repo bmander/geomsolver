@@ -208,16 +208,28 @@ placement carries inside the blank; CLI test readers zero the offset.
   the parameter does not reach to the bit, `follow::Still`) are one solid moved rigidly:
   `Sketch::evaluated_solid` hands back the same `Shape` (`Rc`'d: boundary, mesh, edges,
   classifier) under the placement `solid::Rigid::between` the two reference poses makes, never
-  building it again; the same pose within that tolerance is the evaluation itself.  **A solid
-  reading anything in the world itself has its pose in its shape** (`Poses::world`): a region's
-  points, a face family's stations, a body swept under a motion, a revolution about an axis in
-  space or a line in another plane, a face's point in space or another plane, any curve —
+  building it again; the same pose within that tolerance is the evaluation itself.  **What a solid
+  reads of points, lines, axes, planes and motions about them is read relative to that plane too**
+  (#1371) — a region's terms, a face carried up a screw, a generating sweep's motion, a
+  revolution's axis in space — so a part made of any of them, drawn in a component whose frame a
+  parameter moves, is built once and moved, where it was built again at every sample of a sweep (a
+  fan's web, its arms carried up a screw, 5 s a time); a solid of no face is read relative to the
+  first plane its regions are drawn in (`reads::reference`).  Its exact B-rep, asked where two
+  solids touch, is likewise its build moved (`Caches::exact_moved`, `Sketch::own_exact`; from where
+  it was built, so no move adds to another), and whether it is the field's is asked of a shape once
+  (`Caches::swept_moved`).  `rigid_solids.rs`'s
+  `a_solid_of_regions_drawn_in_a_moving_frame_is_moved_and_not_built_again` and
+  `a_swept_cut_and_a_revolution_drawn_in_a_moving_frame_are_moved_and_not_built_again`,
+  `interference.rs`'s `a_solid_a_parameter_only_moves_is_built_once_for_the_sweep`.
+  **A solid reading anything else in the world has its pose in its shape** (`Poses::world`): a
+  face family's stations, a motion read off a march or along a path, a panel's rails, a given
+  body, a face's point in space or another plane, any curve —
   conservative, so such a solid is reused only where it stands where it stood.  **But a placement
   carries its source whatever the source reads**: a placed solid's source is read relative to the
-  reference where the placement puts it, and one that reads the world itself (a hobbed gear's
-  sweep, a bevel member's region) is keyed as it is stated, in the world, beside the placement's
+  reference where the placement puts it, and one that reads the world itself (a gear cut
+  out of traced curves, a face family) is keyed as it is stated, in the world, beside the placement's
   pose relative to the reference — the same source at the same relative pose being that solid
-  moved.  A solid of no face is read relative to the page carried by the placements it is
+  moved.  A solid of no face or plane is read relative to the page carried by the placements it is
   (`reads::placing`).  So a gear placed at a frame a parameter turns is built once and moved at
   each instant (`a_placed_solid_whose_source_stands_in_the_world_is_moved_where_stood`; the shaft
   drive's bevel pair, rolled over a claim's 37 samples, was built 37 times, 29 minutes where it
@@ -486,6 +498,20 @@ placement carries inside the blank; CLI test readers zero the offset.
   claim decided within the faceting is **undecided**, a third answer.  The implicit min/max
   reading of a term is only a lower bound for a difference, so it culls; the answer is piece
   against piece.
+  **A clearance the faceting leaves undecided is read again finer near the closest approach**
+  (#904 A17, `clear/finer.rs`): the B-rep faces with a facet within the gap and twice the
+  uncertainty of the other solid are the only ones the closest approach can be on, so they alone
+  are meshed again (`EvaluatedSolid::finer`, `cad_kernel::mesh_faces`, kept by the shape for every
+  pose that reads them), each round to a quarter of the last one's sag, until the claim settles or
+  the budget is spent (`ROUNDS`, `PIECES`). Boundaries apart by more than they stray are disjoint,
+  and which side the material is on is read at a corner of each farther from the other than its
+  facets stray; common material is a corner of one behind the other's nearest face by more than
+  they stray. One still undecided says how near the surfaces it was read, one with no exact B-rep
+  in hand (a field's reading, a host's mesh) why it was not. Containment and a fit are not read
+  finer. `solid_claim.rs`'s `a_clearance_below_the_faceting_is_read_finer_until_it_settles` (bars
+  crossed at right angles), `a_shaft_in_its_bore_is_settled_below_the_faceting` (one too wide),
+  `a_solid_inside_another_is_not_clear_of_it_read_finer`, and in the slow tier
+  `a_planetarys_meshes_are_clear_as_they_roll`.
   **And where** (`clear::Nearest`): the face of each solid by its public path
   (`vocab::public_path`: `near_screw[1].post.rim`) and a world point on each — where two apart
   come nearest, of pairs as near the two facing most squarely; one point where boundaries touch or
@@ -494,6 +520,34 @@ placement carries inside the blank; CLI test readers zero the offset.
   its points where the motion stands them (`GeometricEvidence::moved`).  The text says it under a
   claim refuted or undecided, the JSON (`nearest`) always.  `solid_claim.rs`'s
   `a_refuted_claim_names_the_faces_and_where`, `a_refuted_sweep_says_where_at_its_counterexample`.
+  **A gap at the figure the drawing gives is decided in closed form** (#1372, `clear/closed.rs`),
+  asked only where the facets' interval leaves the claim open and both solids are meshed from an
+  exact B-rep in hand.  Where two near faces are planes that face, or cylinders about parallel
+  axes, every pair of near faces is read about the line they share — a face keeps to a range of
+  radii and one of heights about it, read off its surface and its edges — and two faces are no
+  nearer than their ranges stand apart.  **The figure is the whole solids' and not a pair of
+  faces'**: the least over every pair of faces whose facets come near enough to be the nearest,
+  each by the best of its lines' ranges and its own facets less their sagittas, is what the gap is
+  proved to be at least; a point of one face whose foot is on the other is what proves it no more.
+  No tolerance says two faces are parallel or coaxial: a lean or an offset widens the ranges by
+  what it moves the faces.  That neither solid is in the other is read of a vertex of each shell
+  (`Located::solid_place`).  Any other pair, two boundaries in contact and a solid with no exact
+  B-rep in hand (a facet term, a field, a body a page's host supplied as a mesh) keep the
+  measured interval, a `clear` then read finer (above).
+  **A spacing `d` is met at `d` less what a solve leaves** (`clear::slack`): `clear(d)` and
+  `fits(d)` ask at least `d`, and a gap `g` holds where all of its interval is at or over
+  `d − ε`, and is refuted where all of it is under, `ε` a millionth (`CONTACT`, the relative
+  residual that counts as solved, and what the interference check calls contact) of the larger
+  solid's diagonal, and never more than a thousandth of `d`.  The one rule reads every interval,
+  a flat pair's exact one too (`0.3 − 0.2` rounds under `0.1`).  It is the spacing's alone:
+  disjointness is given nothing, so two in contact never clear each other, by `0` or by any `d`.
+  `clear`, `fits`, a claim swept over anything and the interference check read this one path
+  (`measure_pair`), so a running fit under the sagitta is apart in each; `every q in a: q in b`
+  is settled by it too where the boundaries stand apart.  `nominal_clearance.rs` is the gate:
+  under, at and over the figure, an offset bore, leaning planes, a nearer collar, floor and pin.
+  **Every connected part of a boundary is asked where it stands** (`EvaluatedSolid::parts`), not
+  one point of a solid: a body of two lumps, the first far off and the second inside another
+  solid, was said to clear it (`a_lump_inside_the_other_is_no_clearance`).
   **Every pair of an assembly is checked without a claim** (#539, `clear/assembly.rs`):
   `solventc --interference` reads each pair of the solids shown where the drawing stands, those
   whose boxes meet measured as `a clear(0mm) b` is.  **Contact is not interference**: a pair the
@@ -506,16 +560,40 @@ placement carries inside the blank; CLI test readers zero the offset.
   `interference.rs`'s `a_pair_that_shares_material_is_found_and_one_that_touches_is_not`,
   `a_shaft_as_wide_as_its_bore_touches_it_and_one_a_hair_wider_does_not`.  An assembly in the
   library shares none, gated by `the_vtwin_shares_no_material_between_its_parts` and, in the slow
-  tier, `the_vtwin_shares_no_material_round_its_whole_turn` and
-  `the_engine_shares_no_material_between_its_parts`.
+  tier, `the_vtwin_shares_no_material_round_its_whole_turn`,
+  `the_engine_shares_no_material_between_its_parts` and
+  `the_engines_crank_clears_its_pan_round_the_cycle`.
+  **A contact that is meant is claimed** ([0.299], `clear/pressed.rs`): `bush clear(-0.03mm) eye`,
+  no point of the first solid deeper than that in the second — of the first's points, so the two
+  ways round may differ — and a pair whose claim, either way round, holds where the check stands is
+  counted (`claimed`) and not listed.  **It is decided by the exact B-reps**, never the facets,
+  whose error is many times a press: a point of the kernel's common found deeper refutes it, and it
+  holds where the first shares nothing thicker than contact with the second *shrunk by that much*
+  (`offset::shrunk`), which finds what no sample does.  A build, a common or a shrinking refused
+  leaves it undecided, saying why, and the pair listed.  What it measured is the deepest point
+  found, the interval's near end; its far end is what is proved.  `interference.rs`'s
+  `a_press_the_drawing_claims_is_no_interference`,
+  `a_press_is_read_of_the_first_solid_in_the_second`, `a_press_is_held_to_its_claim_at_every_sample`.
+  It is never read finer (`clear/finer.rs`), being no reading of facets, and agrees with a clearance
+  that is: `a_press_claim_agrees_with_a_clearance_read_finer`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
   shares material at.  It is sampling and says so.  A pair whose two stand to each other as at the
-  last sample is not measured again.  A solid that does not build at a sample and an instant the
+  last sample is not measured again.  Each pair is told to the caller as it is first found to share
+  material (#1371, `interference_over`'s `first`, worded by `report::interference_first_text`),
+  which `solventc` says on stderr with the rest of what it says as a run goes (`--progress`, or a
+  terminal), so a sweep cut short has said what it had found; the report and the JSON are
+  unchanged.  A solid that does not build at a sample and an instant the
   march does not reach are said, never read as clear.  `interference.rs`'s
   `a_pair_is_kept_at_its_worst_as_a_parameter_runs`, `cli.rs`'s
   `interference_is_followed_over_a_declared_parameter`.
+  **And the page steps it** (`clear::Checking`): a solid built, a pair measured or a sample read at
+  a time, so a worker can say between steps where the check stands and what it has found, and stop.
+  The CLI's check is the same one run to the end.  What a page lists is the report's own sentences
+  (`report::checked_json`; app.md), `interference.rs`'s
+  `a_check_is_a_solid_or_a_pair_a_step_and_says_where_it_stands`,
+  `a_check_over_a_parameter_says_its_sample_and_what_it_has_found_so_far`.
   **A swept operand is measured from its exact B-rep** where this kernel builds one, at every
   pose a claim reads (#615; #904 A11 for the last three): one pose, a roll moving an operand
   rigidly, a copy re-placed along a roll, the drawing stood at an instant of a declared parameter
@@ -658,7 +736,34 @@ placement carries inside the blank; CLI test readers zero the offset.
   differ while there are colours to go round).  `solventc --step-assembly` writes them, the
   drawing `--drawing PATH` names or the `.svd` beside the model with its stem (`bot.svd` beside
   `bot.sv`), and `--png` shades in them (`part_colours.rs`; the corpus case
-  `examples/plates/`, `a_step_assembly_is_written_in_the_drawings_colours`).
+  `examples/plates/`, `a_step_assembly_is_written_in_the_drawings_colours`).  **One part's STEP
+  takes the drawing's colour and never the palette's** (#668): `solventc --step` writes the `fill`
+  the drawing states for the solid (`export::step_coloured`, by `step::write_coloured`, the same
+  presentation, read back by `step_check::colours`) and no presentation at all where it states
+  none, since one part has no other to be told from and a palette's colour is one nobody chose
+  (the same test, and `one_solids_step_states_only_the_colour_it_is_given`).  `--kernel occt`
+  writes none.
+- **A part cut from sheet is written as its exact outline** (`flat.rs`, `dxf.rs`, #1393,
+  `solventc --flat`), read from the solid's B-rep and never from its mesh.
+  **Flat** is two parallel plane faces and every other face square to them, within `step::FIT`;
+  of the pairs that will do, the nearest together.  Any other part is refused, naming a face that
+  is not so and how (`a_part_that_is_not_flat_is_refused_by_name`,
+  `a_block_lies_on_its_largest_face`).
+  **The outline** is the boundary of every face on the seen side together: an edge two of them
+  share is none of it, collinear and concentric runs are one, a hole touching the edge at a point
+  is still a hole (`a_flush_tab_is_one_outline`, `a_hole_touching_the_edge_is_a_hole`).  The
+  seen side is the part's own top, else front, else right, and the outline is turned to lie along
+  x, never turned over, so its hand is the part's (`a_part_at_an_angle_is_its_own_outline`).
+  **A curve is written as what it is**: line, arc, ellipse, spline; one with no closed form is
+  the spline `step::fitted_spline` writes in a STEP file, and its report line says so
+  (`a_spline_side_is_a_spline`, `an_ellipse_is_an_ellipse`).
+  **What a part is and how many are the cut list's** (`stock::rows`), a row parted where its
+  outlines are not congruent, a mirrored one the same outline turned over
+  (`a_mirrored_pair_is_one_part_and_a_look_alike_is_not`).
+  **The writer knows paths and layers, not parts** (`dxf::write`): a layer takes open paths too,
+  and `Outline::frame` is where the outline was read, so what else lies on the face is one more
+  layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
+  is one file byte for byte (`a_file_is_the_same_every_time`).
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the

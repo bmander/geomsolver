@@ -364,6 +364,25 @@ impl Complex {
                         if run.windows(2).all(|w| wrapped(w[1].1-base)-wrapped(w[0].1-base) > lean) || near >= far { break }
                         near = (10.*near).min(far);
                     }
+                    // **two whose ways agree as far in as they are read are ordered by where they stand**
+                    // (#931): beside a curve two surfaces touch along they run on side by side, no
+                    // way apart and off each other by less than the tolerance — a ball and the
+                    // cylinder of its radius about its centre, a hair along the axis from the circle
+                    // they touch in. Read from the edge, not each from its own foot by it, a step in
+                    // is where each surface is; only of exact surfaces, whose places are known past
+                    // the tolerance
+                    let lean = tol.pad()/near;
+                    if run.iter().all(|x| radii[x.2].is_some()) && run.windows(2).any(|w| wrapped(w[1].1-base)-wrapped(w[0].1-base) <= lean) {
+                        for x in run.iter_mut() {
+                            let f = &b[uses[e][x.2].face];
+                            if let Some(dx) = ways.iter().find(|w| w.0 == x.2).and_then(|w| w.1) {
+                                let q = sub(f.surface.point([x.5[0]+near*dx[0],x.5[1]+near*dx[1]]),m);
+                                let q = sub(q,scale(t,dot(q,t)));
+                                if norm(q) > 0. { x.1 = dot(q,b2).datan2(dot(q,b1)) }
+                            }
+                        }
+                        run.sort_by(|x,y| wrapped(x.1-base).total_cmp(&wrapped(y.1-base)).then(x.2.cmp(&y.2)));
+                    }
                     if super::debug() {
                         eprintln!("complex: edge {e} near {m:?} ties {:?}",run.iter().map(|x| (b[uses[e][x.2].face].surface.kind(),uses[e][x.2].face,
                             wrapped(x.0-base),wrapped(x.1-base),radii[x.2])).collect::<Vec<_>>());

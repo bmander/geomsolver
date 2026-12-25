@@ -14,7 +14,7 @@ pub(crate) mod cusp;
 use super::geom::{cone_written,Curve,Frame,Surface,V};
 use std::sync::Arc;
 use super::topo::{Brep,EdgeCurve,EdgeId,FaceId};
-use crate::util::space::{add,distance,dot,norm,scale};
+use crate::util::space::{add,cross,distance,dot,norm,scale};
 use std::fmt::Write;
 // a face's net and the fits of a loft, a tube and a family wall are the fit's (#1079), named here as
 // they always were
@@ -186,12 +186,30 @@ fn whose(c: &Curve) -> &'static str {
         _ => "a face family's" }
 }
 
-/// **`c` over `[t0, t1]` as the cubic through it**, fitted within `FIT` (a curve no entity of the
+/// The spline through `f` over `[0, 1]` and how far it misses: the cubic within `FIT`, and where
+/// none of `fit_curve`'s spans is (a helix of thirty turns and more), the quintic, which wants far
+/// fewer; the cubic again where neither is.
+fn smooth(f: &dyn Fn(f64) -> V) -> Option<(super::nurbs::BSpline,f64)> {
+    let cubic = super::nurbs::fit_curve(f,3,8,FIT)?;
+    if cubic.1 <= FIT { return Some(cubic) }
+    match super::nurbs::fit_curve(f,5,8,FIT) { Some(q) if q.1 <= FIT => Some(q),_ => Some(cubic) }
+}
+
+/// **`c` over `[t0, t1]` as the spline through it** (`smooth`), fitted within `FIT` (a curve no entity of the
 /// standard writes: a family's rail or rim, an affine image, a screwed sheet's cut, a turned
 /// contact's meridian), its knots the curve's own parameters, and how far it was measured off;
 /// refused naming `whose` it is.
-fn fitted(o: &mut Out,c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(usize,f64),KernelError> {
-    let (fit,miss) = match super::nurbs::fit_curve(&|f| c.point(t0+(t1-t0)*f),3,8,FIT) {
+fn fitted(o: &mut Out,c: &Curve,t: [f64;2],whose: &str) -> Result<(usize,f64),KernelError> {
+    let (fit,miss) = fitted_spline(c,t,whose)?;
+    let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
+    Ok((spline(o,fit.degree,&ids,&fit.knots,None),miss))
+}
+
+/// The spline `fitted` writes: `c` over `[t0, t1]` within `FIT`, its knots the curve's own
+/// parameters, and how far it was measured off; what any other file that has no entity for a curve
+/// (a DXF outline's) writes of it too. Refused naming `whose` it is.
+pub fn fitted_spline(c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(super::nurbs::BSpline,f64),KernelError> {
+    Ok(match smooth(&|f| c.point(t0+(t1-t0)*f)) {
         Some((mut fit,err)) if err <= FIT => { for k in &mut fit.knots { *k = t0+(t1-t0)**k; } (fit,err) }
         // (a curve that turns at its breaks — a family's rail at its stations' joints — fitted
         // stretch by stretch between them, the stretches joined in value)
@@ -200,9 +218,7 @@ fn fitted(o: &mut Out,c: &Curve,[t0,t1]: [f64;2],whose: &str) -> Result<(usize,f
             _ => return Err(KernelError::failed(format!("{whose} {} is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}",c.kind()))),
         },
         None => return Err(KernelError::failed(format!("{whose} {} could not be fitted (it is degenerate)",c.kind()))),
-    };
-    let ids: Vec<String> = fit.poles.iter().map(|&p| format!("#{}",o.point(p))).collect();
-    Ok((spline(o,fit.degree,&ids,&fit.knots,None),miss))
+    })
 }
 
 /// `c` over `[t0, t1]` as cubics fitted between its breaks (`Curve::breaks`), joined where they
@@ -742,6 +758,34 @@ fn derivable(b: &Brep,fi: usize,u: &super::topo::Coedge,span: [f64;2],tol: f64) 
     })
 }
 
+/// **Whether face `fi` comes to a fold of its sheet** (#1019): along one of its edges the sheet's two
+/// rates run together (a sine under `FOLDED` between them at one of `WALKED` points), or its normal
+/// turns about between two of them. There a foot is not fixed by its point — off the sheet by the
+/// file's uncertainty, a point has its foot some root of it away, on either leaf — and past the fold
+/// the net runs on back over the face, a second leaf beside its other edges: that this kernel's walk
+/// finds a use's own foot there (`derivable`) says nothing of another reader's, so each of the face's
+/// uses has its pcurve written.
+fn folded(b: &Brep,fi: usize) -> bool {
+    const WALKED: usize = 64;
+    const FOLDED: f64 = 1e-2;
+    let f = &b.faces()[fi];
+    let s = &f.surface;
+    if !matches!(s,Surface::BSpline(..) | Surface::Defined(..)) { return false }
+    f.loops.iter().flatten().any(|u| {
+        let e = &b.edges()[u.edge.index()];
+        if !matches!(e.curve,EdgeCurve::Curve(_)) { return false }
+        let feet = super::topo::Feet::new(&u.pcurve,e,s,b.vertices());
+        let mut last: Option<V> = None;
+        (0..=WALKED).any(|j| {
+            let (_,su,sv) = s.d1(feet.at(e.t[0]+(e.t[1]-e.t[0])*j as f64/WALKED as f64));
+            let (n,sides) = (cross(su,sv),norm(su)*norm(sv));
+            // (a rate of no length is a pole's, not a fold's)
+            if !(sides > 0.) { return false }
+            norm(n) < FOLDED*sides || last.replace(n).is_some_and(|m| dot(m,n) < 0.)
+        })
+    })
+}
+
 /// How far face `fi`'s parameters span, each way: its uses' pcurves' ends'.
 fn parameter_span(b: &Brep,fi: usize) -> [f64;2] {
     let f = &b.faces()[fi];
@@ -809,6 +853,16 @@ pub fn write(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<String,KernelError
 /// it here; and the lumps written (`lumps`), which a check of the file reads its faces by
 /// (`step_check::Solid::of_lumps`).
 pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),KernelError> {
+    write_coloured(b,name,None,tol,fit)
+}
+
+/// **`write_stating`, the solid in the colour `colour`** (#668) where it is given one, its sRGB
+/// components in 0..=1: styled as a coloured part of an assembly is (`write_assembly`), every lump
+/// of it. With none the file says nothing of a colour.
+pub fn write_coloured(b: &Brep,name: &str,colour: Option<[f64;3]>,tol: f64,fit: Fit) -> Result<(String,f64,Vec<Lump>),KernelError> {
+    if let Some(c) = colour.filter(|c| !c.iter().all(|x| (0. ..=1.).contains(x))) {
+        return Err(KernelError::failed(format!("the solid's colour {c:?} is not three numbers in 0..=1")))
+    }
     let name = name.replace('\'',"''");
     let mut o = begun(&name);
     let context = application(&mut o);
@@ -819,6 +873,7 @@ pub fn write_stating(b: &Brep,name: &str,tol: f64,fit: Fit) -> Result<(String,f6
     let origin = o.placement(&Frame::WORLD);
     let rep = o.add(format!("ADVANCED_BREP_SHAPE_REPRESENTATION('',({}),#{gctx})",items(origin,&solids)));
     o.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
+    if let Some(c) = colour { presented(&mut o,&solids.iter().map(|&s| (s,c)).collect::<Vec<_>>(),&gctx); }
     if !held.is_finite() { return Err(KernelError::failed("the solid's geometry is not finite: no uncertainty covers it")) }
     let stated = statement(tol,held);
     gctx.state(&mut o,stated);
@@ -940,10 +995,19 @@ pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<Strin
         o.add(format!("SHAPE_DEFINITION_REPRESENTATION(#{shape},#{rep})"));
         written[k] = (definition,rep,origin);
     }
-    // the colours, each one's style assignment written once (by its components' bits)
+    presented(&mut o,&coloured,&gctx);
+    if !held.is_finite() { return Err(KernelError::failed("a part's geometry is not finite: no uncertainty covers it")) }
+    gctx.state(&mut o,statement(tol,held));
+    Ok(ended(o))
+}
+
+/// The colours `coloured` gives solids, by their ids: each colour's style assignment written once
+/// (by its components' bits), a styled item a solid, and the presentation representation in the
+/// shapes' context `gctx` that lists them. Nothing where no solid is coloured.
+fn presented(o: &mut Out,coloured: &[(usize,[f64;3])],gctx: &Geometric) {
     let mut styles: std::collections::BTreeMap<[u64;3],usize> = Default::default();
     let mut styled: Vec<String> = Vec::new();
-    for (solid,c) in coloured {
+    for &(solid,c) in coloured {
         let style = *styles.entry(c.map(f64::to_bits)).or_insert_with(|| {
             let rgb = o.add(format!("COLOUR_RGB('',{},{},{})",real(c[0]),real(c[1]),real(c[2])));
             let fill = o.add(format!("FILL_AREA_STYLE_COLOUR('',#{rgb})"));
@@ -958,9 +1022,6 @@ pub fn write_assembly(a: &Assembly,name: &str,tol: f64,fit: Fit) -> Result<Strin
     if !styled.is_empty() {
         o.add(format!("MECHANICAL_DESIGN_GEOMETRIC_PRESENTATION_REPRESENTATION('',({}),#{gctx})",styled.join(",")));
     }
-    if !held.is_finite() { return Err(KernelError::failed("a part's geometry is not finite: no uncertainty covers it")) }
-    gctx.state(&mut o,statement(tol,held));
-    Ok(ended(o))
 }
 
 /// A shape representation's items: its axes, and its solids.
@@ -1136,12 +1197,15 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
         .filter(|(ei,_)| matches!(b.edges()[*ei].curve,EdgeCurve::Curve(_)))
         .flat_map(|(ei,us)| us.iter().map(move |&(fi,u)| (ei,fi,u))).collect();
     let spans: Vec<[f64;2]> = crate::util::par::indices(b.faces().len(),|fi| parameter_span(b,fi));
+    let folds: Vec<bool> = crate::util::par::indices(b.faces().len(),|fi| folded(b,fi));
+    // (and whether each edge's every use is one a reader reads off its curve alone, `derivable`: an
+    // edge one face needs its pcurve of is told in each of its faces, not half in space)
+    let told: Vec<bool> = crate::util::par::indices(b.edges().len(),|ei| seam_of(ei) || !matches!(b.edges()[ei].curve,EdgeCurve::Curve(_))
+        || uses_of[ei].iter().any(|&(fi,u)| folds[fi] || piecewise(u) || !derivable(b,fi,u,spans[fi],tol)));
     let read: Vec<(f64,bool,Option<PcurvePlan>)> = crate::util::par::map(&flat,|&(ei,fi,u)| {
         let gap = b.standing(FaceId::new(fi),u).max(b.edges()[ei].tol());
-        // (and one a reader would not read off the edge's curve alone, `derivable`)
-        let seam = seam_of(ei);
-        let derived = !seam && !piecewise(u) && derivable(b,fi,u,spans[fi],tol);
-        let planned = seam || !derived || matches!(u.pcurve,super::topo::Pcurve::Curve(_));
+        let derived = !told[ei];
+        let planned = !derived || matches!(u.pcurve,super::topo::Pcurve::Curve(_));
         (gap,derived,if planned { pcurve_plan(b,fi,u,tol,fit,nets[fi].as_ref(),gap) } else { None })
     });
     let mut read_of: Vec<Vec<(f64,bool,Option<PcurvePlan>)>> = (0..b.edges().len()).map(|_| Vec::new()).collect();
@@ -1170,7 +1234,7 @@ fn solid(o: &mut Out,b: &Brep,tol: f64,fit: Fit) -> Result<(Vec<usize>,f64,Vec<L
             }
             // a loft's rail: the cubic through it, fitted within `FIT`, its parameter the rail's
             Curve::Defined(d) if let Some(&crate::blend::Iso {blend: ref bl,u}) = d.of::<crate::blend::Iso>() => {
-                let (fit,err) = match super::nurbs::fit_curve(&|v| bl.d1([u,v]).0,3,8,FIT) {
+                let (fit,err) = match smooth(&|v| bl.d1([u,v]).0) {
                     Some((fit,err)) if err <= FIT => (fit,err),
                     Some((_,err)) => return Err(KernelError::failed(format!("a loft's rail is fitted no nearer than {err:.3e} mm, past the file's {FIT:e}"))),
                     None => return Err(KernelError::failed("a loft's rail could not be fitted (it is degenerate)")),

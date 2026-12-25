@@ -408,8 +408,8 @@ fn images(sk: &mut Sketch, res: &mut Resolver, map: &mut SourceMap, at: &mut Mir
                 EntKind::Point if image.contains_key(&e) => continue,
                 EntKind::Point => point(sk, at, &world, e.i()),
                 EntKind::Traced => {
-                    let of = sk.spline_traced.iter().find(|(_, &t)| t == e.idx).map(|(&s, _)| s);
-                    let s = sk.splines[of.expect("a spline in space") as usize].clone();
+                    let of = sk.spline_traced_as(e.i()).expect("a spline in space");
+                    let s = sk.splines[of].clone();
                     let ctrl: Option<Vec<usize>> = s.ctrl.iter()
                         .map(|&p| image.get(&EntRef::point(p as usize)).map(|q| q.i())).collect();
                     match ctrl.and_then(|c| sk.spline(&c)) {
