@@ -22,13 +22,14 @@ fn a_plane_is_its_axes_and_its_place() {
     let mut sk = Sketch::new();
     let (u, v) = (sk.axis([4.0, 3.0, 0.0], "u"), sk.axis([0.0, 0.0, 1.0], "v"));
     let before = sk.constraints.len();
-    assert_eq!(before, 2, "the axes' unit rows");
+    assert_eq!(before, 4, "the axes' unit and foot rows");
+    assert_eq!(sk.n_residuals(), 2, "the feet no rows while nothing places the axes");
     let p = sk.plane(u, v, [1.0, 2.0, 3.0], "front");
     let kinds: Vec<CKind> = sk.constraints[before..].iter().map(|c| c.kind).collect();
-    assert_eq!(kinds, [CKind::AxisFoot, CKind::PlaneAxis, CKind::AxisFoot, CKind::PlaneAxis],
-        "each axis placed, and the origin on it");
+    assert_eq!(kinds, [CKind::PlaneAxis, CKind::PlaneAxis], "the origin on each axis");
+    assert_eq!(sk.n_residuals(), 4 + 2 * 2, "and each placed: two units, two feet, two rows an origin");
     assert!(sk.constraints.iter().all(|c| c.is_intrinsic()));
-    assert!(sk.axes.iter().all(|r| r.placed));
+    assert!(sk.placed_axes().iter().all(|&p| p));
     let b = sk.basis(p);
     assert!(near(b.u[0], 0.8) && near(b.u[1], 0.6) && b.v == [0.0, 0.0, 1.0]);
     let o = sk.frames[p].origin as usize;

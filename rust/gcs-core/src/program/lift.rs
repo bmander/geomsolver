@@ -106,9 +106,16 @@ pub fn to_program(sk: &Sketch) -> Program {
         .collect();
     // a set's derivative row (§6.21) is one no flat statement spells: a flat program keeps the
     // contact and the set's rows at it, and says nothing of the tangency
-    let stated = sk.user_constraints().into_iter()
-        .filter(|c| c.along.is_none() && !c.kind.of_source());
-    for c in stated.chain(along.iter()) {
+    let stated: Vec<&Constraint> = sk.user_constraints().into_iter()
+        .filter(|c| c.along.is_none() && !c.kind.of_source()).collect();
+    // a contact whose place is bounded is one statement with its bound, `p coincident(t in (0,
+    // 1)) k`, which says both (#109)
+    let said = |i: usize| stated.get(i + 1).is_some_and(|b| b.kind.places()
+        && stated[i].kind.operator().is_some_and(|(w, _)| w == "coincident")
+        && !stated[i].kind.places() && stated[i].entities() == b.entities()
+        && stated[i].free.is_none());
+    let whole = (0..stated.len()).filter(|&i| !said(i)).map(|i| stated[i]);
+    for c in whole.chain(along.iter()) {
         p.push(StmtKind::Relation(renamed(lift_relation(sk, c), &names)));
     }
     // every held number is said, with what it is held at; a plane's origin is not, since the
@@ -137,17 +144,16 @@ pub fn to_program(sk: &Sketch) -> Program {
     p
 }
 
-/// `param beta: Angle hint(30)` for each unknown a dimension reads (`Sketch::free_vars`) and
-/// each place contacts share (`Sketch::shared`): an unknown is declared, never implied (§6.3).
+/// `param beta: Angle hint(30)` for each unknown the document names (`Sketch::free_vars`), a
+/// number a dimension reads or a place contacts share: an unknown is declared, never implied
+/// (§6.3).
 /// Then `param t: Angle over (0, 360)` for each parameter axis the sketch was declared with
 /// (`Sketch::parameters`, #391 S1).
 fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
     let free = sk.free_vars.iter().filter(|(_, &p)| !sk.params[p as usize].fixed).map(|(n, &p)| {
         (n, p, sk.free_dimensions.get(n).and_then(|&d| Ty::of_dim(d)).unwrap_or(Ty::Scalar))
     });
-    let shared = sk.shared.iter().map(|(n, s)| (n, s.param, Ty::Scalar));
-    free.chain(shared)
-        .map(|(name, p, ty)| {
+    free.map(|(name, p, ty)| {
             StmtKind::Param(ParamDecl {
                 name: Name::new(names.get(name).unwrap_or(name)),
                 text: String::new(),
@@ -160,7 +166,7 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
             })
         })
         .chain(sk.parameters.values().map(|r| StmtKind::Param(ParamDecl {
-            name: Name::new(r.name.clone()),
+            name: Name::new(names.get(&r.name).unwrap_or(&r.name)),
             text: String::new(),
             span: Span::default(),
             input: Some(Input {
@@ -181,26 +187,32 @@ fn unknowns(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
 /// (`p.steel`) under the name `declarable` gave it (`p_steel`).  A lifted program has no solids,
 /// so nothing is made of one.
 fn materials(sk: &Sketch, names: &BTreeMap<String, String>) -> Vec<StmtKind> {
+    use crate::model::{Criterion, FAILS};
     use crate::syntax::{GroupDecl, InstArg, InstVal};
     sk.materials.values().map(|m| {
         let name = names.get(&m.name).unwrap_or(&m.name);
-        let fields = m.props.iter().map(|(p, &v)| InstArg {
-            label: Some(Name::new(p.name())),
-            value: InstVal::Expr(p.source(v)),
+        let field = |label: &str, text: String| InstArg {
+            label: Some(Name::new(label)),
+            value: InstVal::Expr(text),
             span: Span::default(),
-        }).collect();
+        };
+        let mut fields: Vec<InstArg> =
+            m.props.iter().map(|(p, &v)| field(p.name(), p.source(v))).collect();
+        if m.fails != Criterion::default() {
+            fields.push(field(FAILS, m.fails.word().into()));
+        }
         let material = Some(Span::default());
         StmtKind::Group(GroupDecl { name: Name::new(name), fields, material })
     }).collect()
 }
 
-/// What a lifted program calls each unknown and each material whose name no program can declare
-/// — an instance's (`pc.half`, `#c3.u`, `p.steel`): every character a name cannot hold written
-/// `_` (`pc_half`), apart from every other's.  A name a program can declare keeps itself and is
-/// not in the map.
+/// What a lifted program calls each unknown, each running parameter and each material whose name
+/// no program can declare — an instance's (`pc.half`, `#c3.u`, `p.steel`): every character a name
+/// cannot hold written `_` (`pc_half`), apart from every other's.  A name a program can declare
+/// keeps itself and is not in the map.
 fn declarable(sk: &Sketch) -> BTreeMap<String, String> {
     let all: Vec<&String> =
-        sk.free_vars.keys().chain(sk.shared.keys()).chain(sk.materials.keys()).collect();
+        sk.free_vars.keys().chain(sk.parameters.keys()).chain(sk.materials.keys()).collect();
     let mut taken: BTreeSet<String> =
         all.iter().filter(|n| is_name(n)).map(|n| n.to_string()).collect();
     let mut out = BTreeMap::new();
@@ -447,10 +459,7 @@ pub(crate) fn holds_except(sk: &Sketch, e: EntRef, skip: &BTreeSet<u32>)
     if e.kind == EntKind::Point && sk.plane_of_origin(e.i()).is_some() {
         return Vec::new();
     }
-    // an axis's place is held while nothing reads it (`Sketch::place_axis`), which is no gauge of
-    // the document's: a place is stated held only once something reads it
     let own = sk.own_params(e);
-    let own = if e.kind == EntKind::Axis && !sk.axes[e.i()].placed { &own[..3] } else { &own[..] };
     // a frame's are what it has, a chart's place and a joint's numbers, each where it has one
     let frame = (e.kind == EntKind::Frame).then(|| sk.frame_members(e.i()));
     frame.as_deref().unwrap_or(e.kind.members())
@@ -542,6 +551,31 @@ pub(crate) fn lift_relation(sk: &Sketch, c: &Constraint) -> Relation {
     // a claim's block is kept by its index (#460), which the printer refuses rather than write
     // the block's statements loose, where they would restrict the drawing
     let witness = c.witness.map(crate::syntax::StmtId);
+    // a contact's place bounded is written as the contact over its interval (#645, #109)
+    if let (true, Some(b), Some(i)) = (c.kind.places(), c.bound, c.kind.dimension_slot()) {
+        let end = |a: Option<Arg>| (a.map_or(String::new(), |a| crate::syntax::sel_text(&a)),
+                                    Span::default());
+        let ops = args.iter().filter_map(|a| match a {
+            Some(Arg::Ref(r)) => Some(r.clone()),
+            _ => None,
+        }).collect();
+        let hi = b.hi.map(|h| end(lift_arg(sk, c.kind.dimension_kind(), &CArg::Num(h))));
+        // and a curve's place where it stands, as the contact's own statement says it
+        let place = c.kind.param_slots().first().and_then(|&(k, t)| Some(crate::syntax::OpArg::Slot {
+            key: crate::syntax::Name::new(t), arg: args[k].clone()? }));
+        let within = crate::syntax::OpArg::Within {
+            key: crate::syntax::Name::new("t"), cmp: b.cmp, lo: end(args[i].clone()), hi };
+        let form = crate::syntax::RelationForm::Written(crate::syntax::Written {
+            word: crate::syntax::Name::new("coincident"),
+            fixity: crate::constraints::Fixity::Infix,
+            ops,
+            args: std::iter::once(within).chain(place).collect(),
+            span: Span::default(),
+            rates: Vec::new(),
+            lowered: crate::syntax::Lowered::No,
+        });
+        return Relation { claim: c.claim, witness, ..Relation::of(form) };
+    }
     let mut rel = Relation { claim: c.claim, witness, ..built(c.kind, args) };
     // a bound is said as one (§9.6), its interval's high end in the document's units
     let form = &mut rel.form;
@@ -560,8 +594,8 @@ fn lift_arg(sk: &Sketch, kind: SpecKind, a: &CArg) -> Option<Arg> {
         // nobody drew — or as the name it is shared under (`t == s`): `Sketch::owned_arg`
         CArg::Param(i) => return lift_arg(sk, kind, &sk.owned_arg(*i)),
         CArg::Seed { value, pinned } => Arg::Seed { value: *value, pinned: *pinned },
-        CArg::Shared { name, seed } => {
-            Arg::Tie { name: name.clone(), seed: *seed, span: Span::default() }
+        CArg::Shared { name, seed, m, c } => {
+            Arg::Tie { name: name.clone(), seed: *seed, m: *m, c: *c, span: Span::default() }
         }
         // a dimension is written as it was written: `h = w / 2` and `3 1/8` each tell a reader
         // what 40 and 3.125 do not

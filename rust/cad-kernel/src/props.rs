@@ -1249,6 +1249,8 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // (the least ratio of each derivative's length to the other's on the boundary: a sheet's
         // row or column all but collapsed there, a pole in all but name)
         let mut thin = [f64::INFINITY;2];
+        // (the boundary's points beside a net's fold, each with its area factor)
+        let mut beside: Vec<(f64,Uv)> = Vec::new();
         // (each use's parameters at sixteenths of its span where `crossings` reads them, the
         // box their even ones, at eighths otherwise: the same parameters)
         let uvs: Vec<Vec<Vec<Uv>>> = f.loops.iter().map(|l| l.iter().map(|c| {
@@ -1263,13 +1265,37 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
                 if matches!(s,Surface::BSpline(..)) {
                     let (_,su,sv) = s.d1(q);
                     let (lu,lv) = (norm(su),norm(sv));
-                    if lu > 0. && lv > 0. { thin[0] = thin[0].min(lu/lv); thin[1] = thin[1].min(lv/lu); }
+                    if lu > 0. && lv > 0. {
+                        thin[0] = thin[0].min(lu/lv); thin[1] = thin[1].min(lv/lu);
+                        let a = norm(cross(su,sv))/(lu*lv);
+                        if a < super::geom::NEAR_FOLD { beside.push((a,q)); }
+                    }
                 }
             }
         }
         // (a swept sheet's face across its fold read by columns instead)
         if folds { if let Some(v) = by_columns(b,f,what,lo,hi) { return vec![vec![(v,0.)]] } }
-        // a polynomial net's `G` tabled from the face's middle `u` (`Prefix`); a rational net's `g`
+        // where `G` is gathered from: the face's middle, or on a net the line of its boundary's point
+        // nearest the net's fold, where one stands beside it. An edge standing `e` off the sheet is
+        // inverted there `e / κ` off along the fold's way (`κ` the area factor), its rate as ill, and
+        // `G`, nought on that line, weighs it by nothing: a function of the other parameter, which
+        // closes to nought round a loop (#880). Not on a swept sheet, whose own edges lie on it: its
+        // rule is of a set order, and from a line at the face's side it reads twice as far
+        beside.sort_by(|a,b| a.0.total_cmp(&b.0));
+        let from: Uv = std::array::from_fn(|k| beside.first().map_or((lo[k]+hi[k])/2.,|b| b.1[k]));
+        // a table's `G` is gathered from a line through every such point: `u` a function of `v`,
+        // straight between them and level past them, so what it takes off is a function of `v`
+        // alone still. A line through one of two folds a face reaches stands twice as far from the
+        // other. (The nearest a fold first, none within a sixteenth of the box of one taken)
+        let mut line: Vec<Uv> = Vec::new();
+        for &(_,q) in &beside { if line.iter().all(|p| (p[1]-q[1]).abs() >= (hi[1]-lo[1])/16.) { line.push(q) } }
+        line.sort_by(|p,q| p[1].total_cmp(&q[1]));
+        let level = |v: f64| match line.partition_point(|p| p[1] <= v) {
+            0 => line[0][0],
+            k if k == line.len() => line[k-1][0],
+            k => { let (p,q) = (line[k-1],line[k]); p[0]+(v-p[1])/(q[1]-p[1])*(q[0]-p[0]) }
+        };
+        // a polynomial net's `G` tabled from there (`Prefix`); a rational net's `g`
         // is a quotient, which no Gauss rule integrates exactly: it takes the stretch-by-stretch
         // rule a swept face does
         // a pole a loop passes through, where the uses arriving and leaving set out along different
@@ -1288,10 +1314,10 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         // a net's face read cell by cell (`by_cells`) — but a polynomial one's flux, which its table
         // reads exactly, and a face reaching a collapsed row, read along the parameter collapsed
         if let (Surface::BSpline(_,n) | Surface::Offset(_,n,_),None) = (s,collapsed) {
-            if !(matches!(s,Surface::BSpline(..)) && !n.is_rational() && matches!(what,What::Flux)) { return by_cells(b,f,what,n,(lo[0]+hi[0])/2.,&uvs) }
+            if !(matches!(s,Surface::BSpline(..)) && !n.is_rational() && matches!(what,What::Flux)) { return by_cells(b,f,what,n,from[0],&uvs) }
         }
         let mut prefix = match s {
-            Surface::BSpline(_,n) if !n.is_rational() && matches!(what,What::Flux) && collapsed != Some(1) => Some(Prefix::new(n,(lo[0]+hi[0])/2.)),
+            Surface::BSpline(_,n) if !n.is_rational() && matches!(what,What::Flux) && collapsed != Some(1) => Some(Prefix::new(n,from[0])),
             _ => None,
         };
         // a sheet carried between two straight edges (a polyhedral tool's edge swept, `Blend`): its
@@ -1311,13 +1337,14 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
         };
         let along = match collapsed { Some(k) if !ruled => k,_ => if ruled || prefix.is_some() { 0 } else if let Some(k) = fewer { k }
             else if !(hi[1]-lo[1] < hi[0]-lo[0]) { 0 } else { 1 } };
-        let base = if prefix.is_some() || !lo[along].is_finite() { 0. } else { (lo[along]+hi[along])/2. };
+        let base = if prefix.is_some() || !lo[along].is_finite() { 0. } else { from[along] };
         let periodic = [pu,pv][along].is_some();
         let closed = if prefix.is_some() || !what.plain() { None } else { Closed::new(s,what.area(),along,base) };
         // ∫ from the base, a stretch at a time between the surface's breaks along it
         let mut rows: Vec<Option<Row>> = Vec::new();
         let mut big_g = |u: f64,v: f64| {
-            if let Some(p) = prefix.as_mut() { return p.big_g(u,v) }
+            // (the table starts from a knot: read from the line by the difference)
+            if let Some(p) = prefix.as_mut() { return p.big_g(u,v)-if line.is_empty() { 0. } else { p.big_g(level(v),v) } }
             if let Some(g) = closed.as_ref().and_then(|c| c.at([u,v])) { return g }
             let x = [u,v][along];
             // (a polynomial net read along its iso curve there, `Iso`)

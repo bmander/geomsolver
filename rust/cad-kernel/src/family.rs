@@ -797,14 +797,15 @@ impl Sheet {
             let s = self.within(s);
             let j = self.stations.piece(s);
             let nodes = &self.nodes[6*j..6*j+6];
-            let [n,dn] = self.stations.weights(j,s).map(|w| {
-                let mut row: [f64;6] = std::array::from_fn(|k| w[0]*nodes[0][k]);
-                for i in 1..6 {
-                    let node = &nodes[i][..6];
-                    for k in 0..6 { row[k] += w[i]*node[k] }
+            let w = self.stations.weights(j,s);
+            let (mut n,mut dn) = ([0.;6],[0.;6]);
+            for (i,node) in nodes.iter().enumerate() {
+                let node = &node[..6];
+                for k in 0..6 {
+                    let (x,dx) = (w[0][i]*node[k],w[1][i]*node[k]);
+                    if i == 0 { n[k] = x; dn[k] = dx } else { n[k] += x; dn[k] += dx }
                 }
-                row
-            });
+            }
             let a = v3(&n,0);
             let d = sub(v3(&n,3),a);
             let da = v3(&dn,0);
@@ -974,7 +975,11 @@ impl Sheet {
     /// wall's domain: each step solves `(JᵀJ + μ diag JᵀJ) δ = −Jᵀe`, `J = [Sᵤ Sₛ]`, and is taken
     /// only where it comes nearer `p`, `μ` falling by three where it does and rising fourfold where
     /// it does not; a step leaving the domain is held at its bound and the other parameter stepped
-    /// alone along it (projected: the foot on a rim or a rail is that curve's nearest point). With
+    /// alone along it (projected: the foot on a rim or a rail is that curve's nearest point). A
+    /// parameter already at a bound it is pushed past stands there, and the other is stepped alone:
+    /// at a corner of the domain, where the two stepped together were each held, the step moved
+    /// nothing and the corner was taken for the foot, though the wall came nearer along a rim or a
+    /// rail from it — up to 2.5e-3 off a point lying on the hypoid gear's wall (#1041). With
     /// `μ` small it is Gauss–Newton, as quick where the wall is well read; it stops at a foot, the
     /// offset square to both rates to their rounding, or where a step taken moves the parameters by
     /// no more than their rounding.
@@ -983,7 +988,10 @@ impl Sheet {
     /// step from beside the foot ran along the direction the wall barely moves in, past a run's end,
     /// and was held on its rim — 1.4e-6 off a point of the fan's double curve lying on the wall, and
     /// 6.6e-7 off a vertex, both stepped together and clamped — and faces' loops broke.)
-    pub(crate) fn newton(&self,p: V,uv: Uv) -> Uv {
+    ///
+    /// (Public for the tests, which ask it from starts of their own.)
+    #[doc(hidden)]
+    pub fn newton(&self,p: V,uv: Uv) -> Uv {
         let [a,b] = self.span();
         let bound = |u: f64| if self.closed { u } else { u.clamp(0.,1.) };
         let mut uv = [bound(uv[0]),self.held(uv[1])];
@@ -995,10 +1003,13 @@ impl Sheet {
             if !(off > 0.) { break }
             let (a11,a12,a22) = (dot(su,su),dot(su,ss),dot(ss,ss));
             let (b1,b2) = (dot(su,e),dot(ss,e));
-            // (a foot already: `p`'s offset square to both rates, to their rounding — no step comes
-            // nearer, and each refused one is a reading of the wall)
+            // (each parameter at a bound the way nearer `p` leads out past: held there)
+            let at_u = !self.closed && ((uv[0] <= 0. && b1 >= 0.) || (uv[0] >= 1. && b1 <= 0.));
+            let at_s = !self.ring && ((uv[1] <= a && b2 >= 0.) || (uv[1] >= b && b2 <= 0.));
+            // (a foot already: `p`'s offset square to both rates, to their rounding, or to the one not
+            // held — no step comes nearer, and each refused one is a reading of the wall)
             let level = crate::util::fmath::HALF_READ*crate::util::fmath::HALF_READ*off;
-            if b1*b1 <= level*a11 && b2*b2 <= level*a22 { break }
+            if (at_u || b1*b1 <= level*a11) && (at_s || b2*b2 <= level*a22) { break }
             for _ in 0..24 {
                 let (h11,h22) = (a11*(1.+mu),a22*(1.+mu));
                 let det = h11*h22-a12*a12;
@@ -1008,8 +1019,10 @@ impl Sheet {
                 let (u_held,s_held) = (bound(u_free),self.held(s_free));
                 let next = match (u_held != u_free,s_held != s_free) {
                     // `s` held at its bound: `u` alone along the rim there
+                    _ if at_s => [bound(uv[0]-b1/h11),uv[1]],
                     (false,true) if h11 > 0. => [bound(uv[0]-b1/h11),s_held],
                     // `u` held at its bound: `s` alone along the rail there
+                    _ if at_u => [uv[0],self.held(uv[1]-b2/h22)],
                     (true,false) if h22 > 0. => [u_held,self.held(uv[1]-b2/h22)],
                     _ => [u_held,s_held],
                 };

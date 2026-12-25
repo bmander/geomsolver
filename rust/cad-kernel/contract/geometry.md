@@ -283,6 +283,18 @@ what is read, and what is enclosed is read from a point of its own — never a p
 distance from the origin. Three readings were, and a part built at the origin was refused, or built
 hundreds of times slower, a few of its own sizes from it.
 
+## A wall's foot is held at a bound only the way past it
+
+**Gate:** `family_nets::a_flat_walls_foot_is_found_from_every_start`.
+
+**A wall's foot is held at a bound only the way past it** (`family::Sheet::newton`, #1041): a
+parameter at a bound of the wall's domain is held there while nearer the point leads out past it, and
+the other is stepped alone; the search has settled when each parameter not held is square to the
+point's offset. Stepped together from a corner of the domain, both were held, the step moved nothing,
+and the corner was given for the foot — up to 2.5e-3 off a point lying on the hypoid gear's wall. A
+second asking of the same point used to start again from there and walk on; since a foot asked twice
+is answered once (`util::warm::found`), the first is the answer.
+
 ## Near is a part of what is searched: a foot is kept from the last within a thousandth of the patch's size
 
 **Gate:** `swept_closed::a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot`,
@@ -583,7 +595,8 @@ are refused. `coons::the_block_under_the_coons_patch_of_four_parabolas` is the g
 
 ## A B-spline curve's foot is the nearest of seventeen samples a knot span, refined by Newton
 
-**Gate:** `swept_speed::a_splines_foot_is_the_nearest_point_of_it`.
+**Gate:** `swept_speed::a_splines_foot_is_the_nearest_point_of_it`,
+`crease_corners::a_foot_beside_a_curves_corner_is_on_the_nearest_arm`.
 
 **A B-spline curve's foot** (`BSpline::nearest`) is the nearest of seventeen samples a knot span,
 read off the span's Bézier form, the spans nearest box first and none past the nearest sample found,
@@ -592,6 +605,12 @@ surface's distance and gradient at one point), the answer it would find again �
 them in another's hands finds its own and holds nothing (`util::kept::Held`). A spline swept or
 turned is inverted near a hint (a pcurve's) by Newton on its curve where that lands on the surface,
 and globally otherwise, as a sheet is.
+
+**Beside a corner the foot is sought down each arm** (`BSpline::beside_corners`): where a knot the
+curve turns at stands within a sample of the nearest one, the corner itself and the
+feet refined from either side of it are read, the nearest kept.  Refined from the corner alone it
+went down the arm the corner's rates are read on: a point `4e-4` off a vee's left arm had its foot
+on the right one, and a crossing of a plane there was never found (#1280).
 
 **A closed spline's foot held at one end is read again from the other, the nearer kept**
 (`BSpline::settled`), closed being its two ends one point, however it passes between them: a loop
@@ -1002,6 +1021,20 @@ read 1.2 off one of them from a foot along the run-on, the march of the two offs
 onto a second branch 1.4 away, and the round of 0.6 down the bow's crease rolled off its own meeting
 and was refused.
 
+
+## A foot on a sheet's continuation is a foot, or none is given
+
+**Gate:** `net_inverse::a_foot_on_a_sheets_continuation_is_one_or_none`.
+
+**A foot on a sheet's continuation is a foot, or none is given** (`geom::continued_foot`): Newton's
+method that spends its steps without settling gives a foot only where the point stands along the
+normal there, to the millionth of a radian `net_newton` reads by; else none, and the caller searches
+the sheet. Where it had stopped was given before. A ball's centre on the offset of #3DBenchy's well's
+wall, its deck at 9 mm, was sought from a foot at the wall's top and given one past the wall's bottom
+edge, 0.6023 off it and 0.6014 along the normal, within the `NEAR` a thread's last foot is believed
+by: the centre was moved 0.024 along the crease, and the spine fitted through it folded back on
+itself. The gate's wall bends into its floor, its offset past the bend's own radius and short of it,
+each point sought from every start up the wall.
 
 ## A sheet's distance at a crease is the point's from the crease, and a foot's search stops on it
 

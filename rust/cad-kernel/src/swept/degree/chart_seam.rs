@@ -330,7 +330,7 @@ mod tests {
                 tangent: [0.; 3],
             }
         };
-        let mut paths = [
+        let mut paths = vec![
             vec![sample(0.01), sample(0.002)],
             vec![sample(TAU - 0.01), sample(TAU - 0.002)],
         ];

@@ -241,11 +241,12 @@ unless a rule names another.
   - `mode(B, n)`: the frame's `n`th frequency, `√λₙ / 2π` of `eigen::lowest(K, M)`;
   - `buckling(B)`: the least factor on the loads, `eigen::buckling(K, K_G)`, `K_G` from each
     element's pull at its middle; none where nothing is pressed;
-  - `safety(B)`: the least yield over the greatest normal stress along the members `B` names,
+  - `safety(B)`: the least, over the members `B` names, of its material's factor at its greatest
+    tension and its greatest compression (its yield over the greater, but for `mohr`),
     `|N|/A + |My|/Sy + |Mz|/Sz` at the section's farthest fibres. Each is a quadratic along an
     element (its near end's actions less the spread load's, and the spread load), so the
-    greatest of their sizes is the greatest of the eight signed sums, each at an end or its
-    vertex (`stress`): exact. Euler–Bernoulli's: no shear, and the twist's is not read.
+    greatest of either side is the greatest of its four signed sums, each at an end or its
+    vertex (`stresses`): exact. Euler–Bernoulli's: no shear, and the twist's is not read.
 
   A requirement about no frame (a solid's) has no answer of this kind (`None`). **Every frame
   case of the corpus answers its reference** (`every_frame_case_answers_its_reference`): to 1e-9
@@ -281,9 +282,10 @@ unless a rule names another.
     from twisting) has no spelling, so such a beam is free to twist about its own line, and said
     so.
   - **A factor of safety leaves out the twist's shear**, and stress is read on Euler–Bernoulli's
-    terms (no shear stress). The failure criterion is still the open decision's.
-  - **NAFEMS FV2** (the pin-ended double cross) waits on its published values in hand, and on a
-    pin: every joint is rigid.
+    terms (no shear stress). Its failure criterion is the material's to state (decided, below).
+  - **Every joint between members is rigid**: a hinge between two members has no spelling. A pinned
+    end is a support, and has one (`pinned p`: its point held, its turns free), which is all NAFEMS
+    FV2 asks (below).
   - **No load at a moment**: a scenario's load is a force.
   - **What is worked out once is per read**: a frame is analysed once per scenario, its `K`
     assembled once, its modes solved once for the most any requirement asks, its buckling and
@@ -446,7 +448,9 @@ unless a rule names another.
   the curve. Then Ruppert: a triangle of the region whose circumradius passes `Criteria::ratio` of
   its shortest side (√2: every angle over 20.7°) or `Criteria::size` gets its circumcentre, unless
   that encroaches a segment, which is split instead; a small feature grades its neighbours to its
-  size. Past `Criteria::most` points it is refused (a corner too sharp for refinement to end), and
+  size, and away from a curved side a triangle's circumradius grows no faster than
+  `Criteria::grade` times its distance from each first piece, over the piece's length
+  (`a_ring_about_a_hole_is_as_fine_as_its_grade`). Past `Criteria::most` points it is refused (a corner too sharp for refinement to end), and
   so is a loop that does not close. Each element's middle nodes are a segment's curve point at its
   parameters' middle, else the chord's middle; every boundary node knows its side and parameter
   (`Mesh::on`), each side its segments in order (`Mesh::sides`). Parameters a side must be cut at,
@@ -693,12 +697,46 @@ unless a rule names another.
   `rho`. The material is read back into the document's units: `E`, `nu` (said where missing: a
   reading in three dimensions reads Poisson's ratio), `rho`, `yield`.
 
+- **A component of stress at a point** (#510, [0.296]; `Output::Stress`): `stress(p, along: d)` is
+  `d·σ·d` of the elements' stresses averaged at the nodes, a tension positive, in the plane
+  (`prisms::answer`, `Tri6::across` the stress across it) and in three dimensions
+  (`bodies::answer`). Four rules hold it.
+  - **It is read at the point's place**: a node's stresses where the point is one, and in a filled
+    body, whose nodes stand where the refinement put them, by the shape functions of the element
+    holding it (`Analysed::stress_at`, `Tet10::holds`), never the nearest node's.
+  - **It is refused on a sharp re-entrant edge alone** (`analysis::reentrant_at`), where `safety` is
+    refused wherever such an edge reaches what it names: off the edge the stress converges.
+  - **The layers of a stack are halved toward the point** (`HALVINGS`, twice), since a bending
+    stress is greatest at a cap and varies most there. LE10's plate reads −5.542 MPa in even
+    layers, −5.440 at one halving and −5.410 at two, against −5.38; halving every layer instead
+    costs every solid case. The size in the face hardly moves it. A row's mesh is graded as its
+    scenario's reading is, so the two agree.
+  - **It drives nothing**: `==` is judged. A row needs the averaged stress's gradient.
+
+  **Held to** (`a_stress_at_a_point_is_a_component_of_the_planes`, `…_of_the_solids`): a pulled
+  sheet and a pulled bar read `σ`, nothing across and `σ/2` at 45° to 1e-9, in plane strain `νσ`
+  across; a turned rod's inner point, no node of its mesh, within 1e-2; LE1's 92.7 MPa and LE10's
+  −5.38 MPa within 1%, and by CalculiX within 0.4%.
+
+- **An edge drawn off its prism's plane is itself** (#510, [0.296]; `Region::standing`,
+  `bodies::On::Edge`): an edge a scenario names, parallel to the plane the face is drawn in and off
+  it, is the nodes standing on it, the stack cut at its ordinate; one in that plane is the wall
+  swept from it. A spline or a curve so drawn is matched to a side by its places, there being no
+  identity to match by. A force along one is refused in words: its consistent load along an edge is
+  not written. A reading in the plane has no depth, and takes either for the side
+  (`an_edge_off_the_faces_plane_is_itself`; LE10's outer wall is held across its depth so, at its
+  middle line).
+
+- **A point named twice is one node** (`Region::mesh_sized`): two requirements of a point inside a
+  region are one place to the mesher, which refuses a second point where one stands.
+
 - **What a solid answers** (#510 S3; `bodies::answer`): `deflection` a node's move along `d` (or its
   length), a face's or the solid's worst; `compliance` `fᵀu`; ~~`mass` `ρ ΣV`~~ (the drawing's
   since [0.175]); `mode`
   `eigen::lowest(K, M)`; `buckling` the least factor `eigen::buckling(K, K_G)` reads, `K_G` of the
   stress the scenario's loads make; `safety` the yield over the greatest von Mises stress at the
-  nodes it names, each node's the average of its elements'. Each is worked out once and only where
+  nodes it names, each node's stresses the average of its elements'; `stress` a component of them at
+  a point (next). Each is worked out once and only where
   asked: a motion the supports leave free is named from them before anything is factored
   (`Filled::free`, `analysis::freedoms` over every held degree of freedom — a mesh of solid
   elements is one body, so a motion no element strains is rigid), and the static solve is made
@@ -727,7 +765,8 @@ unless a rule names another.
   `Read::estimated`). A scenario's readings — a frame's (`beams::read_at`), a region's
   (`prisms::read_at`), a solid's (`bodies::read_at`) — are made again twice as coarse, once and
   only where something is answered (`diagnose::analysis::scenario_read`: a frame at half its
-  `PIECES`, a region or a solid meshed at twice its elements' size and its curves' pieces' turn),
+  `PIECES`, a region or a solid meshed at twice its elements' size, its curves' pieces' turn and, in a
+  region, its grade away from them),
   and beside each value is the change from that reading: nothing where the two agree to rounding (`ROUNDING`, 1e-12 of the
   value: a straight solid's mass, a frame's joint under loads the cubic is exact for), none where
   the coarser has no value. Wherever the discretisation converges the coarser reading is at least
@@ -1047,7 +1086,8 @@ unless a rule names another.
     unknowns by name. **Dimensions are checked** (**E040**): a body's from its numbers (a bare
     number stands anywhere), its distances' (a length) and its density's; an integral's the body's
     times its measure's (a length cubed, or squared for a face); the two sides of one. Refused too
-    (**E040**): a set that is none of those, a distance not from the integral's point, an
+    (**E040**): a set that is none of those, a face drawn that is not claimed or not read off its
+    edges (below, `drawn`), a distance not from the integral's point, an
     integral inside a body, a measurement outside an integral, more than sixteen integrals and
     unknowns or twelve numbers read, and a claim reading an unknown nothing determines (a claim
     binds none).
@@ -1099,7 +1139,7 @@ unless a rule names another.
   its integrals read as its row reads them, whole or gauged, and its sides worked out; beside its
   left the error estimated, the change from the reading twice as coarse (nothing where the two
   agree to rounding). **A claim whose every integral is quadratic** in its point, over solids
-  built exactly or faces of them, **is read off their exact boundaries** instead (`measured::
+  built exactly, faces of them or faces drawn, **is read off their exact boundaries** instead (`measured::
   exactly`): each integral its coefficients (`interior::quadratic`) against the ten moments of
   the body's B-rep by volume or of the face's by area, about the body's box — each the flux of
   a field whose divergence the monomial is (`brep::props::moments`), or the face's area weighed by
@@ -1108,9 +1148,16 @@ unless a rule names another.
   filling took minutes. A stated equation is read as its row reads it, meshed. Held to by the
   log stood at its draft, its displacement, its centre of buoyancy's height and its waterplane's
   second moment each within a ten-billionth of its closed form
-  (`a_claim_over_an_exact_body_is_read_off_its_boundary`). Kept where its sides are equal, or on
+  (`a_claim_over_an_exact_body_is_read_off_its_boundary`). **A face drawn in a plane** (#312,
+  `Domain::drawn`) is read the same way and no other: its region as the kernel's own planar sheet
+  (`solid::cad::face_brep`, the profile a prism over it would be built from, holes and all), its
+  moments by area. No mesh of it is made, so it drives no row, and what cannot be read so — stated,
+  of a body past degree two, beside a beam's integral — is **E040** where it is written
+  (`a_drawn_face_is_measured_by_its_edges`, `what_a_drawn_face_cannot_be_asked_says_why`). Kept where its sides are equal, or on
   their side, within that error or a billionth of its size (`measured::keeps`, `Answer::size`: its sides' and each integral's
-  `∫ |f|` weighed by its side's rate in it). **What the report says**, stated and claimed alike,
+  `∫ |f|` weighed by its side's rate in it; off an exact boundary, its coefficients by the body's
+  measure, which bounds that — never the moments themselves, nought by symmetry and read to the
+  rounding of what cancelled: `a_box_barge_floats_at_its_draft`). **What the report says**, stated and claimed alike,
   in the order written and after the scenarios' answers, each equation its line, called by the
   word's use that stated it: `` mass(10kg) arm: 10 kg ± 0 kg == 10 kg: driven, held `` (a stated
   one's left its row's), `` mass(<= 1kg) web: 0.1134 kg ± 1.8e-10 kg <= 1 kg: claimed, kept ``, ``
@@ -1285,13 +1332,72 @@ unless a rule names another.
   **E106** until S4's optimiser. An edit removing what a scenario names never takes the scenario
   with it (`edit::remove::mentions`): the name left dangling is said (**E101**).
 
+- **Optimisation across scenarios is deferred** (#510 S4), by the owner's decision. **The
+  evidence**: S0–S3 cover sizing a dimension from one requirement. A deflection stated `== v`
+  drives a frame, a region read in its plane or a solid (`program::scenarios::drives`); every
+  drawing of the library that drives a dimension so does it from one scenario, and none states a
+  bound. What is missing is said, not hidden: a driving row in a second scenario is **E106**,
+  which says to state it a claim, and a bound is judged on the solved drawing and compiles
+  nothing. **What S4 would need**:
+  - **An optimiser that takes inequalities**, an augmented Lagrangian or SQP, as a
+    `newton::TrustRegion` and not a second loop. The loop minimises a sum of squares, and
+    `restrict_step` only keeps a step inside a known domain: neither says which bounds are active.
+  - **An objective in the language**: `minimizes` (§9.10) is of a free curve alone, and nothing
+    states that a body's mass is least.
+  - **Every scenario's outputs as rows**, with their gradients. A deflection has both; a safety
+    is a maximum and needs aggregating first, and modes, buckling and compliance drive nothing.
+  - **Words for the answer**: which scenario's requirement governs, and what the ledger counts
+    where a bound is slack and a number is left to the objective.
+
+- **The epic's last open decisions, decided** (#510), by the owner.
+  - **A failure criterion is a property of the material**, not an argument to `safety`: how a
+    material fails is the material's. Built in [0.297] ("How a material fails", below).
+  - **A load in a moving drawing**, at an instant of its motion or the worst over an interval, is
+    deferred until a real design needs it. A scenario is read over the solved drawing as it stands.
+  - **A component of stress at a point is a requirement's output**, `stress(p, along: d)`, built
+    with NAFEMS LE10 its gate ("A component of stress at a point", above). Any other new word
+    waits.
+  - **The scenario chosen in the page is view state**: it is written neither in the model nor in
+    `.svd`, where the epic first put it ([app.md](app.md), "The scenario chooser").
+
 - **A material is a model value** (#510 P3, §6.9 [0.165]): `model::Material`, a name and the
-  properties stated of it (`model::Property`: `E`, `nu`, `rho`, `yield`).  `Sketch::materials`
+  properties stated of it (`model::Property`: `E`, `nu`, `rho`, `yield`, `tension`, `compression`).
+  `Sketch::materials`
   holds the document's materials by absolute name (`steel`, `p.al` inside an instance), and
   `SolidE::material` names the one a solid is made of, `model::Beam::material` a beam's (S0).
   A frame's analysis reads a beam's (S0, below); nothing reads a solid's yet.  The solve, the
   diagnosis and every evaluated solid are unchanged by a material.  `tests/materials.rs` is
   the gate.
+- **How a material fails** (#510, [0.297], §6.9; `model::Criterion`, `Material::fails`): `vonmises`
+  where the document does not say, `tresca`, or `mohr`. `Criterion::strengths` reads the strengths a
+  criterion needs and `Strength::factor` is the factor of safety at a stress `(σx, σy, σz, τyz, τxz,
+  τxy)`: the one place a criterion is written, which the three readers' `safety` takes the least of
+  over the nodes or the fibres it names. Rules:
+  - **`fails:` is a word, not a member**: `flatten::values::group_members` leaves it out of a
+    material's values, so it names nothing in scope and is no number to read.
+  - **A strength not stated is no answer** (`beams::strength_of`), named beside the criterion where
+    the material writes one.
+  - **A plane reading's principal stresses are the solid's** (`Tri6::whole`): the stress across the
+    plane is one of the three, nothing in plane stress.
+  - **A frame's member is judged at its fibres**, the greatest tension and the greatest compression
+    apart (`beams::stresses`), since `mohr` reads each by its own strength.
+  - **The JSON and the report say it only where it is not von Mises'**, so a document that does not
+    write it is unchanged.
+
+  **Held to** closed forms: a stress and the same stress turned, one way, in pure shear and pressed
+  alike from every side (`each_criterion_is_its_closed_form`); a bar, a sheet and a frame's member
+  pulled, pushed and sheared or bent (`a_bars_safety_is_its_materials_criterion`,
+  `a_sheets_safety_…`, `beams::what_has_no_answer_says_why`). **And to CalculiX** within 1%
+  (`calculix_agrees_with_every_criterion`, `make test-ccx`): a bar and Kirsch's plate pulled and
+  pushed, and Lamé's cylinder, by each word. Pushed, Kirsch's plate fails by `mohr` at the hole's
+  pole, where the stress is a third of the peak.
+- **An estimate is honest only where the coarser mesh is coarser where the error is made**
+  (`prisms::GRADE`, 1/4, times what a mesh is coarser by). Held to its angles alone, the ring of
+  elements about Kirsch's hole was half its radius across at every size, so that plate, pushed, read
+  4.06 ± 0.02 by `mohr` where it converges to 3.97, and the stress at the pole 49.2 ± 0.3 MPa
+  where it converges to 50.4. Graded, they are 3.973 ± 0.034 and 50.34 ± 0.43
+  (`a_concentrations_estimate_covers_its_error`), for half as many elements again.
+
 - **A material is held in SI** (`Units::to_si`): pascals, and kilograms per cubic metre.  The
   same text states the same material in any document unit, inch or millimetre
   (`a_material_is_the_same_in_any_unit`).  The stored value is the value worked out
@@ -1313,7 +1419,7 @@ unless a rule names another.
 
   **A bare number is refused, not read in the document's unit.**  In a millimetre document the
   unit of pressure is a kilogram per millimetre-second², which no one means by `200000`.
-  `Property::admits` holds the ranges: `E`, `rho` and `yield` are positive, and `nu` lies in
+  `Property::admits` holds the ranges: `E`, `rho` and the strengths are positive, and `nu` lies in
   (-1, 0.5).  The JSON reader holds the same ranges.
 - **`of` names a material** (`syntax::Decl::material`, a trailer of `solid(…)`, reserved like
   `in`).  The flattener resolves it and judges it in `flatten::resolve::rewrite`, where it
@@ -1331,7 +1437,7 @@ unless a rule names another.
   solid into a body, the body keeps the material and the sweep moved to its stock carries none.
   A body's layers below its top carry none either.
 - **A material is document state.**  `io::to_json` writes `materials`, but only when there is
-  one: `[{name, E?, nu?, rho?, yield?}]` in SI.  `io::from_json` reads it back through
+  one: `[{name, E?, nu?, rho?, yield?, tension?, compression?, fails?}]` in SI.  `io::from_json` reads it back through
   `io::material_from_json`, which refuses a property no material has and a value no property
   takes.  The JSON holds no solids, so a solid's `of` is the source's to carry.  A rebuild
   (`graft`) copies the materials, and a paste brings those the document lacks.  `to_program`
@@ -1607,8 +1713,8 @@ unless a rule names another.
   On a smooth domain every cell meets radius–edge 2 and a 12° dihedral
   (`a_ball_is_filled_with_fair_cells_and_curved_elements_on_its_sphere`, the torus, the
   ellipsoid). With features, every cell left bad has a protecting ball's centre for a corner
-  (`Volume::protected`; the cube, 19 of 2,639 cells, least dihedral 7.8°; the cylinder, 5 of
-  3,624).
+  (`Volume::protected`; the cube, 8 of 2,639 cells, least dihedral 12.0°; the cylinder, 3 of
+  3,624, 12.1°).
 
 - **A sliver lying on the boundary is peeled** (#510; `refine/volume.rs`'s `peel`,
   `VolumeReport::peeled`). A cell two or three of whose faces are restricted facets has every
@@ -1625,6 +1731,21 @@ unless a rule names another.
   is. Peeled, the rod's least dihedral is 3.9° at that size (1.9° at its reading's, where it was
   0.8°), its six peeled cells 6e-5 of its volume, and CG agrees with the factor to 2e-11
   (`a_sliver_on_the_boundary_is_peeled`).
+
+- **A flat cell with a corner inside is settled by moving it** (#510; `refine/volume.rs`'s
+  `settle`, `VolumeReport::moved`). A cell left for a protecting ball may be flat and have a corner
+  off the boundary, which no peel can take. Its corners inside are tried in turn, each moved to
+  where the worst of the cells about it is least bad by `Cells::badness`, the criteria refinement
+  reads, and the best move is kept. No cell may turn over, none that meets the criteria may stop
+  meeting them (so every cell left bad is still beside a ball), and no vertex of the boundary moves,
+  so the surface is the refinement's. The worst cell goes first, for at most `PASSES` passes. It
+  betters the worst and does not promise the criteria: a cell all of whose corners are on the
+  boundary is not reached. A cube's least dihedral is 12° where it was 7.8° and 5.0°
+  (`a_flat_cell_beside_a_feature_is_settled_by_its_corner_inside`). One such cell set CG's count:
+  the library's rod (`sized_conrod`) driven to sag 0.285mm and 0.30mm held one of 0.12° and one of
+  0.53°, the slowest modes of the preconditioned stiffness stood on their corners, and CG took 70
+  and 51 iterations where at 0.27, 0.28, 0.29 and 0.295mm it took 35 to 37. Settled, the least is
+  12° at all six and CG takes 35 to 38.
 
 - **The quadratic element is TET10, its nodes numbered as CalculiX numbers them**
   (`tetra::Tet10`, `EDGES`). The corners come first, then the edges 0–1, 1–2, 2–0, 0–3, 1–3,
@@ -1734,7 +1855,10 @@ unless a rule names another.
     It drops a point held across the thickness (the solid reading's), refuses any other hold
     across it, and refuses a solid whose caps are not square to y (`swept_across_y`).
   - A deflection at a point is interpolated by the shape functions of the element that holds
-    it. A factor of safety is the yield over the greatest nodal von Mises stress. A mode and a
+    it. A factor of safety is the material's criterion's at the nodes (`factor`), its principal
+    stresses by the characteristic cubic and not the core's rotations. A plane deck's stresses are
+    read with nothing across (`flatten`): CalculiX thickens a plane element into a solid one and
+    leaves a stress across it at a node, 1.5% of the peak beside Kirsch's hole at any mesh. A mode and a
     buckling factor are read from the `.dat`. A mass is the B-rep's volume times the density.
 
   The cases are independent and run side by side, one thread and one directory each. Every
@@ -1756,10 +1880,14 @@ unless a rule names another.
   - **The frame cases** are S0's (above): the cantilever, Euler's column and a beam built in at
     both ends, as frames (`cantilever_frame.sv`, `column_frame.sv`, `clamped_frame.sv`), read
     `Reading::Frame` off the beam's line, section and material. CalculiX reads no frame: a
-    frame's answers are the core's own, held to the closed forms (`tests/beams.rs`). NAFEMS FV2
-    waits.
-  - **NAFEMS LE10's target** is a component of stress at a point, which no output word reads
-    (an open decision of the requirement words).
+    frame's answers are the core's own, held to the closed forms (`tests/beams.rs`).
+  - **NAFEMS FV2** (`nafems_fv2.sv`, the pin-ended double cross in its plane) is drawn with no form
+    of its own: its ends are `pinned`, and each arm's line `pinned … along: std.y`, so nothing moves
+    across the front. Its sixteen published frequencies are beams' closed forms, no arm stretching
+    (`closed::FV2`); the claims bracket them within 1%. A frame's arms stretch, and where the middle
+    moves (modes 2, 3, 10 and 11) its frequency is 0.2% and 0.6% lower: the core is held to that
+    exact frame (`closed::double_cross`) within the cubic's own error, both rings of seven whole
+    (`beams::the_double_cross_answers_its_frames_own_frequencies`).
   - **NAFEMS FV52's supports** are published two ways, the lower edges or the middle plane's.
     The case waits for the publication in hand, and `plate_modes.sv` is the same physics with
     supports under which the answer is exact.

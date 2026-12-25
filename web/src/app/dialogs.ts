@@ -7,6 +7,7 @@ import { unbuilt } from '../core/mesh.js';
 import * as remote from './remote.js';
 import { drawingObjects } from '../core/drawing.js';
 import { published } from './published.js';
+import { importedJson, openedFile } from './files.js';
 import { githubPath, githubProject, parseGithub } from './github.js';
 import { loaded, loading, painted } from './loading.js';
 import { held, openProject, openSide } from './program.js';
@@ -36,8 +37,10 @@ export function about(): Promise<void> {
 
 /** Say what a clipboard command did.  Nothing to copy and nothing to paste are both ordinary
  *  outcomes, not failures, so they say so rather than going quiet. */
-export function report(n: number, did: string): void {
-  toast(n ? `${did} ${n} ${n === 1 ? 'entity' : 'entities'}`
+export function report(n: number, did: string, left = 0): void {
+  if (n < 0) return;            // refused, and said why where it was
+  const but = left ? `, not ${left} curve${left === 1 ? '' : 's'} no component traces` : '';
+  toast(n ? `${did} ${n} ${n === 1 ? 'entity' : 'entities'}${but}`
           : did === 'pasted' ? 'nothing on the clipboard' : 'select something first');
 }
 
@@ -412,13 +415,21 @@ export async function showDiagnosis(): Promise<void> {
   await showReport('Diagnosis', lines.join('\n'));
 }
 
+/** File ▸ Open: a model's source, made the document. */
 export async function doOpen(): Promise<void> {
-  const text = await openFile();
-  if (!text) return;
+  const text = await openFile('.sv');
+  if (text === null) return;
+  if (openedFile(view, text)) toast('loaded');
+}
+
+/** File ▸ Import sketch: a drawing saved as JSON, before Save wrote the source (#6). */
+export async function doImport(): Promise<void> {
+  const text = await openFile('.json');
+  if (text === null) return;
   try {
-    view.setSketch(io.loads(text));
-    toast('loaded');
+    importedJson(view, text);
+    toast('imported');
   } catch (err) {
-    toast(`could not load: ${(err as Error).message}`);
+    toast(`could not import: ${(err as Error).message}`);
   }
 }

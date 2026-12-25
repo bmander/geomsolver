@@ -89,6 +89,56 @@ fn a_rounded_rectangle_is_written_as_its_corners() {
     assert!((v - 5.0 * area).abs() <= 1e-6 * v, "{v} against {}", 5.0 * area);
 }
 
+/// The text a commit of `src`'s solve leaves, and the drawing it reads as.
+fn committed(src: &str) -> (Sketch, String, Sketch) {
+    let e = build(src);
+    let sk = solved(&e);
+    let text = gcs_core::edit::commit_seeds(&e, &sk, &e.program).text;
+    let again = solved(&build(&text));
+    (sk, text, again)
+}
+
+/// **A solve written back leaves a rounded corner's name** (#576): a side ends where the round
+/// touches it, which the round seeds from the corner, so there is no pose of it to record — and
+/// the names in the side's list are the corners'.  They were written over with the points the
+/// rounds touch, so opening a drawing in the page cut its outline from the points it was drawn on,
+/// and its solid was refused as another drawing's (`rounds/casting.sv`).
+#[test]
+fn a_solve_written_back_keeps_the_corners_named() {
+    let (_, text, _) = committed(RECT);
+    assert_eq!(text, RECT);
+    let casting = include_str!("../../examples/rounds/casting.sv");
+    let (_, text, _) = committed(casting);
+    assert_eq!(text, casting);
+}
+
+/// The other end of a side only one of whose ends is a rounded corner is recorded, beside the
+/// corner's name; and a corner the other side names is left to the round.
+#[test]
+fn a_side_rounded_at_one_end_records_the_other_beside_its_corner() {
+    let src = "\
+use std
+in std.front {
+b := point
+fix((40, 0)) b
+(l := line(p2: b)) -> (k := round(r: 5)) (m := line)
+horizontal l
+vertical m
+length(40) l
+length(20) m
+}
+";
+    let (sk, text, again) = committed(src);
+    let l = text.lines().find(|l| l.starts_with("(l :=")).unwrap();
+    assert!(l.contains("b)"), "the corner is still named: {text}");
+    assert_eq!(text.matches("hint(").count(), 2, "each side's free end is recorded: {text}");
+    for (a, b) in [(0, 0), (1, 1)] {
+        for (p, q) in [(sk.lines[a].p1, again.lines[b].p1), (sk.lines[a].p2, again.lines[b].p2)] {
+            assert!(near(at(&sk, p), at(&again, q)), "{:?} {:?}\n{text}", at(&sk, p), at(&again, q));
+        }
+    }
+}
+
 #[test]
 fn every_round_states_its_arc_its_tangencies_and_its_corner() {
     let e = build(RECT);

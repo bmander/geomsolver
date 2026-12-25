@@ -52,9 +52,12 @@ export function onContextMenu(hit: Hit | null, at: [number, number]): void {
   closeChooser();
   const items: Item[] = [];
   const whole: Hit | null = hit?.kind === 'solid' ? { kind: 'solid', pick: bodyOf(hit.pick) } : hit;
-  const target = !whole ? null : whole.kind === 'entity' ? whole.ent : whole.pick.index;
+  // a set stands in no row of the outline: what it has is where it is written
+  const target = !whole || whole.kind === 'set' ? null
+    : whole.kind === 'entity' ? whole.ent : whole.pick.index;
   const made = target === null ? null : rowOf(view, target);
-  const span = made?.span;
+  const use = whole?.kind === 'set' ? view.setUses()[whole.pick.of] : null;
+  const span = made?.span ?? use?.made ?? use?.at;
   if (span) {
     items.push({ cells: [['verb', 'Show definition']], hit: whole, take: () => toSource(span) });
   }
@@ -82,14 +85,17 @@ export function onContextMenu(hit: Hit | null, at: [number, number]): void {
     items.push({ cells: [['verb', 'Show all'], ['note', '⇧I']], hit: null,
                  take: () => view.showAll() });
   }
-  if (whole && !row) view.onStatus(`${hitName(view.doc, whole).name} cannot be hidden`);
+  if (whole && whole.kind !== 'set' && !row) {
+    view.onStatus(`${hitName(view.doc, whole).name} cannot be hidden`);
+  }
   if (!items.length) return;
   const named = whole && hitName(view.doc, whole);
   openList(named ? `${named.kind} ${named.name}` : null, items, at);
 }
 
 /** **Constrain to plane** on a plane or a face of an object — every point drawn after held to it
- *  (`SketchView.holdTo`) — and, while the drawing is held to one, the row that lets it go. */
+ *  (`SketchView.holdTo`) — **Point here** on a face, a point put where the click met it and held
+ *  to it (`SketchView.pointOnFace`, #373) — and, while the drawing is held to one, the row that lets it go. */
 function holding(hit: Hit | null): Item[] {
   const held = view.heldTo;
   const plane = hit?.kind === 'entity' && hit.ent instanceof Plane && hit.ent.planar ? hit.ent : null;
@@ -102,6 +108,10 @@ function holding(hit: Hit | null): Item[] {
   } else if (face) {
     items.push({ cells: [['verb', 'Constrain to plane'], ['name', face.face]], hit,
                  take: () => view.holdToFace(face) });
+  }
+  if (face?.at) {
+    items.push({ cells: [['verb', 'Point here'], ['name', face.face]], hit,
+                 take: () => view.pointOnFace(face) });
   }
   if (held) {
     items.push({ cells: [['verb', 'Stop constraining to plane'], ['name', held]], hit: null,

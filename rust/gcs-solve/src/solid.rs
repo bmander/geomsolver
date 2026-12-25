@@ -68,7 +68,7 @@ pub(crate) mod profile;
 mod primitive;
 pub(crate) mod document;
 mod reads;
-pub use profile::{FacePoly,face_poly,arcs_turned_in,face_fault,FaceFault};
+pub use profile::{FacePoly,face_poly,face_reach,material_side,arcs_turned_in,face_fault,FaceFault};
 pub use profile::{ring_area, ring_centroid};
 pub use section::inside_ring;
 use profile::loop_poly;
@@ -77,6 +77,7 @@ pub(crate) use primitive::area_vector;
 use primitive::{facet_normal,finish};
 pub use document::resolve;
 pub use reads::{reads,same_reads,Memo,MemoKey,ShapeKey};
+pub(crate) use reads::Rigidly;
 mod static_boundary;
 pub use static_boundary::{static_solid,indexed,indexed_faces,primitive_triangles,StaticSolid,static_solid_at_unit};
 pub use document::{applied_to,built_on,evaluation_operands,region_unknowns,operand_paths,past_step,reaches,
@@ -519,9 +520,17 @@ pub(crate) fn has_sweep(sk: &Sketch, si: usize) -> bool {
     let _holding = sk.caches.held.open();
     // asked before every evaluation of the solid, a remembered one too (`Sketch::evaluated_solid`'s
     // slot), and it reads every operand's route: a body rounded all over is a region for each
-    // edge and corner, each reading the body's stratum.  Remembered against what the solid reads
-    sk.caches.swept.get_or(si, MemoKey::of(sk, si),
-        || validate_at(sk, si, REPORT_UNIT).map(|ops| sweeps_among(sk, &ops)).unwrap_or(false))
+    // edge and corner, each reading the body's stratum.  Remembered against what the solid reads,
+    // and what it was found to be wherever it stood, where it has only moved since (#1371)
+    sk.caches.swept.get_or(si, MemoKey::of(sk, si), || {
+        let key = ShapeKey::of(sk, si);
+        if let Some((_, was)) = sk.caches.swept_moved.get(si, &key) {
+            return was;
+        }
+        let swept = validate_at(sk, si, REPORT_UNIT).map(|ops| sweeps_among(sk, &ops)).unwrap_or(false);
+        sk.caches.swept_moved.put(si, key, swept);
+        swept
+    })
 }
 
 /// Whether a continuous motion sweep no ball's tube builds (`canal::is_canal`), or a region no

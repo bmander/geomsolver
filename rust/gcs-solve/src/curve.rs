@@ -480,9 +480,15 @@ pub fn distance_to(sk: &Sketch, i: usize, x: f64, y: f64) -> f64 {
 /// one of them *is* constrained, the next solve honours that instead, which is a stronger thing
 /// than "keep the shape" and the user said it first.
 ///
-/// Returns the new control Point, or `None` if `t` is not a place a knot can go.
+/// Returns the new control Point, or `None` if `t` is not a place a knot can go, or a profile is cut
+/// by the spline (#70): its columns are the control points it was built over, so its document is
+/// what the point is added in.
 pub fn insert_control(sk: &mut Sketch, i: usize, t: f64) -> Option<usize> {
-    if !t.is_finite() {
+    let cuts = |cv: &crate::model::CurveE| {
+        matches!(sk.curve_defs[cv.def as usize].body, crate::model::CurveBody::Envelope(_))
+            && cv.args.contains(&EntRef::new(EntKind::Spline, i))
+    };
+    if !t.is_finite() || sk.curves.iter().any(cuts) {
         return None;
     }
     let (t0, t1) = domain(sk, i);
@@ -597,26 +603,35 @@ pub fn clamp_contacts(sk: &mut Sketch) -> Vec<u32> {
             }
             _ => continue,
         };
-        if sk.params[t as usize].fixed {
+        // a place tied to an unknown is where the unknown puts it, so it is the unknown that is
+        // brought back or held (#75)
+        let (of, m, plus) = sk.tied_to(t);
+        if sk.params[of as usize].fixed {
             continue;   // pinned: somebody said where along, and the solver is not to argue
         }
         let v = sk.params[t as usize].value;
         // a closed curve has a seam and no end: a contact past it is the same point a turn
         // round, moved back onto the interval and left free
         if e.kind == EntKind::Curve && v.is_finite() && (v < t0 || v > t1) && sk.curve_closed(e.i()) {
+            if of != t {
+                continue;   // a turn round it is the same point: the tie keeps it where it is
+            }
             sk.params[t as usize].value = t0 + (v - t0).rem_euclid(t1 - t0);
             continue;
         }
         let c = if v.is_finite() { v.clamp(t0, t1) } else { 0.5 * (t0 + t1) };
         if c != v {
-            sk.params[t as usize].value = c;
+            sk.params[of as usize].value = if of == t { c } else { (c - plus) / m };
+            if of != t {
+                sk.settle_turns();
+            }
             // held for the retry only when it was *materially* off the end.  A contact that
             // belongs at an endpoint — a flank's roll at the root circle — lands a rounding
             // error past it, and pinning that would recompile the system for nothing: a
             // recompile forgets every remembered trace pose, and a traced gear re-walking a
             // hundred marches from home did not come back to the same drawing.
             if (c - v).abs() > 1e-9 * (t1 - t0).abs().max(1e-300) {
-                moved.push(t);
+                moved.push(of);
             }
         }
     }

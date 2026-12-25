@@ -202,6 +202,32 @@ impl RevolvedSurface {
     }
 }
 
+impl RevolvedSurface {
+    /// The second partials `(Suu, Suv, Svv)` at `(u, v)`, `s` the point there (`at`): the meridian's
+    /// own, turned, and round the turn the axis's cross products.
+    pub(crate) fn second(&self,u: f64,v: f64,s: &SurfacePoint) -> Option<(V,V,V)> {
+        let dd = match &self.meridian {
+            Meridian::Line {..} => [0.;3],
+            Meridian::Round {a,b,sweep,..} => {
+                let (sn,cs) = (u*sweep).dsin_cos();
+                scale(add(scale(*a,cs),scale(*b,sn)),-sweep*sweep)
+            }
+            // the quotient rule over N = Σ kᵢ pᵢ and D = Σ kᵢ (`profile_bounds`):
+            // C″ = (N″ − 2 C′ D′ − C D″)/D
+            Meridian::Conic {a,m,b,w} => {
+                let (c,d) = crate::planar::conic_at([*a,*m,*b],*w,u);
+                let s = 1.-u;
+                let (k,dk,ddk) = (s*s+2.*w*u*s+u*u,-2.*s+2.*w*(1.-2.*u)+2.*u,4.-4.*w);
+                std::array::from_fn(|i| (2.*a[i]-4.*w*m[i]+2.*b[i]-2.*d[i]*dk-c[i]*ddk)/k)
+            }
+        };
+        let a = crate::trajectory::normalized(self.axis)?;
+        let (sn,cs) = (v*self.sweep).dsin_cos();
+        let suu = add(add(scale(dd,cs),scale(cross(a,dd),sn)),scale(a,dot(a,dd)*(1.-cs)));
+        Some((suu,scale(cross(a,s.du),self.sweep),scale(cross(a,s.dv),self.sweep)))
+    }
+}
+
 /// One isolated root of the contact equation. Branch labels are the two analytic
 /// roots, not a sort by wrapped v; that sorting would exchange sheets at a seam.
 #[derive(Clone,Copy,Debug)]
@@ -275,7 +301,7 @@ impl RevolvedSurface {
         Ok(RingFrame {center:add(self.origin,scale(self.axis,axial)),radius,radial:scale(radial,1./radius),axis:self.axis})
     }
 
-    fn full(&self) -> Self { Self {v_domain:[0.,1.],..self.clone()} }
+    pub(crate) fn full(&self) -> Self { Self {v_domain:[0.,1.],..self.clone()} }
     /// The revolution's unit axis direction.
     pub fn axis_direction(&self) -> [f64;3] { self.axis }
 

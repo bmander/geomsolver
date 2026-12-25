@@ -1,19 +1,19 @@
 //! **An equation of integrals the drawing states** (§6.25, #953): `integral(density(p) over p in
 //! boat) == M`, `claim integral(1 over p in web) <= 42cm^3` — each side arithmetic over integrals,
 //! numbers and the unknowns the drawing declares, each integral a body over a point `p` of a set
-//! (a solid, a face of one, a beam or a line one is drawn on, an instance's bodies) by the set's
+//! (a solid, a face of one or one drawn, a beam or a line one is drawn on, an instance's bodies) by the set's
 //! own measure.  Stated, it is a row of the drawing (`CKind::Integral`) the solve holds; claimed,
 //! it is judged on the solved drawing.  The words a document writes it in — `mass`, `volume`,
 //! `area`, `moment`, `centroid`, `centerofmass` — are `std.measures`'s.  Pure data, set by
 //! elaboration and carried by the Solvent source alone.
 
 use super::scenario::Applied;
-use super::EntRef;
+use super::{EntKind, EntRef};
 use crate::expr::{Ast, Cmp};
 use crate::units::Dim;
 
-/// **What an integral is over**: a beam, a line a beam is drawn on, a solid or a face of one —
-/// or every body under an instance, each once.
+/// **What an integral is over**: a beam, a line a beam is drawn on, a solid, a face of one or
+/// a face drawn in a plane (`Applied::Ent`) — or every body under an instance, each once.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Domain {
     Of(Applied),
@@ -29,13 +29,25 @@ impl Domain {
         }
     }
 
-    /// The face it is over, where it is one.
+    /// The face of a solid it is over, where it is one.
     pub fn face(&self) -> Option<&super::FaceRef> {
         match self {
             Domain::Of(Applied::Face(f)) => Some(f),
             _ => None,
         }
     }
+
+    /// The face drawn in a plane it is over, where it is one: a region of its plane, of no solid
+    /// (#312).
+    pub fn drawn(&self) -> Option<usize> {
+        match self {
+            Domain::Of(Applied::Ent(e)) if e.kind == EntKind::Face => Some(e.i()),
+            _ => None,
+        }
+    }
+
+    /// Whether its own measure is an area: a face of a solid, or a face drawn.
+    pub fn flat(&self) -> bool { self.face().is_some() || self.drawn().is_some() }
 }
 
 /// **What an integrand reads besides its point**, as numbers of the drawing the solve may move:
@@ -129,7 +141,7 @@ fn degree(a: &Ast) -> Option<u32> {
     match a {
         Ast::Num(..) => Some(0),
         Ast::Var(v) => Some(u32::from(point(v))),
-        Ast::Neg(x) => degree(x),
+        Ast::Neg(x) | Ast::As(_, _, x) => degree(x),
         Ast::Bin(op, x, y) => {
             let (dx, dy) = (degree(x)?, degree(y)?);
             match op {

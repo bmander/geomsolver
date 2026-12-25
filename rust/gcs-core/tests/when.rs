@@ -118,8 +118,8 @@ fn a_solve_writes_back_inside_a_when() {
 
 /// **Refused, each with its code**: a condition across dimensions (E103), one reading an unknown
 /// of the drawing — a declared one, or a formal no call binds — (E040), one reading a name
-/// nothing declares (E101), a measurement of the solved drawing (E107), and a number that is no
-/// comparison.  None makes its block.
+/// nothing declares (E101), and a number that is no comparison.  None makes its block.  (One over a
+/// measurement of the solved drawing is decided there: `tests/counted.rs`.)
 #[test]
 fn a_condition_is_decided_before_the_solve_or_refused() {
     let refused = |src: &str, code: &str, words: &str| {
@@ -142,7 +142,7 @@ fn a_condition_is_decided_before_the_solve_or_refused() {
     refused(&block("relief > 0mm and 1 > 1deg"), "E103", "cannot be compared");
     refused(&block("s > 0mm"), "E040", "`s` is an unknown of the drawing");
     refused(&block("nothing > 0mm"), "E101", "`nothing` is not a number here");
-    refused(&block("length(l) > 0mm"), "E107", "measures the solved drawing");
+    refused(&block("length(l) > 0"), "E103", "cannot be compared");
     refused(&block("relief"), "E103", "expected a comparison");
     // a component's formal left unbound is the instance's unknown
     let doc = "unit mm\nuse std\n\
@@ -273,6 +273,39 @@ fn a_when_over_faces_keeps_copies_by_what_they_stand_for() {
     assert_eq!(count(mixed, "n"), 5);
     let off = "repeat c in block {\nwhen c != block.near and k > 2 {\nn := point\n}\n}\n";
     assert_eq!(count(off, "n"), 0);
+}
+
+/// **A path past a face is no face** (#993): `a.side`, a step no face has, on either side of `in`,
+/// is E103 naming the face, where it was among none — `in` never held and `not in` always did, and
+/// neither said so.  The faces a path does name are still asked of.
+#[test]
+fn a_path_past_a_face_is_refused() {
+    let q = "q := point\nfix((1mm, 1mm, 0mm)) q\n";
+    let block = |cond: &str| {
+        format!("{BLOCK}{q}repeat a in block {{\nwhen {cond} {{\nn := point\n}}\n}}\n")
+    };
+    for (cond, path, face) in [
+        ("q in a.side", "a.side", "a"),
+        ("q not in a.side", "a.side", "a"),
+        ("q in a.nonsense", "a.nonsense", "a"),
+        ("a in a.side", "a.side", "a"),
+        ("a not in a.side", "a.side", "a"),
+        ("a in block.near.side", "block.near.side", "block.near"),
+        ("a.side in block", "a.side", "a"),
+        ("a in a.body", "a.body", "a"),
+    ] {
+        let (e, d) = read(&block(cond));
+        let want = format!("`{path}` names no face: it is a path past the face `{face}`, and `in` \
+                            asks of the face itself, `{face}`");
+        assert!(d.iter().any(|d| d.contains("E103") && d.contains(&want)),
+                "{cond}: {d:?}");
+        assert_eq!(made(&e, "n"), 0, "{cond}");
+    }
+    for (cond, n) in [("a in block.near", 1), ("a in block", 6), ("q in a", 1)] {
+        let (e, d) = read(&block(cond));
+        assert!(d.is_empty(), "{cond}: {d:?}");
+        assert_eq!(made(&e, "n"), n, "{cond}");
+    }
 }
 
 /// **Points by identity**: a component's formals stand for what its call gave them, so a `when`

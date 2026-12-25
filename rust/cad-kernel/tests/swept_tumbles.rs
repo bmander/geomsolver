@@ -75,14 +75,17 @@ fn a_double_curve_not_joined_to_its_swallowtail_point() {
 /// (`a_far_covers_least_is_settled_in_its_basin`), its trims moved within the tolerance, and it
 /// reads 1.9e-7 more, 1.1e-8 of itself. Its depth's Lipschitz floor then made to subtract the
 /// cover's `within`, `Depth::bound`, the search halves a few cells more and the trims are traced
-/// from other seeds: 16.8400037258, 1.2e-8 less.)
+/// from other seeds: 16.8400037258, 1.2e-8 less. Two of its faces reach folds of their nets, one of
+/// them two folds, and measured from their middles it read 16.8400031971; its faces read as closed
+/// polygons of 8192 points a use in their parameters, which no line `G` is gathered from can move,
+/// make 16.8400036151, and gathered from a line through the folds it reads 2e-8 of that (#880).)
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, ~11 s")]
 fn the_trims_leaving_no_angle_free_is_built() {
     let t = Tumble {height:0.6,roll:[-100.,109.],..Tumble::crossed(1.)};
     // The new interval floors change the seeds and adaptive fit. Check
     // the boundary against the full motion as well as the volume pin.
-    let b = built(t,15,16.8400031971,16.840004);
+    let b = built(t,15,16.8400035966,16.840004);
     check_boundary(t,&b);
 }
 

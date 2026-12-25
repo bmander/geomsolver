@@ -30,9 +30,12 @@ pub enum Arg {
     /// What a `Param` slot holds on the way in when the unknown is **shared**: the name every
     /// contact owning it is written against (`t == s`, issue #70, part 2), and where it starts
     /// if this is the first of them.  `Sketch::add` allocates the unknown for the first and hands
-    /// the same index to the rest (`Sketch::shared`), so the slot is an `Arg::Param` after it,
+    /// the same index to the rest (`Sketch::free_vars`), so the slot is an `Arg::Param` after it,
     /// as every owned unknown is.
-    Shared { name: String, seed: Option<f64> },
+    ///
+    /// The slot is `m` times it plus `c`: 1 and 0 where it is the unknown itself, else the place
+    /// is tied to it (`t == s + 120`, #75) and is worked out from it (`Sketch::ties`).
+    Shared { name: String, seed: Option<f64>, m: f64, c: f64 },
 }
 
 impl Arg {
@@ -129,5 +132,5 @@ impl Bound {
 
 // Object file schema.
 crate::choice!(Arg { Ent(a0), Num(a0), Int(a0), Bool(a0), Str(a0), Expr(a0), Param(a0), Seed { value, pinned
-    }, Shared { name, seed } });
+    }, Shared { name, seed, m, c } });
 crate::record!(Bound { cmp, hi });

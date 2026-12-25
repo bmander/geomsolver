@@ -86,8 +86,7 @@ fn mated(e: &Elaborated, drawn: &mut [(&crate::program::Instanced, usize)],
         let s = split(&e.map, sk, world, inst);
         // what it made, with the numbers its call left unknown (`mn`), which its rows find
         let mut own: BTreeSet<u32> = s.own.difference(&frame).copied().collect();
-        own.extend(sk.free_vars.range(inst.prefix.clone()..)
-            .take_while(|(k, _)| k.starts_with(&inst.prefix)).map(|(_, &p)| p));
+        own.extend(sk.free_numbers().filter(|(k, _)| k.starts_with(&inst.prefix)).map(|(_, p)| p));
         let within = |p: &u32| own.contains(p) || frame.contains(p) || Some(*p) == sk.zero;
         let held = |p: &u32| sk.params[*p as usize].fixed
             && world.owner.get(p).is_none_or(|o| s.made.contains(o));
@@ -157,19 +156,18 @@ fn placed(sk: &Sketch, world: &World, parts: &[Mated]) -> Option<Vec<f64>> {
     // its rows but those lifts' and those over its frame alone
     let mut framed = sk.clone();
     framed.set_x(&x);
-    for part in parts {
-        carry(&mut framed, part)?;
-    }
     let lift = |c: &crate::constraints::Constraint| {
         matches!(c.kind, crate::constraints::CKind::Lift | crate::constraints::CKind::ChartLift)
     };
-    // (`carry` leaves the rows as they are: the `k`th is `sk`'s, its columns `world`'s `k`th)
-    let mut cols = world.cols.iter();
-    framed.constraints.retain(|c| {
-        let cols = cols.next().expect("a row's columns");
-        lift(c) || parts.iter().all(|part| !part.alone.contains(&c.id)
-            || cols.iter().all(|p| part.frame.contains(p) || Some(*p) == sk.zero))
-    });
+    let kept: BTreeSet<u32> = sk.constraints.iter().zip(&world.cols)
+        .filter(|(c, cols)| lift(c) || parts.iter().all(|part| !part.alone.contains(&c.id)
+            || cols.iter().all(|p| part.frame.contains(p) || Some(*p) == sk.zero)))
+        .map(|(c, _)| c.id)
+        .collect();
+    framed.keep_rows(|c| kept.contains(&c.id));
+    for part in parts {
+        carry(&mut framed, part)?;
+    }
     if !solve(&mut framed, SolveOpts::default()).settled() {
         return None;
     }
@@ -226,7 +224,7 @@ fn carry(sk: &mut Sketch, part: &Mated) -> Option<()> {
         for i in 0..3 {
             let mut terms = if point { vec![(c.o[i], 1.0)] } else { Vec::new() };
             terms.extend((0..3).map(|j| (e[j][i], k[j])));
-            rigid.push(Derivation { param: qs[i], terms });
+            rigid.push(Derivation { param: qs[i], terms, plus: 0.0 });
         }
         made.extend(qs);
     };
@@ -238,9 +236,11 @@ fn carry(sk: &mut Sketch, part: &Mated) -> Option<()> {
     for f in sk.frames.iter().filter_map(|f| f.chart.as_ref()) {
         add(sk, f.o, true);
     }
-    for a in &sk.axes {
+    for (a, placed) in sk.axes.iter().zip(sk.placed_axes()) {
         add(sk, a.d, false);
-        add(sk, a.a, true);
+        if placed {
+            add(sk, a.a, true);
+        }
     }
     for &q in part.own.iter().filter(|q| !made.contains(q) && !is_derived(**q)) {
         sk.params[q as usize].fixed = true;

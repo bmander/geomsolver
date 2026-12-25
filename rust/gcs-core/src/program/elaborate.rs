@@ -35,6 +35,10 @@ pub(super) struct Elab<'p> {
     pub(super) map: SourceMap,
     pub(super) diags: Vec<Diag>,
     pub(super) duals: BTreeMap<String, usize>,
+    /// Each use of a set that puts a point on it, by the key the flattener gave it, into
+    /// `Sketch::set_uses` (`set_uses::record`), and what the relation being stated came to.
+    pub(super) set_uses: BTreeMap<String, usize>,
+    pub(super) came_to: super::set_uses::CameTo,
     pub(super) gauges: Gauges,
     pub(super) probes: Probes,
     /// Each `claim { … }` block (#460), by its id and the path of the copy it was written in,
@@ -42,6 +46,12 @@ pub(super) struct Elab<'p> {
     pub(super) witnesses: BTreeMap<(StmtId, Vec<crate::ir::PathStep>), u32>,
     /// The planes placed in this `elaborate`'s passes, by what they were placed from.
     pub(super) placing: &'p views::PlaceMemo,
+    /// The contacts with a spline whose place along it nothing wrote, each sought where the curve
+    /// passed nearest its point as it was stated (`entities::sheet_seeds`).
+    pub(super) sought: BTreeSet<u32>,
+    /// The sweep of each claim over measurements a `claim over` holds (#74), by its place in
+    /// `Expansion::measured_claims`.
+    pub(super) swept: Vec<(u32, crate::model::Sweep)>,
 }
 
 impl Elab<'_> {
@@ -102,10 +112,14 @@ pub(super) fn elaborate_in(
         map: SourceMap::default(),
         diags: Vec::new(),
         duals: BTreeMap::new(),
+        set_uses: BTreeMap::new(),
+        came_to: Default::default(),
         gauges: Gauges::default(),
         probes: Probes::default(),
         witnesses: BTreeMap::new(),
         placing,
+        sought: BTreeSet::new(),
+        swept: Vec::new(),
     };
     // what the pass before built of its solids, each entry keyed by all it read (#994)
     cx.sk.caches = std::mem::take(&mut *carried.borrow_mut());
@@ -154,6 +168,10 @@ pub(super) fn elaborate_in(
     // and each closed shell's inside at its probe (#953)
     super::developed::enclosed(&mut cx, &expansion.shells);
     let held = holds(&mut cx, &flat, &deferred, crossed);
+    // a statement that drew a point states nothing more, so the point is drawn there still: what
+    // gives a point its place after the memberships is to say so to `planes::incidences` (#141)
+    debug_assert!(cx.map.drawn.iter().all(|(&p, &v)| cx.sk.plane_of(p) == Some(v)),
+                  "a point a statement drew in a plane was placed elsewhere");
     let planar = motions(&mut cx, &flat);
     let settled = seeds(&mut cx, &deferred, &held);
     let extruded = prism_sides(&mut cx, &flat);
@@ -165,6 +183,9 @@ pub(super) fn elaborate_in(
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
+    let Elab { sk, map, doc, sought, .. } = &mut cx;
+    entities::sheet_seeds(sk, &held, sought, |c| map.site_of_constraint(c)
+        .and_then(|s| doc.stmt(s.stmt)).is_some_and(crate::syntax::Stmt::reads_at));
     let made = solids_and_surfaces(&mut cx, &flat, named, faces_settled, pose, &generated,
                                    &held_in_space);
     // the solids built to name their faces are the next pass's to start from (#994): handed over
@@ -278,8 +299,11 @@ fn expand(
     cx.map.unmade = std::mem::take(&mut expansion.unmade);
     cx.map.along = std::mem::take(&mut expansion.along);
     cx.map.unread = std::mem::take(&mut expansion.unread);
+    cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
+    cx.map.sets = std::mem::take(&mut expansion.sets);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
+    cx.map.called = expansion.aliases.clone();
     cx.map.instances = expansion.instances.iter().filter(|i| !i.drawn || !i.path.is_empty())
         .map(|i| super::Instanced { path: super::InstPath(i.path.clone()), prefix: i.prefix.clone(),
                                     comp: i.comp, drawn: i.drawn })
@@ -614,7 +638,8 @@ fn memberships(
     // and `q coincident P` of a point in space is its membership of `P`, said another way — as
     // is a point on a curve drawn in `P`, where one kept in space is refused (`kept_off`)
     let (drawn, kept_off) = planes::incidences(
-        &mut cx.sk, &cx.res, &mut cx.map, &flat.stating, deferred, &expansion.rings, &mut cx.diags,
+        &mut cx.sk, &cx.res, &mut cx.map, &flat.body, &flat.stating, deferred, &expansion.rings,
+        &expansion.reflected, &mut cx.diags,
     );
     // and the normal of the plane a point is drawn in, where `o.plane.normal` reads it
     planes::drawn_normals(&mut cx.sk, &cx.res);
@@ -669,6 +694,7 @@ fn holds(
     // the images of what is mirrored by name, before a curve over them is asked where it is drawn
     super::mirrors::reflected(&mut cx.sk, &cx.res, &flat.expansion.reflected, &mut cx.diags);
     entities::splines_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
+    entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
     entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, &back, &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
@@ -712,6 +738,7 @@ fn seeds(cx: &mut Elab<'_>, deferred: &[Deferred], held: &BTreeSet<u32>) -> Rang
 fn prism_sides(cx: &mut Elab<'_>, flat: &Flat<'_>) -> BTreeSet<StmtId> {
     let Elab { sk, res, map, diags, .. } = cx;
     planes::face_planes(sk, res, &flat.expansion.face_planes, &flat.expansion.face_axes, diags);
+    planes::curve_places(sk, res, &flat.expansion.curve_places);
     generated::extruded_envelopes(sk, res, map, &flat.body, &flat.skip, diags)
 }
 
@@ -871,7 +898,7 @@ fn walked(cx: &mut Elab<'_>, body: &[&Statement], deferred: &[Deferred],
             _ => None,
         })
         .collect();
-    entities::walk_seeds(&mut cx.sk, deferred, held, &rounds);
+    entities::walk_seeds(&mut cx.sk, &cx.res, deferred, held, &rounds);
 }
 
 /// Once the relations are stated: what each `path` formal was given runs along something, and
@@ -1020,7 +1047,7 @@ fn solids_and_surfaces(
         .collect();
     drop(holding);
     let drawn: Directions = wanted.into_iter().filter_map(|name| {
-        Some((name.clone(), super::at_solve::direction(sk, |n| res.of.get(n).copied(), name)?))
+        Some((name.clone(), super::at_solve::drawn(sk, |n| res.of.get(n).copied(), name)?))
     }).collect();
     for (q, v) in was {
         sk.params[q as usize].value = v;
@@ -1060,11 +1087,11 @@ fn expressions(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
         held_to_followed(cx, flat, on_followed);
         post_expr = expr::evaluate(&mut cx.sk);
     }
-    let Elab { sk, res, map, diags, .. } = cx;
+    let Elab { sk, res, map, diags, swept, .. } = cx;
     // every free curve's energy, once every row it may be held by is stated — a length an
     // unknown sets included (#121, #144)
     variational::settle(sk, map, diags);
-    solid_claims(sk, res, map, &flat.stating, &flat.skip, diags);
+    *swept = solid_claims(sk, res, map, &flat.stating, &flat.skip, diags);
     for item in post_expr {
         let span = map.site_of_constraint(item.id).map(|s| s.span).unwrap_or_default();
         let stmt = map.site_of_constraint(item.id).map(|s| s.stmt);
@@ -1089,7 +1116,7 @@ fn expressions(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
     // column, and only the expression graph allocates one — when a dimension of the drawing
     // reads it.  One nothing reads would leave the curve a column short
     for (i, cv) in sk.curves.iter().enumerate() {
-        for n in cv.unknowns.iter().filter(|n| !sk.free_vars.contains_key(*n)) {
+        for n in cv.unknowns.iter().filter(|n| sk.free_number(n).is_none()) {
             let site = map.site_of(EntRef::new(EntKind::Curve, i));
             diags.push(Diag::new(
                 Code::E103,
@@ -1114,6 +1141,8 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         }
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
+    super::set_uses::settle(&mut cx);
+    super::set_uses::start_contacts(&mut cx);
 
     // Roles follow creation provenance, including unnamed children. Referenced geometry
     // belongs to its own declaration, even when a construction component borrows it.
@@ -1186,14 +1215,18 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
     // each solid a closed instance made, stamped with its binding (#566), any made since included
     super::bound::stamp(&mut cx.sk, &cx.res, &flat.expansion.instances, &flat.expansion.rings);
     // a claim over measurements names geometry that has the measure it asks (#940)
-    let claimed = super::claimed::checked(&cx.sk, &cx.map, &flat.expansion.measured_claims);
+    let mut measured_claims = flat.expansion.measured_claims.clone();
+    for (k, over) in std::mem::take(&mut cx.swept) {
+        measured_claims[k as usize].over = Some(over);
+    }
+    let claimed = super::claimed::checked(&cx.sk, &cx.map, &measured_claims);
     cx.diags.extend(claimed);
     crate::modules::localize(p, &mut cx.diags);
     Elaborated {
         sketch: cx.sk, map: cx.map, diags: cx.diags, scenarios, measures,
         values: flat.expansion.values.clone(),
         value_claims: flat.expansion.value_claims.clone(),
-        measured_claims: flat.expansion.measured_claims.clone(),
+        measured_claims,
         program: p.clone(), taken: false,
     }
 }

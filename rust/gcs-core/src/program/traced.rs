@@ -16,7 +16,8 @@
 use super::reading::{in_space, Reader};
 use super::relations::{ent_arg, scalar_arg};
 use super::resolve::{follow, Resolver};
-use super::Code;
+use super::refused::Placing;
+use super::{Code, Diag, SourceMap};
 use crate::constraints::{Arg as CArg, CKind, Constraint, OrdinateForm, SpecKind};
 use crate::ir::{Decl, Operation as StmtKind, Statement as Stmt};
 use crate::model::{EntKind, EntRef, Sketch, TracedE};
@@ -24,6 +25,29 @@ use crate::syntax::{Arg, Program, Span, Ty};
 use std::collections::BTreeMap;
 
 type Fail = (Code, Span, String);
+
+/// **A traced curve whose body has no home** (#46, W121): each curve traced in its plane whose body
+/// is had nowhere at the parameter it is traced from, where the drawing stands in `sk`
+/// (`Sketch::curve_homeless`).  What is drawn of one is the solve's last guess, carried along.
+pub(super) fn homeless(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Diag> {
+    use crate::locus::Homeless;
+    // a turn of another curve is said at the curve it is a turn of
+    (0..sk.curves.len()).filter(|&i| sk.curve_turn(i).is_none()).filter_map(|i| {
+        let why = sk.curve_homeless(i)?;
+        let e = EntRef::new(EntKind::Curve, i);
+        let (cv, def) = (&sk.curves[i], &sk.curve_defs[sk.curves[i].def as usize]);
+        let at = cv.over.dim.reading(sk.curve_home(i), sk.units, crate::expr::READING_SIG);
+        let name = map.name_of(e).cloned().unwrap_or_else(|| "the curve".into());
+        let lost = match why {
+            Homeless::Unmet => "no place of its points was found that meets its relations",
+            Homeless::Astray => "its relations are met only with its points turned against an \
+                orientation it states (`ccw`, `cw`), or fallen together",
+        };
+        let (span, stmt, message) = place.said(map.site_of(e), format!(
+            "`{name}` traces nothing: where it starts from, at {} = {at}, {lost}", def.param));
+        Some(Diag::new(Code::W121, span, stmt, message))
+    }).collect()
+}
 
 /// Whether a curve declaration is traced in space whatever its body says: two formals run, or
 /// the instance is given a frame that moves (#383).  A body over one formal and no motion is traced
@@ -720,7 +744,8 @@ impl<'v> Lowering<'v> {
 
     fn tape(&self, text: &str, span: Span) -> Result<crate::tape::Tape, Fail> {
         let ast = crate::expr::parse_in(text, self.units).map_err(|e| (Code::E103, span, e))?;
-        crate::tape::Tape::compile_wide(&ast.body, self.vars).map_err(|e| (Code::E103, span, e))
+        crate::tape::Tape::compile_wide(&ast.body, self.vars)
+            .map_err(|e| (Code::E103, span, super::curves::unread(&ast.body, self.vars, e)))
     }
 
     fn constant(&self, v: f64) -> crate::tape::Tape {
@@ -738,7 +763,8 @@ impl<'v> Lowering<'v> {
         let reads = ast.body.deps();
         if !reads.iter().any(|n| self.own.contains_key(n)) {
             return crate::tape::Tape::compile_wide(&ast.body, self.vars)
-                .map(Dimension::Tape).map_err(|e| (Code::E103, span, e));
+                .map(Dimension::Tape)
+                .map_err(|e| (Code::E103, span, super::curves::unread(&ast.body, self.vars, e)));
         }
         if self.target == super::curves::Target::Init && self.second.is_some() {
             return Err((Code::E103, span, "`initially { … }` is a marched body's Cauchy data, \
@@ -756,7 +782,8 @@ impl<'v> Lowering<'v> {
                 (Some(s), _) => s,
                 (None, Some(&k)) => self.n_outer + k,
                 (None, None) => return Err((Code::E103, span,
-                                            format!("`{n}` is not something this curve can read"))),
+                                            format!("`{n}` is not something this curve can read{}",
+                                                    crate::flatten::bearing_read(n)))),
             };
             names.push(n.clone());
             cols.push(slot as u32);
@@ -866,7 +893,8 @@ impl<'v> Lowering<'v> {
             Some(Arg::SeedExpr { text, pinned: true, span }) => self.tape(text, *span)?,
             // a carried point's roll stated, `at: τ` (#366): its text, in degrees as `t` is
             Some(Arg::Dim { text, span }) => self.tape(text, *span)?,
-            Some(Arg::Tie { name, span, .. }) if self.vars.contains(name) => {
+            Some(Arg::Tie { name, m, c, span, .. })
+                if (*m, *c) == (1.0, 0.0) && self.vars.contains(name) => {
                 self.tape(name, *span)?
             }
             _ => return Err((Code::E103, span, format!("`{name}` must be pinned in a traced body, \

@@ -18,7 +18,7 @@ use crate::model::Sketch;
 use crate::solid::cad::{self,StaticRecipe};
 use crate::solid::contracts;
 use crate::solid::sector::{self,Boundary,Frame,Slices,SPLIT_TOL,blank_from,keyed,sphere_centres,split_by};
-use crate::solid::{MaterialField,Millimetres,ProbeState,SpatialField};
+use crate::solid::{MaterialField,Millimetres,ProbeState};
 use crate::space::{distance,dot,norm,scale,sub};
 
 type V = [f64;3];
@@ -102,7 +102,7 @@ pub struct Premises { frame: Frame,n: usize,pitch: f64,across: f64,side: Brep,ot
 /// sheets in the order of `distinct`; `blank` the static blank (mm), `field` its analytic field, whose
 /// scale the placements' motions are read by.
 #[allow(clippy::too_many_arguments)]
-pub fn premises(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,field: &Millimetres<SpatialField>,distinct: &[usize],
+pub fn premises(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,field: &Millimetres<MaterialField>,distinct: &[usize],
     sheets: &[Fitted],say: &Say) -> Result<Premises,String> {
     let started = crate::clock::Instant::now();
     let scale_mm = field.scale();

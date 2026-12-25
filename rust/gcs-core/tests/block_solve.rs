@@ -206,3 +206,55 @@ fn a_stop_the_rescue_cannot_settle_keeps_its_pose() {
 }
 
 
+
+/// **A part added to a drawing does not stop it solving** (`System::parts_then_polish`): four arms
+/// of nine links off one hub, folded far from their links' lengths.  Each comes to its lengths
+/// alone.  Drawn together they share a trust region, and the whole-system DogLeg runs out of
+/// iterations; and they swing freely, so no block of theirs is square and the block pass has
+/// nothing to take in order.  The rescue holds the hub, which stands from the start and is all that
+/// ties one arm to another, and solves each arm as alone.
+#[test]
+fn parts_tied_by_what_the_seeds_settle_are_solved_as_each_is_alone() {
+    const LINKS: usize = 9;
+    let drawn = |arms: usize| {
+        let mut s = String::from("use std\nuse std.place (horizontal)\nin std.front {\no := fix((0, 0)) point\n\
+                                  hub := point hint((10, 0))\no distance(10) hub\no horizontal hub\n");
+        for a in 0..arms {
+            let mut last = String::from("hub");
+            for k in 1..=LINKS {
+                s += &format!("a{a}p{k} := point hint(({}, {}))\n{last} distance(10) a{a}p{k}\n", 10 + 10 * k, 5 * a);
+                last = format!("a{a}p{k}");
+            }
+        }
+        build(&(s + "}\n"))
+    };
+    let (all, alone) = (drawn(4), drawn(1));
+    let opts = |blocks| SolveOpts { max_iter: 30, blocks, ..SolveOpts::default() };
+    // each arm's joints moved off by its own draw, the hub left where it is
+    let folded = |e: &gcs_core::program::Elaborated, seeds: &[u32]| {
+        let mut sk = e.sketch.clone();
+        for (a, &seed) in seeds.iter().enumerate() {
+            let mut rng = gcs_core::rng::Rng::new(seed);
+            for k in 1..=LINKS {
+                for p in sk.entity_params(ent(e, &format!("a{a}p{k}"))) {
+                    sk.params[p as usize].value += rng.normal(0.0, 60.0);
+                }
+            }
+        }
+        sk
+    };
+    // (the start is looked for: one the whole solve does not come through, each arm does)
+    let seeds = (0..40).map(|s| [s, s + 100, s + 200, s + 300]).find(|seeds| {
+        !solve(&mut folded(&all, seeds), opts(BlockMode::Off)).success
+            && seeds.iter().all(|&s| solve(&mut folded(&alone, &[s]), opts(BlockMode::Off)).settled())
+    }).expect("no such start among the first 40: widen the search");
+    let start = folded(&all, &seeds);
+    let first = solve(&mut start.clone(), SolveOpts { retry: false, ..opts(BlockMode::First) });
+    assert!(!first.success, "the block pass alone: {first:?}");
+    let mut sk = start.clone();
+    let r = solve(&mut sk, opts(BlockMode::Rescue));
+    assert!(r.settled() && r.method == "parts", "{r:?}");
+    let mut sys = gcs_core::system::System::new(&sk);
+    let z = sys.z0(&sk);
+    assert!(sys.max_relative_residual(&z) < 1e-9);
+}

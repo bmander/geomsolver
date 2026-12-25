@@ -137,14 +137,14 @@ impl SolidVerdict {
         self.representative()?.evaluation.as_ref().ok().map(clear::GeometricEvidence::measurement)
     }
     pub fn measured(&self) -> Option<f64> {
-        self.measurement()?.interval().map(clear::Interval::midpoint)
+        self.representative()?.evaluation.as_ref().ok()?.measured()
     }
     /// Where the reported pose was measured, and between which faces.
     pub fn nearest(&self) -> Option<&clear::Nearest> {
         self.representative()?.evaluation.as_ref().ok()?.nearest()
     }
     pub fn tolerance(&self) -> Option<f64> {
-        self.measurement()?.interval().map(clear::Interval::uncertainty)
+        self.representative()?.evaluation.as_ref().ok()?.tolerance()
     }
 }
 
@@ -224,6 +224,8 @@ fn poses_of(sk: &Sketch, c: &SolidClaim) -> Poses {
     };
     let (a, b) = (c.a as usize, c.b as usize);
     let rigid = match (moving(a), moving(b)) {
+        // read from the exact solids where each pose stands them, not from one evaluation moved
+        _ if c.requirement.pressed().is_some() => None,
         (1, 0) => placed.iter().find(|&&(p, _)| p == a).map(|&(_, at)| (true, at)),
         (0, 1) => placed.iter().find(|&&(p, _)| p == b).map(|&(_, at)| (false, at)),
         _ => None,
@@ -260,31 +262,57 @@ fn stood(sk: &Sketch, c: &SolidClaim, name: &str) -> Poses {
 
 /// The pose of claim `c` at the instant `t` of a declared parameter: `scratch` stood there.
 fn stood_pose(scratch: &mut Sketch, c: &SolidClaim, sw: &Sweep, t: f64) -> SolidPose {
-    let evaluation = crate::follow::stand(scratch, sw.name(), t)
-        .map_err(|e| format!("not followed to {}: {e}", crate::vocab::num(t)))
-        .and_then(|()| geometry(scratch, c));
+    let evaluation = stood_at(scratch, sw, t).and_then(|()| geometry(scratch, c));
     SolidPose { parameter: Some(t), evaluation }
 }
 
 /// The pose of claim `c` at sample `t` of its sweep, solved again on a copy of the drawing.
 fn sampled_pose(sk: &Sketch, c: &SolidClaim, sw: &Sweep, t: f64) -> SolidPose {
-    let evaluate = || -> Result<clear::GeometricEvidence, String> {
-        let mut scratch = sk.clone();
-        if scratch.free_dimensions.get(&sw.over.name) != Some(&sw.over.dim) {
-            return Err("sweep parameter dimension changed since validation".into());
-        }
-        let p = *scratch.free_vars.get(sw.name()).ok_or("sweep parameter no longer exists")?;
-        let p = scratch.params.get_mut(p as usize).ok_or("invalid sweep parameter reference")?;
-        p.value = t;
-        p.fixed = true;
-        scratch.caches.solid.borrow_mut().clear();
-        let solved = crate::solve::solve(&mut scratch, Default::default());
-        if !solved.success {
-            return Err(format!("solve failed: {}", solved.message));
-        }
-        geometry(&scratch, c)
-    };
-    SolidPose { parameter: Some(t), evaluation: evaluate() }
+    let evaluation = solved_at(sk, sw, t).and_then(|scratch| geometry(&scratch, c));
+    SolidPose { parameter: Some(t), evaluation }
+}
+
+/// A copy of the drawing solved with the free variable `sw` runs over held at `t`.
+fn solved_at(sk: &Sketch, sw: &Sweep, t: f64) -> Result<Sketch, String> {
+    let mut scratch = sk.clone();
+    if scratch.free_dimensions.get(&sw.over.name) != Some(&sw.over.dim) {
+        return Err("sweep parameter dimension changed since validation".into());
+    }
+    let p = *scratch.free_vars.get(sw.name()).ok_or("sweep parameter no longer exists")?;
+    let p = scratch.params.get_mut(p as usize).ok_or("invalid sweep parameter reference")?;
+    p.value = t;
+    p.fixed = true;
+    scratch.caches.solid.borrow_mut().clear();
+    let solved = crate::solve::solve(&mut scratch, Default::default());
+    if !solved.success {
+        return Err(format!("solve failed: {}", solved.message));
+    }
+    Ok(scratch)
+}
+
+/// `scratch` stood at `t` of the declared parameter `sw` runs over.
+fn stood_at(scratch: &mut Sketch, sw: &Sweep, t: f64) -> Result<(), String> {
+    crate::follow::stand(scratch, sw.name(), t)
+        .map_err(|e| format!("not followed to {}: {e}", crate::vocab::num(t)))
+}
+
+/// **What `read` reads of the drawing at each sample of a sweep** (#74): the poses a swept claim
+/// about solids is judged at (`ClaimJudge`), for a claim over what the drawing measures — the
+/// drawing stood at each sample of a declared parameter, or solved again with a free variable
+/// held there — each with the value it stands at, or why the drawing is not there.  A frame's
+/// roll moves placed solids and no geometry, so it is no sweep of this.
+pub fn at_samples<T>(sk: &Sketch, sw: &Sweep, mut read: impl FnMut(&Sketch) -> T)
+    -> Vec<(f64, Result<T, String>)>
+{
+    let mut scratch = sw.is_declared().then(|| sk.clone());
+    (0..=SWEEP_STEPS).map(|k| {
+        let t = sw.sample(k, SWEEP_STEPS).expect("inclusive nonzero sweep intervals");
+        let read = match &mut scratch {
+            Some(s) => stood_at(s, sw, t).map(|()| read(s)),
+            None => solved_at(sk, sw, t).map(|s| read(&s)),
+        };
+        (t, read)
+    }).collect()
 }
 
 /// How many poses claim `c` is judged at: the drawing's own, or each sample of its sweep.

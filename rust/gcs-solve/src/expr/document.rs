@@ -2,7 +2,7 @@
 
 use super::{eval, literal, parse_in, to_arg_units, to_user_units, Aff, Ast, Expr, Free, Parsed};
 use crate::constraints::{Arg, Constraint, SpecKind};
-use crate::model::{Declared, Sketch};
+use crate::model::{Declared, EntRef, Sketch};
 use crate::units::Dim;
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -170,6 +170,9 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
     // the free names actually bound this time round, and what one unit of each is worth in world
     // length — the largest any of its readers makes it, since that is the motion a step buys
     let mut bound: BTreeMap<String, f64> = BTreeMap::new();
+    // and those that are places along a curve, which the contacts pinned to them read
+    let places: BTreeMap<String, EntRef> =
+        sk.places().into_iter().map(|(n, e)| (n.to_string(), e)).collect();
     // what each free name turned out to *be*, and the slot that first said so.  A name read by
     // a `Length` dimension and an `Angle` one is an error naming both — the one genuinely new
     // piece of analysis units bring, and the only place a dimension is deduced rather than read.
@@ -208,7 +211,7 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
                             a.free = None;
                         }
                         check_dim(sk, nd, &a, &mut free_dim)?;
-                        Ok((write_value(sk, nd, &a, &mut bound)?, a))
+                        Ok((write_value(sk, nd, &a, &mut bound, &places)?, a))
                     })() {
                         Ok((v, a)) => {
                             value = v;
@@ -267,10 +270,13 @@ pub fn evaluate(sk: &mut Sketch) -> Vec<ExprItem> {
     for (name, seed) in held {
         if !bound.contains_key(&name) {
             free_param(sk, &name, seed);
+            if let Some(d) = sk.declared.get(&name) {
+                free_dim.insert(name.clone(), (d.dim, ""));
+            }
             bound.insert(name, 1.0);
         }
     }
-    retire_free(sk, &bound);
+    retire_free(sk, &bound, &places);
     sk.free_dimensions = free_dim
         .into_iter()
         .filter(|(name, _)| bound.contains_key(name))
@@ -380,6 +386,7 @@ fn write_value(
     nd: &Node,
     a: &Aff,
     bound: &mut BTreeMap<String, f64>,
+    places: &BTreeMap<String, EntRef>,
 ) -> Result<f64, ExprError> {
     let (ci, ai, kind) = (nd.ci, nd.ai, nd.kind);
     let text = match &sk.constraints[ci].args[ai] {
@@ -420,13 +427,11 @@ fn write_value(
             ));
         }
     }
-    // one name is one unknown: a place contacts share along a curve (`t == s`) is not a number a
-    // dimension can be written in, and two unknowns under one name would be told apart nowhere
-    if sk.shared.contains_key(&name) {
-        return Err(ExprError::new(
-            Fault::Place,
-            format!("`{name}` is a place along a curve (`t == {name}`), not a number of the drawing"),
-        ));
+    // one name is one unknown: a place contacts share along a curve (`t == s`) is a number a
+    // dimension reads like any other, where the two are one kind of number
+    if let Some(&along) = places.get(&name) {
+        crate::constraints::place_reads(sk, &name, along)
+            .map_err(|said| ExprError::new(Fault::Place, said))?;
     }
     // a form that does not actually move with the variable states nothing about it, and there
     // would be no way back from the dimension to a value for it
@@ -506,9 +511,10 @@ pub fn bind_free(sk: &mut Sketch, name: &str, seed: f64) -> u32 {
     free_param(sk, name, seed).0
 }
 
-/// Return a free parameter and whether it needs seeding (new or retired).
+/// Return the unknown `name` and whether it needs seeding (new or retired), whoever reads it: a
+/// dimension, or a contact pinned to it (`Sketch::add`).
 /// Active parameters retain their solver values across reevaluation.
-fn free_param(sk: &mut Sketch, name: &str, seed: f64) -> (u32, bool) {
+pub(crate) fn free_param(sk: &mut Sketch, name: &str, seed: f64) -> (u32, bool) {
     if let Some(&p) = sk.free_vars.get(name) {
         let retired = sk.params[p as usize].fixed;
         sk.params[p as usize].fixed = false;
@@ -522,15 +528,20 @@ fn free_param(sk: &mut Sketch, name: &str, seed: f64) -> (u32, bool) {
     (p, true)
 }
 
-/// Fix unread free parameters and update scales for active ones. Keep retired
-/// names and slots for reuse; only a rebuild reclaims their indices.
-fn retire_free(sk: &mut Sketch, bound: &BTreeMap<String, f64>) {
-    let gone: Vec<u32> =
-        sk.free_vars.iter().filter(|(n, _)| !bound.contains_key(*n)).map(|(_, &p)| p).collect();
+/// Fix the named unknowns nothing reads — no dimension `bound` one and no contact is pinned to it
+/// (`places`) — and update scales for the numbers read. Keep retired names and slots for reuse;
+/// only a rebuild reclaims their indices.
+fn retire_free(sk: &mut Sketch, bound: &BTreeMap<String, f64>,
+               places: &BTreeMap<String, EntRef>) {
+    let gone: Vec<u32> = sk.free_vars.iter()
+        .filter(|(n, _)| !bound.contains_key(*n) && !places.contains_key(*n))
+        .map(|(_, &p)| p)
+        .collect();
     for p in gone {
         sk.params[p as usize].fixed = true;
     }
-    for (name, &reach) in bound {
+    // a place keeps the scale its curve gave it (`Sketch::add`)
+    for (name, &reach) in bound.iter().filter(|(n, _)| !places.contains_key(*n)) {
         if let Some(&p) = sk.free_vars.get(name) {
             sk.params[p as usize].scale =
                 if reach.is_finite() && reach > 0.0 { reach } else { 1.0 };

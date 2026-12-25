@@ -174,6 +174,79 @@ fn sketching_on_a_side_starts_at_its_middle() {
     assert!(along(n, [0.0, 0.0, 1.0]) && (o[2] - 30.0).abs() < 1e-9, "{n:?} {o:?}");
 }
 
+/// A cup turned about the upright through the origin: a foot (`base`, a flat), a leaning side
+/// (`side`, a cone) and a round lip (`lip`, a torus).
+const CUP: &str = "use std
+use std.solids\nin std.front {\n  o := point hint((0, 0))\n  e := point hint((20, 0))\n\
+    g := point hint((26, 30))\n  k := point hint((23, 30))\n  h := point hint((20, 30))\n\
+    i := point hint((0, 30))\n  base := line(o, e)\n  side := line(e, g)\n\
+    lip := arc(center: k, start: g, end: h)\n  top := line(h, i)\n  up := line(i, o)\n}\n\
+    fix((0, 0)) o\nfix((20, 0)) e\nfix((26, 30)) g\nfix((23, 30)) k\nfix((20, 30)) h\n\
+    fix((0, 30)) i\n\
+    cup := solid(std.solids.Revolution(face(base, side, lip, top, up), about: up))\n";
+
+/// Sketch on `face` of `src`'s solid at `at`: the plane written, as the gesture seeded it and as
+/// it solves, its origin and its normal each.
+fn touching(src: &str, solid: &str, face: &str, at: Option<[f64; 3]>)
+    -> (String, [([f64; 3], [f64; 3]); 2]) {
+    let mut e = build(src);
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let s = e.map.ent_named(solid).unwrap().i();
+    let out = edit::sketch_on_face(&e, &e.sketch, s, face, at, None);
+    assert_eq!(out.refused, None, "{face}");
+    let mut next = build(&out.text);
+    let seeded = plane(&next, "v0");
+    assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", out.text);
+    assert_eq!(edit::face_plane(&next, &next.sketch, s, face), None,
+               "a plane touching {face} is not one lying on it");
+    (out.text, [seeded, plane(&next, "v0")])
+}
+
+/// **Sketch on a revolution's face** (#162 F5): the plane touches it where the eye's ray met it, facing
+/// out of it, and the drawing it is seeded in already holds it there, so the solve moves nothing.
+#[test]
+fn sketching_on_a_turned_face_writes_the_plane_touching_it_where_it_was_clicked() {
+    let r = 0.5f64.sqrt();
+    // a cone leaning 6 out over 30 up, seen off the profile's plane
+    let lean = 6f64.hypot(30.);
+    let slope = [30. / lean, -6. / lean];
+    let on_cone = |z: f64| 20. + z / 5.;
+    let cases: [(&str, &str, &str, [f64; 3], [f64; 3], [f64; 3]); 2] = [
+        (CUP, "cup", "cup.side", [0., on_cone(10.), 10.], [0., on_cone(10.), 10.],
+         [0., slope[0], slope[1]]),
+        (CUP, "cup", "cup.lip", [-23. - 3.1 * r, 0., 30. + 3.1 * r],
+         [-23. - 3. * r, 0., 30. + 3. * r], [-r, 0., r]),
+    ];
+    for (src, solid, face, at, o, n) in cases {
+        let (text, planes) = touching(src, solid, face, Some(at));
+        assert!(text.ends_with(&format!("v0.origin in boundary({face}.side)\n\
+                                         v0 tangent(at: v0.origin) boundary({face}.side)\n")), "{text}");
+        for (normal, origin) in planes {
+            assert!(len(sub(origin, o)) < 1e-6, "{face}: {origin:?}, not {o:?}");
+            assert!(len(sub(normal, n)) < 1e-6, "{face}: {normal:?}, not {n:?}");
+        }
+    }
+}
+
+/// With no click the plane stands at the face's middle — half the way round a turn, half the way
+/// along its edge — and a line square to the axis sweeps a flat, whose plane is found again.
+#[test]
+fn a_turned_flat_is_a_plane_and_a_curved_face_is_touched_at_its_middle() {
+    let (_, planes) = touching(CUP, "cup", "cup.side", None);
+    assert!(len(sub(planes[1].1, [-23., 0., 15.])) < 1e-6, "{planes:?}");
+    let mut e = build(CUP);
+    assert!(solve::solve(&mut e.sketch, Default::default()).success);
+    let cup = e.map.ent_named("cup").unwrap().i();
+    let out = edit::sketch_on_face(&e, &e.sketch, cup, "cup.base", Some([0., 7., 0.]), None);
+    assert_eq!(out.refused, None);
+    let mut next = build(&out.text);
+    assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", out.text);
+    assert!(along(plane(&next, "v0").0, [0., 0., 1.]));
+    assert!(len(sub(plane(&next, "v0").1, [0., 7., 0.])) < 1e-6);
+    // `std.top` already lies on it, and is what a sketch there is drawn on
+    assert_eq!(edit::face_plane(&e, &e.sketch, cup, "cup.base").as_deref(), Some("std.top"));
+}
+
 #[test]
 fn a_face_with_nothing_to_sketch_on_is_refused() {
     let e = build(BLOCK);
@@ -255,4 +328,34 @@ fn dragging_a_point_carries_a_plane_held_to_it() {
         assert!(along(plane(&e, "v0").0, world), "frame {k}: the plane is not square to the line");
     }
     drag.end();
+}
+
+/// **A point on a face** (#373): put where the eye's ray met it, held to the face as the set it is
+/// — a flat side, and the torus of a ring reached through the body it is a part of — and a face
+/// that is no set yet refused with the document as it was.
+#[test]
+fn a_point_put_on_a_face_is_held_to_it() {
+    let put = |src: &str, face: &str, at: [f64; 3]| {
+        let e = build(src);
+        let out = edit::point_on_face(&e, face, at, None);
+        assert_eq!(out.refused, None, "{face}");
+        let mut next = build(&out.text);
+        assert!(solve::solve(&mut next.sketch, Default::default()).success, "{}", out.text);
+        let q = point(&next, &out.names[0]);
+        (out.text, out.names[0].clone(), q)
+    };
+    let (text, name, q) = put(BLOCK, "b0.cd", [10.0, 7.0, 30.4]);
+    assert!(text.ends_with(&format!("{name} := point hint((10, 7, 30.4))\n\
+                                     {name} in boundary(b0.cd.side)\n")), "{text}");
+    assert!((q[2] - 30.0).abs() < 1e-9, "{q:?}");
+
+    let ring = include_str!("../../examples/solid_dimpled_ring.sv");
+    let (text, name, q) = put(ring, "part.ring.section", [20.0, -21.0, 9.9]);
+    assert!(text.contains(&format!("{name} in boundary(part.ring.section.side)\n")), "{text}");
+    assert!(((q[0].hypot(q[1]) - 30.0).hypot(q[2]) - 10.0).abs() < 1e-8, "{q:?}");
+
+    let e = build(BLOCK);
+    let out = edit::point_on_face(&e, "b0.top", [0.0; 3], None);
+    assert!(out.refused.is_some_and(|m| m.contains("names no face")));
+    assert_eq!(out.text, e.program.text());
 }

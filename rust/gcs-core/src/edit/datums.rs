@@ -269,7 +269,8 @@ fn axis_datum(sk: &Sketch, sel: &Selection, current: &crate::plane::Basis, name:
 /// ```
 ///
 /// — so it follows the face wherever the solid's extents and profile take it, and keeps the
-/// freedom to slide and turn on it (constrained further like anything else).  Seeded on the
+/// freedom to slide and turn on it (constrained further like anything else).  A face a revolution
+/// turned is touched there and, where it is curved, nowhere else.  Seeded on the
 /// face's carrier (`solid::carrier`) where the eye's ray met the face (`at`), else at its middle.
 /// One splice, held to the elaborator.
 pub fn sketch_on_face(
@@ -291,8 +292,8 @@ fn on_face_edit(
     at: Option<[f64; 3]>,
     name: Option<&str>,
 ) -> Result<Edit, String> {
-    let c = crate::solid::carrier::carrier(sk, solid, face)?;
-    let origin = at.map_or(c.middle, |p| {
+    let c = crate::solid::carrier::carrier(sk, solid, face, at)?;
+    let origin = at.filter(|_| c.flat).map_or(c.middle, |p| {
         let (a, b) = c.basis.view_coords(p);
         c.basis.lift(a, b)
     });
@@ -304,31 +305,59 @@ fn on_face_edit(
     let point = format!("{name}.origin");
     let touch = syntax::OpArg::Named(syntax::Name::new("at"),
                                      syntax::Arg::Ref(syntax::Ref::new(point.clone())));
-    // what is drawn on a face is drawn on the surface it lies on (§6.9 [0.68]): the boundary of
-    // the side its material is on, `boundary(b0.far.side)` (#783)
-    let surface = syntax::reference_at(&format!("{face}.side.surface"), 0)
-        .ok_or_else(|| format!("`{face}` is no face's name"))?;
-    let on = |s: Said, lowered: syntax::Lowered| {
-        let StmtKind::Relation(mut r) = written(s) else { unreachable!("a relation") };
-        if let Some(w) = r.form.written_mut() {
-            w.ops[1] = surface.clone();
-            w.lowered = lowered;
-        }
-        StmtKind::Relation(r)
-    };
     let stmts = [
         StmtKind::Decl(decl),
-        on(said(point, "coincident", ""), syntax::Lowered::Set),
-        on(Said { args: vec![touch], ..said(name.clone(), "tangent", "") }, syntax::Lowered::No),
+        on_surface(face, said(point, "coincident", ""), syntax::Lowered::Set)?,
+        on_surface(face, Said { args: vec![touch], ..said(name.clone(), "tangent", "") },
+                   syntax::Lowered::No)?,
     ];
     append_checked(&e.program, &stmts, vec![name])
+}
+
+/// `s` with the surface the face `face` lies on for its second operand: what is drawn on a face is
+/// drawn on that surface (§6.9 [0.68]), the boundary of the side its material is on,
+/// `boundary(b0.far.side)` (#783).
+fn on_surface(face: &str, s: Said, lowered: syntax::Lowered) -> Result<StmtKind, String> {
+    let surface = syntax::reference_at(&format!("{face}.side.surface"), 0)
+        .ok_or_else(|| format!("`{face}` is no face's name"))?;
+    let StmtKind::Relation(mut r) = written(s) else { unreachable!("a relation") };
+    if let Some(w) = r.form.written_mut() {
+        w.ops[1] = surface;
+        w.lowered = lowered;
+    }
+    Ok(StmtKind::Relation(r))
+}
+
+/// **A point on a face** (#373): a point where the eye's ray met the face `face` (the path it is
+/// named by, `part.ring.section`), held to the surface the face lies on —
+///
+/// ```text
+/// p0 := point hint((x, y, z))
+/// p0 in boundary(part.ring.section.side)
+/// ```
+///
+/// — so it keeps two freedoms and follows the face wherever the solid's numbers take it.  The
+/// place is said to nine digits, as a plane's on a face is.  One splice, held to the elaborator,
+/// whose refusal of a face that is no set yet (a loft's wall, a spline's) is the edit's.
+pub fn point_on_face(e: &Elaborated, face: &str, at: [f64; 3], name: Option<&str>) -> Edit {
+    let edit = || {
+        let name = chosen_name(&mut taken_names(&e.program), name, EntKind::Point)?;
+        let decl = gesture_decl(EntKind::Point, &name, Vec::new(), &seed_round(at));
+        let stmts = [
+            StmtKind::Decl(decl),
+            on_surface(face, said(name.clone(), "coincident", ""), syntax::Lowered::Set)?,
+        ];
+        append_checked(&e.program, &stmts, vec![name])
+    };
+    Edit::refused_or(&e.program, edit())
 }
 
 /// The plane already lying on the face `face` of object `solid`, by name — the profile's own for
 /// a cap on it, `std.front` included — so a sketch on the face is drawn there rather than on a
 /// second plane lying on the first (W113).  `None` where none does, or the face has no carrier.
 pub fn face_plane(e: &Elaborated, sk: &Sketch, solid: usize, face: &str) -> Option<String> {
-    let c = crate::solid::carrier::carrier(sk, solid, face).ok()?;
+    // a curved face lies in no plane: one touching it touches it somewhere, and not all over
+    let c = crate::solid::carrier::carrier(sk, solid, face, None).ok().filter(|c| c.flat)?;
     let tol = 1e-9 * sk.extent().max(1.0);
     sk.planes().into_iter().filter(|&i| sk.basis(i).coplanar(&c.basis, tol))
         .find_map(|i| e.map.name_of(EntRef::new(EntKind::Frame, i)).cloned())

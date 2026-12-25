@@ -36,8 +36,8 @@ pair := HypoidPair(pinion_teeth: pinion_teeth, gear_teeth: gear_teeth,
   mean_module: mean_module, shaft_angle: shaft_angle, offset: offset,
   spiral_angle: spiral_angle, backlash: backlash, tip_relief: tip_relief, end_relief: end_relief,
   pressure_shift: hint(10deg), cutter_radius: cutter_radius, least: hint(0.5))
-pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) within pair.margins.pinion
-pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) within pair.margins.gear
+pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion
+pair.margins.gear_outer regular(pair.least, by: pair.margins.gear_outer_cut) pair.margins.gear
 
 // -- the drive ---------------------------------------------------------------------------------
 // One set of numbers serves both shafts. Along each, ordinates are from the foot of M on it, or
@@ -366,6 +366,8 @@ component Crank(ax: line, foot: point, toward: line, across: line, m: group) {
   // the handle turns loose on its pin, between the plate and the pin's head
   claim handle clear(0.2mm) body
   claim handle clear(0.2mm) pin
+  // and the pin is pressed into the eye, `press` all round
+  claim pin clear(-m.press) body
 }
 
 // The frame, inside the pair: a post where the shafts cross, down to a round floor under both,

@@ -145,6 +145,8 @@ pub struct Relation {
     pub word: Option<syntax::Worded>,
     /// A set's body row stated as its derivative (§6.21) — see `syntax::Relation::along`.
     pub along: Option<syntax::Along>,
+    /// Stated by a set's body of the point a use puts on it (§6.21) — see `syntax::Relation::used`.
+    pub used: Option<syntax::Used>,
     /// Made by a set's body (§6.21) — see `syntax::Relation::space`.
     pub space: bool,
     /// Holds at a body's home alone (#339 D2, D3) — see `syntax::Relation::initially`.
@@ -171,6 +173,8 @@ pub struct ClaimOver {
     pub from: Arg,
     pub to: Arg,
     pub body: Vec<Statement>,
+    /// Its claims over measurements (`syntax::ClaimOver::measured`).
+    pub measured: Vec<u32>,
     pub span: Span,
 }
 
@@ -192,7 +196,7 @@ impl Statement {
             S::Decl(d) => Operation::Decl(Box::new(d.into())),
             S::Relation(r) => Operation::Relation(Relation {
                 form: r.form, place: r.place, claim: r.claim, witness: r.witness, class: r.class,
-                word: r.word, along: r.along, space: r.space, initially: r.initially,
+                word: r.word, along: r.along, used: r.used, space: r.space, initially: r.initially,
             }),
             S::Branch(b) => Operation::Branch(b),
             S::Style(s) => Operation::Style(s),
@@ -205,6 +209,7 @@ impl Statement {
             S::Beam(b) => Operation::Beam(b),
             S::ClaimOver(c) => Operation::ClaimOver(ClaimOver {
                 formal: c.formal, seen_from: c.seen_from, from: c.from, to: c.to, span: c.span,
+                measured: c.measured,
                 body: c.body.into_iter().map(|s| Self::lower(s, path.clone())).collect::<Result<_, _>>()?,
             }),
             // judged once, over the numbers the document states, before there is a pose (#596)

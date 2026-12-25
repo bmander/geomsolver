@@ -8,7 +8,8 @@
 //! admits has shown no failure at the samples it names, which is not a proof that none exists
 //! between them. Material evaluation answers membership for every sweep, admitted or not; only
 //! boundary construction is restricted.
-use super::{SpatialField,cad};
+use super::{MaterialField,cad};
+use crate::vocab::BodyWord;
 use crate::brep::swept::admission as rows;
 use crate::brep::swept::dispatch;
 use crate::{envelope::Motion,model::{EntKind,Sketch,SolidDef}};
@@ -216,7 +217,11 @@ impl Admission {
 /// The body's static remainder as a field, and its swept cuts with their poses. Swept material
 /// is read only where it is cut from the body itself, directly or through placements. A host
 /// constructing the swept boundary reads the blank here too: exact, and microseconds a point.
-pub fn static_remainder(sk: &Sketch,root: usize,axis_tolerance: f64) -> Result<(SpatialField,Vec<cad::SweptCut>),String> {
+///
+/// A ball's tube is static material (`canal`), whatever else the body cuts: a term of the field
+/// here as any other is, read as the ball's sweep, so the sweeps beside it are asked on the blank
+/// that has it (#699 B).
+pub fn static_remainder(sk: &Sketch,root: usize,axis_tolerance: f64) -> Result<(MaterialField,Vec<cad::SweptCut>),String> {
     super::validate(sk,root)?;
     let solid = &sk.solids[root];
     let SolidDef::Body {stock,on,through,bound} = &solid.def else {
@@ -225,18 +230,16 @@ pub fn static_remainder(sk: &Sketch,root: usize,axis_tolerance: f64) -> Result<(
     if let Some(&o) = std::iter::once(stock).chain(on).chain(bound).find(|&&o| cad::contains_sweep(sk,o as usize)) {
         return Err(format!("`{}`: only a `cut` may hold swept material for now (`{}`)",solid.name,sk.solids[o as usize].name));
     }
-    let read = |i: u32| SpatialField::read(sk,i as usize,axis_tolerance);
-    let mut field = read(*stock)?;
-    for &o in on { field = field.union(read(o)?).map_err(|e| format!("{e:?}"))?; }
-    for &b in bound { field = field.intersection(read(b)?).map_err(|e| format!("{e:?}"))?; }
+    let mut terms: Vec<(usize,BodyWord)> = on.iter().map(|&o| (o as usize,BodyWord::Union))
+        .chain(bound.iter().map(|&b| (b as usize,BodyWord::Common))).collect();
     let mut sweeps = Vec::new();
     for &c in through {
         match cad::swept_cut(sk,c as usize)? {
             Some(sweep) => sweeps.push(sweep),
-            None => field = field.difference(read(c)?).map_err(|e| format!("{e:?}"))?,
+            None => terms.push((c as usize,BodyWord::Cut)),
         }
     }
-    Ok((field,sweeps))
+    Ok((MaterialField::of_terms(sk,*stock as usize,&terms,axis_tolerance)?,sweeps))
 }
 
 /// What a full revolution is the same under: every turn about its line (a point of it and a
@@ -353,11 +356,11 @@ fn structurally_alike(sk: &Sketch,root: usize,poses: &BTreeMap<usize,Vec<Motion>
 /// static remainder's field, a point within `margin` of whose boundary is not in it, the box its
 /// support stands in, and the box its own boundary stands in, built from its recipe the first time
 /// a planar class asks it.
-struct Blank<'a> { field: &'a SpatialField,margin: f64,extent: Option<(V,V)>,recipe: Option<crate::brep::recipe::Recipe>,
+struct Blank<'a> { field: &'a MaterialField,margin: f64,extent: Option<(V,V)>,recipe: Option<crate::brep::recipe::Recipe>,
     boxed: std::sync::OnceLock<Option<(V,V)>>,mm: f64 }
 
 impl dispatch::Blank for Blank<'_> {
-    fn inside(&self,p: V) -> bool { self.field.below(p,-self.margin) }
+    fn inside(&self,p: V) -> bool { self.field.is_below(p,-self.margin) }
     fn extent(&self) -> Option<(V,V)> { self.extent }
     fn boxed(&self) -> Option<(V,V)> { *self.boxed.get_or_init(|| boxed(self.recipe.as_ref()?,self.mm)) }
 }
@@ -395,10 +398,15 @@ pub fn admit_body(sk: &Sketch,root: usize,options: &Options) -> Result<Admission
     // union's sweep a cut of each member's (#684 C): the body is admitted as the copy of the drawing
     // that writes it so, each sweep by its own class (where every one is a ball's tube, the body is
     // static material there, and nothing is asked)
-    if let Some(lowered) = super::lowered(sk,root) {
-        if !cad::contains_sweep(&lowered,root) { return Ok(Admission {body:root,sweeps:Vec::new()}) }
-        return admit_body(&lowered,root,options)
+    match super::lowered(sk,root) {
+        Some(lowered) if !cad::contains_sweep(&lowered,root) => Ok(Admission {body:root,sweeps:Vec::new()}),
+        Some(lowered) => admit_written(&lowered,root,options),
+        None => admit_written(sk,root,options),
     }
+}
+
+/// `admit_body` of the body `root` as `sk` writes it, no sweep of it read as another's (`lowered`).
+pub(super) fn admit_written(sk: &Sketch,root: usize,options: &Options) -> Result<Admission,Error> {
     let (field,cuts) = static_remainder(sk,root,options.axis_tolerance).map_err(Error::Unreadable)?;
     let mut by_sweep: BTreeMap<usize,Vec<Motion>> = BTreeMap::new();
     let mut order = Vec::new();

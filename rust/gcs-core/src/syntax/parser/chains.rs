@@ -252,6 +252,23 @@ fn walks(links: &[Link], joints: &[Joint], close: Option<&Joint>) -> Vec<bool> {
     }
 }
 
+/// The links joint `k` of a chain threads, and then every link of the run it stands in, first to
+/// last: which way an arc is walked is the whole run's to say (`walks`).  `joined` says which
+/// joints thread, the last of them the one from the last link back to the first; a run that
+/// comes round names its first link again at its end.
+fn welded(joined: &[bool], k: usize) -> impl Iterator<Item = usize> {
+    let n = joined.len();
+    let (mut lo, mut hi) = (k, k);
+    while (lo + n - 1) % n != k && joined[(lo + n - 1) % n] {
+        lo = (lo + n - 1) % n;
+    }
+    while (hi + 1) % n != lo && joined[(hi + 1) % n] {
+        hi = (hi + 1) % n;
+    }
+    let run = (hi + n - lo) % n + 2;
+    [k, (k + 1) % n].into_iter().chain((0..run).map(move |s| (lo + s) % n))
+}
+
 /// One side of a joint, as `P::joint_relation` reads it: the link, its kind where that is known
 /// here, and which of its ends stands at the joint as the chain walks it (`walks`).
 #[derive(Clone, Copy)]
@@ -298,6 +315,7 @@ fn word_relation(
         class_span: Span::default(),
         word: None,
         along: None,
+        used: None,
         space: false,
         initially: false,
         within: Vec::new(),
@@ -697,7 +715,11 @@ impl<'a> P<'a> {
         let mut words: Vec<(String, Vec<OpArg>, Span)> = Vec::new();
         loop {
             let Some(Tok::Ident(w)) = self.peek() else { break };
-            if !joint_word(w) || opens_link(w, link_word(&self.t, past_args(&self.t, self.i))) {
+            let next = past_args(&self.t, self.i);
+            // `p distance(r) axis`: the word after an operand relates it to what is named (#107),
+            // where before an element declared it would be that element's prefix
+            let related = words.is_empty() && words::keyword_names(&self.t, next);
+            if !joint_word(w) || !related && opens_link(w, link_word(&self.t, next)) {
                 break;
             }
             // a word the document names an element with, ending the line after another word, is
@@ -712,7 +734,7 @@ impl<'a> P<'a> {
             // chain of one joint, which is the unification that makes a lone statement
             // and a chain one grammar rather than two
             let args = self.op_args(&w, Fixity::Infix)?;
-            self.connective(&w)?;
+            self.retired_within(&w)?;
             words.push((w, args, Span::new(lo, self.prev_hi())));
             *hi = self.prev_hi();
             // the marker may stand on either side of the words, or both — `A -> equal -> B`
@@ -850,6 +872,10 @@ impl<'a> P<'a> {
                 self.fail("expected an element");
                 return None;
             };
+            // an element keyword bare where an operand is wanted is a name ([0.239], #107)
+            if words::keyword_names(&self.t, self.i) {
+                break None;
+            }
             if let Some(k) = EntKind::parse(&w) {
                 break Some(k);
             }
@@ -928,7 +954,15 @@ impl<'a> P<'a> {
         // a round's joint rounds its corner instead (#576): the two lines give it up, each
         // ending at a point of its own, the arc's
         let mut rounds: Vec<Option<RoundEnds>> = Vec::new();
+        // and where neither side here says where the two meet, one of them a name, the corner is
+        // the flattener's to thread, once it has their declarations (#35)
+        let mut welds: Vec<bool> = Vec::new();
+        // which joints thread two links as they stand, the last the one that closes the chain
+        let threads = |j: &Joint| j.thread && j.sound && j.round.is_none();
+        let joined: Vec<bool> = joints.iter().map(threads)
+            .chain([close.as_ref().is_some_and(threads)]).collect();
         for k in 0..joints.len() {
+            let mut weld = false;
             let mut ends = None;
             if joints[k].thread && joints[k].sound {
                 match joints[k].round.is_some() {
@@ -936,19 +970,21 @@ impl<'a> P<'a> {
                         ends = self.round_corner(&mut links, back, k, k + 1, false, joints[k].span);
                         joints[k].sound = ends.is_some();
                     }
-                    false => self.thread(&mut links, back, k, k + 1, joints[k].span),
+                    false => weld = self.thread(&mut links, back, k, k + 1, joints[k].span),
                 }
             }
             rounds.push(ends);
+            welds.push(weld);
         }
         let mut sealed = None;
+        let mut seal_weld = false;
         if let Some(c) = close.as_mut().filter(|c| c.sound) {
             match c.round.is_some() {
                 true => {
                     sealed = self.round_corner(&mut links, back, n - 1, 0, false, c.span);
                     c.sound = sealed.is_some();
                 }
-                false => self.thread(&mut links, back, n - 1, 0, c.span),
+                false => seal_weld = self.thread(&mut links, back, n - 1, 0, c.span),
             }
         }
         // the links are consumed below, so what a joint needs of them — the entity and its kind
@@ -974,6 +1010,16 @@ impl<'a> P<'a> {
                     out.extend(self.round_stmts(rw, &from, &to, ends, next_id));
                 }
                 let j = &joints[i - 1];
+                if welds[i - 1] {
+                    // a statement of its own where it is the whole line; in a chain, or under a
+                    // word, no splice takes the corner out and leaves what stands on it
+                    let alone = n == 2 && close.is_none() && j.words.is_empty()
+                        && i == 1 && sig.iter().all(|(_, kind, _)| kind.is_none());
+                    let (span, how) =
+                        if alone { (whole, Chained::No) } else { (j.span, Chained::Stuck) };
+                    let ops = welded(&joined, i - 1).map(|l| sig[l].0.clone());
+                    out.extend(self.weld_stmt(ops.collect(), j.span, span, how, next_id));
+                }
                 for k in 0..j.words.len() {
                     let (w, args, wspan) = &j.words[k];
                     // a word with siblings spans itself alone — the blanks around it are the
@@ -1027,6 +1073,10 @@ impl<'a> P<'a> {
             });
         }
         if let Some(mut c) = close {
+            if seal_weld {
+                let ops = welded(&joined, n - 1).map(|l| sig[l].0.clone());
+                out.extend(self.weld_stmt(ops.collect(), c.span, c.span, Chained::Stuck, next_id));
+            }
             if let (Some(rw), Some(ends)) = (c.round.take(), sealed) {
                 let (from, to) = (sig[n - 1].0.clone(), sig[0].0.clone());
                 out.extend(self.round_stmts(rw, &from, &to, ends, next_id));
@@ -1172,8 +1222,9 @@ impl<'a> P<'a> {
     }
 
     /// One boundary link of an open joint, or the refusal that stops it: the joint threads the
-    /// body's own declarations — a name-link's kind is elaboration's to say, and its boundary
-    /// is what issue #35 will teach `thread` to read — and only a kind with ends threads.
+    /// body's own declarations — a name-link's kind and boundary are its declaration's, one for
+    /// every copy (`flatten::threads` reads them between two names) — and only a kind with ends
+    /// threads.
     fn open_end(&mut self, link: &Link, back: bool, entry: bool) -> Option<OpenEnd> {
         let Some(kind) = link.kind() else {
             self.errs.push(SynErr {
@@ -1488,9 +1539,28 @@ impl<'a> P<'a> {
         });
     }
 
+    /// `a -> b` between two elements the chain names and does not declare (#35): a statement the
+    /// flattener threads (`flatten::Walk::threads`), its word the marker — `ops` the two, and
+    /// after them the links the marker runs through there (`welded`).
+    fn weld_stmt(
+        &mut self,
+        ops: Vec<Ref>,
+        at: Span,
+        span: Span,
+        chained: Chained,
+        next_id: &mut u32,
+    ) -> Option<Stmt> {
+        let word = Name { text: crate::syntax::MARKER.to_string(), span: at };
+        let rel =
+            word_relation(word, Fixity::Infix, ops, Vec::new(), at, self.lowered_word(at));
+        let id = self.mint_stmt(next_id, span)?;
+        Some(Stmt { id, kind: StmtKind::Relation(rel), span, chained })
+    }
+
     /// Resolve one threaded joint's shared point between link `li` (its exit) and link `ri`
-    /// (its entry).
-    fn thread(&mut self, links: &mut [Link], back: &[bool], li: usize, ri: usize, at: Span) {
+    /// (its entry).  Whether it is left to the flattener: neither side names the point, and one
+    /// is an element declared elsewhere, whose slots are its declaration's (#35).
+    fn thread(&mut self, links: &mut [Link], back: &[bool], li: usize, ri: usize, at: Span) -> bool {
         // which slot each side threads through, where that side is declared here.  A link that
         // only *names* an element has no list to read or fill — its boundary is its own
         // declaration's business — so the declared side must say where the two meet, usually
@@ -1553,7 +1623,7 @@ impl<'a> P<'a> {
                 // *is* the name (§6.2) — so the other side's slot is filled with exactly that
                 // name.  The side built later takes the fill, so the name exists by the time
                 // it resolves; a side that only names an element has no kind to read a
-                // boundary field off, so there the point must be named where it stands.
+                // boundary field off here, so there the corner waits for its declaration.
                 let lf = links[li].kind().zip(exit);
                 let rf = links[ri].kind().zip(entry);
                 match (lf, rf) {
@@ -1566,17 +1636,11 @@ impl<'a> P<'a> {
                             fill(&mut links[li], exit, r);
                         }
                     }
-                    _ => self.errs.push(SynErr {
-                        span: at,
-                        message: format!(
-                            "neither `{}` nor `{}` names the point where they meet",
-                            ref_text(&links[li].entity()),
-                            ref_text(&links[ri].entity())
-                        ),
-                    }),
+                    _ => return true,
                 }
             }
         }
+        false
     }
 
     /// Lower a joint word for the operand kinds.  A threaded `tangent` is the regular form the

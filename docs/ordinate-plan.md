@@ -167,7 +167,7 @@ the structural count — and the hypoid's 118 blocks — is what it was.
   a point in space is its own three numbers, and `P.origin` is lifted on request like any view
   point.
 * An ordinate reads t's **direction only**, so `place_slots` stays empty: an axis named as a
-  direction is never freed or placed (`Sketch::place_axis`).
+  direction is never placed (`Sketch::placed_axes`).
 * Every form gets a free twin (`free_kernel`; `every_dimension_can_be_written_free`) and a
   `jacobians.rs` row. `Level` uses the same kernels with d = 0 and needs no twin.
 * `Constraint::kernel()` picks by `form`, as it already picks the magnitude kernel and the free

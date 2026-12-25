@@ -75,8 +75,8 @@ pair := HypoidPair(pinion_teeth: pinion_teeth, gear_teeth: gear_teeth,
   mean_module: bevel_module, shaft_angle: bevel_angle, offset: 0mm, spiral_angle: 25deg,
   backlash: bevel_backlash, tip_relief: bevel_tip_relief, end_relief: bevel_end_relief,
   pressure_shift: hint(10deg), cutter_radius: bevel_cutter_radius, least: hint(0.5))
-pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) within pair.margins.pinion
-pair.margins.pinion_outer regular(pair.least, by: pair.margins.pinion_cut) within pair.margins.pinion
+pair.margins.pinion_inner regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion
+pair.margins.pinion_outer regular(pair.least, by: pair.margins.pinion_cut) pair.margins.pinion
 flip := axis
 flip perpendicular std.y
 flip perpendicular centres
@@ -348,6 +348,8 @@ claim hub clear(0.5mm) hub_pinion
 // The cranks clear the frame.
 claim right_crank.body clear(2mm) frame
 claim left_crank.body clear(2mm) frame
+// The non-drive chainstay leaves the shell inboard of the bearing cup's flange.
+claim tubes.chainstay.bar clear(1mm) cup_flange
 
 // -- the parts -------------------------------------------------------------------------------------
 // A crank arm as it is drawn face on, in its frame's front: a boss about the spindle and an eye

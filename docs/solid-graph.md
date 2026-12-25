@@ -212,8 +212,9 @@ sector patterned (`brep::sweep::sector`). The request waits for a closed-class d
 
 Every toolpath the rules take is taken by the pieces rule, which already asks each move only of
 what the moves before it left: a graph of one node a move would make the same cuts in the same
-order. What stops the five-axis dome is a road (a curved cutter under a motion no road reads), not
-a request; #931's tangency band is the Boolean's.
+order. What stopped the five-axis dome there was a road (a curved cutter under a motion no road read), not
+a request: it builds since #1155's radial passes, and a leaning mill's turn about a line its axis
+meets has a road of its own (`pieces::leans`). #931's tangency band is the Boolean's.
 
 **A `Family` or a grown body asked within a region.** In every example (a census of each solid's
 recipe), every `Family` node (the lofts, the paths' tubes, the turbine blade) and every `Grown` node

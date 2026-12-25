@@ -8,7 +8,7 @@ rule came from.
 **Rounds and chamfers are words of `std.rounds`** (#183 steps 4–7). `repeat a in X` over a solid (a
 face path) runs over its faces (F4): set aside, and where the faces are not given the elaborator
 names them once the solids are built (`solid::faces::face_paths`, structural: each primitive's
-own faces under its route, `FacePath`) and elaborates again (`program::Again::Faces`,
+own faces under its route, `FacePath`; a body a file gives, each of its B-rep's, #993) and elaborates again (`program::Again::Faces`,
 `flatten::expand_faces`, `Walk::face_links`); a `when` in the body keeps a copy — `when f in X
 and f != g` (F8; 0.91, #267: `Walk::faces_named`, `Walk::stands_for`, the `if` retired). A relation word's body may hold blocks, instances, sets and body statements (F5,
 `parser/definitions.rs`); `A.body` in a body statement is the solid a face path is of. **The
@@ -690,7 +690,8 @@ construction, built and meshed once and held to each region's own field. `cad.rs
 `boolean::glued`; two runs mirrored at a convex corner cut in the plane halving it and glued
 there, below; the rest unioned — two runs crossing are a mitre), the first region standing for
 the rest; a region lowered to nothing is no operand, nor material a `Through` cutter reads
-(a convex edge's fill, `edit_rounds.rs`); a body's face readers go in `"on_late"` /
+(a convex edge's fill, `edit_rounds.rs`), in the recipe and in the field alike (#904 B7,
+`extruded_fields::a_bore_through_a_chamfered_drum_reads_as_its_closed_form`); a body's face readers go in `"on_late"` /
 `"cut_late"`, applied after `bound` (`faces::stratum`, the one split the field and the recipe
 share; the native host applies them so too). `sweeps_among` sends a lowered region to the exact path. Kernel rules the stack found and
 this needs (ported from #79–#110): edges along a face cut where they cross its edges
@@ -775,7 +776,11 @@ meet at a vertex" above).
   (`carried_over`: its prism past the plane within all it is kept in), so the union is the regions'
   as before. Unioned, a run carried a hundred millimetres along the other lay inside the other's
   piece, its round all but on the other's, and where the other was cut the two caps lay in one
-  plane: the union left a tongue of a face 5 µm wide between the rounds.
+  plane: the union left a tongue of a face 5 µm wide between the rounds.  **A side shorter than its
+  two mitres has neither**: the planes halving its corners cross within its section, so its section
+  in each is cut by the other and is no longer the neighbour's; both its corners are unioned, and
+  the rounds either side of it meet past it (a block 5 wide rounded 3 all round its top, in a
+  ridge; `shallow_ends::a_side_shorter_than_its_two_mitres_is_rounded`).
 `tests/shallow_ends.rs` is the gate (the half disc's rim and the rim from a crossing, by Pappus;
 a plate's rim round a polygon two of whose sides turn 1.13° beside a reflex corner, and one whose
 side turns 7.6° back in, by the stack's mitre with each run square at a reflex corner; each to
@@ -1572,7 +1577,9 @@ section's size (a round's radius, a flat's longer leg: the lowering's `Section::
 faces and the arm's own other side for ends, and the fill along a rod's shank the small end's
 cylinder 100 mm off, where the dome and the fill have none (`standing_ends`, `conrod`, #994) — and a
 face there whose outward normal turns more than a degree from square to the run, off its end
-(`brep::fillet::faces_on`), cuts the run off too, kept on its material's side —
+(`brep::fillet::faces_on`), cuts the run off too, kept on its material's side — unless it meets a
+side of a convex run at a reflex edge, the body going on past it (the kernel's
+[rounds.md](../../rust/cad-kernel/contract/rounds.md), a ball against a lip, #952) —
 one walk, the kernel's (`fillet::beyond_end`, from the end faces going on from neither side,
 `fillet::goes_on`), which the construction cuts the run by (`fillet::end_at`, the face's edges none
 of the ball's band) and the field reads on the body's own boundary (`BodyFaces::end_faces`'s
@@ -1715,7 +1722,10 @@ line — the field reads it, the late Boolean's `Brep::check` (`topo::NOT_MANIFO
 `recipe::body` names it. Kernel rules it found: a traced meeting arriving tangent to a line or
 conic crosses it once (`query::tangential`), and a lowered region's chains touching only along a
 line stand side by side as two shells (`recipe::beside`, where their union fails and their common
-is empty). Elaboration of many face-reading regions is linear: `flatten::Walk::region_of` reads a
+is empty; the common is asked only where the union was refused after it read which operation it is,
+`boolean::unioned_or_apart`, since an arrangement refused is refused of both alike, #948:
+`kernel_error::a_union_refused_in_its_arrangement_is_not_asked_again_as_a_common` and, in the slow
+tier, `round_lowering::two_rounds_meeting_beside_a_touch_are_searched_for_once`). Elaboration of many face-reading regions is linear: `flatten::Walk::region_of` reads a
 plain declared name without building the alias table, and
 `region::in_general_position`/`folded` key a face-reading region on `reads_own` and the strata
 (`faces::cached`'s `Arc`s), never `reads` (which walks the body's every other round). Nor is a

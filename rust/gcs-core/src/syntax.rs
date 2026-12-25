@@ -40,7 +40,7 @@ use crate::constraints::{CKind, Fixity};
 use crate::model::EntKind;
 use crate::style::{Classes, Style};
 use crate::units::Quantity;
-pub(crate) use names::{build_rank, decl_head, ref_text, under_root};
+pub(crate) use names::{build_rank, names_bound, slots, decl_head, ref_text, under_root};
 pub(crate) use print::{negated, solid_word, turned};
 pub(crate) use print::{decl_args, hint_clause, kid_seed_text, said, said_text, Said};
 
@@ -97,15 +97,19 @@ pub struct Component {
     /// (`symmetric((a, la), (b, lb))`).  Empty for a family that says no such thing, and for every
     /// other component.  What the elaborator does with it is `flatten::same`.
     pub symmetric: Vec<Vec<Name>>,
+    /// `component inv(a: Angle) := tan(a) * 1rad - a` — **a function of numbers** (#825): its
+    /// expression, and where it stands.  No instance of it is made: a call is a number, and means
+    /// what writing the expression out where it stands would mean (`crate::numbers`).
+    pub number: Option<(String, Span)>,
 }
 
 impl Component {
-    /// **A braced definition** (#562): named, and no family of sets — a function of its
+    /// **A braced definition** (#562): named, no family of sets and no function of numbers — a function of its
     /// arguments and of the frame its instance stands in, which the elaborator holds every one to
     /// (`parts::check`): its own unknowns determined by its own rows, its inputs held, and no row
     /// about its operands alone.  Solved flat as any component is.
     pub fn braced(&self) -> bool {
-        self.name.is_some() && self.set.is_none()
+        self.name.is_some() && self.set.is_none() && self.number.is_none()
     }
 }
 
@@ -344,6 +348,17 @@ pub struct Stmt {
     pub chained: Chained,
 }
 
+impl Stmt {
+    /// Whether this is a reading at an instant, `sec := side at v`.
+    pub fn reads_at(&self) -> bool {
+        matches!(&self.kind, StmtKind::Decl(d) if d.carried.is_some())
+    }
+}
+
+/// The word of a corner between two named elements (#35), `l1 -> l2`: the marker itself, which no
+/// file can define.
+pub(crate) const MARKER: &str = "->";
+
 /// How a desugared statement belongs to its written chain. Editors use this to
 /// remove a relation without leaving an invalid joint or prefix.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -510,13 +525,15 @@ pub struct Minimize {
     pub span: Span,
 }
 
-/// `c * integral(EXPR over p)` or `… over (p, t)`: `EXPR` read at the point `p` running along
-/// the statement's curve (and `t`, its unit tangent there), weighted by arc length.
+/// `c * integral(EXPR over p)`, `… over (p, t)` or `… over (p, t, kappa)`: `EXPR` read at the point
+/// `p` running along the statement's curve (and `t`, its unit tangent there, and `kappa`, its
+/// curvature), weighted by arc length.
 #[derive(Clone, Debug)]
 pub struct Integral {
     pub coef: f64,
     pub point: Name,
     pub tangent: Option<Name>,
+    pub curvature: Option<Name>,
     pub body: String,
     pub body_span: Span,
     pub span: Span,
@@ -534,6 +551,9 @@ pub struct ClaimOver {
     /// flattener writes into `from` and `to` (#633).
     pub declared: bool,
     pub body: Vec<Stmt>,
+    /// The claims over measurements in the body, by their places in
+    /// `Expansion::measured_claims`: the flattener's, which takes them out of `body`.
+    pub measured: Vec<u32>,
     pub span: Span,
 }
 
@@ -621,6 +641,11 @@ impl Instance {
     /// reads (#143) — what a dimension reading the formal is drawn and edited at.
     pub fn given(&self, formal: &str) -> Option<Span> {
         self.args.iter().find_map(|a| match (&a.label, &a.value) {
+            // a call of a function written out (#825): longer than what the source holds, which
+            // is what stands past the label
+            (Some(l), InstVal::Expr(t)) if l.text == formal && t.contains(crate::expr::AS) => {
+                Some(Span::new(l.span.hi as usize + 1, a.span.hi as usize))
+            }
             (Some(l), InstVal::Expr(t)) if l.text == formal => {
                 Some(Span::new(a.span.hi as usize - t.len(), a.span.hi as usize))
             }
@@ -1452,7 +1477,7 @@ impl AngularSpan {
 
 /// **What a reading over an interval names it by** (#391 S2): `over t in (a, b)`, the parameter's
 /// name and its interval written in place — the ends the reading's `from`/`to` — or `over t`, a
-/// parameter the document declares (`param t: Angle over (a, b)`), whose ends the flattener
+/// parameter declared where it is read (`param t: Angle over (a, b)`), whose ends the flattener
 /// writes in (`declared`).
 #[derive(Clone, Debug)]
 pub struct RunsOver {
@@ -1806,6 +1831,9 @@ pub struct Relation {
     pub word: Option<Worded>,
     /// Set by the flattener on a set's body row stated as its derivative (§6.21).
     pub along: Option<Along>,
+    /// Set by the flattener on every relation the body of a set states of the point a use puts on
+    /// it (§6.21, #106).
+    pub used: Option<Used>,
     /// Set by the flattener on every relation a set's body made (§6.21): a set is points in
     /// space, so the relation is the one in space wherever its operands are drawn
     /// (`program::reading::in_space`).
@@ -1844,12 +1872,28 @@ impl Relation {
             class_span: Span::default(),
             word: None,
             along: None,
+            used: None,
             space: false,
             initially: false,
             within: Vec::new(),
             name: None,
         }
     }
+}
+
+/// The use of a set a relation of its body was stated by (`Relation::used`): the relations of one
+/// use are the set, at the use's point.
+#[derive(Clone, Debug)]
+pub struct Used {
+    /// The use's own prefix, which its relations and what its body makes share.
+    pub key: String,
+    /// The set, as the source calls it, and whether that is no name of it (`SetUse::unnamed`).
+    pub set: String,
+    pub unnamed: bool,
+    /// The point put on it.
+    pub point: Ref,
+    /// What its body states that is no relation, if anything: such a set is not its relations.
+    pub beside: bool,
 }
 
 /// Parsed operators and generated registry calls are mutually exclusive.
@@ -1934,10 +1978,13 @@ pub enum Arg {
     /// **shared contact parameter**: every contact pinned to the same name owns the one unknown,
     /// as every dimension reading a free variable shares it (issue #70, part 2).  Made by the
     /// flattener from a `SeedExpr`, `name` absolute (`leg.s` inside an instance); `seed` is the
-    /// statement's own `hint(t: …)`, put beside it by `Written::assemble`.
+    /// statement's own `hint(t: …)`, put beside it by `Written::assemble`.  The slot is `m` times
+    /// the unknown plus `c`: `t == s + 120` is 1 and 120 (#75).
     Tie {
         name: String,
         seed: Option<f64>,
+        m: f64,
+        c: f64,
         span: Span,
     },
 }

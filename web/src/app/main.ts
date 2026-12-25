@@ -65,13 +65,13 @@ import type { ExportJob, ExportReply } from './export-worker.js';
 import { drawingActive, exportDrawingSvg } from './drawing.js';
 import { CONSTRAINT_BUTTONS } from './commands.js';
 import {
-  about, alternatives, doOpen, flipBranch, insertComponent, insertPlane, leaveExample, openCase,
-  openExample, openGithub, openGithubAddress, options, report, reportSolve, showDiagnosis,
+  about, alternatives, doImport, doOpen, flipBranch, insertComponent, insertPlane, leaveExample,
+  openCase, openExample, openGithub, openGithubAddress, options, report, reportSolve, showDiagnosis,
 } from './dialogs.js';
 import { closeChooser, onChoose, onContextMenu, onWays } from './choose.js';
 import { editValue, onDimension, onExtent, onRound } from './dimbox.js';
 import { bindProgramPanel, goToSource, onSide, openDrawing, openSide, refreshProgram,
-  resetProgramFiles, saveProjectFile, showClaims, showStatementFor, toggleProgramPanel }
+  resetProgramFiles, saveFile, showClaims, showStatementFor, toggleProgramPanel }
   from './program.js';
 import { OutlinePane } from './outline.js';
 import { refresh, refreshHeld, refreshStatus } from './lists.js';
@@ -83,9 +83,10 @@ import {
   MenuItem, ToolbarButton, addButton, download, judgingLine, openImage, scenarioLine, toast,
 } from './ui.js';
 import { Command, Words } from './words.js';
-import { WordBox, fitsSelection, hitNamed } from './wordbox.js';
+import { WordBox, fitsSelection, hitNamed, selectedHits } from './wordbox.js';
 import { BuildBar, clock } from './build-bar.js';
 import type { Judging } from './claim-judging.js';
+import { InterferencePanel } from './interference-panel.js';
 import type { Scenario, ScenarioAnswer } from '../core/program.js';
 import { bindScenarioCard, refreshScenarioCard } from './scenario-card.js';
 import { Tool } from './view.js';
@@ -403,6 +404,8 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
   ['File', [
     { label: 'New', onClick: () => view.newDocument() },
     { label: 'Open…', onClick: () => void doOpen() },
+    { label: 'Import sketch (.json)…', onClick: () => void doImport(),
+      title: 'A drawing saved as JSON, which Save no longer writes' },
     { label: 'Open drawing folder…',
       onClick: () => void openDrawing().then((opened) => { if (opened) leaveExample(); }) },
     { label: 'Open GitHub project…',
@@ -411,9 +414,8 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
         + 'project\u2019s file tree.  A private one asks for a token' },
     { label: 'Open examples…', onClick: () => void openCase() },
     null,
-    { label: 'Save', onClick: () => {
-      if (!saveProjectFile()) download('sketch.json', io.dumps(view.sketch));
-    } },
+    { label: 'Save', onClick: saveFile,
+      title: 'The source, as written: the project\u2019s file being shown, or this drawing\u2019s' },
     { label: 'Export SVG', onClick: exportSvg,
       title: 'The drawing as a scalable image, laid out by the core — the same figure `solventc '
         + '--output` writes' },
@@ -446,7 +448,7 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
     null,
     { label: 'Cut', key: '⌘x', onClick: () => report(view.cutSelected(), 'cut'),
       title: 'Take the selection out of the sketch and onto the clipboard' },
-    { label: 'Copy', key: '⌘c', onClick: () => report(view.copySelected(), 'copied'),
+    { label: 'Copy', key: '⌘c', onClick: () => report(view.copySelected(), 'copied', view.clipboard?.left),
       title: 'The selection, the points that define it, and every constraint that stays inside' },
     { label: 'Paste', key: '⌘v', onClick: () => report(view.pasteClipboard(), 'pasted'),
       title: 'A copy of the clipboard, nudged clear and selected, joined to nothing' },
@@ -503,6 +505,9 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
   ['Solution', [
     { label: 'Solve', onClick: () => { view.solveNow(); reportSolve(); } },
     { label: 'Diagnose…', onClick: () => void showDiagnosis() },
+    { label: 'Check interference…', onClick: () => interference.open(),
+      title: 'Check every pair of the solids shown for material they share, where the drawing '
+           + 'stands or over a parameter it declares. What `solventc --interference` reports' },
     null,
     { label: 'Animate DOF', onClick: () => {
       if (!view.startAnimation()) toast('no remaining internal DOF to animate');
@@ -521,8 +526,8 @@ const MENUS: [string, (MenuItem | string | null)[]][] = [
 ];
 for (const [label, items] of MENUS) {
   // The file menu and Help work in either view. Geometry commands need a selected model file.
-  const shared = new Set(['New', 'Open…', 'Open drawing folder…', 'Open GitHub project…',
-    'Open examples…',
+  const shared = new Set(['New', 'Open…', 'Import sketch (.json)…', 'Open drawing folder…',
+    'Open GitHub project…', 'Open examples…',
     'Save', 'Export SVG', 'Program', 'Solvent language primer', 'GitHub project']);
   for (const item of items) {
     if (!item || typeof item === 'string' || shared.has(item.label)) continue;
@@ -572,11 +577,7 @@ const wordBox = new WordBox(document.getElementById('word-box') as HTMLElement, 
 
 /** What is selected, named as the program names it: `l, m`. */
 function selectionSaid(): string {
-  const hits = [
-    ...view.selected.map((ent) => ({ kind: 'entity' as const, ent })),
-    ...view.selectedSolids.map((pick) => ({ kind: 'solid' as const, pick })),
-  ];
-  return hits.map((h) => hitNamed(view, h)?.name).filter(Boolean).join(', ');
+  return selectedHits(view).map((h) => hitNamed(view, h)?.name).filter(Boolean).join(', ');
 }
 
 /** **The Words menu** and the palette beside it (`words.ts`): the palette starts with what the
@@ -728,7 +729,7 @@ const planeBar = new PlaneBar(document.getElementById('plane-bar') as HTMLElemen
 view.onHeld = () => planeBar.refresh();
 planeBar.refresh();
 view.onChanged = () => {
-  refresh(); refreshProgram(); outline.refresh(); sectionBar.refresh();
+  refresh(); refreshProgram(); outline.refresh(); sectionBar.refresh(); interference.refresh();
 };
 view.onPicked = refreshHeld;
 // the source changed without the drawing's structure doing so — a drag wrote its seeds back, or a
@@ -736,9 +737,10 @@ view.onPicked = refreshHeld;
 view.onProgram = () => { refreshProgram(); outline.refresh(); };
 view.onLoad = () => { if (resetProgramFiles()) leaveExample(); };
 view.onDragFrame = refreshStatus;
+const interference = new InterferencePanel(document.getElementById('interference') as HTMLElement, view);
 const timeline = new Timeline(document.getElementById('timeline') as HTMLElement, view);
 // a constraint reading the parameter says the value it has at the instant shown (`t = 72°`)
-view.onTimeline = () => { timeline.refresh(); refresh(); };
+view.onTimeline = () => { timeline.refresh(); interference.refresh(); refresh(); };
 timeline.refresh();
 view.onStatus = toast;
 view.onBuilds = (rows) => { buildBar.update(rows); outline.paint(); };

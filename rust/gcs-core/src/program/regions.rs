@@ -218,7 +218,10 @@ pub(super) fn region_term(sk: &Sketch, c: &Constraint, probe: usize, grow: Optio
         }
         CKind::Angle3 => RegionShape::Cone { axis: cone_axis(sk, c, probe)?.i() as u32 },
         CKind::Ordinate => {
-            let from = ent(0);
+            // the point the ordinate is measured from is the one that is not the set's own, on
+            // whichever side of the word it stands (#310): `p distance(>= a, along: k) o` read the
+            // set's point where it was seeded
+            let from = other(ent(0), ent(1));
             let normal = matches!(&c.args[4], CArg::Str(w) if w == "n");
             // along a plane's normal from its origin (`inside`/`outside` the plane), or along a
             // line or an axis from any point (`std.sets.HalfSpace`)
@@ -649,6 +652,11 @@ pub(super) fn section_term(sk: &Sketch, res: &Resolver, w: &crate::syntax::Writt
                 }
             };
             Ok((probe, made))
+        }
+        // a face family among a set's other statements (#744)
+        "coincident" if w.args.iter().any(|a| matches!(a, OpArg::Over { .. })) => {
+            Err("what a face sweeps as a parameter runs is a solid of its own here: name it, `s := \
+                 solid({ q | some s: q in Station(…).f at s })`, and read it, `p in s`".into())
         }
         "coincident" => Err("a drawn face has no volume: the prism through it is `some h: p in \
                              sec at(along: n) h`, at an ordinate `p distance(0mm, along: n) \

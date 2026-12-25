@@ -8,8 +8,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
 reaches stands in space (`PointE.z`, given by `Sketch::give_place` once memberships are in; its
 own lift, no row); a 2D drawing is `use std` + `in std.front { … }`. There is no page: a point
 with neither plane nor `z` is only a 2D sketch's (JSON, hand-built tests), with no lift. An **axis**
-(`t := axis hint(dir: (x, y, z))`, `AxisE` a[3], d[3]; its own rows `axis_unit`, and `axis_foot`
-once a relation reads its place, `AxisE::placed`, `Owner::Axis`) is a directed line with no start;
+(`t := axis hint(dir: (x, y, z))`, `AxisE` a[3], d[3]; its own rows `axis_unit` and `axis_foot`,
+`Owner::Axis`, the second a row only once something says where it is, `Sketch::placed_axes`) is a directed line with no start;
 a drawn line reads as one. A plane over a line holds a hidden axis that is the line
 (`entities::axes_along` sets `Chart::along`, an `Along { line, at }` per axis, whose rows are the
 plane's own, `Owner::Frame`: `Parallel3`, sensed `same` so the axis runs from the line's `p1` toward
@@ -67,7 +67,14 @@ another, said where the document holds the later one (`refused::Placing`, #904 A
 module's definition declares at the instance that drew it, and a frame's own datum (`std.front`
 read in an instance's body) at its frame's declaration — the instance's line — named as the
 document reads it (`crank.std.front`), never at a line of `std` about an anonymous plane
-(`spatial_lang.rs`'s `a_part_seated_on_the_front_is_said_at_its_instance`). `views::place`
+(`spatial_lang.rs`'s `a_part_seated_on_the_front_is_said_at_its_instance`). **A relation that
+places an instance raises none** (#1374, `views::Seats`): one of the two things it relates is the
+instance's own `std.origin` or axis, and the other is drawn outside the instance — a mate has no
+form in the plane to write instead. It is told by what it reads, so `seats` and its three relations
+written out are read alike (`a_mate_on_a_plane_the_part_lies_on_is_quiet`); a relation to what the
+instance *draws*, a circle about its `std.origin` among it, is said as ever
+(`a_relation_to_what_a_seated_part_draws_is_still_said`), and so is one to its `std.origin` from
+within it (`a_parts_origin_read_within_it_is_still_said`). `views::place`
 settles axes and plane origins before the solve, round by round with seed settlement; they stay
 unknowns.  A round reads of its solve only what moves (`diagnose::movable`): the rest of a
 diagnosis — a conflict searched, the constraints worth removing named — took seconds a round of a
@@ -127,7 +134,9 @@ statements a plane square to a line takes (#250), and `aligned`, `leans(by)` and
 lean)` lay a plane from another ([0.238]): its axes along, turned about their `u`, or turned about
 their `v` and then leaned, all three held with no seed (`plane_lang::a_plane_lies_from_another`).
 `g seats(turn, up, east) p` is the three relations
-of a mate on an instance's frame (#595, [language.md](language.md)), and `q raised(d, along) p`
+of a mate on an instance's frame (#595, [language.md](language.md)), `g stands(z, y) p` the mate by
+where its z and its y lie, with no turn (#1370; by z and x it is `seats` at `0deg`;
+`frame_datums::a_part_stands_by_where_its_z_and_its_y_lie`), and `q raised(d, along) p`
 a point `d` along a direction from another, on the axis through it — held by an axis, not a line
 from `p` to `q`, so its direction stands at any `d`. Components have no
 implicit frame; `instance := Part(f) in view` supplies membership. Aliases keep subentity paths
@@ -221,12 +230,18 @@ it. `q coincident P` (or `l coincident P`, its ends) of a point standing in spac
 `PointE.plane` (`planes::incidences`, after `memberships`; the statement
 then states nothing, `drawn` in `program.rs`), the rows `in P` makes. Kept in space, a row:
 a point with a `Deferred::Height` seed, held by a `fix`, a dual's point (`along.point`), a
-ring's, or claimed. **Statement order says nothing** (P2, [0.252], #141): every such statement is
+ring's, or claimed; and a mirror image (`star := port mirrored(side)`), which stands where its
+original puts it and which no statement can draw (#141, `a_mirror_image_on_a_plane_is_a_row`). A
+statement that drew a point states nothing more, so **a point one drew is drawn there still once
+everything has its place**: `elaborate` asserts it of `SourceMap::drawn` after `holds`, so a new
+thing that places a point and is not in the list fails on the first document to use both. **Statement order says nothing** (P2, [0.252], #141): every such statement is
 gathered before one draws a point, a point two of them put on two planes is drawn in neither and
 each stays its row, and one on a curve drawn in a plane is drawn there whatever planes it is put
 on, before or after (`tests/membership.rs`, `the_order_of_two_planes_says_nothing`;
 `tests/curve_membership.rs`, `a_curve_draws_its_point_whatever_plane_it_is_also_on`). **A point on a curve drawn in a plane is in it** (#249): `m coincident g` (pins
-allowed), `g` a spline or a traced curve (`planes::drawn_plane`, not an extrusion) drawn in `P`, draws a
+allowed), `g` a spline or a traced curve (`planes::drawn_plane`, not an extrusion) drawn in `P` — a planar
+envelope too, built after this and read off its declaration's tool (`planes::generated_from`, #243,
+[0.240]) — draws a
 point in space in `P`, and `g tangent l` (either way round, `at:` too, #251) a line's free ends —
 as does a line touching an arc or a circle at a point of it (`TangentCircleAt`, #243 L4:
 `std.stations.On` over an arc) — and where the line's ends are drawn elsewhere already (a chain's
@@ -260,21 +275,25 @@ Lowering is a representation, never a meaning: the solutions are the same either
 `tests/membership.rs` is the gate.
 
 **Axes** (`docs/planes-plan.md`, #81): `t := axis hint(dir: (x, y, z))` is a directed line in space,
-`AxisE { d, a, placed }`: a unit direction (`axis_unit`, intrinsic, held like `quat_unit` when `fix`
-holds all three) and the point nearest the origin, fixed — no freedom — until a relation reads it
-(`CKind::place_slots`: `PointOnAxis`, `AxisCoincident`, `PlaneAxis`), when `Sketch::place_axis`
-frees it and mints `axis_foot` (`a·d = 0`); `remove` holds it again once nothing reads it. `fix(origin
-== (x, y, z)) t` holds a place (placed first, so nothing later frees it); std's axes are held
-so. `t coincident s` between axes is `AxisCoincident` (4 rows, either sense); `l coincident t`, a
+`AxisE { d, a }`: a unit direction (`axis_unit`, intrinsic, held like `quat_unit` when `fix`
+holds all three) and the point nearest the origin (`axis_foot`, `a·d = 0`, intrinsic too).
+**Where it stands is an unknown only where something says so** (#87, `Sketch::placed_axes`): a
+relation that reads it (`CKind::place_slots`: `PointOnAxis`, `AxisCoincident`, `PlaneAxis`), or a
+`fix` of any of its three numbers — `fix(origin == (x, y, z)) t`, and std's axes. Of any other axis
+the place is no unknown (`Sketch::free_mask`) and its foot compiles no row (`Constraint::rows_in`),
+so an axis read only as a direction counts two freedoms and not four. It is read off the drawing
+each time and kept nowhere: `Param::fixed` of a place says a hold was stated, and nothing else. A
+part of the drawing asked about alone keeps the rest of the statements carried
+(`Sketch::keep_rows`), so what they place is still placed (`tests/axis.rs`, `tests/bare_plane.rs`). `t coincident s` between axes is `AxisCoincident` (4 rows, either sense); `l coincident t`, a
 line on an axis, is `LineOnAxis` (both ends, 4 rows, places the axis); `p symmetry(t) q`, the
 mirror in an axis (Solvent [0.220]), is `SymmetricAxis` — `program::relations::settle` takes
 `Symmetric` there when the parenthesised entity is an axis — the half turn about its line,
 `symmetric3`'s three rows over the axis's place and direction rather than a line's ends
 (`kernels::symmetric_axis_rows`), in space whatever the points are drawn in, and it places the
 axis (`place_slots`); `axis::a_point_mirrored_in_an_axis_is_its_half_turn_about_it` and
-`a_mirror_in_an_axis_places_it` are the gate. JSON writes a placed
-axis's held place as `a_fixed`; a load or `graft` puts places back after the planes
-(`Sketch::place_restored`), elaboration's order. `parallel`/`perpendicular`/`angle` over an axis
+`a_mirror_in_an_axis_places_it` are the gate. JSON writes which
+numbers of a place are held as `a_fixed`, where any is; a load or `graft` puts places back after
+the planes, which stand the axes they are first to place (`Sketch::place_restored`). `parallel`/`perpendicular`/`angle` over an axis
 are `Parallel3`/`Perpendicular3`/`Angle3` (slots `SpecKind::Direction`, a line or an axis): an
 axis is handed to the line kernels as the segment
 `(0, d)` from `Sketch::origin_param`, a fixed 0 (`Constraint::axis_columns`). An unsigned angle

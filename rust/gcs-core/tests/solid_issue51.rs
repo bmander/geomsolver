@@ -88,18 +88,22 @@ fn unrelated_points_do_not_change_boolean_boundaries_or_containment() {
 }
 
 #[test]
-fn negative_gaps_cannot_override_inside_or_disjointness() {
+fn a_negative_gap_overrides_no_containment_and_is_the_depth_a_clearance_allows() {
     let e = case("negative_fits_outside");
     assert_eq!(claim(&e, SolidWord::Fits, -2.0).holds(), Some(false));
     let e = case("penetration_10");
-    assert_eq!(claim(&e, SolidWord::Clear, -100.0).holds(), Some(false));
+    // the signed form of what `clear` says ([0.299]): the two are 5 deep in each other
+    assert_eq!(claim(&e, SolidWord::Clear, -5.1).holds(), Some(true));
+    assert_eq!(claim(&e, SolidWord::Clear, -4.9).holds(), Some(false));
+    assert_eq!(claim(&e, SolidWord::Clear, 0.0).holds(), Some(false));
 }
 
 #[test]
 fn solid_claim_arguments_are_checked_instead_of_discarded() {
-    // `inside` takes nothing in its parentheses, refused where it is read (#266)
+    // `inside` is retired, and refused once, its parentheses with it (#266, #783)
     let (_, errors) = crate::common::parse_legacy(&source("arguments_inside(1mm)"));
-    assert!(errors.iter().any(|e| e.message.contains("`inside` takes nothing")), "{errors:?}");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    assert!(errors[0].message.contains("`claim every q in a: q in b`"), "{errors:?}");
     for src in [
         source("arguments_clear(1mm,2mm)"),
         source("arguments_clear(1mm,2mm)").replace("clear(1mm,2mm)", "fits(1mm,2mm)"),
@@ -337,7 +341,7 @@ fn a_section_clips_crossing_edges_and_removes_occlusion_by_discarded_material() 
 }
 
 #[test]
-fn negative_clearance_cannot_certify_uncertain_round_surface_contact() {
+fn round_surfaces_in_contact_are_undecided_by_facets_and_clear_to_a_depth_exactly() {
     let e = read(
         "\
 unit mm
@@ -359,9 +363,11 @@ result := solid(std.solids.Prism(af, from: -1mm, to: 0))
 other := solid(std.solids.Prism(bf, from: -1mm, to: 0))
 ",
     );
-    let v = claim(&e, SolidWord::Clear, -1.0);
+    let v = claim(&e, SolidWord::Clear, 0.0);
     assert!(v.measured().unwrap().abs() <= v.tolerance().unwrap(), "{v:?}");
     assert_eq!(v.holds(), None, "faceting cannot establish disjointness at tangency");
+    // a clearance below none is read from the exact solids, which touch ([0.299])
+    assert_eq!(claim(&e, SolidWord::Clear, -1.0).holds(), Some(true));
     assert_eq!(claim(&e, SolidWord::Clear, 1.0).holds(), Some(false));
     let mut separated = e;
     let b = separated.map.ent_named("b").unwrap().i();

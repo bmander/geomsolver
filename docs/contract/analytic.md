@@ -174,8 +174,11 @@ the contact where they close; the lags at −15° and 15°, stated of two points
 unknown, solve both back; printing and refusals — with
 `jacobians::meshing_contacts_agree_with_finite_differences` holding the point, the normal and the
 path over an eased generated and an eased formed flank, a curvature an unknown in each.
+**The four keys stay the meshing's** (#367, decided): said by a library they would be a normal offset
+whose distance is a field over the flank, which wants dimensions not affine in an unknown (`s²`) and
+a held displaced surface with a chart, neither of which has another user.
 
-**A flank regular within its blank (#345 S3, [0.115]):** `flank regular(>= m, by: tool) within
+**A flank regular within its blank (#345 S3, [0.115]):** `flank regular(>= m, by: tool)
 blank` is `CKind::RegularWithin` (`KernelKey::Regular`, one row of degree 0): the least **area
 factor** `A = (g_t − α g_u − β g_v)/g_t` (`∂X/∂t = α ∂X/∂u + β ∂X/∂v`, least squares) of a held
 envelope over the tool points on `tool`'s face whose contact in the roll interval lies in `blank`,

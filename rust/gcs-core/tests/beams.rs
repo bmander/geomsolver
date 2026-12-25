@@ -9,7 +9,7 @@ use gcs_core::model::{Applied, Output, SectionProp};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::syntax::{parse, StmtKind};
 
-use crate::analysis_corpus::{read as read_case, Reading, CASES};
+use crate::analysis_corpus::{double_cross, read as read_case, Reading, CASES};
 
 /// Each requirement's answer under each scenario of `e`, in the order written:
 /// `(scenario, output, count, answer)`.
@@ -28,14 +28,15 @@ fn answers(e: &Elaborated) -> Vec<(String, Output, Option<u32>, Option<Result<f6
 /// corpus reads it (`Case::answers`), and keeps every claim it states: to rounding where the
 /// cubic is the beam's exact deflection — a load at a joint, a load spread evenly, the stress
 /// they give, a mass — and within 1e-5 where it approximates, a mode and a buckling load, the
-/// member cut into `beams::PIECES` between its joints.
+/// member cut into `beams::PIECES` between its joints.  NAFEMS FV2 is published as beams that do
+/// not stretch: its claims are kept here, and its frequencies held to its frame's own below.
 #[test]
 fn every_frame_case_answers_its_reference() {
     for case in CASES.iter().filter(|c| c.reading == Reading::Frame) {
         let e = read_case(case);
         let want = (case.answers)(case, &e);
         let got = answers(&e);
-        for (scenario, output, count, answer) in &got {
+        for (scenario, output, count, answer) in got.iter().filter(|_| case.name != "nafems_fv2") {
             let v = answer.clone().expect("about a frame").unwrap_or_else(|m| {
                 panic!("{}: `{scenario}` {output:?} has no answer: {m}", case.name)
             });
@@ -54,6 +55,32 @@ fn every_frame_case_answers_its_reference() {
             }
             assert!(read.words.is_empty(), "{}: {:?}", case.name, read.words);
         }
+    }
+}
+
+/// **NAFEMS FV2's double cross answers its frame's own sixteen frequencies**, seven alike twice over
+/// and none of a ring missed: eight members at one joint, their far ends pinned, their lines held
+/// across their plane.  Each is over the exact one (`closed::double_cross`: the arms stretch, and
+/// where the middle moves the frequency is under the rest of its ring), as a consistent mass's is,
+/// by no more than the cubic's own error at the arm's `PIECES`: `(βh)⁴ / 1440` of the frequency.
+#[test]
+fn the_double_cross_answers_its_frames_own_frequencies() {
+    let case = CASES.iter().find(|c| c.name == "nafems_fv2").unwrap();
+    let e = read_case(case);
+    let exact = double_cross(case, &e);
+    let got: Vec<f64> = answers(&e).into_iter().step_by(2)
+        .map(|(_, output, _, a)| {
+            assert_eq!(output, Output::Mode);
+            a.expect("about a frame").expect("an answer")
+        }).collect();
+    assert_eq!(got.len(), 16);
+    // βL of a frequency, from the first's, π
+    let pieces = |f: f64| std::f64::consts::PI * (f / exact[0]).sqrt() / beams::PIECES as f64;
+    for (k, (&v, &f)) in got.iter().zip(&exact).enumerate() {
+        let over = (v - f) / f;
+        let cubic = pieces(f).powi(4) / 1440.0;
+        assert!(over > -1e-9 && over < 1.05 * cubic, "mode {}: {v} over {f} by {over}, {cubic}",
+                k + 1);
     }
 }
 
@@ -228,6 +255,26 @@ scenario s {{
     let (_, why) = said(doc(full, ", Sy: 1mm^3, Sz: 1mm^3",
                             "  fixed foot\n  load end 1N along: down\n  claim buckling(arm) >= 1"));
     assert!(why[0].contains("press no member"), "{why:?}");
+    let (_, why) = said(doc(full, "", "  fixed foot\n  load end 1N along: down\n  \
+                                       claim stress(end, along: down) <= 1MPa"));
+    assert!(why[0].contains("spread over its section"), "{why:?}");
+    // a member's fibre is pulled or pushed: Mohr's criterion judges each by its own strength, a
+    // bending by the weaker, and the others alike either way
+    let factor = |fails: &str, load: &str| {
+        let src = doc(&format!("E: 200GPa, nu: 0.3, {fails}"), ", Sy: 100 * 1mm^3, Sz: 100 * 1mm^3",
+                      &format!("  fixed foot\n  load end {load}\n  claim safety(arm) >= 0"));
+        let e = crate::common::text::solved(&src);
+        let got = beams::read(&e.sketch, &e.scenarios[0].scenario).answers.remove(0);
+        got.unwrap().unwrap()
+    };
+    let near = |got: f64, want: f64| assert!((got - want).abs() <= 1e-9 * want, "{got}, {want}");
+    let mohr = "tension: 200MPa, compression: 700MPa, fails: mohr";
+    for (fails, pull, push) in [(mohr, 200.0, 700.0), ("yield: 250MPa", 250.0, 250.0),
+                                ("yield: 250MPa, fails: tresca", 250.0, 250.0)] {
+        near(factor(fails, "(1000N, 0N, 0N)"), pull / 10.0);
+        near(factor(fails, "(-1000N, 0N, 0N)"), push / 10.0);
+        near(factor(fails, "(0N, 0N, -10N)"), pull / 30.0);
+    }
     // pulled, it does not buckle; pressed, it does
     let (_, why) = said(doc(full, "", "  fixed foot\n  load end (-1N, 0N, 0N)\n  \
                                        claim buckling(arm) >= 1"));

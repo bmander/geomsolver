@@ -1,7 +1,8 @@
 //! Solid claims, face bearing and placement after construction.
 use super::*;
 
-/// Apply solid claims after body construction, preserving statement spans for diagnostics.
+/// Apply solid claims after body construction, preserving statement spans for diagnostics.  What
+/// each claim over measurements in a swept claim is judged over (#74), by its place among them.
 pub(in crate::program) fn solid_claims(
     sk: &mut Sketch,
     res: &Resolver,
@@ -9,7 +10,8 @@ pub(in crate::program) fn solid_claims(
     body: &[&Stmt],
     skip: &BTreeSet<StmtId>,
     diags: &mut Vec<Diag>,
-) {
+) -> Vec<(u32, crate::model::Sweep)> {
+    let mut swept = Vec::new();
     // A claim over a sweep is the *same* claims with an interval attached, so both forms go
     // through one reader: the block says how its body is judged and asserts nothing itself.
     for st in body {
@@ -23,11 +25,32 @@ pub(in crate::program) fn solid_claims(
                 for inner in &c.body {
                     solid_claim(sk, res, inner, Some(&over), map, skip, diags);
                 }
+                // a frame's roll places solids again and moves no geometry
+                if over.motion().is_some() && !c.measured.is_empty() {
+                    diags.push(Diag::within(Code::E040, c.formal.span, st.id, format!(
+                        "a claim over the roll of `{n}` reads the solids placed under it, and \
+                         turns no geometry a claim measures: write the frame's value over a \
+                         declared parameter (`param t: Angle over (a, b)`, `fix(value == t) {n}`) \
+                         and claim over `t`", n = over.name())));
+                } else {
+                    swept.extend(c.measured.iter().map(|&k| (k, over.clone())));
+                }
                 map.record(st, Made::Gauge);
             }
             _ => {}
         }
     }
+    swept
+}
+
+/// A statement of a swept claim's body that is no claim a sweep judges (#74), refused: left
+/// alone it would read as one that held.
+fn unswept(st: &Stmt, what: &str, over: &crate::model::Sweep, diags: &mut Vec<Diag>) {
+    diags.push(Diag::within(Code::E040, st.span, st.id, format!(
+        "a claim over `{}` judges solids (`clear`, `fits`, `every q in a: q in b`) and \
+         measurements (`distance(p, l) >= 2mm`, `angle(l1, l2) <= 5deg`), and {what} is neither: \
+         claim what it comes to as a measurement, or claim it by itself where the drawing solved",
+        over.name())));
 }
 
 fn solid_claim(
@@ -40,18 +63,32 @@ fn solid_claim(
     diags: &mut Vec<Diag>,
 ) {
     let StmtKind::Relation(r) = &st.kind else {
+        if let Some(over) = over {
+            unswept(st, "this", over, diags);
+        }
         return;
     };
     if skip.contains(&st.id) {
         return;
     }
-    let Some(w) = r.form.written() else { return };
+    let Some(w) = r.form.written() else {
+        if let Some(over) = over {
+            unswept(st, "this", over, diags);
+        }
+        return;
+    };
     let Some(word) = crate::constraints::solid_word(&w.word.text) else {
+        if let Some(over) = over {
+            unswept(st, &format!("`{}`", w.spelled()), over, diags);
+        }
         return;
     };
     // a point inside a plane is a bound, and a point against a solid's faces or where an edge
     // ends a region's term, not a claim about solids (§9.6, #183, `constrain`'s one reading)
     if !matches!(crate::program::relations::shape(sk, res, w), crate::program::relations::Shape::Other) {
+        if let Some(over) = over {
+            unswept(st, &format!("this `{}`", w.spelled()), over, diags);
+        }
         return;
     }
     let mut say = |code: Code, span: Span, m: String| {
@@ -218,12 +255,12 @@ fn sweep_of_claim(
     // **a declared parameter** (#633), `param t: Angle over (a, b)`: the drawing followed along
     // it and read at each sample, the solids drawn in a frame whose value reads it placed there
     let declared = match motion {
-        None if !sk.free_vars.contains_key(&name) => sk.parameters.get(&name).cloned(),
+        None if sk.free_number(&name).is_none() => sk.parameters.get(&name).cloned(),
         _ => None,
     };
     // **a free variable, and nothing else**: a `param` is a number the document already fixed,
     // and sweeping it would be sweeping a constant
-    if motion.is_none() && declared.is_none() && !sk.free_vars.contains_key(&name) {
+    if motion.is_none() && declared.is_none() && sk.free_number(&name).is_none() {
         if res.lookup(&c.formal).is_some() {
             say(
                 Code::E040,

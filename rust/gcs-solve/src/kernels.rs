@@ -155,15 +155,23 @@ pub enum K {
     // and free
     LineFraction,
     LineFractionFree,
+    // and round an arc, a fraction of its turn, and where a contact's place is (#109)
+    ArcFraction,
+    ArcFractionFree,
+    CurvePlace,
+    CurvePlaceFree,
     // the mirror in an axis, in space: the half turn about its line
     SymmetricAxis,
     // two rounds touching at a point of both, their centres and it on one line (#962)
     TangentCirclesAt,
     // a line in space touching a round at no point named: in its plane, a radius from its centre
     TangentLineCircle3,
+    // a point on the surface a straight or a round edge makes turned about an axis (#373)
+    PointOnTurnedLine,
+    PointOnTurnedRound,
 }
 
-pub const N_KERNELS: usize = 108;
+pub const N_KERNELS: usize = 114;
 
 #[derive(Clone, Copy)]
 pub struct Kernel {
@@ -417,10 +425,11 @@ fn dual_row_jac(n: usize, v: &[f64], k: &[f64], out: &mut [f64]) {
 /// is still a plain `fn` and `System` still knows nothing about curves.  One per definition.
 pub fn point_on_body_kernel(n_theta: usize, n_const: usize, body: u8) -> Kernel {
     let (name, res, jac): (&'static str, KernelFn, KernelFn) = match body {
-        ENVELOPE => ("point_on_envelope", point_on_body_res::<ENVELOPE>, point_on_body_jac::<ENVELOPE>),
-        EXTREMAL => ("point_on_extremal", point_on_body_res::<EXTREMAL>, point_on_body_jac::<EXTREMAL>),
-        DEVELOPED => ("point_on_developed", point_on_body_res::<DEVELOPED>, point_on_body_jac::<DEVELOPED>),
-        _ => ("point_on_trace", point_on_body_res::<TRACE>, point_on_body_jac::<TRACE>),
+        ENVELOPE if wide(n_theta) => ("point_on_envelope", point_on_body_res::<ENVELOPE>, point_on_body_jac::<ENVELOPE, WIDE>),
+        ENVELOPE => ("point_on_envelope", point_on_body_res::<ENVELOPE>, point_on_body_jac::<ENVELOPE, NARROW>),
+        EXTREMAL => ("point_on_extremal", point_on_body_res::<EXTREMAL>, point_on_body_jac::<EXTREMAL, NARROW>),
+        DEVELOPED => ("point_on_developed", point_on_body_res::<DEVELOPED>, point_on_body_jac::<DEVELOPED, NARROW>),
+        _ => ("point_on_trace", point_on_body_res::<TRACE>, point_on_body_jac::<TRACE, NARROW>),
     };
     Kernel { name, n_res: 2, n_par: 3 + n_theta, n_const, degree: 1, res, jac, const_jac: None, form: None }
 }
@@ -437,7 +446,8 @@ pub const EXTRUSION_FRAME: usize = 9;
 /// `refused`.  One per definition.
 pub fn extrusion_kernel(n_theta: usize, n_const: usize, body: u8) -> Kernel {
     let (res, jac): (KernelFn, KernelFn) = match body {
-        ENVELOPE => (point_on_extrusion_res, point_on_extrusion_jac),
+        ENVELOPE if wide(n_theta) => (point_on_extrusion_res, point_on_extrusion_jac::<WIDE>),
+        ENVELOPE => (point_on_extrusion_res, point_on_extrusion_jac::<NARROW>),
         _ => (refused_res, refused_jac),
     };
     Kernel {
@@ -458,11 +468,12 @@ pub fn extrusion_kernel(n_theta: usize, n_const: usize, body: u8) -> Kernel {
 /// its block (a trace).  One kernel per definition, as the contact's is.
 pub fn curve_tangent_kernel(n_theta: usize, n_const: usize, body: u8) -> Kernel {
     let (name, res, jac): (&'static str, KernelFn, KernelFn) = match body {
-        TRACE => ("trace_tangent_line", curve_tangent_res::<TRACE>, curve_tangent_jac::<TRACE>),
-        ENVELOPE => ("envelope_tangent_line", curve_tangent_res::<ENVELOPE>, curve_tangent_jac::<ENVELOPE>),
-        EXTREMAL => ("extremal_tangent_line", curve_tangent_res::<EXTREMAL>, curve_tangent_jac::<EXTREMAL>),
-        DEVELOPED => ("developed_tangent_line", curve_tangent_res::<DEVELOPED>, curve_tangent_jac::<DEVELOPED>),
-        _ => ("curve_tangent_line", curve_tangent_res::<FORMULA>, curve_tangent_jac::<FORMULA>),
+        TRACE => ("trace_tangent_line", curve_tangent_res::<TRACE>, curve_tangent_jac::<TRACE, NARROW>),
+        ENVELOPE if wide(n_theta) => ("envelope_tangent_line", curve_tangent_res::<ENVELOPE>, curve_tangent_jac::<ENVELOPE, WIDE>),
+        ENVELOPE => ("envelope_tangent_line", curve_tangent_res::<ENVELOPE>, curve_tangent_jac::<ENVELOPE, NARROW>),
+        EXTREMAL => ("extremal_tangent_line", curve_tangent_res::<EXTREMAL>, curve_tangent_jac::<EXTREMAL, NARROW>),
+        DEVELOPED => ("developed_tangent_line", curve_tangent_res::<DEVELOPED>, curve_tangent_jac::<DEVELOPED, NARROW>),
+        _ => ("curve_tangent_line", curve_tangent_res::<FORMULA>, curve_tangent_jac::<FORMULA, NARROW>),
     };
     Kernel { name, n_res: 2, n_par: 1 + n_theta + 4, n_const, degree: 1, res, jac, const_jac: None, form: None }
 }
@@ -523,11 +534,12 @@ fn spline_length_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
 /// Taylor form has no second derivative to give, so its slot is `refused`.
 pub fn curve_curvature_kernel(n_theta: usize, n_const: usize, body: u8, formed: bool) -> Kernel {
     let (name, res, jac): (&'static str, KernelFn, KernelFn) = match body {
-        TRACE => ("trace_curvature", curve_curvature_res::<TRACE>, curve_curvature_jac::<TRACE>),
-        ENVELOPE => ("envelope_curvature", curve_curvature_res::<ENVELOPE>, curve_curvature_jac::<ENVELOPE>),
-        EXTREMAL => ("extremal_curvature", curve_curvature_res::<EXTREMAL>, curve_curvature_jac::<EXTREMAL>),
-        DEVELOPED => ("developed_curvature", curve_curvature_res::<DEVELOPED>, curve_curvature_jac::<DEVELOPED>),
-        _ => ("curve_curvature", curve_curvature_res::<FORMULA>, curve_curvature_jac::<FORMULA>),
+        TRACE => ("trace_curvature", curve_curvature_res::<TRACE>, curve_curvature_jac::<TRACE, NARROW>),
+        ENVELOPE if wide(n_theta) => ("envelope_curvature", curve_curvature_res::<ENVELOPE>, curve_curvature_jac::<ENVELOPE, WIDE>),
+        ENVELOPE => ("envelope_curvature", curve_curvature_res::<ENVELOPE>, curve_curvature_jac::<ENVELOPE, NARROW>),
+        EXTREMAL => ("extremal_curvature", curve_curvature_res::<EXTREMAL>, curve_curvature_jac::<EXTREMAL, NARROW>),
+        DEVELOPED => ("developed_curvature", curve_curvature_res::<DEVELOPED>, curve_curvature_jac::<DEVELOPED, NARROW>),
+        _ => ("curve_curvature", curve_curvature_res::<FORMULA>, curve_curvature_jac::<FORMULA, NARROW>),
     };
     let (res, jac): (KernelFn, KernelFn) = if formed { (res, jac) } else { (refused_res, refused_jac) };
     Kernel {
@@ -1788,11 +1800,11 @@ fn curve_x(u: f64, theta: &[f64], values: &[f64], out: &mut [f64]) -> usize {
 /// A **residual** reads only the derivatives (`curve_value`), never the gradient: a rejected
 /// trust-region step evaluates residuals without ever asking for a Jacobian, and for a trace the
 /// gradient is a sweep of block solves — the `EllFrame` bargain, kept here for the same reason.
-struct CurveFrame {
+struct CurveFrame<const W: usize> {
     /// `c[k]` is `dᵏC/duᵏ` for `k` in 0..4, as (x, y).
     c: [[f64; 2]; 4],
     /// `g[k][j]` is `∂c[k]/∂outer[j]` for `k` in 0..3, as (x, y).
-    g: [[[f64; crate::tape::MAX_VARS]; 2]; 3],
+    g: [[[f64; W]; 2]; 3],
 }
 
 /// Which body a curve kernel's constants hold — a formula's two tapes, a trace's block, or a
@@ -1834,7 +1846,7 @@ pub(crate) fn spline_rate(cols: &[f64], k: &[f64], grad: bool) -> Option<([f64; 
 pub(crate) fn curve_rate(body: u8, k: &[f64], cols: &[f64], grad: bool)
     -> Option<([f64; 2], Vec<[f64; 2]>)> {
     let (&u, theta) = cols.split_first()?;
-    if theta.len() >= crate::tape::MAX_VARS || k.len() < 2 {
+    if theta.len() >= if body == ENVELOPE { WIDE } else { NARROW } || k.len() < 2 {
         return None;
     }
     if !grad {
@@ -1847,15 +1859,20 @@ pub(crate) fn curve_rate(body: u8, k: &[f64], cols: &[f64], grad: bool)
         };
         return Some((c[1], Vec::new()));
     }
+    fn read<const W: usize>(f: CurveFrame<W>, n: usize) -> ([f64; 2], Vec<[f64; 2]>) {
+        (f.c[1], (0..n).map(|c| [f.g[1][0][c], f.g[1][1][c]]).collect())
+    }
+    if body == ENVELOPE && wide(theta.len()) {
+        return Some(read(curve_frame::<ENVELOPE, WIDE>(k, u, theta, 2), cols.len()));
+    }
     let f = match body {
-        TRACE => curve_frame::<TRACE>(k, u, theta, 2),
-        ENVELOPE => curve_frame::<ENVELOPE>(k, u, theta, 2),
-        EXTREMAL => curve_frame::<EXTREMAL>(k, u, theta, 2),
-        DEVELOPED => curve_frame::<DEVELOPED>(k, u, theta, 2),
-        _ => curve_frame::<FORMULA>(k, u, theta, 2),
+        TRACE => curve_frame::<TRACE, NARROW>(k, u, theta, 2),
+        ENVELOPE => curve_frame::<ENVELOPE, NARROW>(k, u, theta, 2),
+        EXTREMAL => curve_frame::<EXTREMAL, NARROW>(k, u, theta, 2),
+        DEVELOPED => curve_frame::<DEVELOPED, NARROW>(k, u, theta, 2),
+        _ => curve_frame::<FORMULA, NARROW>(k, u, theta, 2),
     };
-    let partial = (0..cols.len()).map(|c| [f.g[1][0][c], f.g[1][1][c]]).collect();
-    Some((f.c[1], partial))
+    Some(read(f, cols.len()))
 }
 
 /// `C` and its derivatives in the parameter, for a residual.  `BODY` says which body the
@@ -1863,7 +1880,7 @@ pub(crate) fn curve_rate(body: u8, k: &[f64], cols: &[f64], grad: bool)
 /// motion; `need` how many orders a trace or a profile is to work out (a formula gives all).
 fn curve_value<const BODY: u8>(k: &[f64], u: f64, theta: &[f64], need: u8) -> [[f64; 2]; 4] {
     if BODY != FORMULA {
-        let val = body_val::<BODY>(k, u, theta, need, false);
+        let val = body_val::<BODY>(k, u, theta, need);
         return [[val.x, val.y], [val.dx[0], val.dy[0]], val.d2, val.d3];
     }
     CURVE_SCRATCH.with(|sc| {
@@ -1877,22 +1894,63 @@ fn curve_value<const BODY: u8>(k: &[f64], u: f64, theta: &[f64], need: u8) -> [[
     })
 }
 
-/// A trace's or a generated profile's evaluation, orders to `need`, with the gradient along
-/// the columns when `gradient` is asked (a trace's always has it).
-fn body_val<const BODY: u8>(k: &[f64], u: f64, theta: &[f64], need: u8, gradient: bool) -> crate::locus::Val {
+/// How wide a contact's gradient is over a body whose columns fit a tape's, `[u, θ…]`: every body's
+/// but a generated profile's under a wide tool.
+const NARROW: usize = crate::tape::MAX_VARS;
+/// And over a generated profile past that (#70), a spline tool's: its own instance of each Jacobian,
+/// so the rest carry none of its width.
+const WIDE: usize = crate::generate::WIDE;
+
+/// Whether a generated profile of `n_theta` columns is a wide one.
+fn wide(n_theta: usize) -> bool {
+    1 + n_theta > NARROW
+}
+
+/// A gradient a body gave at a tape's width, at the width its Jacobian reads.
+fn widened<const W: usize>(g: [f64; NARROW]) -> [f64; W] {
+    let mut out = [0.0; W];
+    let n = W.min(NARROW);
+    out[..n].copy_from_slice(&g[..n]);
+    out
+}
+
+/// A trace's or a generated profile's evaluation, orders to `need`, for a residual: no gradient
+/// is asked (a trace's always has it).
+fn body_val<const BODY: u8>(k: &[f64], u: f64, theta: &[f64], need: u8) -> crate::locus::Val {
     match BODY {
-        ENVELOPE => crate::generate::kernel_eval(k, u, theta, need, gradient),
-        EXTREMAL => crate::extremal::kernel_eval(k, u, theta, need, gradient),
-        DEVELOPED => crate::developable::kernel_eval(k, u, theta, need, gradient),
+        ENVELOPE => crate::generate::kernel_eval(k, u, theta, need, false),
+        EXTREMAL => crate::extremal::kernel_eval(k, u, theta, need, false),
+        DEVELOPED => crate::developable::kernel_eval(k, u, theta, need, false),
         _ => crate::locus::kernel_eval_to(k, u, theta, need),
     }
 }
 
+/// The evaluation's first gradient along `[u, θ…]`, for a contact's Jacobian, `W` wide.
+fn body_grad<const BODY: u8, const W: usize>(k: &[f64], u: f64, theta: &[f64]) -> [[f64; W]; 2] {
+    let v = match BODY {
+        ENVELOPE => {
+            let v = crate::generate::kernel_grad::<W>(k, u, theta, 1);
+            return [v.dx, v.dy];
+        }
+        EXTREMAL => crate::extremal::kernel_eval(k, u, theta, 1, true),
+        DEVELOPED => crate::developable::kernel_eval(k, u, theta, 1, true),
+        _ => crate::locus::kernel_eval_to(k, u, theta, 1),
+    };
+    [widened(v.dx), widened(v.dy)]
+}
+
 /// The whole frame, for a Jacobian: orders to `need`, and the gradients of one fewer.
-fn curve_frame<const BODY: u8>(k: &[f64], u: f64, theta: &[f64], need: u8) -> CurveFrame {
+fn curve_frame<const BODY: u8, const W: usize>(k: &[f64], u: f64, theta: &[f64], need: u8) -> CurveFrame<W> {
+    if BODY == ENVELOPE {
+        let fr = crate::generate::kernel_frame::<W>(k, u, theta, need);
+        let v = fr.val;
+        return CurveFrame {
+            c: [[v.x, v.y], [v.dx[0], v.dy[0]], v.d2, v.d3],
+            g: [[v.dx, v.dy], fr.d1, fr.d2],
+        };
+    }
     if BODY != FORMULA {
         let fr = match BODY {
-            ENVELOPE => crate::generate::kernel_frame(k, u, theta, need),
             EXTREMAL => crate::extremal::kernel_frame(k, u, theta, need),
             DEVELOPED => crate::developable::kernel_frame(k, u, theta, need),
             _ => crate::locus::kernel_frame(k, u, theta, need),
@@ -1900,7 +1958,7 @@ fn curve_frame<const BODY: u8>(k: &[f64], u: f64, theta: &[f64], need: u8) -> Cu
         let v = fr.val;
         return CurveFrame {
             c: [[v.x, v.y], [v.dx[0], v.dy[0]], v.d2, v.d3],
-            g: [[v.dx, v.dy], fr.d1, fr.d2],
+            g: [[widened(v.dx), widened(v.dy)], fr.d1.map(widened), fr.d2.map(widened)],
         };
     }
     CURVE_SCRATCH.with(|sc| {
@@ -1912,7 +1970,7 @@ fn curve_frame<const BODY: u8>(k: &[f64], u: f64, theta: &[f64], need: u8) -> Cu
         let sy = crate::tape::eval_series_flat(ty, n_vars, &x, sc);
         CurveFrame {
             c: std::array::from_fn(|k| [sx.c[k], sy.c[k]]),
-            g: std::array::from_fn(|k| [sx.g[k], sy.g[k]]),
+            g: std::array::from_fn(|k| [widened(sx.g[k]), widened(sy.g[k])]),
         }
     })
 }
@@ -1939,39 +1997,35 @@ fn curve_tangent_res<const BODY: u8>(n: usize, v: &[f64], k: &[f64], r: &mut [f6
     }
 }
 
-fn curve_tangent_jac<const BODY: u8>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
-    const W: usize = crate::tape::MAX_VARS + 4;
+fn curve_tangent_jac<const BODY: u8, const W: usize>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let (n_par, n_const) = curve_widths(n, v, k);
-    if n_par < 5 || n_const < 2 || n_par > W {
+    if n_par < 5 || n_const < 2 || n_par > W + 4 {
         return;
     }
     let n_theta = n_par - 5;
-    let (mut dc, mut dl) = ([0.0f64; W], [0.0f64; W]);
     for i in 0..n {
         let (o, ko) = (n_par * i, n_const * i);
-        let f = curve_frame::<BODY>(&k[ko..ko + n_const], v[o], &v[o + 1..o + 1 + n_theta], 2);
+        let f = curve_frame::<BODY, W>(&k[ko..ko + n_const], v[o], &v[o + 1..o + 1 + n_theta], 2);
         let l = o + 1 + n_theta;
         let ll = l - o;
         let jo = 2 * n_par * i;
+        let row1 = jo + n_par;
         let (dx, dy) = (v[l + 2] - v[l], v[l + 3] - v[l + 1]);
         let (wx, wy) = (f.c[0][0] - v[l], f.c[0][1] - v[l + 1]);
         let (tx, ty) = (f.c[1][0], f.c[1][1]);
         let len = line_len(dx, dy);
-        // |b − a| moves with the line's ends only
-        dl[..n_par].fill(0.0);
-        dl[ll..ll + 4].copy_from_slice(&[-dx / len, -dy / len, dx / len, dy / len]);
+        // |b − a| moves with the line's ends only, so a curve's column is its own over it
+        let dl = [-dx / len, -dy / len, dx / len, dy / len];
         // row 0: cross(b − a, C − a) — the curve's columns move C, the line's move both ends
         for c in 0..1 + n_theta {
-            dc[c] = dx * f.g[0][1][c] - dy * f.g[0][0][c];
+            j[jo + c] = (dx * f.g[0][1][c] - dy * f.g[0][0][c]) / len;
         }
-        dc[ll..ll + 4].copy_from_slice(&[dy - wy, wx - dx, wy, -wx]);
-        ratio_jac(&dc[..n_par], &dl[..n_par], len, dx * wy - dy * wx, &mut j[jo..jo + n_par]);
+        ratio_jac(&[dy - wy, wx - dx, wy, -wx], &dl, len, dx * wy - dy * wx, &mut j[jo + ll..jo + n_par]);
         // row 1: cross(C', b − a) — the curve's columns move C'
         for c in 0..1 + n_theta {
-            dc[c] = f.g[1][0][c] * dy - f.g[1][1][c] * dx;
+            j[row1 + c] = (f.g[1][0][c] * dy - f.g[1][1][c] * dx) / len;
         }
-        dc[ll..ll + 4].copy_from_slice(&[ty, -tx, -ty, tx]);
-        ratio_jac(&dc[..n_par], &dl[..n_par], len, tx * dy - ty * dx, &mut j[jo + n_par..jo + 2 * n_par]);
+        ratio_jac(&[ty, -tx, -ty, tx], &dl, len, tx * dy - ty * dx, &mut j[row1 + ll..row1 + n_par]);
     }
 }
 
@@ -2002,7 +2056,7 @@ fn curve_curvature_res<const BODY: u8>(n: usize, v: &[f64], k: &[f64], r: &mut [
     }
 }
 
-fn curve_curvature_jac<const BODY: u8>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
+fn curve_curvature_jac<const BODY: u8, const W: usize>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let (n_par, n_const) = curve_widths(n, v, k);
     if n_par < 4 || n_const < 2 {
         return;
@@ -2010,7 +2064,7 @@ fn curve_curvature_jac<const BODY: u8>(n: usize, v: &[f64], k: &[f64], j: &mut [
     let n_theta = n_par - 4;
     for i in 0..n {
         let (o, ko) = (n_par * i, n_const * i);
-        let f = curve_frame::<BODY>(&k[ko..ko + n_const], v[o], &v[o + 1..o + 1 + n_theta], 3);
+        let f = curve_frame::<BODY, W>(&k[ko..ko + n_const], v[o], &v[o + 1..o + 1 + n_theta], 3);
         let c = o + 1 + n_theta;
         let cc = c - o;
         let jo = 3 * n_par * i;
@@ -2124,13 +2178,13 @@ fn point_on_body_res<const BODY: u8>(n: usize, v: &[f64], k: &[f64], r: &mut [f6
     }
     for i in 0..n {
         let (o, ko) = (n_par * i, n_const * i);
-        let c = body_val::<BODY>(&k[ko..ko + n_const], v[o + 2], &v[o + 3..o + n_par], 1, false);
+        let c = body_val::<BODY>(&k[ko..ko + n_const], v[o + 2], &v[o + 3..o + n_par], 1);
         r[2 * i] = v[o] - c.x;
         r[2 * i + 1] = v[o + 1] - c.y;
     }
 }
 
-fn point_on_body_jac<const BODY: u8>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
+fn point_on_body_jac<const BODY: u8, const W: usize>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let (n_par, n_const) = curve_widths(n, v, k);
     if n_par < 3 || n_const < 2 {
         return;
@@ -2139,7 +2193,7 @@ fn point_on_body_jac<const BODY: u8>(n: usize, v: &[f64], k: &[f64], j: &mut [f6
         let (o, ko) = (n_par * i, n_const * i);
         let jo = 2 * n_par * i;
         let row1 = jo + n_par;
-        let c = body_val::<BODY>(&k[ko..ko + n_const], v[o + 2], &v[o + 3..o + n_par], 1, true);
+        let c = body_grad::<BODY, W>(&k[ko..ko + n_const], v[o + 2], &v[o + 3..o + n_par]);
         for t in 0..2 * n_par {
             j[jo + t] = 0.0;
         }
@@ -2148,8 +2202,8 @@ fn point_on_body_jac<const BODY: u8>(n: usize, v: &[f64], k: &[f64], j: &mut [f6
         // the parameter, then every coordinate the curve reads — the block's own order, which
         // is the tape order, which is the column order
         for t in 0..n_par - 2 {
-            j[jo + 2 + t] = -c.dx[t];
-            j[row1 + 2 + t] = -c.dy[t];
+            j[jo + 2 + t] = -c[0][t];
+            j[row1 + 2 + t] = -c[1][t];
         }
     }
 }
@@ -2172,13 +2226,13 @@ fn point_on_extrusion_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
     for i in 0..n {
         let (o, ko) = (n_par * i, n_const * i);
         let (place, _) = extrusion_place(&v[o..o + 3], &k[ko..ko + EXTRUSION_FRAME]);
-        let c = body_val::<ENVELOPE>(&k[ko + EXTRUSION_FRAME..ko + n_const], v[o + 3], &v[o + 4..o + n_par], 1, false);
+        let c = body_val::<ENVELOPE>(&k[ko + EXTRUSION_FRAME..ko + n_const], v[o + 3], &v[o + 4..o + n_par], 1);
         r[2 * i] = place[0] - c.x;
         r[2 * i + 1] = place[1] - c.y;
     }
 }
 
-fn point_on_extrusion_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
+fn point_on_extrusion_jac<const W: usize>(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
     let (n_par, n_const) = curve_widths(n, v, k);
     if n_par < 4 || n_const < EXTRUSION_FRAME + 2 {
         return;
@@ -2187,15 +2241,15 @@ fn point_on_extrusion_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
         let (o, ko) = (n_par * i, n_const * i);
         let (jo, row1) = (2 * n_par * i, 2 * n_par * i + n_par);
         let (_, grad) = extrusion_place(&v[o..o + 3], &k[ko..ko + EXTRUSION_FRAME]);
-        let c = body_val::<ENVELOPE>(&k[ko + EXTRUSION_FRAME..ko + n_const], v[o + 3], &v[o + 4..o + n_par], 1, true);
+        let c = body_grad::<ENVELOPE, W>(&k[ko + EXTRUSION_FRAME..ko + n_const], v[o + 3], &v[o + 4..o + n_par]);
         for t in 0..3 {
             j[jo + t] = grad[0][t];
             j[row1 + t] = grad[1][t];
         }
         // the parameter, then every coordinate the curve reads, as the contact's
         for t in 0..n_par - 3 {
-            j[jo + 3 + t] = -c.dx[t];
-            j[row1 + 3 + t] = -c.dy[t];
+            j[jo + 3 + t] = -c[0][t];
+            j[row1 + 3 + t] = -c[1][t];
         }
     }
 }
@@ -3452,6 +3506,83 @@ fn line_fraction_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
     [r - free_num(v[9], k)]
 }
 
+/// Columns of `arc_fraction`: (P, C, S, E, du, dv) — a point's hidden point, an arc's centre's,
+/// start's and end's, and its plane's axes, K = (c) (#109).  Where the point's bearing about
+/// the centre stands in the arc's turn, less `c`: 0 at its start and 1 at its end, off the arc
+/// running on past the end it is nearer to the point opposite the arc's middle — what a contact
+/// over an interval of an arc (`coincident(t in (0, 1))`) bounds.  An arc drawn from its end
+/// (`along_arc`'s `back`) is read from the other side of its plane: its ends change places, and
+/// its axes.  Degree 0.
+fn arc_fraction_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    const TURN: f64 = 2.0 * std::f64::consts::PI;
+    let (u, w, _) = frame(vec3(v, 12), vec3(v, 15));
+    let c = vec3(v, 3);
+    let seen = |i: usize| {
+        let d = vsub(vec3(v, i), c);
+        (vdot(d, u), vdot(d, w))
+    };
+    let ((px, py), (sx, sy), (ex, ey)) = (seen(0), seen(6), seen(9));
+    let o = T::cst(0.0);
+    let (a, sweep) = arc_bearings(&[o, o, sx, sy, ex, ey]);
+    let off = T::atan2(py, px) - (a + T::cst(0.5) * sweep);
+    let off = off - T::cst(TURN * (off.val() / TURN).round());
+    [off / sweep + T::cst(0.5) - T::cst(k[0])]
+}
+
+/// Columns of `arc_fraction_free`: `arc_fraction`'s and the unknown, K = (m, c).
+fn arc_fraction_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    let [r] = arc_fraction_rows(&v[..18], &[0.0]);
+    [r - free_num(v[18], k)]
+}
+
+/// Columns of `curve_place`: (t), K = (c) — where a contact stands along its curve, in the curve's
+/// own parameter (#109).  Degree 0.
+fn curve_place_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    [v[0] - T::cst(k[0])]
+}
+
+/// Columns of `curve_place_free`: (t, a), K = (m, c).
+fn curve_place_free_rows<T: Num>(v: &[T], k: &[f64]) -> [T; 1] {
+    [v[0] - free_num(v[1], k)]
+}
+
+/// How far a point stands out from the axis through `a` along the unit `u`, as a vector square to
+/// it, and how far along it.
+fn about_axis<T: Num>(p: V3<T>, a: V3<T>, u: V3<T>) -> (V3<T>, T) {
+    let x = vsub(p, a);
+    let h = vdot(x, u);
+    ([0, 1, 2].map(|k| x[k] - h * u[k]), h)
+}
+
+/// Columns of `point_on_turned_line`: (P, A, D₀, D₁, Q₁, Q₂) — the point, a place on the axis and
+/// two points its direction runs between, the edge's ends (#373).  With ρ a point's distance from
+/// the axis and h how far along it, `((ρ − ρ₁)(h₂ − h₁) − (h − h₁)(ρ₂ − ρ₁)) / L`: how far the
+/// point stands off the line the edge is, read in the half plane through the axis and the point —
+/// a cone, a cylinder where the edge runs along the axis, a plane where it is square to it.  The
+/// ends' ρ is read along the direction the edge stands out in, so an end on the axis (a cone's
+/// tip) moves as any other does.  Degree 1.
+fn point_on_turned_line_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+    let u = vunit(vsub(vec3(v, 9), vec3(v, 6)));
+    let a = vec3(v, 3);
+    let (p, h) = about_axis(vec3(v, 0), a, u);
+    let ((q1, h1), (q2, h2)) = (about_axis(vec3(v, 12), a, u), about_axis(vec3(v, 15), a, u));
+    let out = vunit([0, 1, 2].map(|k| q1[k] + q2[k]));
+    let (r, r1, r2) = (vlen(p, 0.0), vdot(q1, out), vdot(q2, out));
+    let l = vlen(vsub(vec3(v, 15), vec3(v, 12)), MIN_LINE_LEN);
+    [((r - r1) * (h2 - h1) - (h - h1) * (r2 - r1)) / l]
+}
+
+/// Columns of `point_on_turned_round`: (P, A, D₀, D₁, C, r) — the point, the axis as
+/// `point_on_turned_line` reads it, the round's centre and its radius (#373).
+/// `√((ρ − ρ_c)² + (h − h_c)²) − r`: a torus, a sphere where the centre is on the axis.  Degree 1.
+fn point_on_turned_round_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
+    let u = vunit(vsub(vec3(v, 9), vec3(v, 6)));
+    let a = vec3(v, 3);
+    let ((p, h), (c, hc)) = (about_axis(vec3(v, 0), a, u), about_axis(vec3(v, 12), a, u));
+    let (x, y) = (vlen(p, 0.0) - vlen(c, 0.0), h - hc);
+    [(x * x + y * y).sqrt() - v[15]]
+}
+
 /// Columns of `axis_parallel_plane`: (d, du, dv).  `d̂·n̂`: square to the plane's normal.  Degree 0.
 fn axis_parallel_plane_rows<T: Num>(v: &[T], _k: &[f64]) -> [T; 1] {
     let (_, _, n) = frame(vec3(v, 3), vec3(v, 6));
@@ -3965,9 +4096,15 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("plane_supports_corner", plane_supports_corner_rows, n_res: 2, n_par: 19, degree: 1, n_const: 0),
     num_kernel!("line_fraction", line_fraction_rows, n_res: 1, n_par: 9, degree: 0, n_const: 1),
     num_kernel!("line_fraction_free", line_fraction_free_rows, n_res: 1, n_par: 10, degree: 0, n_const: 2),
+    num_kernel!("arc_fraction", arc_fraction_rows, n_res: 1, n_par: 18, degree: 0, n_const: 1),
+    num_kernel!("arc_fraction_free", arc_fraction_free_rows, n_res: 1, n_par: 19, degree: 0, n_const: 2),
+    num_kernel!("curve_place", curve_place_rows, n_res: 1, n_par: 1, degree: 0, n_const: 1),
+    num_kernel!("curve_place_free", curve_place_free_rows, n_res: 1, n_par: 2, degree: 0, n_const: 2),
     num_kernel!("symmetric_axis", symmetric_axis_rows, n_res: 3, n_par: 12, degree: 1, n_const: 0),
     num_kernel!("tangent_circles_at", tangent_circles_at_rows, n_res: 1, n_par: 6, degree: 1, n_const: 0),
     num_kernel!("tangent_line_circle3", tangent_line_circle3_rows, n_res: 3, n_par: 16, degree: 1, n_const: 1),
+    num_kernel!("point_on_turned_line", point_on_turned_line_rows, n_res: 1, n_par: 18, degree: 1, n_const: 0),
+    num_kernel!("point_on_turned_round", point_on_turned_round_rows, n_res: 1, n_par: 16, degree: 1, n_const: 0),
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

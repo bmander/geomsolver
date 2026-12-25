@@ -148,20 +148,22 @@ pub(crate) fn swept_operands(sk: &Sketch,i: usize) -> Vec<usize> {
         .chain(cuts.map(|&o| o as usize)).collect()
 }
 
-/// The solid a chain of placements ends in (`x in f`, `x at(…) τ`) where it holds a continuous
-/// sweep, and the pose (model units) the chain stands it at; none where solid `i` is no placement,
-/// or places only static material.  A rigid motion moves a swept body's exact boundary without
-/// building it again: the body built is the solid it places, moved (#619).
+/// **The solid a chain of placements ends in** (`x at f`, `x at(…) τ`) and the pose (model units) the
+/// chain stands it at; none where solid `i` is no placement.  A rigid motion moves a solid and makes
+/// nothing of it, so what it places is the same body, built once and moved.
+pub(crate) fn placed(sk: &Sketch,i: usize) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
+    let SolidDef::Placed {source,motion,at} = &sk.solids[i].def else { return Ok(None) };
+    let outer = crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
+    Ok(Some(match placed(sk,*source as usize)? {
+        Some((inner,pose)) => (inner,pose.then(outer)),
+        None => (*source as usize,outer),
+    }))
+}
+
+/// `placed` where the solid the chain ends in holds a continuous sweep: the body built is the solid
+/// it places, moved, its boundary not built again (#619).
 pub(crate) fn placed_swept(sk: &Sketch,i: usize) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
-    fn chain(sk: &Sketch,i: usize) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
-        let SolidDef::Placed {source,motion,at} = &sk.solids[i].def else { return Ok(None) };
-        let outer = crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
-        Ok(Some(match chain(sk,*source as usize)? {
-            Some((inner,pose)) => (inner,pose.then(outer)),
-            None => (*source as usize,outer),
-        }))
-    }
-    Ok(chain(sk,i)?.filter(|&(inner,_)| contains_sweep(sk,inner)))
+    Ok(placed(sk,i)?.filter(|&(inner,_)| contains_sweep(sk,inner)))
 }
 
 /// A cut operand that is a sweep or a chain of placements ending in one.
@@ -494,7 +496,7 @@ impl<'a> Walk<'a> {
                 }
                 // in general position: the common of its terms' primitives, where they are ones that
                 // construction makes (#238)
-                super::region::Route::Bounded(b) => b.map_err(|e| said(sk,i,e))?.node(w)?,
+                super::region::Route::Bounded(b) => b.map_err(|e| said(sk,i,e))?.node(sk,w)?,
                 // within reach of a body: the body and what lies within reach of each face, edge
                 // and corner, glued to it
                 super::region::Route::Grown(g) => g.map_err(|e| said(sk,i,e))?.node(w),
@@ -712,6 +714,17 @@ pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,Str
         }).collect::<Vec<_>>())).collect::<Result<Vec<_>,_>>().map(|l| l.concat()))
         .collect::<Result<Vec<_>,_>>()?;
     Ok(Section {loops,origin:w.plane_origin(p.basis.o.map(|v| v*scale),p.basis.normal()),normal:p.basis.normal()})
+}
+
+/// **Face `face` of the drawing alone, exactly**: the region of its plane its edges bound, holes and
+/// all, as a sheet of one planar face (`brep::build::face`) in millimetres, its edges the profile's
+/// a prism over it would be built from.  What measures it reads (`measured`, #312).
+pub(crate) fn face_brep(sk: &Sketch,face: usize) -> Result<crate::brep::Brep,String> {
+    let name = |why: String| if why.starts_with('`') { why } else { format!("`{}`: {why}",sk.faces[face].name) };
+    if let Some(fault) = super::profile::edge_of_no_length(sk,face) { return Err(name(fault.words(sk,face))) }
+    let section = profile(sk,face,&Writer::world(sk.units.mm_per())).map_err(name)?;
+    let p = crate::brep::build::Profile::of(&section).map_err(|e| name(String::from(e)))?;
+    crate::brep::build::face(&p).map_err(|e| name(String::from(e)))
 }
 
 /// A refusal of solid `i` in its words: `` `name`: why `` (`Sketch::solid_said`), its name not

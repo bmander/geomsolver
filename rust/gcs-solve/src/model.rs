@@ -28,6 +28,7 @@ mod attitude;
 mod turns;
 mod bindings;
 mod duals;
+mod set_uses;
 mod rates;
 mod caches;
 mod running;
@@ -59,13 +60,14 @@ pub use solids::{
 pub use region::{Member, RegionShape, RegionTerm, TermNumber, FaceRef, Target};
 pub use solid_eval::{Way, turn_between, turn_of};
 pub use construction::{ThreePointArc, three_point_arc};
-pub use turns::{Turn, Mirror, Images, Derivation};
+pub use turns::{Turn, Mirror, Images, Derivation, Tie};
 pub use bindings::{Binding, Bound};
 pub use duals::{Dual, Move, Moves, Toward};
+pub use set_uses::SetUse;
 pub use rates::{RateRow, RateWord};
 pub use caches::Caches;
 pub use running::Running;
-pub use material::{Material, Property};
+pub use material::{principal, von_mises, Criterion, Material, Property, Strength, FAILS};
 pub use shown::Kinds;
 pub use rounds::{fitting, overruns, rounded, Round, Rounded, RoundSide};
 pub use beam::{Beam, Over, Section, SectionProp};
@@ -88,14 +90,6 @@ pub use measure::{
 pub struct Declared {
     pub dim: crate::units::Dim,
     pub seed: Option<f64>,
-}
-
-/// A place along one curve that several contacts own (`t == s`): the unknown, and the curve it
-/// runs along, which every owner must stand on (`constraints::validate`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SharedPlace {
-    pub param: u32,
-    pub along: EntRef,
 }
 
 /// A face family's running number (`Sketch::held`): its fixed parameter, in the units a person
@@ -146,6 +140,9 @@ pub struct Sketch {
     /// use made — see `Dual`.  Document state, saved and grafted; its tangent columns are minted
     /// by the rows that read them.
     pub duals: Vec<Dual>,
+    /// Each use of a set that puts a point on it (§6.21, #106), with the rows its body stated:
+    /// what the set is drawn from (`set_trace`).
+    pub set_uses: Vec<SetUse>,
     /// The points drawn in further planes (`point in P, G`, §6.7), each with its **twins**: a
     /// point of its own in each further plane, tied to it in space (`Sketch::tie_twin`,
     /// `hold_twins`).  A reader drawn in a plane reads the point there by its twin
@@ -213,16 +210,16 @@ pub struct Sketch {
     /// only exists for a dimension somebody has moved, and dropping one puts that callout back
     /// where the layout would have placed it.
     pub placements: BTreeMap<u32, (f64, f64)>,
-    /// The unknowns the document's dimension expressions read, by name, each an index into
-    /// `params` — see `expr::Free`.  Derived state, owned by `expr::evaluate`: it allocates one
-    /// the first time a dimension reads the name (in a Solvent document, a declared unknown) and
-    /// retires it when the last reader stops reading it.
+    /// **The unknowns the document names, each one unknown however it is read** (#75), by name, an
+    /// index into `params`: a number its dimension expressions read (`expr::Free`), or a place
+    /// along a curve its contacts are pinned to (`path tangent(t == s) ground`), which each of
+    /// them owns (`places`).  Derived state: `expr::free_param` allocates one for the first reader
+    /// of the name, a dimension or a contact, and gives it back to the next once it was retired,
+    /// and `expr::evaluate` retires the ones nothing reads.
     pub free_vars: BTreeMap<String, u32>,
-    /// The contact parameters several contacts own together, by the name they are pinned to
-    /// (`path tangent(t == s) ground`) — allocated by `Sketch::add` for the first contact naming
-    /// it and handed to the rest.  The constraints hold the index (`Arg::Param`), so this table
-    /// is what a rebuild (`graft`) and the document writer read the name back from.
-    pub shared: BTreeMap<String, SharedPlace>,
+    /// The contacts' places tied to one of those by a number (`t == s + 120`), each derived from
+    /// it (`Sketch::derived`) and gone with the contact that owns it.
+    pub ties: Vec<Tie>,
     /// **The face families' running numbers** (#243 L1), by name (`#f12.s`): each a *fixed*
     /// parameter, the station the family's instance is solved at.  `expr::evaluate` reads one
     /// as a number, whatever the text does with it, so it is no free variable; a contact pinned
@@ -413,6 +410,7 @@ impl Sketch {
             frames: self.frames.clone(),
             lifts: self.lifts.clone(),
             duals: self.duals.clone(),
+            set_uses: self.set_uses.clone(),
             twins: self.twins.clone(),
             rides: self.rides.clone(),
             curves: self.curves.clone(),
@@ -436,7 +434,7 @@ impl Sketch {
             orientations: self.orientations.clone(),
             placements: self.placements.clone(),
             free_vars: self.free_vars.clone(),
-            shared: self.shared.clone(),
+            ties: self.ties.clone(),
             held: self.held.clone(),
             rates: self.rates.clone(),
             carried: self.carried.clone(),
@@ -572,11 +570,10 @@ impl Sketch {
 // Object file schema.
 crate::record!(Declared { dim, seed });
 crate::record!(HeldNumber { param, dim, reads });
-crate::record!(SharedPlace { param, along });
 crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs, splines, frames, lifts,
-    duals, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
+    duals, set_uses, twins, rides, curves, faces, solids, surfaces, motions, envelopes, meshings, traced, derived,
     solid_claims, solid_bearings, plane_names, curve_defs, turns, mirrors, rigid, constraints, branches,
-    orientations, placements, free_vars, shared, held, rates, carried, spline_traced, walked_back, reversed,
+    orientations, placements, free_vars, ties, held, rates, carried, spline_traced, walked_back, reversed,
     rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,
     hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid;
     caches, presentation, meshed_at, meshed, field_surfaces, field_meshing, standing });

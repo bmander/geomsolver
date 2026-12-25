@@ -112,6 +112,23 @@ export interface Scenario {
   answers: ScenarioAnswer[];
 }
 
+/** What a copy put on the clipboard: `Document.copy`. */
+export interface Clip {
+  sketch: Sketch;
+  source: string;
+  left: number;
+}
+
+/** One use of a set: the set as a statement names it (`boundary(k)`) or, with no name, as it was
+ *  written there; the name in that (`k`), or null; and where the document makes the set and where it
+ *  states the use, null where a module does. */
+export interface SetUse {
+  set: string;
+  name: string | null;
+  made: SourceSpan | null;
+  at: SourceSpan | null;
+}
+
 /** A proposed new source.  Nothing has happened yet: `text` is what the document would say. */
 export interface Edit {
   text: string;
@@ -416,6 +433,17 @@ export class Document {
     return takeJson<Wire[]>(core().gcs_elab_outline_json(this.h, this.sketch.handle)).map(row);
   }
 
+  /** **The sets the drawing puts points on** (`gcs_elab_sets_json`), one per use, in the order a
+   *  scene's items and a pick count them by, each span brought onto the string. */
+  sets(): SetUse[] {
+    type Wire = { set: string; name?: string; made?: [number, number]; at?: [number, number] };
+    const at = new Offsets(this.text);
+    const span = (s?: [number, number]) => s && { lo: at.at(s[0]), hi: at.at(s[1]) };
+    return takeJson<Wire[]>(core().gcs_elab_sets_json(this.h, this.sketch.handle)).map((w) => ({
+      set: w.set, name: w.name ?? null, made: span(w.made) ?? null, at: span(w.at) ?? null,
+    }));
+  }
+
   /** **Each object's colour** (#676, #677): its part's — the drawing's `fill` where `drawing`
    *  (the `.svd` beside the model, the bundle it reads in and the model's path there) names one,
    *  else the palette's, the same for every placement of a part and across a reload and a
@@ -542,6 +570,14 @@ export class Document {
       (p, n) => core().gcs_elab_sketch_on_face(this.h, this.sketch.handle, solid, p, n)));
   }
 
+  /** **A point on a face** (#373) where the eye's ray met it (`at`, in space), held to the surface
+   *  the face lies on (`p0 in boundary(ring.section.side)`), so it follows the solid.  `names[0]`
+   *  is the point. */
+  pointOnFace(face: string, at: [number, number, number], name?: string): Edit {
+    return edit(withJson({ face, at, name },
+      (p, n) => core().gcs_elab_point_on_face(this.h, p, n)));
+  }
+
   /** The plane already lying on face `face` of object `solid`, by name — the profile's own for a
    *  cap on it — or null. */
   facePlane(solid: number, face: string): string | null {
@@ -640,6 +676,24 @@ export class Document {
         core().gcs_elab_make_component(this.h, this.sketch.handle, p, n),
       ),
     );
+  }
+
+  /** What a copy of `entities` puts on the clipboard: the figure, the definitions its traced
+   *  curves are written over (empty where it has none), and how many curves picked no statement
+   *  can say apart from this drawing, which are left out. */
+  copy(entities: Iterable<{ ref: readonly [string, number] }>): Clip {
+    const ents = [...entities].map((e) => e.ref);
+    const c = withJson(ents, (p, n) => core().gcs_elab_copy(this.h, this.sketch.handle, p, n));
+    if (!c) throw new Error(lastError());
+    const said = takeJson<{ source: string; left: number }>(core().gcs_clip_json(c))!;
+    return { ...said, sketch: new Sketch(core().gcs_clip_sketch(c)) };
+  }
+
+  /** Paste a clipboard with traced curves in it, moved by (dx, dy): the definitions the document
+   *  lacks and then the figure, as statements.  The edit's `names` are what was pasted. */
+  paste(clip: Clip, dx: number, dy: number): Edit {
+    return edit(withStr(clip.source, (p, n) =>
+      core().gcs_elab_paste(this.h, this.sketch.handle, clip.sketch.handle, p, n, dx, dy)));
   }
 
   /** Rewrite a dimension's number, as written — an expression stays an expression. */

@@ -4,6 +4,7 @@
 //! naming the member; inside the body an operand holds only what its interface declares (E101
 //! otherwise); and a word given what its types ask elaborates to the rows the same word written
 //! bare gives.
+use std::f64::consts::PI;
 use crate::common::{built, lenient, parsed::determined};
 use gcs_core::brep::props;
 
@@ -134,7 +135,7 @@ fn volumes(src: &str, names: &[&str]) -> Vec<f64> {
 
 #[test]
 fn a_bearing_seated_by_its_port_takes_its_room_and_its_ring_its_groove() {
-    use std::f64::consts::PI;
+
     let v = volumes(&FITTED.replace("JOINT", MATES), &["housing", "shaft"]);
     // the housing less the bearing's room, its outside's cylinder a millimetre past either side
     let housing = PI * 625. * 20. - PI * 256. * 9.;
@@ -183,4 +184,203 @@ b.left abuts shoulder");
     };
     let (left, right) = (at("b.lf.at.origin"), at("b.rf.at.origin"));
     assert!((left[2] - 20.).abs() < 1e-9 && (right[2] - 27.).abs() < 1e-9, "{left:?} {right:?}");
+}
+
+/// A shaft 20 across with a hub 30 long on it, a key seated in the shaft at 13 and its way
+/// broached through the hub.
+const KEYED: &str = "unit mm
+use std
+use std.sets
+use std.keys
+use std.ports
+use std.ports (seats_in, grooves)
+use std.place (vertical)
+
+in std.front {
+  up := point
+  construction ax := line(std.origin, up)
+  vertical ax
+  length(10mm) ax
+  std.origin distance(>= 0mm, along: v) up
+}
+shaft := solid({ q | q in std.sets.Cylinder(ax, r: 10mm)
+                     std.origin distance(in: (-30mm, 30mm), along: ax) q })
+hub := solid({ q | q in std.sets.Cylinder(ax, r: 20mm)
+                   q not in std.sets.Cylinder(ax, r: 10mm)
+                   std.origin distance(in: (-2mm, 28mm), along: ax) q })
+st := std.ports.Station(ax, std.origin, d: 13mm, toward: std.z, east: std.x, host: shaft)
+k := std.keys.Key(std.keys.SIZE, d: 20mm, L: 25mm, through: 32mm)
+k.seat seats_in st.seat
+bore := {host: hub}
+k.way grooves bore
+";
+
+/// **A key takes its way in the shaft and in the hub** (#904 C10): 3.5 deep in the shaft, round
+/// ended, and 2.8 into the hub, right through it, each measured from the shaft's surface.
+#[test]
+fn a_key_seated_in_its_shaft_cuts_its_way_there_and_in_the_hub() {
+
+    let v = volumes(&KEYED.replace("SIZE", "key6x6"), &["shaft", "hub", "k.body"]);
+    let (r, half, foot) = (10f64, 3f64, 6.5);
+    // over the key's width, y = 3 sin a, by Simpson's rule: smooth to both ends
+    let across = |f: &dyn Fn(f64) -> f64| -> f64 {
+        let n = 400;
+        let h = PI / n as f64;
+        (0..=n).map(|i| {
+            let a = -PI / 2. + i as f64 * h;
+            let w = if i == 0 || i == n { 1. } else if i % 2 == 1 { 4. } else { 2. };
+            w * f(half * a.sin()) * half * a.cos()
+        }).sum::<f64>() * h / 3.
+    };
+    let deep = |y: f64| (r * r - y * y).sqrt() - foot;
+    let long = |y: f64| 19. + 2. * (half * half - y * y).max(0.).sqrt();
+    let shaft = PI * r * r * 60. - across(&|y| deep(y) * long(y));
+    let hub = PI * 300. * 30. - 30. * across(&|y| r + 2.8 - (r * r - y * y).sqrt());
+    let key = 6. * (19. * 6. + PI * 9.);
+    for (got, want) in v.iter().zip([shaft, hub, key]) {
+        assert!((got - want).abs() < 1e-7 * want, "{got} against {want}");
+    }
+}
+
+/// A key in a shaft its row is not for is said, and drawn all the same.
+#[test]
+fn a_key_in_a_shaft_it_is_not_for_is_a_claim_refuted() {
+    let claims = |size: &str| {
+        let e = determined(&KEYED.replace("SIZE", size));
+        e.value_claims.iter().map(|c| c.holds).collect::<Vec<_>>()
+    };
+    assert_eq!(claims("key6x6"), [true, true]);
+    assert_eq!(claims("key8x7"), [false, true]);
+}
+
+/// A shaft 20 across with a hub 30 long on it, a spline of 19 teeth and module 1 seated in the
+/// shaft at 13 and broached through the hub.
+fn splined(es: f64) -> String {
+    KEYED.replace("use std.keys", "use std.splines")
+        .replace("q not in std.sets.Cylinder(ax, r: 10mm)", "q not in std.sets.Cylinder(ax, r: 9mm)")
+        .replace("k := std.keys.Key(std.keys.SIZE, d: 20mm, L: 25mm, through: 32mm)", &format!(
+            "k := std.splines.Spline(m: 1mm, Z: 19, d: 20mm, L: 20mm, through: 32mm, es: {es}mm)"))
+}
+
+/// Half the angle of the space the basic rack of ISO 4156's 30° flat root spline (module 1, 19
+/// teeth, stood `shift` out) leaves at the radius `r`: a point of the rack's side `x` out and
+/// `w(x)` from its middle stands at `r` when the rack has rolled to `y − w(x)`, the blank turned as
+/// far as that is on the pitch circle; the space is what the farthest of them clears.
+fn space_at(r: f64, shift: f64) -> f64 {
+    let (rp, lean) = (9.5, (PI / 6.).tan());
+    let tip = rp + shift - 0.75;
+    let side = |x: f64| {
+        let t = x - tip;
+        if t >= 0.1 { return PI / 4. + (x - rp - shift) * lean }
+        // the corner's round, 0.2: its centre as far in from the flank as from the crest
+        PI / 4. - 0.75 * lean - 0.2 * lean + (0.04 - (t - 0.2) * (t - 0.2)).max(0.).sqrt()
+    };
+    let n = 4000;
+    (0..=n).flat_map(|i| {
+        let x = tip + (r - tip) * i as f64 / n as f64;
+        let y = (r * r - x * x).max(0.).sqrt();
+        [y, -y].map(|y| y.atan2(x) - (y - side(x)) / rp)
+    }).fold(0., f64::max)
+}
+
+/// `f` over `(a, b)` by Simpson's rule.
+fn simpson(a: f64, b: f64, n: usize, f: impl Fn(f64) -> f64) -> f64 {
+    let h = (b - a) / n as f64;
+    (0..=n).map(|i| {
+        let w = if i == 0 || i == n { 1. } else if i % 2 == 1 { 4. } else { 2. };
+        w * f(a + i as f64 * h)
+    }).sum::<f64>() * h / 3.
+}
+
+/// **A spline cuts its teeth in the shaft and its spaces in the hub** (#904 C10), as ISO 4156's
+/// basic rack leaves them: the shaft's to the rack's envelope read point by point, its root fillets
+/// and all, and the hub's, whose flanks are involutes down to its minor diameter, to the involute's
+/// own formula.  The rack's corners are rounds, smooth into its flanks, which the sheet of a
+/// prism's cut read as concave and refused.
+#[test]
+fn a_spline_cuts_the_shaft_and_the_hub_as_its_basic_rack_does() {
+    for es in [0., -0.05] {
+        let v = volumes(&splined(es), &["shaft", "hub"]);
+        let shift = es / 2. / (PI / 6.).tan();
+        // the shaft turned to its major diameter over the teeth, less nineteen spaces
+        let (root, tip) = (8.75 + shift, 10. + shift);
+        let spaces = 19. * simpson(root, tip, 2000, |r| 2. * space_at(r, shift) * r);
+        let shaft = PI * 100. * 60. - 20. * (PI * (100. - tip * tip) + spaces);
+        assert!((v[0] - shaft).abs() < 2e-6 * shaft, "es {es}: the shaft {} against {shaft}", v[0]);
+        // the hub: a disc to the minor diameter, and from there nineteen spaces to the major, each
+        // as wide at `r` as a tooth: half a pitch at the pitch circle, less by the involute
+        let rb = 9.5 * (PI / 6.).cos();
+        let roll = 9.5 * 0.5 - 1.2;
+        let minor = (rb * rb + roll * roll).sqrt() + 0.1;
+        let inv = |a: f64| a.tan() - a;
+        let half = |r: f64| PI / 38. + inv(PI / 6.) - inv((rb / r).acos());
+        let teeth = 19. * simpson(minor, 10.25, 2000, |r| 2. * half(r) * r);
+        let hub = PI * 400. * 30. - 30. * (PI * minor * minor + teeth);
+        assert!((v[1] - hub).abs() < 2e-6 * hub, "es {es}: the hub {} against {hub}", v[1]);
+    }
+}
+
+/// A rod 60 long and a nut 30 deep on it, bored to the thread's minor diameter, joined by the
+/// thread `size` of major diameter `d` and pitch `p`, cut past both parts' ends.
+fn threaded(size: &str, d: f64, p: f64, hand: i32) -> String {
+    let minor = d / 2. - 5. / 16. * 3f64.sqrt() * p;
+    KEYED.replace("use std.keys", "use std.threads")
+        .replace("q | q in std.sets.Cylinder(ax, r: 10mm)", &format!("q | q in std.sets.Cylinder(ax, r: {}mm)", d / 2.))
+        .replace("q not in std.sets.Cylinder(ax, r: 10mm)", &format!("q not in std.sets.Cylinder(ax, r: {minor}mm)"))
+        .replace("k := std.keys.Key(std.keys.SIZE, d: 20mm, L: 25mm, through: 32mm)", &format!(
+            "k := std.threads.Thread(std.threads.{size}, L: 100mm, through: 100mm, hand: {hand})"))
+}
+
+/// **A thread cuts the rod and the nut to ISO 68-1's basic profile** (#904 C10), right-handed and
+/// left: every section along the axis has the one profile, so each part's volume is its cylinder's
+/// less the profile's own area turned, `∫ 2πr w(r) dr / P` a length.
+#[test]
+fn a_thread_cuts_the_rod_and_the_nut_to_the_basic_profile() {
+    for (size, d, p, hand) in [("m20", 20., 2.5, 1), ("m20", 20., 2.5, -1), ("bsa", 34.798, 25.4 / 24., -1)] {
+        let v = volumes(&threaded(size, d, p, hand), &["shaft", "hub"]);
+        let (major, lean) = (d / 2., (PI / 6.).tan());
+        let minor = major - 5. / 16. * 3f64.sqrt() * p;
+        let rod = PI * major * major * 60.
+            - 60. / p * simpson(minor, major, 2, |r| 2. * PI * r * (p / 4. + 2. * (r - minor) * lean));
+        assert!((v[0] - rod).abs() < 1e-7 * rod, "{size} {hand}: the rod {} against {rod}", v[0]);
+        let nut = PI * (400. - minor * minor) * 30.
+            - 30. / p * simpson(minor, major, 2, |r| 2. * PI * r * (p / 8. + 2. * (major - r) * lean));
+        assert!((v[1] - nut).abs() < 1e-7 * nut, "{size} {hand}: the nut {} against {nut}", v[1]);
+    }
+}
+
+/// **A shaft seal seated in a housing's face cuts the bore it is pressed in** (#904 C10), 0.9 mm
+/// deeper than the seal is wide, and stands in it with its outer face the housing's.
+#[test]
+fn a_lip_seal_seated_in_a_housing_cuts_its_bore() {
+    let src = "unit mm
+use std
+use std.sets
+use std.seals
+use std.ports
+use std.ports (seats_in)
+use std.place (vertical)
+
+in std.front {
+  up := point
+  construction ax := line(std.origin, up)
+  vertical ax
+  length(10mm) ax
+  std.origin distance(>= 0mm, along: v) up
+}
+housing := solid({ q | q in std.sets.Cylinder(ax, r: 30mm)
+                       q not in std.sets.Cylinder(ax, r: 12mm)
+                       std.origin distance(in: (-30mm, 5mm), along: ax) q })
+st := std.ports.Station(ax, std.origin, d: 5mm, toward: std.z, east: std.x, host: housing)
+s := std.seals.LipSeal(std.seals.seal20x35x7)
+s.seat seats_in st.seat
+probe := solid({ q | q in s.body
+                     std.origin distance(in: (-2mm, 5mm), along: ax) q })
+";
+    let v = volumes(src, &["housing", "s.body", "probe"]);
+    let housing = PI * (900. - 144.) * 35. - PI * (17.5 * 17.5 - 144.) * 7.9;
+    let seal = PI * (17.5 * 17.5 - 100.) * 7.;
+    for (got, want) in v.iter().zip([housing, seal, seal]) {
+        assert!((got - want).abs() < 1e-7 * want, "{v:?} against {housing} and {seal}");
+    }
 }

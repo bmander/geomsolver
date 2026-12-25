@@ -64,17 +64,23 @@ fn arg_json(sk: &Sketch, a: &Arg) -> Json {
         Arg::Param(i) if sk.params[*i as usize].fixed => {
             object([("value", Json::Num(a.value(sk))), ("pinned", Json::Bool(true))])
         }
-        Arg::Param(i) => match sk.shared_name(*i) {
-            Some(name) => {
-                arg_json(sk, &Arg::Shared { name: name.to_string(), seed: Some(a.value(sk)) })
-            }
-            None => Json::Num(a.value(sk)),
+        Arg::Param(i) => match sk.owned_arg(*i) {
+            tie @ Arg::Shared { .. } => arg_json(sk, &tie),
+            _ => Json::Num(a.value(sk)),
         },
         // a shared one saves the name its contacts are pinned to, which is what makes it one
-        Arg::Shared { name, .. } => object([
-            ("value", Json::Num(a.value(sk))),
-            ("shared", Json::Str(name.clone())),
-        ]),
+        Arg::Shared { name, m, c, .. } => {
+            let mut o = object([
+                ("value", Json::Num(a.value(sk))),
+                ("shared", Json::Str(name.clone())),
+            ]);
+            // and, tied to it by a number, what it is times it and beyond it
+            if (*m, *c) != (1.0, 0.0) {
+                o.set("times", Json::Num(*m));
+                o.set("plus", Json::Num(*c));
+            }
+            o
+        }
         // a seed only exists before `Sketch::add`, so a document never sees one; writing the
         // number keeps `describe`/`arg_text` honest for a constraint someone built by hand
         Arg::Seed { value, .. } => Json::Num(*value),
@@ -135,6 +141,8 @@ fn arg_from_json(sk: &Sketch, kind: SpecKind, v: &Json) -> Result<Arg, String> {
             Some(name) => Arg::Shared {
                 name: name.as_str().to_string(),
                 seed: v.get("value").map(|x| x.as_f64()),
+                m: v.get("times").map_or(1.0, |x| x.as_f64()),
+                c: v.get("plus").map_or(0.0, |x| x.as_f64()),
             },
             None => Arg::Seed {
                 value: v.get("value").map(|x| x.as_f64()).unwrap_or_else(|| v.as_f64()),
@@ -443,8 +451,8 @@ pub fn to_json(sk: &Sketch) -> Json {
                 ("fixed", Json::Arr(r.d.iter().map(|&p| sk.params[p as usize].fixed.into()).collect())),
                 ("class", class_json(&r.class)),
             ]);
-            // which numbers of where it stands are held, once something reads it
-            if r.placed {
+            // which numbers of where it stands are held, where any is
+            if r.a.iter().any(|&p| sk.params[p as usize].fixed) {
                 o.set("a_fixed", Json::Arr(r.a.iter().map(|&p| sk.params[p as usize].fixed.into()).collect()));
             }
             o
@@ -458,6 +466,11 @@ pub fn to_json(sk: &Sketch) -> Json {
     let duals: Vec<Json> = sk.duals.iter().map(dual_json).collect();
     if !duals.is_empty() {
         doc.set("duals", Json::Arr(duals));
+    }
+    // each use of a set (§6.21, #106), its rows by index into `constraints`
+    let uses: Vec<Json> = sk.set_uses.iter().filter_map(|u| set_use_json(sk, u)).collect();
+    if !uses.is_empty() {
+        doc.set("set_uses", Json::Arr(uses));
     }
     // each point drawn in further planes, by its twins (§6.7): `[point, twin]`, re-tied on load
     let twins: Vec<Json> = sk.twins.iter()
@@ -476,11 +489,16 @@ pub fn to_json(sk: &Sketch) -> Json {
 }
 
 /// **A material as JSON** (#510 P3): its name and each property it states under the property's
-/// own name, in SI — `{"name": "steel", "E": 2e11, "nu": 0.3}` — whatever the document's unit.
+/// own name, in SI — `{"name": "steel", "E": 2e11, "nu": 0.3}` — whatever the document's unit; and `fails`,
+/// the criterion it fails by, where that is not von Mises'.
 pub fn material_json(m: &crate::model::Material) -> Json {
+    use crate::model::{Criterion, FAILS};
     let mut o = object([("name", Json::Str(m.name.clone()))]);
     for (p, &v) in &m.props {
         o.set(p.name(), Json::Num(v));
+    }
+    if m.fails != Criterion::default() {
+        o.set(FAILS, Json::Str(m.fails.word().into()));
     }
     o
 }
@@ -488,21 +506,73 @@ pub fn material_json(m: &crate::model::Material) -> Json {
 /// `material_json`'s reader: every key but `name` a property, each admitted as the language
 /// admits it (`model::Material::new`).
 pub fn material_from_json(j: &Json) -> Result<crate::model::Material, String> {
-    use crate::model::{Material, Property};
+    use crate::model::{Criterion, Material, Property, FAILS};
     let Json::Obj(kv) = j else { return Err("a material is an object".into()) };
     let name = j.get("name").map(Json::as_str).unwrap_or_default();
     if name.is_empty() {
         return Err("a material is named".into());
     }
     let mut props = std::collections::BTreeMap::new();
-    for (k, v) in kv.iter().filter(|(k, _)| k != "name") {
+    let fails = j.get(FAILS).map_or(Ok(Criterion::default()), |v| Criterion::named(v.as_str()))?;
+    for (k, v) in kv.iter().filter(|(k, _)| k != "name" && k != FAILS) {
         let p = Property::named(k)?;
         if !matches!(v, Json::Num(_) | Json::Int(_)) {
             return Err(format!("`{name}`'s `{k}` is a number"));
         }
         props.insert(p, v.as_f64());
     }
-    Material::new(name, props)
+    Ok(Material::new(name, props)?.failing(fails))
+}
+
+/// A set's use, for the document.
+fn set_use_json(sk: &Sketch, u: &crate::model::SetUse) -> Option<Json> {
+    let written: Vec<u32> = sk.user_constraints().into_iter()
+        .filter(|c| !c.kind.of_source()).map(|c| c.id).collect();
+    let at = |id: &u32| written.iter().position(|c| c == id).map(|i| Json::Int(i as i64));
+    let turns = u.turns.iter().map(|(t, ccw)| {
+        Json::Arr(t.iter().map(|&p| Json::Int(p as i64)).chain([Json::Bool(*ccw)]).collect())
+    });
+    let mut o = object([
+        ("set", Json::Str(u.set.clone())),
+        ("point", Json::Int(u.point as i64)),
+        ("rows", Json::Arr(u.rows.iter().map(at).collect::<Option<_>>()?)),
+    ]);
+    if u.unnamed {
+        o.set("unnamed", Json::Bool(true));
+    }
+    if !u.turns.is_empty() {
+        o.set("turns", Json::Arr(turns.collect()));
+    }
+    if !u.made.is_empty() {
+        o.set("made", Json::Arr(u.made.iter().map(|&e| ref_json(e)).collect()));
+    }
+    if let Some(why) = &u.unread {
+        o.set("unread", Json::Str(why.clone()));
+    }
+    Some(o)
+}
+
+/// A set's use, read from a document (§6.21), `ids` its constraints' in order.
+fn set_use_from_json(sk: &Sketch, j: &Json, ids: &[u32]) -> Result<crate::model::SetUse, String> {
+    let empty = Json::Arr(Vec::new());
+    let of = |j: Option<&Json>, n: usize, what: &str| index(j.map_or(-1, |v| v.as_i64()), n, what);
+    let point = |j: Option<&Json>| of(j, sk.points.len(), "set_uses.point").map(|p| p as u32);
+    let turn = |t: &Json| -> Result<([u32; 3], bool), String> {
+        let t = t.arr();
+        let ccw = t.get(3).is_some_and(|v| v.as_bool());
+        Ok(([point(t.first())?, point(t.get(1))?, point(t.get(2))?], ccw))
+    };
+    Ok(crate::model::SetUse {
+        set: j.get("set").map_or_else(String::new, |v| v.as_str().to_string()),
+        unnamed: j.get("unnamed").is_some_and(|v| v.as_bool()),
+        point: point(j.get("point"))?,
+        rows: j.get("rows").unwrap_or(&empty).arr().iter()
+            .map(|r| of(Some(r), ids.len(), "set_uses.rows").map(|i| ids[i])).collect::<Result<_, _>>()?,
+        turns: j.get("turns").unwrap_or(&empty).arr().iter().map(turn).collect::<Result<_, _>>()?,
+        made: j.get("made").unwrap_or(&empty).arr().iter()
+            .map(|e| ref_from_json(sk, e, "set_uses.made")).collect::<Result<_, _>>()?,
+        unread: j.get("unread").map(|v| v.as_str().to_string()),
+    })
 }
 
 fn dual_json(d: &crate::model::Dual) -> Json {
@@ -834,6 +904,10 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
         }
         ids.push(id);
     }
+    for j in d.get("set_uses").unwrap_or(&empty).arr() {
+        let u = set_use_from_json(&sk, j, &ids)?;
+        sk.set_uses.push(u);
+    }
     for (pi, along, stands_at) in built_along {
         let c = sk.frames[pi].chart.as_mut().expect("charted");
         (c.along, c.stands_at) = (along, stands_at);
@@ -1160,7 +1234,11 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
         let verb = if crate::variational::maximizes(c) { "maximizes" } else { "minimizes" };
         let w = c.args[1].num();
         let w = if w == 1.0 { String::new() } else { format!("{} * ", reading(SpecKind::Float, w)) };
-        let over = if text.contains("t.") { "(p, t)" } else { "p" };
+        let over = match (text.contains(crate::variational::CURVATURE), text.contains("t.")) {
+            (true, _) => format!("(p, t, {})", crate::variational::CURVATURE),
+            (_, true) => "(p, t)".to_string(),
+            _ => "p".to_string(),
+        };
         let curve = name(*e).unwrap_or_else(|| entity_name(*e));
         return format!("{curve} {verb} {w}integral({text} over {over})");
     }
@@ -1236,8 +1314,9 @@ fn lift_arg(
         }
         Arg::Param(_) => return None,
         Arg::Seed { value, pinned } => S::Seed { value: *value, pinned: *pinned },
-        Arg::Shared { name, seed } => {
-            S::Tie { name: name.clone(), seed: *seed, span: crate::syntax::Span::default() }
+        Arg::Shared { name, seed, m, c } => {
+            let span = crate::syntax::Span::default();
+            S::Tie { name: name.clone(), seed: *seed, m: *m, c: *c, span }
         }
         Arg::Num(v) => S::Dim { text: reading(kind, *v), span: crate::syntax::Span::default() },
         Arg::Int(v) => S::Int(*v),

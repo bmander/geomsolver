@@ -291,6 +291,45 @@ axis within the reach of the lobe's).
 **Not yet**: a boss of the lobe's radius whose axis stands `1e-6` to `1e-5` off the lobe's is
 refused.
 
+## An edge ending at a touch carries how far the touch stands off its faces
+
+**Gate:** `brep::a_meeting_ending_at_a_touch_off_its_surface_says_how_far`.
+
+A meeting traced to where an edge touches one of its surfaces ends on that edge, off the surface by as
+far as the touch stands, up to the reach a touch is found within. **The edge laid there has that
+distance for its tolerance** (#711), measured at each end from its foot on each of the two faces it
+was laid between, where it is past the tolerance. Without it the solid was built with an edge off its
+face and nothing said, and failed `Brep::check`.
+
+## An edge's touch of a surface is on the face where its foot there is
+
+**Gate:** `brep::a_cube_trimmed_by_nearly_its_midsphere_is_pinched_as_by_it`.
+
+An edge touches a surface within a reach, so where it touches it stands off the surface by up to that.
+**Whether the touch is on the face is asked of its foot on the surface**, not of the edge's own point
+(#711): where the foot lies on the face's boundary, a ball's own seam, the edge's point is off that
+boundary by as much as off the surface, and past the tolerance was read outside the face. The touch
+was lost, and with it the vertex every meeting through it shares: a cube in common with a ball a
+tolerance larger than the one through its edges' middles was refused, "two of its cells joined round
+an edge". A crossing is on the surface, and is read where it is. So is a touch past the rim of a
+patch, which has no foot: the nearest point there is on the rim, not square under the edge
+(`foot_under`; `net_ends::a_rim_rolled_past_the_edge_of_its_sheet_is_its_closed_form`).
+
+## Two exact faces no way apart round an edge are ordered by where they stand
+
+**Gate:** `raster_moves::two_passes_cut_move_by_move_are_the_path_cut_at_once`.
+
+A run of tangent ways round an edge is ordered by each way a step in, read from its own face's foot at
+the edge, deeper until every two are told apart. **Where two still agree as deep as they are read, and
+every face of the run is exact, they are ordered by where they stand there**, read from the edge
+itself. Beside a curve two surfaces touch along they run on side by side, no way apart and off each
+other by less than the tolerance: a ball and the cylinder of its radius about its centre, 1.3e-3
+along the axis from the circle they touch in, stand 3e-7 apart (`s² / 2r`), and the ball is inside.
+Their ways differ by rounding and by how far apart their feet are, and gave the other order (#931: a
+ball-end mill's second pass, where one slide meets the next, "kept on one side of a plane and dropped
+on another"). An approximate face's place is known no better than its fit, so a run with one in it
+keeps the order of its ways.
+
 ## Two ways in that a step in turns the other way round are one way where they stood apart within the tolerance
 
 **Gate:**
@@ -298,9 +337,10 @@ refused.
 `swept_rings::the_tumbling_torus_is_built_at_every_spelling_of_its_motion`.
 
 **Two ways in that a step in turns the other way round are one way where they stood apart by no more
-than the tolerance** (#942, `complex::turned_back`): `g` apart at the edge and `h` the other way a
+than that reach** (#942, `complex::turned_back`): `g` apart at the edge and `h` the other way a
 step `s` in, their curvatures `2 (g − h) / s` apart across it bring them back across one another
-having stood apart in the edge's order by `g² s / 4 (g − h)` at most, and within a tolerance that
+having stood apart in the edge's order by `g² s / 4 (g − h)` at most, and within `ON_CURVE`
+tolerances, the reach an edge along the one is an edge along the other at (#976), that
 order is none the complex holds — they are ordered as a run of tangent ways, a step in, however far
 apart they leave the edge.
 `arrangement::a_sheet_tangent_to_a_face_at_the_tolerance_is_ordered_round_its_rim_by_a_step_in` (a
@@ -316,7 +356,7 @@ The crossing a flat root goes onto is one of its edge's own cuts, or one found b
 it — or an end of the edge itself, where a face of its own solid on that very surface has the end for
 a corner: the edge meets the surface there, whatever flat root the search read a hair along it (the
 3DBenchy's well, its transom's edge running into the floor both operands stand on; held by
-geomsolver's slow tier, `benchy::the_wells_rounds_are_built`, no small case of it known). A circle of a torus at a sweep's end pose meets the fitted sheet that touches the torus along
+geomsolver's slow tier, `benchy::the_gunwales_rims_are_the_references`, no small case of it known). A circle of a torus at a sweep's end pose meets the fitted sheet that touches the torus along
 its rim flatly; the fit crosses the circle within the tolerance of the touch, a proved search finds
 that crossing 2.7e-4 off, and the rim's own crossing of the circle is the root (#880 R1,
 brep-bench's `swept/tumbling-torus`, refused by 0.7.0;
@@ -329,6 +369,35 @@ one: a round touching both faces, its two contacts ending at that corner, was cr
 1.8e-5 along one of them, and the two vertices left a face no width between them (the 3DBenchy's
 band; no small case of it is known, so it is held by geomsolver's own slow tier,
 `benchy::the_bands_rounded_rims_are_the_references`).
+
+A flat root stands at every edge met there, not at the first alone: two edges of two operands that
+end at one corner, each leaving it along a face of the other's, find it at one vertex, and each is
+moved onto the corner. Moved off the one that minted it alone, the corner stood twice, a
+ten-thousandth apart, and the wall both run on did not close (the 3DBenchy's well, its foot rounded
+1.3 or 0.8 instead of 1; no small case of it is known, so it is held by the solver's slow tier,
+`benchy::a_round_of_the_hull_is_changed_by_one_number`).
+
+## Two pieces round the same edges, no farther apart than those were merged at, are one
+
+**Gate:** `touched_crossings::a_foot_lapping_the_line_a_round_leaves_it_along_stands_on_the_round`.
+
+Two pieces of two operands' faces round the same edges, no farther apart than the reach those edges
+were merged at, are one piece, though their surfaces are two (`boolean`'s `twins`). A corner of a
+plane laps the line a cylinder leaves it along by a micrometre; what the corner's walls cut off the
+cylinder there parts from it by a hundredth of a millionth, so the walls' edges and the cuts are
+merged two and two, and the plane's piece and the cylinder's have one boundary between them. Held as
+two they were a cell with no thickness, with no order round its edges ("a shell of the arrangement
+is kept on one side of a cylinder and dropped on another"), or, nearer, each on the other's boundary
+and on no face of its surface ("a piece of a cylinder touches a plane … along no face of either").
+Asked only of pieces with an edge a curve was merged into: a shallow cap over a face, round the one
+curve the two meet in, is a cell however shallow.
+
+**Where a piece reads on the other's boundary at every point of it and has no such twin**, the
+point standing farthest off the faces it reads on says which side of them the piece is
+(`Located::side_of_boundary`): the arrangement has cut it from those faces, so it stands on one,
+where it is at least `SIDED` (0.1) of the tolerance off and those faces agree. Nearer than that the
+side is no reading, and the piece is refused as touching the face along no face of either. Held by
+the solver's slow tier, `benchy::the_deck_is_raised_by_one_number`.
 
 ## The arrangement splits any number of solids' faces by all the others at once into the faces of one complex
 
@@ -614,6 +683,19 @@ turn spent most of its arrangement on — its rails, rims and fans read against 
 each a contact solved anew at every point the search asked: 377 of 470 core-seconds, 122 of 264
 with this rule.
 
+## A known meeting is sampled once for all the edges read against it
+
+**Gate:** `arrangement::a_given_meeting_is_sampled_once_for_all_the_edges_read_against_it`.
+
+**A curve of a known meeting is sampled once in an arrangement** (#1041, `meeting::Chorded`,
+`Samplings`): its points, its longest chord, the hierarchy of its chords' boxes and each chord's sag
+are the curve's and its stretch's alone, so they are kept with the face it was given with and handed
+to every edge read against it; an edge's own samples serve every curve it is read against. A line is
+sampled for each edge, its stretch the edge's shadow on it. What is read off the samples does not
+change with who sampled them. (Every rim of a swept strip is read against the same few meetings: a
+hypoid gear's trim reads 7,300 rims against family sheets, and sampling the meetings again for each
+was half of what a rim cost.)
+
 ## An end of an edge on a known meeting is read there by construction
 
 **Gate:**
@@ -644,6 +726,70 @@ for 37 s of the cores' time, and is now read with no search
 (`arrangement::an_edge_running_along_a_given_meeting_for_a_stretch_is_cut_at_its_ends`, a drum's rim
 along a quarter given as its meeting with a cone flaring from it, cut at the quarter's ends to the
 rounding).
+
+## Where two surfaces touch along an operand's own edge, that edge is their meeting there
+
+**Gate:** `tangent_rounded::a_boss_on_a_lobe_its_blends_miss_being_tangent_to_builds`.
+
+Two arcs drawn through points kept to five decimals are tangent but for that rounding: they cross at
+their joint at a microradian and again micrometres on, a lens thinner than the tolerance between, or
+pass a hair apart. That contact is a double root, which the surfaces alone place only to the band
+they stay within the tolerance of each other over, while the joint's edge, which both faces end on,
+places it. So where another operand has a face on either surface, `Arrangement::seamed` settles their
+meeting on the edge's own curve before any phase asks (`Shared::settle`): what their closed form
+finds beside the edge, the two nowhere past `ON_CURVE` tolerances apart between, is that edge, and a
+crossing past such a lens is another and stays. An edge drawn in the plane of a face it lies along
+crosses the joint's other arc there too (`on_settled`). Every phase then reads one line, bit for bit
+(#976, and #711 of a touch along an edge). Found by each phase for itself and matched by distance, it
+was laid a second time a few micrometres from the joint, and the two faces round it had no order: a
+boss on a lobe of a blended outline, refused at five decimals and built at seven.
+
+**So too where a straight edge bounds one of the two surfaces alone** and lies on the other, another
+operand's: a groove's side, tangent to a pocket's end, touches the pocket's wall at the groove's own
+corner on it, not six micrometres along where the plane and the cylinder come nearest. **And an edge
+crossing a face's surface beside such an edge crosses it there** (`on_settled`): the pocket's rim
+meets the groove's side where the plate's top cuts that side, a line crossing the rim's circle at the
+corner and again 22 micrometres on, and a second vertex laid there left both walls standing on an edge
+too short to order them round (`grazed_walls::`, below). A touch no operand has an edge at (a plane
+grazing the middle of a round wall) is not placed by this: the surfaces' closed form places it
+(intersection.md, "A wall touches a plane or another wall at the reach an edge lies on it at"). Of a
+circle it does not hold: a torus of a tube 4 mm round stands within that reach of the plane it lies on
+over a micrometre either side of the circle they touch in, wider than a pinhole's own circle is
+(`bored_block_grown::a_bore_small_or_shallow_beside_its_growth_is_measured`).
+
+## An edge off its own face is read off it as far everywhere
+
+**Gate:** `grazed_walls::the_four_drawings_of_the_issue_are_cut`,
+`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`.
+
+**An edge known to lie off its own faces by more than the tolerance (its own, `Edge::tol`) carries
+that reach into each rule that asks where it is** (#976, and #711's "a crossing is on the meeting by
+construction"): where it crosses another operand's face, that face's meetings with its own faces pass
+through the crossing out to it (`points_on`, `Crossings::off`), and a meeting laid between the same
+two vertices is that edge out to it (`tolerant::same_edge`). A pocket clipped by a plane through its
+own drawn corner has that corner's edge 1.39e-6 off the plane and says so; cut from its plate, read to
+1.3e-7, the corner was found on the plate's top, no meeting of the clip's face passed within eight
+tolerances of it, and the face went uncut.
+
+## Two fits of one shallow meeting are one edge as far as its faces can tell them apart
+
+**Gate:** `shallow_edges::a_shared_ridge_of_a_shallow_bend_is_one_edge_where_its_faces_cannot_tell`,
+`shallow_edges::a_gap_its_faces_can_tell_is_not_closed_over`.
+
+Two pieces between the same two vertices are one edge where the middle of one stands off the other by
+no more than `ON_CURVE` tolerances (`same_edge`). Past that they are one where the middle of either
+stands within the tolerance `tol` of **both faces the other lies between**, and off the other by no more
+than
+
+    min(2 tol / sin θ, CLEAR tol),   θ the angle those two faces cross at there, sin θ ≥ SHALLOW
+
+(`lean_apart`): a point within `tol` of both faces stands off their meeting by up to `tol / sin θ`, and
+so does each of two fits of it. A curve off either face by more than `tol` is another edge, however near:
+the strip between the two is a sliver the faces tell. Under `SHALLOW` nothing is added, since near
+tangent, standing on both faces is not standing on their meeting. The edge kept records how far the
+other stood from it, as any merged edge does. (Benchy's `band` held the meeting of its bow with a
+cylinder, crossing at 5°, as two fits 8.3 tolerances apart along the cylinder, each under one off both faces. They were laid as two
+edges, and the cut was refused in one order of its statements and not in another, #1350.)
 
 ## A touch run reaching an edge's own end is that end
 
@@ -943,6 +1089,22 @@ face is cut at every such value inside it (`boolean::poles_cut`), its pieces no 
 (`Half::pole`: a piece's loop leaves them out, and the result's `close_poles` — a Boolean's, a
 split's and a selection's — lays one between the uses arriving and leaving).
 
+## A corner of a face's outline within a node's width is walked round, its vertex at two places
+
+**Gate:** `swept_smooth::the_spiroids_face_gear_is_hobbed_whole_however_its_worms_faces_are_parted`
+(slow), its fourth parting.
+
+**Where a face's own outline passes a vertex twice within a node's width, its walk is read again with
+the two places apart** (#1104, `boolean`'s `nodes_apart`): two sides of a sheet leaving a corner along
+one another, a crossing within the tolerance of both is one vertex on each, the corner between them.
+Read as one node (`NODE`, a thousandth of the parameters) the outline pinched off its own corner, two
+ways in had one way on, and the face's pieces "do not close". Each arrival of the outline at such a
+node is joined to its nearest departure there, each pair a node of its own, and a cut's end is at the
+nearest of them; no width decides it. Read only where every other walk of a sheet has failed, so no
+face that closes is read otherwise. On the spiroid parted 5.4 rad before half a turn, a wall's vertex
+stood at (0.99991, 0) and (1, 1.3e-5), 5e-4 from the corner in space: refused, and now the solid its
+other partings give, its volume within 1e-10.
+
 ## A way out of a node at a pole is ordered by the surface's rates along its chord
 
 **Gate:** `pinch_points::viviani_through_a_balls_poles`,
@@ -977,12 +1139,18 @@ the seam's meridian, a vane's side through a crowned disc's axis, a fill over a 
 
 ## A trace lying on one its meeting already has is that one
 
-**Gate:** in the solver's suite `benchy::the_bands_rounded_rims_are_the_references`.
+**Gate:** `degenerate_touches::a_trace_running_on_past_anothers_end_does_not_lie_on_it` and, slow
+tier, `swept_tube::the_crossed_members_combine`; in the solver's suite
+`benchy::the_bands_rounded_rims_are_the_references`.
 
-**A trace lying on one its meeting already has is that one** (`Arrangement::meetings`): two
+**A trace lying on one its meeting already has is that one** (`boolean::lies_on`): two
 surfaces' meeting is traced once for every pair of faces on them, from the seeds no curve known
 passes. Where the two meet at a shallow angle a vertex stands the tolerance over that angle's sine
 off the curve, so its seed is traced again. A trace every one of whose points stands within that
-reach (`Tol::on_meeting`) of a curve the meeting has is dropped. Kept, the copies ended at one point
+reach (`Tol::on_meeting`) of a curve the meeting has is dropped. **One that runs on past that curve's
+end is not**: the reach is how far across itself a shallow meeting is placed, and a point past the
+end is held to the tolerance. Towards a touch the sine goes to nothing and the reach bounds nothing
+(0.35 in a part 8 across): a trace to the crossed tori's touch was dropped for one stopped 1.5e-2
+short of it, the branches met in no vertex, and no shell closed. Kept, the copies ended at one point
 where the sheet's edge stopped them, and that end, read as branches meeting there (`ends_met`), was a
 vertex beside the faces' corner.

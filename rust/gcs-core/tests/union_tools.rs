@@ -360,3 +360,217 @@ fn a_characteristic_parted_at_a_concave_corner_cuts_as_its_swept_set() {
     eprintln!("kept {built:.6} mm³, the closed class's {want:.6}");
     near(built,want,1e-6);
 }
+
+/// A ball of radius `r` about (`x`, `z`) in the front plane, drawn as a half disc turned about its
+/// upright diameter: the tool `pip`.
+fn pip(x: f64,z: f64,r: f64) -> String {
+    format!("\
+in std.front {{
+  private pip_low := point
+  private pip_high := point
+  private pip_centre := point
+  fix(({x}, {z})) pip_centre
+  fix(({x}, {})) pip_low
+  fix(({x}, {})) pip_high
+  private pip_across := line(pip_low, pip_high)
+  private pip_arc := arc(center: pip_centre, start: pip_low, end: pip_high) hint(r: {r})
+  radius({r}mm) pip_arc
+}}
+construction pip := solid(std.solids.Revolution(face(pip_arc, pip_across), about: pip_across))
+",z-r,z+r)
+}
+
+/// `slide.sv`, its wheel set `back` short of where it is drawn, and a ball at (`x`, 0) of radius `r`
+/// slid with it, clear through the rod: as a sweep cut beside the wheel's, and as a member of the
+/// one tool.
+fn wheel_and_ball(back: f64,x: f64,r: f64) -> [String;2] {
+    let text = text("slide.sv").replace("du: reach + ring","du: reach + ring - BACK").replace("du: reach,","du: reach - BACK,")
+        .replace("BACK",&format!("{back}mm"));
+    let ball = pip(x,0.,r);
+    let beside = regroove(&text,"wheel",&format!("{ball}construction bore := solid({{ p | some t in (0deg, 360deg): \
+        p in pip at(under: feed) t }})\nbore cut rod\n"),"wheel");
+    [beside,regroove(&text,"wheel",&format!("{ball}construction both := solid(wheel)\npip union both\n"),"both")]
+}
+
+/// What a tool passes over square to the slide: the circle of a radius about a point, a ball's bore,
+/// or a torus's tube, its ring's axis farther from the rod's: as wide as the tube from the tube's
+/// centre on towards that axis.
+#[derive(Clone,Copy)]
+enum Shadow { Ball([f64;2],f64),Tube([f64;2],f64) }
+
+impl Shadow {
+    /// Its centre along the row, and half its chord there.
+    fn at(self,u: f64) -> Option<(f64,f64)> {
+        let (Shadow::Ball([x,y],r) | Shadow::Tube([x,y],r)) = self;
+        if matches!(self,Shadow::Tube(..)) && (u-x)*x.signum() >= 0. { return Some((y,r)) }
+        ((u-x).abs() < r).then(|| (y,(r*r-(u-x)*(u-x)).sqrt()))
+    }
+    fn ends(self) -> [f64;3] { let (Shadow::Ball([x,_],r) | Shadow::Tube([x,_],r)) = self; [x-r,x,x+r] }
+}
+
+/// What of the rod's disc any of `shadows` covers: at each row the union of their chords, the rows
+/// read stretch by stretch between the circles' ends and the rod's, where a chord goes as a square
+/// root, each by an angle that reads one smooth.
+fn covered(shadows: &[Shadow]) -> f64 {
+    let chord = |u: f64| -> f64 {
+        let h = (25.-u*u).max(0.).sqrt();
+        let mut runs: Vec<[f64;2]> = shadows.iter().filter_map(|s| s.at(u))
+            .map(|(y,w)| [(y-w).max(-h),(y+w).min(h)]).collect();
+        runs.sort_by(|a,b| a[0].total_cmp(&b[0]));
+        let mut end = -h;
+        runs.iter().map(|&[lo,hi]| { let more = (hi-lo.max(end)).max(0.); end = end.max(hi); more }).sum()
+    };
+    let mut ends: Vec<f64> = shadows.iter().flat_map(|s| s.ends()).chain([-5.,5.]).map(|u| u.clamp(-5.,5.)).collect();
+    ends.sort_by(f64::total_cmp);
+    let rows = 20000;
+    ends.windows(2).map(|w| (0..rows).map(|k| {
+        let t = PI*(k as f64+0.5)/rows as f64;
+        chord(0.5*(w[0]+w[1])-0.5*(w[1]-w[0])*t.cos())*0.5*(w[1]-w[0])*t.sin()*PI/rows as f64
+    }).sum::<f64>()).sum()
+}
+
+/// **A ball's tube beside a sweep of another class** (#699 B): the tube is static material, and the
+/// other sweep is asked on the blank that has it, whether the two are cuts of their own or one union
+/// tool. The wheel's groove is the constant twist's, and the closed class's where the wheel stands
+/// so its tube lies flat in contact inside the rod or where the ball's bore opens into it; the
+/// ball's is its bore. Each is held to what of the rod's disc either shadow covers.
+#[test]
+fn a_balls_tube_beside_another_sweep_is_cut_with_it() {
+    for (back,x,r,closed) in [(0.,0.,1.,false),(0.,3.6,1.,true),(1.,0.,1.,true)] {
+        let section = covered(&[Shadow::Tube([5.5-back,0.],2.),Shadow::Ball([x,0.],r)]);
+        for text in wheel_and_ball(back,x,r) {
+            let e = fixtures::read(&text);
+            let a = admit(&e,"rod").unwrap();
+            let [s] = a.sweeps() else { panic!("the wheel's sweep alone is asked: {}",a.sweeps().len()) };
+            assert_eq!(matches!(s.class,Class::Closed(_)),closed,"the wheel's class");
+            near(exported(&e,"rod"),PI*25.*20.-section*20.,1e-6);
+        }
+    }
+    for text in wheel_and_ball(0.,0.,1.) { stepped_as_exported(&text,"rod"); }
+}
+
+/// The tube is a term of the blank every placement of another sweep is read on (#699 B): the beads'
+/// groove placed a second time half a turn round the rod is alike to the first but for a ball's
+/// bore on one side, clear of both grooves and then opening into the far one.
+#[test]
+fn a_balls_tube_on_one_side_parts_placements_alike_without_it() {
+    for (x,opens) in [(-1.8,false),(-3.2,true)] {
+        let text = beads().replace("(slides)","(slides, turns)")+"rounding := frame\nrounding turns(1) ax\n\
+            construction far := groove at(under: rounding) 180deg\nfar cut rod\n"+&pip(x,0.,1.)
+            +"construction bore := solid({ p | some t in (0deg, 360deg): p in pip at(under: feed) t })\nbore cut rod\n";
+        let e = fixtures::read(&text);
+        assert_eq!(x-1. < -3.5,opens);
+        let section = covered(&[Shadow::Tube([5.5,0.],2.),Shadow::Tube([5.5,1.5],1.5),Shadow::Tube([-5.5,0.],2.),
+            Shadow::Tube([-5.5,-1.5],1.5),Shadow::Ball([x,0.],1.)]);
+        near(exported(&e,"rod"),PI*25.*20.-section*20.,1e-6);
+    }
+}
+
+/// A ball's tube whose path no closed form carries (#699 B, #684 D), beside the generating class's
+/// sheet: a torus and a ball in its tube, wider than it, rolled about a skew axis through a post.
+/// The union cuts what the two cut in turn, more than the torus alone, each STL held to the field.
+#[test]
+fn a_balls_fitted_tube_is_cut_beside_a_generating_sweep() {
+    let post = |tools: &str,tool: &str,after: &str| format!("{}{tools}{}construction removal := solid({{ p | some t in \
+        (-75deg, 75deg): p in {tool} at(under: spin, seen_from: observer) t }})\n{after}{}",fixtures::tools::torus(2.),
+        fixtures::motions::cradle_roll(0.25,fixtures::motions::Observer::Skew),fixtures::tools::skew_post(4.));
+    let ball = pip(4.,2.,0.6);
+    let cut = |text: String| {
+        let e = fixtures::read(&text);
+        let a = admit(&e,"part").unwrap();
+        let [s] = a.sweeps() else { panic!("the torus's sweep alone is asked: {}",a.sweeps().len()) };
+        assert!(matches!(s.class,Class::Generating));
+        exported(&e,"part")
+    };
+    let alone = cut(post("","tool",""));
+    let union = cut(post(&format!("{ball}construction both := solid(tool)\npip union both\n"),"both",""));
+    let turn = cut(post(&ball,"tool","construction nip := solid({ p | some t in (-75deg, 75deg): \
+        p in pip at(under: spin, seen_from: observer) t })\n")+"nip cut part\n");
+    near(union,turn,1e-7);
+    assert!(union < alone-0.01,"{union} against {alone}");
+}
+
+/// `rolled_tori`'s tori parted enough that each builds alone — the second at 2.6, its tube 0.4 — past
+/// a thinner post, which the crease between them is carried through and which stands clear of where they
+/// would leave a second piece of it: written as one tool within a drum about their axis (radius `r`,
+/// heights `low` to 3.5) that trims it (`common`) or bores it (`cut`), or each torus so trimmed or
+/// bored and its sweep cut in turn.
+fn rolled_tori_within(word: &str,r: f64,low: f64,long: bool) -> String {
+    let text = rolled_tori(long).replace("fix((4, 2.4)) tc2","fix((4, 2.6)) tc2")
+        .replace(&fixtures::tools::skew_post(4.),&fixtures::tools::post(4.1,0.15,0.5,2.5));
+    assert!(text.contains("(4, 2.6)") && text.contains("(4.1, 0.5)"));
+    let (head,tail) = text.split_at(text.find("construction removal :=").unwrap());
+    let within = |name: &str,of: &str| format!("construction {name} := solid({of})\ndrum {word} {name}\n");
+    let drum = format!("\
+in std.front {{
+  private n0 := point
+  private n1 := point
+  private n2 := point
+  private n3 := point
+  fix((3, {low})) n0
+  fix(({x}, {low})) n1
+  fix(({x}, 3.5)) n2
+  fix((3, 3.5)) n3
+  private nb := line(n0, n1)
+  private nw := line(n1, n2)
+  private nt := line(n2, n3)
+  private na := line(n3, n0)
+}}
+construction drum := solid(std.solids.Revolution(face(nb, nw, nt, na), about: na))
+",x=3.+r);
+    match long {
+        false => format!("{head}{drum}{}{}",within("trimmed","lump"),tail.replace("p in lump at(","p in trimmed at(")),
+        true => format!("{head}{drum}{}{}{}",within("first","tool"),within("second","bead"),
+            tail.replace("p in tool at(","p in first at(").replace("p in bead at(","p in second at(")),
+    }
+}
+
+/// **A union within an intersection or a cut distributes** (#699 A): `(A ∪ B) ∩ C` is
+/// `(A ∩ C) ∪ (B ∩ C)` and `(A ∪ B) − C` is `(A − C) ∪ (B − C)`. The rolled tori trimmed by a drum
+/// whose lower end cuts the first across its middle, and bored by one: read whole, the crease
+/// between them is carried into the post (T2, which refused the body before), so each trimmed torus
+/// is its own sweep. The post keeps what the long form leaves it, each STL held to the field of the
+/// sweep as it is written; and what that field, the set as defined, holds of a grid over the post,
+/// apart from every construction, within a part in five hundred.
+#[test]
+fn a_union_within_an_intersection_or_a_cut_is_swept_by_its_members() {
+    for (word,r,low) in [("common",1.6,2.),("cut",0.7,0.5)] {
+        let text = rolled_tori_within(word,r,low,false);
+        let (union,long) = (fixtures::read(&text),fixtures::read(&rolled_tori_within(word,r,low,true)));
+        let a = admit(&union,"part").unwrap_or_else(|e| panic!("{word}: {e}"));
+        assert_eq!(a.sweeps().len(),2,"{word}: one sweep a torus");
+        assert!(a.sweeps().iter().all(|s| matches!(s.class,Class::Generating) && s.name == "removal"));
+        let built = exported(&union,"part");
+        near(built,exported(&long,"part"),1e-7);
+        let field = gcs_core::solid::MaterialField::read(&union.sketch,fixtures::solid(&union,"part"),1e-10).unwrap();
+        // (cells of one volume each: even in the radius squared, the angle and the height)
+        let (n,m,l,rr) = (24,24,192,0.15f64);
+        let at = |i: usize,of: usize| (i as f64+0.5)/of as f64;
+        let kept = (0..n*m*l).filter(|k| {
+            let (rho,w) = (rr*at(k%n,n).sqrt(),2.*PI*at(k/n%m,m));
+            field.side([4.1+rho*w.cos(),rho*w.sin(),0.5+2.*at(k/n/m,l)]) < 0.
+        }).count();
+        near(built,2.*PI*rr*rr*kept as f64/(n*m*l) as f64,2e-3);
+        stepped_as_exported(&text,"part");
+    }
+}
+
+/// A member the bound leaves nothing of sweeps nothing (#699 A): a third torus above the drum's top
+/// is no sweep of the body's, which is built as it is without it.
+#[test]
+fn a_member_a_bound_empties_is_left_out() {
+    let text = rolled_tori_within("common",1.6,2.,false);
+    let third = text.replace("construction lump := solid(tool)","\
+in std.front {
+  private tc3 := point
+  fix((4, 4.5)) tc3
+  private ring3 := circle(center: tc3) hint(r: 0.3)
+  radius(0.3mm) ring3
+}
+construction bead3 := solid(std.solids.Revolution(face(ring3), about: taxis))
+construction lump := solid(tool)
+bead3 union lump");
+    let (two,three) = (fixtures::read(&text),fixtures::read(&third));
+    assert_eq!(admit(&three,"part").unwrap_or_else(|e| panic!("{e}")).sweeps().len(),2);
+    near(exported(&three,"part"),exported(&two,"part"),1e-9);
+}

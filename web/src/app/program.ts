@@ -25,6 +25,7 @@ import { highlight as drawingHighlight, type DrawingBundle } from '../core/drawi
 import { drawingActive, pickDrawingFolder, renderDrawing, showDrawing } from './drawing.js';
 import { currentConstraint, pdiags, ped, ppanel, ppanelState, psplit, view } from './shell.js';
 import { download, toast } from './ui.js';
+import { savedFile } from './files.js';
 import { loaded, loading, painted } from './loading.js';
 import { GIVEN, ProjectExplorer, givenFile, projectFile, sourceFile } from './project-explorer.js';
 
@@ -59,8 +60,9 @@ function names(): Names | null {
   const index = occurrences.symbols();
   if (!index) return null;
   const outline = view.outline();
-  if (joined?.index !== index || joined.outline !== outline) {
-    joined = new Names(doc.text, index, outline);
+  const sets = view.setUses();
+  if (joined?.index !== index || joined.outline !== outline || joined.sets !== sets) {
+    joined = new Names(doc.text, index, outline, sets);
   }
   return joined;
 }
@@ -240,11 +242,15 @@ export async function openDrawing(): Promise<boolean> {
   return false;
 }
 
-/** Save the selected source, including a draft that has not compiled yet. */
-export function saveProjectFile(): boolean {
-  if (!project) return false;
-  download(activeFile.split('/').pop()!, typed ? ptext.value : project.files[activeFile]);
-  return true;
+/** Save the source shown, including a draft that has not compiled yet: a project's selected file,
+ *  or the drawing's own where there is no project. */
+export function saveFile(): void {
+  if (project) {
+    download(activeFile.split('/').pop()!, typed ? ptext.value : project.files[activeFile]);
+  } else {
+    // an import browsed beside the drawing is read, never typed in, and is not what is saved
+    download(...savedFile(view, typed && !activeFile ? ptext.value : undefined));
+  }
 }
 function activateProjectFile(name: string, compiled?: Uint8Array): boolean {
   if (!project || !(name in project.files)) return false;
@@ -499,7 +505,7 @@ function showDiags(ds: Diagnostic[]): void {
 }
 
 /** Where the thing being looked at was written down — the focused constraint, or else the first
- *  selected element.  Null when neither is, and when what is picked came out of a component and
+ *  selected element or set.  Null when neither is, and when what is picked came out of a component and
  *  so has no statement of its own in this document to point at.
  *
  *  The *policy* is here and the *lookup* is the document's: which of the two picks answers is a
@@ -508,7 +514,11 @@ function litSpan(): SourceSpan | null {
   const c = currentConstraint;
   const first = view.selected[0];
   const doc = view.doc;
-  const at = c ? doc.spanOfConstraint(c.id) : first ? doc.spanOf(first) : undefined;
+  // a set as it is made, or — written where it is used — the statement using it
+  const set = view.selectedSets[0];
+  const use = set && view.setUses()[set.of];
+  const at = c ? doc.spanOfConstraint(c.id) : first ? doc.spanOf(first)
+    : use?.made ?? use?.at;
   return at ?? null;
 }
 

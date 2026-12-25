@@ -16,7 +16,8 @@ pub use bounds::cross_bounds;
 pub use bounds::{bound_reading, bound_tol, bounds_hold, BoundReading};
 pub use drag::{Drag, PullPolish, RadiusDrag, Triangle};
 pub use orientations::{
-    broken as orientations_broken, orientations_hold, triangle as orientation_triangle,
+    broken as orientations_broken, orientations_hold, plane as orientation_plane,
+    triangle as orientation_triangle, turn as orientation_turn,
 };
 pub use turn::{TurnDrag, Turning};
 
@@ -29,7 +30,8 @@ use crate::system::{Stop, System};
 pub const BOUND_BROKEN: i32 = 5;
 
 /// A `SolveResult::status` of its own: every row holds, and a line one of them reads only by its
-/// direction (a tangency, `parallel`, a point on it, …) has no length (#479, `collapsed`).
+/// direction (a tangency, `parallel`, a point on it, …) has no length (#479, `collapsed`), or the
+/// curve one is tangent to has none at the contact (#70, a cusp).
 pub const COLLAPSED: i32 = 6;
 
 /// A `SolveResult::status` of its own: every row holds, and an orientation the document states
@@ -68,9 +70,12 @@ fn reads_pose(sk: &Sketch) -> bool {
 /// direction, so a shrinking line is no nearer their root; but a line of no length has no
 /// direction, and its floored unit is nil, so each still holds there whatever else: a run tangent
 /// at both its ends held together where its two rounds cross, a rectangle's side pinned to a
-/// point.  A document solve ending there is a
+/// point.  One that says which way the line runs (`Constraint::sensed_lines`) holds at none, but
+/// at one a millionth of a millionth long it does (#1056), which is no direction either.  A document solve ending there is a
 /// failed solve, recovered as any is (`RECOVERIES`, whose solve is never kept collapsed), else
 /// fails (`COLLAPSED`), never reported solved.
+///
+/// A tangency at a cusp is the same hole on the curve's side (#70, `at_cusps`), and is listed.
 pub fn collapsed(sk: &Sketch) -> Vec<u32> {
     let floor = COLLAPSE_TOL * sk.extent();
     let short = |l: usize| {
@@ -78,9 +83,44 @@ pub fn collapsed(sk: &Sketch) -> Vec<u32> {
         !(crate::space::distance(sk.world_point(ln.p1 as usize), sk.world_point(ln.p2 as usize))
             > floor)
     };
+    let cusps = at_cusps(sk);
     sk.constraints.iter().filter(|c| c.acts())
-        .filter(|c| c.direction_lines().any(short))
+        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(short)
+            || cusps.contains(&c.id))
         .map(|c| c.id)
+        .collect()
+}
+
+/// **A tangency at a cusp is no tangency** (#70): every acting tangency of a curve and a line, by
+/// id, whose contact stands where the curve stops, `C′(t) = 0` — an involute's start on its base
+/// circle, where the profile a rack cuts turns back.  The row reads `C′` across the line, so there
+/// it holds for every line through the point.  A speed is nil where, held over the curve's whole
+/// interval, it would run less than `COLLAPSE_TOL` of the extent.
+fn at_cusps(sk: &Sketch) -> Vec<u32> {
+    use crate::constraints::{Arg, CKind};
+    let floor = COLLAPSE_TOL * sk.extent();
+    let slow = |c: &crate::constraints::Constraint| {
+        let Some(Arg::Ent(e)) = c.args.first() else { return false };
+        let (from, to) = match c.kind {
+            CKind::CurveTangentLine => sk.curve_domain(e.i()),
+            CKind::SplineTangentLine => {
+                let knots = &sk.splines[e.i()].knots;
+                (knots.first().copied().unwrap_or(0.0), knots.last().copied().unwrap_or(1.0))
+            }
+            _ => return false,
+        };
+        // the row's second component is `C′ × d̂` for the line's unit `d̂`, its ends the last four
+        // columns: read against a line along each axis, it is each component of `C′`
+        let mut v = c.local_values(sk);
+        let ends = v.len() - 4;
+        let mut across = |d: [f64; 2]| {
+            v[ends..].copy_from_slice(&[0.0, 0.0, d[0], d[1]]);
+            c.residual(sk, &v)[1]
+        };
+        let speed = across([1.0, 0.0]).hypot(across([0.0, 1.0]));
+        speed * (to - from).abs() <= floor
+    };
+    sk.constraints.iter().filter(|c| c.acts() && c.along.is_none() && slow(c)).map(|c| c.id)
         .collect()
 }
 
@@ -90,7 +130,11 @@ fn unless_collapsed(sk: &Sketch, mut res: SolveResult) -> SolveResult {
     if res.success && !collapsed(sk).is_empty() {
         res.success = false;
         res.status = COLLAPSED;
-        res.message = newton::status_message(COLLAPSED).to_string();
+        res.message = if at_cusps(sk).is_empty() {
+            newton::status_message(COLLAPSED).to_string()
+        } else {
+            "a tangency stands at a cusp of its curve, where the curve has no direction".to_string()
+        };
     }
     res
 }
@@ -194,7 +238,9 @@ pub enum BlockMode {
     /// After a whole-system DogLeg that did not settle (`SolveResult::settled`) and before the LM
     /// retry, only with `retry`: kept only if it succeeds after a failure, and only if it settles
     /// after a stop on the iteration limit (`System::block_rescue`).  A document the whole-system
-    /// solve settles never sees it, so it solves to the same bits it always did.
+    /// solve settles never sees it.  A failure is tried a part at a time as well, whatever its
+    /// blocks, and so is a solve still going after `PATIENCE` iterations
+    /// (`System::whole_or_parts`).
     Rescue,
     /// Before the whole-system DogLeg — the block pass and its polish first, with the plain
     /// DogLeg and then LM as the retries.  For measuring; not the default.
@@ -220,8 +266,13 @@ impl SolveOpts {
 /// `blocks::seed_contacts`.)  Then its regions are meshed where it ended, up to `REMESHES`
 /// times (`System::remeshed`).  None is tried where a requirement is out of reach where the
 /// solve ended (`Stop::OutOfReach`): each would solve again toward the same extreme.
-const RECOVERIES: [fn(&System, &mut Sketch, &[f64]) -> Option<Recovery>; 2] =
-    [System::resized, System::recharted];
+const RECOVERIES: [fn(&System, &mut Sketch, &[f64]) -> Option<Recovery>; 3] =
+    [System::resized, System::recharted, System::parted];
+
+/// How far apart, of the extent, the ends of a line that starts with no length are put
+/// (`System::parted`), and which way: along neither axis of a view, nor evenly between them, so
+/// that no row square to or along one is at a stationary point there.
+const PARTED: [f64; 2] = [0.054, 0.084];
 
 /// How many times a failed document solve folded on its regions' meshes is meshed again where
 /// it ended and solved on (`System::remeshed`), each kept only nearer to holding: enough for a
@@ -280,6 +331,10 @@ enum Retry {
 /// The retries, in the order they are tried.
 const RETRIES: [Retry; 3] = [Retry::Rescue, Retry::DogLeg, Retry::Lm];
 
+/// How many iterations a document's whole-system DogLeg runs before its parts are tried apart
+/// (`System::whole_or_parts`): a drawing seeded near where it solves takes ten or twenty.
+const PATIENCE: i32 = 25;
+
 impl Default for SolveOpts {
     fn default() -> SolveOpts {
         SolveOpts {
@@ -330,6 +385,10 @@ impl System {
         let steers = opts.document()
             && (sk.constraints.iter().any(|c| c.bound.is_some()) || !sk.orientations.is_empty());
         let start = if opts.document() { sk.get_x() } else { Vec::new() };
+        // a surface refused where the drawing stood is asked again, not refused for good (#379)
+        if opts.document() && sk.unrefused() {
+            *self = System::new(sk);
+        }
         let mut res = self.solve_unsteered(sk, opts);
         if opts.document() {
             res = unless_collapsed(sk, res);
@@ -370,12 +429,30 @@ impl System {
                 break;
             }
         }
+        res = self.resampled(sk, opts, res);
         self.stopped_from = (opts.document() && !res.success).then(|| start.clone());
         // what the recoveries leave is judged already; a steer moves it again.  The lines are
         // named where it is reported (`Diagnosis::collapsed`), not here
         if steers && res.success {
             let steered = self.steer(sk, opts, start, res);
             res = unless_collapsed(sk, steered);
+            res = self.resampled(sk, opts, res);
+        }
+        res
+    }
+
+    /// **A marched surface is sampled finely enough where the solve holds** (#379): the count of
+    /// pieces is fixed while a solve runs, so what its rows read does not jump, and is checked
+    /// where a document solve ends (`Sketch::resample`, `lines::settle`).  Where a surface wants
+    /// more the drawing is compiled again and solved on from there, until the count stands.  One
+    /// the most pieces do not hold is read no more, so a drawing with a contact on it does not
+    /// solve: never put back on the coarse surface, which is no answer.
+    fn resampled(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult)
+        -> SolveResult {
+        while opts.document() && res.success && sk.resample() {
+            *self = System::new(sk);
+            let solved = self.solve_unsteered(sk, opts);
+            res = unless_collapsed(sk, solved);
         }
         res
     }
@@ -415,6 +492,57 @@ impl System {
             sk.set_chart(d, c); // which tangents are free: compiled with them
         }
         Some(Recovery { from: None, back: Back::Sketch(Box::new(before)) })
+    }
+
+    /// **A line starts with a direction** (#1056): a row that reads one by its direction reads
+    /// none where its ends are seeded at one place — a point `hint(at: p)`, set off `p` by the
+    /// drawing's rows — and its floored unit gives the step nothing to go by, or everything.
+    /// Where the ends stand is the seed's alone, so a document solve that fails from such a start
+    /// is started again with the ends of each such line `PARTED`, one of them moved in its view;
+    /// kept where it settles, else the first stands.
+    fn parted(&self, sk: &mut Sketch, start: &[f64]) -> Option<Recovery> {
+        let ended = sk.get_x();
+        let mut size = sk.extent();
+        sk.set_x(start);
+        size = size.max(sk.extent());
+        let lines: std::collections::BTreeSet<usize> = sk.constraints.iter()
+            .filter(|c| c.acts())
+            .flat_map(|c| c.entities())
+            .filter(|e| e.kind == crate::model::EntKind::Line)
+            .map(|e| e.i())
+            .collect();
+        let mut moved = false;
+        for l in lines {
+            // read as it now stands: a line sharing an end may have been parted already
+            let ends = [sk.lines[l].p2, sk.lines[l].p1].map(|p| p as usize);
+            let apart = crate::space::distance(sk.world_point(ends[0]), sk.world_point(ends[1]));
+            if apart > COLLAPSE_TOL * size {
+                continue;
+            }
+            let free = ends.into_iter().find(|&p| {
+                sk.point_params(p).iter().any(|&q| !sk.params[q as usize].fixed)
+            });
+            let Some(p) = free else { continue };
+            for (q, by) in sk.point_params(p).into_iter().zip(PARTED) {
+                let q = &mut sk.params[q as usize];
+                if !q.fixed {
+                    q.value += by * size;
+                    moved = true;
+                }
+            }
+            // its hidden point goes with it
+            if let Some(k) = sk.lift_of(p) {
+                let (at, x) = (sk.world_point(p), sk.lifts[k].x);
+                for (q, v) in x.into_iter().zip(at) {
+                    sk.params[q as usize].value = v;
+                }
+            }
+        }
+        if !moved {
+            sk.set_x(&ended);
+            return None;
+        }
+        Some(Recovery { from: None, back: Back::Pose(ended) })
     }
 
     /// **A region is meshed again where the solve ended** (#510 S2): a driven deflection over a
@@ -624,8 +752,14 @@ impl System {
         let z0 = self.z0(sk);
         let dogleg = opts.method == Method::DogLeg;
         let mut z = z0.clone();
+        // the drawing a part at a time, where that was tried and did not settle
+        let mut parted = None;
         let (mut res, mut rel) = if dogleg && opts.blocks == BlockMode::First {
             self.blocks_then_polish(sk, &mut z, &opts)
+        } else if dogleg && opts.blocks == BlockMode::Rescue && opts.retry
+            && opts.max_iter > PATIENCE
+        {
+            self.whole_or_parts(sk, &mut z, &opts, &mut parted)
         } else {
             self.minimise(&mut z, opts.method, &opts)
         };
@@ -647,7 +781,9 @@ impl System {
                     continue;
                 }
                 in_step = match retry {
-                    Retry::Rescue => self.block_rescue(sk, &z0, &mut z, &mut res, &mut rel, &opts),
+                    Retry::Rescue => {
+                        self.block_rescue(sk, &z0, &mut z, &mut res, &mut rel, &opts, parted.take())
+                    }
                     Retry::DogLeg | Retry::Lm => {
                         let method = if retry == Retry::Lm { Method::Lm } else { Method::DogLeg };
                         let mut z2 = z0.clone();
@@ -671,15 +807,37 @@ impl System {
         res
     }
 
+    /// The whole-system DogLeg from `z`, and where it has not come out in `PATIENCE` iterations the
+    /// drawing's parts first (`blocks::parts_then_polish`): a drawing of several, tied by no more
+    /// than what its seeds settle, is as quick to solve as its slowest part, and whole it goes at
+    /// the pace of all of them together.  Where it is one part, or its parts do not settle alone,
+    /// it is the whole-system DogLeg from the start, as it was, and what the parts came to is
+    /// left in `parted` for the rescue of a failure (`block_rescue`).
+    fn whole_or_parts(&mut self, sk: &Sketch, z: &mut Vec<f64>, opts: &SolveOpts,
+                      parted: &mut Option<blocks::Pose>) -> (SolveResult, f64) {
+        let z0 = z.clone();
+        let brief = SolveOpts { max_iter: PATIENCE, ..*opts };
+        let (res, rel) = self.minimise(z, Method::DogLeg, &brief);
+        if res.status != 4 {
+            return (res, rel);
+        }
+        let mut zp = z0.clone();
+        if let Some((mut apart, rel)) = self.parts_then_polish(sk, &mut zp, opts) {
+            if apart.settled() {
+                *z = zp;
+                (apart.nfev, apart.njev) = (apart.nfev + res.nfev, apart.njev + res.njev);
+                return (apart, rel);
+            }
+            *parted = Some((zp, apart, rel));
+        }
+        *z = z0;
+        self.minimise(z, Method::DogLeg, opts)
+    }
+
     /// Whether a DogLeg solve ending at `res` is tried again by `retry` (`RETRIES`).
     fn wants(&mut self, retry: Retry, res: &SolveResult, opts: &SolveOpts) -> bool {
         match retry {
-            // with fewer than two blocks the pass would be this DogLeg again, from the same start
-            Retry::Rescue => {
-                opts.blocks == BlockMode::Rescue
-                    && !res.settled()
-                    && self.block_order().blocks.len() >= 2
-            }
+            Retry::Rescue => opts.blocks == BlockMode::Rescue && !res.settled(),
             Retry::DogLeg => opts.blocks == BlockMode::First && !res.success,
             Retry::Lm => !res.success,
         }

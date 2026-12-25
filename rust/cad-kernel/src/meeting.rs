@@ -309,7 +309,13 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
     let h = [w[0]*DIFFERENCE,w[1]*DIFFERENCE];
     let size = { let (lo,hi) = reach(a,d); norm(sub(hi,lo)).max(part::NOUGHT) };
     let inside = |uv: Uv| uv[0] >= d[0][0] && uv[0] <= d[0][1] && uv[1] >= d[1][0] && uv[1] <= d[1][1];
-    let step = (a.feature().min(b.feature()).min(size)/96.).max(size*MARCH_LEAST);
+    // (at each point: a cone's feature is its radius there, and its radius at its frame's origin,
+    // nothing where that is the apex, stepped a ridge by the least there is, #1183)
+    let step_at = |p: V| (a.feature_at(p).min(b.feature_at(p)).min(size)/96.).max(size*MARCH_LEAST);
+    // the double cones' tips both surfaces pass through, where a distance has no gradient and a
+    // ridge ends
+    let tips: Vec<V> = [(a,b),(b,a)].into_iter().flat_map(|(s,o)| super::ssi::tips_of(s).into_iter().map(|t| t.2)
+        .filter(|&p| distance(o.point(o.inverse(p)),p) <= tol.on_curve())).collect();
     let mut out: Vec<Ridge> = Vec::new();
     if super::debug() { for c in set { eprintln!("brep: critical {:?} on a {} against a {}",c,a.kind(),b.kind()) } }
     for &c in set {
@@ -323,7 +329,7 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
         }
         if c.rank != 1 || c.value.abs() > STEEP*STEEP/(2.*c.curvature.abs()) { continue }
         let p = a.point(c.uv);
-        if out.iter().any(|r| r.uv.iter().any(|&q| distance(a.point(q),p) <= 2.*step)) { continue }
+        if out.iter().any(|r| r.uv.iter().any(|&q| distance(a.point(q),p) <= 2.*step_at(p))) { continue }
         // settled across: Newton on ∂f/∂n along n
         let settle = |uv: Uv,n: [f64;2]| -> Option<(Uv,f64,[f64;2],[f64;2],f64)> {
             let mut uv = uv;
@@ -362,7 +368,23 @@ pub(crate) fn ridges_from(a: &Surface,d: [[f64;2];2],b: &Surface,set: &[Critical
             for _ in 0..20_000 {
                 if !crate::util::meter::charge(crate::util::meter::Stage::Trace,1,|| (a.point(uv),format!("{} × {} (a ridge)",a.kind(),b.kind()))) { break }
                 let k = speeds(a,uv);
+                let here = a.point(uv);
+                let step = step_at(here);
                 let delta = [step*e[0]/k[0],step*e[1]/k[1]];
+                // **a tip a step on is the ridge's end** (#1183): stepped past it, the ridge stopped
+                // short, and what began at the tip was held by no branch
+                let on = a.point([uv[0]+delta[0],uv[1]+delta[1]]);
+                if let Some(&tip) = tips.iter().find(|&&t| distance(t,here) <= 1.5*step && distance(t,on) < distance(t,here)) {
+                    let mut at = a.inverse(tip);
+                    // (its own apex is every `u`, the ridge's among them)
+                    if norm(a.d1(at).1) <= part::FINE*size { at[0] = uv[0] }
+                    let at = wrapped(a,d,at);
+                    if inside(at) {
+                        let (_,v,nn,kk) = pts[pts.len()-1];
+                        if distance(tip,here) > tol.length() { pts.push((at,v,nn,kk)) }
+                        break
+                    }
+                }
                 let guess = wrapped(a,d,[uv[0]+delta[0],uv[1]+delta[1]]);
                 if !inside(guess) {
                     // the last step shortened onto the box's edge, so the ridge ends on it, where the
@@ -513,9 +535,11 @@ pub(crate) fn on_a_branch(a: &Surface,b: &Surface,branches: &Sampled,p: V,tol: T
     let sine = norm(cross(unit_or(a.gradient(p)),unit_or(b.gradient(p)))).max(SINE_LEAST);
     // (a point where the two stand tangent within a few of a ridge's steps of a touch is that
     // touch: a ridge's step is a forty-eighth of their finer feature)
-    let feature = a.feature().min(b.feature()).min(part::FEATURE_MOST);
-    let (crossing,touching) = (tol.on_curve()/sine,if sine < super::ssi::SHALLOW { (tol.on_curve()*feature).sqrt().max(feature/12.) }
-        else { (tol.on_curve()*feature).sqrt().max(tol.on_curve()) });
+    // (at the point: a cone's radius at its frame's origin is nothing where that is its apex, and a
+    // seed 1e-15 off the line two cones touch along was held to stand off it, #1183)
+    let feature = a.feature_at(p).min(b.feature_at(p)).min(part::FEATURE_MOST);
+    let touch = (tol.on_curve()*feature).sqrt().max(tol.on_curve());
+    let (crossing,touching) = (tol.on_curve()/sine,if sine < super::ssi::SHALLOW { touch.max(feature/12.) } else { touch });
     let reach = |i: usize| match branches.branches[i].contact { Contact::Crossing => crossing,Contact::Touching => touching };
     // (a touch holds a point only where the two do not part between them: past a lune they cross
     // of their own)
@@ -762,6 +786,24 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
             branches.extend(fresh);
         }
     }
+    // **with a touch along a curve known now, the march is asked again** (#1183): one refused where
+    // it came to that touch runs to where its branch crosses it. Taken only where every curve it
+    // gives that comes to the touch ends on it: one stopped beside it (a rolled round's canal against
+    // a torus, the canal's distance too rough to be followed down) leaves a gap no edge closes, and
+    // the meeting is read past the refusal as below, as it is where the march is refused again
+    let touching: Vec<&Curve> = branches.branches()[known..].iter().filter(|br| br.contact == Contact::Touching).map(|br| &br.curve).collect();
+    if !touching.is_empty() {
+        match march(&branches,false) {
+            Ok(t) => {
+                let short = |p: V| on_a_branch(a,b,&branches,p,tol)
+                    && !touching.iter().any(|c| distance(c.point(c.inverse(p)),p) <= tol.on_curve());
+                if !t.iter().filter(|c| c.period().is_none()).filter_map(|c| crate::geom::curve_domain(c).map(|d| d.map(|x| c.point(x))))
+                    .flatten().any(short) { return Ok((t,branches.into_branches())) }
+            }
+            Err(Unmarched::Shallow(_)) => {}
+            Err(Unmarched::Failed(e)) => return Err(e),
+        }
+    }
     // (the seeds are clear of the branches known before: whichever they are on is a new one)
     let free: Vec<V> = seeds.into_iter().filter(|&p| !on_a_branch(a,b,&branches,p,tol)).collect();
     // each marched in both surfaces' parameters at once (#942 F1, `parametric`): the meeting's own
@@ -801,7 +843,9 @@ pub(crate) fn marched<'s>(ridged: Option<Sampled>,tol: Tol,past_inputs: impl FnO
     let on_both = |p: V| [(a,da),(b,db)].iter().all(|&(s,d)| distance(s.point(s.inverse(p)),p) <= tol.on_curve() && in_box(s,d,p,tol));
     let stuck: Vec<V> = left.into_iter().filter(|&p| on_both(p) && !on_a_branch(a,b,&branches,p,tol)).collect();
     if super::debug() { eprintln!("brep: past a shallow refusal of a {} and a {}: {known} known, {} branches now, {} seeds free, {} stuck on the meeting",
-        a.kind(),b.kind(),branches.branches().len(),free.len(),stuck.len()) }
+        a.kind(),b.kind(),branches.branches().len(),free.len(),stuck.len());
+        for br in branches.branches() { if let Some([t0,t1]) = crate::geom::curve_domain(&br.curve) { eprintln!("brep:   a {:?} branch from {:?} to {:?}",br.contact,br.curve.point(t0),br.curve.point(t1)) } }
+        for p in &stuck { eprintln!("brep:   stuck {p:?}") } }
     if !stuck.is_empty() || branches.branches().len() == known && free.is_empty() { return Err(refused.into()) }
     if super::debug() {
         eprintln!("brep: a meeting read from its ridges and marched in both surfaces' parameters: {} branches",branches.branches().len());
@@ -902,6 +946,8 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
         // the last step shortened for its turn alone (its point, Jacobian and length): taken where
         // every shorter one fails
         let mut turned: Option<(X,V,[V;4],f64)> = None;
+        // the longest step that landed behind where it set out: taken where no shorter one lands at all
+        let mut behind: Option<(X,V,[V;4],f64)> = None;
         for _ in 0..20_000 {
             let mut t = null(&j);
             // (scaled to a unit step in space, and held to the way the march has gone)
@@ -914,6 +960,16 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             let why = |w: &str| if crate::debug() { eprintln!("brep: a march stops at {p:?} after {} points: {w}",pts.len()) };
             // (a step that does not settle, or went far off its length, shortened)
             let landed = next.filter(|&(_,q,_)| { let moved = distance(p,q); moved <= 1.5*h && moved >= 0.5*h });
+            // **a step that lands behind where it set out is the last resort** (#1065): beside a touch
+            // the two are all but parallel, and Newton slides along them about as far as the step was
+            // long, either way. Taken at once, the march walked back over it to its first point and was
+            // called closed there, its branch ending short of the touch; every step down to the shortest
+            // is tried first (where the two touch along a whole curve none may land ahead)
+            let ahead = along(&j,&t);
+            let landed = match landed {
+                Some((y,q,jy)) if dot(sub(q,p),ahead) <= 0. => { behind.get_or_insert((y,q,jy,h)); None }
+                l => l,
+            };
             // **a step turns through no more than the trace's few degrees** (`ssi::STEP_TURN`):
             // the meeting's tangent in space at either end. Bounded by its length alone, a loop
             // smaller than the box's thousandth step was marched round in seven steps, passed its
@@ -922,7 +978,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             // hole cut twice from each face's area. A step shortened for its turn whose shorter
             // steps do not land (the tangent swinging about beside a touch, where a step shorter
             // still settles off its length) is taken as it was: the march no worse for the bound
-            let turn = landed.map(|(_,_,jy)| dot(along(&j,&t),unit(along(&jy,&null(&jy)))).abs());
+            let turn = landed.map(|(_,_,jy)| dot(ahead,unit(along(&jy,&null(&jy)))).abs());
             let (y,q,jy,turn) = match (landed,turn,turned) {
                 (Some((y,q,jy)),Some(c),_) if c < super::ssi::STEP_TURN && h > floor => {
                     turned = Some((y,q,jy,h));
@@ -932,9 +988,10 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
                 (Some((y,q,jy)),Some(c),_) => (y,q,jy,c),
                 (None,_,Some((y,q,jy,ht))) => { h = ht; (y,q,jy,0.) }
                 (None,_,None) if h > floor => { h *= 0.5; continue }
+                _ if behind.is_some() => { let (y,q,jy,hb) = behind.unwrap(); h = hb; (y,q,jy,0.) }
                 _ => { why(if next.is_none() { "no settling" } else { "no step its length" }); break }
             };
-            turned = None;
+            (turned,behind) = (None,None);
             if !inside(q) || !on_patches(q) || !in_boxes(&y) {
                 why(if !inside(q) { "out of the box" } else if !in_boxes(&y) { "out of its parameters" } else { "off a patch" });
                 // (the last step halved onto where it leaves: the branch ends on the patch's edge, or
@@ -981,6 +1038,15 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     let mut chain: Vec<(X,V)> = halves.get(1).map_or(Vec::new(),|h| h.iter().rev().cloned().collect());
     chain.extend(halves[0].iter().skip(if halves.len() > 1 { 1 } else { 0 }).cloned());
     if chain.len() < 2 { return None }
+    laid_through(chain,&|x| settle(x).map(|(y,p,_)| (y,p)),tol)
+}
+
+/// **A curve through a march's points**, each its parameters and its place, `settle` giving the
+/// meeting's own point from parameters near it (`parametric`; a branch marched from the corner it is
+/// born at, `swept::general::born`): the cubic through them by chord length, refined where it strays
+/// from the meeting by more than a quarter of `tol`, and where no cubic follows it a polyline.
+pub(crate) fn laid_through<const N: usize>(mut chain: Vec<([f64;N],V)>,settle: &dyn Fn([f64;N]) -> Option<([f64;N],V)>,tol: Tol)
+    -> Option<Curve> {
     // the cubic, refined where it strays from the meeting halfway between two of its points, for as
     // long as each round brings its worst stray down to a quarter or less, within the points a
     // branch may have (a cubic that follows the meeting strays as the cube of its spacing, an
@@ -997,11 +1063,11 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             if crate::debug() { eprintln!("brep: marched {} points, not interpolated",xs.len()) }
             return None
         };
-        let mut more: Vec<(usize,(X,V))> = Vec::new();
+        let mut more: Vec<(usize,([f64;N],V))> = Vec::new();
         let mut worst = 0f64;
         for i in 0..chain.len()-1 {
-            let mid: X = std::array::from_fn(|k| 0.5*(chain[i].0[k]+chain[i+1].0[k]));
-            let Some((y,q,_)) = settle(mid) else { continue };
+            let mid: [f64;N] = std::array::from_fn(|k| 0.5*(chain[i].0[k]+chain[i+1].0[k]));
+            let Some((y,q)) = settle(mid) else { continue };
             // (its distance to the cubic's nearest point between the two, by golden sections)
             let gap = |t: f64| distance(curve.point(t),q);
             let (mut l,mut r) = (params[i],params[i+1]);
@@ -1022,7 +1088,7 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
     // (where no cubic follows it — about a pinch the meeting turns within a few points — a
     // polyline through the meeting's points, each chord halved until its middle stands within a
     // quarter of `tol` of the meeting's own point there)
-    let mut fine: Vec<(X,V)> = vec![chain[0]];
+    let mut fine: Vec<([f64;N],V)> = vec![chain[0]];
     for w in chain.windows(2) {
         let mut todo = vec![(w[0],w[1],0)];
         while let Some((p,q,depth)) = todo.pop() {
@@ -1033,8 +1099,8 @@ pub(crate) fn parametric(a: &Surface,b: &Surface,seed: V,lo: V,hi: V,boxes: Opti
             // At the depth limit the original chord is kept either
             // way. Its midpoint can cost 60 Newton steps at a pinch.
             if depth < 24 {
-                let mid: X = std::array::from_fn(|k| 0.5*(p.0[k]+q.0[k]));
-                if let Some((y,x,_)) = settle(mid) {
+                let mid: [f64;N] = std::array::from_fn(|k| 0.5*(p.0[k]+q.0[k]));
+                if let Some((y,x)) = settle(mid) {
                     if distance(scale(add(p.1,q.1),0.5),x) > tol.fit() {
                         let m = (y,x);
                         todo.push((m,q,depth+1));
@@ -1303,6 +1369,8 @@ pub(crate) struct Shared {
     /// each pair found to meet in no curve but rest on one another at a point alone
     /// (`ssi::meeting_resting`), in either order: that point (#994)
     rests: std::collections::BTreeMap<(usize,usize),V>,
+    /// the edges each pair's meeting is settled on (#976, `settle`), in either order
+    settled: std::collections::BTreeMap<(usize,usize),Vec<Curve>>,
     /// each index given a class of faces at once (`class`): two of one kind are apart by
     /// construction, read by no region (#994)
     classed: std::collections::BTreeSet<usize>,
@@ -1411,6 +1479,19 @@ impl Shared {
         self.given.entry((i.min(j),i.max(j))).or_default().extend(curves.iter().cloned());
         self.touches.entry((i.min(j),i.max(j))).or_default().extend(touches.iter().copied())
     }
+    /// Surface `i`: the first of its index.
+    pub(crate) fn surface(&self,i: usize) -> &Surface { &self.surfaces[i] }
+    /// **Surfaces `i` and `j`'s meeting settled on `edge`**, an operand's own edge they touch along,
+    /// and `curves` (#976, `boolean`'s `Arrangement::seamed`): given from here on, in either order,
+    /// whatever was found of it.
+    pub(crate) fn settle(&mut self,i: usize,j: usize,edge: Curve,mut curves: Vec<Curve>) {
+        self.settled.entry((i.min(j),i.max(j))).or_default().push(edge.clone());
+        curves.push(edge);
+        self.was_given.insert((i.min(j),i.max(j)));
+        for key in [(i,j),(j,i)] { self.meetings.insert(key,Ssi::Curves(curves.clone())); }
+    }
+    /// The edges surfaces `i` and `j`'s meeting is settled on (`settle`), in either order.
+    pub(crate) fn settled(&self,i: usize,j: usize) -> &[Curve] { self.settled.get(&(i.min(j),i.max(j))).map_or(&[],|v| &v[..]) }
     /// The points surfaces `i` and `j` are given to touch at beside their curves (#942 F3), in
     /// either order: none where none were given.
     pub(crate) fn given_touches(&self,i: usize,j: usize) -> Vec<V> { self.touches.get(&(i.min(j),i.max(j))).cloned().unwrap_or_default() }
@@ -1477,30 +1558,88 @@ fn unit_or(v: V) -> V { crate::util::space::normalised(v).unwrap_or(v) }
 /// its point. What `query::crossings_in` leaves (`None`: a spline's or a trace's crossing with
 /// another), found by search, never assumed absent.
 pub(crate) fn crossings(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> Vec<(f64,f64,V)> {
-    crossings_near(a,ta,b,tb,reach).0
+    crossings_near(a,&Chorded::new(a,ta),b,&Chorded::new(b,tb),reach).0
+}
+
+/// The chords a curve is sampled in where it is read against another (`Chorded`).
+const CHORDS: usize = 512;
+
+/// **A curve sampled over a stretch of it**, to be read against others (`crossings_near`, `near`):
+/// its points at `CHORDS` even steps, the longest of its chords, and — each read the first time it
+/// is asked for — a hierarchy of its chords' boxes and each chord's sag. All of it is the curve's
+/// and the stretch's alone, so one sampling serves every curve it is read against.
+pub(crate) struct Chorded {
+    t: [f64;2],
+    at: Vec<(f64,V)>,
+    longest: f64,
+    boxes: crate::util::kept::Kept<crate::util::bvh::Bvh<3>>,
+    sags: Vec<crate::util::kept::Kept<f64>>,
+}
+
+/// The box of the chord between two samples, grown by `grow`.
+fn chord_box(w: &[(f64,V)],grow: f64) -> crate::util::bvh::Bounds<3> {
+    let (lo,hi) = super::geom::hull([w[0].1,w[1].1]);
+    crate::util::bvh::Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)}
+}
+
+impl Chorded {
+    /// `c` sampled over `t`.
+    pub(crate) fn new(c: &Curve,t: [f64;2]) -> Chorded {
+        let at: Vec<(f64,V)> = (0..=CHORDS).map(|k| { let s = t[0]+(t[1]-t[0])*k as f64/CHORDS as f64; (s,c.point(s)) }).collect();
+        let longest = at.windows(2).map(|w| distance(w[0].1,w[1].1)).fold(0.,f64::max);
+        Chorded {t,at,longest,boxes:Default::default(),sags:(0..CHORDS).map(|_| Default::default()).collect()}
+    }
+    /// Its chords' boxes, filed.
+    fn boxes(&self) -> &crate::util::bvh::Bvh<3> {
+        self.boxes.get(|| crate::util::bvh::Bvh::new(self.at.windows(2).map(|w| chord_box(w,0.))))
+    }
+    /// How far the curve's point at the middle of chord `i` stands off the chord.
+    fn sag(&self,c: &Curve,i: usize) -> f64 {
+        let (a,b) = (self.at[i],self.at[i+1]);
+        *self.sags[i].get(|| distance(c.point(0.5*(a.0+b.0)),crate::util::space::lerp(a.1,b.1,0.5)))
+    }
+}
+
+/// **The samplings of the curves given with a face** (`boolean::on_known`): each curve sampled over
+/// a stretch once, by whichever reading asks first, and handed to every other — the edges of one
+/// strip are read against the same given meetings, hundreds of them against one (#1041).
+#[derive(Default)]
+pub(crate) struct Samplings(std::sync::Mutex<Vec<Sampling>>);
+
+/// One of them: the curve, its stretch, and its samples once read.
+type Sampling = (Curve,[f64;2],std::sync::Arc<std::sync::OnceLock<Chorded>>);
+
+impl Samplings {
+    /// `c`'s sampling over `t`. (Chorded outside the lock, so that a reading of one curve does not
+    /// wait for another's.)
+    pub(crate) fn of(&self,c: &Curve,t: [f64;2]) -> std::sync::Arc<std::sync::OnceLock<Chorded>> {
+        let slot = {
+            let mut all = self.0.lock().unwrap_or_else(|e| e.into_inner());
+            match all.iter().find(|s| s.1 == t && s.0 == *c) {
+                Some(s) => s.2.clone(),
+                None => { let s: std::sync::Arc<_> = Default::default(); all.push((c.clone(),t,std::sync::Arc::clone(&s))); s }
+            }
+        };
+        slot.get_or_init(|| Chorded::new(c,t));
+        slot
+    }
 }
 
 /// **Where two curves cross, and where the first comes near the second** (`crossings`, and `near`'s
-/// stretches of `a` read off the same samples): each crossing, and the stretches of `a` near `b`.
-pub(crate) fn crossings_near(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: f64) -> (Vec<(f64,f64,V)>,Vec<[f64;2]>) {
+/// stretches of `a` read off the same samples): each crossing, and the stretches of `a` near `b`,
+/// each curve over the stretch it was sampled over.
+pub(crate) fn crossings_near(a: &Curve,sampled_a: &Chorded,b: &Curve,sampled_b: &Chorded,reach: f64) -> (Vec<(f64,f64,V)>,Vec<[f64;2]>) {
     use super::geom::around;
-    use crate::util::bvh::{Bounds,Bvh};
-    const N: usize = 512;
-    let samples = |c: &Curve,t: [f64;2]| -> Vec<(f64,V)> { (0..=N).map(|k| { let s = t[0]+(t[1]-t[0])*k as f64/N as f64; (s,c.point(s)) }).collect() };
-    let (sa,sb) = (samples(a,ta),samples(b,tb));
-    let longest = |s: &[(f64,V)]| s.windows(2).map(|w| distance(w[0].1,w[1].1)).fold(0.,f64::max);
-    let pad = reach+longest(&sa).max(longest(&sb));
-    // each chord's box, `b`'s grown by `pad` and filed in a hierarchy each of `a`'s is asked of
-    let chord = |w: &[(f64,V)],grow: f64| { let (lo,hi) = super::geom::hull([w[0].1,w[1].1]);
-        Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)} };
-    let boxes = Bvh::new(sb.windows(2).map(|w| chord(w,pad)));
+    const N: usize = CHORDS;
+    let (ta,tb) = (sampled_a.t,sampled_b.t);
+    let (sa,sb) = (&sampled_a.at,&sampled_b.at);
+    let pad = reach+sampled_a.longest.max(sampled_b.longest);
+    // `b`'s chords' boxes, each of `a`'s grown by `pad` asked of them
+    let boxes = sampled_b.boxes();
     // each chord's sag, how far the curve's point at its middle stands off it: a curve keeps
     // within about that of its chord, so two chords farther apart than the reach and twice their
     // sags hold no crossing, and are not polished (read only of the chords that come near the other
     // curve's, once each)
-    let sag = |c: &Curve,s: &[(f64,V)],cache: &[std::cell::OnceCell<f64>],i: usize| *cache[i].get_or_init(||
-        distance(c.point(0.5*(s[i].0+s[i+1].0)),crate::util::space::lerp(s[i].1,s[i+1].1,0.5)));
-    let (ca,cb): (Vec<std::cell::OnceCell<f64>>,Vec<std::cell::OnceCell<f64>>) = ((0..N).map(|_| Default::default()).collect(),(0..N).map(|_| Default::default()).collect());
     let between = |i: usize,j: usize| crate::util::space::segments_distance(sa[i].1,sa[i+1].1,sb[j].1,sb[j+1].1);
     let wrap = |c: &Curve,t: f64,span: [f64;2]| match c.period() { Some(p) => around(t,span[0],p),None => t };
     // the gap between chord `i` of `a` and chord `j` of `b`, and whether no chord pair beside it
@@ -1570,14 +1709,14 @@ pub(crate) fn crossings_near(a: &Curve,ta: [f64;2],b: &Curve,tb: [f64;2],reach: 
     let mut marked = vec![false;N];
     for (i,wa) in sa.windows(2).enumerate() {
         let mut near = Vec::new();
-        boxes.query_box(chord(wa,0.),|j| near.push(j));
+        boxes.query_box(chord_box(wa,pad),|j| near.push(j));
         marked[i] = !near.is_empty();
         // a build past its budget goes no further (#777 V3): the inverses below charge it, and
         // walked on, every pair of near chords would still be polished at full cost (#780)
         if crate::util::meter::stopped() { continue }
         near.sort_unstable();
         for j in near {
-            if !least(i,j) || between(i,j) > reach+2.*(sag(a,&sa,&ca,i)+sag(b,&sb,&cb,j)) { continue }
+            if !least(i,j) || between(i,j) > reach+2.*(sampled_a.sag(a,i)+sampled_b.sag(b,j)) { continue }
             // the polish, from the chords' middles: each curve's foot of the other's point
             polish((wa[0].0+wa[1].0)/2.,(sb[j].0+sb[j+1].0)/2.,true);
         }
@@ -1605,31 +1744,19 @@ fn stretches(marked: &[bool],t: [f64;2]) -> Vec<[f64;2]> {
     out
 }
 
-/// **Where a curve comes near others** (`boolean::on_known`): the stretches of `a` over `ta` whose
-/// chords come within `reach` and the longest chord of either curve of a chord of one of `others`
-/// over its stretch, each run of them grown by a chord either side and read as one stretch. Sampled
-/// as `crossings` samples, so every crossing of `a` with one of `others` lies inside one of them.
-pub(crate) fn near(a: &Curve,ta: [f64;2],others: &[(&Curve,[f64;2])],reach: f64) -> Vec<[f64;2]> {
-    use crate::util::bvh::{Bounds,Bvh};
-    const N: usize = 512;
-    let samples = |c: &Curve,t: [f64;2]| -> Vec<V> { (0..=N).map(|k| c.point(t[0]+(t[1]-t[0])*k as f64/N as f64)).collect() };
-    let longest = |s: &[V]| s.windows(2).map(|w| distance(w[0],w[1])).fold(0.,f64::max);
-    let chord = |w: &[V],grow: f64| { let (lo,hi) = super::geom::hull([w[0],w[1]]);
-        Bounds {lo:lo.map(|x| x-grow),hi:hi.map(|x| x+grow)} };
-    let sa = samples(a,ta);
-    let mut marked = vec![false;N];
-    for &(b,tb) in others {
-        let sb = samples(b,tb);
-        let pad = reach+longest(&sa).max(longest(&sb));
-        let boxes = Bvh::new(sb.windows(2).map(|w| chord(w,pad)));
-        for (i,w) in sa.windows(2).enumerate() {
-            if marked[i] { continue }
-            let mut hit = false;
-            boxes.query_box(chord(w,0.),|_| hit = true);
-            marked[i] = hit;
-        }
-    }
-    stretches(&marked,ta)
+/// **Where a curve comes near another** (`boolean::on_known`): the stretches of `a` whose chords
+/// come within `reach` and the longest chord of either curve of a chord of `b`, each run of them
+/// grown by a chord either side and read as one stretch. Chorded as `crossings` samples, so every
+/// crossing of the two lies inside one of them.
+pub(crate) fn near(a: &Chorded,b: &Chorded,reach: f64) -> Vec<[f64;2]> {
+    let pad = reach+a.longest.max(b.longest);
+    let boxes = b.boxes();
+    let marked: Vec<bool> = a.at.windows(2).map(|w| {
+        let mut hit = false;
+        boxes.query_box(chord_box(w,pad),|_| hit = true);
+        hit
+    }).collect();
+    stretches(&marked,a.t)
 }
 
 /// **The widest reach a meeting along any of `curves` has** (each a curve, its stretch, and the

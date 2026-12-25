@@ -489,7 +489,8 @@ export function threePointArc(ax: number, ay: number, bx: number, by: number,
 }
 
 /** **The kinds of thing the workspace draws** (#678), as the core's `model::Kinds` bits — what
- *  `Sketch.setShownKinds` is handed, in the order View ▸ Show lists them. */
+ *  `Sketch.setShownKinds` is handed, in the order View ▸ Show lists them: the registry's `shown`,
+ *  held to it by `shown.test.ts`. */
 export const KIND_BIT = {
   objects: 1, planes: 2, axes: 4, sketches: 8, points: 16, fixed: 32, dimensions: 64,
 } as const;
@@ -833,11 +834,10 @@ export class Sketch {
   }
 
   freeIndices(): Int32Array {
-    const out: number[] = [];
-    this.params.forEach((p, i) => {
-      if (!p.fixed) out.push(i);
+    return withBuf(Math.max(this.counts()[0], 1), 4, (b) => {
+      const n = core().gcs_sketch_free_indices(this.handle, b.ptr);
+      return b.i32.slice(0, Math.max(n, 0));
     });
-    return Int32Array.from(out);
   }
 
   nResiduals(): number {

@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { callouts } from '../core/callout.js';
+import { REGISTRY } from '../core/constraints.js';
 import { KIND_BIT, Line, Plane, Point, fromWire } from '../core/model.js';
 import type { Primitive, ShownKind } from '../core/model.js';
 import type { Row } from '../core/outline.js';
@@ -25,6 +26,10 @@ import { dblclickAt, docView, row, seenAt } from './views.js';
 (globalThis as { cancelAnimationFrame?: unknown }).cancelAnimationFrame ??= () => {};
 
 await initCore();
+
+test('the kinds the page turns off are the core\'s, bit for bit and in its order', () => {
+  assert.deepEqual(Object.entries(KIND_BIT), REGISTRY().shown.map((k) => [k.name, k.bit]));
+});
 
 /** A line and a circle on the front, a fixed point and a free one, a dimension, an axis standing
  *  up beside them and a disc made of the circle — the core's gate (`tests/workspace.rs`). */
@@ -350,4 +355,15 @@ test('the parts\' rows are what the core lists them as', (t) => {
   assert.ok(kinds(row(v, 'left')).includes('solid'), JSON.stringify(kinds(row(v, 'left'))));
   const [kind, index] = row(v, 'left.a').ents[0];
   assert.ok(v.doc.entityOf({ kind: fromWire(kind), index }) instanceof Point);
+});
+
+test('a set that is a surface is a mesh in the box, a normal at each corner', () => {
+  const v = docView('c := point\nfix((0, 0, 0)) c\nS := { p | p distance(30mm) c }\n' +
+                    'q := point hint((10, 20, 0))\nq in S\n');
+  v.solveNow();
+  const drawn = overview3(v.sketch, 0, 'datums').filter((it) => it.part === 'surface');
+  assert.equal(drawn.length, 1);
+  const { pts, normals, tris } = drawn[0];
+  assert.equal(normals!.length, 3 * pts.length);
+  assert.ok(tris!.length > 0 && tris!.length % 3 === 0 && tris!.every((i) => i < pts.length));
 });

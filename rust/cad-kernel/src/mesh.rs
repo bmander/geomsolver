@@ -589,6 +589,13 @@ fn straight(s: &super::geom::Surface) -> Option<usize> {
 
 pub fn mesh(b: &Brep,bar: f64,angular: f64) -> Result<Mesh,KernelError> { Ok(mesh_with(b,bar,angular,&|_| true,None)?.0) }
 
+/// **Some of a B-rep's faces meshed**, those `kept` says, by index: `mesh`'s of each, to the same bar,
+/// sampling no edge but theirs — what reads a solid finer where it is read closely, and nowhere else.
+/// Its `of` is still the B-rep's own face index, and its boundary is open where a face was left out.
+pub fn mesh_faces(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> bool + Sync)) -> Result<Mesh,KernelError> {
+    Ok(mesh_with(b,bar,angular,kept,None)?.0)
+}
+
 /// A sector's far side sampled as its near side turned (`brep::pattern`): the turn from one copy to
 /// the next, each far vertex's near partner, and each far edge's (and whether it runs the same way).
 pub(crate) struct Turned<'a> { pub turn: Rigid,pub vertex: &'a [Option<u32>],pub edge: &'a [Option<(u32,bool)>] }
@@ -610,8 +617,14 @@ pub(crate) fn mesh_with(b: &Brep,bar: f64,angular: f64,kept: &(dyn Fn(usize) -> 
     // whole mesh (#993 stage 2)
     let least = 1e-9*(1.+b.size());
     // every edge's samples, once: parameters and point ids (a far edge's after the rest)
+    // — of the edges a kept face uses: no other face's samples are read. (A pattern's are all
+    // sampled: a far side's are read off its near partner's, whichever faces are kept)
     let mut samples: Vec<(Vec<f64>,Vec<u32>)> = vec![(Vec::new(),Vec::new());b.edges().len()];
-    for e in (0..b.edges().len()).filter(|&e| far_edge(e).is_none()) {
+    let mut used = vec![turned.is_some();b.edges().len()];
+    for (_,f) in b.faces().iter().enumerate().filter(|(fi,_)| kept(*fi)) {
+        for c in f.loops.iter().flatten() { used[c.edge.index()] = true; }
+    }
+    for e in (0..b.edges().len()).filter(|&e| used[e] && far_edge(e).is_none()) {
         let ts = edge_params(b,e,bar,angular);
         let edge = &b.edges()[e];
         let ids = ts.iter().enumerate().map(|(k,&t)| {
@@ -1026,8 +1039,10 @@ fn split_shared_diagonals(m: &mut Mesh,alias: &mut Vec<Option<u32>>) {
     for (ti,t) in m.tris.iter().enumerate() {
         for k in 0..3 { let (a,z) = (t[k],t[(k+1)%3]); sides.entry((a.min(z),a.max(z))).or_default().push(ti); }
     }
-    for ((a,z),tris) in sides {
-        if tris.len() <= 2 { continue }
+    // the sides more than two triangles meet at: only those are split, and a split makes no more
+    let shared: Vec<(u32,u32)> = sides.iter().filter(|(_,ts)| ts.len() > 2).map(|(&s,_)| s).collect();
+    for (a,z) in shared {
+        let tris = sides[&(a,z)].clone();
         // the faces using the side, each with its triangles on it
         let mut faces: Vec<(u32,Vec<usize>)> = Vec::new();
         for &ti in &tris {
@@ -1052,6 +1067,11 @@ fn split_shared_diagonals(m: &mut Mesh,alias: &mut Vec<Option<u32>>) {
                 m.tris.push([v,q,r]);
                 let f = m.of[ti];
                 m.of.push(f);
+                // the side the new half takes with it is that half's: left the old one's, a side the
+                // two faces share as well was found on neither, and split on its other triangle alone
+                if let Some(ts) = sides.get_mut(&(q.min(r),q.max(r))) {
+                    for x in ts.iter_mut() { if *x == ti { *x = m.tris.len()-1 } }
+                }
             }
         }
     }

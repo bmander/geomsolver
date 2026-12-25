@@ -259,6 +259,12 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             // where on a line a point stands, an interval of it (#645): the bound a contact over
             // an interval states beside its incidence, `p coincident(t in (0, 1)) l`
             (Point, Line) if sel("fraction").is_some() => CKind::LineFraction,
+            // and round an arc, or along a curve (#109)
+            (Point, Arc) if sel("fraction").is_some() => CKind::ArcFraction,
+            (Point, Spline | Curve) if sel("fraction").is_some() => CKind::CurvePlace,
+            // on the surface an edge makes turned about an axis (#373)
+            (Point, Line) if sel("about").is_some() => CKind::PointOnTurnedLine,
+            (Point, k) if round(k) && sel("about").is_some() => CKind::PointOnTurnedRound,
             (Point, Arc) if sel("t").is_some() => CKind::PointAlongArc,
             (Point, Line) => CKind::PointOnLine,
             (Point, k) if round(k) => CKind::PointOnCircle,
@@ -634,7 +640,7 @@ pub const OPERATORS: [&str; 26] = [
     "touches", "fix", "ccw", "cw",
     // a point carried by a map (#357)
     "mapped",
-    // a flank regular within its blank (#345), written `regular(…) within`
+    // a flank regular within its blank (#345), `flank regular(…) blank`
     "regular",
     // **the words that relate two solids** (§9.8).  They are operators so that a statement
     // reads the way every other statement does; they settle to no `CKind` and compile no row,
@@ -645,13 +651,6 @@ pub const OPERATORS: [&str; 26] = [
     // (§9.6), lowered to the ordinate along the plane's normal (`program::relations`)
     "outside",
 ];
-
-/// The word an operator is followed by before its second operand, where it takes one: `flank
-/// regular(…) within blank` (#345).  Read by the parser after the operator's parentheses, and
-/// written back by the printers.
-pub fn connective(word: &str) -> Option<&'static str> {
-    (word == "regular").then_some("within")
-}
 
 /// Whether a relation written with `word` reads a region solid's terms, so is stated once the
 /// solids are built (#345).

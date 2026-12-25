@@ -603,6 +603,32 @@ impl std::ops::Index<ShellId> for Brep {
     #[inline] fn index(&self,id: ShellId) -> &Shell { &self.shells[id.index()] }
 }
 
+/// What a face's parameters, read at points of its loops, are widened by (`Brep::parameters`).
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+pub(crate) enum Margin {
+    /// Nothing: as read.
+    None,
+    /// The largest step between two of the points, so a range read off an inverted pcurve is not
+    /// short: what a surface is boxed over (`Brep::face_bounds`).
+    Step,
+    /// To hold the face though a pcurve bulges between points: a sixteenth of each side, or to a
+    /// whole period where that comes near one. What a meeting is sought over.
+    Whole,
+}
+
+/// The box `reached` by a face's loops on `s` (`Margin::None`), widened by `Margin::Whole`.
+pub(crate) fn holding(s: &Surface,reached: [[f64;2];2]) -> [[f64;2];2] {
+    let periods = s.periods();
+    std::array::from_fn(|k| {
+        let [lo,hi] = reached[k];
+        let grow = (hi-lo)/16.+crate::util::part::PART*(1.+lo.abs().max(hi.abs()));
+        match periods[k] {
+            Some(p) if hi-lo+2.*grow >= p => [lo,lo+p],
+            _ => [lo-grow,hi+grow],
+        }
+    })
+}
+
 impl Brep {
     /// Start building a new [`Brep`] with an [`Editor`].
     pub fn editor() -> Editor { Editor::new() }
@@ -947,7 +973,7 @@ impl Brep {
     pub fn bounds(&self) -> Box3 {
         let read = || {
             let mut b = self.edge_bounds();
-            let faces = crate::util::par::over(MANY,&self.faces,|f| if f.loops.is_empty() { EMPTY } else { f.surface.bounds_over(|| self.parameter_range(f)) });
+            let faces = crate::util::par::over(MANY,&self.faces,|f| if f.loops.is_empty() { EMPTY } else { f.surface.bounds_over(|| self.parameters(f,Margin::Step)) });
             for f in faces { widen(&mut b,f); }
             b
         };
@@ -968,9 +994,7 @@ impl Brep {
     /// surface's `bounds_over` the parameters its loops reach — so a face wound round an axis many
     /// times, a thread's flank, is boxed whole, where samples a turn apart along its edges miss its
     /// sides (a ray from inside a thread read no crossing of a flank whose box stood short of it).
-    /// `range` gives those parameters as `parameter_range` reads them, read by a caller sampling its
-    /// loops already (`query::face_box`).
-    pub(crate) fn face_bounds(&self,f: &Face,range: impl FnOnce() -> [[f64;2];2]) -> Box3 {
+    pub(crate) fn face_bounds(&self,f: &Face) -> Box3 {
         let mut b = EMPTY;
         for c in f.loops.iter().flatten() {
             let e = &self.edges[c.edge.index()];
@@ -980,13 +1004,12 @@ impl Brep {
                 widen(&mut b,(lo.map(|x| x-e.tol),hi.map(|x| x+e.tol)));
             }
         }
-        if !f.loops.is_empty() { widen(&mut b,f.surface.bounds_over(range)); }
+        if !f.loops.is_empty() { widen(&mut b,f.surface.bounds_over(|| self.parameters(f,Margin::Step))); }
         b
     }
-    /// The parameters a face's loops (one or more) reach: read at 17 points along each use and
-    /// widened by the largest step between two of them, so a range read off an inverted pcurve is
-    /// not short.
-    pub(crate) fn parameter_range(&self,f: &Face) -> [[f64;2];2] {
+    /// **The parameters a face's loops (one or more) reach** (#63): the one reading of them, at 17
+    /// points along each use, widened by `margin` for what a pcurve reaches between two of them.
+    pub(crate) fn parameters(&self,f: &Face,margin: Margin) -> [[f64;2];2] {
         const N: usize = 16;
         let (mut lo,mut hi,mut step) = ([f64::INFINITY;2],[f64::NEG_INFINITY;2],[0f64;2]);
         for c in f.loops.iter().flatten() {
@@ -1001,7 +1024,12 @@ impl Brep {
                 last = Some(uv);
             }
         }
-        [[lo[0]-step[0],hi[0]+step[0]],[lo[1]-step[1],hi[1]+step[1]]]
+        match margin {
+            Margin::None => {}
+            Margin::Step => for k in 0..2 { lo[k] -= step[k]; hi[k] += step[k]; },
+            Margin::Whole => return holding(&f.surface,[[lo[0],hi[0]],[lo[1],hi[1]]]),
+        }
+        [[lo[0],hi[0]],[lo[1],hi[1]]]
     }
     /// The diagonal of `bounds`, the scale tolerances are taken against.
     pub fn size(&self) -> f64 {
@@ -1071,12 +1099,13 @@ impl Brep {
     }
 
     /// **Edge `e`'s vertex at its end `k` off its curve** (`check`'s measure): how far, and the
-    /// most it may be at `tol` — the edge's and the vertex's own tolerances allowing more. None for
-    /// a degenerate edge.
+    /// most it may be at `tol` — the edge's and the vertex's own tolerances allowing more, each a gap
+    /// as measured, read again here (`regap`: a solid moved has its coordinates rounded again). None
+    /// for a degenerate edge.
     fn vertex_off(&self,e: &Edge,k: usize,tol: f64) -> Option<(f64,f64)> {
         let EdgeCurve::Curve(c) = &e.curve else { return None };
         let v = &self.vertices[e.v[k].index()];
-        Some((distance(c.point(e.t[k]),v.p),tol.max(e.tol).max(v.tol)))
+        Some((distance(c.point(e.t[k]),v.p),tol.max(regap(e.tol.max(v.tol),v.p))))
     }
 
     /// **Where use `c` of a loop of face `f` meets the next, `next`** (`check`'s measure): the two
@@ -1486,7 +1515,8 @@ const SPREAD_FACES: usize = 32;
 /// the point's coordinates, and a share of the gap (`FOOT_ROUNDING`, which a file's tolerances
 /// carry as measured, `Editor::measure_step_tolerances`). The most a gap measured as `gap` reads
 /// again at the point `x`. Benchy's well floor's ring, a section arc's gap to the canal measured
-/// 2.6455313802e-6 and read again 7e-16 more, was refused.
+/// 2.6455313802e-6 and read again 7e-16 more, was refused; and a vertex's gap to its curve's end,
+/// the solid moved, 9e-16 more (`vertex_off`).
 fn regap(gap: f64,x: V) -> f64 { gap*(1.+FOOT_ROUNDING)+1e-14*(1.+norm(x)) }
 /// The share of a gap its feet's rounding moves it by, read again (`regap`).
 pub(crate) const FOOT_ROUNDING: f64 = 1e-9;

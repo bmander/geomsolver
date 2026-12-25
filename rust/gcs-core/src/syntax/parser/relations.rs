@@ -58,7 +58,7 @@ impl<'a> P<'a> {
                 if !rates.is_empty() && self.statement_ends() {
                     (word, Fixity::Infix, vec![left], args)
                 } else {
-                    self.connective(&word.text)?;
+                    self.retired_within(&word.text)?;
                     let right = self.operand(1, &mut rates)?;
                     let mut args = args;
                     self.coincident_at(&word.text, &mut args)?;
@@ -211,6 +211,7 @@ impl<'a> P<'a> {
             class_span,
             word: None,
             along: None,
+            used: None,
             space: false,
             initially: false,
             within: Vec::new(),
@@ -218,23 +219,28 @@ impl<'a> P<'a> {
         })
     }
 
-    /// The word an operator is followed by before its second operand, where it takes one
-    /// (`crate::constraints::connective`): `flank regular(…) within blank`.
-    pub(super) fn connective(&mut self, word: &str) -> Option<()> {
-        let Some(c) = crate::constraints::connective(word) else { return Some(()) };
-        if self.peek_word(c) {
-            self.i += 1;
+    /// `flank regular(…) within blank`, the spelling through 0.244, refused naming the one since:
+    /// `regular` is written between its operands as every infix word is (#367).
+    pub(super) fn retired_within(&mut self, word: &str) -> Option<()> {
+        if word != "regular" || !self.peek_word("within")
+            || !matches!(self.t.get(self.i + 1), Some((Tok::Ident(_), _))) {
             return Some(());
         }
-        self.fail(&format!("`{word}` reads its second operand after `{c}`: `a {word}(…) {c} b`"));
+        self.fail("`within` is retired ([0.245]): a flank is regular in its blank as `flank \
+                   regular(…) blank`");
         None
     }
 
     /// Whether the parentheses opening here read a motion or a running number — `inside(under:
     /// m, over t in (a, b))` (#737), the one thing a side's parentheses may hold.
     fn over_ahead(&self) -> bool {
-        self.t.get(self.i).map(|t| &t.0) == Some(&Tok::P('('))
-            && (self.i + 1..self.t.len()).take_while(|&k| self.t[k].0 != Tok::P(')'))
+        self.over_ahead_at(self.i)
+    }
+
+    /// `over_ahead` at token `i`.
+    pub(super) fn over_ahead_at(&self, i: usize) -> bool {
+        self.t.get(i).map(|t| &t.0) == Some(&Tok::P('('))
+            && (i + 1..self.t.len()).take_while(|&k| self.t[k].0 != Tok::P(')'))
                 .any(|k| matches!(&self.t[k].0, Tok::Ident(w)
                     if matches!(w.as_str(), "over" | "under" | "seen_from")))
     }
@@ -248,13 +254,10 @@ impl<'a> P<'a> {
         if crate::syntax::words::paren_link_at(&self.t, self.i) || !self.eat_p('(') {
             return Some(Vec::new());
         }
-        // a side takes nothing in its parentheses: one grown by a distance is that distance from
-        // the set (§6.21, #266, #783), and the set grown is the points within `d` of it
+        // a side takes nothing in its parentheses (§6.21, #266): the word written is retired, and
+        // said there with what its parentheses were for (`syntax::notation`)
         if fixity == Fixity::Infix && !over {
             if crate::constraints::plane_side_word(word).is_some() {
-                self.fail(&format!("`{word}` takes nothing in its parentheses: a point within \
-                    `d` of `S` is `p distance(<= d) S`, and `S` grown by `d` is the set `{{ p | \
-                    p distance(<= d) S }}`"));
                 return None;
             }
         }
@@ -329,7 +332,14 @@ impl<'a> P<'a> {
                     let key = Name { text: n, span: self.here() };
                     self.i += 2;
                     let [lo, hi] = self.pair()?;
-                    out.push(OpArg::Within { key, lo, hi });
+                    out.push(OpArg::Within { key, cmp: Cmp::In, lo, hi: Some(hi) });
+                }
+                // or on one side of a place, `t >= 0` (#109)
+                (Some(Tok::Ident(n)), Some(Tok::P('>' | '<'))) if word == "coincident" => {
+                    let key = Name { text: n, span: self.here() };
+                    self.i += 1;
+                    let cmp = self.closed_cmp()?;
+                    out.push(OpArg::Within { key, cmp, lo: self.raw_number()?, hi: None });
                 }
                 // `coincident(at: τ)` is retired (#391 S2): the instant is the operand's
                 (Some(Tok::Ident(n)), Some(Tok::P(':'))) if word == "coincident" && n == "at" => {
@@ -360,9 +370,15 @@ impl<'a> P<'a> {
                     // `inside(under: m)` the one carrying the body it is in (#744)
                     let motion = matches!(word, "coincident" | "inside")
                         && (name.text == "under" || name.text == "seen_from");
-                    // and `angle(θ, about: a)` the axis its turn is read about (#558)
-                    let axis = matches!(word, "angle" | "perpendicular" | "moment")
+                    // and `angle(θ, about: a)` the axis its turn is read about (#558), as
+                    // `coincident(about: a)` the one its edge is turned about (#373)
+                    let axis = matches!(word, "angle" | "perpendicular" | "moment" | "coincident")
                         && name.text == "about";
+                    let twice = |a: &OpArg| matches!(a, OpArg::Named(n, _) if n.text == name.text);
+                    if motion && out.iter().any(twice) {
+                        self.fail_at(name.span, &format!("`{}` is given twice", name.text));
+                        return None;
+                    }
                     let v = if self.path_ahead() || along || point || motion || axis {
                         Arg::Ref(self.refr()?)
                     } else {
@@ -590,56 +606,5 @@ impl<'a> P<'a> {
                 None
             }
         }
-    }
-
-    /// Read the dimension after `==` through the logical line end, preserving its text
-    /// and span for expression evaluation and edits.
-    pub(super) fn raw_dimension(
-        &mut self,
-        from: usize,
-    ) -> (String, Span, Option<((f64, f64), Span)>, usize) {
-        let bytes = self.src.as_bytes();
-        let mut end = from;
-        while end < bytes.len() && bytes[end] != b'\n' && bytes[end] != b';' {
-            if bytes[end] == b'/' && matches!(bytes.get(end + 1), Some(b'/') | Some(b'*')) {
-                break;
-            }
-            end += 1;
-        }
-        let mut text = &self.src[from..end];
-        // a trailing `hint(…)` ends the dimension and starts the statement's trailing clauses;
-        // stopping *here* hands those tokens back to the loop that reads them, rather than
-        // teaching this function a second grammar.  (No kind carries both a dimension and a
-        // `Param` slot today, so this is a guard rather than a path anything walks.)
-        if let Some(h) = text.find(" hint(") {
-            end = from + h;
-            text = &text[..h];
-        }
-        let mut place = None;
-        if let Some(at) = text.rfind(" at (") {
-            let tail = &text[at + 5..];
-            if let Some(close) = tail.find(')') {
-                if tail[close + 1..].trim().is_empty() {
-                    let nums: Vec<f64> = tail[..close]
-                        .split(',')
-                        .filter_map(|s| s.trim().parse::<f64>().ok())
-                        .collect();
-                    if nums.len() == 2 {
-                        // the span of `at (...)` itself, leading space excluded: a replacement
-                        // keeps the space, and a removal takes it with `back_over_spaces`
-                        let lo = from + at + 1;
-                        let hi = from + at + 5 + close + 1;
-                        place = Some(((nums[0], nums[1]), Span::new(lo, hi)));
-                        text = &text[..at];
-                    }
-                }
-            }
-        }
-        // the span of the *trimmed* text, not of the slice it was cut from: an edit splices
-        // this, and a span that included the space after `==` would eat it and write `==140`
-        let lead = text.len() - text.trim_start().len();
-        let trimmed = text.trim();
-        let span = Span::new(from + lead, from + lead + trimmed.len());
-        (trimmed.to_string(), span, place, end)
     }
 }
