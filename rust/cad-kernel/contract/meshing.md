@@ -189,6 +189,6 @@ wankel's chamber, meshed to 0.0006), and to one facet alone a piece across the s
 slides (`facets::a_wall_that_slides_past_its_facets_sides_is_bounded_by_its_sag`).
 
 Where the enclosure is not proved the facet has no bound, and says the surface's kind: a contact's
-wall and an extrusion or a revolution of a trace no curvature bounds (`Patch::proved`), and a pipe
+wall and an extrusion or a revolution of a trace that comes to a touch (`Patch::proved`), and a pipe
 about a curve that is no conic. The stretch of a face between an edge and the chord it is sampled by
 is over no triangle, and is not said.
