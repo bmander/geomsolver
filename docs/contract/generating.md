@@ -459,6 +459,18 @@ precision before and after, the same to the bit.  (Read through `Twist::body` an
 instead, the walk moves by an ulp, and that alone turns three triangles of the whole turn's mesh over
 (`the_wheel_turned_once_leaves_its_shadow_all_round`): the mesher's, F4's to mend.)
 
+**A path through the blank is read by how far off the blank stands (#699):** whether a point of the
+characteristic reaches the blank is asked along its path (`constant_twist::reach`), and between two
+reads the path is proven clear: `dispatch::Blank::clear` says how far about a point none of the
+blank stands (the drawing's, its one-Lipschitz field), and the next read is that far on, the least
+step a 64th of the old one (a degree of turn, or a 360th of a slide). Read at those steps alone, a
+wall thinner than one was passed, the characteristic stopped short of what only that wall reached,
+and it was left whole. What a placement's checks took to be clear a later one must be clear within
+too, to be read alike (`admission::Reads::clear`). A blank that does not say is read by steps. The
+characteristic itself is still read at its rings: a wall thinner than their spacing along the tool
+is passed by. `swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
+`solid_sweeps_examples::a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it`.
+
 **The tool read from its B-rep (#721 F1, #828 F1a; `brep::swept::read`, `Tool::read(&Brep, scale)`):**
 the kernel reads a sweep's tool off the boundary it builds, by its faces' surfaces and the edges
 they share, never by how it was drawn.  A face of revolution spanning a whole turn is read about

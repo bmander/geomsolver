@@ -95,14 +95,18 @@ pub(crate) struct Found { pub samples: usize,pub contacts: usize,pub spacing: f6
 pub struct Capped { pub across: V,pub band: [f64;2],pub clearance: f64 }
 
 /// Which tool points the checks read the blank at, and whether each was inside: two placements
-/// agreeing on all of them would compute the same checks to the last number.
-pub struct Reads { pub points: Vec<V>,pub inside: Vec<bool> }
+/// agreeing on all of them would compute the same checks to the last number. And the balls the
+/// checks took to be clear of the blank and read nothing within (`Blank::clear`): a point and how
+/// far about it, which a placement must be clear within too.
+pub struct Reads { pub points: Vec<V>,pub inside: Vec<bool>,pub clear: Vec<(V,f64)> }
 
 impl Reads {
-    pub(crate) fn new() -> Reads { Reads {points:Vec::new(),inside:Vec::new()} }
+    pub(crate) fn new() -> Reads { Reads {points:Vec::new(),inside:Vec::new(),clear:Vec::new()} }
     /// Read the blank at `p`, and remember that it was read and what it said.
     pub(crate) fn read(&mut self,inside: &dyn Fn(V) -> bool,p: V) -> bool { let i = inside(p); self.points.push(p); self.inside.push(i); i }
-    pub(crate) fn extend(&mut self,other: Reads) { self.points.extend(other.points); self.inside.extend(other.inside); }
+    pub(crate) fn extend(&mut self,other: Reads) {
+        self.points.extend(other.points); self.inside.extend(other.inside); self.clear.extend(other.clear);
+    }
     /// Remember a read made elsewhere.
     pub(crate) fn push(&mut self,p: V,inside: bool) { self.points.push(p); self.inside.push(inside); }
 }
@@ -929,13 +933,14 @@ pub(crate) fn check(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),options: &S
 }
 
 /// T2 and E1, then S1–S4 (`constant_twist`), for one placement of a sweep under a screw, a turn or
-/// a slide, `inside` being the blank read in the sweep's frame, `heights` how far along the
-/// motion's axis it reaches there. Their twist is constant, so M2 does not apply: a tool point is
-/// on the boundary at every time or at none, and the boundary is the characteristic carried along.
+/// a slide, `inside` being the blank read in the sweep's frame, `clear` how far about a point none
+/// of it stands (`dispatch::Blank::clear`), `heights` how far along the motion's axis it reaches
+/// there. Their twist is constant, so M2 does not apply: a tool point is on the boundary at every
+/// time or at none, and the boundary is the characteristic carried along.
 /// A cap of `lone`, the tool where it is a prism standing alone or placed, its profile one loop,
 /// may reach the blank, and the walk crosses it (#684 AE).
-pub fn check_screw(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),extent: Option<([f64;2],f64)>,options: &Sampling,lone: Option<&Lone>)
-    -> Result<(Characteristic,f64,Reads),Failure> {
+pub fn check_screw(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),clear: &(dyn Fn(V) -> Option<f64>+Sync),extent: Option<([f64;2],f64)>,
+    options: &Sampling,lone: Option<&Lone>) -> Result<(Characteristic,f64,Reads),Failure> {
     // (a lone prism's cap is walked, drafted or not and of any loops: each side's rim on it, a
     // straight side's whether it leans or not, and its contact line where it lies on the cap,
     // #721 F1d)
@@ -947,8 +952,15 @@ pub fn check_screw(c: &Generating,inside: &(dyn Fn(V) -> bool+Sync),extent: Opti
     let reads = std::sync::Mutex::new(reads);
     // the blank read outside the lock, the faces' rings side by side
     let read = |p: V| { let i = inside(p); reads.lock().unwrap_or_else(|e| e.into_inner()).push(p,i); i };
+    // short of what the blank says by more than its rounding, so that a later placement standing in
+    // the same blank turned reads as clear
+    let clear = |p: V| clear(p).map(|r| {
+        let r = (r*(1.-1e-9)-1e-9).max(0.);
+        if r > 0. { reads.lock().unwrap_or_else(|e| e.into_inner()).clear.push((p,r)); }
+        r
+    });
     let ask = Ask {rows:options.rows,root_tolerance:options.root_tolerance,least_factor:options.least_factor,
-        roll:c.domain(),heights:extent.map(|e| e.0),radius:extent.map(|e| e.1),inside:&read,caps:lone.is_some()};
+        roll:c.domain(),heights:extent.map(|e| e.0),radius:extent.map(|e| e.1),inside:&read,clear:&clear,caps:lone.is_some()};
     let found = Characteristic::walk(&Sweep {tool:c.tool,path:c.path,whole:c.whole},&ask)?;
     let [first,last] = found.reach;
     let mut gaps: Vec<f64> = (first..last).map(|w| crate::util::space::distance(found.nodes[w].position,found.nodes[w+1].position)).collect();
