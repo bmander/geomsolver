@@ -16,7 +16,9 @@
  *
  * Another checks the solids shown for shared material when a person asks (an `interference` job,
  * `interference.ts`): a solid built or a pair measured at a time (`InterferenceCheck`), saying
- * where it stands and what it has found so far. */
+ * where it stands and what it has found so far.
+ *
+ * Another says what is warned of the solved drawing (a `warnings` job, `solved-warnings.ts`). */
 import type { ClaimJudge } from '../core/claims.js';
 import { InterferenceCheck } from '../core/interference.js';
 import { objects } from '../core/mesh.js';
@@ -24,6 +26,7 @@ import { install, receive } from '../core/modules.js';
 import { stand } from '../core/parameters.js';
 import { Document, type ScenarioLevels } from '../core/program.js';
 import { initCore } from '../core/wasm.js';
+import type { WarningsFrame, WarningsJob } from './solved-warnings.js';
 import { BuildWork, type BuildAsk, type BuildReply } from './build-work.js';
 import { unpairedClaims, type ClaimFrame, type ClaimJob } from './claim-judging.js';
 import {
@@ -35,8 +38,8 @@ import { buffers, drawnIndex, typed, type ScenarioFrame, type ScenarioJob } from
 const FRAME_MS = 120;
 
 const scope = globalThis as unknown as {
-  onmessage: ((ev: MessageEvent<BuildAsk | ClaimJob | ScenarioJob | InterferenceJob>) => void) | null;
-  postMessage(message: BuildReply | ClaimFrame | ScenarioFrame | InterferenceFrame,
+  onmessage: ((ev: MessageEvent<BuildAsk | ClaimJob | ScenarioJob | InterferenceJob | WarningsJob>) => void) | null;
+  postMessage(message: BuildReply | ClaimFrame | ScenarioFrame | InterferenceFrame | WarningsFrame,
               transfer?: Transferable[]): void;
 };
 const ready = initCore();
@@ -59,7 +62,8 @@ scope.onmessage = (ev) => {
   // message arrives, in the page's order, whatever then becomes of the job
   if (job.kind === 'build' && !receive(job.drawing, (refused) =>
     scope.postMessage({ id: job.id, key: job.job.key, refused }))) return;
-  if ((job.kind === 'claims' || job.kind === 'scenario' || job.kind === 'interference')
+  if ((job.kind === 'claims' || job.kind === 'scenario' || job.kind === 'interference'
+       || job.kind === 'warnings')
       && !receive(job, (error) => scope.postMessage({ id: job.id, error }))) return;
   if (job.kind === 'build' || job.kind === 'drop') {
     // a core that will not start refuses the build aloud rather than leaving the page waiting
@@ -72,6 +76,10 @@ scope.onmessage = (ev) => {
   if (job.kind === 'cancel') return;
   if (job.kind === 'claims') {
     ready.then(() => judge(job)).catch((e) => scope.postMessage({ id: job.id, error: String(e) }));
+    return;
+  }
+  if (job.kind === 'warnings') {
+    ready.then(() => warnings(job)).catch((e) => scope.postMessage({ id: job.id, error: String(e) }));
     return;
   }
   if (job.kind === 'interference') {
@@ -118,6 +126,20 @@ async function scenarios(job: Extract<ScenarioJob, { kind: 'scenario' }>): Promi
     }
   } finally {
     levels.dispose();
+  }
+}
+
+/** **Say what is warned of the solved drawing**, in one go: milliseconds beside a body's build. */
+async function warnings(job: Extract<WarningsJob, { kind: 'warnings' }>): Promise<void> {
+  await pause();                      // a burst of edits: only the last job is started
+  if (job.id !== latest) return;
+  install(job.modules);
+  const doc = Document.read(job.text);
+  try {
+    doc.sketch.setX(job.x);
+    scope.postMessage({ id: job.id, warnings: doc.solvedWarnings() });
+  } finally {
+    doc.dispose();
   }
 }
 

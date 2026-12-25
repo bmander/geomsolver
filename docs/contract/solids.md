@@ -1516,7 +1516,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   arrangement of each with its hole); `hypoid_drive` +0.4 s on 1.0 (its nested bodies built as
   terms, none arranged), `shaft_drive` +0.85 s on 13, `turbine_blade` +0.1 s (its rounded
   stock built), every other example that unions and cuts under 0.05 s.
-  The page does not say it: `solid_diagnostics` is `solventc`'s and a drawing's, as W118 is.
+  `solid_diagnostics` is `solventc`'s and a drawing's; the page says it from a worker, as it does
+  W118 (app.md, "What is warned of the solved drawing").
   `tests/unkept_union.rs` is the gate (the issue's hub either order, the hub reaching into the
   wall either order, flush and a hair wider, proud of a through bore, two cuts together naming
   both and no other union, a common, a web into the wall, run on to a lug and ending in one, a
