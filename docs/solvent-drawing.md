@@ -323,5 +323,5 @@ Model serialization and editor reconciliation omit styles, classes, and callout 
 while preserving semantic geometry roles (`construction`, `centerline`).
 No parser reads a model's presentation: `style`, `view`, `section` and `dimensions` are refused
 where they stand and leave nothing in the tree, and `drawing::render` and `drawing::preview` ask
-the sketch for pictures (`Sketch::derived`, `Sketch::set_sheet`). Low-level rendering APIs keep their
-presentation structures as adapters, independently of the model language.
+the sketch for pictures (`Sketch::derived`, `Sketch::set_sheet`). Low-level rendering APIs
+keep their presentation structures as adapters, independently of the model language.

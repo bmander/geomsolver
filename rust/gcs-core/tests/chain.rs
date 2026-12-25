@@ -927,7 +927,8 @@ A equal B equal C
 /// a line stating several relations refuses it rather than guessing which.
 #[test]
 fn a_placement_names_the_lines_one_relation() {
-    let e = placed(&format!("{PTS}B := line(p3, p4)\n(a := line(p1, p2)) angle(30deg) B at (2, 5)\n"));
+    let e = placed(&format!(
+        "{PTS}B := line(p3, p4)\n(a := line(p1, p2)) angle(30deg) B at (2, 5)\n"));
     let d = e
         .sketch
         .user_constraints()

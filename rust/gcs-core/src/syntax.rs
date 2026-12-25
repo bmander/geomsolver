@@ -539,7 +539,6 @@ pub struct NamedChain {
     pub closed: bool,
 }
 
-
 /// `k minimizes TERM + TERM …` (or `maximizes`): a sum of integrals along the curve `k`, each
 /// with a constant coefficient (#121).  A statement of what the curve is, not an instruction: its
 /// shape is stationary for the energy, and that the stationary shape is the extremum the word

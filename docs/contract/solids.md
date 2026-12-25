@@ -1501,8 +1501,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   drilled copies, the remedy of a body bored first).
 
 - **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  A `.svd`'s
-  `view right(m.body)` and `section across(m.body) from front cut m.swing` are *outputs*: no `Int` draw flag, no
-  `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
+  `view right(m.body)` and `section across(m.body) from front cut m.swing` are *outputs*: no
+  `Int` draw flag, no `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
   Three draughtsman's rules.  **A corner is drawn and a tessellation seam is not** — a `smooth`
   seam is drawn only where it is a *silhouette*.  **What the material covers is dashed, not
   dropped** — the eye's ray is classified against the term and the piece carries `.hidden`.

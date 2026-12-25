@@ -239,8 +239,8 @@ pub(super) fn tints(toks: &[(Tok, Span)]) -> Vec<Option<Tint>> {
         if at == Next::Start && !matches!(t, Tok::P('{') | Tok::P('}')) && !modifier {
             at = Next::Word;
         }
-        // a group's body is no statements (`dims := {width: 20mm}`): its members are labelled values, as a
-        // group's written in place as a member is (`{cyl: {bore: 16mm}}`)
+        // a group's body is no statements (`dims := {width: 20mm}`): its members are labelled
+        // values, as a group's written in place as a member is (`{cyl: {bore: 16mm}}`)
         if matches!(t, Tok::P('{')) && matches!(prev, Some(Tok::Define) | Some(Tok::P(':'))) {
             at = Next::Word;
         }

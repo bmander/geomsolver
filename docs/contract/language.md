@@ -1369,8 +1369,8 @@ before ports 0.9 s to 0.4 s.
   A value the sheet cannot read (`color:` with nothing after it) is **refused** by the drawing's
   parser, as an unknown property is.  A model's parser refuses `style`, `view`, `section` and
   `dimensions` once each, stepping over the braces (`drawings_own`,
-  `style::a_drawings_statement_is_refused_in_a_model`).  `Sketch::style_epoch` is bumped by the one write path (`set_class`, `set_sheet`)
-  so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
+  `style::a_drawings_statement_is_refused_in_a_model`).  `Sketch::style_epoch` is bumped by the
+  one write path (`set_class`, `set_sheet`) so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
   and never writes it.
 
 - **A chain is a named traversal** (§6.6; issue #49, item 3). `profile := line -> … -> close`
