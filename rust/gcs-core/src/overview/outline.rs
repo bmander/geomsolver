@@ -68,8 +68,9 @@ pub struct Node {
     pub solid: Option<usize>,
     /// A feature or cutter listed under its object: there to be found, not to be hidden.
     pub operand: bool,
-    /// **A part** (#679): an instance that makes an object, at any depth — what a front end
-    /// closes, its insides out of the way until it is opened.
+    /// **A part** (#679): an instance that makes an object, at any depth, or that an object made
+    /// outside it is made of (#668, `made_of`) — what a front end closes, its insides out of the
+    /// way until it is opened.
     pub part: bool,
     pub children: Vec<Node>,
 }
@@ -124,7 +125,8 @@ pub fn outline_with(e: &Elaborated, sk: &Sketch) -> Vec<Node> {
         let stmt = *under.entry(site.stmt).or_insert_with(|| solid_written_in(e, site.stmt));
         ents.push(Placed { e: r, stmt, path: site.path.0.clone(), at: site.span.lo });
     }
-    let reader = Reader { e, made_pos, stmts: RefCell::new(BTreeMap::new()) };
+    let reader =
+        Reader { e, made_pos, stmts: RefCell::new(BTreeMap::new()), made_of: made_of(e, sk) };
     // what a module made at the root, beside no instance of the document's, is its datums
     let (datums, drawing): (Vec<Placed>, Vec<Placed>) = ents.into_iter()
         .partition(|p| p.path.is_empty() && reader.span(p.stmt).is_none());
@@ -144,6 +146,35 @@ pub fn outline_with(e: &Elaborated, sk: &Sketch) -> Vec<Node> {
         rows.push(g);
     }
     with_operands(rows, sk)
+}
+
+/// **The instances a solid made outside them is made of** (#668), each by its path: one making a
+/// set the solid's set reads (`SourceMap::made_of`), a face it is swept from or reads, or a solid
+/// it has as an operand.  A gear pair whose members' bodies the root makes solids of is one, and
+/// one that only gives a point, a line or a plane is not.
+fn made_of(e: &Elaborated, sk: &Sketch) -> BTreeSet<Vec<PathStep>> {
+    let mut paths: BTreeSet<Vec<PathStep>> = e.map.instances.iter()
+        .filter(|i| e.map.made_of.contains(&i.prefix))
+        .map(|i| i.path.0.clone())
+        .collect();
+    let path = |r: EntRef| e.map.of_entity.get(&r).map(|s| s.path.0.as_slice());
+    for i in 0..sk.solids.len() {
+        let solid = EntRef::solid(i);
+        let Some(here) = path(solid) else { continue };
+        for c in sk.children(solid) {
+            if !matches!(c.kind, EntKind::Face | EntKind::Solid) {
+                continue;
+            }
+            let there = path(c).unwrap_or_default();
+            let shared = here.iter().zip(there).take_while(|(a, b)| a == b).count();
+            for k in shared + 1..=there.len() {
+                if !paths.contains(&there[..k]) {
+                    paths.insert(there[..k].to_vec());
+                }
+            }
+        }
+    }
+    paths
 }
 
 /// The statement a row of statement `s` stands under: a face written in place in a solid's call
@@ -199,6 +230,8 @@ struct Reader<'a> {
     /// Each statement asked after: where it was written in the virtual text, and its span where
     /// the document wrote it — found once, since finding one walks the program.
     stmts: RefCell<BTreeMap<StmtId, (u32, Option<Span>)>>,
+    /// The instances a solid made outside them is made of (`made_of`).
+    made_of: BTreeSet<Vec<PathStep>>,
 }
 
 impl Reader<'_> {
@@ -265,6 +298,8 @@ impl Reader<'_> {
         };
         let mut n = Node::new(label, NodeKind::Instance, path, self.span(s));
         n.component = component;
+        n.part = n.component.is_some()
+            && members.first().is_some_and(|p| self.made_of.contains(&p.path[..=depth]));
         n.children = self.level(members, depth + 1, &inner);
         n
     }
@@ -443,13 +478,14 @@ fn with_operands(mut rows: Vec<Node>, sk: &Sketch) -> Vec<Node> {
     rows
 }
 
-/// Mark each instance that makes an object, at any depth, a part (#679); whether `rows` make one.
-/// An operand is no object of its own, nor is anything under it.
+/// Mark each instance that makes an object, at any depth, a part (#679), beside those an object
+/// made outside is made of (`Reader::instance`); whether `rows` make an object.  An operand is no
+/// object of its own, nor is anything under it.
 fn mark_parts(rows: &mut [Node]) -> bool {
     let mut makes = false;
     for n in rows.iter_mut().filter(|n| !n.operand) {
         let inside = mark_parts(&mut n.children);
-        n.part = n.kind == NodeKind::Instance && inside;
+        n.part |= n.kind == NodeKind::Instance && inside;
         makes |= inside || n.kind == NodeKind::Solid;
     }
     makes
