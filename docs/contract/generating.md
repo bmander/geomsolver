@@ -187,7 +187,10 @@ cuts in closed form as a circle does (`planar_cut::Cutting::Ellipse`: the root o
 finds from the ellipse's support point toward the instant centre, refused unless its outward
 normal faces that way on the side asked), so the round's trochoidal fillet is carried up the
 helix with the flanks, not traced and fitted (it was 1.7e-2 mm and 4° off its contacts). A
-corner where the section runs on smoothly, a round's end, is convex with an empty fan. Its
+corner where the section runs on smoothly, a round's end, is convex with an empty fan: its sides'
+rolls there differ by the solve's rounding, either way round, so a corner whose cut travels nothing
+(`STILL`) is no piece of the curve (#904 C9; halved to be fitted, it took every span allowed and
+the gear was refused), `swept_rack::a_rounded_racks_envelope_takes_no_span_at_its_rounds_ends`. Its
 heights are an arc's at its ends and where its height turns within its span.
 `generation::an_ellipse_cuts_as_its_circle_does`, `helical_rack::a_helical_rack_with_rounded_tips_is_screwed`
 and `…_cuts_its_space` (the space against the rounded transverse tooth's arithmetic). The sheet (`brep::sweep::extruded::screwed_sheet`) is the base section's
