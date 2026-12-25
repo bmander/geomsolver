@@ -126,7 +126,7 @@ in std.top {
   m distance(13mm) n
 }
 ");
-    let p = e.sketch.shared["s"].param;
+    let p = e.sketch.free_vars["s"];
     assert_eq!(e.sketch.constraints.iter().filter(|c| c.owns(p)).count(), 2, "one unknown, two owners");
     let s = e.sketch.params[p as usize].value;
     assert!((s - 0.26).abs() < 1e-9, "s = {s}");
@@ -204,7 +204,7 @@ in std.top {
 }
 param s: Scalar
 ");
-    let p = e.sketch.shared["s"].param;
+    let p = e.sketch.free_vars["s"];
     assert!((e.sketch.params[p as usize].value - 0.75).abs() < 1e-12, "the foot of (15, 3)");
 }
 

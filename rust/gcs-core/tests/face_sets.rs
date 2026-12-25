@@ -6,7 +6,7 @@
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
 use gcs_core::program::Elaborated;
 use gcs_core::solve::{solve, SolveOpts};
-use gcs_core::space::{cross, dot};
+use gcs_core::space::{cross, distance, dot};
 
 use crate::common::{at, ent, read, refused};
 
@@ -117,8 +117,14 @@ fn a_face_with_no_carrier_is_refused_where_it_is_named() {
     refused(&src("m in boundary(b0.top.side)"), "E040", "names no face", "boundary(b0.top.side)");
     refused(&src("t := solid(std.solids.Through(f0))\nm in boundary(t.near.side)"), "E040",
             "known only once", "boundary(t.near.side)");
-    refused(&src("r0 := solid(std.solids.Revolution(f0, about: da))\nm in boundary(r0.end.side)"), "E040",
-            "an end of a turn", "boundary(r0.end.side)");
+    // a whole turn stops nowhere, however it is written
+    for turn in ["", ", to: 360deg", ", from: -360deg, to: 0deg"] {
+        for end in ["start", "end"] {
+            refused(&src(&format!("r0 := solid(std.solids.Revolution(f0, about: da{turn}))\n\
+                                   m in boundary(r0.{end}.side)")), "E040",
+                    "stops nowhere", &format!("boundary(r0.{end}.side)"));
+        }
+    }
     refused(&src("r0 := solid(std.solids.Revolution(f0, about: da))\nm in boundary(r0.da.side)"), "E040",
             "sweeps nothing", "boundary(r0.da.side)");
     refused(&src("r0 := solid(std.solids.Revolution(f0, about: da))\nm in boundary(r0.top.side)"), "E040",
@@ -139,14 +145,166 @@ fn a_drawn_point_is_put_on_a_faces_surface() {
     refused(&src("m in boundary(b0.side)"), "E040", "every face of `b0`", "boundary(b0.side)");
 }
 
-/// A curved side is no set yet.
+/// A half section in the front plane, its corners held, and a spline up its outer side.
+const TURNED: &str = "unit mm\nuse std\nuse std.sets\nuse std.solids\nin std.front {\n  a := point\n  \
+    b := point hint((10, 0))\n  c := point hint((14, 3))\n  d := point hint((9, 7))\n  \
+    e := point hint((12, 12))\n  f := point hint((0, 12))\n  ab := line(a, b)\n  \
+    s := spline(b, c, d, e)\n  ef := line(e, f)\n  fa := line(f, a)\n}\n\
+    fix((0, 0)) a\nfix((10, 0)) b\nfix((14, 3)) c\nfix((9, 7)) d\nfix((12, 12)) e\n\
+    fix((0, 12)) f\nsec := face(ab, s, ef, fa)\n";
+
+/// `src` solved, with the freedoms it keeps and nothing in it said twice.
+fn free(src: &str) -> (i64, Elaborated) {
+    let mut e = read(src);
+    let r = solve(&mut e.sketch, SolveOpts::default());
+    assert!(r.success, "{}\n{src}", r.message);
+    let d = diagnose(&mut e.sketch, DiagnoseOptions::default());
+    assert!(d.implied.is_empty() && d.over.is_empty(), "{:?} {:?}\n{src}", d.implied, d.over);
+    (d.dof, e)
+}
+
+/// How far round the z axis from the front plane's +x `q` stands, in degrees.
+fn round(q: [f64; 3]) -> f64 {
+    q[1].atan2(q[0]).to_degrees()
+}
+
+/// **The ends of a partial turn are sets** (#373): `start` the plane the face is drawn in, and
+/// `end` where it stands turned — either way round, past a half turn, about a line of the drawing
+/// or an axis, by a number the document names.  A point on one keeps two freedoms.
 #[test]
-fn a_curved_side_is_refused() {
-    let src = "use std
-use std.solids (cut)\nin std.front {\n  o := point hint((0, 0))\n  k := circle(center: o) hint(r: 5)\n}\n\
-               fix((0, 0)) o\nradius(5) k\ng0 := face(k)\nb0 := solid(std.solids.Prism(g0, from: -10, to: 0))\n\
-               m := point hint((5, 3, 5))\nm in boundary(b0.k.side)\n";
-    refused(src, "E040", "curved side", "boundary(b0.k.side)");
+fn a_point_on_an_end_of_a_turn_stands_where_the_face_stops() {
+    let axis = "in std.front {\n  t0 := point hint((0, 0))\n  t1 := point hint((0, 20))\n  \
+                up := line(t0, t1)\n}\nfix((0, 0)) t0\nfix((0, 20)) t1\n";
+    for (about, turn, end, stands) in [
+        ("std.z", "to: 70deg", "start", 0.),
+        ("std.z", "to: 70deg", "end", 70.),
+        ("std.z", "from: -70deg, to: 0deg", "start", 0.),
+        ("std.z", "from: -70deg, to: 0deg", "end", -70.),
+        ("std.z", "to: 160deg", "end", 160.),
+        ("std.z", "to: 200deg", "end", 200.),
+        ("std.z", "to: opened", "end", 90.),
+        ("up", "to: 70deg", "end", 70.),
+    ] {
+        let (sin, cos) = f64::to_radians(stands + 12.).sin_cos();
+        let (dof, e) = free(&format!("opened := 90deg\n{TURNED}{axis}\
+            r0 := solid(std.solids.Revolution(sec, about: {about}, {turn}))\n\
+            q := point hint(({}, {}, 5))\nq in boundary(r0.{end}.side)\n", 8. * cos, 8. * sin)
+            .replacen("opened := 90deg\nunit mm\n", "unit mm\nopened := 90deg\n", 1));
+        assert_eq!(dof, 2, "{turn}, {end}");
+        let off = (round(at(&e, "q")) - stands).rem_euclid(180.);
+        assert!(off.min(180. - off) < 1e-7, "{about}, {turn}, {end}: {:?}", at(&e, "q"));
+    }
+}
+
+/// A plane touching a turn's end at its own origin lies on it: a sketch on the cut.
+#[test]
+fn a_plane_lies_on_the_end_of_a_turn() {
+    let (dof, e) = free(&format!("{TURNED}r0 := solid(std.solids.Revolution(sec, about: std.z, to: 70deg))\n\
+        v1 := plane(u: hint(dir: (0.3, 0.9, 0)), v: hint(dir: (0, 0, 1))) hint(origin: (4, 11, 1))\n\
+        v1.origin in boundary(r0.end.side)\nv1 tangent(at: v1.origin) boundary(r0.end.side)\n"));
+    assert_eq!(dof, 4, "as on any face: where on it, and how its axes turn");
+    let n = e.sketch.basis(ent(&e, "v1").i()).normal();
+    let (sin, cos) = 70f64.to_radians().sin_cos();
+    assert!((dot(n, [-sin, cos, 0.]).abs() - 1.).abs() < 1e-9, "{n:?}");
+    assert!((round(at(&e, "v1.origin")) - 70.).abs() < 1e-7);
+}
+
+/// **What a spline turned sweeps is a set** (#373): a point on it stands as far out as the spline
+/// does at its height, and round the axis as it likes.
+#[test]
+fn a_point_on_what_a_spline_sweeps_stands_out_as_the_spline_does() {
+    for q0 in [[5., 11., 5.], [-8., -7., 8.], [0.5, 13., 2.]] {
+        let seed = format!("({}, {}, {})", q0[0], q0[1], q0[2]);
+        let (dof, e) = free(&format!("{TURNED}r0 := solid(std.solids.Revolution(sec, about: std.z))\n\
+            q := point hint({seed})\nq in boundary(r0.s.side)\n"));
+        assert_eq!(dof, 2, "{seed}");
+        let (out, up) = out_and_up(at(&e, "q"));
+        assert!(distance(at(&e, "q"), q0) < 3., "{seed} was drawn beside it: {:?}", at(&e, "q"));
+        // the same height on the spline itself, in the plane it is drawn in
+        let (_, f) = free(&format!("{TURNED}in std.front {{\n  m := point hint(({out}, {up}))\n}}\n\
+            m coincident s\na distance({up}, along: v) m\n"));
+        assert!((at(&f, "m")[0] - out).abs() < 1e-6, "{seed}: {out} out at {up}, {:?}", at(&f, "m"));
+    }
+}
+
+/// **A prism's curved sides are sets** (#737): what a circle, an arc and a spline carried square
+/// to their plane sweep, wherever along the prism the point is.
+#[test]
+fn a_point_on_a_curved_side_is_on_the_curve_carried() {
+    let disc = "unit mm\nuse std\nuse std.sets\nuse std.solids\nin std.front {\n  o := point\n  \
+        k := circle(center: o) hint(r: 5)\n}\nfix((0, 0)) o\nradius(5) k\n\
+        b0 := solid(std.solids.Prism(face(k), from: -10, to: 0))\n";
+    let (dof, e) = free(&format!("{disc}m := point hint((4, 3.5, 3))\nm in boundary(b0.k.side)\n"));
+    assert_eq!(dof, 2);
+    let m = at(&e, "m");
+    assert!((m[0].hypot(m[2]) - 5.).abs() < 1e-9 && m[1] > 1., "{m:?}");
+
+    let (dof, e) = free(&format!("{TURNED}b0 := solid(std.solids.Prism(sec, from: 0, to: 6))\n\
+        q := point hint((11, -4, 6))\nq in boundary(b0.s.side)\n"));
+    assert_eq!(dof, 2);
+    let q = at(&e, "q");
+    assert!(distance(q, [11., -4., 6.]) < 3., "it was drawn beside it: {q:?}");
+    let (_, f) = free(&format!("{TURNED}in std.front {{\n  m := point hint(({}, {}))\n}}\n\
+        m coincident s\na distance({}, along: v) m\n", q[0], q[2], q[2]));
+    assert!((at(&f, "m")[0] - q[0]).abs() < 1e-6, "{q:?} {:?}", at(&f, "m"));
+}
+
+/// **A drafted prism's flat side is a set** (#737, [0.272]): the plane through its edge leaning into
+/// the material as it leaves the face's plane, above it or below, whichever way round the loop is
+/// drawn, and a hole's side out of the hole: the section at the ordinate `h` is the face's, each
+/// side moved `|h| tan θ` into the material (§6.9).
+#[test]
+fn a_point_on_a_drafted_side_leans_with_it() {
+    let plate = "unit mm\nuse std\nuse std.sets\nuse std.solids\nin std.front {\n  a := point\n  \
+        b := point hint((40, 0))\n  c := point hint((40, 30))\n  d := point hint((0, 30))\n  \
+        ab := line(a, b)\n  bc := line(b, c)\n  cd := line(c, d)\n  da := line(d, a)\n  \
+        e := point hint((10, 10))\n  f := point hint((20, 10))\n  g := point hint((20, 20))\n  \
+        ef := line(e, f)\n  fg := line(f, g)\n  ge := line(g, e)\n  slot := face(ef, fg, ge)\n}\n\
+        fix((0, 0)) a\nfix((40, 0)) b\nfix((40, 30)) c\nfix((0, 30)) d\n\
+        fix((10, 10)) e\nfix((20, 10)) f\nfix((20, 20)) g\n";
+    let tan = 10f64.to_radians().tan();
+    for loops in ["ab, bc, cd, da", "da, cd, bc, ab"] {
+        // the ordinate runs along the front plane's normal, −y
+        for (ends, h) in [("from: 0, to: 8", 5.), ("from: -8, to: 0", -5.), ("from: 2, to: 8", 5.)] {
+            // on the side over `bc`, x = 40 − |h| tan θ; over the hole's `ef`, z = 10 − |h| tan θ
+            for (side, q0) in [("bc", [39., -h, 12.]), ("slot.ef", [15., -h, 9.])] {
+                let (dof, e) = free(&format!("{plate}b0 := solid(std.solids.Drafted(\
+                    face({loops}, holes: slot), {ends}, draft: 10deg))\n\
+                    q := point hint(({}, {}, {}))\nq in boundary(b0.{side}.side)\n",
+                    q0[0], q0[1], q0[2]));
+                assert_eq!(dof, 2, "{loops}, {ends}, {side}");
+                let q = at(&e, "q");
+                assert!(distance(q, q0) < 2., "{q:?} was drawn at {q0:?}");
+                let lean = q[1].abs() * tan;
+                let off = if side == "bc" { q[0] - (40. - lean) } else { q[2] - (10. - lean) };
+                assert!(off.abs() < 1e-8, "{loops}, {ends}, {side}: {off} off at {q:?}");
+            }
+        }
+    }
+}
+
+/// A drafted side either side of the face's plane is two planes under one name, and one over a round
+/// edge a cone: neither is one flat to draw on.
+#[test]
+fn a_drafted_side_that_is_no_one_plane_is_refused() {
+    let src = |s: &str| format!("{TURNED}m := point\n{s}\n");
+    refused(&src("b0 := solid(std.solids.Drafted(sec, from: -5, to: 5, draft: 3deg))\n\
+                  m in boundary(b0.ab.side)"), "E040", "either side of the face's plane",
+            "boundary(b0.ab.side)");
+    refused(&src("b0 := solid(std.solids.Drafted(sec, from: 0, to: 5, draft: 3deg))\n\
+                  m in boundary(b0.s.side)"), "E040", "curved side drafted", "boundary(b0.s.side)");
+}
+
+/// Nothing is read along a curved side but the point on it: a tangency would move the place on the
+/// curve the point is read at, and a claim cannot find one.
+#[test]
+fn what_a_curved_side_cannot_say_is_refused() {
+    let src = |s: &str| format!("{TURNED}b0 := solid(std.solids.Prism(sec, from: 0, to: 6))\n\
+                                 v1 := plane\nq := point\n{s}\n");
+    refused(&src("v1 tangent(at: v1.origin) boundary(b0.s.side)"), "E040",
+            "nothing is read along the face", "tangent(at: v1.origin)");
+    refused(&src("claim q in boundary(b0.s.side)"), "E040", "which a claim cannot add",
+            "boundary(b0.s.side)");
 }
 
 /// A solid swept from a face written in place has the same faces: `solid(face(ab, …), …)`.
@@ -357,7 +515,7 @@ fn a_plane_lies_on_a_lofts_cap() {
 #[test]
 fn what_a_lofts_side_cannot_say_is_refused() {
     let src = |s: &str| format!("{REDUCER}\n{s}\n");
-    let along = "nothing is read along the family";
+    let along = "nothing is read along the face";
     refused(&src("v1 := plane\nv1 tangent(at: v1.origin) boundary(body.sec.bc.side)"), "E040",
             along, "tangent(at: v1.origin)");
     refused(&src("guide tangent boundary(body.sec.bc.side)"), "E040", along,

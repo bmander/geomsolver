@@ -1195,7 +1195,7 @@ fn followed(
         (Code::E040, span, format!("`{point}` is traced as `{swept}` runs, and only a point is"))
     })?;
     let Some(running) = sk.parameters.get(swept).cloned() else {
-        return Err((Code::E103, span, format!("`{swept}` is no parameter the document declares")));
+        return Err((Code::E103, span, format!("`{swept}` is no parameter declared here")));
     };
     let num = |t: &str| crate::expr::literal(t);
     let (from, to) = (num(&c.domain.0).unwrap_or(running.from), num(&c.domain.1)
@@ -1238,6 +1238,7 @@ fn followed(
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     })
@@ -1401,6 +1402,7 @@ fn curve_entity(
         trim: None,
         extrusion: false,
         length: None,
+        turns: None,
         pegs: Vec::new(),
         slides: Vec::new(),
     }))

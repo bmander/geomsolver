@@ -31,10 +31,11 @@ pub enum OpArg {
     Bound { cmp: Cmp, span: Span, hi: Option<(String, Span)>, grow: Option<(String, Span)> },
     /// **A contact over an interval** (#645): `p coincident(t in (0, 1)) line(m, n)`, the slot
     /// `key` held within `(lo, hi)` — on a line the segment between its ends.  Where on the curve,
-    /// never a distance: no set it stands in is made a region by it.
-    Within { key: Name, lo: (String, Span), hi: (String, Span) },
+    /// never a distance: no set it stands in is made a region by it.  One-sided, `t >= 0` a ray's
+    /// (#109), its number is `lo` and `hi` none.
+    Within { key: Name, cmp: Cmp, lo: (String, Span), hi: Option<(String, Span)> },
     /// **Some instant of a running parameter** (#737): `over t in (a, b)` — the interval written
-    /// in place, its ends `ends` — or `over s`, a parameter the document declares (its own
+    /// in place, its ends `ends` — or `over s`, a parameter declared where it is read (its own
     /// interval), or a roll no interval bounds.  The existential over a running number in a set's
     /// body: `p coincident(under: m, over t in (0deg, 90deg)) sec` is what the face occupies at
     /// some roll of the interval, `p coincident(over s) Station(g, s: s).f` what the station's face
@@ -384,6 +385,13 @@ impl Written {
             }
         }
         self.given_once(kind)?;
+        // and a number nothing of the kind reads (#109)
+        if let Some((_, at)) = self.dim().filter(|_| {
+            self.word.text == "coincident" && kind.dimension_slot().is_none() && kind.roll_slot().is_none()
+        }) {
+            return Err((at, "`coincident` states no number: a contact's place is its `t`, \
+                `p coincident(t == 0.5) l`, or bounded, `p coincident(t in (0, 1)) l`".to_string()));
+        }
         let mut out: Vec<Option<Arg>> = vec![None; spec.len()];
         let mut ents: Vec<Ref> = self.ops.clone();
         // `length line1` is the distance between the line's own ends — the one prefix word

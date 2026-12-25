@@ -155,9 +155,8 @@ fn ledger(sk: &Sketch) {
         params: _,                    // by each constructor, valued from the source's
         zero: _,                      // `Sketch::origin_param`, for the first axis
         lifts: _,                     // `memberships` (`lift_point`)
-        shared: _,                    // `add_quiet`, from the names `owned_arg` gives
-        ties: _,                      // the same
-        free_vars: _,                 // `expr::evaluate`
+        ties: _,                      // `add_quiet`, from the names `owned_arg` gives
+        free_vars: _,                 // the same, and `expr::evaluate`
         free_dimensions: _,
         variational: _,               // `settle_variational`
         next_cid: _,                  // `add_quiet`: a copy's constraints are its own
@@ -495,8 +494,7 @@ impl<'a> Walk<'a> {
             let value = |q: u32| src.params[q as usize].value;
             let ni = dst.axis_restored(a.d.map(value), a.d.map(|q| src.params[q as usize].fixed),
                                        a.class.clone());
-            // a place held while nothing reads it is no `fix`'s (`Sketch::place_axis`)
-            let held = a.a.map(|q| a.placed && src.params[q as usize].fixed);
+            let held = a.a.map(|q| src.params[q as usize].fixed);
             places.push((ni, a.a.map(value), held));
             r.made(EntRef::axis(i), ni);
         }
@@ -658,8 +656,12 @@ impl<'a> Walk<'a> {
                 let p = &src.params[l as usize];
                 dst.param(p.value, p.fixed, &p.name) as u32
             });
+            let turns = cv.turns.map(|t| t.map(|q| {
+                let p = &src.params[q as usize];
+                dst.param_scaled(p.value, p.fixed, &p.name, p.scale) as u32
+            }));
             dst.curves.push(crate::model::CurveE { def: at as u32, unknowns, values, pose, length,
-                                                   ..moved });
+                                                   turns, ..moved });
             r.made(EntRef::new(EntKind::Curve, i), dst.curves.len() - 1);
         }
     }
@@ -966,7 +968,7 @@ pub fn copied(sk: &Sketch, entities: &[EntRef]) -> (Sketch, Renumbering) {
         if !keep.insert(e) { continue; }
         pending.extend(sk.children(e));
         if e.kind == EntKind::Point {
-            if let Some(p) = sk.plane_of(e.i()) { pending.push(EntRef::frame(p)); }
+            if let Some(p) = sk.frame_drawn_in(e.i()) { pending.push(EntRef::frame(p)); }
         }
     }
     let mut candidates = sk.primitives();
@@ -1046,9 +1048,16 @@ impl Part {
             }
         }
         // Which constraints name an entity, and — because two dimensions written in terms of the
-        // same free variable share an unknown, which is as real a tie as a shared point — which
-        // of them read each free variable.  The walk follows both, so a part that reaches one of
-        // a tied group reaches all of it.
+        // same free variable share an unknown, and two contacts pinned to one name own one, which
+        // is as real a tie as a shared point — which of them read each unknown the document names.
+        // The walk follows both, so a part that reaches one of a tied group reaches all of it.
+        let unknowns: BTreeSet<u32> = sk.free_vars.values().copied().collect();
+        let reads = |c: &Constraint| -> Vec<u32> {
+            let places = c.aux_params().into_iter().map(|p| sk.tied_to(p).0);
+            c.free.map(|f| f.param).into_iter()
+                .chain(places.filter(|p| unknowns.contains(p)))
+                .collect()
+        };
         let mut named: BTreeMap<EntRef, Vec<usize>> = BTreeMap::new();
         let mut by_free: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
         // A curve written over a number its drawn instance left unknown (a rod's length) has that
@@ -1061,12 +1070,6 @@ impl Part {
                 curves_by_free.entry(f).or_default().push(EntRef::new(EntKind::Curve, i));
             }
         }
-        // the named unknowns a constraint reads or owns: a dimension's, and a place contacts share
-        let unknowns = |c: &Constraint| -> Vec<u32> {
-            let places = sk.shared.values().map(|s| s.param)
-                .filter(|&p| c.aux_params().iter().any(|&q| sk.tied_to(q).0 == p));
-            c.free.iter().map(|f| f.param).chain(places).collect()
-        };
         for (ci, c) in sk.constraints.iter().enumerate() {
             // a claim constrains nothing, so it welds nothing: two figures a claim spans stay
             // two parts, and a drag of one costs the other nothing — nor does a bound (§9.6)
@@ -1076,7 +1079,7 @@ impl Part {
             for e in c.entities() {
                 named.entry(e).or_default().push(ci);
             }
-            for f in unknowns(c) {
+            for f in reads(c) {
                 by_free.entry(f).or_default().push(ci);
             }
         }
@@ -1093,6 +1096,7 @@ impl Part {
             turned.entry(m.copy).or_default().push(m.rep);
             turned.entry(m.rep).or_default().push(m.copy);
         }
+        let idle = sk.idle_places();
         // a plane is a wall when it cannot move: its axes held as well as where it stands
         let wall = |e: EntRef| match e.kind {
             EntKind::Frame => sk.plane_fixed(e.i()),
@@ -1101,13 +1105,14 @@ impl Part {
             EntKind::Point if let Some(pl) = sk.plane_of_origin(e.i()) => sk.plane_fixed(pl),
             // a motion owns no number, and moves with what it is written over: its axes (#366)
             EntKind::Motion => false,
-            _ => sk.entity_params(e).iter().all(|&p| sk.params[p as usize].fixed),
+            _ => sk.entity_params(e).iter()
+                .all(|p| sk.params[*p as usize].fixed || idle.contains(p)),
         };
         let mut keep: BTreeSet<EntRef> = BTreeSet::new();
         let mut followed: BTreeSet<u32> = BTreeSet::new();
         let mut queue = seeds.to_vec();
         keep.extend(seeds.iter().copied());
-        // a tied group — the dimensions and curves reading one free variable — only has to be
+        // a tied group — the dimensions, contacts and curves reading one unknown — only has to be
         // opened once, however many of its members the walk arrives at
         let mut open = |f: u32, next: &mut Vec<EntRef>| {
             if followed.insert(f) {
@@ -1119,8 +1124,11 @@ impl Part {
         };
         while let Some(e) = queue.pop() {
             // a point comes with the plane it is drawn in, which places it in space — a held
-            // point too, which is drawn there all the same
-            if let Some(pl) = (e.kind == EntKind::Point).then(|| sk.plane_of(e.i())).flatten() {
+            // point too, which is drawn there all the same — or the frame in space it is drawn in,
+            // a placed instance's (#383): read without it, it stood in the world
+            let drawn_in = (e.kind == EntKind::Point)
+                .then(|| sk.frame_drawn_in(e.i()));
+            if let Some(pl) = drawn_in.flatten() {
                 if keep.insert(EntRef::frame(pl)) {
                     queue.push(EntRef::frame(pl));
                 }
@@ -1153,7 +1161,7 @@ impl Part {
             }
             for &ci in named.get(&e).map(|v| v.as_slice()).unwrap_or(&[]) {
                 next.extend(sk.constraints[ci].entities());
-                for f in unknowns(&sk.constraints[ci]) {
+                for f in reads(&sk.constraints[ci]) {
                     open(f, &mut next);
                 }
             }
@@ -1191,6 +1199,10 @@ impl Part {
                                                  sk.curves[doc.i()].length) {
                         params.push((a as usize, b as usize));
                     }
+                    if let (Some(a), Some(b)) = (sketch.curves[part.i()].turns,
+                                                 sk.curves[doc.i()].turns) {
+                        params.extend((0..2).map(|k| (a[k] as usize, b[k] as usize)));
+                    }
                 }
                 _ => {}
             }
@@ -1212,8 +1224,8 @@ impl Part {
                 }
             }
         }
-        // the free variables came along by name: the rebuild allocated the part's own unknown
-        // for each, seeded off the number the dimension carried, so the two are already in step
+        // the named unknowns came along by name: the rebuild allocated the part's own for each,
+        // seeded off the number its reader carried, so the two are already in step
         for (name, &doc) in &sk.free_vars {
             if let Some(&mine) = sketch.free_vars.get(name) {
                 params.push((mine as usize, doc as usize));

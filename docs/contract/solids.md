@@ -373,7 +373,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   a solved or a leaning direction stays a region) and `Countersink(rim, angle)` (#765, [0.201]:
   `Drafted`'s lean at `tan(angle / 2)` and the one ordinate `<= 0mm`, the cone under a rim to its
   point; no prism for want of a far ordinate, it stays a region the meridian folds about a whole
-  circle, [sets.md](sets.md), its faces `near` and the rim's edge).  **They are recognised by their terms, never by
+  circle, [sets.md](sets.md), its faces `near` and the rim's edge), and `Tube(about, at, r, bore, from,
+  to)` (#904 C6, [0.263]: two distances of a line and two ordinates along it, a region its meridian
+  builds exactly; `a_tube_is_its_four_rows`).  **They are recognised by their terms, never by
   a word's name** (`gcs-solve/src/solid/defined.rs`, `recognised`, called from
   `program/solids/build.rs`'s `region`): a section between two stated ordinates along its own
   plane's normal is `SolidDef::Prism`; with the lean term a drafted prism (the angle read to a
@@ -404,8 +406,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   as `syntax::Sweep::Prism`/`Revolve`/`Through` — **and one that says what a body occupies under a
   motion**, `some t in (a, b): p in tool at(under: m) t` (or `t` a declared parameter, or `some t`,
   the whole roll), as `Swept`/`Rolled`, so `w := { … }` and `solid(w)`, or a family's instance, is
-  the solid `solid({ … })` is, the parser's reading of it in place (`P::swept_set`)
+  the solid `solid({ … })` is, **and a face family**, `some s: p in Station(…).f at s`
+  (`said::family`, read by `Walk::family_said` before the station it draws; no family's body says
+  one, its parameter being the document's).  There is no other reader of a set's text: the parser
+  hoists the set written in place and says nothing of it (#744)
   (`tests/solids_as_sets.rs`, `a_swept_set_is_the_same_solid_named`,
+  `a_face_familys_set_is_the_same_solid_named`,
   `a_documents_swept_set_is_the_same_solid_named`) — so every reader
   of a solid's text before it is built reads it as one: a prism's sides for an envelope
   (`generated.rs`), a revolution's named side (`envelopes.rs`, `surface(S, e)`), a sketch's
@@ -490,8 +496,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   facets stray; common material is a corner of one behind the other's nearest face by more than
   they stray. One still undecided says how near the surfaces it was read, one with no exact B-rep
   in hand (a field's reading, a host's mesh) why it was not. Containment and a fit are not read
-  finer. `solid_claim.rs`'s `a_clearance_below_the_faceting_is_read_finer_until_it_settles` (a
-  shaft in its bore, each way, against the closed form),
+  finer. `solid_claim.rs`'s `a_clearance_below_the_faceting_is_read_finer_until_it_settles` (bars
+  crossed at right angles), `a_shaft_in_its_bore_is_settled_below_the_faceting` (one too wide),
   `a_solid_inside_another_is_not_clear_of_it_read_finer`, and in the slow tier
   `a_planetarys_meshes_are_clear_as_they_roll`.
   **And where** (`clear::Nearest`): the face of each solid by its public path
@@ -502,6 +508,34 @@ placement carries inside the blank; CLI test readers zero the offset.
   its points where the motion stands them (`GeometricEvidence::moved`).  The text says it under a
   claim refuted or undecided, the JSON (`nearest`) always.  `solid_claim.rs`'s
   `a_refuted_claim_names_the_faces_and_where`, `a_refuted_sweep_says_where_at_its_counterexample`.
+  **A gap at the figure the drawing gives is decided in closed form** (#1372, `clear/closed.rs`),
+  asked only where the facets' interval leaves the claim open and both solids are meshed from an
+  exact B-rep in hand.  Where two near faces are planes that face, or cylinders about parallel
+  axes, every pair of near faces is read about the line they share — a face keeps to a range of
+  radii and one of heights about it, read off its surface and its edges — and two faces are no
+  nearer than their ranges stand apart.  **The figure is the whole solids' and not a pair of
+  faces'**: the least over every pair of faces whose facets come near enough to be the nearest,
+  each by the best of its lines' ranges and its own facets less their sagittas, is what the gap is
+  proved to be at least; a point of one face whose foot is on the other is what proves it no more.
+  No tolerance says two faces are parallel or coaxial: a lean or an offset widens the ranges by
+  what it moves the faces.  That neither solid is in the other is read of a vertex of each shell
+  (`Located::solid_place`).  Any other pair, two boundaries in contact and a solid with no exact
+  B-rep in hand (a facet term, a field, a body a page's host supplied as a mesh) keep the
+  measured interval, a `clear` then read finer (above).
+  **A spacing `d` is met at `d` less what a solve leaves** (`clear::slack`): `clear(d)` and
+  `fits(d)` ask at least `d`, and a gap `g` holds where all of its interval is at or over
+  `d − ε`, and is refuted where all of it is under, `ε` a millionth (`CONTACT`, the relative
+  residual that counts as solved, and what the interference check calls contact) of the larger
+  solid's diagonal, and never more than a thousandth of `d`.  The one rule reads every interval,
+  a flat pair's exact one too (`0.3 − 0.2` rounds under `0.1`).  It is the spacing's alone:
+  disjointness is given nothing, so two in contact never clear each other, by `0` or by any `d`.
+  `clear`, `fits`, a claim swept over anything and the interference check read this one path
+  (`measure_pair`), so a running fit under the sagitta is apart in each; `every q in a: q in b`
+  is settled by it too where the boundaries stand apart.  `nominal_clearance.rs` is the gate:
+  under, at and over the figure, an offset bore, leaning planes, a nearer collar, floor and pin.
+  **Every connected part of a boundary is asked where it stands** (`EvaluatedSolid::parts`), not
+  one point of a solid: a body of two lumps, the first far off and the second inside another
+  solid, was said to clear it (`a_lump_inside_the_other_is_no_clearance`).
   **Every pair of an assembly is checked without a claim** (#539, `clear/assembly.rs`):
   `solventc --interference` reads each pair of the solids shown where the drawing stands, those
   whose boxes meet measured as `a clear(0mm) b` is.  **Contact is not interference**: a pair the
@@ -517,6 +551,19 @@ placement carries inside the blank; CLI test readers zero the offset.
   tier, `the_vtwin_shares_no_material_round_its_whole_turn`,
   `the_engine_shares_no_material_between_its_parts` and
   `the_engines_crank_clears_its_pan_round_the_cycle`.
+  **A contact that is meant is claimed** ([0.299], `clear/pressed.rs`): `bush clear(-0.03mm) eye`,
+  no point of the first solid deeper than that in the second — of the first's points, so the two
+  ways round may differ — and a pair whose claim, either way round, holds where the check stands is
+  counted (`claimed`) and not listed.  **It is decided by the exact B-reps**, never the facets,
+  whose error is many times a press: a point of the kernel's common found deeper refutes it, and it
+  holds where the first shares nothing thicker than contact with the second *shrunk by that much*
+  (`offset::shrunk`), which finds what no sample does.  A build, a common or a shrinking refused
+  leaves it undecided, saying why, and the pair listed.  What it measured is the deepest point
+  found, the interval's near end; its far end is what is proved.  `interference.rs`'s
+  `a_press_the_drawing_claims_is_no_interference`,
+  `a_press_is_read_of_the_first_solid_in_the_second`, `a_press_is_held_to_its_claim_at_every_sample`.
+  It is never read finer (`clear/finer.rs`), being no reading of facets, and agrees with a clearance
+  that is: `a_press_claim_agrees_with_a_clearance_read_finer`.
   **And over a declared parameter** (#540, `clear::interference_over`; `--interference --over t`,
   or a stretch of it, `t=680deg..760deg`): the same check with a copy of the drawing stood at each
   sample a claim over it is judged at, each pair kept at its deepest and the count of samples it
@@ -905,13 +952,11 @@ placement carries inside the blank; CLI test readers zero the offset.
 
 - **A face family is a face that runs** (§6.9 [0.97], `solid/family.rs`; #243 L1).
   `solid({ p | some s: p in I(…).f at s })` ([0.199], #737, [0.205]; through 0.198 `sweep(I(…).f
-  over s)`) is read by the parser as the family's tokens (`parser/statements.rs::swept_set`) and
-  parses
-  to `Sweep::Family(FamilySpec)` (`parser::family`, by an `over` inside the brackets,
-  `family_ahead`), `s` a declared parameter whose interval it
+  over s)`) is a set the flattener reads as `Sweep::Family(FamilySpec)` (`said::family`,
+  `Walk::family_said`, #744), in place or under a name, `s` a declared parameter whose interval it
   runs over (#398 B, [0.145]: `Walk::family_parameter`, the formal the call gives it or the one
   named as it, `Held::formals`; `over s in (a, b)` is refused); the flattener walks the instance
-  **drawn**, under a key the source cannot write (`#f<offset>.`, so its declarations are
+  **drawn**, under a key the source cannot write (`#f<count>.`, the families counted as they are walked, so its declarations are
   anonymous), the running formal left unbound so `bind` makes it the free value `#f12.s` — and
   **held** (`flatten::Held`): a text affine in it carries it as any unknown's, its coefficient
   written with the dimension the two differ by (`of_vals_in`: `(-12mm * #f12.s + 24mm)`), a text
@@ -1429,8 +1474,14 @@ term. Its material field is `BuiltField` where every face's surface has an exact
 naming the surface (`field/document.rs`). **A given body is a set, and an edit is a
 statement over it** (the owner's ruling on #993): its faces are chosen by geometry — a condition a
 face meets — and never by the file's own number, name or order, so a file written again by another
-program, its faces in another order, reads and edits the same.  Its faces are listed by no
-`face_paths` (no written path reaches them), and **no reader is shown their keys**: `--where part`
+program, its faces in another order, reads and edits the same.  `face_paths` lists its faces, as
+any solid's, each by a key no path writes (`Given::face_name`, a `#` in it), so a block runs over
+them and `round(r: 1mm) part` rounds every edge the file gave (through 0.290 it listed none, and
+the word made nothing and said nothing); which of them a statement means is a `when`'s to say:
+`p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A point on a face*).
+Gate: `faces_chosen::every_edge_of_a_given_body_is_rounded`,
+`faces_chosen::the_face_through_a_point_is_chosen` (the same whichever way the file lists its
+faces, and in inches).  **No reader is shown their keys**: `--where part`
 gives no row of numbers to a given body's face (`report::positions_where`; their area is
 in the body's) but says each **by what it is** (`report::given_faces`, `report/faces.rs`), which is
 what a condition is written from: its surface and the numbers that place it — a plane's outward

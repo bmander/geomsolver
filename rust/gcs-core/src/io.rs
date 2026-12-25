@@ -451,8 +451,8 @@ pub fn to_json(sk: &Sketch) -> Json {
                 ("fixed", Json::Arr(r.d.iter().map(|&p| sk.params[p as usize].fixed.into()).collect())),
                 ("class", class_json(&r.class)),
             ]);
-            // which numbers of where it stands are held, once something reads it
-            if r.placed {
+            // which numbers of where it stands are held, where any is
+            if r.a.iter().any(|&p| sk.params[p as usize].fixed) {
                 o.set("a_fixed", Json::Arr(r.a.iter().map(|&p| sk.params[p as usize].fixed.into()).collect()));
             }
             o
@@ -489,11 +489,16 @@ pub fn to_json(sk: &Sketch) -> Json {
 }
 
 /// **A material as JSON** (#510 P3): its name and each property it states under the property's
-/// own name, in SI — `{"name": "steel", "E": 2e11, "nu": 0.3}` — whatever the document's unit.
+/// own name, in SI — `{"name": "steel", "E": 2e11, "nu": 0.3}` — whatever the document's unit; and `fails`,
+/// the criterion it fails by, where that is not von Mises'.
 pub fn material_json(m: &crate::model::Material) -> Json {
+    use crate::model::{Criterion, FAILS};
     let mut o = object([("name", Json::Str(m.name.clone()))]);
     for (p, &v) in &m.props {
         o.set(p.name(), Json::Num(v));
+    }
+    if m.fails != Criterion::default() {
+        o.set(FAILS, Json::Str(m.fails.word().into()));
     }
     o
 }
@@ -501,21 +506,22 @@ pub fn material_json(m: &crate::model::Material) -> Json {
 /// `material_json`'s reader: every key but `name` a property, each admitted as the language
 /// admits it (`model::Material::new`).
 pub fn material_from_json(j: &Json) -> Result<crate::model::Material, String> {
-    use crate::model::{Material, Property};
+    use crate::model::{Criterion, Material, Property, FAILS};
     let Json::Obj(kv) = j else { return Err("a material is an object".into()) };
     let name = j.get("name").map(Json::as_str).unwrap_or_default();
     if name.is_empty() {
         return Err("a material is named".into());
     }
     let mut props = std::collections::BTreeMap::new();
-    for (k, v) in kv.iter().filter(|(k, _)| k != "name") {
+    let fails = j.get(FAILS).map_or(Ok(Criterion::default()), |v| Criterion::named(v.as_str()))?;
+    for (k, v) in kv.iter().filter(|(k, _)| k != "name" && k != FAILS) {
         let p = Property::named(k)?;
         if !matches!(v, Json::Num(_) | Json::Int(_)) {
             return Err(format!("`{name}`'s `{k}` is a number"));
         }
         props.insert(p, v.as_f64());
     }
-    Material::new(name, props)
+    Ok(Material::new(name, props)?.failing(fails))
 }
 
 /// A set's use, for the document.
@@ -1224,7 +1230,11 @@ pub fn describe_with(c: &Constraint, name: &dyn Fn(EntRef) -> Option<String>) ->
         let verb = if crate::variational::maximizes(c) { "maximizes" } else { "minimizes" };
         let w = c.args[1].num();
         let w = if w == 1.0 { String::new() } else { format!("{} * ", reading(SpecKind::Float, w)) };
-        let over = if text.contains("t.") { "(p, t)" } else { "p" };
+        let over = match (text.contains(crate::variational::CURVATURE), text.contains("t.")) {
+            (true, _) => format!("(p, t, {})", crate::variational::CURVATURE),
+            (_, true) => "(p, t)".to_string(),
+            _ => "p".to_string(),
+        };
         let curve = name(*e).unwrap_or_else(|| entity_name(*e));
         return format!("{curve} {verb} {w}integral({text} over {over})");
     }

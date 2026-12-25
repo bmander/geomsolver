@@ -82,8 +82,8 @@ pub unsafe extern "C" fn gcs_sketch_preview(h: *mut Sketch, plane: i32) {
 }
 
 /// Render a .svd document from a host-supplied text bundle. JSON input:
-/// {source, text, sheet?, set?: {name: value}, files: {path: text}}. Result: {svg} or {error,
-/// offset}.  `set` gives the models the drawing imports values for the render, as `solventc
+/// {source, text, sheet?, set?: {name: value}, files: {path: text}}. Result: {svg, warnings: [{code,
+/// message, offset}]} or {error, offset}.  `set` gives the models the drawing imports values for the render, as `solventc
 /// drawing.svd --set` does (#940).
 #[no_mangle]
 pub unsafe extern "C" fn gcs_drawing_svg(ptr: *const u8, len: usize) -> *mut u8 {
@@ -102,7 +102,13 @@ pub unsafe extern "C" fn gcs_drawing_svg(ptr: *const u8, len: usize) -> *mut u8 
                                                &|name| objects.get(name).map(Vec::as_slice))
         });
         let result = match result {
-            Ok(c) => json::object([("svg", Json::Str(c.svg))]),
+            Ok(c) => json::object([
+                ("svg", Json::Str(c.svg)),
+                ("warnings", Json::Arr(c.warnings.into_iter().map(|w| json::object([
+                    ("code", Json::Str(w.code.into())), ("message", Json::Str(w.message)),
+                    ("offset", Json::Int(w.span.lo as i64)),
+                ])).collect())),
+            ]),
             Err(e) => json::object([("error", Json::Str(e.message)), ("offset", Json::Int(e.span.lo as i64))]),
         };
         out_str(result.dump(None))
@@ -742,6 +748,17 @@ pub unsafe extern "C" fn gcs_sketch_pick(
             1
         }
         None => 0,
+    })
+}
+
+/// The sketch's unknowns as Param indices (`Sketch::free_indices`), at most one a Param, into
+/// `out`; how many.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_sketch_free_indices(h: *mut Sketch, out: *mut i32) -> i32 {
+    guard(-1, move || {
+        let free = sk(h).free_indices();
+        write(out, &free);
+        free.len() as i32
     })
 }
 
