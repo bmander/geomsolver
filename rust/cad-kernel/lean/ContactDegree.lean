@@ -39,6 +39,25 @@ theorem pivot (a b du dv dt gu gv gt : R) :
     gu*du + gv*dv + gt*dt =
     gu*(du+a*dt) + gv*(dv+b*dt) - (a*gu+b*gv-gt)*dt := by
   grind
+-- Eliminate the line distance with the first (cyclically dominant)
+-- component. This minor retains the scale and sign of that component.
+def px (d u : P R) := d.1*u.2.1 - d.2.1*u.1
+def py (d u : P R) := d.1*u.2.2 - d.2.2*u.1
+theorem minor (d u v : P R) :
+    px d u * py d v - px d v * py d u = d.1 * dot d (cross u v) := by
+  unfold px py dot cross
+  grind
+
+-- The projected contact Jacobian determines the signed jump without
+-- solving for a,b in w = a u + b v near a source degeneracy.
+theorem projectedJump (d u v w : P R) (gu gv gt : R) :
+    -(gu * (px d v * py d w - px d w * py d v) +
+      gv * (px d w * py d u - px d u * py d w) +
+      gt * (px d u * py d v - px d v * py d u)) =
+    d.1 * (-gu * dot d (cross v w) - gv * dot d (cross w u) -
+           gt * dot d (cross u v)) := by
+  rw [minor, minor, minor]
+  grind
 end ContactDegree
 
 namespace ContactDegree

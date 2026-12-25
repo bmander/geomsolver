@@ -140,6 +140,12 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
   cannot pass over one; at nought it is `Why::Crossing` with the place, and no branch is taken.
 - *Held*: every place kept has each residual within `HELD` of the drawing's size and is inside every
   bound: the march proposes, the predicate disposes.
+- *An envelope's contact, a meshing's* (**[0.327]**): the source's place and the roll are unknowns with
+  no ends (`place_of`), since `over` holds no contact (§6.15.3); `t in (a, b)` in the body is its
+  bound, and ends the set (`an_envelopes_section_runs_past_its_roll_until_an_interval_ends_it`).  A
+  cusp of the envelope is a crossing, refused with its place: the interval stops short of it
+  (`an_envelopes_section_is_the_involute_and_stops_at_its_cusp`).  What carries it is in the
+  contact's constants, so `key` holds those.
 
 It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
 entity, and on the sheet (`overview::sets_drawn`), while its point is shown, and picked there by the
@@ -149,8 +155,9 @@ where it has no name (`unnamed`); a drawing's sketch draws it as `.visible` in i
 its name is in, and a style naming the set is over it (`drawing/render.rs::sets`), one naming a set drawn
 as no curve refused saying why (`tests/set_sheets.rs`); `report::set_texts` is a
 line a set.  No shape is recognised.  Refused by name: a point with
-twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
-makes an axis, an arc or a frame of its own.
+twins, a place tied to a number of the drawing's, a body reading a traced surface or a point a motion
+carries, and one that
+draws in a plane of its own, an arc or a circle through points in space with it.
 
 **A set that is a surface is meshed from a point on it (#106, [0.284]):** `set_trace::sheet`, over the
 same system of unknowns and rows, for a point standing in space.  A lattice of cells is followed from
@@ -201,6 +208,16 @@ derivatives (`placed` on).
   apex there is no plane, and it is `Why::Crossing`.
 - *A frame's point* is read along the frame's axes, held where it stands
   (`a_point_in_a_frame_is_read_along_its_axes`).
+- *A row's constants are read where it is* (`Constraint::consts_follow`, `Local::placed_at`): a point
+  on a line in space, and two lines parallel, are held across the line as it stands, and one the body
+  makes turns with the point; across it as the drawing has it, a quarter turn on says nothing and
+  would read as a crossing (`a_line_that_turns_with_the_point_holds_it_all_the_way_round`).
+- *An arc or an axis the body makes* comes with the rows the model derives from it, which no
+  statement of the body wrote (`SetUse::owns`, `Origin::Intrinsic`): the arc's ends on its circle, the
+  axis's unit length and its place on it (`an_arc_the_body_draws_goes_with_the_point`,
+  `an_axis_the_body_makes_turns_with_the_point`).  A point's hidden place in space is no row of the
+  trace: it is where the point's own numbers put it.  A body whose only say is in a declaration, `k :=
+  arc(p, f, a)`, states no relation of the point and registers no use.
 - *Two points on one curve*: what the body makes is solved for from the nearest place followed, the
   point held still (`on`, `two_places_on_one_curve_draw_it_once`).
 
@@ -258,7 +275,7 @@ refused by the parser naming the distance and the set grown, #266: one spelling,
 set's body is held so (`sets::lowered`, at `Site::new`) and each use read so, and the
 elaborator's readers (`relations::shape`, `side_of_plane`, `face_term`, `ends_term`) take either spelling
 through `Written::side` (the bound on the signed distance from the surface, and its level). A tangency to a region is E040, once, in
-`expand_set_uses`; the derivative pass drops whatever `states_bound`. `boundable` adds `PointLine3` (a cylinder in space) and `Angle3` (a cone), the latter
+`expand_set_uses`; the derivative pass drops whatever `states_bound`. `boundable` adds `PointLine3` and `PointAxisDistance` (a cylinder in space, about a line or an axis: `RegionShape::Cylinder { about }`, `axis::a_cylinder_stands_about_an_axis`) and `Angle3` (a cone), the latter
 read straight off its cosine (`Constraint::reading`); an angle in a view is refused (signed: a
 half-plane), but a set's body never reads one (below). `Constraint::reading_range` (`magnitude()` without a `side:`, or `Angle3`'s half
 turn) keeps `Bound::aims` — the mirror, then two, four and eight times as far past the edge,
@@ -928,12 +945,47 @@ derivative rows found removable are `Diagnosis::expected`, out of `implied`/`ove
 painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
 (`Written::assemble`). `tests/plane_tangent.rs` is the gate.
 
+- **A curve on a bounded face** (#1394, [0.303]): `score in plate.body.far`, a drawn line, arc,
+  circle or spline and a face named bare.  The flattener reads it before the face's other uses
+  (`flatten/faces.rs`, `curve_on_face`): **stated**, it makes the rows that lay the curve in the
+  face's own carrier `{face}#surface`, beside the statement and worded as it was written
+  (`Worded::laid`) — a line's ends, a spline's control points (`keys::control`, a path the source
+  cannot write), a round's centre and its plane tangent there — and **claimed** it makes none.
+  Both record a `model::OnFace`.  A face that is not flat is E040 naming the claim.
+  **A row the drawing holds already is left out** (`program::laid`, `diagnose::surplus`): one whose
+  removal from the solved drawing costs no rank and leaves it holding, so a line drawn in the
+  face's plane, or in a view hung on it, is never said to be redundant; one that is no equation at
+  all (`constraints::drawn_off`: a point against the view it is drawn in) is dropped at nothing and
+  is E040 at a distance, saying it.  **Held off its face by the rest of the drawing**, a curve is
+  the one statement refused, E040 with how far (`Beside::broken`): where the drawing does not solve
+  with these rows it is solved without them and each is read there, so a wrong one says nothing of
+  the statements placing its plane or of a right one elsewhere.  **A set of faces** (#993) on one
+  surface is the face it holds (`curve_on_set`), its carrier made under the set's own name; on
+  several it is E040.  A face of a body a file gives has no carrier: a curve is claimed on it, by a
+  set, and stating one is E040.  `tests/line_on_face.rs` is the gate.
+
+- **A face's carrier is read by absolute names** (#1394): what its set's body says is walked in a
+  scope with no prefix, never closed (`faces::reading`), since the solid's own scope is a closed
+  component's wherever one makes it.  Every name the body reads — the edge, the plane, the hidden
+  axis, a revolution's `about` — is written absolute (`Walk::absolute`).  What is made *where the
+  solid is*, the hidden axis and a run's line, keeps the instance's prefixes too
+  (`faces::beside`).  **From outside a mirrored instance a face is its image** (#578): its carrier,
+  its plane and its axis are each made once more under `…#image` (`Walk::image_of`), over the images
+  of the edges, a cap's distance, a draft and a turn each the other way because a plane's image is
+  right-handed; what is not made so is E040 from outside: a curved side, and a turn about an axis
+  the instance did not make.  **A face given by
+  corners** has the straight runs it makes as sides, `close0` on, named in the elaborator's order
+  (`faces::runs`, to be kept with `close_gaps`); a run between two corners is the line `keys::run`
+  once a side reads it, one between a corner and an edge is E040.  `tests/line_on_face.rs` holds
+  each of them.
+
 - **A face of a solid is a set** (#162 F5, [0.66], [0.68]): `b0.near`, `b0.far`, a straight side
   `b0.ab` and `body.b0.near` name the face, and `.surface` its carrier — the one a drawn point or
   plane reads, made by the flattener from the solid's own text before the uses are expanded
   (`flatten/faces.rs`, `Walk::face_sets`; a face written in place too) under the hidden key
   `{face}#surface`, the asking operand rewritten to it (`surface_of`); a bare face from a drawn
-  use is E040 naming `.surface` (a region's point reads it, #183 above): a cap `{ p | p
+  point is E040 naming `.surface` (a region's point reads it, #183 above; a drawn curve, the bullet
+  above): a cap `{ p | p
   distance(D, along: n) f0#plane }` (`coincident` at 0), a side `{ p | p
   level(M) e.p1 }` over a hidden axis `M` square to the edge, parallel to the plane.  `f0#plane`
   is a name the source cannot write, bound by the elaborator to the plane the face's edges are
@@ -953,7 +1005,13 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `Walk::lean`) is a side's, its axis `M` not parallel to the plane but at `90deg ± θ` from its
   normal, `+` over ordinates above the face's plane; which way along the plane it leans is the
   material's side of the edge, where `M` starts out (`solid::material_side`). Either side of the
-  plane it is two planes, refused. **What a curve sweeps square to its plane, or a spline about an
+  plane it is two planes, refused. **A prism's side over a circle or an arc** (#162, [0.317],
+  `Walk::round_side`) is `{ p | p coincident(about: M) L }`, the cylinder a revolution's straight
+  edge sweeps: `M` a hidden axis through the centre along the face's normal, `L` a hidden line
+  parallel to it from the arc's start, or from a hidden point of the circle level with its centre.
+  No unknown of a use moves either, so the set is every use's, a plane touches it and a claim reads
+  it. All of it starts where it stands (`planes::round_sides`).  **What a spline sweeps square to
+  its plane, or about an
   axis** (#373, #737, [0.280], `Walk::along_curve`) is read at a place of the use's own, a hidden
   point `C` on the curve and a line `L` from it along the direction swept: `p coincident L`, or
   turned, `p level(L) C` and `p coincident(about: ax) L`. So it too is one use's
@@ -969,7 +1027,9 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   a tangency would hold the station still and state a wrong row, so it is refused (`BodyShape::beside`),
   as is a claim, which cannot add the unknown.  **A cap** is `p coincident f#plane` over the station
   at that end, shared by every use, which a plane touches as it does a prism's.  Refused too: a
-  station the one solve cannot read (a law not affine in its number, a rate along it), said with what
+  station the one solve cannot read (a law not affine in its number, a rate along it that turns its
+  frame — one that cannot, `std.stations.On`'s over a straight guide, is dropped, its rows being the
+  station: `rated::rest_beside`, #367), said with what
   refused it, and a family over a chain, whose links' faces are its legs'.
   **A side is named as the solid names it** (`Walk::sides`, the counterpart of
   `program::solids::faces::build_face`): through a named chain or a face standing for its edges, a
@@ -984,7 +1044,8 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `a_plane_lies_on_the_end_of_a_turn`, `a_point_on_a_drafted_side_leans_with_it`,
   `a_drafted_side_that_is_no_one_plane_is_refused`,
   `a_point_on_what_a_spline_sweeps_stands_out_as_the_spline_does`,
-  `a_point_on_a_curved_side_is_on_the_curve_carried`, `what_a_curved_side_cannot_say_is_refused`,
+  `a_point_on_a_curved_side_is_on_the_curve_carried`, `a_plane_touches_a_prisms_round_side`,
+  `what_a_curved_side_cannot_say_is_refused`,
   `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
   v1.origin) b0.near.surface` (`at:` takes a path), written by `edit::sketch_on_face` seeded on the numeric twin
@@ -994,7 +1055,14 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   already the solution; with no click, half way round the turn and half way along the edge.  Only a
   flat one (a line square to the axis) has a plane lying on it for `face_plane` to find; a cone's
   tip is refused, no one plane touching it there.  The app offers it as Constrain to plane
-  (app.md).  A plane dropped from a plane states `P distance(d) v` and is sized as an
+  (app.md).  **On a prism's round side** (#162) it touches at the click, out of the material, a
+  hole's side facing its centre (`carrier::walled`).  **On an end or a leaning side** the plane lies
+  on the face, and is found lying there: an end of a partial turn is the profile's plane or it
+  turned as far as the solid goes, a drafted side leans off the normal into the material, a face
+  family's end is the plane its section stands in there (`family::cap`).  Refused, the cause said:
+  an end of a whole turn, a drafted side either side of the face's plane or over a round edge, a
+  prism's side over a spline and a family's wall.
+  A plane dropped from a plane states `P distance(d) v` and is sized as an
   extrusion is (`LiveExtent` kind `offset`, `workspace::offset_handle`/`offset_at`; previewed by
   the constraint's number and a solve, written once by `set_dimension`).  `tests/face_sets.rs`
   and `tests/edit_datums.rs` are the gates.

@@ -19,8 +19,19 @@ pub use endcap::{
     BoundaryIssue, CapAtlas, CapColumn, CapIssue, CapLabel, CapPart, ClosedRegion, CycleUse,
     NativeBoundary, NativeIssue, NativeShell, PeriodicBoundary, ShellGraph, TranslationCover,
 };
+#[path = "isolation/critical.rs"]
+mod critical;
 #[path = "isolation/inverse.rs"]
 mod inverse;
+#[path = "isolation/retrace.rs"]
+mod retrace;
+#[path = "isolation/return_contact.rs"]
+mod return_contact;
+#[path = "isolation/smooth.rs"]
+mod smooth;
+pub use critical::{
+    CriticalCover, CriticalEvent, CriticalKind, CriticalRegion, CriticalReport, CriticalStop,
+};
 
 type Span = [f64; 2];
 type Box3 = [Span; 3];
@@ -125,6 +136,19 @@ impl Pose {
     }
     fn velocity(&self, p: I3) -> I3 {
         add3(self.dc, matrix(self.dr, sub3(p, self.origin)))
+    }
+    fn contact_gradient(&self, p: &Source<2>, [aa, ab, bb]: [I3; 3]) -> I3 {
+        let [a, b] = p.d;
+        let n = cross3(a, b);
+        let nw = matrix(self.r, n);
+        let vel = self.velocity(p.at);
+        let partial = |q, dn| dot3(matrix(self.r, dn), vel) + dot3(nw, matrix(self.dr, q));
+        let acc = add3(self.ddc, matrix(self.ddr, sub3(p.at, self.origin)));
+        [
+            partial(a, add3(cross3(aa, b), cross3(a, ab))),
+            partial(b, add3(cross3(ab, b), cross3(a, bb))),
+            dot3(matrix(self.dr, n), vel) + dot3(nw, acc),
+        ]
     }
 }
 
@@ -327,13 +351,7 @@ impl Equations<'_, '_, '_> {
                     second(&env.tool.faces()[i].surface, x, &p)
                 }
                 .unwrap_or([[Iv::ANY; 3]; 3]);
-                let partial = |q, dn| dot3(matrix(m.r, dn), vel) + dot3(nw, matrix(m.dr, q));
-                let acc = add3(m.ddc, matrix(m.ddr, sub3(p.at, m.origin)));
-                j[2] = [
-                    partial(a, add3(cross3(aa, b), cross3(a, ab))),
-                    partial(b, add3(cross3(ab, b), cross3(a, bb))),
-                    dot3(matrix(m.dr, n), vel) + dot3(nw, acc),
-                ];
+                j[2] = m.contact_gradient(&p, [aa, ab, bb]);
             }
         }
         if self.cell.on_sheet {

@@ -42,6 +42,18 @@ impl Exact {
             indexed:self.indexed.map(|(o,a,n)| (m.point(o),m.vector(a),n)),swept:self.swept,held:self.held,
             emptied:self.emptied.clone()}
     }
+    /// The body where a placement by `m` (mm) puts it: `moved`, or, where `m` reflects, its image,
+    /// a B-rep of its own hand whose pattern, one sector's, is not kept; `name` its name.
+    fn placed(&self,m: &super::geom::Rigid,name: &str) -> Result<Exact,ExportRefusal> {
+        if !m.reflects() { return Ok(self.moved(m)) }
+        Ok(Exact {solid:imaged(&self.solid,m,name)?,pattern:None,indexed:None,swept:self.swept,held:self.held,
+            emptied:self.emptied.clone()})
+    }
+}
+
+/// Solid `name`, `solid` placed by `m`, moved or reflected (`Brep::placed`).
+fn imaged(solid: &Brep,m: &super::geom::Rigid,name: &str) -> Result<Brep,ExportRefusal> {
+    solid.placed(m).map_err(|e| ExportRefusal::at(Stage::Fuse,format!("`{name}`: {e}")))
 }
 
 /// **What a file of `body` is held to** (#699): the tolerance stated, and where none is, the
@@ -84,8 +96,9 @@ fn build(sk: &Sketch,body: usize,admitted: Option<&admission::Admission>,toleran
     if let Some((inner,pose)) = cad::placed_swept(sk,body).at(Stage::Blank)? {
         let m = super::sweep::sector::placed(pose,cad::millimetres(sk));
         let built = exact(sk,inner,admitted,tolerance,say)?;
-        (say.stage)(&format!("`{}` is `{}` moved",sk.solid_name(body),sk.solid_name(inner)));
-        return Ok(built.moved(&m))
+        let name = sk.solid_name(body);
+        (say.stage)(&format!("`{name}` is `{}` {}",sk.solid_name(inner),if m.reflects() { "reflected" } else { "moved" }));
+        return built.placed(&m,&name)
     }
     // a closed instance's swept body is its binding's representative's build placed (#566): built
     // once for the drawing and the tolerance, and moved where each copy stands, its faces renamed
@@ -448,18 +461,52 @@ pub fn step_accuracy(tolerance: Option<Tolerance>) -> (f64,super::step::Fit) {
 /// 2), and a file `step_check` passes that the reader refuses was a hole in the gate (#3DBenchy's,
 /// a pcurve leaping across a spline sheet's fold, refused at its second reading).
 pub fn step(exact: &Exact,name: &str,tolerance: Option<Tolerance>,say: &Say) -> Result<String,ExportRefusal> {
-    step_coloured(exact,name,None,tolerance,say)
+    step_marked(exact,&[],name,None,tolerance,say)
 }
 
-/// **`step`, in the colour the drawing states for the part** (#668): `colour` its sRGB components
-/// in 0..=1, read back from the file; with none the file states no colour, for one part has no
-/// other to be told from and a palette's would be a colour nobody chose.
-pub fn step_coloured(exact: &Exact,name: &str,colour: Option<[f64;3]>,tolerance: Option<Tolerance>,say: &Say) -> Result<String,ExportRefusal> {
+/// The marks of solid `i` as a STEP file has them (`on_face::marks`), in millimetres where the
+/// world has them.
+pub fn marks(sk: &Sketch,i: usize) -> Result<Vec<super::step::Mark>,ExportRefusal> {
+    Ok(crate::solid::on_face::marks(sk,i,cad::millimetres(sk)).at(Stage::Step)?.into_iter()
+        .map(|(name,curve,span)| super::step::Mark {name,curve,span}).collect())
+}
+
+/// **The marks no file of the solids `objects` carries, said** (#1394): each a curve stated to lie
+/// on a face of a solid one of them is built from — a stock cut into the part, a body placed — and
+/// that is not among them itself. The part has the face or what is left of it; the statement is of
+/// the other solid, so it is said, and to be written of the part's own face.
+pub fn unmarked(sk: &Sketch,objects: &[usize]) -> Vec<String> {
+    let mut pending = objects.to_vec();
+    let mut within: std::collections::BTreeMap<usize,usize> = Default::default();
+    let mut of = std::collections::BTreeMap::new();
+    for &i in objects { of.insert(i,i); }
+    while let Some(j) = pending.pop() {
+        for o in crate::solid::evaluation_operands(sk,j).unwrap_or_default() {
+            let o = o as usize;
+            if of.contains_key(&o) { continue }
+            of.insert(o,of[&j]);
+            within.insert(o,of[&j]);
+            pending.push(o);
+        }
+    }
+    sk.on_faces.iter().filter(|m| !m.claim).filter_map(|m| within.get(&(m.face.solid as usize)).map(|&i| {
+        let (solid,part) = (sk.solid_name(m.face.solid as usize),sk.solid_name(i));
+        format!("`{}` is not written: it lies on `{}`, and `{solid}` is what `{part}` is made of; state it on the face of `{part}`",m.name,m.face_said(sk))
+    })).collect()
+}
+
+/// `step`, with the curves `marks` carried beside the solid, checked in the file as it is, and **in
+/// the colour the drawing states for the part** (#668): `colour` its sRGB components in 0..=1, read
+/// back from the file; with none the file states no colour, for one part has no other to be told
+/// from and a palette's would be a colour nobody chose.
+pub fn step_marked(exact: &Exact,marks: &[super::step::Mark],name: &str,colour: Option<[f64;3]>,tolerance: Option<Tolerance>,say: &Say) -> Result<String,ExportRefusal> {
     let started = crate::clock::Instant::now();
     let (uncertainty,fit) = step_accuracy(tolerance);
-    let (text,stated,lumps) = super::step::write_coloured(&exact.solid,name,colour,uncertainty,fit).at(Stage::Step)?;
+    let (text,stated,lumps) = super::step::write_marked(&exact.solid,marks,name,colour,uncertainty,fit).at(Stage::Step)?;
     let verified = super::step_check::verify(&text,&super::step_check::Solid::of_lumps(&exact.solid,&lumps))
         .map_err(|e| ExportRefusal::at(Stage::Step,format!("the STEP file does not describe the solid: {e}")))?;
+    super::step_check::verify_marks(&text,&super::step_check::Marked::of(marks))
+        .map_err(|e| ExportRefusal::at(Stage::Step,format!("the STEP file does not describe the solid's marks: {e}")))?;
     let read = super::step_check::colours(&text).at(Stage::Step)?;
     if read.iter().map(|(_,c)| *c).collect::<Vec<_>>() != Vec::from_iter(colour) {
         return Err(ExportRefusal::at(Stage::Step,format!("the STEP file states the colours {read:?}, the part's is {colour:?}")))
@@ -526,14 +573,16 @@ pub fn prebuild(sk: &Sketch, i: usize) {
 /// (`Sketch::bound`), named for the first object it is — and used where each instance stands. A
 /// solid a closed instance made is written in its instance's frame (`Sketch::binding_pose`) and
 /// used placed by that frame; an object that is another solid carried by a motion (`x at(under: m) τ`,
-/// #1056) is that solid's part, used where the motion stands it; a mirrored one is its own part, its reflection in its solid and its
-/// placement proper; any other is written where it stands, and used at the root's axes. Each part
+/// #1056) is that solid's part, used where the motion stands it; a mirrored one is its own part, its
+/// reflection in its solid and its placement proper; any other is written where it stands, and used at
+/// the root's axes. A part has its objects' marks (`marks`), and objects of one part marked otherwise
+/// are parts apart. Each part
 /// built is given to `built`, as the world has it, and coloured `colour` of the first object it is
 /// built for (by its solid's index; the objects of one part are one colour). A refusal says which
 /// solid's build refused.
 pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Tolerance>,colour: &dyn Fn(usize) -> Option<[f64;3]>,
     say: &Say,built: &mut dyn FnMut(usize,&Exact)) -> Result<super::step::Assembly,(usize,ExportRefusal)> {
-    use super::step::{Assembly,Product,Usage};
+    use super::step::{Assembly,Mark,Product,Usage};
     use crate::space::{dot,norm};
     let mm = cad::millimetres(sk);
     // the frame a solid's instance stands in (millimetres), where it has one a placement can say:
@@ -558,7 +607,7 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
     };
     // what the source calls each solid, as a reader writes it (`p[0].body`, a ring's copy)
     let named = |i: usize| sk.solid_name(i);
-    let mut products = vec![Product {name:name.to_string(),solid:None,colour:None}];
+    let mut products = vec![Product {name:name.to_string(),solid:None,colour:None,marks:Vec::new()}];
     let mut uses = Vec::new();
     // the sub-assemblies first, each step of a name after the one it is in
     let mut groups: Vec<String> = Vec::new();
@@ -572,31 +621,65 @@ pub fn assembly(sk: &Sketch,objects: &[usize],name: &str,tolerance: Option<Toler
             let parent = group(&groups,&steps[..k-1].join("."));
             groups.push(path.clone());
             uses.push(Usage {parent,child:products.len(),name:path.clone(),placement:Frame::WORLD});
-            products.push(Product {name:path,solid:None,colour:None});
+            products.push(Product {name:path,solid:None,colour:None,marks:Vec::new()});
         }
     }
-    // then the parts, each built once, and each object a use of its part in its group
-    let mut parts: std::collections::BTreeMap<usize,usize> = Default::default();
+    // where each object uses its part: its instance's frame, or that of the solid it carries as the
+    // motion stands it; none where the part is written as it stands
+    let used = |k: usize| {
+        let (inner,moved) = &carried[k];
+        let stands = frame(*inner);
+        match moved { Some(m) => Some(stands.unwrap_or(Frame::WORLD).moved(m)),None => stands }
+    };
+    // each object's marks, where its part has them, and as a part's are compared: named from
+    // the instance (`score` for `p.score`), to a nanometre
+    let marked = |k: usize| -> Result<Vec<Mark>,(usize,ExportRefusal)> {
+        let i = objects[k];
+        let marks = marks(sk,i).map_err(|e| (i,e))?;
+        let Some(f) = used(k) else { return Ok(marks) };
+        let back = f.unplacing();
+        Ok(marks.into_iter().map(|m| Mark {curve:m.curve.moved(&back),..m}).collect())
+    };
+    let same = |a: &[Mark],i: usize,b: &[Mark],j: usize| {
+        let own = |m: &Mark,i: usize| {
+            let at = sk.solids[i].binding.as_ref().map_or_else(String::new,|b| crate::vocab::public_path(&b.at));
+            m.name.strip_prefix(&at).unwrap_or(&m.name).to_string()
+        };
+        let near = |a: &[f64],b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(a,b)| (a-b).abs() <= 1e-6);
+        let (x,y) = (super::step_check::Marked::of(a),super::step_check::Marked::of(b));
+        a.len() == b.len() && a.iter().zip(b).all(|(p,q)| own(p,i) == own(q,j) && near(&p.span,&q.span))
+            && x.iter().zip(&y).all(|(p,q)| p.trims.is_some() == q.trims.is_some() && near(&p.numbers,&q.numbers))
+    };
+    // then the parts, each built once, and each object a use of its part in its group: one binding's
+    // objects are one part where they are marked alike, and a part for each marking where not (its
+    // solid, the first object it is, and its product)
+    let mut parts: Vec<(usize,usize,usize)> = Vec::new();
     for (k,&i) in objects.iter().enumerate() {
         let source = source(k);
-        let part = match parts.get(&source) {
-            Some(&p) => p,
+        let marks = marked(k)?;
+        let alike = parts.iter().filter(|p| p.0 == source).find(|p| same(&products[p.2].marks,p.1,&marks,i)).map(|p| p.2);
+        let part = match alike {
+            Some(p) => p,
             None => {
-                let x = part(sk,source,tolerance,say).map_err(|e| (source,e))?;
-                built(source,&x);
-                // about its instance's frame where it has one, and named for the first object it
-                // is, which the file holds where the source may not
-                let solid = match frame(source) { Some(f) => x.solid.moved(&f.unplacing()),None => x.solid };
-                products.push(Product {name:named(i),solid:Some(solid),colour:colour(i)});
-                parts.insert(source,products.len()-1);
+                let made = parts.iter().find(|p| p.0 == source).and_then(|p| products[p.2].solid.clone());
+                let solid = match made {
+                    Some(solid) => solid,
+                    None => {
+                        let x = part(sk,source,tolerance,say).map_err(|e| (source,e))?;
+                        built(source,&x);
+                        // about its instance's frame where it has one, and named for the first
+                        // object it is, which the file holds where the source may not
+                        match frame(source) { Some(f) => x.solid.moved(&f.unplacing()),None => x.solid }
+                    }
+                };
+                products.push(Product {name:named(i),solid:Some(solid),colour:colour(i),marks});
+                parts.push((source,i,products.len()-1));
                 products.len()-1
             }
         };
         let name = named(i);
         let parent = name.rsplit_once('.').map_or(0,|(g,_)| group(&groups,g));
-        let (inner,moved) = &carried[k];
-        let stands = frame(*inner).unwrap_or(Frame::WORLD);
-        uses.push(Usage {parent,child:part,name,placement:moved.as_ref().map_or(stands,|m| stands.moved(m))});
+        uses.push(Usage {parent,child:part,name,placement:used(k).unwrap_or(Frame::WORLD)});
     }
     (say.stage)(&format!("the assembly: {} parts, {} sub-assemblies, {} objects placed",parts.len(),groups.len(),objects.len()));
     Ok(Assembly {products,uses})
@@ -1104,7 +1187,11 @@ impl Build {
             State::Cut(prepared,sheets,plan) => State::Finish(super::sweep::cut(sk,body,recipe,&prepared,&sheets,plan,say)?),
             State::Finish(cut) => {
                 let mut built = super::sweep::finish(cut,say)?;
-                if let Some(m) = &self.moved { built = built.moved(m); }
+                match &self.moved {
+                    Some(m) if m.reflects() => built = super::sweep::Built::Whole(imaged(&built.into_solid(),m,&sk.solid_name(self.asked))?),
+                    Some(m) => built = built.moved(m),
+                    None => {}
+                }
                 if !self.part { State::Mesh(built) } else {
                     let solid = built.into_solid();
                     if solid.faces().is_empty() { return Err(emptied(sk,body)) }
@@ -1120,7 +1207,7 @@ impl Build {
                 })?;
                 if let Some(why) = emptied { return Err(empty(&sk.solid_name(body),&why)) }
                 (say.stage)(&format!("`{}` combined from its swept material",sk.solid_name(body)));
-                let solid = match &self.moved { Some(m) => solid.moved(m),None => solid };
+                let solid = match &self.moved { Some(m) => imaged(&solid,m,&sk.solid_name(self.asked))?,None => solid };
                 if self.part { State::Built(solid) } else { State::Mesh(super::sweep::Built::Whole(solid)) }
             }
             State::Mesh(built) => State::Done(display(sk,&built,self.reads.clone())?),
@@ -1229,7 +1316,7 @@ fn supply_one(sk: &Sketch,i: usize) {
     if let Ok(Some((inner,pose))) = cad::placed_swept(sk,i) {
         if sk.is_swept(inner) { supply_one(sk,inner) }
         if let Some(x) = sk.supplied_exact_solid(inner) {
-            let brep = x.brep.moved(&super::sweep::sector::placed(pose,mm));
+            let Ok(brep) = x.brep.placed(&super::sweep::sector::placed(pose,mm)) else { return };
             sk.supply_exact_solid(i,crate::solid::Exact {brep,mm,origin:[0.;3],leading:x.leading.clone(),named:x.named.clone()});
             return
         }

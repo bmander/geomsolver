@@ -227,7 +227,7 @@ pub fn ordinate_word(kind: CKind, args: &[Arg]) -> &str {
 /// **The one table that turns a word and a pair of kinds into a constraint.**  It is the inverse
 /// of `CKind::operator`, and it is a table rather than a search because several kinds share a
 /// word and the operand kinds (and one selector) are what tell them apart: `coincident` is
-/// seventeen kinds, `distance` fifteen, `tangent` thirteen.
+/// seventeen kinds, `distance` sixteen, `tangent` thirteen.
 ///
 /// Operand order carries meaning, and that is a change worth seeing: `arc tangent line` is
 /// `TangentArcLine` and `line tangent circle` is `TangentLineCircle`.  Each named itself before
@@ -261,7 +261,7 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             (Point, Line) if sel("fraction").is_some() => CKind::LineFraction,
             // and round an arc, or along a curve (#109)
             (Point, Arc) if sel("fraction").is_some() => CKind::ArcFraction,
-            (Point, Spline | Curve) if sel("fraction").is_some() => CKind::CurvePlace,
+            (Point, Spline | Curve | Traced | Envelope | Meshing) if sel("fraction").is_some() => CKind::CurvePlace,
             // on the surface an edge makes turned about an axis (#373)
             (Point, Line) if sel("about").is_some() => CKind::PointOnTurnedLine,
             (Point, k) if round(k) && sel("about").is_some() => CKind::PointOnTurnedRound,
@@ -280,6 +280,8 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
             (Point, Plane) => CKind::PointOnPlane,
             (Line, Plane) => CKind::LineOnPlane,
             (Point, Axis) => CKind::PointOnAxis,
+            // two lines on one line (#904 B5), whichever way each runs
+            (Line, Line) => CKind::LineOnLine,
             // a line lying on an axis
             (Line, Axis) => CKind::LineOnAxis,
             // an axis lying in a plane
@@ -302,6 +304,8 @@ pub fn infix_op(word: &str, a: EntKind, b: EntKind, sel: &dyn Fn(&str) -> Option
                 Some(_) => CKind::Ordinate,
             },
             (Point, Line) => CKind::PointLineDistance,
+            // from an axis's line, in space whatever view the point is in
+            (Point, Axis) => CKind::PointAxisDistance,
             (Line, Line) => CKind::ParallelDistance,
             // two parallel planes apart: what a stack is written in
             (Plane, Plane) => CKind::PlaneDistance,

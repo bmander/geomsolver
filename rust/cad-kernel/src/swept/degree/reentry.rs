@@ -11,17 +11,14 @@ impl Envelope<'_> {
         mut net: Network,
         reach: f64,
     ) -> Network {
-        let free = (0..paths.len() * 2)
-            .map(|i| EndUse::at(i, 0))
-            .filter(|u| net.ends[u.arc][u.last as usize].is_none())
-            .collect::<Vec<_>>();
+        let free = net.open_ends();
         for &tip in &free {
             let a = end_seam(paths, tip);
-            if a.kind != SeamKind::Tangent || net.ends[tip.arc][tip.last as usize].is_some() {
+            if a.kind != SeamKind::Tangent || !net.is_open(tip) {
                 continue;
             }
             let mut candidates = free.iter().filter_map(|&u| {
-                if net.ends[u.arc][u.last as usize].is_some() {
+                if !net.is_open(u) {
                     return None;
                 }
                 let x = end_seam(paths, u);
@@ -239,13 +236,10 @@ impl Envelope<'_> {
     ) -> Network {
         let free = (0..paths.len() * 2)
             .flat_map(|i| [EndUse::at(i, 0), EndUse::at(i, 1)])
-            .filter(|u| {
-                net.ends[u.arc][u.last as usize].is_none()
-                    && paths[u.arc][0].kind == SeamKind::Crossing
-            })
+            .filter(|&u| net.is_open(u) && paths[u.arc][0].kind == SeamKind::Crossing)
             .collect::<Vec<_>>();
         for &tip in &free {
-            let loose = |u: EndUse| net.ends[u.arc][u.last as usize].is_none();
+            let loose = |u: EndUse| net.is_open(u);
             if !loose(tip) {
                 continue;
             }
@@ -312,15 +306,11 @@ impl Envelope<'_> {
             }
             let (first, second, joint, path) = choices.pop().unwrap();
             let id = paths.len();
-            let mut vertices = net.vertices.clone();
-            vertices.push((joint, vec![EndUse::at(2 * id, 0), first, second]));
-            vertices.push((fold, vec![tip, EndUse::at(2 * id + 1, 1)]));
-            paths.push(path);
-            if let Ok(next) = Network::assemble(paths, vertices) {
-                net = next
-            } else {
-                paths.pop();
-            }
+            let corners = [
+                (joint, vec![EndUse::at(2 * id, 0), first, second]),
+                (fold, vec![tip, EndUse::at(2 * id + 1, 1)]),
+            ];
+            net.graft(paths, corners, [path], []);
         }
         net
     }

@@ -1,6 +1,8 @@
 # Analytical solid sweeps from input to validated boundary
 
-**Current milestone** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 96.35% of the original 0.1 mm charts and 23.05% of the original 1 mm charts by area. Most of the remaining area has uncertain individual crossings or counts. Whole-model coverage and native Benchy construction are open.
+**Current milestone** — `swept::shell::sweep` builds the tumbling Benchy in the kernel, numerically validated, inside the time and size it was asked for ([last section](#i--the-tumbling-benchy-in-one-kernel-call)). By the terms below this is an answer with its own label, not one that is complete within contract: the certificates here cover part of the model.
+
+**Certified so far** — All 192 primary Benchy lines and 192 small squares now have selections or resolved arrangements and agree in both alternate views. The full arrangement or the exterior alone is certified on 96.35% of the original 0.1 mm charts and 23.05% of the original 1 mm charts by area. Most of the remaining area has uncertain individual crossings or counts. Whole-model coverage is open.
 
 ## What counts as done
 
@@ -24,7 +26,7 @@ Read down the rows for one case. Different algorithms may discharge the same obl
 | B | All possible boundary generators | [Contact degree](ContactDegree.md), [local burial](ContactTheta.md), [generator table](../src/swept/degree.rs) | Account for both caps, face contacts, sharp edges, knots, vertex paths, patch and motion breaks, including stationary intervals and one-sided limits |
 | C | Complete support search | [Isolation](SectionIsolation.md), [interval index](../src/swept/degree/isolation.rs), [strip graph](../src/swept/degree/isolation/atlas.rs), [regular recovery](SupportRecovery.lean), [families across origin tiles](SupportFamily.lean) and [smooth edge knots](SmoothKnot.lean) on test regions | Every initial domain covered by exclusions, regular branches or bounded event regions. Include isolated loops, repeated visits and all chart transitions |
 | D | Active oriented visits | [Numerical clipping](../src/swept/degree/trim.rs), [interval clipping and orientation](../src/swept/degree/isolation/selection.rs), [inverse trim bounds](InverseTrim.lean), [implicit trace filters](TraceFilter.lean), [closed edge identity](TraceBranch.lean), [one-sided edge flow](SpanFlow.lean), [zero-weight support](ActiveSupport.lean), [contact orientation](ContactOrientation.lean) | Each branch has a source membership, time range, flow sign and unique owner over the entire cell. Split on changes. A failed numerical hit leaves an obligation open |
-| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [singular tests](../src/swept/degree/isolation/singular.rs), [regular fold pairs](FoldPair.lean), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
+| E | Arrangement with incidence | [Continuation](Continuation.lean), [depth difference](DepthGap.lean), [critical times](CriticalTime.md), [critical event isolation](CriticalIsolation.md), [angular trace derivatives](TraceDerivatives.md), [singular tests](../src/swept/degree/isolation/singular.rs), [regular fold pairs](FoldPair.lean), [regular exchanges](DepthExchange.lean), [cap transitions](CapTransition.lean) and [moving vertices](VertexTransition.lean) | Partition at every branch change, depth equality and event. Record the incident open regions on every arc and the cyclic sectors at every junction |
 | F | Global selection | [Trace visibility](TraceVisibility.md), procedural sections, [cell transport and sorted scan](SectionCell.lean), [view transfer](ViewTransfer.lean), [signed coverage bounds](CoverageBounds.lean), [posed interior intervals](PoseFill.lean), [outward normal segment](WallVisibility.lean), [endpoint minima](CapVisibility.lean) | Complete ordered groups, consistent coverage from exterior, agreement on overlaps. Retain each zero-to-positive or positive-to-zero boundary once |
 | G | Boundary topology | [Trim closure](TrimClosure.lean), [trace network](../src/swept/degree/network.rs), [cycle transport](ExchangeCycle.lean), [exchange endpoint links](SectionIsolation.md#a-regular-exchange-between-adjacent-visits), [periodic cap cycles](CapCycle.lean), [wall incidence](SectionIsolation.md#coverage-and-shared-boundary-uses) and [periodic shell graph](../src/swept/degree/isolation/shells.rs) | Selected regions induce oriented loops, holes and shells by shared identity. Check opposite edge uses, circular vertex links, nesting, orientation and absence of unintended intersections |
 | H | Native geometry and validation | [Native periodic construction](SectionIsolation.md#native-geometry-from-closed-cycles), [error reductions](NativeSweep.lean), [vertex links](../src/swept/degree/links.rs) and kernel checks | Bound error on faces, 3D edges and both parameter curves. Check the realized solid against the selected cells in both directions, including cavities and small components |
@@ -1513,8 +1515,99 @@ Internal tests also exercise the unavailable precision, subspan,
 nonmonotone and small-rotation cases. See the preceding sections for
 the independent native checks and the numerical Benchy diagnostics.
 
-The research effort on a general sweep is paused. The 257-face boat
+The certified route to a general sweep is paused. The 257-face boat
 does not meet the automatic trial's hypotheses. The section experiments
 supply no fallback solid, implicit reconstruction, export or timing
 claim for it. The whole-model C–I obligations for that family remain
 open.
+
+## I · The tumbling Benchy in one kernel call
+
+[`swept::shell::sweep`](../src/swept/shell.rs) takes a source, a motion
+and what the source's edges may be off its faces, and gives the boundary
+as one B-rep. It is not in the default dispatch.
+
+1. **Trims** — [`degree::tracing`](../src/swept/degree/tracing.rs) finds
+   where every sheet starts and stops, each station solved on the source
+   and its motion. Traces start on a grid of section lines and where a
+   contact leaves its face, which is found on the source's own edges
+   ([ContactLeaves.lean](ContactLeaves.lean)). A wire left open is an
+   error.
+2. **Regions** — the wires of one generator become regions with holes,
+   cut where a contact folds or closes on itself.
+3. **Sheets** — a region is divided until a projection holds it as a
+   graph, then fitted once as a cubic tensor spline to 0.3 µm.
+4. **Shell** — a stretch of trim is one spline in space and one on each
+   of its two faces. Edges are shared from the start, so nothing is sewn
+   by distance and no face is cut by another.
+
+The rules are in [ShellFit.lean](ShellFit.lean) and the
+[README](README.md#from-trims-to-a-shell). Measured on four cores through
+the bench's own harness, which starts from the runner and stops at the
+STEP written:
+
+| | Asked | Got |
+|---|---:|---:|
+| Whole run, boat and STEP included | 120 s | 86 to 101 s |
+| STEP | 100 MB | 34.3 MB |
+| Stated uncertainty | 1 µm | 1 µm |
+
+That is four runs of one build on one machine, whose speed drifts. The boat
+takes some 20 s of it, and the trims about three times as long as the
+sheets. The bench has to be run with `--timeout 120`, as its own limit is 60 s. The
+result is one solid of 1,836 faces, 5,230 edges and six shells, with every
+edge used once each way.
+
+**What closing does not show.** An envelope that closes can still have
+left something out. The first one that closed ran flat over the lettering
+of the stern, whose strokes left ridges up to 5 µm deep between two lines
+of the grid. Every edge was used once each way and the solid was valid.
+A check that uses none of this program found it: carry points of the
+boundary back through the motion and measure how far outside the boat they
+stay ([`swept_check`](../examples/swept_check.rs)). Now the ridges are
+there, and the worst sample of that face is off by 0.017 µm.
+
+Nor does a face that reads well once. Each net was run on past its trims, by
+up to 0.05 mm, so that they lie inside its domain. Where a sheet folds at a
+trim, that strip ran back over itself half a micrometre from the edge, and a
+reader looking for the edge's place on the sheet could find it there. On one
+face the bench's own measurer did, in 4 of 5 copies of the file that differ
+in the last digit. A sheet that folds at an end is now run on by 0.1 µm there
+(`widen::folds`), and ten such copies all read.
+
+**What closing hung on.** For a long time a change in the last digit of the
+boat could open the trims, and `main`'s rebuilt boat did. The contact solve
+asked for a normal speed under 3.8e-11 mm, where the speeds it is the
+difference of are 200 mm and round to 1e-10. A solve that had converged drew
+its last digits again until they fell under, or gave up after 16 steps, and a
+short hidden stretch was then left in. Now such a speed counts as none once
+the step it still asks for is within the spatial tolerance
+(`Envelope::at_rest`). On that boat the first pass leaves 6 open ends instead
+of 16. Division hung on something like it: it judged where to part a region
+by 160 of its stations, and missed a corner where the sheet turns over within
+twenty of 2,700. The sample now takes in the worst of all of them until none
+is worse (`chart::margin`).
+
+A closed shell can also have faces no one can use. Each edge was used once
+each way while at eleven places a loop crossed itself by more than its
+edges' tolerance, by 2.9 µm at the widest. The kernel's mesher and its STEP
+reader refuse such a face. The check reads every loop in the chart of its
+face, and now finds no such place.
+
+**What is not shown.** A contact is looked for at 192 cells of time, on a
+grid of sections and at stations 0.1 mm apart along each edge, so a
+component smaller than those could be missed. The misses of a fit are
+measured at samples.
+
+**What does not work.** The boat closes at this rounding of its motion.
+Two other ways of computing the same pose and the same acceleration, equal
+to 13 digits, left 16 and 23 ends open after the first pass where this one
+leaves 7, at other corners a few micrometres across, and the retries that
+close the 7 did not close those. The arithmetic is the same on every
+machine, so the result is too, but nothing here shows that a nearby motion
+closes. The four variations of the motion in
+`check_benchy_variations.py` (brep-bench 6aa39812) leave wires open and are refused, and so were
+17 of 60 random bars under random tumbles. The other 43 closed and meshed.
+Where both contacts of an edge show on both sides of its pinch, the four
+ends should share one vertex and do not yet: a cube of side 16 tumbled over
+a short path is closed with a face whose loop crosses itself.

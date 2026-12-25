@@ -312,10 +312,73 @@ fn walk(file: &File,breps: &[&Entity],solid: &Solid,whole: bool,lap: &dyn Fn(&st
     Ok(Walked {faces:faces.len(),edges:uses.into_keys().collect(),vertices,splines})
 }
 
+/// A mark as its file must say it (`crate::step::Mark`): its name, its curve's numbers
+/// (`curve_numbers`) and, where it is no whole conic, the parameters it is trimmed at.
+#[derive(Clone,Debug)]
+pub struct Marked { pub name: String,pub numbers: Vec<f64>,pub trims: Option<[f64;2]> }
+
+impl Marked {
+    /// What a file of the marks `marks` must say of each.
+    pub fn of(marks: &[crate::step::Mark]) -> Vec<Marked> {
+        marks.iter().map(|m| Marked {name:m.name.clone(),numbers:curve_numbers(&m.curve),trims:(!m.whole()).then_some(m.span)}).collect()
+    }
+}
+
+/// Verify the marks of a file of one solid (`crate::step::write_marked`): `marks`, and no other.
+pub fn verify_marks(text: &str,marks: &[Marked]) -> Result<(),KernelError> {
+    let file = read(text,&|_| {})?;
+    let reps = file.all("ADVANCED_BREP_SHAPE_REPRESENTATION");
+    let [rep] = reps[..] else { return Err(KernelError::failed(format!("the file has {} solid representations, not one",reps.len()))) };
+    marks_of(&file,rep.id,marks,"the part")?;
+    let sets = file.count("GEOMETRIC_CURVE_SET");
+    if sets != !marks.is_empty() as usize { return Err(KernelError::failed(format!("the file has {sets} sets of curves for {} marks",marks.len()))) }
+    Ok(())
+}
+
+/// The marks of the part represented by `rep` are `marks`, in order: the one set of curves of the
+/// one wireframe representation related to it, in its context.
+fn marks_of(file: &File,rep: u32,marks: &[Marked],what: &str) -> Result<(),KernelError> {
+    let refused = |m: String| Err(KernelError::failed(format!("{what}: {m}")));
+    let related: Vec<u32> = file.all("SHAPE_REPRESENTATION_RELATIONSHIP").iter().filter_map(|e| {
+        let (_,v) = e.simple()?;
+        (v.get(2)?.reference() == Some(rep)).then(|| v.get(3)?.reference())?
+    }).collect();
+    if related.len() != !marks.is_empty() as usize { return refused(format!("{} wireframes are related to its shape, for {} marks",related.len(),marks.len())) }
+    let Some(&wire) = related.first() else { return Ok(()) };
+    let (_,w) = file.of(Some(wire),&["GEOMETRICALLY_BOUNDED_WIREFRAME_SHAPE_REPRESENTATION"],what)?;
+    let context = |r: u32| file.get(r).simple().and_then(|(_,v)| v.get(2)).and_then(Value::reference);
+    if context(wire) != context(rep) { return refused("its marks are not in its shape's context".into()) }
+    let sets: Vec<u32> = w.get(1).and_then(Value::list).unwrap_or(&[]).iter().filter_map(Value::reference)
+        .filter(|&r| file.get(r).is("GEOMETRIC_CURVE_SET")).collect();
+    let [set] = sets[..] else { return refused(format!("its wireframe has {} sets of curves",sets.len())) };
+    let (_,s) = file.of(Some(set),&["GEOMETRIC_CURVE_SET"],what)?;
+    let curves: Vec<u32> = s.get(1).and_then(Value::list).unwrap_or(&[]).iter().filter_map(Value::reference).collect();
+    if curves.len() != marks.len() { return refused(format!("the file has {} marks of its {}",curves.len(),marks.len())) }
+    let get = |r: u32| file.get(r);
+    for (&r,m) in curves.iter().zip(marks) {
+        let mut on = r;
+        let mut trims = None;
+        let named = file.get(r).simple().and_then(|(_,v)| v.first()).and_then(Value::text);
+        if let Some(("TRIMMED_CURVE",v)) = file.get(r).simple() {
+            let trim = |k: usize| v.get(k).and_then(Value::list).and_then(|l| l.first()).and_then(Value::measure);
+            let (Some(a),Some(b),Some(true),Some(c)) = (trim(2),trim(3),v.get(4).and_then(Value::logical),v.get(1).and_then(Value::reference)) else {
+                return refused(format!("the mark `{}` is trimmed by no two parameters",m.name))
+            };
+            (on,trims) = (c,Some([a,b]));
+        }
+        if named != Some(m.name.replace('\'',"''").as_str()) { return refused(format!("the mark `{}` is named {named:?}",m.name)) }
+        let numbers = swept_curve(&get,Some(on))?;
+        let same = |a: &[f64],b: &[f64]| a.len() == b.len() && a.iter().zip(b).all(|(&a,&b)| near(a,b));
+        let trimmed = match (trims,m.trims) { (None,None) => true,(Some(a),Some(b)) => same(&a,&b),_ => false };
+        if !(same(&numbers,&m.numbers) && trimmed) { return refused(format!("the mark `{}` is written as another curve",m.name)) }
+    }
+    Ok(())
+}
+
 /// The product structure an assembly's STEP file must say (`crate::step::write_assembly`):
 /// each product's name and, for a part, the solid it is and its colour if it has one (sRGB in
-/// 0..=1); and each use of a product in an assembly.
-pub struct Structure { pub products: Vec<(String,Option<Solid>,Option<[f64;3]>)>,pub uses: Vec<Use> }
+/// 0..=1); each use of a product in an assembly; and each product's marks.
+pub struct Structure { pub products: Vec<(String,Option<Solid>,Option<[f64;3]>)>,pub uses: Vec<Use>,pub marks: Vec<Vec<Marked>> }
 
 /// A use of product `child` in product `parent`, its axes standing at `placement` among the
 /// parent's: its origin, its z and its x.
@@ -326,6 +389,7 @@ impl Structure {
     pub fn of(a: &crate::step::Assembly) -> Structure {
         Structure {
             products: a.products.iter().map(|p| (p.name.clone(),p.solid.as_ref().map(Solid::of),p.colour)).collect(),
+            marks: a.products.iter().map(|p| Marked::of(&p.marks)).collect(),
             uses: a.uses.iter().map(|u| {
                 let f = &u.placement;
                 Use {parent:u.parent,child:u.child,placement:[f.o[0],f.o[1],f.o[2],f.z[0],f.z[1],f.z[2],f.x[0],f.x[1],f.x[2]]}
@@ -368,6 +432,7 @@ pub fn verify_assembly(text: &str,s: &Structure) -> Result<Verified,KernelError>
         items[k] = values.get(1).and_then(Value::list).ok_or_else(|| KernelError::failed(format!("{what}: a representation without items")))?
             .iter().filter_map(Value::reference).collect();
         (defined[k],reps[k],contexts[k]) = (definition,rep,values.get(2).and_then(Value::reference));
+        marks_of(&file,rep,s.marks.get(k).map_or(&[][..],|m| &m[..]),&what)?;
         let Some(solid) = solid else { continue };
         let breps: Vec<&Entity> = items[k].iter().map(|&r| file.get(r)).filter(|e| is_solid(e)).collect();
         if breps.len() != solid.solids { return Err(KernelError::failed(format!("{what}: its representation has {} solids, the part {}",breps.len(),solid.solids))) }
@@ -389,6 +454,8 @@ pub fn verify_assembly(text: &str,s: &Structure) -> Result<Verified,KernelError>
     if vertex_uses != vertices.len() || vertices.len() != file.count("VERTEX_POINT") {
         return Err(KernelError::failed(format!("the file has {} vertices, its parts {vertex_uses} ({} apart)",file.count("VERTEX_POINT"),vertices.len())))
     }
+    let (sets,marked) = (file.count("GEOMETRIC_CURVE_SET"),s.marks.iter().filter(|m| !m.is_empty()).count());
+    if sets != marked { return Err(KernelError::failed(format!("the file has {sets} sets of curves, its parts {marked} marked"))) }
     // the uses
     let occurrences = file.all("NEXT_ASSEMBLY_USAGE_OCCURRENCE");
     if occurrences.len() != s.uses.len() { return Err(KernelError::failed(format!("the file has {} uses of a product, the assembly {}",occurrences.len(),s.uses.len()))) }

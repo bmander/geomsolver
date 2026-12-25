@@ -20,7 +20,7 @@ use crate::tolerant::Tol;
 mod overrun;
 mod past;
 mod smooth;
-pub use smooth::{rolls_cut,rolls_on};
+pub use smooth::{rolls_cut,rolls_on,rolls_over};
 pub(crate) use smooth::{roll_whole,whole_key};
 
 const TAU: f64 = std::f64::consts::TAU;
@@ -327,6 +327,16 @@ fn arc_poles(c: V,e: [V;2],r: f64,halves: bool) -> Option<Vec<(V,f64)>> {
 /// off where 3.2e-8 was asked.
 pub(super) fn canal_fitted(ball: &dyn Fn(f64) -> (V,[V;2],f64),tol: f64,size: f64,breaks: &[f64]) -> Option<Canal> {
     let tol = CANAL_FIT*tol.min(tolerance(size));
+    // **each section's ball read once** (its foot on two offsets, or on a lip): the net's miss asks
+    // it five times across, each refinement again of the stretches it keeps, and the spine at the
+    // net's own sites
+    let read: std::cell::RefCell<std::collections::BTreeMap<u64,(V,[V;2],f64)>> = Default::default();
+    let ball = |u: f64| {
+        if let Some(&b) = read.borrow().get(&u.to_bits()) { return b }
+        let b = ball(u);
+        read.borrow_mut().insert(u.to_bits(),b);
+        b
+    };
     let mut ends: Vec<f64> = breaks.iter().copied().filter(|&b| b > 1e-9 && b < 1.-1e-9).collect();
     ends.sort_by(f64::total_cmp);
     ends.dedup_by(|a,b| *a-*b <= 1e-9);
@@ -505,7 +515,12 @@ const TURNED: f64 = 10.*std::f64::consts::PI/180.;
 /// touches all three faces. Any other run is `roll_across`'s.
 fn turning(b: &Brep,at: V,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     let pivots = Pivots::default();
-    let first = roll_part(b,at,r,tol,&[],false,Some(&pivots))?;
+    // (a crease closing on one face, its ball running off it across a seam the crease does not cross:
+    // what the run's own construction refuses for want of the face is walked over the faces there, #948)
+    let first = match roll_part(b,at,r,tol,&[],false,Some(&pivots)) {
+        Err(why) if !why.about.is_empty() => return smooth::round_ring(b,at,r,tol).and_then(Result::ok).ok_or(why),
+        first => first?,
+    };
     if first.trims.is_empty() { return Ok(first) }
     let m = meeting(b,at,tol)?;
     // each run: what it rolled and its two sides, by their faces
