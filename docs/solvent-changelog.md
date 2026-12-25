@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.358] A plane touches the side of a loft** (#1576). `v1 tangent(at: v1.origin)
+boundary(body.sec.bc.side)`, beside `v1.origin in boundary(body.sec.bc.side)`, holds `v1` to what the
+edge `bc` of a face family's section sweeps, a line, a circle or an arc: it was E040, a point alone
+being read there. The point the plane touches at is said to be on the side, in either order, or it is
+E040. A family along a spline or a helix is refused by name (E061) for now. In the workspace, Constrain to plane takes a loft's walls too.
+
 **[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
 (#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
 holds `v` to the side a spline `s` of a prism's face sweeps, or to what `s` sweeps about an axis:

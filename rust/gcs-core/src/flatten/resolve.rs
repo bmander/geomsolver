@@ -1995,7 +1995,9 @@ impl<'a> Walk<'a> {
             // a curve of a drawn instance's point: the point's name is absolute now, and the
             // instance it belongs to is the innermost one whose component has the formal
             if let StmtKind::Decl(Decl { curve: Some(c), .. }) = &mut st.kind {
-                if let (CurveTarget::Drawn(r), true) = (&c.target, clean) {
+                // (a face family's side is named by what made it, `Walk::swept_side`)
+                let named = c.of.is_some();
+                if let (CurveTarget::Drawn(r), true) = (&c.target, clean && !named) {
                     let abs = ref_text(r);
                     let running = self.parameter(&c.swept.text, &sc).map(|p| p.name.clone());
                     match self.owner_of(&abs, &c.swept.text) {

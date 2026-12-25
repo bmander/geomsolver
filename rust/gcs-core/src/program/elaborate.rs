@@ -855,8 +855,11 @@ fn stations_beside(cx: &mut Elab<'_>, stations: &[crate::flatten::StationBeside]
         let overs: BTreeSet<String> = cx.sk.rates.iter()
             .filter(|r| r.over.starts_with(&own)).map(|r| r.over.clone()).collect();
         for over in overs {
-            if let Err(rate) = crate::solid::rated::rest_beside(&mut cx.sk, &over, &made,
-                                                                &beside) {
+            let rests = match s.home {
+                true => crate::solid::rated::rests_beside(&cx.sk, &over, &made, &beside),
+                false => crate::solid::rated::rest_beside(&mut cx.sk, &over, &made, &beside),
+            };
+            if let Err(rate) = rests {
                 cx.diags.push(Diag::new(Code::E040, s.span, None, crate::flatten::not_beside(
                     &s.face, &format!("`{}`: its frame turns along its path, and how far it \
                                        has turned is integrated from where the family stands",
@@ -948,8 +951,13 @@ fn held_to_followed(cx: &mut Elab<'_>, flat: &Flat<'_>, on_followed: &[usize]) {
         if let Some((e, m)) = refused {
             let name = cx.map.name_of(e).cloned().unwrap_or_else(|| entity_name(e));
             let over = &cx.sk.curve_defs[cx.sk.curves[e.i()].def as usize].param;
-            let message = format!("{name} is traced as `{over}` runs, and the solve cannot hold to \
-                                   it: {m}");
+            let side = cx.res.of.iter().filter(|(_, x)| **x == e)
+                .find_map(|(k, _)| crate::flatten::swept_edge(k));
+            let message = match side {
+                Some(edge) => format!("no plane touches what `{edge}` sweeps yet: {m}"),
+                None => format!("{name} is traced as `{over}` runs, and the solve cannot hold to \
+                                 it: {m}"),
+            };
             cx.diags.push(Diag::on(Code::E061, st, message));
             continue;
         }

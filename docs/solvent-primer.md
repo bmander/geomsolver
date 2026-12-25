@@ -3097,7 +3097,7 @@ Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everyth
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
 or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
 On a face a revolution sweeps the plane touches it where you clicked. The cut ends of a partial turn,
-a loft's ends and a drafted side are held the same way.
+a loft's ends and walls and a drafted side are held the same way.
 
 A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
 same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
@@ -3120,7 +3120,16 @@ v1 tangent(at: v1.origin) boundary(body.end.side)
 
 `q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
 the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
-two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
+two walls is on the edge between them. A plane touches a wall at a point said to be on it, by the same
+two statements, in either order (0.358):
+
+```sv
+v1.origin in boundary(body.sec.bc.side)
+v1 tangent(at: v1.origin) boundary(body.sec.bc.side)
+```
+
+This is read along a guide that is a line or an arc (`std.stations.On` along a line, `OnArc`). Along
+a spline or a helix a point goes on a wall and a plane does not yet: it is refused by name.
 
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a

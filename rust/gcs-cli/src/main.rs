@@ -1254,7 +1254,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("  {}", gcs_core::report::meshing_text(&sk, i));
             }
             // each body traced in space, and whether it is regular over its domain (#326)
-            let owned = sk.carried_owned();
+            let owned = sk.undrawn();
             for i in (0..sk.traced.len()).filter(|&i| {
                 !owned.contains(&gcs_core::model::EntRef::new(gcs_core::model::EntKind::Traced, i))
             }) {

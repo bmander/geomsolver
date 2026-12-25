@@ -4,6 +4,7 @@
 //! it at its own origin — sketching on a face.  The carrier follows the extents and the profile
 //! wherever they move.
 use gcs_core::diagnose::{diagnose, DiagnoseOptions};
+use gcs_core::model::{EntKind, EntRef};
 use gcs_core::program::Elaborated;
 use gcs_core::solve::{solve, SolveOpts};
 use gcs_core::space::{cross, distance, dot};
@@ -661,15 +662,119 @@ fn a_plane_lies_on_a_lofts_cap() {
     assert!((at(&e, "v1.origin")[1] - 40.0).abs() < 1e-9 && at(&e, "q")[1].abs() < 1e-9);
 }
 
-/// What a loft's side cannot say yet it says at the use: nothing is read along the family at a
-/// point (a tangency), a claim cannot find the station, a name the section has no
+/// `v1` lying on `side`, begun at `at`, as two statements of the document.
+fn touching(side: &str, at: &str) -> String {
+    format!("v1 := plane hint(origin: ({at}))\nv1.origin in boundary({side}.side)\n\
+             v1 tangent(at: v1.origin) boundary({side}.side)\n")
+}
+
+/// Plane `name`'s origin and its normal, turned to face `out`.
+fn plane_at(e: &Elaborated, name: &str, out: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let b = e.sketch.basis(e.map.ent_named(name).expect("drawn").i());
+    let n = b.normal();
+    let s = if n[0] * out[0] + n[1] * out[1] + n[2] * out[2] < 0.0 { -1.0 } else { 1.0 };
+    (b.o, n.map(|x| s * x))
+}
+
+fn near(a: [f64; 3], b: [f64; 3], what: &str) {
+    assert!(a.iter().zip(&b).all(|(x, y)| (x - y).abs() < 1e-7), "{what}: {a:?}, not {b:?}");
+}
+
+/// The closed form's unit normal of a wall leaning `lean` inward for each unit along the guide,
+/// facing out along `out`, square to the guide's +y.
+fn leaning(out: [f64; 3], lean: f64) -> [f64; 3] {
+    let l = (1.0 + lean * lean).sqrt();
+    [out[0] / l, lean / l, out[2] / l]
+}
+
+/// **A plane touches a loft's side** (#1576), at a point said to be on it, in either order: the
+/// reducer's `bc` is the plane `|x| = 12 − 0.15y`, its hole's 2 within it.  Two freedoms are the
+/// point's and two the plane's, its turn on the side and its lean out of square; a second plane on
+/// the side has as many of its own, and nothing the side is read as is drawn.
+#[test]
+fn a_plane_touches_a_lofts_side() {
+    let plain = crate::common::dof(&mut beside(REDUCER, "").sketch);
+    for (side, inset) in [("body.sec.bc", 0.0), ("body.sec.inner.loop.bc", 2.0)] {
+        let stated = touching(side, "-8mm, 15mm, 3mm");
+        let [decl, on, touch] = [0, 1, 2].map(|i| stated.lines().nth(i).unwrap());
+        for order in [[decl, on, touch], [decl, touch, on]] {
+            let e = beside(REDUCER, &order.join("\n"));
+            let (o, n) = plane_at(&e, "v1", [-1.0, 0.0, 0.0]);
+            near([o[0].abs(), 0.0, 0.0], [12.0 - inset - 0.15 * o[1], 0.0, 0.0], side);
+            near(n, leaning([o[0].signum(), 0.0, 0.0], 0.15), side);
+            assert_eq!(crate::common::dof(&mut e.sketch.clone()) - plain, 4, "{side}");
+        }
+    }
+    let two = format!("{}v2 := plane hint(origin: (-9mm, 5mm, 0mm))\n\
+        v2.origin in boundary(body.sec.bc.side)\n\
+        v2 tangent(at: v2.origin) boundary(body.sec.bc.side)\n\
+        q := point hint((-9mm, 30mm, 2mm))\nq in boundary(body.sec.bc.side)\n",
+        touching("body.sec.bc", "-8mm, 15mm, 3mm"));
+    let e = beside(REDUCER, &two);
+    for v in ["v1", "v2"] {
+        let (o, n) = plane_at(&e, v, [-1.0, 0.0, 0.0]);
+        near(n, leaning([o[0].signum(), 0.0, 0.0], 0.15), v);
+    }
+    assert_eq!(crate::common::dof(&mut e.sketch.clone()) - plain, 10);
+    // the surface, the point it is traced by and the station are the solve's alone
+    let undrawn = e.sketch.undrawn();
+    assert!((0..e.sketch.traced.len()).all(|i| undrawn.contains(&EntRef::new(EntKind::Traced, i))));
+    assert_eq!(e.sketch.traced.len(), 1, "one surface a side");
+}
+
+/// **A side over a circle or an arc**: a cone's, whose circle the section draws whole, from every
+/// quarter of it, and a bend's wall over a straight edge, the cylinder about the bend's axis.
+#[test]
+fn a_plane_touches_a_round_side_of_a_loft() {
+    let cone = "unit mm\nuse std\nuse std.stations\n\
+        component Cone(g: line, up: axis, a: Length, b: Length, s: Scalar) {\n  \
+        st := std.stations.On(g, up: up, s: s)\n  in st.n {\n    \
+        w := circle(center: st.n.origin)\n    radius(a + (b - a) * s) w\n  }\n  f := face(w)\n}\n\
+        in std.top {\n  o := point\n  fix((0mm, 0mm)) o\n  e := point\n  fix((0mm, 40mm)) e\n  \
+        guide := line(o, e)\n}\nparam s: Scalar over (0, 1)\n\
+        body := solid({ p | some s: p in Cone(guide, std.z, a: 12mm, b: 6mm).f at s })\n";
+    for (x, z) in [(8.0, 3.0), (-3.0, 8.0), (-8.0, -3.0), (3.0, -8.0)] {
+        let e = beside(cone, &touching("body.w", &format!("{x}mm, 15mm, {z}mm")));
+        let o = at(&e, "v1.origin");
+        let r = o[0].hypot(o[2]);
+        assert!((r - (12.0 - 0.15 * o[1])).abs() < 1e-7, "{o:?}");
+        assert!(o[0] * x + o[2] * z > 0.8 * r * f64::hypot(x, z), "the quarter begun in: {o:?}");
+        let out = [o[0] / r, 0.0, o[2] / r];
+        near(plane_at(&e, "v1", out).1, leaning(out, 0.15), "the cone");
+    }
+    let e = beside(ELBOW, &touching("body.sec.bc", "20mm, 12mm, 2mm"));
+    let (o, c) = (at(&e, "v1.origin"), at(&e, "turn_center"));
+    let out = [o[0] - c[0], o[1] - c[1], 0.0];
+    let l = out[0].hypot(out[1]);
+    near(plane_at(&e, "v1", out).1, out.map(|x| x / l), "the bend");
+}
+
+/// **The plane stays on the side as the drawing changes**: a point of it held 10 along the guide,
+/// the inlet, the outlet and the length edited, it leans as the side then does.
+#[test]
+fn a_plane_on_a_lofts_side_follows_the_drawing() {
+    for (inlet, outlet, length) in [(24.0, 12.0, 40.0), (30.0, 12.0, 40.0), (10.0, 24.0, 25.0)] {
+        let src = REDUCER.replace("inlet: 24mm, outlet: 12mm",
+                                  &format!("inlet: {inlet}mm, outlet: {outlet}mm"))
+            .replace("length := 40mm", &format!("length := {length}mm"));
+        let e = beside(&src, &format!("{}v1.origin distance(10mm, along: guide) entry\n",
+                                      touching("body.sec.bc", "-10mm, 9mm, 1mm")));
+        let lean = (inlet - outlet) / 2.0 / length;
+        let (o, n) = plane_at(&e, "v1", [-1.0, 0.0, 0.0]);
+        assert!((o[0].abs() - (inlet / 2.0 - lean * o[1])).abs() < 1e-7, "{o:?}");
+        near(n, leaning([o[0].signum(), 0.0, 0.0], lean), "the side");
+    }
+}
+
+/// What a loft's side cannot say yet it says at the use: a plane touches it at a point said to be
+/// on it, a line is held to none, a claim cannot find the station, a name the section has no
 /// edge for is refused with the names it has, and over a chain each link's faces are its own.
 #[test]
 fn what_a_lofts_side_cannot_say_is_refused() {
     let src = |s: &str| format!("{REDUCER}\n{s}\n");
     let along = "nothing is read along the face";
     refused(&src("v1 := plane\nv1 tangent(at: v1.origin) boundary(body.sec.bc.side)"), "E040",
-            along, "tangent(at: v1.origin)");
+            "say `p in boundary(body.sec.bc.side)` of the point `p`", "boundary(body.sec.bc.side)");
     refused(&src("guide tangent boundary(body.sec.bc.side)"), "E040", along,
             "tangent");
     refused(&src("q := point\nclaim q in boundary(body.sec.bc.side)"), "E040",
@@ -679,4 +784,10 @@ fn what_a_lofts_side_cannot_say_is_refused() {
     let pipe = include_str!("../../../docs/lofts/l0/pipe.sv");
     refused(&format!("{pipe}\nq := point\nq in boundary(pipe.w.side)\n"), "E040", "run over a chain",
             "boundary(pipe.w.side)");
+    // a frame a motion carries is not yet read along its number (#1576)
+    let spring = include_str!("../../../docs/lofts/l0/spring.sv");
+    let e = crate::common::parsed::build(&format!("{spring}\n{}",
+                                                  touching("spring.w", "11mm, 0mm, 1mm")));
+    assert!(e.errors().any(|d| d.message.contains("no plane touches what `w` sweeps yet")),
+            "{:?}", crate::common::said(&e));
 }

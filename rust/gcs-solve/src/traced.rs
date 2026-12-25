@@ -861,7 +861,7 @@ impl View<'_> {
     /// the rest of the outer variables as asked) in steps, each from the last.
     fn solve(&self, outer: &[f64], home: &[f64]) -> Option<Solved> {
         if let Some(pose) = self.pose {
-            return self.carried(outer, home[0], pose);
+            return self.carried(outer, &home[..self.nf], pose);
         }
         if let Some(s) = self.seeded(outer).and_then(|q| self.newton(outer, &q)) {
             return Some(s);
@@ -880,25 +880,31 @@ impl View<'_> {
         Some(s)
     }
 
-    /// A posed body over one formal at `outer`, carried there from `pose` at `home`: a step along
+    /// A posed body at `outer`, carried there from `pose` at `home`: a step along
     /// the tangent and corrected, taken where the correction is one of the same branch's
     /// (`newton::continues`) and halved where it is not.  `None` where the branch does not reach.
-    fn carried(&self, outer: &[f64], home: f64, pose: &[f64]) -> Option<Solved> {
-        let (q0, to) = (self.n_outer, outer[0]);
+    fn carried(&self, outer: &[f64], home: &[f64], pose: &[f64]) -> Option<Solved> {
+        let q0 = self.n_outer;
         let mut at = outer.to_vec();
-        at[0] = home;
+        at[..self.nf].copy_from_slice(home);
         let mut s = self.newton(&at, pose)?;
-        let mut u_dir = vec![0.0; q0];
-        u_dir[0] = 1.0;
+        // straight from the home to the place: over one formal along it, over two across both
+        let mut whole_way = vec![0.0; q0];
+        for (d, (to, from)) in whole_way.iter_mut().zip(outer.iter().zip(home)) {
+            *d = to - from;
+        }
         let whole = 1.0 / MARCH as f64;
         let (mut done, mut step) = (0.0, whole);
-        while done < 1.0 && to != home {
+        while done < 1.0 && outer[..self.nf] != *home {
             let next = if done + step > 1.0 - 1e-9 { 1.0 } else { done + step };
-            let du = (next - done) * (to - home);
-            let ahead: Vec<f64> = self.path(&s, &u_dir, 1)?.iter().map(|j| j.0[1] * du).collect();
+            let far = next - done;
+            let ahead: Vec<f64> =
+                self.path(&s, &whole_way, 1)?.iter().map(|j| j.0[1] * far).collect();
             let guess: Vec<f64> =
                 s.z[q0..q0 + self.n_q].iter().zip(&ahead).map(|(q, d)| q + d).collect();
-            at[0] = if next == 1.0 { to } else { home + next * (to - home) };
+            for a in 0..self.nf {
+                at[a] = if next == 1.0 { outer[a] } else { home[a] + next * whole_way[a] };
+            }
             let length = |d: &mut dyn Iterator<Item = f64>| d.map(|x| x * x).sum::<f64>().sqrt();
             let scale = guess.iter().fold(1.0f64, |a, x| a.max(x.abs()));
             let found = self.newton(&at, &guess).filter(|r| {
@@ -1053,7 +1059,7 @@ const CARRIED: usize = 8;
 thread_local! {
     /// The last places posed bodies were carried to, each against all it read: its encoding (the
     /// pose in it), its outer variables and its home.
-    static LAST: std::cell::RefCell<std::collections::VecDeque<([Vec<f64>; 2], f64, Option<Solved>)>> =
+    static LAST: std::cell::RefCell<std::collections::VecDeque<([Vec<f64>; 3], Option<Solved>)>> =
         const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
@@ -1062,7 +1068,7 @@ thread_local! {
 /// keyed by, so what is remembered is what it would come to.
 fn carried_once(v: &View, flat: &[f64], outer: &[f64], home: &[f64]) -> Option<Solved> {
     let was = LAST.with(|c| c.borrow().iter()
-        .find(|([f, o], h, _)| *h == home[0] && o == outer && f == flat).map(|e| e.2.clone()));
+        .find(|([f, o, h], _)| h == home && o == outer && f == flat).map(|e| e.1.clone()));
     if let Some(s) = was {
         return s;
     }
@@ -1070,7 +1076,7 @@ fn carried_once(v: &View, flat: &[f64], outer: &[f64], home: &[f64]) -> Option<S
     LAST.with(|c| {
         let mut c = c.borrow_mut();
         c.truncate(CARRIED - 1);
-        c.push_front(([flat.to_vec(), outer.to_vec()], home[0], s.clone()));
+        c.push_front(([flat.to_vec(), outer.to_vec(), home.to_vec()], s.clone()));
     });
     s
 }
@@ -1544,9 +1550,11 @@ fn nearest_of(k: &[f64], theta: &[f64], p: [f64; 3], domain: [[f64; 2]; 2]) -> O
         let [a, b] = domain[i];
         (0..=n).map(|j| a + (b - a) * j as f64 / n as f64).collect()
     };
+    // (a posed surface is carried to every place from its home, so its grid is the coarser)
+    let (n, m) = if nf == 2 && view(flat)?.pose.is_some() { (8, 8) } else { (24, 12) };
     let mut best: Option<([f64; 2], f64)> = None;
-    for &u in &grid(0, 24) {
-        for &s in &grid(1, 12) {
+    for &u in &grid(0, n) {
+        for &s in &grid(1, m) {
             let Some(r) = at(k, theta, [u, s], Need::Point) else { continue };
             let d = crate::space::distance(r.position, p);
             if best.is_none_or(|(_, b)| d < b) {
@@ -1678,7 +1686,7 @@ pub fn theta(sk: &Sketch, t: &TracedE) -> Vec<f64> {
 /// anchored where the drawing stands: the instant its parameter is held at, and its pose there.
 pub fn consts_of(sk: &Sketch, t: &TracedE) -> Vec<f64> {
     let Some(curve) = t.followed() else { return consts(&t.values, t.home, &t.body) };
-    let mut k = consts(&t.values, [sk.curve_home(curve), 0.0], &t.body);
+    let mut k = consts(&t.values, sk.followed_home(curve), &t.body);
     let at = k.len() - t.pose.len();
     for (x, &p) in k[at..].iter_mut().zip(&t.pose) {
         *x = sk.params[p as usize].value;
