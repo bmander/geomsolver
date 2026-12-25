@@ -644,3 +644,129 @@ fn a_tangent_line_starts_where_the_set_runs_along_it() {
     assert!(unsolved.is_empty(), "{unsolved:?}");
     assert!(farther <= 17, "{farther} turned to the farther tangent");
 }
+
+// -- sets of an envelope's points -------------------------------------------------------------------
+
+/// A cylinder carried round an axis it is parallel to, 30 from it: its envelope's outer sheet stands
+/// 35 from the axis and is met, at the roll `t`, on the bearing `t`.
+const CARRIED: &str = "use std
+use std.sets
+use std.motion (spins, turns)
+o := point hint((0, 0, 0))
+z := point hint((0, 0, 10))
+fix((0, 0, 0)) o
+fix((0, 0, 10)) z
+ax := line(o, z)
+c1 := point hint((30, 0, -5))
+c2 := point hint((30, 0, 5))
+fix((30, 0, -5)) c1
+fix((30, 0, 5)) c2
+cax := line(c1, c2)
+cyl := std.sets.Cylinder(cax, r: 5mm)
+turn := frame
+turn turns(1) ax
+flank := envelope(boundary(cyl) over t in (-30deg, 30deg), under: turn)
+";
+
+/// A rack's flat flank, 20 degrees from square, rolled on a circle of 20: the envelope is the
+/// involute of the circle of `20 cos 20`.
+const INVOLUTE: &str = "use std
+use std.sets
+use std.motion (slides, turns)
+o := point
+z := point hint((0, 0, 10))
+fix((0, 0, 0)) o
+fix((0, 0, 10)) z
+ax := line(o, z)
+g := point hint((0, 20, 0))
+fix((0, 20, 0)) g
+g2 := point hint((10, 20, 0))
+fix((10, 20, 0)) g2
+way := line(g, g2)
+n := point hint((9.4, 23.4, 0))
+fix((9.396926207859084, 23.420201433256687, 0)) n
+norm := line(g, n)
+rack := std.sets.HalfSpace(g, norm, d: 0mm)
+turn := frame
+turn turns(-1) ax
+slide := frame
+slide slides(2 * pi * 20mm) way
+flank := envelope(boundary(rack) over t in (-30deg, 30deg), under: slide, seen_from: turn)
+";
+
+/// The section of an envelope by a view, whole: it is not held to the roll `over` states, and an
+/// interval of the contact's own roll ends it.
+#[test]
+fn an_envelopes_section_runs_past_its_roll_until_an_interval_ends_it() {
+    let sec = |how: &str| curve(&format!("{CARRIED}S := {{ q | q coincident{how} flank }}\nq := \
+        point in std.top hint((34, 9))\nfix(y == 10) q\nq in S\n"));
+    let on = |w: [f64; 3]| w[0].hypot(w[1]) - 35.0;
+    let (_, sk, p) = sec("");
+    assert_eq!(p.ends, Ends::Closed);
+    held(&sk, &p, on);
+    close_to(p.length(), TAU * 35.0, 1e-2);
+    let (_, sk, p) = sec("(t in (-30deg, 30deg))");
+    assert_eq!(p.ends, Ends::Open { back: Stop::Bound, on: Stop::Bound });
+    held(&sk, &p, on);
+    close_to(p.length(), TAU * 35.0 / 6.0, 1e-3);
+    let mut ends = [p.pts[0], p.pts[p.pts.len() - 1]].map(|w| w[1].atan2(w[0]).to_degrees());
+    ends.sort_by(f64::total_cmp);
+    close_to(ends[0], -30.0, 1e-5);
+    close_to(ends[1], 30.0, 1e-5);
+}
+
+/// In space the same set is the sheet itself, over the interval.
+#[test]
+fn an_envelopes_sheet_is_drawn_over_an_interval_of_its_roll() {
+    let (_, sk, s) = surface(&format!("{CARRIED}S := {{ q | q coincident(t in (-30deg, 30deg)) \
+        flank }}\nq := point hint((34, 9, 2))\nfix(y == 10, z == 2) q\nq in S\n"));
+    assert!(s.bound && s.pts.len() > 50);
+    for &w in &s.pts {
+        assert!((w[0].hypot(w[1]) - 35.0).abs() <= 4.0 * HELD * sk.extent().max(35.0), "{w:?}");
+        assert!(w[1].atan2(w[0]).to_degrees().abs() <= 30.0 + 1e-4, "{w:?}");
+    }
+}
+
+/// Every place on a rack's flank is on the one involute.  It comes to a point on its base circle,
+/// which is refused by name with the place, and an interval that stops short of it draws it.
+#[test]
+fn an_envelopes_section_is_the_involute_and_stops_at_its_cusp() {
+    let sec = |how: &str| only(&format!("{INVOLUTE}q := point in std.top hint((0.5, 21))\no \
+        distance(21mm) q\nS := {{ q | q coincident{how} flank }}\nq in S\n"));
+    let base = 20.0 * (TAU / 18.0).cos();
+    let (_, sk, p) = sec("(t in (0deg, 30deg))");
+    let p = p.expect("a curve");
+    assert_eq!(p.ends, Ends::Open { back: Stop::Bound, on: Stop::Bound });
+    // the bearing its string leaves the base circle at is the string's length over the radius
+    let start = |w: [f64; 3]| {
+        let s = (w[0] * w[0] + w[1] * w[1] - base * base).sqrt() / base;
+        (-w[0]).atan2(w[1]) - (s - s.atan())
+    };
+    let at = start([0.0, 20.0, 0.0]);
+    held(&sk, &p, |w| base * (start(w) - at));
+    let r = p.pts.iter().map(|w| w[0].hypot(w[1])).fold(f64::INFINITY, f64::min);
+    close_to(r, 20.0, 1e-6);
+    for how in ["", "(t in (-30deg, 30deg))"] {
+        let (_, _, p) = sec(how);
+        let Err(Why::Crossing(w)) = p else { panic!("{p:?}") };
+        close_to(w[0].hypot(w[1]), base, 1e-3);
+    }
+}
+
+/// The points two surfaces meet at as they turn are a curve in space: the path of contact, as long
+/// as the meshing says it is.
+#[test]
+fn a_meshings_points_are_its_path_of_contact() {
+    let (_, _, p) = only_of(&crate::bounded_places::meshed("Path := { q | q coincident(t in \
+        (-20deg, 20deg)) contact }\nQ in Path\nfix(x == 0) Q\n"), "Path");
+    assert_eq!(p.ends, Ends::Open { back: Stop::Bound, on: Stop::Bound });
+    close_to(p.length(), 16.7772, 1e-3);
+}
+
+/// The section of a set by name, where a drawing has others.
+fn only_of(src: &str, name: &str) -> (Elaborated, Sketch, Piece) {
+    let (e, sk) = read_solved(src);
+    let i = sk.set_uses.iter().position(|u| u.set == name).expect("the set");
+    let p = traced(&sk, i).as_ref().clone().expect("a curve");
+    (e, sk, p)
+}

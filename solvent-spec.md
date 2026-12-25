@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.326 — December 2026**
+**Specification, Draft 0.327 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -2339,13 +2339,16 @@ that is a curve it is drawn, by following it from `q`; where it is a surface in 
   over all it makes. Both move continuously with the drawing's numbers.
 - **What the body makes goes with it** **[0.292]**: points of its own, an arc or an axis
   **[0.324]**, places on a drawn spline or curve, the foot a distance from another set is measured by. A place on a curve goes no further than
-  the curve does: its ends are ends of the set.
+  the curve does: its ends are ends of the set. The place and the roll a point meets an envelope at,
+  and a meshing's **[0.327]**, go with it too, and end nowhere of their own: `{ p | p coincident flank
+  }` runs past the roll `over` states, and `{ p | p coincident(t in (a, b)) flank }` ends where the
+  interval does.
 - **It is closed** where following it comes back to `q`. Otherwise it is open, and each end is where
   a bound or a turn (`ccw`) of the body stops it, or it runs on and is drawn as far as the drawing
   reaches.
 - **It is refused, never guessed**, where the body leaves the way on open: branches cross, the curve
   comes to a point, or a surface only touches the view `q` is drawn in. The report names the place.
-  A body that reads what is not followed yet (a surface or a motion, a plane of its own or an arc
+  A body that reads what is not followed yet (a traced surface or a point a motion carries, a plane of its own or an arc
   through points in space) is refused in those words, and what a view cuts from a set as an area is reported so and not drawn.
 - Every place drawn satisfies the body itself.
 
