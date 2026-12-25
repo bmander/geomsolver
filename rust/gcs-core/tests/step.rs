@@ -222,7 +222,7 @@ in std.front {{
 /// solved to the cusp that doubles back, and the round was not solved at all.
 #[test]
 fn a_walk_goes_on_through_a_fillet() {
-    let link = "tangent -> radius(5mm) (f := arc(sense: cw)) -> tangent ->";
+    let link = "tangent radius(5mm) (f := arc(sense: cw)) -> tangent";
     for joint in [link, "(f := round(r: 5mm))"] {
         let e = read(&filleted(joint));
         let want = [("bc.p2", (40.0, 10.0)), ("cd.p1", (45.0, 15.0)), ("f.center", (45.0, 10.0)),
@@ -249,8 +249,8 @@ use std
 in std.front {{
   a := point
   fix((0, 0)) a
-  path := step(dv: 10mm) (ab := line(a)) -> tangent -> radius(5mm) (f := arc{sense}) ->
-          tangent -> {step} (cd := line)
+  path := step(dv: 10mm) (ab := line(a)) -> tangent radius(5mm) (f := arc{sense}) ->
+          tangent {step} (cd := line)
 }}
 "));
         let sk = solved(&e);
@@ -286,8 +286,8 @@ in std.front {
   y := point
   fix((0, 0)) a
   path := step(dv: 10mm) (ab := line(a, y)) ->
-          tangent -> radius(5mm) (f := arc(center: c, start: x, end: y)) ->
-          tangent -> step(du: 20mm) (cd := line)
+          tangent radius(5mm) (f := arc(center: c, start: x, end: y)) ->
+          tangent step(du: 20mm) (cd := line)
 }
 ");
     let sk = solved(&e);
@@ -314,7 +314,7 @@ fn filleted_from(joint: &str, turn: f64) -> String {
 /// its corners started scattered, and its rounds came to the wrong side of their corners.
 #[test]
 fn a_walk_in_turned_axes_starts_where_its_steps_put_it() {
-    let link = "tangent -> radius(5mm) (f := arc(sense: cw)) -> tangent ->";
+    let link = "tangent radius(5mm) (f := arc(sense: cw)) -> tangent";
     for joint in [link, "(f := round(r: 5mm))"] {
         for turn in [20.0f64, 130.0, 250.0, 180.0] {
             let e = read(&filleted_from(joint, turn));

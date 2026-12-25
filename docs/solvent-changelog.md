@@ -65,6 +65,10 @@ mirrored(front)`), and a `ring` turns its copies. Through 0.338 every read but o
 E106. A body given to a component as an argument, and a set or a body made of it, stand where they
 were made, as they did. A read under a drawn plane, which is no frame, stays E106 (#993).
 
+**[0.338] A joint's `->` stands once, before its words** (#76). `A -> tangent B` and
+`A -> round(r: 2mm) B`; the marker after the words, `A tangent -> B` or `A -> tangent -> B`, is
+refused at that marker with what to write. The three spellings said one thing.
+
 **[0.337] `-> tangent` between two arcs.** An S-bend is a chain: `line(a, b) -> tangent arc ->
 tangent arc(sense: cw) -> tangent line(c, d)`. Between two arcs the word is the tangency at the
 point they share, what `a tangent(at: p) b` has said since 0.224 — their centres and the corner on

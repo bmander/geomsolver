@@ -624,8 +624,8 @@ CHAIN  ::= LINK (JOINT LINK)* ['->' INFIX* 'close']
 LINK   ::= PREFIX* DECL | REF
 PREFIX ::= a one-operand constraint word         horizontal, vertical, radius(..)
          | step(u: E, dv: E, from: P)            where a line's end stands (below)
-JOINT  ::= '->' INFIX* ['->']  |  INFIX+ ['->']  at least one marker or word
-         | '->' ROUND ['->']                     a corner rounded (below)
+JOINT  ::= '->' INFIX*  |  INFIX+               the marker once, before the words
+         | '->' ROUND                            a corner rounded (below)
 INFIX  ::= tangent | equal | any two-operand constraint word
 ROUND  ::= round(r: E)  |  '(' NAME ':=' round(r: E) ')'
 ```
@@ -732,8 +732,8 @@ in std.front {
 
 That is twelve rows for six corners, DOF 0, with no point declared and no `hint` written: **a
 corner a step places starts where the walk puts it**, so its seed follows its numbers. The walk
-goes on through a fillet — `-> round(r: 5mm) step(u: 60mm) (cd := line)`, or `-> tangent ->
-radius(5mm) (f := arc(sense: cw)) -> tangent -> step(…) …` for a right turn — the runs either side
+goes on through a fillet — `-> round(r: 5mm) step(u: 60mm) (cd := line)`, or `-> tangent
+radius(5mm) (f := arc(sense: cw)) -> tangent step(…) …` for a right turn — the runs either side
 ending where it touches them. Steps
 `from:` axes turned in the view (`tilted.axes`, 1.12) are walked along them the same way. A step from a
 frame not drawn in the view, or over an unknown, leaves its corner where it was minted. A prefix word
