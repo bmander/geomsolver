@@ -326,6 +326,16 @@ pub(super) fn mentions(st: &Stmt, names: &std::collections::BTreeSet<String>) ->
                 hit.extend(mentions(inner, names));
             }
         }
+        // and a set of faces with the solid it is of, and what its conditions name (#993)
+        StmtKind::Faces(set) => {
+            look(&set.of);
+            for (cond, _) in &set.conds {
+                for u in syntax::name_uses(cond) {
+                    let path: Vec<&str> = u.parts.iter().map(|p| p.0.as_str()).collect();
+                    look(&syntax::Ref::dotted(&path.join("."), set.span));
+                }
+            }
+        }
         StmtKind::Relation(rel) => relation_refs(rel, &mut look),
         // a call with no name makes nothing another statement can name, only what it states of
         // its arguments — `std.Rolls(at, a, b, along: up)` (#383) — so it goes with any of them
