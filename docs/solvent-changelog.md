@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.342] A roll along a path says its unit.** `solid({ p | some t in (0, 1): p in tool at(under:
+along.f) t })`, with `along.f` a frame along a path, is E103 naming what to write, `1rad`; so is
+`tool at(under: along.f) 0.5`. Through 0.327 the bare number was read in degrees, as a turn's is, so
+the tool stopped a 57th of the way along its path and nothing said so (#880).
+
 **[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
 on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
 draws the sheet, and of a meshing the path of contact. It runs past the roll its `over` states, as a
