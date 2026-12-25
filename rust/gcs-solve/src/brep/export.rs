@@ -431,7 +431,8 @@ impl AllBuilt {
 /// emptiness alone — a cutter with no material cuts nothing, and the part it is of is wrong and says
 /// nothing — and what refuses it is its reader's to say. A swept one is not asked: its reader builds
 /// it whole, and its own evaluation may be a field's. A region they are made of is read so too, by
-/// `empty_pieces`.
+/// `empty_pieces`. An object the exact kernel refuses is said not built as it refuses it, and its
+/// field is not meshed (`Sketch::field_meshed_ahead`, #961).
 pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
     if !crate::solid::EVALUATES {
         let refused = objects.iter().map(|&i| (i,crate::solid::UNEVALUATED.to_string())).collect();
@@ -445,6 +446,9 @@ pub fn all_built(sk: &Sketch,objects: &[usize]) -> AllBuilt {
     supply_exact_where(sk,&|i| asked.contains(&i));
     let mut out = AllBuilt::default();
     for &i in &solids {
+        // (one its field alone is left to is not built, and why is known now: its mesh would add
+        // nothing to say but the minute it takes, and its own refusal in the reason's place)
+        if let Some(u) = sk.field_meshed_ahead(i).filter(|_| asked.contains(&i)) { out.drawn.push((i,u)); continue }
         match sk.evaluated_solid(i,crate::solid::ApproximationPolicy::Mesh) {
             Ok(x) if x.mesh().positions.is_empty() => {
                 out.empty.push((i,emptied_by(sk,i).unwrap_or_else(|_| "it leaves no material".to_string())));

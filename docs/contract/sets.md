@@ -301,7 +301,10 @@ pose's `sense:`, so a lifted program keeps the root.
 arc, `{ p | p coincident c; ccw(b, a, p) }` — applied with the body to a point put in the set and to a
 tangency's contact, held as any stated orientation is ([solver.md](solver.md)) and stated of no derivative.  It
 makes the set no region (`BodyShape::region`), so an arc may be touched; beside a number it is a
-condition of its own (`BodyShape::turns`), so `not in` the two is E040.  `tests/bounded_sets.rs`.
+condition of its own (`BodyShape::turns`), so `not in` the two is E040.  A side of another set beside
+one number is two conditions as well, `{ q | q in one; q distance(<= 5mm) b }` (`region_body`): a solid
+reads its outside as the complement and a drawn point's is E040, and neither turns the number alone.
+`tests/bounded_sets.rs`, `offsets::outside_sides_and_bounds_is_where_any_one_fails`.
 A contact's place bounded in a body, `p coincident(t in (0, 1)) k`, is one too, its bound the
 contact's (relations.md).
 

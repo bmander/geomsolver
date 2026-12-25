@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.347 — December 2026**
+**Specification, Draft 0.348 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -1636,7 +1636,9 @@ does, which stands still there, a block whose frame has a value (§6.15), and a 
 flank does not ride on the block's frame. A frame the drawing moves (§6.15) is no observer by its
 block yet: a reading over the parameter there is **E080** where the frame moves, naming
 `seen_from:`. A solid slid along a line or stood at a frame's value (`tool at f`) is at no roll, and
-is where it is outside the block. A point is not read so: `in blank { y := m at(under: cutter) 30deg
+is where it is outside the block: `s := pin at arm`, `arm` turned 90° by its value, is the pin a
+quarter turn on in the block of a frame stating none, which stands at rest. **[0.348]** In the block
+of a frame with a value of its own it is **E080** too, as a point is. A point is not read so: `in blank { y := m at(under: cutter) 30deg
 }` is `m` where the world sees it, and `m at(under: cutter, seen_from: blank) 30deg` where the blank
 does. `reciprocal`, `Screw` and `claim over` make nothing in a block, and name their observer as
 before.
@@ -1898,7 +1900,7 @@ roller := r0 at follower// at its rise where t is held
 groove := solid({ p | some t: p in ball at(under: follower, seen_from: cam) t })   // not the cam's
 ```
 
-**[0.150] A frame the drawing moves.** A frame with axes and no joint, riding on none, placed by
+**[0.150] A frame the drawing moves.** A frame with axes and no joint, placed by
 relations on geometry the drawing moves as a declared parameter runs — a frame on a linkage's
 coupler, `coupler := std.Turned(b, c) in std.front` — is a motion over that parameter: read over
 the roll it stands where the drawing followed along the parameter (§6.3) puts it, the roll being
@@ -1917,8 +1919,16 @@ carries is: `y := x at(under: coupler.axes) 90deg`, `y coincident(under: coupler
 at an instant stated, written over an unknown or left to the solve, and a frame read at one
 (`n := std.front at(under: coupler.axes) 90deg`); a number of the drawing that does not run may solve
 through it, as through a trace (§6.5). An instant stated outside the parameter's interval is
-**E080**, as a placement's is. Seen from a frame that moves (`seen_from:`) it is **E080**, as through
-0.334 every such point was, and where what moves is more than such a body reads it is **E061**. A
+**E080**, as a placement's is, and where what moves is more than such a body reads it is **E061**.
+**[0.348]** It is read `seen_from:` another frame that moves, by a joint or by the drawing. **A frame
+riding on such a frame** — declared in its `in` block, a joint or none — is carried by it as by a
+jointed one (§6.15): a joint turns about its axis where that stands now, and what it carries goes on as
+the drawing moves the frame, `C(t)·J(t)`; of several frames the drawing moves, one within another, the
+innermost carries, since the drawing already says where it is. What two frames both ride on is no
+part of how one sees the other. An instant read by more than one motion is a number stated: left to
+the solve, or written over an unknown, it is **E080**; and so is an envelope in space, a prism's side
+or a meshing the solve holds under a frame riding so (through 0.347 the frame it rode on was read as
+standing still). A
 relation held to a profile generated under such a frame is refused naming why — it is read after the
 solve, drawn and swept, and a profile under one that leaves its plane is **E080**.
 

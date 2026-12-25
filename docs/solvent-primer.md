@@ -3819,7 +3819,10 @@ one that rides is an error, as is a tool whose ends ride on different frames. Wh
 rides on its observer (the profile a rack cuts rides on the blank). **In a moving frame's block the
 observer is that frame** (0.336): `in blank { cut := envelope(flank over t in (a, b)) }` is the cut
 `seen_from: blank`, for whatever a motion makes there; another observer written there is E080. A point read `under:` a frame is still where the world sees
-it: `in blank { y := m at(under: cutter) 30deg }`; add `seen_from: blank` for the blank's view. Two views nested draw in the
+it: `in blank { y := m at(under: cutter) 30deg }`; add `seen_from: blank` for the blank's view.
+`in blank { s := pin at arm }`, at `arm`'s value, is where it is outside the block; where `blank` has
+a value of its own it is E080 (0.348).
+Two views nested draw in the
 inner one, with a warning (W115).
 
 **Two operations on what moves**: every reading of a frame's motion is one of
@@ -4106,8 +4109,23 @@ y := m at(under: coupler.axes) 90deg               // a point, which the drawing
 The reading must run over the declared parameter (`over t`, an angle); over an interval of the roll
 that names none the frame stands still. A point it carries is a point like any other: `fix(z == 17mm)
 y` solves the coupler's length, and `y coincident(under: coupler.axes) m` with no instant solves the
-instant. Read `seen_from:` another moving frame it is E080. The envelope is drawn and swept but held
-to by nothing.
+instant. The envelope is drawn and swept but held to by nothing.
+
+A frame drawn in its block rides on it, as on a jointed one (0.348), and a point it carries is read
+`seen_from:` any other moving frame:
+
+```sv
+in coupler.axes {
+  wheel := frame
+  wheel turns(2) coupler.axes.normal             // turns on the coupler, as the coupler goes
+}
+rocking := std.Turned(d, c) in std.front         // a frame on the rocker
+tooth := ball at(under: wheel) 90deg             // carried by the wheel and the coupler
+q := m at(under: coupler.axes, seen_from: rocking.axes) 90deg  // where the rocker sees m
+```
+
+An instant read by several motions so is a number: left to the solve, or written over an unknown, it
+is E080. So is what the solve holds of an envelope or a meshing under such a frame.
 
 **A motion's twist is read by rates.** The roll `t` is the slot of the `coincident` holding
 `X`, and `rate(X over t)` is how fast `X` runs a radian of it — the twist there. A rate of a contact

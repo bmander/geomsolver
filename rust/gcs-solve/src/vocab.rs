@@ -499,7 +499,11 @@ pub fn public_words(message: &str) -> String {
             false if said != token => said.to_string(),
             false => String::new(),
         };
-        let unnamed = token.strip_prefix("#s").is_some_and(is_number);
+        // a set written in place, or one of a name's copies written so (`#s166[0]`)
+        let unnamed = token.strip_prefix("#s").is_some_and(|t| match t.split_once('[') {
+            Some((n, copy)) => is_number(n) && copy.strip_suffix(']').is_some_and(is_number),
+            None => is_number(t),
+        });
         if unnamed && out.ends_with('`') && rest[token.len()..].starts_with('`') {
             out.pop();
             out.push_str("the set written here");

@@ -111,8 +111,10 @@ fn solids_said(sk: &crate::model::Sketch, map: &SourceMap, p: &Program, warned: 
                 .is_some_and(|p| p.dim != crate::units::Dim::ANGLE) => continue,
             // a frame along a path is read over its path's parameter, which need not reach 0
             crate::model::MotionDef::Guided { .. } => crate::motion::Family::read(sk,i).map(|_| ()),
-            // a frame the drawing moves is read over its parameter, which need not reach 0
-            crate::model::MotionDef::Followed { .. } => crate::motion::Family::read(sk,i).map(|_| ()),
+            // a frame the drawing moves is read over its parameter, which need not reach 0, and so
+            // is what is read through one
+            _ if motions::followed_in(sk, i).is_some() =>
+                crate::motion::Family::read(sk,i).map(|_| ()),
             _ => crate::motion::evaluate(sk,i,0.).map(|_| ()),
         };
         if let Err(message) = read {

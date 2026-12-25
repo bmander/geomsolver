@@ -99,8 +99,10 @@ fn placed(
 /// own, the first written first, and the rows followed back from `own` through what they read: a
 /// row left over is dropped where it reads a number outside them, and kept, so the body is
 /// refused, where it says again what they say.
+///
+/// `many` says how many equations a row is.
 fn upstream(
-    sk: &Sketch, block: &[usize], rows: &[usize], cols: &[Vec<u32>], moved: &BTreeSet<u32>,
+    many: impl Fn(usize) -> usize, block: &[usize], cols: &[Vec<u32>], moved: &BTreeSet<u32>,
     own: &[u32],
 ) -> (Vec<usize>, BTreeSet<u32>) {
     let of: BTreeMap<u32, usize> = moved.iter().enumerate().map(|(k, &p)| (p, k)).collect();
@@ -120,7 +122,7 @@ fn upstream(
         false
     }
     let row_of: Vec<usize> = block.iter().enumerate()
-        .flat_map(|(k, &r)| std::iter::repeat_n(k, sk.constraints[rows[r]].rows_in(sk))).collect();
+        .flat_map(|(k, &r)| std::iter::repeat_n(k, many(r))).collect();
     let mut mate: Vec<Option<usize>> = vec![None; moved.len()];
     let mut over = vec![false; block.len()];
     for e in 0..row_of.len() {
@@ -143,6 +145,67 @@ fn upstream(
     let kept = |k: &usize| taken[*k] || over[*k] && reads[*k].iter().all(|&c| wanted[c]);
     ((0..block.len()).filter(kept).map(|k| block[k]).collect(),
      moved.iter().enumerate().filter(|(k, _)| wanted[*k]).map(|(_, &p)| p).collect())
+}
+
+/// The rows joined to the rows `start` through the numbers that move, each row's in `cols`, and the
+/// numbers they reach.
+fn joined(cols: &[Vec<u32>], start: Vec<usize>, moves: impl Fn(u32) -> bool)
+    -> (Vec<usize>, BTreeSet<u32>) {
+    let mut by_param: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (r, ps) in cols.iter().enumerate() {
+        for &p in ps.iter().filter(|&&p| moves(p)) {
+            by_param.entry(p).or_default().push(r);
+        }
+    }
+    let mut taken = vec![false; cols.len()];
+    let mut queue = start;
+    for &r in &queue {
+        taken[r] = true;
+    }
+    let mut moved: BTreeSet<u32> = BTreeSet::new();
+    while let Some(r) = queue.pop() {
+        for &p in cols[r].iter().filter(|&&p| moves(p)) {
+            if moved.insert(p) {
+                for &s in &by_param[&p] {
+                    if !taken[s] {
+                        taken[s] = true;
+                        queue.push(s);
+                    }
+                }
+            }
+        }
+    }
+    ((0..cols.len()).filter(|&r| taken[r]).collect(), moved)
+}
+
+/// **What the declared parameter `name` moves**, of `sets` of the drawing's numbers: whether some
+/// number of each is worked out from a row reading it, through the drawing's rows and what is
+/// worked out from them (a turned copy's numbers) — read off which row reads what, once the rows
+/// are stated and before anything is solved.  A number something moving is only held to, a seat a
+/// crank pin runs along, is worked out from none of it and stands still.
+pub fn moves(sk: &Sketch, name: &str, sets: &[Vec<u32>]) -> Vec<bool> {
+    let none = || vec![false; sets.len()];
+    let readers: BTreeSet<u32> = crate::follow::readers(sk, name).into_iter().collect();
+    let Some(clock) = sk.held.get(name).map(|h| h.param).filter(|_| !readers.is_empty()) else {
+        return none();
+    };
+    let free: BTreeSet<u32> = sk.free_numbers().map(|(_, p)| p).collect();
+    let rows: Vec<&Constraint> = sk.constraints.iter()
+        .filter(|c| c.states_rows() && !c.soft && c.rows_in(sk) > 0).collect();
+    let reading = |r: usize| rows.get(r).is_some_and(|c| readers.contains(&c.id));
+    let start = (0..rows.len()).filter(|&r| reading(r)).collect();
+    let cols: Vec<Vec<u32>> = rows.iter().map(|c| c.params(sk))
+        .chain(sk.derived().iter().map(|d| {
+            std::iter::once(d.param).chain(d.terms.iter().map(|t| t.0)).collect()
+        })).collect();
+    let many = |r: usize| rows.get(r).map_or(1, |c| c.rows_in(sk));
+    let (block, moved) = joined(&cols, start, |p| {
+        !sk.params[p as usize].fixed && !free.contains(&p) && p != clock
+    });
+    sets.iter().map(|own| {
+        own.iter().any(|p| moved.contains(p))
+            && upstream(many, &block, &cols, &moved, own).0.into_iter().any(reading)
+    }).collect()
 }
 
 /// **Lower curve `i`, a point followed along its parameter, to the locus a relation holds to**
@@ -182,32 +245,8 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     }).collect();
     let cols: Vec<Vec<u32>> = rows.iter().map(|&k| sk.constraints[k].params(sk)).collect();
     // the rows joined to the readers through what moves: a march's whole block
-    let mut by_param: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
-    for (r, ps) in cols.iter().enumerate() {
-        for &p in ps.iter().filter(|&&p| moves(p)) {
-            by_param.entry(p).or_default().push(r);
-        }
-    }
-    let mut taken = vec![false; rows.len()];
-    let mut queue: Vec<usize> = (0..rows.len())
-        .filter(|&r| readers.contains(&sk.constraints[rows[r]].id)).collect();
-    for &r in &queue {
-        taken[r] = true;
-    }
-    let mut moved: BTreeSet<u32> = BTreeSet::new();
-    while let Some(r) = queue.pop() {
-        for &p in cols[r].iter().filter(|&&p| moves(p)) {
-            if moved.insert(p) {
-                for &s in &by_param[&p] {
-                    if !taken[s] {
-                        taken[s] = true;
-                        queue.push(s);
-                    }
-                }
-            }
-        }
-    }
-    let block: Vec<usize> = (0..rows.len()).filter(|&r| taken[r]).collect();
+    let start = (0..rows.len()).filter(|&r| readers.contains(&sk.constraints[rows[r]].id));
+    let (block, moved) = joined(&cols, start.collect(), moves);
     // what those rows leave free is no part of the motion: a point only the held relation places
     let (block, moved, short) = placed(sk, &block, &rows, &cols, moved);
     // the traced point is placed by what moves, or it is no curve: a coordinate left free is the
@@ -224,7 +263,8 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
                             number"));
     }
     // and of the rest, what it is worked out from
-    let (block, moved) = upstream(sk, &block, &rows, &cols, &moved, &own);
+    let many = |r: usize| sk.constraints[rows[r]].rows_in(sk);
+    let (block, moved) = upstream(many, &block, &cols, &moved, &own);
     if !own.iter().all(|p| moved.contains(p))
         || !block.iter().any(|&r| readers.contains(&sk.constraints[rows[r]].id)) {
         return Err(format!("the point it traces does not move with `{name}`"));

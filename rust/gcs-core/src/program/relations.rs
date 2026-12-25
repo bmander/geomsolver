@@ -996,7 +996,10 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept, st: &Stmt)
         return Err((None, format!("`({}, {})` is no interval of angles stated: a roll's ends are \
                                    numbers no unknown reads", lo.0, hi.0)));
     };
-    let sole = super::motions::sole(&cx.sk, &cx.map, st);
+    // over the declared parameter where the interval's roll is that one, and not where it is the
+    // set's own (`some r in (a, b)`), which moves nothing of the drawing
+    let sole = super::motions::sole(&cx.sk, &cx.map, st)
+        .filter(|o| o.rsplit('.').next() == Some(key.text.as_str()));
     // the set's solid may stand in a moving frame's block, which sees the face swept (#398 E)
     let seen = match (seen, cx.probes.seen.get(&point.i())) {
         (_, Some(Err(why))) => return Err((Some(x.span), why.clone())),
