@@ -771,6 +771,19 @@ placement carries inside the blank; CLI test readers zero the offset.
   and `Outline::frame` is where the outline was read, so what else lies on the face is one more
   layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
   is one file byte for byte (`a_file_is_the_same_every_time`).
+- **Two models differ by the bodies that are not one set of points** (`differ.rs`, #1056,
+  `solventc --diff`), read from two STEP files as assemblies (`step_read::assembly`).
+  **The same where they stand** is told by the volumes, the centres of mass, and each one's
+  vertices and edges' middles on the other's boundary, to `differ::WITHIN`: never by faces, edges
+  or parts, which another writer splits otherwise
+  (`each_way_a_body_can_differ_is_said_and_nothing_else` reads each file shared and flat).
+  **Moved** is one the same as the other under a rigid motion, the least turning of those that do,
+  so a body is not said to be turned by a turn that is its own image's
+  (`a_body_that_is_its_own_image_is_not_said_to_be_turned`), and a reflection is another shape
+  (`a_reflection_is_another_shape`).
+  **Paired by name, then by place**: a place taken under a new name is a renaming only where
+  neither name is in both models, so a row moved one pitch is moved and not renamed along
+  (`a_row_moved_one_pitch_is_moved_under_its_names`).
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the
