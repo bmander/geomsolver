@@ -55,12 +55,17 @@ thousandth wider than its legs, each held to Pappus and the legs' own union) are
 **Gate:** `brep::curve_boxes_hold_every_point_and_reach_the_extremes`,
 `brep::balls_tori_and_turns_are_boxed_by_their_closed_forms`,
 `brep::a_cylinder_is_boxed_by_its_rim_whichever_way_its_circle_starts`,
-`brep::a_cut_along_a_traced_edge_is_boxed`.
+`brep::a_cut_along_a_traced_edge_is_boxed`,
+`sheet_reads::a_boundary_changed_after_its_box_was_read_is_boxed_again`.
 
 `Brep::bounds` encloses (issue #59; through-prism cutters, tool culls): `Curve::bounds` exact for
 lines and conics, the poles reaching a B-spline's range, a trace by its measured sagitta; a face
 bulges past its edges only off a `ruled` surface (`Surface::bounds_over`: meridians at each axis's
 extreme angle). Never a sample grid: extremes between samples were missed.
+
+It is read once of a boundary an editor has finished and kept by its copies (`Brep::boxed`), a
+boundary being edited read as it stands
+(`sheet_reads::a_boundary_changed_after_its_box_was_read_is_boxed_again`).
 
 ## An edge's gap is measured as a reader measures it
 
@@ -135,6 +140,19 @@ merged into it stood: `topo::Vertex::tol`, which `check` reads an edge's end aga
 an edge and an edge onto an edge within `ON_CURVE` tolerances, a point onto a meeting within
 `on_meeting`, a flat root onto a crossing within `FLAT`, a sliver into its edge — applied once, in
 that order.
+
+## An edge another curve was merged into is measured against its faces' own pcurves
+
+**Gate:** `swept_general::one_arm_of_a_tilted_star_is_cut_its_merged_edges_measured`.
+
+An edge stands off the faces of a curve merged into it by as far as that curve stood from it, past
+the tolerance where the two part by more (`merged`). That is read curve against curve, and `check`
+reads the edge against the pcurve, which ends at the vertex's foot. So once the faces are laid each
+such edge is measured on them (`Editor::measure_merged`, by `standing`, as every tolerance is). **A
+measure is taken only past the tolerance, and up to the merged curve's gap (the tolerance, where the
+gap is less) and one tolerance more, the vertex's**: a pcurve farther off is wrong, and `check`
+refuses it. (Beside a corner of a tilted star's sweep the gap read
+1.6100163e-7 and the pcurve 3.4e-13 more, past what `check` allows for rounding.)
 
 ## Two faces' surfaces within ON_CURVE tolerances of each other over what both faces' boxes hold are one surface
 
@@ -548,7 +566,9 @@ a face lies on such a net (`props::fluxes_bounded`: the midpoint rule on two gri
 box, weighed by their winding number, its bound the readings' difference twice over and `|g|` a cell
 where each row crosses a loop) and the estimate taken only where every shell's volume stands clear
 of ten times its bound — else every flux is read exactly, as on any smaller face
-(`brep::a_large_nets_flux_is_estimated_within_its_bound`).
+(`brep::a_large_nets_flux_is_estimated_within_its_bound`). A rational net is large from 512 poles
+where a polynomial one is from 40 000 (`props::ESTIMATED_RATIONAL`): it has no table, only a rule
+within a rule, and a round's canal a few hundred sections long costs many times its grid.
 
 ## props::fluxes tables a polynomial net's G per span and closes every loop in the face's parameters
 
@@ -878,6 +898,23 @@ known only across the tangency, 1.03e-5 from the vertex, which the edge's tolera
 exported, the gap read 9e-16 more than it was measured and the export was refused (slow tier,
 `benchy::the_band_with_two_of_its_rims_rounded_is_exported`). A solid moved back from so far that the
 rounding out there passes the allowance where it lands is not covered.
+
+## A profile turned about a line off its plane is its meridian turned, or its sheets carried
+
+**Gate:** `turned_off_plane::a_section_turned_about_a_line_off_its_plane_sweeps_its_volume`,
+`turned_off_plane::a_section_is_built_clear_of_the_plane_across_and_refused_from_where_it_touches`,
+`turned_off_plane::a_splines_poles_past_the_plane_refuse_nothing`.
+
+`build::carried` of a turn (`turned`, #49 item 8). Each circle about the axis meets the profile's
+plane in two points or none, mirror images in the plane through the axis square to the profile's, so
+a profile clear of that plane is swept by each circle once and its sweep meets itself nowhere. One
+that crosses the plane is refused, and one that touches it (its wall there leaves along its own end),
+read off its edges exactly and a spline by its poles, halved until they decide (`spline_reach`); so
+is a profile square to the axis, which sweeps no volume. Through part of a turn the solid is the
+profile's edges carried (`ruled`, a screw of no advance), its two ends the profile where it starts and
+stops. Through a whole one it is the meridian revolved: a line level, along the axis or in one plane
+with it stays a line; any other is `turned::Line`, a hyperbola's stretch; an arc is a sharp circle's
+`turned::Rim`. A spline through a whole turn is refused by name.
 
 ## A sliver its tolerances cannot orient turns no way
 

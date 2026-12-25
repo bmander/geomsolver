@@ -30,6 +30,9 @@ pub(super) struct Probes {
     /// The set points a quantifier's relation was refused at, said once: no solid of them is
     /// refused again for want of a term.
     pub refused: std::collections::BTreeSet<usize>,
+    /// Per probe whose solid stands in the block of a frame that moves, that frame, which sees
+    /// what a motion sweeps there (`motions::seen`) — or why it cannot.
+    pub seen: BTreeMap<usize, Result<crate::syntax::Ref, String>>,
 }
 
 impl Probes {
@@ -190,7 +193,7 @@ pub(super) fn cone_axis(sk: &Sketch, c: &Constraint, probe: usize) -> Result<Ent
 }
 
 /// What a bound on a region solid's probe bounds (§6.21), read off the constraint's **kind** and
-/// never the set it came from: a distance from a point is a ball, from a line a cylinder, the
+/// never the set it came from: a distance from a point is a ball, from a line or an axis a cylinder, the
 /// angle from a line seen from its start a cone, an ordinate along a plane's normal a half-space.
 pub(super) fn region_term(sk: &Sketch, c: &Constraint, probe: usize, grow: Option<crate::model::TermNumber>,
     name: String) -> Result<crate::model::RegionTerm, String> {
@@ -213,8 +216,8 @@ pub(super) fn region_term(sk: &Sketch, c: &Constraint, probe: usize, grow: Optio
         CKind::Distance | CKind::Distance3 => {
             RegionShape::Ball { center: other(ent(0), ent(1)).i() as u32 }
         }
-        CKind::PointLineDistance | CKind::PointLine3 => {
-            RegionShape::Cylinder { line: ent(1).i() as u32 }
+        CKind::PointLineDistance | CKind::PointLine3 | CKind::PointAxisDistance => {
+            RegionShape::Cylinder { about: ent(1) }
         }
         CKind::Angle3 => RegionShape::Cone { axis: cone_axis(sk, c, probe)?.i() as u32 },
         CKind::Ordinate => {

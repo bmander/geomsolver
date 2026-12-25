@@ -45,7 +45,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 use crate::constraints::Constraint;
-use crate::model::{Running, Sketch};
+use crate::model::{EntKind, EntRef, Running, Sketch};
 use crate::units::Units;
 use crate::vocab::num;
 use crate::system::System;
@@ -516,6 +516,10 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
     }
     // a motion too small to judge a turn by: the solve's own reach, in world length
     let floor = 1e-9 * (1.0 + sys.extent);
+    let strayed = |sk: &Sketch| still.strayed(sk, floor);
+    if strayed(&sk) {
+        return Err("a row set aside reads the parameter".into());
+    }
     let weights: Vec<f64> = sk.params.iter().enumerate()
         .map(|(i, p)| if p.fixed || i == held as usize { 0.0 } else { p.scale })
         .collect();
@@ -562,6 +566,9 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
             h = step / 2.0;
             continue;
         };
+        if strayed(&sk) {
+            return Err("a row set aside reads the parameter".into());
+        }
         let x = sk.get_x();
         let moved = apart(&x, &prev.x);
         let off = apart(&x, &predicted);
@@ -777,6 +784,13 @@ fn implied(sk: &Sketch) -> Vec<u32> {
 /// every station solve leaves out too, and judges where it ends (`implied_hold`).  An over part no
 /// whole statement squares (a row said twice across statements each needed, #850) is read as the
 /// first block, and set aside as one where the parameter does not reach it.
+///
+/// **A point carried to an instant stands still** (#398 F): `y := m at(under: f) τ` is held to the
+/// trace of a point `f` holds, over the very parameter the march runs, so the contact is the same
+/// at every instant so long as that point stands still in its frame — a coupler's own does.  Its
+/// reading of that point is no reach, and each station judges it (`strayed`): a point that moves in
+/// its frame, as a fixed one does in a coupler's, has its contact among the readers and the march
+/// made again.  Solved with the rest, one contact marched the linkage anew at every station.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Still {
     /// The statements set aside, by id, ascending.
@@ -788,6 +802,9 @@ pub(crate) struct Still {
     /// The statements the rest implies (`implied`), by id, ascending: no row of any station's
     /// solve, judged where it ends.
     implied: Vec<u32>,
+    /// The contacts of points carried along the parameter that are set aside (`carried`), by id,
+    /// each with the numbers of the point its frame holds and where they stand at home.
+    carried: BTreeMap<u32, Vec<(u32, f64)>>,
     /// The statements a station found reading otherwise (`aside`): rows reading the parameter.
     pub(crate) missed: std::cell::RefCell<BTreeSet<u32>>,
 }
@@ -832,10 +849,14 @@ impl Still {
         let spans = (crate::curve::contact_spans(sk), crate::curve::contact_spans(&there));
         // a held number is written where the drawing is settled, read off where it stands
         let numbers: BTreeSet<u32> = sk.held.values().map(|h| h.param).chain([held]).collect();
+        let mut carried = carried(sk, held);
+        carried.retain(|id, _| !reading.contains(id));
+        let twins: BTreeSet<u32> = carried.values().flatten().map(|&(p, _)| p).collect();
         let reads_t: BTreeSet<u32> = sk.constraints.iter().zip(&there.constraints)
             .filter(|(c, d)| reading.contains(&c.id)
                 || c.params(sk).iter().any(|p| numbers.contains(p))
-                || read(sk, c, &spans.0) != read(&there, d, &spans.1))
+                || !carried.contains_key(&c.id)
+                    && read(sk, c, &spans.0) != read(&there, d, &spans.1))
             .map(|(c, _)| c.id)
             .collect();
         let reaches = |b: &crate::system::SolveBlock| {
@@ -870,8 +891,13 @@ impl Still {
             for (k, b) in parts.iter().enumerate() {
                 let shared = k < over.len()
                     && b.instances.iter().any(|i| stated[i].iter().any(|&o| reached[o]));
-                if !reached[k] && (shared || b.rows.iter()
-                    .any(|&row| j.row(row).any(|(c, _)| block[c] != k && reached[block[c]]))) {
+                let reads = |row: usize| {
+                    let (of, i) = sys.instance_of(row);
+                    let still = carried.contains_key(&sys.blocks[of].cids[i]);
+                    j.row(row).any(|(c, _)| block[c] != k && reached[block[c]]
+                        && !(still && twins.contains(&(sys.free[c] as u32))))
+                };
+                if !reached[k] && (shared || b.rows.iter().any(|&row| reads(row))) {
                     (reached[k], more) = (true, true);
                 }
             }
@@ -885,10 +911,25 @@ impl Still {
         rows.sort_unstable();
         rows.dedup();
         params.sort_unstable();
-        let reads = sk.constraints.iter().filter(|c| rows.binary_search(&c.id).is_ok())
+        carried.retain(|id, _| rows.binary_search(id).is_ok());
+        let reads = sk.constraints.iter()
+            .filter(|c| rows.binary_search(&c.id).is_ok() && !carried.contains_key(&c.id))
             .map(|c| (c.id, read(sk, c, &spans.0)))
             .collect();
-        Still { rows, params, reads, ..only }
+        Still { rows, params, reads, carried, ..only }
+    }
+
+    /// Whether a point carried (`carried`) stands in its frame otherwise in the station `sk` than
+    /// at home, by more than `floor`: its contact is kept in `missed`.
+    fn strayed(&self, sk: &Sketch, floor: f64) -> bool {
+        let missed: Vec<u32> = self.carried.iter()
+            .filter(|(_, at)| at.iter()
+                .any(|&(p, was)| !((sk.params[p as usize].value - was).abs() <= floor)))
+            .map(|(&id, _)| id)
+            .collect();
+        let any = !missed.is_empty();
+        self.missed.borrow_mut().extend(missed);
+        any
     }
 
     /// Set it aside in `sk`, where what it reads is what it read at home: its statements carried
@@ -945,6 +986,22 @@ impl Still {
         }
         holds
     }
+}
+
+/// The contacts of `sk` holding a point to where a frame carries another along the parameter held
+/// in `held` (`TracedE::held`), by id, each with the numbers of the point the frame holds and where
+/// they stand.
+fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
+    sk.constraints.iter().filter(|c| c.kind == crate::constraints::CKind::PointOnTraced)
+        .filter_map(|c| {
+            let t = &sk.traced[c.args[1].ent().i()];
+            let (curve, point) = (t.followed()?, t.held()?);
+            let over = &sk.curve_defs[sk.curves[curve].def as usize].param;
+            let own = sk.own_params(EntRef::new(EntKind::Point, point));
+            (sk.held.get(over)?.param == held).then(|| (c.id, own.iter()
+                .map(|&p| (p, sk.params[p as usize].value)).collect()))
+        })
+        .collect()
 }
 
 /// What constraint `c` of `sk` reads: its unknowns' numbers and the constants it compiles to

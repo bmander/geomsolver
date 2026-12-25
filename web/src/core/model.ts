@@ -21,6 +21,9 @@ export type Kind =
 export const WAYS = ['behind', 'front', 'both'] as const;
 export type Way = typeof WAYS[number];
 
+/** One of an extrusion's two ends, as the language names it (the core's `End`). */
+export type SweepEnd = 'from' | 'to';
+
 /** The core's kind ids (`kind_id` in the ABI), one per kind with a proxy here — the one table:
  *  an axis is 16 and a curve traced in space 18, past kinds that have none. */
 export const KIND_ID: Record<Kind, number> =
@@ -900,11 +903,24 @@ export class Sketch {
     return core().gcs_sketch_set_prism(this.handle, i, WAYS.indexOf(way), d) !== 0;
   }
 
+  /** Move one end of prism `i` where it stands, `at` along its normal, the other end kept.  False
+   *  for a solid no prism, and for an end put on the other or past it. */
+  setPrismEnd(i: number, end: SweepEnd, at: number): boolean {
+    return core().gcs_sketch_set_prism_end(this.handle, i, end === 'from' ? 0 : 1, at) !== 0;
+  }
+
   /** Re-turn revolution `i` where it stands through `degrees`, signed (negative clockwise about
    *  its axis, a whole turn at 360 or past it) — the preview a revolution being sized shows
    *  before the source says it.  False for a solid no revolution. */
   setTurn(i: number, degrees: number): boolean {
     return core().gcs_sketch_set_turn(this.handle, i, degrees) !== 0;
+  }
+
+  /** Move one end of revolution `i`, one that starts off its face, where it stands to `degrees`
+   *  from the face, the other end kept.  False for any other solid, and for an end put on the other
+   *  or past it. */
+  setTurnEnd(i: number, end: SweepEnd, degrees: number): boolean {
+    return core().gcs_sketch_set_turn_end(this.handle, i, end === 'from' ? 0 : 1, degrees) !== 0;
   }
 
   /** Bumped whenever a solid's shape changes in place (`setPrism`, `setTurn`): what a cached mesh

@@ -740,8 +740,7 @@ fn sheet_cylinder(s: &Surface,tol: Tol) -> Option<Surface> {
 /// everywhere and were refused as nearly touching.
 fn nets_in_one_plane(m: &super::nurbs::Net,n: &super::nurbs::Net,tol: Tol) -> bool {
     let positive = |n: &super::nurbs::Net| n.weights.as_ref().is_none_or(|w| w.iter().flatten().all(|&x| x > 0.));
-    let poles: Vec<V> = m.poles.iter().flatten().copied().collect();
-    positive(m) && positive(n) && super::geom::flat(&poles,tol.length()).is_some_and(|p| net_in_plane(n,&p,tol))
+    positive(m) && positive(n) && m.plane(tol.length()).is_some_and(|p| net_in_plane(n,&p,tol))
 }
 
 /// The apex of the cone of radius `r` at its frame's origin and half-angle `half` (not finite for
@@ -3358,6 +3357,10 @@ fn plane_quadric(pl: &Frame,rf: &Frame,c: &Curve,tol: Tol) -> Option<Vec<Curve>>
     Some(out)
 }
 
+/// **How far a line may stand off the long ellipse it is read for, as a part of the tolerance**
+/// (`plane_cylinder`): a thousandth, nothing beside what an edge is read on its faces to.
+const LINED: f64 = 1e-3;
+
 /// A plane `n·x = h` and a cylinder: lines where the plane runs along the axis (one where it
 /// touches), else an ellipse about where the axis pierces it, its minor axis the radius square to
 /// both.
@@ -3365,18 +3368,32 @@ fn plane_cylinder(n: V,h: f64,c: &Frame,r: f64,tol: Tol) -> Vec<Curve> {
     let cos = dot(n,c.z);
     // (or so near it that the ellipse is longer than any vertex may stand (`part::FARTHEST`): its
     // parameter read a point of it to no nearer than millimetres, and its start, laid where no edge
-    // crossed it, was a vertex 6e13 off, #3DBenchy's rim cut at 1.3e-12 of its sheer's axis. The
-    // lines stand off it by that slope over the part, thousandths of the tolerance)
-    if cos.abs() <= part::PARALLEL || r/cos.abs() > part::FARTHEST {
-        let dist = h-dot(n,c.o);
-        let foot = add(c.o,scale(n,dist));
+    // crossed it, was a vertex 6e13 off, #3DBenchy's rim cut at 1.3e-12 of its sheer's axis)
+    let along = cos.abs() <= part::PARALLEL || r/cos.abs() > part::FARTHEST;
+    // (or so long that its parameter reads a point of it to no nearer than the tolerance, #948)
+    if along || f64::EPSILON*r/cos.abs() > tol.length() {
+        let across = norm(cross(c.z,n));
+        let dist = (h-dot(n,c.o))/across;
+        let e = scale(sub(n,scale(c.z,cos)),1./across);
+        let foot = add(c.o,scale(e,dist));
         let w = unit(cross(c.z,n));
         // (touching: by the gap, as for two cylinders)
-        return match plane2::chord(dist,r,plane2::Touch::Gap(tol.on_curve())) {
-            plane2::Chord::Miss => vec![],
-            plane2::Chord::Touch => vec![Curve::Line {p:foot,d:c.z}],
-            plane2::Chord::Cross(half) =>
-                vec![Curve::Line {p:add(foot,scale(w,half)),d:c.z},Curve::Line {p:sub(foot,scale(w,half)),d:c.z}],
+        match plane2::chord(dist,r,plane2::Touch::Gap(tol.on_curve())) {
+            plane2::Chord::Miss if along => return vec![],
+            plane2::Chord::Touch if along => return vec![Curve::Line {p:foot,d:c.z}],
+            // each line leaning as the plane does and round the cylinder as the chord's end goes:
+            // the ellipse's tangent, off it by the square of what the plane leans over the part,
+            // which `tol` says the size of (`geom::tolerance`)
+            plane2::Chord::Cross(half) => {
+                let slope = cos/across;
+                let over = slope*tol.length()/part::PART;
+                if along || over*over*r*r/(2.*half.powi(3)) <= LINED*tol.length() {
+                    let line = |s: f64| Curve::Line {p:add(foot,scale(w,s*half)),
+                        d:unit(add(c.z,add(scale(e,-slope),scale(w,s*slope*dist/half))))};
+                    return vec![line(1.),line(-1.)]
+                }
+            }
+            _ => {}
         }
     }
     let centre = add(c.o,scale(c.z,(h-dot(n,c.o))/cos));
@@ -3735,26 +3752,27 @@ pub(crate) fn trace_beside(a: &Surface,b: &Surface,seeds: &[V],beside: &mut dyn 
     trace_landing(a,b,seeds,&mut Known {beside,land:&mut |_,_,_| None,interior:&[]},lo,hi,tol)
 }
 
-/// **Whether a march's step from `p` to `q`, going the way `t`, passes over spans of a sheet's net in
-/// which the two surfaces come near parallel** (#717): a net's shape between two knots says nothing of
-/// it past them, so a dip a few spans wide is seen from neither end of a step across them all. Where
-/// a step passes two of a net's knots or more, the way `∇a × ∇b` faces is read at each knot between
-/// and in the middle of each span, along the straight line in its parameters; turned about there, or
-/// fallen to under half what it is at the step's ends, a shorter step is wanted. **The step a march
-/// leaves a touch by** (`leaving`) starts where the two are parallel, with no rate read yet to say
-/// where they would be again, so it is read whatever it passes, a net's one span at its middle; so
-/// is one from a touch found ahead back to where the march stands (`nearer`).
+/// **Whether a march's step from `p` to `q`, going the way `t`, passes over spans of a sheet's net
+/// in which the two surfaces come near parallel** (#717): a net's shape between two knots says
+/// nothing of it past them, so a dip a few spans wide is seen from neither end of a step across
+/// them all. Where a step passes a net's knot (one is enough: two surfaces touching along a curve
+/// square to the march may do so on it), the way `∇a × ∇b` faces is read at each and in the middle
+/// of each span, along the straight line in its parameters; turned about there, or fallen to under
+/// half what it is at the step's ends, a shorter step is wanted. **The step a march leaves a touch
+/// by** (`leaving`) starts where the two are parallel, with no rate read yet to say where they
+/// would be again, so it is read whatever it passes, a net's one span at its middle; so is one from
+/// a touch found ahead back to where the march stands (`nearer`).
 fn detail_passed(a: &Surface,b: &Surface,p: V,q: V,t: V,leaving: bool) -> bool {
     [(a,b),(b,a)].into_iter().any(|(s,o)| {
         let Surface::BSpline(_,n) = s else { return false };
-        // (a net with no more than one knot within has no two to pass)
+        // (a net with no knot within has none to pass)
         let d = n.domain();
-        if !leaving && (0..2).all(|k| n.breaks(k,d[k]).len() < 2) { return false }
+        if !leaving && (0..2).all(|k| n.breaks(k,d[k]).is_empty()) { return false }
         let [x,y] = crate::util::warm::kept(|| [s.inverse(p),s.inverse(q)]);
         let mut at: Vec<f64> = (0..2).flat_map(|k| n.breaks(k,[x[k],y[k]]).into_iter().map(move |c| (c-x[k])/(y[k]-x[k]))).collect();
         at.sort_by(f64::total_cmp);
         at.dedup_by(|x,y| (*x-*y).abs() < part::PARAM_SLACK);
-        if at.len() < 2 && !leaving { return false }
+        if at.is_empty() && !leaving { return false }
         let way = |f: f64| {
             let uv = std::array::from_fn(|k| x[k]+f*(y[k]-x[k]));
             let on = s.point(uv);
@@ -3764,7 +3782,7 @@ fn detail_passed(a: &Surface,b: &Surface,p: V,q: V,t: V,leaving: bool) -> bool {
         let least = 0.5*first.abs().min(last.abs());
         // (the way it faces read from the end it is longer at: a march leaving a touch starts at nought)
         let facing = if first.abs() > last.abs() { first } else { last }.signum();
-        let spans: Vec<f64> = if leaving { [&[0.],&at[..],&[1.]].concat() } else { at.clone() };
+        let spans = [&[0.],&at[..],&[1.]].concat();
         let middles: Vec<f64> = spans.windows(2).map(|w| 0.5*(w[0]+w[1])).collect();
         at.into_iter().chain(middles).any(|f| way(f).is_some_and(|w| w*facing < least))
     })
@@ -4394,7 +4412,7 @@ fn parted_at(c: Curve,touches: &[Touch],h0: f64,tol: Tol) -> Vec<Curve> {
     cuts.sort_by(|x,y| x.0.total_cmp(&y.0));
     let mut runs: Vec<Vec<V>> = vec![vec![t.pts[0]]];
     let mut next = 1;
-    let mut push = |run: &mut Vec<V>,q: V| if distance(*run.last().unwrap(),q) > tol.length() { run.push(q) };
+    let push = |run: &mut Vec<V>,q: V| if distance(*run.last().unwrap(),q) > tol.length() { run.push(q) };
     for (x,at) in cuts {
         while next <= n && (next as f64) < x { push(runs.last_mut().unwrap(),t.pts[next]); next += 1 }
         let run = runs.last_mut().unwrap();

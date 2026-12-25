@@ -182,11 +182,9 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
     Some(r)
 }
 
-/// Read retired mixed model/drawing syntax for explicit migration of historical documents.
-/// Hosts must use `parse` for .sv model files. This entry does not opt a model into presentation.
-pub fn parse_legacy(src: &str) -> (Program, Vec<SynErr>) {
-    parse_at(src, 0, 0, ParseLimits::default())
-}
+/// What a statement or a clause of a drawing's is refused with in a model.
+const PRESENTATION: &str = "presentation belongs in a Solvent Drawing (.svd) file; .sv files \
+    specify geometry, constraints, and assertions";
 
 fn model_only((p, mut errs): (Program, Vec<SynErr>)) -> (Program, Vec<SynErr>) {
     fn inline_classes(d: &crate::syntax::Decl, errs: &mut Vec<SynErr>) {
@@ -203,7 +201,6 @@ fn model_only((p, mut errs): (Program, Vec<SynErr>)) -> (Program, Vec<SynErr>) {
     for st in p.stmts() {
         if let crate::syntax::StmtKind::Decl(d) = &st.kind { inline_classes(d, &mut errs); }
         let span = match &st.kind {
-            crate::syntax::StmtKind::Style(_) | crate::syntax::StmtKind::Derived(_) => Some(st.span),
             crate::syntax::StmtKind::Decl(d) if !d.class.is_empty() => Some(d.class_span),
             crate::syntax::StmtKind::Relation(r) if !r.class.is_empty() => Some(r.class_span),
             crate::syntax::StmtKind::Relation(r) if r.place.is_some() => Some(r.place_span),
@@ -211,7 +208,7 @@ fn model_only((p, mut errs): (Program, Vec<SynErr>)) -> (Program, Vec<SynErr>) {
             _ => None,
         };
         if let Some(span) = span {
-            errs.push(SynErr { span, message: "presentation belongs in a Solvent Drawing (.svd) file; .sv files specify geometry, constraints, and assertions".into() });
+            errs.push(SynErr { span, message: PRESENTATION.into() });
         }
     }
     (p, errs)

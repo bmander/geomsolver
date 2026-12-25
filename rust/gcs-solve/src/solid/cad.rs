@@ -1,5 +1,7 @@
 //! Solved analytic construction data for a native CAD host. No meshed surfaces,
 //! filesystem access or kernel dependency enters the core through this interface.
+#[allow(unused_imports)]
+use crate::fmath::Det;
 use crate::model::{EntKind,EntRef,Sense,Sketch,SolidDef};
 use crate::brep::recipe::{self as recipe,Edge,Node,Recipe,Section,Stroke,Writer};
 use std::collections::{BTreeMap,BTreeSet};
@@ -71,7 +73,7 @@ pub fn recipe_about(sk: &Sketch,root: usize,by: [f64;3]) -> Result<Recipe,String
 /// commons, and what reads its faces (a round's fill and cut, the stratum) left out — never
 /// lowered, so a body rounded all over is read as cheaply as one with no round.
 pub fn recipe_of_terms(sk: &Sketch,root: usize,by: [f64;3]) -> Result<Recipe,String> {
-    Ok(recipe_walk(sk,root,false,Some(by),true)?.recipe)
+    Ok(recipe_walk(sk,root,false,Some(by),true,None)?.recipe)
 }
 
 /// One continuous sweep a static recipe left out of a body's cuts: the swept
@@ -118,6 +120,32 @@ pub fn recipe_static(sk: &Sketch,root: usize) -> Result<StaticRecipe,String> {
     recipe_with(sk,root,true,None)
 }
 
+/// Body `body`'s late set `v` with the lowered regions a recipe builds as one together (`Walk::lump`),
+/// each beside those it stands for (itself among them; none, a term of its own), for `recipe_over`.
+pub(crate) fn lumped(sk: &Sketch,body: usize,v: Vec<u32>) -> Vec<(u32,Vec<u32>)> {
+    let mut walk = Walk::new(sk,true);
+    walk.lump(body,v).into_iter().map(|o| (o,walk.groups.remove(&(o as usize)).unwrap_or_default())).collect()
+}
+
+/// A late term of body `of` (a round of its edges) built on its own (`recipe_over`): `made`, the body as
+/// its other terms make it (millimetres), and the regions the term stands for (`lumped`).
+#[derive(Clone,Copy)]
+pub(crate) struct Over<'a> { pub of: usize,pub made: &'a std::sync::Arc<crate::brep::topo::Brep>,pub members: &'a [u32] }
+
+/// **The recipe of `root`, a late term of a body** that the body's own recipe does not hold — a body of
+/// swept material is no recipe (`export::combine`): the body `over` made stands in it as the solid it
+/// was built, for a rolled round to be rolled against (#904).
+pub(crate) fn recipe_over(sk: &Sketch,root: usize,over: Over) -> Result<Recipe,String> {
+    let (body,made) = (over.of,over.made);
+    let mut recipe = recipe_walk(sk,root,true,None,false,Some(over))?.recipe;
+    let reads = |n: &recipe::Named| matches!(&n.node,Node::Lowered(l) if l.stratum.as_ref().is_some_and(|b| b.stock == static_id(body)));
+    if recipe.nodes.iter().any(reads) {
+        recipe.nodes.insert(0,recipe::Named {id:static_id(body),name:sk.solids[body].name.clone(),said:None,
+            node:Node::Given(recipe::Given::of(made.clone()))});
+    }
+    Ok(recipe)
+}
+
 /// Whether solid `i` holds a continuous sweep among its operands that only the generating class
 /// or the field builds: a ball's sweep built as its tube (`canal`, #238) is static material.
 pub(crate) fn contains_sweep(sk: &Sketch,i: usize) -> bool {
@@ -131,7 +159,7 @@ pub(crate) fn contains_sweep(sk: &Sketch,i: usize) -> bool {
 pub(crate) fn swept_body(sk: &Sketch,i: usize) -> bool {
     match &sk.solids[i].def {
         SolidDef::Body {..} => contains_sweep(sk,i),
-        SolidDef::Placed {source,..} => swept_body(sk,*source as usize),
+        SolidDef::Placed {source,..} | SolidDef::Mirrored {source,..} => swept_body(sk,*source as usize),
         _ => false,
     }
 }
@@ -152,18 +180,26 @@ pub(crate) fn swept_operands(sk: &Sketch,i: usize) -> Vec<usize> {
 /// chain stands it at; none where solid `i` is no placement.  A rigid motion moves a solid and makes
 /// nothing of it, so what it places is the same body, built once and moved.
 pub(crate) fn placed(sk: &Sketch,i: usize) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
-    let SolidDef::Placed {source,motion,at} = &sk.solids[i].def else { return Ok(None) };
-    let outer = crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
-    Ok(Some(match placed(sk,*source as usize)? {
+    chained(sk,i,false)
+}
+
+/// `placed`, and through a mirror image (`x mirrored(front)`), whose pose reflects, where `images`.
+fn chained(sk: &Sketch,i: usize,images: bool) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
+    let (source,outer) = match &sk.solids[i].def {
+        SolidDef::Placed {source,motion,at} => (*source,crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?),
+        SolidDef::Mirrored {source,axis} if images => (*source,super::document::reflection(*axis)),
+        _ => return Ok(None),
+    };
+    Ok(Some(match chained(sk,source as usize,images)? {
         Some((inner,pose)) => (inner,pose.then(outer)),
-        None => (*source as usize,outer),
+        None => (source as usize,outer),
     }))
 }
 
-/// `placed` where the solid the chain ends in holds a continuous sweep: the body built is the solid
-/// it places, moved, its boundary not built again (#619).
+/// `placed`, an image a placement too, where the solid the chain ends in holds a continuous sweep: the
+/// body built is the solid it places, moved or reflected, its boundary not built again (#619).
 pub(crate) fn placed_swept(sk: &Sketch,i: usize) -> Result<Option<(usize,crate::envelope::Motion)>,String> {
-    Ok(placed(sk,i)?.filter(|&(inner,_)| contains_sweep(sk,inner)))
+    Ok(chained(sk,i,true)?.filter(|&(inner,_)| contains_sweep(sk,inner)))
 }
 
 /// A cut operand that is a sweep or a chain of placements ending in one.
@@ -183,6 +219,8 @@ pub(crate) fn swept_cut(sk: &Sketch,i: usize) -> Result<Option<SweptCut>,String>
             }
             None => Ok(None),
         },
+        SolidDef::Mirrored {source,..} if contains_sweep(sk,*source as usize) && !swept_body(sk,i) => Err(format!(
+            "`{}` is the mirror image of a sweep, which cuts nothing yet: mirror the body it is cut from",sk.solid_name(i))),
         // a body built of sweeps is built by its own road and subtracted (`swept_operands`), which
         // only the core's kernel does: a recipe, the native path's, holds none
         _ if swept_body(sk,i) => Err(format!("`{}` is a body built of sweeps, which only the core's kernel cuts from \
@@ -194,11 +232,12 @@ pub(crate) fn swept_cut(sk: &Sketch,i: usize) -> Result<Option<SweptCut>,String>
 }
 
 fn recipe_with(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>) -> Result<StaticRecipe,String> {
-    recipe_walk(sk,root,static_only,about,false)
+    recipe_walk(sk,root,static_only,about,false,None)
 }
 
-/// `recipe_with`, the root's late sets left out where `terms` (`recipe_of_terms`).
-fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,terms: bool)
+/// `recipe_with`, the root's late sets left out where `terms` (`recipe_of_terms`), or the root a late
+/// term of the body `over` (`recipe_over`).
+fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,terms: bool,over: Option<Over>)
     -> Result<StaticRecipe,String> {
     // (every solid under the root read, each by its key: held still, what a face family reads is
     // written out once, not at every region of every body it is a wall of)
@@ -208,6 +247,10 @@ fn recipe_walk(sk: &Sketch,root: usize,static_only: bool,about: Option<[f64;3]>,
     let w = Writer {scale,about};
     let mut walk = Walk::new(sk,static_only);
     walk.terms_of = terms.then_some(root);
+    if let Some(o) = over {
+        walk.over = Some(o.of);
+        if !o.members.is_empty() { walk.groups.insert(root,o.members.to_vec()); }
+    }
     let mut seen = BTreeSet::new();
     let mut nodes = Vec::new();
     // each shell's cavity built (`shelled`), asked once a solid: its node stands for the solids it
@@ -311,6 +354,9 @@ struct Walk<'a> {
     chains: BTreeMap<usize,Vec<u32>>,
     /// The body written as its terms alone (`recipe_of_terms`): what reads its faces left out.
     terms_of: Option<usize>,
+    /// The body whose late term the root is, built on its own over that body as its other terms make
+    /// it (`recipe_over`): what a rolled round of the root is rolled against, the node `static_id`.
+    over: Option<usize>,
 }
 
 impl<'a> Walk<'a> {
@@ -318,7 +364,7 @@ impl<'a> Walk<'a> {
         let mut users: BTreeMap<u32,usize> = Default::default();
         for s in &sk.solids { for o in s.operands() { *users.entry(o).or_default() += 1; } }
         Walk {sk,static_only,users,groups:Default::default(),routes:Default::default(),bodies:Default::default(),sweeps:Vec::new(),
-            chains:Default::default(),terms_of:None}
+            chains:Default::default(),terms_of:None,over:None}
     }
 
     /// Solid `o`'s route, where it is a region.
@@ -437,6 +483,8 @@ impl<'a> Walk<'a> {
                 let pose = crate::motion::Family::read(sk,*motion as usize)?.at(at.value)?;
                 Node::Placed {source:*source as i64,matrix:w.matrix(placement_matrix(pose,scale))}
             }
+            SolidDef::Mirrored { source, axis } => Node::Placed {source:*source as i64,
+                matrix:w.matrix(placement_matrix(super::document::reflection(*axis),scale))},
             SolidDef::Body {stock,bound,..} => {
                 let ([on,cut,on_late,cut_late],swept) = self.bodies.remove(&i).expect("a body's sets, read on its first visit");
                 // (each sweep listed once, on the emitting visit, and its chain left to the graph)
@@ -463,14 +511,14 @@ impl<'a> Walk<'a> {
                     // the body it rounds: the one whose late sets take it, read before this
                     let late = |sets: &[Vec<u32>;4]| sets[2..].iter().any(|s| s.contains(&(i as u32)));
                     let body = self.bodies.iter().find(|(_,(sets,_))| late(sets));
-                    // its solid is named by the use of the word that made it (`#17.0.….taken`),
+                    // its solid is named by the use of the word that made it (`#17.u0.….taken`),
                     // which no document wrote: a failure to build it says the body it rounds and
                     // the step its faces are named by there (#879)
                     // and where it ends on a face flush with another only to the drawing's numbers,
                     // that, which the Boolean joining it to its body may not read (#962 item 4)
                     let flush = assembly.runs.iter().find_map(|r| r.flush.as_ref())
                         .map_or(String::new(),|f| format!(", which ends {f}"));
-                    if let Some((&b,_)) = body {
+                    if let Some(b) = body.map(|(&b,_)| b).or(self.over) {
                         let of = &sk.solids[b];
                         called = Some(format!("`{}`'s round or chamfer `{}`{flush}",
                             crate::vocab::public_path(of.written_name()),super::step_through(of,solid)));
@@ -486,11 +534,15 @@ impl<'a> Walk<'a> {
                     // a ball rolled along a traced run is rolled against the body as its terms but the
                     // late ones make it, all built before this (they come first in its dependencies)
                     if !assembly.rolled.is_empty() {
-                        let Some((&b,(sets,_))) = body else {
-                            return Err(format!("`{}`: a rolled round is built against the body it rounds",sk.solid_said(i)));
-                        };
-                        let SolidDef::Body {stock,bound,..} = &sk.solids[b].def else { unreachable!("a body's sets") };
-                        lowered.stratum = Some(body_terms(*stock,&sets[0],&sets[1],bound));
+                        lowered.stratum = Some(match (body,self.over) {
+                            (Some((&b,(sets,_))),_) => {
+                                let SolidDef::Body {stock,bound,..} = &sk.solids[b].def else { unreachable!("a body's sets") };
+                                body_terms(*stock,&sets[0],&sets[1],bound)
+                            }
+                            // (the late term of a body of swept material, given as it was built)
+                            (None,Some(b)) => recipe::Body {stock:static_id(b),..Default::default()},
+                            (None,None) => return Err(format!("`{}`: a rolled round is built against the body it rounds",sk.solid_said(i))),
+                        });
                     }
                     Node::Lowered(lowered)
                 }
@@ -579,8 +631,8 @@ pub(super) fn swept_path(sk: &Sketch,i: usize)
     -> Result<(crate::motion::Family,crate::brep::trajectory::Trajectory,[f64;2]),String> {
     let SolidDef::Swept {motion,..} = &sk.solids[i].def else { return Err(format!("`{}` is no sweep",sk.solids[i].name)) };
     let family = crate::motion::Family::read(sk,*motion as usize)?;
-    let path = family.trajectory()?;
-    Ok((family,path,super::roll::interval(sk,i)?))
+    let (path,roll) = family.swept_over(super::roll::interval(sk,i)?)?;
+    Ok((family,path,roll))
 }
 
 /// A body's terms but the late ones — its stock, what is on it, what cuts it, what bounds it — as
@@ -645,6 +697,41 @@ fn trochoid_halves(sk: &Sketch,i: usize,basis: &crate::plane::Basis,lift: &dyn F
         .collect())
 }
 
+/// **An arc as its circle's centre, its radius and its angles, run through the points it is drawn
+/// between** (#63): none where it passes both within `open` as the solve left it, nor where it
+/// misses one by more than `solved`, which no solved drawing's does: that corner is the kernel's to
+/// refuse.  An arc and the edge after it share a point of the drawing, and the solve holds each to
+/// that point by its own rows, to a tolerance the whole drawing's size sets; a kernel closes the
+/// corner to one the profile's size sets.  A chimney's cap in a boat was left open so, by 1.1e-8 mm
+/// against 1.0e-8, and refused.  So its corners are the drawing's points, as a line's and a fitted
+/// curve's are: the circle through both ends whose centre stands nearest the solved one's, wherever
+/// that moves no point of the arc farther than a few times what it misses by (an arc all but a whole
+/// turn, its ends too near each other to say where its centre lies, is left as it was solved).
+#[allow(clippy::type_complexity)]
+fn arc_through((o,r,(a0,a1)): ((f64,f64),f64,(f64,f64)),[s,e]: [(f64,f64);2],[open,solved]: [f64;2])
+    -> Option<((f64,f64),f64,(f64,f64))> {
+    const FARTHER: f64 = 4.;
+    let from = |c: (f64,f64),q: (f64,f64)| (q.0-c.0).dhypot(q.1-c.1);
+    let missed = (from(o,s)-r).abs().max((from(o,e)-r).abs());
+    if !(missed > open && missed <= solved) { return None }
+    let (dx,dy) = (e.0-s.0,e.1-s.1);
+    let along = (dx*dx+dy*dy).sqrt();
+    if !(along > 0.) { return None }
+    let (dx,dy) = (dx/along,dy/along);
+    // the centre put on the line both ends stand as far from
+    let off = (0.5*(s.0+e.0)-o.0)*dx+(0.5*(s.1+e.1)-o.1)*dy;
+    let c = (o.0+off*dx,o.1+off*dy);
+    let radius = 0.5*(from(c,s)+from(c,e));
+    let at = |q: (f64,f64)| (q.1-c.1).datan2(q.0-c.0);
+    let (b0,mut b1) = (at(s),at(e));
+    if b1 <= b0 { b1 += std::f64::consts::TAU }
+    let on = |o: (f64,f64),r: f64,t: f64| (o.0+r*t.dcos(),o.1+r*t.dsin());
+    (0..=4).all(|k| {
+        let f = k as f64/4.;
+        from(on(o,r,a0+(a1-a0)*f),on(c,radius,b0+(b1-b0)*f)) <= FARTHER*missed
+    }).then_some((c,radius,(b0,b1)))
+}
+
 pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,String> {
     let face = &sk.faces[index];
     let p = super::face_poly(sk,index,super::REPORT_UNIT).ok_or("invalid CAD profile")?;
@@ -652,6 +739,11 @@ pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,Str
     // a point of the profile, in millimetres as written
     let lift = |q: (f64,f64)| w.point(p.basis.lift(q.0,q.1));
     let x_dir = p.basis.u;
+    // how far an arc may miss a point it ends at: a quarter of the kernel's tolerance of the outline,
+    // so that two arcs meeting there leave no corner open wherever the profile stands, and how far one
+    // of a drawing that is solved may (`arc_through`)
+    let across = p.pts.iter().map(|q| (q.0-p.pts[0].0).dhypot(q.1-p.pts[0].1)).fold(0.,f64::max);
+    let open = [0.25*crate::brep::geom::tolerance(across),crate::solve::SOLVED*sk.extent()];
     // an edge's pieces in a profile: one, or a closed curve's smooth stretches
     let edge = |e: EntRef| -> Result<Vec<Stroke>,String> {
         Ok(vec![match e.kind {
@@ -660,17 +752,19 @@ pub(super) fn profile(sk: &Sketch,index: usize,w: &Writer) -> Result<Section,Str
                 Stroke::Line {start:lift(sk.point_xy(l.p1 as usize)),end:lift(sk.point_xy(l.p2 as usize))}
             }
             EntKind::Circle | EntKind::Arc => {
-                let (center,radius,angles) = if e.kind == EntKind::Circle {
-                    let c = &sk.circles[e.i()];
-                    (c.center,c.radius,None)
-                } else {
-                    let a = &sk.arcs[e.i()];
-                    (a.center,a.radius,Some(sk.arc_angles(e.i())))
-                };
                 // a radius solves to either sign (its rows read it squared or by a point's distance),
                 // and the angles are its ends' own, so the circle written is the one of its magnitude
-                Stroke::Circle {center:lift(sk.point_xy(center as usize)),normal:p.basis.normal(),x_dir,
-                    radius:sk.params[radius as usize].value.abs()*scale,angles:angles.map(|(start,end)| [start,end])}
+                let (center,radius,angles) = if e.kind == EntKind::Circle {
+                    let c = &sk.circles[e.i()];
+                    (sk.point_xy(c.center as usize),sk.params[c.radius as usize].value.abs(),None)
+                } else {
+                    let a = &sk.arcs[e.i()];
+                    let solved = (sk.point_xy(a.center as usize),sk.params[a.radius as usize].value.abs(),sk.arc_angles(e.i()));
+                    let ends = [a.start,a.end].map(|q| sk.point_xy(q as usize));
+                    let (o,r,(start,end)) = arc_through(solved,ends,open).unwrap_or(solved);
+                    (o,r,Some([start,end]))
+                };
+                Stroke::Circle {center:lift(center),normal:p.basis.normal(),x_dir,radius:radius*scale,angles}
             }
             EntKind::Spline => {
                 // a clamped cubic B-spline: its knots and its control points, lifted
@@ -762,7 +856,7 @@ fn faces_said(sk: &Sketch,i: usize) -> Option<(String,Option<String>)> {
     if faces.len() < 2 {
         return None;
     }
-    let said = crate::vocab::all_of(&faces.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>());
+    let said = crate::vocab::all_of(&crate::vocab::faces_quoted(&faces));
     Some((said,match &shared[..] {
         [] => None,
         named => Some(format!("{} the faces of rounds or chamfers of several statements written bare under one \

@@ -30,8 +30,8 @@ pub(in crate::program) fn solid_claims(
                     diags.push(Diag::within(Code::E040, c.formal.span, st.id, format!(
                         "a claim over the roll of `{n}` reads the solids placed under it, and \
                          turns no geometry a claim measures: write the frame's value over a \
-                         declared parameter (`param t: Angle over (a, b)`, `fix(value == t) {n}`) \
-                         and claim over `t`", n = over.name())));
+                         declared parameter (`param t: Angle over (a, b)`, `{}`) and claim \
+                         over `t`", tied(sk, over.motion(), over.name()), n = over.name())));
                 } else {
                     swept.extend(c.measured.iter().map(|&k| (k, over.clone())));
                 }
@@ -77,6 +77,9 @@ fn solid_claim(
         }
         return;
     };
+    if on_face(sk, res, st, r, over, map, diags) {
+        return;
+    }
     let Some(word) = crate::constraints::solid_word(&w.word.text) else {
         if let Some(over) = over {
             unswept(st, &format!("`{}`", w.spelled()), over, diags);
@@ -210,15 +213,91 @@ fn solid_claim(
             diags.push(Diag::within(Code::W117, o.span, st.id, format!(
                 "`{}` stands still through this claim: it is read at an instant of `{frame}`, and \
                  a claim over `{f}` turns only what is placed under `{f}`.  To run frames \
-                 together, write each one's value over one declared parameter (`param t: Angle \
-                 over (a, b)`, then `fix(value == t) {frame}`), draw each solid at its frame \
+                 together, state each one's value over one declared parameter in place of its \
+                 ratio (`param t: Angle over (a, b)`, then `{}`), draw each solid at its frame \
                  (`s := x at {frame}`) and claim over `t`",
-                s.name, f = sweep.name())));
+                s.name, tied(sk, Some(motion), frame), f = sweep.name())));
         }
     }
     sk.solid_claims.push(crate::model::SolidClaim::new(requirement, ends[0], ends[1],
         over.cloned(), st.id.0));
     map.record(st, Made::Gauge);
+}
+
+/// The statement tying joint node `m`, of the frame `name`, to a declared `t` as the roll turns
+/// it: its value where it has moved at `t` (#398 D).
+fn tied(sk: &Sketch, m: Option<u32>, name: &str) -> String {
+    use crate::model::MotionDef;
+    let value = match m.map(|m| &sk.motions[m as usize].def) {
+        Some(MotionDef::Rotation { ratio, .. } | MotionDef::Turn { ratio, .. }
+             | MotionDef::Joint { ratio, .. }) if *ratio != 0.0 => match *ratio {
+            1.0 => "t".to_string(),
+            -1.0 => "-t".to_string(),
+            r => format!("{} * t", crate::syntax::num(r)),
+        },
+        Some(MotionDef::Translation { advance, .. } | MotionDef::Joint { advance, .. }) => {
+            format!("{}{} * t / 360deg", crate::syntax::num(*advance), sk.units.name())
+        }
+        _ => "t".to_string(),
+    };
+    format!("fix(value == {value}) {name}")
+}
+
+/// **A curve said to lie on a face** (#1394): `score in plate.body.far`, stated or claimed, put
+/// on the drawing's list of them (`Sketch::on_faces`) for the diagnosis to read off the exact
+/// face — whether `st` is one.  What it lays in the face's plane, where it is stated, are rows of
+/// their own (`flatten::faces`).
+fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
+           over: Option<&crate::model::Sweep>, map: &mut SourceMap, diags: &mut Vec<Diag>) -> bool {
+    use crate::model::{EntKind, Named, OnFace};
+    // inside a `claim over` neither spelling has been read before here (`flatten::faces` reads a
+    // statement's own), and both are refused as one
+    let Some(w) = r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Every
+        || over.is_some() && w.lowered == crate::syntax::Lowered::Set) else { return false };
+    let [score, on] = &w.ops[..] else { return false };
+    let Some(curve) = res.entity(sk, score).filter(|e| {
+        matches!(e.kind, EntKind::Line | EntKind::Arc | EntKind::Circle | EntKind::Spline)
+    }) else { return false };
+    let face = match res.operand(sk, on) {
+        Ok(f) => f.faces().filter(|f| !f.path.is_whole()),
+        Err(_) => None,
+    };
+    let Some(face) = face else {
+        if w.lowered != crate::syntax::Lowered::Every {
+            return false;
+        }
+        diags.push(Diag::within(Code::E040, on.span, st.id, format!("a curve lies on a face of a \
+            solid, `{}.far`, and `{0}` is none", crate::syntax::ref_text(on))));
+        return true;
+    };
+    if let Some(over) = over {
+        unswept(st, "a curve on a face", over, diags);
+        return true;
+    }
+    // a face there never was, said as that: one a cut left nothing of is the judgement's to say
+    let paths = crate::solid::faces::face_paths(sk, face.solid as usize);
+    // (a set of faces holds none its solid does not list)
+    let named = match &face.path { Named::Path(p) => p.split_last(), Named::Set { .. } => None };
+    if let Some((_, before)) = named.filter(|_| {
+        !paths.is_empty() && !paths.iter().any(|p| p.named_by(&face.path))
+    }) {
+        let mut there: Vec<&str> = paths.iter().filter(|p| p.matches(before))
+            .filter_map(|p| p.segments().nth(before.len())).collect();
+        let mut seen = BTreeSet::new();
+        // (a file's own faces have no name to write)
+        there.retain(|n| !n.starts_with(crate::model::GIVEN_FACE) && seen.insert(*n));
+        let of = crate::syntax::ref_text(on);
+        let of = of.rsplit_once('.').map_or(of.as_str(), |(p, _)| p);
+        diags.push(Diag::within(Code::E040, on.span, st.id, format!("`{}` names no face: \
+            `{of}` has a side for each edge it names, and its ends{}", crate::syntax::ref_text(on),
+            crate::vocab::here(&there))));
+        return true;
+    }
+    let name = map.name_of(curve).cloned().unwrap_or_else(|| crate::model::entity_name(curve));
+    let name = super::super::public_path(&name);
+    sk.on_faces.push(OnFace { curve, name, face, claim: r.claim, stmt: st.id.0 });
+    map.record(st, Made::Gauge);
+    true
 }
 
 /// The interval a swept claim runs over: a free variable of the drawing, a declared parameter or
@@ -244,7 +323,8 @@ fn sweep_of_claim(
     let framed = res.lookup(&c.formal).is_some_and(|e| e.kind == crate::model::EntKind::Frame);
     let motion = match framed {
         false => None,
-        true => match crate::program::motions::reading(sk, res, &c.formal, c.seen_from.as_ref(), None) {
+        true => match crate::program::motions::reading(sk, res, &c.formal,
+            crate::program::motions::Seen::from(c.seen_from.as_ref()), None) {
             Ok(m) => Some(EntRef::new(crate::model::EntKind::Motion, m)),
             Err(message) => {
                 say(Code::E040, c.formal.span, message);

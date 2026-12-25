@@ -7,7 +7,7 @@ use crate::syntax::lexer::Tok;
 use crate::syntax::words::{self, over_chain, over_walks, set_at, Brackets, ENERGY_WORDS};
 use crate::syntax::{
     Arg, Block, BlockKind, BodyWord, Branch, Chained, ClaimOver, Component, CurveSpec, CurveTarget,
-    Decl, DeclName, EdgesOf, DerivedDecl, Formal, InBlock, InstArg, InstVal, Instance, Membership,
+    Decl, DeclName, EdgesOf, Formal, InBlock, InstArg, InstVal, Instance, Membership,
     Input, Name, OpArg, OpenJoint, ParamDecl, Ref, SetLit, SolidRel, Source, Span, Stmt, StmtKind,
     SynErr, Ty, Use,
 };
@@ -96,7 +96,11 @@ fn stamp_frame(stmts: &mut [Stmt], plane: &Ref, errs: &mut Vec<SynErr>) {
         match &mut st.kind {
             StmtKind::Decl(d) => {
                 // Faces and solids use the planes of their constituent geometry, and a free curve
-                // the view of the points it runs between.
+                // the view of the points it runs between; a reading keeps the frames it stands in,
+                // the innermost that moves the one it is seen from (#398 E).
+                if d.reads_motion() {
+                    d.membership.stands_mut().insert(0, plane.clone());
+                }
                 if d.kind.spatial() || (d.kind == EntKind::Curve && d.curve.is_none()) {
                 } else if !d.kind.bears_points() && d.kind != EntKind::Frame {
                     errs.push(SynErr {
@@ -171,7 +175,6 @@ impl<'a> P<'a> {
                 self.i += 1;
                 Some(StmtKind::Unit(self.ident()?))
             }
-            "style" => self.style_rule(),
             "use" => {
                 self.fail("a `use` stands at the top of a document, not inside a body");
                 None
@@ -235,12 +238,9 @@ impl<'a> P<'a> {
                 r.claim = true;
                 Some(StmtKind::Relation(r))
             }
-            // `view(cyl.body) in views.right` — a picture asked of a solid (§6.11).  The
-            // brackets are what it is a picture of, `in` is the trailer it already is
-            "view" | "section" | "dimensions" => {
-                let at = self.here().lo as usize;
-                let name = DeclName::Key(Name { text: format!("#a{at}"), span: Span::at(at) });
-                self.derived(name)
+            "style" | "view" | "section" | "dimensions" => {
+                self.drawings_own();
+                None
             }
             // `body and { p | p not in bore }`, `body or { p | p in boss }` — more of an open
             // body's set, said where it is not declared (#783 P3): the primitive the body words
@@ -498,61 +498,20 @@ impl<'a> P<'a> {
         words::level_end(&self.t, self.i, self.t.len(), Brackets::All, cmp)
     }
 
-    /// `view(cyl.body) in views.right` — a picture asked of a solid (§6.11).  The brackets are
-    /// what it is a picture of, `in` is the trailer it already is.
-    fn derived(&mut self, name: DeclName) -> Option<StmtKind> {
-        let lo = self.here().lo as usize;
-        let w = self.word_at(self.i).unwrap_or_default().to_string();
-        let sect = w == "section";
-        let dims = w == "dimensions";
-        self.i += 1;
-        if !self.want_p('(') {
-            return None;
+    /// A drawing's own statement — `style .hidden { … }`, `view(body) in front` — refused in a
+    /// model (§13): it stands in the `.svd`.  Its block is stepped over, so its lines are not read
+    /// as statements and said again.
+    fn drawings_own(&mut self) {
+        self.fail(super::PRESENTATION);
+        while !matches!(self.peek(), None | Some(Tok::Nl | Tok::P('{' | '}'))) {
+            self.i += 1;
         }
-        let solid = self.refr()?;
-        let mut at = None;
-        if self.eat_p(',') {
-            let Some(l) = self.slot_label() else {
-                self.fail("a section is cut `at:` a plane");
-                return None;
-            };
-            if l != "at" {
-                self.fail(&format!(
-                    "`{l}` is not what a {w} takes; a section is cut `at:` a plane"
-                ));
-                return None;
+        if self.eat_p('{') {
+            while !matches!(self.peek(), None | Some(Tok::P('}'))) {
+                self.i += 1;
             }
-            at = Some(self.refr()?);
+            self.i += usize::from(self.peek().is_some());
         }
-        if !self.want_p(')') {
-            return None;
-        }
-        if sect && at.is_none() {
-            self.fail("a section is cut at a plane: `section(body, at: mid) in front`");
-            return None;
-        }
-        if !sect && at.is_some() {
-            self.fail("`at:` cuts a section; a view of a solid takes none");
-            return None;
-        }
-        if !self.peek_word("in") {
-            self.fail("a picture is drawn in a view: `view(body) in views.right`");
-            return None;
-        }
-        self.i += 1;
-        let plane = self.refr()?;
-        let end = self.prev_hi();
-        let (class, _) = self.class_clause(end);
-        self.end_of_stmt();
-        Some(StmtKind::Derived(DerivedDecl {
-            name,
-            solid,
-            plane,
-            at,
-            dims,
-            class,
-            span: Span::new(lo, self.prev_hi()),
-        }))
     }
 
     /// `mirrored(front)` (#578), the word here: one of the datum planes, by its word.
@@ -574,9 +533,9 @@ impl<'a> P<'a> {
         Some(crate::syntax::Mirrored { plane, span: Span::new(lo, self.prev_hi()) })
     }
 
-    /// `b := a mirrored(front)` ([0.238]): the image of `a`, a point, a line, a spline or a sheet
-    /// the body has, in the datum plane named — the declaration of its kind the flattener makes,
-    /// once it knows what `a` is (`flatten::reflected`).
+    /// `b := a mirrored(front)` ([0.238], [0.310]): the image of `a`, a point, a line, an arc, a
+    /// circle, a spline, a sheet, a solid or an instance the body has, in the datum plane named: a
+    /// declaration the flattener writes out once it knows what `a` is (`flatten::reflected`).
     fn mirrored_thing(&mut self, name: Name) -> Option<Decl> {
         let source = self.refr()?;
         let mut word = Name { text: crate::syntax::MIRRORED.into(), span: self.here() };
@@ -1088,7 +1047,8 @@ impl<'a> P<'a> {
                 return None;
             }
             Some("view" | "section" | "dimensions") if call => {
-                self.derived(DeclName::Written(name))?
+                self.drawings_own();
+                return None;
             }
             // `sec := prof mapped(from -> a, to -> b) in n` — a face carried whole (#357)
             Some(_) if self.past_ref(self.i).is_some_and(|j| self.word_at(j) == Some("mapped")) => {

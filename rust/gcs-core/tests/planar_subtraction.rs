@@ -471,7 +471,7 @@ turn := frame
 turn turns(1) stem
 space := solid({ p | some t in (0deg, 90deg): p in pyramid at(under: turn) t })
 component Twisting(g: line, sec: face, o: point, x: point, s: Scalar) {
-  st := std.stations.OnLine(g, up: std.y, s: s)
+  st := std.stations.On(g, up: std.y, s: s)
   tw := std.stations.Twisted(st.n, twist: 90deg, reach: 10mm * sqrt(2), s: s)
   f := sec mapped(o -> st.n.origin, x -> tw.t) in st.n
 }
@@ -601,10 +601,10 @@ fn a_roll_ending_where_the_flank_grazes_its_held_edge_closes() {
     }
 }
 
-/// The wheel stood by a frame turning with it at `degrees` of its value (`x in f`), and a body made
+/// The wheel stood by a frame turned with it, `degrees` of the handle (`x in f`), and a body made
 /// from that copy (#619).
 fn stood(degrees: f64) -> String {
-    format!("{}held := frame\nheld turns(-4 / 6) spindle\nfix(value == {degrees}deg) held\nshown := wheel at held\ncopy := solid(shown)\n",
+    format!("{}held := frame\nheld turns spindle\nfix(value == -4 / 6 * {degrees}deg) held\nshown := wheel at held\ncopy := solid(shown)\n",
         wheel(STAR, PERIOD))
 }
 

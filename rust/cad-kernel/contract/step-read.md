@@ -436,6 +436,21 @@ by Pappus, to 1e-9), `a_closed_edge_on_a_spline_runs_round_from_its_vertex`; the
 by their corpus rows (springrep coin-turned-about-a-line-through-its-rim,
 bull-nose-carried-along-a-spline, v-wheel-turned-once-round-rod).
 
+## An edge along a closed spline runs through the point the spline closes at
+
+**Gate:** `step_kinds::an_edge_runs_through_the_point_its_closed_spline_closes_at`.
+
+**An edge whose second vertex comes no later than its first along a closed spline runs through the
+point the spline closes at** (`topology::parameters`, `closed::restarted`): an `edge_curve` runs from
+its start to its end in the sense it states, and on a closed curve that is one stretch. A vertex
+within the reader's tolerance (the file's uncertainty, or 1e-7 of its size) of that point is at the
+spline's start where the edge leaves it and at its end where the edge reaches it. CADGenBench 217's
+edge #2590 has both vertices 1.3e-3 and 1.6e-3 mm from it, the file's uncertainty 0.01 mm: it is the
+whole spline, the hair back between them edge #3249, and the two together the rim both their faces
+wind round; taken for the hair alone, neither face's loop would wind. Where neither vertex stands
+there, the spline is started again at the first, as a closed edge's is. On a spline that does not
+close, a second vertex before the first is refused as running against its curve.
+
 ## A band round a torus is the part of its tube its bounds keep left
 
 **Gate:** `step_kinds::a_band_round_a_torus_is_the_part_its_bounds_keep_left`.
@@ -534,7 +549,9 @@ within their bars of its row of `step_corpus/reference.tsv`. The reference is th
 at the bench's own grade where the file holds the case's solid and the case states one (`closed`); a
 case's value that is a measure — the mean of kernels' values of their own models, or the measurer's
 of the reference shape — is said to be one (`measured`). Otherwise the file read two independent
-ways — OCCT, healing off, its solids only, and only where its adaptive integration has converged,
+ways — OCCT, healing off, its solids only, its volume by its Gauss–Kronrod rule asked for ever finer
+precisions until two agree (its other adaptive rule agrees with itself away from the volume: 4.4e-5
+off CADGenBench 204, saying 2.9e-7), its area by that other rule and only where it has converged,
 and brep-bench's measurer — and, where both share an error, a third reader's quadrature of the faces
 in question (`mass+quad`: brep-bench's Utah teapot, whose case area is 7.1e-6 under its whole faces'
 Gauss quadrature from the file's own control points, its knob's four patches read low by OCCT, the

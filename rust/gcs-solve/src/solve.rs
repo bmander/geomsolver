@@ -42,6 +42,11 @@ pub const ORIENTATION_BROKEN: i32 = 7;
 /// a line (`collapsed`): the solve's own relative tolerance, as a bound's.
 const COLLAPSE_TOL: f64 = 1e-6;
 
+/// **The residual of a row, over its own units, within which a drawing is solved**
+/// (`SolveOpts::acceptance_tol`): so a point stands off a circle it is held on by as much as this of
+/// the drawing's extent.
+pub const SOLVED: f64 = 1e-6;
+
 /// The step, relative to the size of the unknowns, below which a document's minimisation stops
 /// (`System::tolerances`): two poses nearer than that are one to the solve, which takes no step
 /// between them — what an evaluated solid's shape is compared to (`solid::ShapeKey`, #498).
@@ -78,17 +83,26 @@ fn reads_pose(sk: &Sketch) -> bool {
 /// A tangency at a cusp is the same hole on the curve's side (#70, `at_cusps`), and is listed.
 pub fn collapsed(sk: &Sketch) -> Vec<u32> {
     let floor = COLLAPSE_TOL * sk.extent();
-    let short = |l: usize| {
-        let ln = &sk.lines[l];
-        !(crate::space::distance(sk.world_point(ln.p1 as usize), sk.world_point(ln.p2 as usize))
-            > floor)
-    };
     let cusps = at_cusps(sk);
     sk.constraints.iter().filter(|c| c.acts())
-        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(short)
+        .filter(|c| c.direction_lines().chain(c.sensed_lines()).any(|l| short(sk, l, floor))
             || cusps.contains(&c.id))
         .map(|c| c.id)
         .collect()
+}
+
+/// Whether line `l` is no longer, in space, than `floor`.
+fn short(sk: &Sketch, l: usize, floor: f64) -> bool {
+    let ln = &sk.lines[l];
+    !(crate::space::distance(sk.world_point(ln.p1 as usize), sk.world_point(ln.p2 as usize))
+        > floor)
+}
+
+/// Whether any of `lines` has no length, by `collapsed`'s measure: what a block's root is judged
+/// by (`blocks::Search::holds`).
+fn any_short(sk: &Sketch, lines: &[usize]) -> bool {
+    let floor = COLLAPSE_TOL * sk.extent();
+    lines.iter().any(|&l| short(sk, l, floor))
 }
 
 /// **A tangency at a cusp is no tangency** (#70): every acting tangency of a curve and a line, by
@@ -340,7 +354,7 @@ impl Default for SolveOpts {
         SolveOpts {
             method: Method::DogLeg,
             tol: 1e-14,
-            acceptance_tol: 1e-6,
+            acceptance_tol: SOLVED,
             max_nfev: 0,
             writeback: true,
             max_iter: 100,

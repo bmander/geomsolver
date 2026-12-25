@@ -334,7 +334,10 @@ fn points(sk: &Sketch, e: EntRef, out: &mut Vec<usize>, depth: u32) {
 /// `std.origin` of the frame an instance stands in, held at its front's `(0, 0)` — is the frame's
 /// own and stands for it, so a mate on an instance's datums (`seats`) places its frame here, its
 /// place as well as its turn, and a part seated in a seated part once that part stands (#764).
-/// The drawing in a plane never places it: its seeds are what is to be read through it.  Nothing
+/// The drawing in a plane never places it: its seeds are what is to be read through it.  Where the
+/// drawing says where a plane stands (its origin on a point in space the solve finds), a statement
+/// between it and another unplaced waits until it is placed: solved here, each would go part of the
+/// way to the other's seed and lean to it, and the solve would carry the lean on (#1423).  Nothing
 /// else moves; the hidden points are put back where their points now stand.  What nothing
 /// places keeps its seed.
 ///
@@ -426,7 +429,7 @@ fn place_planes(sk: &mut Sketch) -> Vec<bool> {
     if placed.all() {
         return placed.turned(sk);
     }
-    let reads = statements(sk);
+    let (reads, drawn) = statements(sk);
     let mut taken: BTreeSet<u32> = BTreeSet::new();
     let along = sk.axes_along();
     for _ in 0..sk.frames.len() + sk.axes.len() + 1 {
@@ -435,7 +438,8 @@ fn place_planes(sk: &mut Sketch) -> Vec<bool> {
         for r in &reads {
             let unplaced = r.axes.iter().any(|&k| !placed.axes[k])
                 || r.planes.iter().any(|&p| !placed.planes[p]);
-            let ready = r.through.iter().all(|&p| placed.planes[p]);
+            let ready = r.through.iter().all(|&p| placed.planes[p])
+                && !drawn.waits(r, &placed);
             if unplaced && ready {
                 taken.insert(r.id);
             }
@@ -534,11 +538,43 @@ struct Reads {
     pts: Vec<usize>,
 }
 
+/// What each axis stands for: a plane's `u`, `v` and normal are its plane, any other is its own.
+fn stand_for(sk: &Sketch) -> Vec<EntRef> {
+    let mut of: Vec<EntRef> = (0..sk.axes.len()).map(|k| EntRef::new(EntKind::Axis, k)).collect();
+    for p in 0..sk.frames.len() {
+        let Some(c) = sk.frames[p].chart.as_ref() else { continue };
+        for k in [Some(c.u), Some(c.v), c.normal].into_iter().flatten() {
+            if of[k as usize].kind == EntKind::Axis {
+                of[k as usize] = EntRef::new(EntKind::Frame, p);
+            }
+        }
+    }
+    of
+}
+
+/// The planes and the axes the drawing places, and what each axis stands for.
+struct Drawn {
+    of: Vec<EntRef>,
+    by: BTreeSet<EntRef>,
+}
+
+impl Drawn {
+    /// Whether a statement is between two things not placed, one of which the drawing places.
+    fn waits(&self, r: &Reads, placed: &Placed) -> bool {
+        let unplaced = || r.axes.iter().filter(|&&k| !placed.axes[k]).map(|&k| self.of[k])
+            .chain(r.planes.iter().filter(|&&p| !placed.planes[p])
+                .map(|&p| EntRef::new(EntKind::Frame, p)));
+        let first = unplaced().next();
+        unplaced().any(|e| Some(e) != first) && unplaced().any(|e| self.by.contains(&e))
+    }
+}
+
 /// The statements that may place an axis or a plane, with what each reads (`Reads`): none of the
 /// intrinsic rows, a normal's, a point measured from a frame's own point in space, or one reading
-/// a point in space the drawing places.
-fn statements(sk: &Sketch) -> Vec<Reads> {
+/// a point in space the drawing places — and the planes and axes those last speak of.
+fn statements(sk: &Sketch) -> (Vec<Reads>, Drawn) {
     let mut reads: Vec<Reads> = Vec::new();
+    let mut drawn = Drawn { of: stand_for(sk), by: BTreeSet::new() };
     let normals: BTreeSet<usize> = sk.frames.iter().filter_map(|f| f.chart.as_ref()?.normal.map(|n| n as usize))
         .collect();
     for c in sk.constraints.iter().filter(|c| c.acts()) {
@@ -591,12 +627,17 @@ fn statements(sk: &Sketch) -> Vec<Reads> {
         for &pl in &planes {
             axes.extend([sk.frames[pl].u as usize, sk.frames[pl].v as usize]);
         }
+        if drawing {
+            let of = &drawn.of;
+            drawn.by.extend(axes.iter().map(|&k| of[k]));
+            drawn.by.extend(planes.iter().map(|&p| EntRef::new(EntKind::Frame, p)));
+        }
         if drawing || axes.is_empty() && planes.is_empty() {
             continue;
         }
         reads.push(Reads { id: c.id, axes, planes, through, pts });
     }
-    reads
+    (reads, drawn)
 }
 
 /// The frame point `p` is drawn in, a plane or a spatial chart, read as the frame it stands for:

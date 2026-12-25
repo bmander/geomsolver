@@ -93,8 +93,8 @@ function need(ok: boolean, what: string): boolean {
 
 /** The single incidence button: read the selection and pick the constraint that fits it. */
 function cCoincident(): void {
-  applyWord('coincident', 'two points, a point and a line, a point and a circle/arc/curve, or a '
-             + 'point, line or axis and a plane or axis');
+  applyWord('coincident', 'two points, a point and a line, two lines, a point and a circle/arc/curve, '
+             + 'or a point, line or axis and a plane or axis');
 }
 
 /** One of the three dimensions between two points, stated at what the sketch measures now.
@@ -283,6 +283,15 @@ function cTangent(): void {
     }
     view.addConstraints(new C.TangentLineCircle(ln, cc));
   } else if (circles.length === 2 && !lines.length) {
+    // two arcs already sharing an end touch there, by the same table
+    const [x, y] = circles;
+    if (x instanceof Arc && y instanceof Arc) {
+      for (const xw of ['start', 'end'] as const) {
+        const yw = x[xw] === y.start ? 'start' : x[xw] === y.end ? 'end' : null;
+        const c = yw && C.tangencyAt(x, xw, y, yw);
+        if (c) return view.addConstraints(c);
+      }
+    }
     // the sense is left out: the core reads it off the geometry, the same rule everywhere
     view.addConstraints(new C.TangentCircleCircle(circles[0], circles[1]));
   } else {

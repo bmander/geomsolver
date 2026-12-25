@@ -6,7 +6,7 @@
 //! boss's cylinder meet in, its centre the ball's radius from that circle.
 use crate::common::rounds::{composite,gauss_legendre};
 use cad_kernel::boolean::{combined,Op};
-use cad_kernel::build::{block,disc,kept,prism};
+use cad_kernel::build::{block,disc,kept,prism,Profile,ProfileEdge};
 use cad_kernel::fillet::roll;
 use cad_kernel::geom::tolerance;
 use cad_kernel::props::volume;
@@ -150,4 +150,24 @@ fn a_ball_rolls_against_a_lip_to_the_end_that_cuts_it_off() {
         let (took,want) = (volume(&b)-volume(&rounded),volume(&b)-volume(&off(&done)));
         assert!((took-want).abs() < 1e-8*volume(&b),"cut off at {at}, leaning {lean}: {took} taken, {want} of the whole");
     }
+}
+
+/// **An edge's line past its end holds no ball in the middle of a run**: a floor round a wall's foot,
+/// cut off with the wall's end at `y = 0` but for a leg whose sloping edge starts at the wall's far
+/// corner there. That edge's line, run on past the corner, crosses the run between `y = 3` and
+/// `y = 6`, and the ball touches nothing there: the round is the plain one, `(1 − π/4) R²` over the
+/// wall's length (it lost a quarter of itself, in silence, and benchy's well's rim was refused).
+#[test]
+fn an_edge_run_on_past_its_end_holds_no_ball_in_mid_run() {
+    const LENGTH: f64 = 9.;
+    let floor = block([-6.,0.,-2.],[6.,12.,0.]).unwrap();
+    let corners = [[1.,0.,-2.],[3.,-6.,-2.],[6.,-6.,-2.],[6.,0.,-2.]];
+    let edges = (0..4).map(|i| ProfileEdge::Line {a:corners[i],b:corners[(i+1)%4]}).collect();
+    let leg = prism(&Profile {origin:corners[0],normal:[0.,0.,1.],loops:vec![edges],names:vec![]},0.,2.).unwrap();
+    let wall = block([0.,0.,-1.],[1.,LENGTH,4.]).unwrap();
+    let body = named(combined(&combined(&floor,&leg,Op::Union,0.).unwrap(),&wall,Op::Union,0.).unwrap());
+    let round = roll(&body,[0.,4.,0.],R,tolerance(body.size())).unwrap();
+    assert!(round.concave);
+    let (got,want) = (volume(&round.piece),(1.-PI/4.)*R*R*LENGTH);
+    assert!((got-want).abs() <= 1e-9*want,"the round holds {got}, not {want}");
 }

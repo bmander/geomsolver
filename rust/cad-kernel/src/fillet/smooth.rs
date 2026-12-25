@@ -226,6 +226,25 @@ fn crease(b: &Brep,m: &Meeting,tol: f64,bare: bool) -> Result<Crease,KernelError
     Ok(Crease {links,ends,cut,closed,changes,side_faces,alike})
 }
 
+/// **A crease closing on itself between two faces alone**, across no seam (a boss's foot standing whole
+/// on one face): what `apart` rolls where the ball's contact runs off a face across a seam the crease
+/// comes near, or touches, and does not cross. None where a side is several faces, or the run ends.
+fn ring(m: &Meeting,b: &Brep) -> Option<Crease> {
+    let (&[f],&[g]) = (&m.sides_faces[0][..],&m.sides_faces[1][..]) else { return None };
+    if !m.stops.is_empty() { return None }
+    let faces = [f.min(g),f.max(g)];
+    // from its least edge on, each edge from where the last one ends
+    let mut left = m.chain.clone();
+    let mut links = vec![Link {edge:left.remove(0),faces,back:false}];
+    while !left.is_empty() {
+        let tip = VertexId(end_of(b,links.last().unwrap(),true));
+        let edge = left.remove(left.iter().position(|&e| b.edges()[e].v.contains(&tip))?);
+        links.push(Link {edge,faces,back:b.edges()[edge].v[0] != tip});
+    }
+    Some(Crease {links,ends:[0,0],cut:[false,false],closed:true,changes:[Vec::new(),Vec::new()],side_faces:[vec![faces[0]],vec![faces[1]]],
+        alike:[Vec::new(),Vec::new()]})
+}
+
 /// **The seams face `x` goes on into face `y` across at vertex `v`**, each with the face past it: the
 /// one between them, or, where they meet at the vertex alone (a crease along a tangent seam up to the
 /// corner four faces of a side meet tangent at, and off it along the opposite face's edge, #948), each
@@ -552,6 +571,10 @@ pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Re
     let ends = if crease.closed { Vec::new() } else { crease.ends.to_vec() };
     let clear = |x: Rolled| over_no_edge(b,m,&chain,&ends,x,tol);
     if !(crease.closed || crease.cut == [true,true]) { return rolled_along(b,m,crease,r,tol).and_then(clear) }
+    // (one across no seam is here for its contact's alone, `ring`)
+    if crease.closed && crease.changes.iter().all(|c| c.is_empty()) {
+        return apart::roll(b,m,&crease,r,tol).and_then(clear).and_then(|x| on_body(b,m,&chain,x,tol))
+    }
     let parted = apart::parted(b,m,&crease,r,tol);
     // (round a loop nothing is cut off it, so whatever builds it is held to the body: with the
     // crease touching a seam and not crossing it, `rolled_along` went on over the wall's surface
@@ -1022,7 +1045,7 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
             let reach: Vec<V> = pts.iter().copied().chain([across(c,e,r)]).collect();
             let carry = |f: usize| { let s = &b.faces()[f].surface; match s {
                 Surface::Extrusion(..) => super::carried_on(s,&reach),
-                _ => super::run_on_past(s,&reach).unwrap_or_else(|| reframed(s,&pts)),
+                _ => super::run_on_past(s,&reach,false).unwrap_or_else(|| reframed(s,&pts)),
             } };
             let mut at: [usize;2] = [0,1].map(|k| if j == 0 { rolled_before[k] } else { rolled_before[k]+side_faces[k].len()-1 });
             let mut surfaces = [0,1].map(|k| carry(faces_in_turn[k][at[k]]));
@@ -1234,7 +1257,7 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
             let carried = carried_on.get(&(k,i)).cloned();
             let own = &b.faces()[f].surface;
             let surface = match own {
-                Surface::BSpline(..) => super::run_on_past(own,&pts),
+                Surface::BSpline(..) => super::run_on_past(own,&pts,false),
                 _ => None,
             }.or(carried).unwrap_or_else(|| reframed(own,&pts));
             let reversed = b.faces()[f].reversed != concave;
@@ -1356,6 +1379,24 @@ pub fn rolls_cut(b: &Brep,at: V,tol: f64) -> bool {
     })
 }
 
+/// The ball of radius `r` rolled round the run of `b` nearest `at`, a `ring`, its contact walked over
+/// the faces it touches: none where the run is no ring.
+pub(super) fn round_ring(b: &Brep,at: V,r: f64,tol: f64) -> Option<Result<Rolled,KernelError>> {
+    let m = meeting(b,at,tol).ok()?;
+    let crease = ring(&m,b)?;
+    Some(roll_on(b,&m,crease,r,tol))
+}
+
+/// **Whether the ball of radius `r` rolled round the run of `b` nearest `at` runs off its own faces
+/// across a seam its crease does not cross** (`ring`): the crease closes on itself between two faces
+/// alone, and somewhere over it the ball stands on another. The lowering asks it of a run that ends
+/// nowhere, to roll it whole (`roll_whole`).
+pub fn rolls_over(b: &Brep,at: V,r: f64,tol: f64) -> bool {
+    let b = &*crate::fit::on_nets(b);
+    let Ok(m) = meeting(b,at,tol) else { return false };
+    ring(&m,b).is_some_and(|c| apart::leaves(b,&m,&c,r,tol))
+}
+
 /// The sine under which a face cuts a run off at a shallow crease (`rolls_cut`): the ball rolls on
 /// past it eight radii and more (`4 r` over the sine).
 const SHALLOW_CUT: f64 = 0.5;
@@ -1377,6 +1418,7 @@ fn whole(b: &Brep,at: V,r: f64,tol: f64) -> Result<(Meeting<'_>,Crease,String),K
     let m = meeting(b,at,tol)?;
     let crease = carried(b,&m,r,tol).filter(Crease::whole)
         .or_else(|| crease(b,&m,tol,true).ok().filter(|c| c.cut == [true,true]))
+        .or_else(|| ring(&m,b))
         .ok_or_else(|| KernelError::failed(format!("the fillet of {} rolls along no whole smooth crease",m.names)))?;
     let edges: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
     let key = format!("whole {edges:?} {r:?} {tol:?}");

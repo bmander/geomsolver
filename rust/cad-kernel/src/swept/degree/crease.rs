@@ -293,11 +293,9 @@ impl Envelope<'_> {
                 .iter()
                 .any(|u| b.uses.iter().any(|v| u.end() == v.end()))
                 || corners.iter().filter(|c| c.edge == a.edge).count() != 2
-                || [a, b].iter().any(|c| {
-                    c.uses
-                        .iter()
-                        .any(|u| net.ends[u.arc][u.last as usize].is_some())
-                })
+                || [a, b]
+                    .iter()
+                    .any(|c| c.uses.iter().any(|&u| !net.is_open(u)))
             {
                 continue;
             }

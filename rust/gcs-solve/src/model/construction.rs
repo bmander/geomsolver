@@ -125,10 +125,21 @@ impl Sketch {
 
     /// Draw point `p` in spatial frame `f`'s chart (#383): its three numbers, `x` along `f.u`, `y`
     /// up and `z` out, the third given with every point in space's (`give_place`).  A membership
-    /// and not a constraint: nothing moves, and its lift reads the chart (`lift_point`).
+    /// and not a constraint: nothing moves, and its lift reads the chart (`lift_point`).  A point a
+    /// moving frame holds (`draw_held`) is drawn so in a plane's chart too.
     pub fn draw_in_chart(&mut self, p: usize, f: usize) {
-        debug_assert!(self.frames[f].chart.as_ref().is_some_and(|c| !c.planar));
+        debug_assert!(self.frames[f].chart.is_some());
         self.points[p].chart = Some(f as u32);
+    }
+
+    /// **A point frame `f` holds** (#398 F), minted at `at` along its u, up and out, lifted: what a
+    /// frame the drawing moves carries of a point it is tied to.  The frame need not be spatial:
+    /// its three axes are read as a plane's normal is.
+    pub fn draw_held(&mut self, at: [f64; 3], f: usize, name: &str) -> usize {
+        let p = self.point3(at, false, name);
+        self.draw_in_chart(p, f);
+        self.lift_point(p);
+        p
     }
 
     /// **Point `e` in space put on the circle about `c` through `s`** (#363 S6): moved along the
@@ -829,7 +840,7 @@ impl Sketch {
                 _ => self.holding(at, on),
             };
             if let Some(place) = place {
-                for (&t, p) in slots.iter().zip(place) {
+                for (&t, &p) in slots.iter().zip(c.reads_place(&place)) {
                     c.args[t] = Arg::Param(p);
                 }
             } else if let Some(u) = self.free_curve_end(on, at) {
@@ -912,12 +923,14 @@ impl Sketch {
     /// The place the contact holding point `at` on curve (or envelope) `on` owns: the first such
     /// contact's unknowns, where one is in the sketch.
     pub fn holding(&self, at: usize, on: EntRef) -> Option<Vec<u32>> {
-        self.places_holding(at, on).next()
+        self.constraints.iter().find_map(|c| c.holds_on().filter(|h| h.0 == at && h.1 == on))
+            .map(|h| h.2)
     }
 
-    /// The place of every contact holding point `at` on `on`, in the order they were added.
+    /// The place of every contact holding point `at` on `on`, in the order they were added
+    /// (`Constraint::placed_on`).
     pub fn places_holding(&self, at: usize, on: EntRef) -> impl Iterator<Item = Vec<u32>> + '_ {
-        self.constraints.iter().filter_map(move |c| match c.holds_on() {
+        self.constraints.iter().filter_map(move |c| match c.placed_on() {
             Some((a, e, p)) if a == at && e == on => Some(p),
             _ => None,
         })
@@ -947,6 +960,7 @@ impl Sketch {
             if a != at || e != on {
                 continue;
             }
+            let place = c.reads_place(&place).to_vec();
             for (&t, &p) in slots.iter().zip(&place) {
                 if let Arg::Param(q) = c.args[t] {
                     if q != p {

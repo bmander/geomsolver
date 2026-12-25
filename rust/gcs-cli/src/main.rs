@@ -1122,6 +1122,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 settled: solved, solid_claims: !opts.no_check, ..DiagnoseOptions::default()
             })
         }));
+    // the claims about solids, and the curves said to lie on one's face, a quick run leaves
+    let unjudged = sk.solid_claims.len() + sk.on_faces.len();
     // read at the solved pose, before anything below builds or exports
     let components = opts.components.then(|| gcs_core::boundary::classify(&e, &sk));
 
@@ -1181,7 +1183,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 }
             }
             // each set a point is put on, as the curve it is (#106)
-            for s in gcs_core::report::set_texts(&sk, &|r| e.map.name_of(r).cloned()) {
+            for s in gcs_core::report::set_texts(&sk, &|r| e.map.said(r)) {
                 println!("  {s}");
             }
             // each declared parameter: what reads it, and how far the drawing runs over it (#391)
@@ -1196,7 +1198,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             }
             for (id, why) in &d.out_of_reach {
                 if let Some(c) = sk.constraint(*id) {
-                    println!("  {}: {why}", io::describe_with(c, &|r| e.map.name_of(r).cloned()));
+                    println!("  {}: {why}", io::describe_with(c, &|r| e.map.said(r)));
                 }
             }
             report_set(&sk, &e.map, "over", &d.over);
@@ -1212,7 +1214,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             report_set(&sk, &e.map, "bound broken", &d.bounds_violated);
             // each orientation the document states that the solution breaks (#157)
             for k in &d.orientations_violated {
-                let name = |r| e.map.name_of(r).cloned();
+                let name = |r| e.map.said(r);
                 if let Some(text) = gcs_core::report::orientation_text(&sk, k, &name) {
                     println!("  orientation broken: {text}");
                 }
@@ -1225,7 +1227,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             // what each energy came to, in its statement's words (#121)
             for &(id, v) in &d.extrema {
                 if let Some(c) = sk.constraint(id) {
-                    println!("  {}: {}", v.name(), io::describe_with(c, &|r| e.map.name_of(r).cloned()));
+                    println!("  {}: {}", v.name(), io::describe_with(c, &|r| e.map.said(r)));
                 }
             }
             // the claims about solids, in the core's own words: what was asked, what was
@@ -1233,22 +1235,30 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             for v in &d.solid_claims {
                 println!("  {}", gcs_core::report::solid_claim_text(v));
             }
-            if opts.no_check && !sk.solid_claims.is_empty() {
-                println!("  {}", gcs_core::report::solid_claims_unjudged_text(sk.solid_claims.len()));
+            // each curve said to lie on a face (#1394): a claim answered, a statement said where
+            // it does not hold
+            for v in d.on_faces.iter().filter(|v| v.on.claim || v.holds() != Some(true)) {
+                println!("  {}", gcs_core::report::on_face_text(sk.units, v));
+            }
+            if opts.no_check && unjudged > 0 {
+                println!("  {}", gcs_core::report::solid_claims_unjudged_text(unjudged));
             }
             // each meshing's contact over its phase, in the core's words (#283)
             for i in 0..sk.meshings.len() {
                 println!("  {}", gcs_core::report::meshing_text(&sk, i));
             }
             // each body traced in space, and whether it is regular over its domain (#326)
-            for i in 0..sk.traced.len() {
+            let owned = sk.carried_owned();
+            for i in (0..sk.traced.len()).filter(|&i| {
+                !owned.contains(&gcs_core::model::EntRef::new(gcs_core::model::EntKind::Traced, i))
+            }) {
                 println!("  {}", gcs_core::report::traced_text(&sk, i));
             }
             // each curve whose body states a rate: how far it is integrated (#339 D2)
             for i in 0..sk.curves.len() {
                 if let Some(text) = gcs_core::report::rates_text(&sk, i) {
                     let r = gcs_core::model::EntRef::new(gcs_core::model::EntKind::Curve, i);
-                    let name = e.map.name_of(r).cloned().unwrap_or_else(|| format!("curve {i}"));
+                    let name = e.map.said(r).unwrap_or_else(|| format!("curve {i}"));
                     println!("  {name}: {text}");
                 }
             }
@@ -1271,7 +1281,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let unanswered = rows.is_empty() && values.is_empty();
             let refused = refused_where(&sk, &e, q, unanswered);
             if unanswered && refused.is_empty() {
-                println!("  where {q}: the source names nothing there");
+                println!("  where {q}: {}", report::nothing_named(&e.map, q));
             }
             unmeasured |= !refused.is_empty();
             for why in refused {
@@ -1301,6 +1311,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
     }
     // the cut list (#940), read where the solve landed
     let mut code = if solved || (opts.allow_unsolved && opts.solve_to.is_none()) { 0 } else { 2 };
+    // a curve stated on a face it is off is a drawing that is not what it says (#1394)
+    if solved && d.as_ref().is_some_and(|d| d.on_faces.iter().any(|v| v.broken())) {
+        code = 1;
+    }
     let cut = opts.parts.then(|| gcs_core::stock::cut_list(&sk));
     match &cut {
         Some(Ok(parts)) if !opts.json => {
@@ -1441,6 +1455,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                     match gcs_core::gltf::checked_glb(&sk, &which, gcs_core::solid::ApproximationPolicy::Mesh) {
                         Ok(bytes) => {
                             for &i in &which { say_unbuilt(&sk, i, path, &said); }
+                            // a mark the file does not carry (#1394)
+                            for unmarked in gcs_core::brep::export::unmarked(&sk, &which) {
+                                eprintln!("solventc: {path}: {unmarked}");
+                            }
                             if let Err(err) = cad::output::write(path, &bytes) {
                                 eprintln!("solventc: {err}"); code = 1;
                             }
@@ -1573,8 +1591,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 doc.set("notes", Json::Arr(vec![Json::Str(note.clone())]));
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
-            if opts.no_check && d.is_some() && !sk.solid_claims.is_empty() {
-                doc.set("solidClaimsUnjudged", Json::Int(sk.solid_claims.len() as i64));
+            if opts.no_check && d.is_some() && unjudged > 0 {
+                doc.set("solidClaimsUnjudged", Json::Int(unjudged as i64));
             }
             doc
         }),
@@ -1783,7 +1801,7 @@ const SHOW: usize = 8;
 fn report_set(sk: &Sketch, map: &gcs_core::program::SourceMap, what: &str, ids: &[u32]) {
     for id in ids.iter().take(SHOW) {
         if let Some(c) = sk.constraint(*id) {
-            let name = |e| map.name_of(e).cloned();
+            let name = |e| map.said(e);
             println!("  {what}: {}", io::describe_among(sk, c, ids, &name));
         }
     }
@@ -1869,7 +1887,7 @@ fn values_wanted<'e>(e: &'e Elaborated, names: &[String])
 /// Whether `name` is `asked` or something under it: `cyl` reaches `cyl.pivot.x`, and `head`
 /// reaches `head.casting`.
 fn under(name: &str, asked: &str) -> bool {
-    name == asked || name.strip_prefix(asked).is_some_and(|r| r.starts_with(['.', '[']))
+    gcs_core::vocab::reaches(name, asked)
 }
 
 /// Whether solid `i` is `asked` or something under it (`under`), by its key or by the name the
@@ -2156,6 +2174,9 @@ fn flat(sk: &Sketch, opts: &Opts, dir: &str, solid: Option<&str>, solved: bool)
     let cut = gcs_core::flat::read(sk, &objects)?;
     for r in &cut.refused {
         eprintln!("solventc: {dir}: {}", r.said());
+    }
+    for unwritten in &cut.unwritten {
+        eprintln!("solventc: {dir}: {unwritten}");
     }
     if !cut.parts.is_empty() {
         std::fs::create_dir_all(dir).map_err(|err| format!("{dir}: {err}"))?;

@@ -46,7 +46,7 @@ crate::record!(Along { point, toward, key, made });
 crate::record!(Used { key, set, unnamed, point, beside });
 crate::choice!(AlongBy { Line(a0), Chart(a0) });
 crate::record!(WordDef { word, fixity, operands, types, params, body, span, module });
-crate::record!(Worded { word, ops, args, sets, through, span });
+crate::record!(Worded { word, ops, args, sets, through, laid, span });
 crate::record!(Formal { name, ty, span, interface, within, default, frame });
 crate::record!(Interface { name, members, span, module });
 crate::choice!(Ty { Int, Scalar, Length, Angle, Quantity(a0), Side, Group, Set, Path, Ent(a0) });
@@ -55,15 +55,13 @@ crate::choice!(Chained { No, Link, InPlace(a0), Prefix, Joint, Infix, Stuck, Mem
     Close });
 crate::choice!(Fall { Joint, Infix, Stuck, Close });
 crate::choice!(StmtKind { Decl(a0), Chain(a0), Relation(a0), Branch(a0), Instance(a0), Param(a0), Group(a0),
-    Block(a0), Style(a0), SolidRel(a0), ClaimOver(a0), Derived(a0), Unit(a0), Set(a0), Minimize(a0),
+    Block(a0), SolidRel(a0), ClaimOver(a0), Unit(a0), Set(a0), Minimize(a0),
     Measured(a0), Scenario(a0), Beam(a0), ValueClaim(a0), Faces(a0) });
 crate::record!(NamedChain { annotations, name, links, closed });
-crate::record!(StyleRule { name, style, props, span });
 crate::record!(Minimize { curve, maximize, terms, span });
 crate::record!(Integral { coef, point, tangent, curvature, body, body_span, span });
 crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, measured, span });
 crate::record!(ValueClaim { text, span });
-crate::record!(DerivedDecl { name, solid, plane, at, dims, class, span });
 crate::record!(SolidRel { word, what, body, span });
 crate::record!(Instance { annotations, name, component, args, span, membership, class, mirror });
 crate::record!(Mirrored { plane, span });
@@ -116,15 +114,16 @@ declaration!(annotations, kind, name, children, seed, seed_text, seed_spans, hin
 crate::record!(Round { from, to, corner });
 crate::record!(CarriedFrame { source, word, args });
 crate::record!(Through { chain, start, end });
-crate::record!(Membership { plane, also, rides, span, from });
+crate::record!(Membership { plane, also, rides, stands, span, from });
 crate::choice!(Source { Written, Block, Instance });
 crate::record!(InBlock { plane, header, close, declares });
 crate::record!(AngularSpan { from, to, over, side, ease });
 crate::record!(RunsOver { name, declared });
 crate::record!(EaseSpec { about, along, profile, lengthwise });
-crate::choice!(Sweep { Placed { motion, at }, Swept { motion, from, to, over }, Rolled { motion }, Prism {
+crate::choice!(Sweep { Placed { motion, at, along }, Swept { motion, from, to, over },
+    Rolled { motion }, Prism {
     from, to, draft }, Depth { depth, draft }, Through, Revolve { axis, from, to }, Body, Region { probe },
-    Family(a0), Given(a0) });
+    Family(a0), Given(a0), Mirrored { axis } });
 crate::record!(FamilySpec { instance, face, swept, domain, held, legs });
 crate::choice!(Sense { Ccw, Cw });
 crate::choice!(Kid { Ref(a0), Hint(a0), Face { decl, span }, Trim { curve, from, to, span } });

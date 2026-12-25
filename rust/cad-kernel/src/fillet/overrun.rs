@@ -131,10 +131,12 @@ pub(super) fn overruns(b: &Brep,beside: &[Beside],frame: &dyn Fn(f64) -> (V,[V;2
         let (k,f,g) = (x.k,x.f,x.g);
         // the contact at `u`, its foot on the edge and the way past it along the face: none where
         // that foot falls off the edge's ends or the contact stands a ball's width or more from it
+        // (its foot on an edge run on past its end, only where it falls on none of them)
+        let spans: Vec<LipEdge> = x.edges.iter().map(|l| LipEdge {on:[false;2],..*l}).collect();
         let reading = |u: f64| -> Option<(V,V,V)> {
             let (c,w) = frame(u);
             let p = add(c,scale(w[k],r));
-            let (q,tangent) = foot(b,&x.edges,p,false)?;
+            let (q,tangent) = foot(b,&spans,p,false).or_else(|| foot(b,&x.edges,p,false))?;
             if distance(p,q) >= r { return None }
             let way = unit(cross(b.faces()[f].surface.gradient(q),tangent));
             let corner = across(c,w,r);
@@ -159,6 +161,13 @@ pub(super) fn overruns(b: &Brep,beside: &[Beside],frame: &dyn Fn(f64) -> (V,[V;2
             if (start && !to[0]) || (end && !to[1]) { continue }
             // (a lip from end to end: the face holds the ball nowhere, and is what is said to be too short)
             if !x.tangent && start && end { continue }
+            // (an edge is run on past its end only from there to the end of the canal: elsewhere its
+            // line may cross the run again, far from the edge, where nothing holds the ball)
+            let past_end = |i: usize| {
+                let (c,w) = frame(i as f64/N as f64);
+                foot(b,&spans,add(c,scale(w[k],r)),false).is_none()
+            };
+            if !x.tangent && (i..=j).any(|m| past_end(m) && !(start && (i..m).all(past_end)) && !(end && (m..=j).all(past_end))) { continue }
             if (!start && at[i-1].is_none()) || (!end && at[j+1].is_none()) { continue }
             if (i..=j).filter_map(|x| at[x]).fold(0.,f64::max) <= 10.*tol { continue }
             let cross_at = |a: usize,z: usize| crate::util::roots::bracketed_root(|u| past(u),a as f64/N as f64,at[a].unwrap_or(0.),
@@ -181,7 +190,7 @@ pub(super) fn overruns(b: &Brep,beside: &[Beside],frame: &dyn Fn(f64) -> (V,[V;2
                     if concave { n > 0.01 } else { n < -0.01 }
                 });
                 if !read[i..=j].iter().all(bends) { continue }
-                lips.push(Lip {k,into:g,edges:x.edges.clone(),at:span});
+                lips.push(Lip {k,into:g,edges:if start || end { x.edges.clone() } else { spans.clone() },at:span});
             }
         }
     }

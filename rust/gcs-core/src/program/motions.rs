@@ -19,7 +19,7 @@ use crate::ir::{Operation, Statement};
 use crate::model::{entity_name, EntKind, EntRef, MotionDef, MotionE, Sketch};
 use crate::syntax::{Arg, OpArg, Ref, StmtId};
 use std::borrow::Cow;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the statements say of one joint: the numbers its `fix` states, and what its axis is held
 /// to.
@@ -105,6 +105,30 @@ pub(super) fn motions(sk: &mut Sketch, res: &mut Resolver, map: &SourceMap, body
         };
         // **a number no `fix` states is the solve's to find** (stage 5): its parameter is an
         // unknown, a column of every row reading the motion, read where it now stands
+        let moved = res.moved.get(&name).cloned();
+        if moved.is_some() && held.guide.is_some() {
+            say(diags, format!("`{name}` rides along a path, which says where it stands: it has \
+                                no value"));
+            continue;
+        }
+        // a joint whose value is stated moves as that says (#398 D): the numbers nothing else
+        // states are no unknowns, being the value's own
+        if let Some(m) = &moved {
+            let own = [(joint.ratio, held.ratio.is_none(), if m.advance.is_some() { 0.0 } else { 1.0 }),
+                       (joint.advance, held.advance.is_none() && m.advance.is_some(), 0.0)];
+            for (q, left, stands) in own {
+                if left {
+                    sk.params[q as usize].value = m.advance.filter(|_| q == joint.advance)
+                        .unwrap_or(stands);
+                    sk.params[q as usize].fixed = true;
+                }
+            }
+            held.ratio = Some(m.ratio);
+            held.advance = m.advance.or_else(|| Some(held.advance? * m.ratio));
+            if let Some(why) = &m.still {
+                res.still.insert(f as u32, why.clone());
+            }
+        }
         let free = held.ratio.is_none() || held.advance.is_none();
         let value = |q: u32| sk.params[q as usize].value;
         let (ratio, advance) = (held.ratio.unwrap_or(value(joint.ratio)),
@@ -230,10 +254,10 @@ fn read_in(sk: &Sketch, m: usize, leaf: &dyn Fn(&MotionE) -> Option<(String, Str
     }
 }
 
-/// **A joint's value** (#391 S3): `fix(value == τ) f` states the instant of the shared roll at
-/// which the jointed frame `f` stands — its joint turned `ratio · τ` and risen `advance · τ / 360°`
-/// from where it is drawn, so the value is linear in `τ` with the joint's ratio and advance as
-/// its slopes, and `0deg`, the joint at rest, where none is stated.  It is an angle worked out
+/// **A joint's value** (#391 S3): `fix(value == v) f` states how far the jointed frame `f`
+/// has moved from where it is drawn, `0`, at rest, where none is stated.  `joint_values::settle`
+/// has made it the instant `τ` of the shared roll the joint has moved so far at (#398 D) — turned
+/// `ratio · τ` and risen `advance · τ / 360°` — and that is what is read here, an angle worked out
 /// as a dimension is (the flattener settled it), so it may read a face family's running number
 /// and is read again at every station, or name an unknown the solve finds.  Recorded by the frame
 /// (`Resolver::values`) for what is drawn in it (`n := x in f`) to be read at, and no number the
@@ -357,7 +381,7 @@ pub(super) fn value_of(sk: &Sketch, res: &Resolver, f: &Ref)
 /// no joint itself carries nothing, and is refused naming how to turn it.  `over` is the declared
 /// parameter the reading runs over, where it runs over one: a frame with no joint is then where
 /// the drawing puts it as that runs (#398 F, `followed`).
-pub(super) fn reading(sk: &mut Sketch, res: &Resolver, under: &Ref, seen_from: Option<&Ref>,
+pub(super) fn reading(sk: &mut Sketch, res: &Resolver, under: &Ref, seen: Seen<'_>,
                       over: Option<&str>) -> Result<usize, String> {
     let source = frame_motion(sk, res, under, over)?.ok_or_else(|| {
         let name = crate::syntax::ref_text(under);
@@ -365,9 +389,74 @@ pub(super) fn reading(sk: &mut Sketch, res: &Resolver, under: &Ref, seen_from: O
                  `{name} turns(r) l`, `{name} spins(r) o`, `{name} slides(a) l` — or the \
                  drawing moves it as a declared parameter runs, read over it, `over t`")
     })?;
-    let Some(g) = seen_from else { return Ok(source) };
+    let Some(g) = seen.by else { return Ok(source) };
     let Some(observer) = frame_motion(sk, res, g, over)? else { return Ok(source) };
+    if seen.block && source == observer {
+        return Err(still(&format!("what is `under: {}`", crate::syntax::ref_text(under)), seen.by));
+    }
     Ok(relative(sk, source, observer))
+}
+
+/// Why a reading in a frame's block of what moves as the frame does is none.
+fn still(what: &str, frame: Option<&Ref>) -> String {
+    let f = frame.map(crate::syntax::ref_text).unwrap_or_default();
+    format!("what is made in `{f}`'s block is read as `{f}` sees it, and {what} stands still \
+             there: write the reading outside the block, or read what moves past `{f}`")
+}
+
+/// **The frame a reading is seen from** (#398 E): the one `seen_from:` names, or the innermost
+/// frame that moves of the blocks its declaration stands in.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Seen<'a> {
+    pub by: Option<&'a Ref>,
+    /// The block says it: what is made rides on it, and what it carries stands still in it.
+    pub block: bool,
+}
+
+impl<'a> Seen<'a> {
+    /// As `seen_from:` names it, wherever the reading is written.
+    pub(super) fn from(by: Option<&'a Ref>) -> Seen<'a> {
+        Seen { by, block: false }
+    }
+}
+
+/// **What `d` makes is read as the frame whose block it is in sees it** (#398 E), as a point
+/// drawn there is: the innermost frame of its blocks a joint moves.  `seen_from:` names the same
+/// frame, or one that rides on it — a definition's own observer, the definition standing in the
+/// block — and any other contradicts the block.  A frame with a value carries the drawing in its
+/// block, which a reading of a motion there does not follow yet.
+pub(super) fn seen<'a>(sk: &Sketch, res: &Resolver, d: &'a crate::ir::Decl)
+    -> Result<Seen<'a>, String> {
+    let written = d.seen_from.as_ref();
+    let frame = |r: &Ref| res.lookup(r)
+        .and_then(|e| super::resolve::follow_building(sk, res, e, r).ok())
+        .filter(|e| e.kind == EntKind::Frame);
+    let moves = d.membership.stands().iter().rev().find_map(|r| {
+        let carriers = sk.carriers(frame(r)?).unwrap_or_default();
+        (!carriers.is_empty()).then_some((r, carriers))
+    });
+    // slid a length or stood at a frame's value there is no roll the block's frame could be at: it
+    // is where it is outside the block, unless the block's own value would carry it
+    let rolled = !matches!(d.sweep, Some(crate::syntax::Sweep::Placed { along: true, .. }
+        | crate::syntax::Sweep::Placed { at: crate::syntax::Arg::Word(_), .. }));
+    let Some((block, carriers)) = moves else { return Ok(Seen::from(written)) };
+    let (name, f) = (d.name.key().text.as_str(), crate::syntax::ref_text(block));
+    if carriers.iter().any(|c| res.values.contains_key(&(*c as usize))) {
+        return Err(format!("`{name}` reads a motion in the block of `{f}`, which has a value: a \
+            value carries what is drawn there, and what a motion makes is not carried yet — make \
+            it outside the block, and place it, `at {f}`"));
+    }
+    if !rolled {
+        return Ok(Seen::default());
+    }
+    let Some(g) = written else { return Ok(Seen { by: Some(block), block: true }) };
+    let within = frame(g).is_some_and(|e| sk.carriers(e).is_ok_and(|c| c.starts_with(&carriers)));
+    if within {
+        return Ok(Seen::from(written));
+    }
+    Err(format!("`{name}` is in `{f}`'s block, so it is read as `{f}` sees it, and `seen_from:` \
+                 names `{}`: leave `seen_from:` out, or make it outside the block",
+                crate::syntax::ref_text(g)))
 }
 
 /// The motion node of the frame `r` names: its joint's after the joints of the frames it rides
@@ -387,13 +476,325 @@ pub(super) fn frame_motion(sk: &mut Sketch, res: &Resolver, r: &Ref, over: Optio
             about (`under: f`, `under: l`, `seen_from: g`)", crate::syntax::ref_text(r),
             e.kind.a()));
     }
+    if let Some(m) = over.map(|o| borne(sk, res, e, o)).transpose()?.flatten() {
+        return Ok(Some(m));
+    }
     let carriers = sk.carriers(e).unwrap_or_default();
-    if carriers.is_empty() {
-        if let Some(m) = over.and_then(|o| followed(sk, res, e.i(), o)) {
-            return Ok(Some(m));
+    carried(sk, res, &carriers)
+}
+
+/// **The motion of a path through a frame the drawing may move** (#398 F), as it was read before
+/// the drawing's rows were stated: `node`, what rides — a frame, itself on the path, or a tool —
+/// and the declared parameter.  Which of the path's frames the drawing moves is known once they
+/// are, and the node is then made what the path is (`settle`).
+#[derive(Clone, Debug)]
+pub(super) struct Borne {
+    node: usize,
+    rides: EntRef,
+    over: String,
+}
+
+/// Whether motion `m` reads a path not settled yet (`Borne`), through relatives and inverses.
+pub(super) fn unsettled(sk: &Sketch, res: &Resolver, m: usize) -> bool {
+    res.borne.borrow().iter().any(|b| b.node == m) || match sk.motions[m].def {
+        MotionDef::Relative { source, observer } => unsettled(sk, res, source as usize)
+            || unsettled(sk, res, observer as usize),
+        MotionDef::Inverse { of } => unsettled(sk, res, of as usize),
+        _ => false,
+    }
+}
+
+/// Whether the drawing may move frame `f` as a parameter runs: it has axes, no joint, and is not
+/// held outright.
+fn movable(sk: &Sketch, f: u32) -> bool {
+    let frame = &sk.frames[f as usize];
+    frame.joint.is_none() && frame.chart.is_some() && !sk.plane_fixed(f as usize)
+}
+
+/// What rides on a path through a frame the drawing may move, read over the declared parameter
+/// `over`: a motion of its own, its joints' until `settle` says what else carries it — or, the
+/// path one such frame alone, that frame's (`followed`).  `None` where no frame of the path may be
+/// moved, or `over` is no angle, which no roll is.
+fn borne(sk: &mut Sketch, res: &Resolver, rides: EntRef, over: &str)
+    -> Result<Option<usize>, String> {
+    let Some(running) = sk.parameters.get(over) else { return Ok(None) };
+    let angle = running.dim == crate::units::Dim::ANGLE;
+    let (on, joints) = (path(sk, res, rides, None)?, carriers(sk, res, rides)?);
+    let last = on.iter().rev().find(|&&f| movable(sk, f)).copied();
+    let Some(last) = last else { return Ok(None) };
+    if joints.is_empty() && (on.len() == 1 || !angle) {
+        return Ok(followed(sk, res, last as usize, over));
+    }
+    if !angle {
+        return Ok(None);
+    }
+    let known = |b: &Borne| b.rides == rides && b.over == over;
+    if let Some(b) = res.borne.borrow().iter().find(|b| known(b)) {
+        return Ok(Some(b.node));
+    }
+    let as_read = match joints.is_empty() {
+        true => followed(sk, res, last as usize, over),
+        false => carried(sk, res, &joints)?,
+    };
+    let Some(as_read) = as_read else { return Ok(None) };
+    let copy = sk.motions[as_read].clone();
+    sk.motions.push(copy);
+    let node = sk.motions.len() - 1;
+    res.borne.borrow_mut().push(Borne { node, rides, over: over.to_string() });
+    Ok(Some(node))
+}
+
+/// The frames `rides` rides on, outermost first, that move it: the jointed ones, and of those with
+/// no joint the ones the drawing moves (`moved`), or may where that is not known yet.
+fn path(sk: &Sketch, res: &Resolver, rides: EntRef, moved: Option<&BTreeSet<u32>>)
+    -> Result<Vec<u32>, String> {
+    let keep = |f: u32| sk.frames[f as usize].joint.is_some()
+        || movable(sk, f) && moved.is_none_or(|m| m.contains(&f));
+    sk.carriers_among(rides, &keep).map_err(|(a, b)| disagree(sk, res, a, b, &keep))
+}
+
+/// The frames the drawing moves as each parameter runs, worked out once while no row is stated.
+pub(super) type Moved = BTreeMap<String, BTreeSet<u32>>;
+
+/// The frames the drawing moves as `over` runs (`followed::moves`).
+fn moved(sk: &Sketch, over: &str) -> BTreeSet<u32> {
+    let may: Vec<u32> = (0..sk.frames.len() as u32).filter(|&f| movable(sk, f)).collect();
+    let own: Vec<Vec<u32>> = may.iter().map(|&f| {
+        let c = sk.frames[f as usize].chart.as_ref().expect("movable has axes");
+        let axes = [c.u, c.v].into_iter().flat_map(|a| sk.axes[a as usize].d);
+        c.o.into_iter().chain(axes).collect()
+    }).collect();
+    let does = crate::followed::moves(sk, over, &own);
+    may.into_iter().zip(does).filter(|&(_, m)| m).map(|(f, _)| f).collect()
+}
+
+/// **One leg of a path** (#398 F): a run of joints, turned about where the drawing stands, or a
+/// frame the drawing moves, carried from where it stands — or, `back`, that carriage undone.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Leg {
+    Joints(Vec<u32>),
+    Drawn { frame: u32, back: bool },
+}
+
+impl Leg {
+    fn undone(self, sk: &mut Sketch, res: &Resolver) -> Result<Option<usize>, String> {
+        match self {
+            Leg::Joints(f) => Ok(carried(sk, res, &f)?.map(|m| inverse(sk, m))),
+            Leg::Drawn { .. } => unreachable!("a drawn leg is undone by its own `back`"),
         }
     }
-    carried(sk, &carriers)
+}
+
+/// **The legs of `path`**, outermost first (#398 F).  Where a frame the drawing moves stands at an
+/// instant is already where the drawing puts it, whatever it rides on, so only the innermost of
+/// them before a joint carries it: `[coupler, wheel]` is `C(τ)·J(τ)`, the joint's axis standing in
+/// the coupler as it does where the drawing stands.  One moved within a joint's frame,
+/// `[coupler, wheel, grip]`, goes from the coupler's place to its own: `C·J·C⁻¹·G`.
+fn legs(sk: &Sketch, path: &[u32]) -> Vec<Leg> {
+    let mut out: Vec<Leg> = Vec::new();
+    let (mut at, mut to) = (None, None);
+    let go = |out: &mut Vec<Leg>, at: &mut Option<u32>, to: Option<u32>| {
+        if *at != to {
+            out.extend(at.map(|frame| Leg::Drawn { frame, back: true }));
+            out.extend(to.map(|frame| Leg::Drawn { frame, back: false }));
+            *at = to;
+        }
+    };
+    for &f in path {
+        if sk.frames[f as usize].joint.is_none() {
+            to = Some(f);
+            continue;
+        }
+        go(&mut out, &mut at, to);
+        match out.last_mut() {
+            Some(Leg::Joints(run)) => run.push(f),
+            _ => out.push(Leg::Joints(vec![f])),
+        }
+    }
+    go(&mut out, &mut at, to);
+    out
+}
+
+/// The legs of what rides as `rides` does, as the drawing's rows say `over` moves it; where they
+/// say it moves no frame of a path of no joint, the innermost, which then stands still.
+pub(super) fn legs_of(sk: &Sketch, res: &Resolver, rides: EntRef, over: &str, known: &mut Moved)
+    -> Result<Vec<Leg>, String> {
+    if !known.contains_key(over) {
+        known.insert(over.to_string(), moved(sk, over));
+    }
+    let on = path(sk, res, rides, known.get(over))?;
+    if on.is_empty() {
+        let may = path(sk, res, rides, None)?;
+        return Ok(legs(sk, &may.last().copied().into_iter().collect::<Vec<_>>()));
+    }
+    Ok(legs(sk, &on))
+}
+
+/// Whether what rides as `rides` does may be carried by the drawing as a parameter runs.
+pub(super) fn may_be_borne(sk: &Sketch, res: &Resolver, rides: EntRef) -> bool {
+    path(sk, res, rides, None).is_ok_and(|p| p.iter().any(|&f| movable(sk, f)))
+}
+
+/// `source` seen from `observer`, `observer⁻¹·source`, what both ride on first left out: the legs
+/// of the source still to go, and the observer's to undo.
+pub(super) fn parted(mut source: Vec<Leg>, mut observer: Vec<Leg>) -> (Vec<Leg>, Vec<Leg>) {
+    let same = source.iter().zip(&observer).take_while(|(a, b)| a == b).count();
+    (source.split_off(same), observer.split_off(same))
+}
+
+/// The motion the path `source` seen from the path `observer` is, minted: its legs chained.
+/// `None` where they are one path.
+fn composed(sk: &mut Sketch, res: &Resolver, source: Vec<Leg>, observer: Vec<Leg>, over: &str)
+    -> Result<Option<usize>, String> {
+    let (source, observer) = parted(source, observer);
+    let mut nodes = Vec::new();
+    for leg in observer.into_iter().rev().map(|l| (l, true)).chain(
+        source.into_iter().map(|l| (l, false))) {
+        nodes.extend(match leg {
+            (Leg::Drawn { frame, back }, undone) => {
+                let m = followed(sk, res, frame as usize, over);
+                m.map(|m| if back != undone { inverse(sk, m) } else { m })
+            }
+            (Leg::Joints(f), false) => carried(sk, res, &f)?,
+            (leg, true) => leg.undone(sk, res)?,
+        });
+    }
+    let mut nodes = nodes.into_iter();
+    let Some(mut m) = nodes.next() else { return Ok(None) };
+    for n in nodes {
+        let name = format!("{}·{}", sk.motions[m].name, sk.motions[n].name);
+        m = sk.chain(m, n, &name)?;
+    }
+    Ok(Some(m))
+}
+
+/// **Each path through a frame the drawing moves made the motion it is** (#398 F), once the
+/// drawing's rows are stated: what was read as its joints alone (`borne`) is its legs composed,
+/// and one seen from another the two parted from what they share.  A path the parameter moves no
+/// frame of is as it was read.  A relation the solve holds, a meshing and a prism's side read no
+/// march, and one under such a path is refused; a profile in the plane is cut again.
+pub(super) fn settle(sk: &mut Sketch, res: &Resolver, map: &SourceMap, body: &[&Statement],
+                     diags: &mut Vec<Diag>) {
+    settled(sk, res, map, body, diags);
+    // a set that says what a sweep says, under what its motion now is (#737)
+    for i in 0..sk.solids.len() {
+        let crate::model::SolidDef::Region { terms, .. } = &sk.solids[i].def else { continue };
+        let waited = terms.iter().any(|t| matches!(t.shape,
+            crate::model::RegionShape::Swept { motion, .. }
+                if unsettled(sk, res, motion as usize)));
+        if let Some(def) = waited.then(|| crate::solid::defined::recognised(sk, terms)).flatten() {
+            sk.solids[i].def = def;
+        }
+    }
+}
+
+fn settled(sk: &mut Sketch, res: &Resolver, map: &SourceMap, body: &[&Statement],
+                     diags: &mut Vec<Diag>) {
+    let borne = res.borne.borrow().clone();
+    if borne.is_empty() {
+        return;
+    }
+    let drawn = |l: &[Leg]| l.iter().any(|l| matches!(l, Leg::Drawn { .. }));
+    let mut of: BTreeMap<usize, (Vec<Leg>, String)> = BTreeMap::new();
+    let mut anew: Vec<(usize, usize)> = Vec::new();
+    let mut known = Moved::new();
+    for b in &borne {
+        let made = legs_of(sk, res, b.rides, &b.over, &mut known).and_then(|legs| {
+            if !drawn(&legs) {
+                return Ok(());
+            }
+            let m = composed(sk, res, legs.clone(), Vec::new(), &b.over)?;
+            anew.extend(m.map(|m| (b.node, m)));
+            of.insert(b.node, (legs, b.over.clone()));
+            Ok(())
+        });
+        if let Err(why) = made {
+            let site = map.site_of(b.rides);
+            diags.push(Diag::new(Code::E080, site.map(|s| s.span).unwrap_or_default(),
+                                 site.map(|s| s.stmt), why));
+        }
+    }
+    if of.is_empty() {
+        return;
+    }
+    // every motion read through one, as they were read
+    let mut read: BTreeSet<usize> = of.keys().copied().collect();
+    loop {
+        let more: Vec<usize> = sk.motions.iter().enumerate().filter(|(i, m)| !read.contains(i)
+            && match m.def {
+                MotionDef::Relative { source, observer } =>
+                    read.contains(&(source as usize)) || read.contains(&(observer as usize)),
+                MotionDef::Inverse { of } => read.contains(&(of as usize)),
+                _ => false,
+            }).map(|(i, _)| i).collect();
+        if more.is_empty() {
+            break;
+        }
+        read.extend(more);
+    }
+    // one seen from another, of the paths settled and the frames read alone
+    for (i, m) in sk.motions.iter().enumerate() {
+        if let MotionDef::Followed { frame, over } = &m.def {
+            of.entry(i).or_insert((vec![Leg::Drawn { frame: *frame, back: false }], over.clone()));
+        }
+    }
+    for i in 0..sk.motions.len() {
+        let MotionDef::Relative { source, observer } = sk.motions[i].def else { continue };
+        let (s, o) = (source as usize, observer as usize);
+        let (Some((s, over)), Some((o, _))) = (of.get(&s), of.get(&o)) else { continue };
+        if s.first() != o.first() {
+            continue;
+        }
+        if let Ok(Some(m)) = composed(sk, res, s.clone(), o.clone(), over) {
+            anew.push((i, m));
+        }
+    }
+    for (node, m) in anew {
+        let (def, numbers) = (sk.motions[m].def.clone(), sk.motions[m].numbers);
+        (sk.motions[node].def, sk.motions[node].numbers) = (def, numbers);
+    }
+    let reads = |sk: &Sketch, m: usize| read.contains(&m) && followed_in(sk, m).is_some();
+    let refuse = |site: Option<&super::Site>, sk: &Sketch, m: usize| {
+        let (f, over) = followed_in(sk, m).expect("read as one the drawing moves");
+        Diag::new(Code::E080, site.map(|s| s.span).unwrap_or_default(), site.map(|s| s.stmt),
+                  crate::motion::unread_march(&f, &over))
+    };
+    for c in &sk.constraints {
+        let m = c.args.iter().find_map(|a| match a {
+            crate::constraints::Arg::Ent(e) if e.kind == EntKind::Motion => Some(e.i()),
+            crate::constraints::Arg::Ent(e) if e.kind == EntKind::Envelope =>
+                Some(sk.envelopes[e.i()].motion as usize),
+            crate::constraints::Arg::Ent(e) if e.kind == EntKind::Curve =>
+                res.profiles.get(&e.i()).map(|p| p.1),
+            _ => None,
+        });
+        if let Some(m) = m.filter(|&m| reads(sk, m)) {
+            diags.push(refuse(map.site_of_constraint(c.id), sk, m));
+        }
+    }
+    let meshed = sk.meshings.iter().enumerate()
+        .map(|(i, m)| (EntRef::new(EntKind::Meshing, i), m.motion as usize));
+    let sides = res.profiles.iter().filter(|(&i, _)| sk.curves[i].extrusion)
+        .map(|(&i, p)| (EntRef::new(EntKind::Curve, i), p.1));
+    diags.extend(meshed.chain(sides).filter(|&(_, m)| reads(sk, m))
+        .map(|(e, m)| refuse(map.site_of(e), sk, m)));
+    // a profile in the plane, cut again under what its motion now is
+    for (&i, &(tool, m)) in &res.profiles {
+        let e = EntRef::new(EntKind::Curve, i);
+        if sk.curves[i].extrusion || !reads(sk, m) {
+            continue;
+        }
+        let Some(site) = map.site_of(e) else { continue };
+        let decl = body.iter().find_map(|st| match &st.kind {
+            Operation::Decl(d) if res.of.get(&d.name.key().text) == Some(&e) => Some(d),
+            _ => None,
+        });
+        let Some(d) = decl else { continue };
+        match super::generated::profile(sk, d, tool, m) {
+            Ok(cv) => sk.curves[i] = cv,
+            Err(why) => diags.push(Diag::new(Code::E080, site.span, Some(site.stmt), why)),
+        }
+    }
 }
 
 /// **A frame the drawing moves** (#398 F): frame `f`, with axes and no joint, read over the
@@ -464,7 +865,33 @@ pub(super) fn followed_in(sk: &Sketch, m: usize) -> Option<(String, String)> {
 
 /// **The motion of a path of carriers** (#383): their joints chained, outermost first —
 /// `outer(τ)·inner(τ)`, `Sketch::chain`, each pair minted once — `None` for the world.
-pub(super) fn carried(sk: &mut Sketch, carriers: &[u32]) -> Result<Option<usize>, String> {
+///
+/// A joint whose value is stated and says no movement as the roll runs is refused (#398 D): it is
+/// read at its value alone, by `x in f` (`at_value`).
+pub(super) fn carried(sk: &mut Sketch, res: &Resolver, carriers: &[u32])
+    -> Result<Option<usize>, String> {
+    if let Some((f, why)) = carriers.iter().find_map(|f| Some((f, res.still.get(f)?))) {
+        let name = name_of(res, EntRef::frame(*f as usize));
+        return Err(format!("{why}: state `{name}`'s value over a declared parameter, or over a \
+                            joint that moves, or read what is drawn in it, `n := x at {name}`"));
+    }
+    chained(sk, carriers)
+}
+
+/// The motion of the frame `f` names as `x in f` reads it, at the instant its value is: whether
+/// or not it moves as the roll runs.
+pub(super) fn at_value(sk: &mut Sketch, res: &Resolver, f: &Ref) -> Result<usize, String> {
+    let still = res.entity(sk, f).filter(|e| e.kind == EntKind::Frame
+        && res.still.contains_key(&(e.i() as u32)));
+    match still {
+        // a frame with a value rides on none
+        Some(e) => chained(sk, &[e.i() as u32])?
+            .ok_or_else(|| format!("no such frame: `{}`", crate::syntax::ref_text(f))),
+        None => reading(sk, res, f, Seen::default(), None),
+    }
+}
+
+fn chained(sk: &mut Sketch, carriers: &[u32]) -> Result<Option<usize>, String> {
     // a driven joint's readings read its drive (#391 S5)
     let nodes: Vec<usize> = carriers.iter()
         .filter_map(|&f| sk.frames.get(f as usize)?.joint.as_ref()?.motion)
@@ -506,12 +933,58 @@ fn turn_about(sk: &mut Sketch, res: &Resolver, l: EntRef) -> usize {
         EntKind::Line => MotionDef::Rotation { axis, ratio: 1.0, advance: 0.0 },
         _ => MotionDef::Joint { axis, ratio: 1.0, advance: 0.0 },
     };
+    about(sk, res, l, def)
+}
+
+/// The motion `def` about or along `l`, which no frame holds: the one there is, or minted.
+fn about(sk: &mut Sketch, res: &Resolver, l: EntRef, def: MotionDef) -> usize {
     if let Some(i) = sk.motions.iter().position(|m| m.about && m.def == def) {
         return i;
     }
     sk.motions.push(MotionE { def, name: name_of(res, l), class: Default::default(),
                               numbers: None, about: true });
     sk.motions.len() - 1
+}
+
+/// **The slide along a line or an axis** (#1056), `x at(along: l) d`: the unit of length the
+/// drawing is in for a degree of the roll, minted once per line beside the turn about it
+/// (`turn_about`) and found again as that is, by what it is; it holds nothing, so it is no
+/// unknown.  What stands at `d` along `l` is what stands at the roll `slid` makes of `d`.
+pub(super) fn slide(sk: &mut Sketch, res: &Resolver, l: &Ref) -> Result<usize, String> {
+    let written = crate::syntax::ref_text(l);
+    let e = res.lookup(l).and_then(|e| super::resolve::follow_building(sk, res, e, l).ok())
+        .ok_or_else(|| format!("no such line: `{written}`"))?;
+    let axis = e.i() as u32;
+    let def = match e.kind {
+        EntKind::Line => MotionDef::Translation { axis, advance: 360.0 },
+        EntKind::Axis => MotionDef::Joint { axis, ratio: 0.0, advance: 360.0 },
+        k => return Err(format!("`{written}` is {}, and a slide is along a line or an axis, \
+            `at(along: std.z) d`", k.a())),
+    };
+    Ok(about(sk, res, e, def))
+}
+
+/// The length `text` a slide along `l` is by, as the roll of `slide`'s motion: a degree for each
+/// of the drawing's units, stated so in units, since `text` may be written over an unknown.
+pub(super) fn slid(sk: &Sketch, l: &Ref, text: &str) -> Result<String, String> {
+    let length = crate::units::Dim::LENGTH;
+    let env = std::collections::BTreeMap::new();
+    if let Ok(v) = crate::flatten::value_read(text, &env, &sk.declared, sk.units) {
+        if !v.dim.fits(length) {
+            return Err(format!("`at(along: {})` takes a length, and `{}` is {}",
+                               crate::syntax::ref_text(l), text.trim(), v.dim.name()));
+        }
+        // a plain number is in the drawing's unit, as a length is
+        if v.dim != length {
+            let (t, unit) = (text.trim(), sk.units.name());
+            let length = match t.parse::<f64>() {
+                Ok(_) => format!("{t}{unit}"),
+                Err(_) => format!("({t})*1{unit}"),
+            };
+            return Ok(crate::syntax::slide_roll(&length, unit));
+        }
+    }
+    Ok(crate::syntax::slide_roll(text.trim(), sk.units.name()))
 }
 
 /// A name for `e` in a refusal: the document's, where the resolver has one.
@@ -522,15 +995,21 @@ pub(super) fn name_of(res: &Resolver, e: EntRef) -> String {
 
 /// The jointed frames `e` rides on, outermost first, or why its parts ride on different ones.
 pub(super) fn carriers(sk: &Sketch, res: &Resolver, e: EntRef) -> Result<Vec<u32>, String> {
-    sk.carriers(e).map_err(|(a, b)| {
-        let on = |x: EntRef| {
-            let path = sk.carriers(x).unwrap_or_default();
-            if path.is_empty() { "on nothing".to_string() }
-            else { format!("on {}", path_names(res, &path)) }
-        };
-        format!("`{}` rides {} and `{}` {}: what one reading carries rides on one path of frames",
-                name_of(res, a), on(a), name_of(res, b), on(b))
-    })
+    sk.carriers(e).map_err(|(a, b)| disagree(sk, res, a, b,
+                                             &|f| sk.frames[f as usize].joint.is_some()))
+}
+
+/// Why `a` and `b`, parts of one thing, are carried by no one motion: they ride on different ones
+/// of the frames `keep` keeps.
+fn disagree(sk: &Sketch, res: &Resolver, a: EntRef, b: EntRef, keep: &dyn Fn(u32) -> bool)
+    -> String {
+    let on = |x: EntRef| {
+        let path = sk.carriers_among(x, keep).unwrap_or_default();
+        if path.is_empty() { "on nothing".to_string() }
+        else { format!("on {}", path_names(res, &path)) }
+    };
+    format!("`{}` rides {} and `{}` {}: what one reading carries rides on one path of frames",
+            name_of(res, a), on(a), name_of(res, b), on(b))
 }
 
 /// The frames of `path` named for a refusal, outermost first: "`f` in `g`".
@@ -540,9 +1019,40 @@ fn path_names(res: &Resolver, path: &[u32]) -> String {
     frames.join(" in ")
 }
 
+/// **A reading over a declared parameter in the block of a frame with axes and no joint, held
+/// nowhere** — one the drawing may move as the parameter runs (#398 F) — naming no observer: what
+/// it made, that frame and the parameter.  Whether the frame moves is the march's to say, so it is
+/// judged after the solve (`solid_diagnostics`); a reading is not seen from one by its block yet.
+pub(super) fn unseen(sk: &Sketch, res: &Resolver, map: &SourceMap, st: &Statement,
+                     d: &crate::ir::Decl) -> Option<(EntRef, (usize, String))> {
+    use crate::syntax::Sweep;
+    if sk.parameters.is_empty() || d.membership.stands().is_empty() || d.seen_from.is_some()
+        || seen(sk, res, d).map_or(true, |s| s.by.is_some()) {
+        return None;
+    }
+    let made = *res.of.get(&d.name.key().text)?;
+    let over = match &d.sweep {
+        // a face swept as the parameter runs is a family of the drawing's own, read under none
+        Some(Sweep::Swept { .. }) if !matches!(sk.solids.get(made.i())?.def,
+            crate::model::SolidDef::Swept { .. }) => return None,
+        Some(Sweep::Swept { over, .. }) => declared(Some(over))?.to_string(),
+        Some(Sweep::Placed { at: crate::syntax::Arg::Word(_), .. }
+             | Sweep::Placed { along: true, .. }) => return None,
+        Some(Sweep::Placed { .. }) => sole(sk, map, st)?,
+        Some(_) => return None,
+        None => declared_of(d)?.to_string(),
+    };
+    let f = d.membership.stands().iter().rev().find_map(|r| {
+        let e = super::resolve::follow_building(sk, res, res.lookup(r)?, r).ok()?;
+        (e.kind == EntKind::Frame && sk.frames[e.i()].chart.is_some()
+            && !sk.plane_fixed(e.i())).then_some(e.i())
+    })?;
+    Some((made, (f, over)))
+}
+
 /// Motion node `source` seen from `observer`: the relative of the two, `source` alone where the
 /// observer rests, the observer's inverse where the source rests, and `None` where both do.
-pub(super) fn seen(sk: &mut Sketch, source: Option<usize>, observer: Option<usize>)
+pub(super) fn seen_by(sk: &mut Sketch, source: Option<usize>, observer: Option<usize>)
     -> Option<usize> {
     match (source, observer) {
         (Some(s), Some(o)) => Some(relative(sk, s, o)),
@@ -552,45 +1062,68 @@ pub(super) fn seen(sk: &mut Sketch, source: Option<usize>, observer: Option<usiz
     }
 }
 
+/// The motion of what `e` rides on, its joints', and of a frame the drawing may move besides them
+/// (#398 F): `None` where it rides on no joint.
+fn ridden(sk: &mut Sketch, res: &Resolver, e: EntRef, over: Option<&str>)
+    -> Result<Option<usize>, String> {
+    let joints = carriers(sk, res, e)?;
+    if let Some(o) = over.filter(|_| !joints.is_empty()) {
+        if let Some(m) = borne(sk, res, e, o)? {
+            return Ok(Some(m));
+        }
+    }
+    carried(sk, res, &joints)
+}
+
 /// **A reading that leaves `under:` out** (#383): the motion of what `tool` rides on, seen from
 /// the frame `seen_from` names where it names one — `Ok(None)` where `tool` rides on nothing,
 /// which such a reading cannot carry.
-pub(super) fn riding(sk: &mut Sketch, res: &Resolver, tool: EntRef, seen_from: Option<&Ref>,
+///
+/// In a frame's block, what rests in the world moves past it — a tool that stands while the blank
+/// turns — and what rides as the frame does stands still, which is no reading.
+pub(super) fn riding(sk: &mut Sketch, res: &Resolver, tool: EntRef, seen: Seen<'_>,
                      over: Option<&str>) -> Result<Option<usize>, String> {
-    let path = carriers(sk, res, tool)?;
-    let Some(source) = carried(sk, &path)? else { return Ok(None) };
-    let observer = match seen_from {
+    let source = ridden(sk, res, tool, over)?;
+    if source.is_none() && !seen.block {
+        return Ok(None);
+    }
+    let observer = match seen.by {
         Some(g) => frame_motion(sk, res, g, over)?,
         None => None,
     };
-    Ok(seen(sk, Some(source), observer))
+    if seen.block && source == observer {
+        return Err(still(&format!("`{}`", name_of(res, tool)), seen.by));
+    }
+    Ok(seen_by(sk, source, observer))
 }
 
 /// **Two flanks meshing, read on their frames** (#383): the second's frames seen from the
 /// first's — or from the frame `seen_from` names — where the meshing leaves `under:` out.
 pub(super) fn meshing(sk: &mut Sketch, res: &Resolver, first: EntRef, second: EntRef,
-                      seen_from: Option<&Ref>) -> Result<usize, String> {
-    let s = carriers(sk, res, second)?;
-    let source = carried(sk, &s)?.ok_or_else(|| format!("`{}` rides on no frame that moves: \
+                      seen: Seen<'_>, over: Option<&str>) -> Result<usize, String> {
+    let source = ridden(sk, res, second, over)?.ok_or_else(|| format!("`{}` rides on no frame that moves: \
         a meshing names its second flank's frame `under:`, or the flank is drawn in it",
         name_of(res, second)))?;
-    let observer = match seen_from {
-        Some(g) => frame_motion(sk, res, g, None)?,
-        None => {
-            let o = carriers(sk, res, first)?;
-            carried(sk, &o)?
-        }
+    let own = |sk: &mut Sketch| ridden(sk, res, first, over);
+    let observer = match seen.by {
+        Some(g) => frame_motion(sk, res, g, over)?,
+        None => own(sk)?,
     };
-    Ok(seen(sk, Some(source), observer).unwrap_or(source))
+    if seen.block && own(sk)? != observer {
+        let f = seen.by.map(crate::syntax::ref_text).unwrap_or_default();
+        return Err(format!("a meshing is read as its first flank's frame sees the second, and \
+            `{}` does not ride on `{f}`, whose block this is in", name_of(res, first)));
+    }
+    Ok(seen_by(sk, Some(source), observer).unwrap_or(source))
 }
 
 /// **What a reading of `tool` is under** (#383): the frame `under` names, seen from the one
 /// `seen_from` names (refused where `tool` rides already), or with `under:` left out what `tool`
 /// rides on — refused where it rides on nothing that moves.
 pub(super) fn reading_of(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>,
-                         under: Option<&Ref>, seen_from: Option<&Ref>, over: Option<&str>)
+                         under: Option<&Ref>, seen: Seen<'_>, over: Option<&str>)
     -> Result<usize, String> {
-    let m = read_under(sk, res, tool, under, seen_from, over)?;
+    let m = read_under(sk, res, tool, under, seen, over)?;
     // the roll is an angle, and a drive (#391 S5) or a frame the drawing moves (#398 F) read over
     // it runs over one
     let what = |sk: &Sketch, over: &str| {
@@ -615,19 +1148,19 @@ pub(super) fn reading_of(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>,
 }
 
 fn read_under(sk: &mut Sketch, res: &Resolver, tool: Option<EntRef>, under: Option<&Ref>,
-              seen_from: Option<&Ref>, over: Option<&str>) -> Result<usize, String> {
+              seen: Seen<'_>, over: Option<&str>) -> Result<usize, String> {
     let Some(tool) = tool else {
         return match under {
-            Some(u) => reading(sk, res, u, seen_from, over),
+            Some(u) => reading(sk, res, u, seen, over),
             None => Err("a reading names the frame it is under, `under: f`".into()),
         };
     };
     match under {
         Some(u) => match under_riding(sk, res, tool) {
             Some(why) => Err(why),
-            None => reading(sk, res, u, seen_from, over),
+            None => reading(sk, res, u, seen, over),
         },
-        None => riding(sk, res, tool, seen_from, over)?.ok_or_else(|| format!(
+        None => riding(sk, res, tool, seen, over)?.ok_or_else(|| format!(
             "`{}` rides on no frame that moves: a reading of it names one, `under: f`, or it is \
              drawn `in` the frame that carries it", name_of(res, tool))),
     }

@@ -84,7 +84,7 @@ to its seeds. `W208` names a solid said to be a part and used only as a tool, wh
 a cutter made `of` a material, or one of several copies that cuts where another is a part. They are
 advisory and never change the exit code.
 
-`--no-check` leaves the claims about solids (`clear`, `fits`, `inside`) unjudged, so a run builds
+`--no-check` leaves the claims about solids (`clear`, `fits`, `inside`, a curve on a face) unjudged, so a run builds
 no solid for one: the quick look at a layout whose full check builds every part. Where their
 verdicts would be, the report says how many it left, and that nothing was built for them, so a
 solid whose build fails is not said (`3 claims about solids not judged: no solid was built for
@@ -145,10 +145,11 @@ build/solventc kit.sv --flat out                             # each flat part's 
 
 `--build` builds every body and writes no file: a check builds none, so a body its own statements
 leave no material passes it, and is met first by the export that refuses it. The check says that it
-built none, in a note (`notes` in `--json`). Each empty one is said
-with the statement that emptied it (`` `body` (part.sv:16:1) is empty: `q common body` leaves no
-material ``), a cutter's too, which would have cut nothing, and so is each that does not build. The
-exit is 1 where there is one; `build` in `--json`.
+built none, in a note (`notes` in `--json`). Each empty one is said with the statement that emptied
+it (`` `body` (part.sv:16:1) is empty: `q common body` leaves no material ``), a cutter's too,
+which would have cut nothing, a set `{ p | … }` whose bounds have no point in common, which a file
+or a picture of the body says as well, and so is each that does not build. The exit is 1 where
+there is one; `build` in `--json`.
 
 `--parts` (#940) prints a cut list: each part — the objects of one binding one part, the copies of
 one solid that a motion carries (`one.body at(under: lift) 7deg * i`) one part, and objects
@@ -162,6 +163,12 @@ are it; `cutList` in `--json`:
     2 × body: 96 × 3.5 × 1.5 — one.body, two.body
     1 × rafter.body: 72 × 3.5 × 1.5 — rafter.body
 ```
+
+A line, arc, circle or spline the document states to lie on a face of a solid (`score in body.far`)
+goes with the solid: in `--step` and `--step-assembly` a named curve of the part beside its B-rep, in
+`--gltf` a line under the solid's node, `extras.mark` its name, and in `--flat` a layer of its part's
+file. One not on its face refuses the file,
+under `--no-check` too. A mark on a stock the part was cut from is not written, and the run says so.
 
 `--step-assembly` writes every object of the document as one STEP file with a product structure,
 for a CAD system to open as an assembly. Each object is a part. A sub-assembly is made for each
@@ -220,6 +227,13 @@ waterjet or a router: one DXF file a part in `DIR`, which is made if it is not t
   first. The outline is seen from the part's own top (else its front, else its right), turned so
   that its length runs along x with its corner at the origin. It is the part's true size: kerf and
   nesting are the cutting software's.
+* **Marks.** A curve the document states on the part's face (`score in body.far`) is in the file:
+  on layer `MARKS` (colour 5) where it lies on the face in view, and on `MARKS_FAR` (colour 3) where
+  it lies on the face turned away, drawn where it is seen through the part, so mirror that layer to
+  mark the sheet from behind. A file has either layer only where something is on it. Parts of one
+  shape with different marks are files of their own, and so is each of a mirrored pair that is
+  marked: turned over, the mark would be on the other face. A curve marked on the edge the part is
+  cut along is on no layer and is named; one that is off its face stops the run.
 * **Lines and curves.** A contour of lines and arcs is one closed `LWPOLYLINE`, its arcs true arcs
   (bulges); a round hole is a `CIRCLE`. A spline or an ellipse is never broken into chords: a
   whole ellipse is an `ELLIPSE`, and a contour with a spline or part of an ellipse in it is a run
@@ -230,7 +244,8 @@ waterjet or a router: one DXF file a part in `DIR`, which is made if it is not t
   numbered; names differing only in case count as shared. A file of the same name is written
   over, and nothing else in `DIR` is touched, so a renamed part's old file stays until it is deleted.
 
-`flat` in `--json` lists the parts, each with its file, and the parts refused with why.
+`flat` in `--json` lists the parts, each with its file and how many `marks` and `marksFar` it has,
+the parts refused with why, and the marks `unwritten` with why.
 
 ### Compiled and solved modules
 
