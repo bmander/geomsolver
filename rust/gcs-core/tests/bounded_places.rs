@@ -348,3 +348,129 @@ q coincident({t}) k
     refused(&text("(u in (0deg, 720deg), s in (0mm, 5mm))", "", "t in (0deg, 90deg)"), "E040",
             "is a surface", "q coincident(t in (0deg, 90deg)) k");
 }
+
+/// A cylinder of radius 5 carried round an axis 30 from its own: its envelope is the cylinders of
+/// 25 and 35 about that axis, and the point `p` stands at y = 10 on one of them, met at the roll
+/// that is its bearing.
+fn annulus(seed: &str, rest: &str) -> String {
+    format!("unit mm
+use std
+use std.sets
+use std.motion (spins, turns)
+o := point hint((0, 0, 0))
+z := point hint((0, 0, 10))
+fix((0, 0, 0)) o
+fix((0, 0, 10)) z
+ax := line(o, z)
+c1 := point hint((30, 0, -5))
+c2 := point hint((30, 0, 5))
+fix((30, 0, -5)) c1
+fix((30, 0, 5)) c2
+cax := line(c1, c2)
+cyl := std.sets.Cylinder(cax, r: 5mm)
+turn := frame
+turn turns(1) ax
+flank := envelope(boundary(cyl) over t in (-30deg, 30deg), under: turn)
+in std.top {{
+  p := point hint(({seed}))
+}}
+fix(y == 10) p
+{rest}
+")
+}
+
+/// **An interval of an envelope's own roll**: `t` in degrees, a pin of it and a bound of it alike,
+/// and past the interval the envelope is read over, which bounds no contact.
+#[test]
+fn an_interval_of_an_envelopes_roll_chooses_where_it_is_met() {
+    let x = |seed: &str, how: &str| {
+        let e = solved(&annulus(seed, &format!("p coincident({how}) flank\n")));
+        at(&e, "p")[0]
+    };
+    let inner = (25f64 * 25.0 - 100.0).sqrt();
+    let outer = (35f64 * 35.0 - 100.0).sqrt();
+    for (seed, near) in [("34, 9", outer), ("20, 9", inner)] {
+        assert!((x(seed, "t in (-30deg, 30deg)") - near).abs() < 1e-7, "{seed}");
+        for behind in ["t in (90deg, 180deg)", "t >= 90deg"] {
+            let got = x(seed, behind);
+            assert!(got < 0.0 && [inner, outer].iter().any(|r| (got + r).abs() < 1e-7), "{seed}: {got}");
+        }
+        broken(&annulus(seed, "p coincident(t in (100deg, 120deg)) flank\n"));
+    }
+    assert!(x("-30, 9", "t in (-30deg, 30deg)") > 0.0);
+    // and pinned: at a roll of 20 degrees, a turn of 20 degrees round
+    let free = annulus("34, 9", "p coincident(t == 20deg) flank\n").replace("fix(y == 10) p\n", "");
+    let p = at(&solved(&free), "p");
+    assert!((p[1].atan2(p[0]).to_degrees() - 20.0).abs() < 1e-7, "{p:?}");
+}
+
+/// A prism's side generating is a curve of its view held to from any other, its place bounded as
+/// a curve's is.
+#[test]
+fn an_interval_of_a_prisms_generated_side_bounds_its_roll() {
+    let text = |how: &str| format!("unit mm
+use std
+use std.solids
+use std.motion (slides, spins)
+in std.front {{
+  o := point
+  s0 := point hint((20, 0))
+  s1 := point hint((20, 10))
+  slide := line(s0, s1)
+  t0 := point hint((18, -0.84))
+  t1 := point hint((18, 0.84))
+  t2 := point hint((24, 3.03))
+  t3 := point hint((24, -3.03))
+  rack_flank := line(t1, t2)
+}}
+fix((0, 0)) o
+fix((20, 0)) s0
+fix((20, 10)) s1
+fix((18, -0.842856)) t0
+fix((18, 0.842856)) t1
+fix((24, 3.026666)) t2
+fix((24, -3.026666)) t3
+tooth := face(t0, t1, rack_flank, t3, -> close)
+rack_tooth := solid(std.solids.Prism(tooth, from: -8mm, to: 2mm))
+turn := frame
+turn spins(1) o
+rack := frame
+rack slides(2 * pi * 20mm) slide
+side := surface(rack_tooth, edge: rack_flank)
+flank := envelope(side over t in (-30deg, 30deg), under: rack, seen_from: turn)
+p := point hint((20, 3, 2))
+fix(z == 1.9, y == 3) p
+p coincident{how} flank
+");
+    let x = |how: &str| at(&solved(&text(how)), "p")[0];
+    assert!((x("") - x("(t in (-30deg, -3deg))")).abs() < 1e-9);
+    broken(&text("(t in (5deg, 30deg))"));
+}
+
+/// **An interval of a meshing's phase**: the contact is walked along its path to where the interval
+/// says, and is there the contact a pin of that phase finds.
+#[test]
+fn an_interval_of_a_meshings_phase_says_where_on_the_path_of_contact() {
+    let text = |how: &str| format!("{}\
+generator := line(M, apex)
+apex2 := point hint((44, -87, -44))
+apex2 coincident(t == 1.25) generator
+top2 := point hint((44, -77, -44))
+spine2 := line(apex2, top2)
+spine2 parallel spine
+apex2 distance(10mm) top2
+cutter := std.sets.Cone(spine2, half: 15deg)
+cutting_turn := frame
+cutting_turn turns(-0.5 * 0.995) gear_ax
+pinion_flank := envelope(boundary(cutter) over t in (-40deg, 40deg), under: cutting_turn, seen_from: pinion_turn)
+contact := meshing(pinion_flank, boundary(flank) over t in (-20deg, 20deg), under: gear_turn, seen_from: pinion_turn)
+Q := point hint((1, 47, 1))
+Q coincident({how}) contact
+", crate::meshing::MESH);
+    let q = |how: &str| crate::meshing::at(&solved(&text(how)), "Q");
+    for (within, at) in [("t in (-1deg, 1deg)", "t == 0deg"), ("t in (5deg, 9deg)", "t == 7deg"),
+                         ("t in (-9deg, -5deg)", "t == -7deg")] {
+        let (a, b) = (q(within), q(at));
+        assert!((0..3).all(|i| (a[i] - b[i]).abs() < 1e-6), "{within}: {a:?} {b:?}");
+    }
+}

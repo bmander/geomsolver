@@ -395,8 +395,8 @@ sweep passed in.
 
 **A place bounded** says which part of it a point is on: `p coincident(t in (0, 1)) k` is the arc `k`
 and not the rest of its circle, `(t in (0.3, 0.7)) s` the middle of a spline, `(t >= 0) l` a ray, a
-curve's `t` in its own parameter (`t in (0deg, 90deg)`), a curve traced in space with it. It is a bound (below): no equation, it chooses
-the root, and where none meets it the solve fails (`bound broken: …`). In a set's body it makes the
+curve's `t` in its own parameter (`t in (0deg, 90deg)`), a curve traced in space with it, and an
+envelope's or a meshing's its roll (1.15). It is a bound (below): no equation, it chooses the root, and where none meets it the solve fails (`bound broken: …`). In a set's body it makes the
 set: `{ p | p coincident(t in (0, 1)) k }`, which a point is `in` and, of an arc, a line touches.
 
 **Tangency trap.** If the contact point is already held on the circle, state the tangency *at* it:
@@ -3697,7 +3697,9 @@ what is stated at `M`. A plane sliding along its own normal relative to a turn s
 helicoid: `spiral_bevel/phillips.sv`'s rack, `std.sets.HalfSpace(P, L, d: 0mm)` under
 `slide, seen_from: pinion_turn`. The `at:` relations read the place of the `coincident` holding `M`, which must
 be stated: each is that contact's frame at `M` — its normal, a plane or a line square to it, a
-section's second order — read by the one kernel a rate of a contact is. A set's envelope is only held to: it has no chart
+section's second order — read by the one kernel a rate of a contact is. **A bare contact is not
+held to the roll `over` states**, and may be met past it: end it with `M coincident(t in (-30deg,
+30deg)) pinion_flank`, `t` the roll in degrees, as a pin `t == 10deg` is. A set's envelope is only held to: it has no chart
 after the solve.
 
 **A point a frame carries**: `X coincident(under: m, t == τ) x` is `x` as the moving frame sees it,

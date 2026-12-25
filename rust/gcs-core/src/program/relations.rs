@@ -209,8 +209,8 @@ pub(crate) fn settle(
         return Ok((kind, args));
     }
     if let Some(at) = w.key_span(crate::syntax::WITHIN).filter(|_| !kind.places()) {
-        return Err((at, "an interval of a contact's place is of a line, an arc, a spline or a \
-            curve, drawn or traced: this contact's is not bounded yet".to_string()));
+        return Err((at, "an interval of a contact's place is of a line, an arc, a spline, a curve, \
+            an envelope or a meshing: this contact has no `t` to bound".to_string()));
     }
     // the interval's marker is the flattener's, no selector of the kind's
     if kind.places() {
@@ -1554,6 +1554,7 @@ pub(super) fn tangents_at(sk: &Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
         }).collect();
         // a rate shares the first of its contact's unknowns, the slot it runs over (#365)
         let reads = |h: Vec<u32>| {
+            let h = c.reads_place(&h);
             h.len() >= place.len() && h.iter().zip(&place).all(|(&a, &b)| Some(a) == b)
         };
         // a place bounded is any one contact's of them, the one it is stated beside (#109)

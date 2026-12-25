@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.326] A place bounded on an envelope and a meshing** (#109). `p coincident(t in (a, b)) flank`
+and its one-sided forms hold the roll a point meets an envelope at, and the phase it meets a meshing
+at, within an interval, and choose the contact by it; a bare `p coincident flank` is held to no
+interval, that of its `over` included, as it was. It serves a prism's generated side too, met from any
+view. Through 0.325 it was E040. **A roll pinned is in degrees**: `p coincident(t == 10deg) flank`
+of an envelope in space was read as 10 radians, where a meshing's phase and every other roll are in
+degrees.
+
 **[0.325] A place bounded on a curve in space** (#109). `p coincident(t in (a, b)) k` and its
 one-sided forms take a curve traced in space for `k`, a spline through points in space with it, as
 they took a curve drawn in a view: the interval, in the curve's own formal, chooses which crossing
