@@ -12,6 +12,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
   way there.
+- Two parallel edges a hair apart that leave one merged vertex are ordered
+  round it by the side each stands on: read each from its own end they tied,
+  and "a plane's pieces do not close".
+- A vertex cuts an edge standing as near it as the vertex's own edges were
+  measured off their faces: a pocket's corner a micrometre and a half off a
+  groove's line was passed by, and their cut refused.
 
 ## [0.43.0] - 2026-12-25
 
