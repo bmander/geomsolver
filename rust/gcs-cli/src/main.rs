@@ -107,7 +107,8 @@ diagnosed, and the report says where it stands.
     --over NAME[=A..B]  with --interference, the same check as the declared parameter NAME
                         runs over its interval, or from A to B of it (t=680deg..760deg):
                         sampled as a claim over it is, each pair at its worst sample, with the
-                        solids that do not build and the instants not reached
+                        solids that do not build and the instants not reached; with --progress,
+                        each pair is said as it is first found to overlap
     --components        what each component is against the contract for a reusable solve
                         boundary (#452), read through its first instance: asserts only, leaves
                         freedoms, locally determined, branch chosen, and whether it reads the
@@ -1293,8 +1294,15 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 (report::interference_text(&sk, &found, &site), report::interference_json(&sk, &found))
             }
             Some(over) => {
-                let found = stretch(&sk, over)
-                    .and_then(|over| gcs_core::clear::interference_over(&sk, &over, &shown));
+                // each pair as it is first found, so a sweep cut short has said it (#1371): on
+                // stderr, as the rest of what is said as the run goes
+                let found = stretch(&sk, over).and_then(|over| {
+                    gcs_core::clear::interference_over(&sk, &over, &shown, &mut |w| {
+                        if opts.say != watch::Say::Nothing {
+                            cad::progress::stage(&report::interference_first_text(&sk, &over, w, &site));
+                        }
+                    })
+                });
                 match found {
                     Ok(found) => (report::interference_over_text(&sk, &found, &site),
                                   report::interference_over_json(&sk, &found)),

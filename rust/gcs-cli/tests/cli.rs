@@ -3088,6 +3088,21 @@ fn interference_is_followed_over_a_declared_parameter() {
     assert!(text.contains("interference over t in (0deg, 90deg), sampled at 37"), "{text}");
     // (the arm as drawn is shown beside the one that swings, and shares material with it)
     assert!(text.contains("`post`") && text.contains(" at t = 4"), "{text}");
+    // said on stderr as each pair is first found, for a run that is cut short (#1371), and
+    // nowhere where nothing is said: the report on stdout is what it was, and the JSON whole
+    let going = run(&[path, "--interference", "--over", "t", "--progress"]);
+    let told = String::from_utf8_lossy(&going.stderr);
+    assert_eq!(String::from_utf8_lossy(&going.stdout), text);
+    let of = |told: &str| told.lines().filter(|l| l.contains("interference over t: `")
+        && l.contains("`post`") && l.ends_with("the first sample they do")).count();
+    assert_eq!(of(&told), 1, "{told}");
+    let found = told.find("interference over t: `").unwrap();
+    assert!(found < told.find("] checked 3 solids").unwrap(), "said before the sweep is done: {told}");
+    assert_eq!(of(&String::from_utf8_lossy(&said.stderr)), 0, "nobody is told unasked");
+    let data = run(&[path, "--interference", "--over", "t", "--progress", "--json"]);
+    assert_eq!(of(&String::from_utf8_lossy(&data.stderr)), 1);
+    let data = gcs_core::json::parse(&String::from_utf8_lossy(&data.stdout)).expect("valid JSON");
+    assert!(format!("{data:?}").contains("overlapping"));
     // a stretch that ends before the arm meets the post
     let clear = run(&[path, "--interference", "--over", "t = 0deg..20deg"]);
     let clear = String::from_utf8_lossy(&clear.stdout);
