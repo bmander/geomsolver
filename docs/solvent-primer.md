@@ -3578,6 +3578,19 @@ placed := tool at(under: ax) 90deg             // the tool turned so
 swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: ax) t })
 ```
 
+**A slide is by a length [0.313].** `x at(along: l) d` is `x`, a solid, a frame or a point, slid the
+length `d` along a line or an axis `l`, from where it is drawn. It takes no frame and adds no
+unknown, so it is how one part is said many times:
+
+```sv
+repeat 150 as i { course := one.body at(along: std.z) 7mm * i }   // one brick, 150 courses
+floor2 := std.top at(along: std.z) 2.7m                           // a plane, to draw in
+X := x at(along: rafter) 400mm                                    // a point up a drawn line
+```
+
+Each `course[i]` is a use of the one part in a cut list and an assembly. `d` may be negative, and a
+number that is no length is E103. `along:` stands alone: `under:` and `seen_from:` read a roll.
+
 **Riding.** Draw a part in the frame that carries it, and readings at a roll need no
 `under:`. `in` blocks nest; what is declared in nested blocks rides on every frame of the path and
 is drawn in the innermost one with axes (a view, usually), and a frame declared in a block rides
@@ -3619,6 +3632,7 @@ n := std.front at(under: screw) 140deg          // a frame: the plane carried, o
 indexed := tool at(under: indexing) 90deg       // a solid: one copy at that roll
 X := x at(under: screw) 40deg                   // a point: one of its own, held there
 P coincident x at(under: screw) 40deg           // ... or a point drawn elsewhere, held there
+stacked := brick at(along: std.z) 7mm           // slid by a length: no frame, no roll
 ```
 
 **Over an interval**, `over t in (a, b)` names the interval of the roll a reading runs over: after

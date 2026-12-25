@@ -1594,6 +1594,18 @@ as they would under a frame `f` with `f turns(1) ax`; but no frame is declared, 
 adds no unknown, and every reading naming the same line reads the one turn. A point, or anything
 else that is neither a frame nor a line, is **E040** there.
 
+**A slide along a line, by a length [0.313].** `x at(along: l) d` reads `x` at an instant as `x
+at(under: f) τ` does — a solid, a frame or a point, declared by name or held (`X coincident x
+at(along: l) d`) — where a slide of the length `d` along `l` puts it, `l` a line or an axis, its
+positive way the line's own. `d` is a Length dimension, which MAY be negative and MAY be written
+over an unknown where `x` is a frame or a point. It reads as under a frame that slides along `l`,
+but no frame is declared, so it adds no unknown of its own, and every reading along the same line
+reads the one slide; `x` is slid from where it is drawn, whatever it rides on. `repeat 150 as i {
+course := one.body at(along: std.z) 7mm * i }` is one part placed 150 times. A number of another
+dimension is **E103**; `along:` beside `under:` or `seen_from:`, whose instant is a roll, is
+**E001**; a point, or anything else that is neither a line nor an axis, is refused there as after
+`under:`.
+
 **Riding [0.136].** `in` blocks nest: `in (arm := frame) { in (planet := frame) { in std.top { x :=
 point } } }`. What is declared in nested blocks **rides** on every frame of its path, and is drawn
 in the innermost frame of the path that has axes (a plane, or a frame whose `f.u`, `f.v` or

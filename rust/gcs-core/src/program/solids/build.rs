@@ -509,7 +509,10 @@ fn under_motion(
     // on, seen from the one named, where one is (#383)
     let drawn_in = matches!(sweep, Sweep::Placed { at: crate::syntax::Arg::Word(w), .. }
         if w == crate::syntax::DRAWN_IN);
-    let read = match motion.as_ref().filter(|_| drawn_in) {
+    // slid along a line or an axis (#1056), `tool at(along: l) d`: from where it is drawn, too
+    let slid = matches!(sweep, Sweep::Placed { along: true, .. });
+    let read = match motion.as_ref().filter(|_| drawn_in || slid) {
+        Some(l) if slid => super::super::motions::slide(sk, res, l),
         Some(f) => super::super::motions::reading(sk, res, f, seen_from, None)
             .map(|m| super::super::motions::undriven(sk, m)),
         // a sweep over a declared parameter reads a frame the drawing moves as it runs (#398 F)
@@ -542,9 +545,21 @@ fn under_motion(
             SolidDef::Placed {source:ops[0].idx,motion:m.idx,at}
         }
         Sweep::Placed {at,..} => {
-            let at = match angle(at,"at") {
+            // a slide's length is a degree of its motion's roll for each of the drawing's units
+            // (`motions::slide`), its text as written
+            let length = |a: &crate::syntax::Arg| {
+                if let (Some(l),crate::syntax::Arg::Dim {text,..}) = (motion,a) {
+                    super::super::motions::slid(sk,l,text)?;
+                }
+                extent(sk.units,a,"at",crate::units::Dim::LENGTH).map(radians)
+            };
+            let span = match at {
+                crate::syntax::Arg::Dim {span,..} if slid => *span,
+                _ => st.span,
+            };
+            let at = match if slid { length(at) } else { angle(at,"at") } {
                 Ok(at) => at,
-                Err(message) => { say(Code::E103,st.span,message); return None; }
+                Err(message) => { say(Code::E103,span,message); return None; }
             };
             SolidDef::Placed {source:ops[0].idx,motion:m.idx,at}
         }

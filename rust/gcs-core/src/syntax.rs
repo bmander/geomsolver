@@ -1175,6 +1175,23 @@ pub struct CarriedFrame {
 /// `Sweep::Placed::at` is the word itself, its instant the frame's value.
 pub const DRAWN_IN: &str = "in";
 
+/// The label of the line or axis a reading slides its source along, `x at(along: l) d` (#1056):
+/// the `along: l` among a `CarriedFrame`'s arguments and the carried points' it is written out
+/// to, `d` its number a length.  A placed solid's is `Sweep::Placed::along`.
+pub const SLID_ALONG: &str = "along";
+
+/// A slide's length as the roll its motion (`program::motions::slide`) is read at, a degree for
+/// each of the drawing's `unit`s: said in units, since the length may be written over an unknown.
+pub(crate) fn slide_roll(length: &str, unit: &str) -> String {
+    format!("({length})*(1deg/1{unit})")
+}
+
+/// The length `slide_roll` wrote as `roll`, `None` where it wrote none: what a printer says.
+pub(crate) fn slide_length(roll: &str) -> Option<&str> {
+    let (length, unit) = roll.strip_prefix('(')?.strip_suffix(')')?.rsplit_once(")*(1deg/1")?;
+    is_name(unit).then_some(length)
+}
+
 /// The word a named thing is mirrored by, `b := a mirrored(front)` ([0.238]): a `CarriedFrame`
 /// whose one argument is the datum plane named.
 pub const MIRRORED: &str = "mirrored";
@@ -1510,8 +1527,9 @@ impl EaseSpec {
 /// expressions until elaboration.
 #[derive(Clone, Debug)]
 pub enum Sweep {
-    /// A solid placed at one angle of a named rigid motion.
-    Placed { motion: Option<Ref>, at: Arg },
+    /// A solid placed at one angle of a named rigid motion, or `along` a line or an axis, that
+    /// named and `at` a length (#1056).
+    Placed { motion: Option<Ref>, at: Arg, along: bool },
     /// The continuous union of a solid under a finite motion interval: `sweep(tool over t in
     /// (a, b))` (#391 S2).
     Swept { motion: Option<Ref>, from: Arg, to: Arg, over: RunsOver },

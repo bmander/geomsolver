@@ -758,7 +758,8 @@ pub struct MotionE {
     /// `Rotation`) or axis (a `Joint`) its `def` names, minted where `under:` names that line
     /// rather than a frame — so it holds nothing and adds no unknown.  What it is found again by
     /// (`program::motions::turn_about`), never its name; `false` for a frame's joint and every
-    /// node read off one.
+    /// node read off one.  **The slide along one** (#1056, `program::motions::slide`), `x at(along:
+    /// l) d`, is marked so too: a `Translation`, or a `Joint` that turns nothing.
     pub about: bool,
 }
 

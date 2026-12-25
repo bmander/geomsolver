@@ -12,6 +12,14 @@ there is no cut; a corner in its knots is E080. A profile now reads up to 127 co
 and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
 plane" (#70).
 
+**[0.313] A thing slid along a line, by a length** (#1056). `x at(along: l) d` is `x`, a solid, a
+frame or a point, where a slide of the length `d` along the line or axis `l` puts it: `repeat 150 as
+i { course := one.body at(along: std.z) 7mm * i }` is a stack of one brick, each course a copy of
+the one part, with no frame and so no unknown. It is `at(under: f) τ` of a frame that slides along
+`l` (§6.14), its instant said as the length it is, where through 0.312 a frame that `slides(360mm)`
+had to be declared and the length written in degrees. A number that is no length is E103; `along:`
+beside `under:` or `seen_from:` is E001.
+
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
 bore), …)`. It is a `ring` of its own and no longer wraps a `Polygon`: what was `hex.p.v[i]` and

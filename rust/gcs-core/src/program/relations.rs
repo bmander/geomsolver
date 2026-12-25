@@ -594,7 +594,11 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     // drawn in a jointed frame (#391 S3), `x in f`: carried by that frame to its value, whatever
     // `x` rides on — its drawing is where it stands, and the frame carries that
     let drawn_in = named(crate::syntax::DRAWN_IN);
-    let Some(under) = named("under").or(drawn_in) else {
+    // slid along a line or an axis (#1056), `x at(along: l) d`, from where it is drawn too — an
+    // instant's `along:`, no other relation's: a `coincident` stating a number
+    let slid = named(crate::syntax::SLID_ALONG).filter(|_| w.word.text == "coincident"
+        && w.args.iter().any(|a| matches!(a, crate::syntax::OpArg::Dim(..))));
+    let Some(under) = named("under").or(drawn_in).or(slid) else {
         return riding_point(cx, r, w, seen, seen_ref.as_ref(), st);
     };
     let crate::syntax::OpArg::Named(_, Arg::Ref(under_ref)) = &w.args[under] else { return None };
@@ -603,7 +607,7 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     }
     // what rides already is read where it rides (#383)
     let carried = w.ops.get(1).and_then(|o| cx.res.entity(&cx.sk, o));
-    let riding = carried.filter(|_| drawn_in.is_none())
+    let riding = carried.filter(|_| drawn_in.is_none() && slid.is_none())
         .and_then(|x| super::motions::under_riding(&cx.sk, &cx.res, x));
     if let Some(why) = riding {
         cx.diags.push(Diag::within(Code::E040, under_ref.span, st.id, why));
@@ -612,8 +616,12 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     // the instant is the frame's value
     let value = drawn_in.and_then(|_| super::motions::value_of(&cx.sk, &cx.res, under_ref));
     let sole = super::motions::sole(&cx.sk, &cx.map, st);
-    let m = match super::motions::reading(&mut cx.sk, &cx.res, under_ref, seen_ref.as_ref(),
-                                          sole.as_deref()) {
+    let read = match slid {
+        Some(_) => super::motions::slide(&mut cx.sk, &cx.res, under_ref),
+        None => super::motions::reading(&mut cx.sk, &cx.res, under_ref, seen_ref.as_ref(),
+                                        sole.as_deref()),
+    };
+    let m = match read {
         Ok(m) => m,
         Err(message) => {
             cx.diags.push(Diag::within(Code::E040, under_ref.span, st.id, message));
@@ -643,6 +651,21 @@ fn carried_motion(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<Option<R
     let key = format!("#motion{m}");
     cx.res.of.insert(key.clone(), EntRef::new(EntKind::Motion, m));
     let mut w = w.clone();
+    // the turn about a line and the slide along it are called by the line
+    if let Some(l) = cx.res.entity(&cx.sk, under_ref).filter(|_| cx.sk.motions[m].about) {
+        cx.map.read_as.insert(EntRef::new(EntKind::Motion, m), l);
+    }
+    // a slide's length, as the roll of its motion
+    for a in w.args.iter_mut().filter(|_| slid.is_some()) {
+        let crate::syntax::OpArg::Dim(text, span) = a else { continue };
+        match super::motions::slid(&cx.sk, under_ref, text) {
+            Ok(roll) => *text = roll,
+            Err(message) => {
+                cx.diags.push(Diag::within(Code::E103, *span, st.id, message));
+                return Some(None);
+            }
+        }
+    }
     if let crate::syntax::OpArg::Named(n, Arg::Ref(u)) = &mut w.args[under] {
         n.text = "under".into();
         *u = Ref { root: crate::syntax::Name { text: key, span: u.root.span }, path: Vec::new(),

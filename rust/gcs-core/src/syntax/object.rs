@@ -121,7 +121,8 @@ crate::record!(InBlock { plane, header, close, declares });
 crate::record!(AngularSpan { from, to, over, side, ease });
 crate::record!(RunsOver { name, declared });
 crate::record!(EaseSpec { about, along, profile, lengthwise });
-crate::choice!(Sweep { Placed { motion, at }, Swept { motion, from, to, over }, Rolled { motion }, Prism {
+crate::choice!(Sweep { Placed { motion, at, along }, Swept { motion, from, to, over },
+    Rolled { motion }, Prism {
     from, to, draft }, Depth { depth, draft }, Through, Revolve { axis, from, to }, Body, Region { probe },
     Family(a0), Given(a0) });
 crate::record!(FamilySpec { instance, face, swept, domain, held, legs });

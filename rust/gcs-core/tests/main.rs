@@ -331,6 +331,7 @@ mod shell_examples;
 mod short_straights;
 mod shorthand;
 mod size_measure;
+mod slid_along;
 mod slide;
 mod smoke;
 mod solid;
