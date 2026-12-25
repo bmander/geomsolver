@@ -13,6 +13,12 @@ over a circle or an arc is a cone, which a point is put on, a plane touches and 
 it was E040. In the workspace, Constrain to plane takes all three. A drafted side over a spline and
 a loft's walls stay as they were.
 
+**[0.354] The modifier `centerline` is retired** (#76). An axis or a centre path is supporting
+geometry, `construction ax := line(a, b)`, and how it is drawn is its drawing's: `style m.ax {
+display: inline; dash: 12 3 2 3 }`. The word written before a declaration is refused with that, and
+so is a drawing's `.centerline`, whose built-in dash goes with it; `centerline` alone is a name now.
+Through 0.353 it was a second role beside `construction`, which nothing in the model read.
+
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
 the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there

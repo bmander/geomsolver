@@ -3872,12 +3872,12 @@ provide an automatic preview for a model without a drawing file.
 
 ### 13.3 Geometry roles and private members
 
-`private`, `construction`, and `centerline` are optional prefixes on geometry declarations,
+`private` and `construction` are optional prefixes on geometry declarations,
 named chains, and component instances. They may be combined in any order, once each:
 
 ```solvent
 private construction layout := Polygon(center, ref, n: n, r: pitch_r, phase: phase)
-construction centerline ax := line(a, b)
+construction ax := line(a, b)
 ```
 
 Members are public unless marked `private`. A private name is accessible from the enclosing
@@ -3897,19 +3897,21 @@ private instance hides: outside the component that declares `row`, `t.row.q` is 
 was given. `private` never restricts what the instance itself reads of its arguments.
 Privacy restricts names, not geometric identity, solver participation, or editor inspection.
 
-`construction` designates supporting geometry; `centerline` designates an axis or center path.
-They are independent roles, not arbitrary presentation classes. Both remain ordinary geometry
-for constraints and explicit face/solid construction. Neither adds parameters, residuals, or
-geometric relationships. Roles on an instance apply to geometry created inside its expansion,
-including unnamed children, but never to borrowed arguments. Referencing a construction point
-as a hole's center does not make the hole construction geometry. A modifier on a chain applies
-to its named traversal and declared links, not to links borrowed by reference.
+`construction` designates supporting geometry, an axis or a center path among it. It is a role, not
+an arbitrary presentation class. Such geometry remains ordinary geometry for constraints and
+explicit face/solid construction: the role adds no parameters, residuals, or geometric
+relationships. **[0.354]** The second role, `centerline`, is retired: written before a declaration
+it is refused with what to write instead, and the word is a name like any other. A role on an
+instance applies to geometry created inside its expansion, including unnamed children, but never to
+borrowed arguments. Referencing a construction point as a hole's center does not make the hole
+construction geometry. A modifier on a chain applies to its named traversal and declared links, not
+to links borrowed by reference.
 
 The editor displays supporting geometry. Authored sheets hide construction geometry by default
-and expose `.construction` and `.centerline` selectors for drawing styles. Centerlines default
-to a long/short dash pattern. Privacy alone does not hide geometry. Selecting a public component
+and expose the `.construction` selector for drawing styles; a centerline's dashes are a rule over
+the line by name. Privacy alone does not hide geometry. Selecting a public component
 or the whole model can render its private geometry; a drawing cannot name a private member directly.
-Model source edits preserve these semantic annotations; flat geometry export preserves roles.
+Model source edits preserve these semantic annotations; flat geometry export preserves the role.
 
 ## 14. Elaboration semantics
 
@@ -4418,7 +4420,7 @@ material       = "material" "(" [ member { "," member } ] ")" ;   (* §6.9 [0.16
                                                      `E`, `nu`, `rho`, `yield`; none is E103 *)
 beam           = "beam" "(" ref { "," ref } { "," IDENT ":" expr } ")" [ "of" ref ] ;
                  (* §9.11 [0.166]: lines, then `A`, `Iy`, `Iz`, `J` and optionally `Sy`, `Sz` *)
-role           = "private" | "construction" | "centerline" ;      (* once each, §13.3 *)
+role           = "private" | "construction" ;      (* once each, §13.3 *)
 input          = "param" IDENT [ ":" num_type ] [ ":=" expr ] [ hint_clause ] ;
                  (* §6.3 [0.41]: with no value an unknown, its type stated, seeded by `hint(E)` *)
 num_type       = "Int" | "Scalar" | "Length" | "Angle" | quantity ;
