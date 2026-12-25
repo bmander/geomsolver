@@ -335,6 +335,18 @@ fn misindexed_at(asked: &str, at: usize, names: &[&str]) -> Option<String> {
     })
 }
 
+/// The names there are, as a refusal of one that is none lists them: `, here `ab`, `bc`` — the
+/// first few, and that there are more — or nothing where there are none.
+pub fn here<S: AsRef<str>>(names: &[S]) -> String {
+    const MOST: usize = 8;
+    let said: Vec<String> = names.iter().take(MOST).map(|n| format!("`{}`", n.as_ref())).collect();
+    match names.len() {
+        0 => String::new(),
+        n if n > MOST => format!(", here {} and {} more", said.join(", "), n - MOST),
+        _ => format!(", here {}", said.join(", ")),
+    }
+}
+
 /// **A face's key as a reader is told it** (#993 stage 2): its `public_path` — unless it names a
 /// face of a body a file gives (`part.bracket.#given4`, `model::GIVEN_FACE`), which no written
 /// path reaches (stage 3 chooses one by what it is, never by an index): that is `` a face of

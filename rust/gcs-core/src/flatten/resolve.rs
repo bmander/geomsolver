@@ -341,7 +341,7 @@ impl Lookup<'_> {
         // never a field: an index selects a copy of the block a name was declared in, and a
         // field of a copy is still a field, so it comes after.  A copy of a block within a copy
         // is picked by an index of each, `p[0][1]` ([0.322]); an instance a copy holds is a
-        // container as any is, `row[0].p[1]`.
+        // container as any is, of what its own body repeats, `row[0].p[1]` (#1394).
         if r.path.iter().any(|s| matches!(s, Seg::Index(_))) {
             return self.copy(r, sc).or_else(|| self.face_of_copy(r, sc));
         }
@@ -528,17 +528,30 @@ impl Lookup<'_> {
     /// **One copy's faces, past a solid** (`flange.drill[1]`, [0.157]): where an index picks no
     /// copy of a declaration, it is read as part of the segment it stands on, as the faces are
     /// named (`solid::step_through`, `solid::faces::FacePath`) — a reference that, so read,
-    /// reaches no solid is none.
+    /// reaches no solid is none.  The indices before it may each pick a copy still, the solid
+    /// itself one of several (`m[0].flange.drill[1]`): as many as do.
     fn face_of_copy(&self, r: &Ref, sc: &Scope) -> Option<(String, Vec<String>)> {
         if self.solids.is_empty() {
             return None;
         }
+        let indices = r.path.iter().filter(|s| matches!(s, Seg::Index(_))).count();
+        (0..indices).rev().find_map(|copies| self.face_past(r, sc, copies))
+    }
+
+    /// `face_of_copy`, the first `copies` indices left to pick a copy each.
+    fn face_past(&self, r: &Ref, sc: &Scope, copies: usize) -> Option<(String, Vec<String>)> {
         let mut path: Vec<Seg> = Vec::with_capacity(r.path.len());
+        let mut met = 0;
         for s in &r.path {
             let Seg::Index(text) = s else {
                 path.push(s.clone());
                 continue;
             };
+            met += 1;
+            if met <= copies {
+                path.push(s.clone());
+                continue;
+            }
             let k = index(text, sc, self.units)?;
             let Some(Seg::Field(f)) = path.last_mut() else { return None };
             f.text = format!("{}[{k}]", f.text);

@@ -117,10 +117,23 @@ fn mirrored_within(sk: &gcs_core::model::Sketch,root: usize) -> bool {
     false
 }
 
+/// **Node `id` and what it is built of, alone**, in the recipe's order: OCCT stops at the first node
+/// it does not build, so handed every node written before this one it refused a plain prism that only
+/// comes after a face family (#63).
+fn alone(nodes: &[recipe::Named],id: i64) -> recipe::Recipe {
+    let mut wanted = std::collections::BTreeSet::from([id]);
+    for (i,n) in nodes.iter().enumerate().rev() {
+        if !wanted.contains(&n.id) { continue }
+        // (one whose reading is not listed: every node before it)
+        wanted.extend(recipe::plan::reads(&n.node).unwrap_or_else(|| nodes[..i].iter().map(|m| m.id).collect()));
+    }
+    recipe::Recipe {root:id,nodes:nodes.iter().filter(|n| wanted.contains(&n.id)).cloned().collect()}
+}
+
 #[test]
 fn every_node_the_kernel_builds_is_occts() {
     let session = native::Session::new().unwrap();
-    let (mut compared,mut skipped) = (0,BTreeMap::<String,usize>::new());
+    let (mut compared,mut by_occt,mut skipped) = (0,0,BTreeMap::<String,usize>::new());
     let mut mirrored = 0;
     let mut unbuilt = BTreeMap::<&'static str,usize>::new();
     let mut worst: f64 = 0.;
@@ -143,7 +156,7 @@ fn every_node_the_kernel_builds_is_occts() {
             let nodes = &r.nodes;
             let names: BTreeMap<i64,String> = nodes.iter().map(|m| (m.id,m.called())).collect();
             let mut ours = BTreeMap::new();
-            for (i,named) in nodes.iter().enumerate() {
+            for named in nodes {
                 let (id,n) = (named.id,&named.node);
                 let label = format!("{name}: `{}` ({})",named.name,n.kind());
                 let b = match recipe::node_named(n,&ours,&names,0.) {
@@ -160,7 +173,7 @@ fn every_node_the_kernel_builds_is_occts() {
                 };
                 let tol = 1e-9*b.size().max(1.);
                 if let Err(err) = b.check(tol*10.) { failures.push(format!("{label}: {err}")); continue }
-                let sub = recipe::Recipe {root:id,nodes:nodes[..=i].to_vec()};
+                let sub = alone(nodes,id);
                 let (v,faces) = (volume(&b),b.faces().len());
                 // OCCT builds no face family (#243 L10): for one (and what is built of it) the faceted
                 // kernel is the reference
@@ -179,6 +192,7 @@ fn every_node_the_kernel_builds_is_occts() {
                     Err(err) => { failures.push(format!("{label}: OCCT: {err}")); None }
                 };
                 if let Some(theirs) = theirs {
+                by_occt += 1;
                 let w = session.volume(theirs).unwrap();
                 let their_faces = session.faces(theirs).unwrap().len();
                 let rel = (v-w).abs()/w.abs();
@@ -342,7 +356,7 @@ fn every_node_the_kernel_builds_is_occts() {
             }
         }
     }
-    eprintln!("{compared} nodes compared, worst {worst:e}; {bodies} bodies written as STEP and checked (read back by OCCT in the slow tier), and meshed; not built: {skipped:?}; not OCCT's: {unbuilt:?}; {mirrored} objects read a mirrored solid");
+    eprintln!("{compared} nodes held, {by_occt} of them to OCCT, worst {worst:e}; {bodies} bodies written as STEP and checked (read back by OCCT in the slow tier), and meshed; not built: {skipped:?}; not OCCT's: {unbuilt:?}; {mirrored} objects read a mirrored solid");
     for r in &refused { eprintln!("refused {r}"); }
     for f in &failures { eprintln!("FAILED {f}"); }
     assert!(compared > 100 || std::env::var_os("BREP_ORACLE_ONLY").is_some(),"{compared}");
