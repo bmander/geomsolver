@@ -14,11 +14,12 @@ use cad_kernel::enclose::Enclosed;
 use cad_kernel::boolean::{boolean,Op};
 use cad_kernel::build::{cone,prism,disc};
 use cad_kernel::geom::{Rigid,Surface};
-use cad_kernel::props::volume;
+use cad_kernel::props::{moments_within,volume};
 use cad_kernel::step::{write,Fit};
 use cad_kernel::step_read::read;
 use cad_kernel::util::interval::Iv;
 use cad_kernel::util::rng::Rng;
+use cad_kernel::topo::Brep;
 use cad_kernel::util::space::norm;
 
 /// **A surface is enclosed as closely far from the origin as at it** (#1002): every kind of
@@ -62,25 +63,36 @@ fn a_surface_is_enclosed_as_closely_far_from_the_origin_as_at_it() {
     }
 }
 
-/// **A solid whose faces do not quite meet measures the same wherever it stands** (#993): a rod's
-/// half, its wall's radius written a hundred-thousandth of a millimetre large beside the circles it
-/// ends on, read from its file and moved. The gap has a net area, and measured about the world's
-/// origin its volume ran with the distance: from a hundred millimetres off to a hundred metres it is
-/// one number, and beside the origin the same within the gap's area times the rod's own size.
-#[test]
-fn a_solid_closing_to_its_files_tolerance_measures_the_same_anywhere() {
+/// A rod's half, 4 long, whose wall's radius its file writes as `wall` beside end circles of 5.
+fn parted(wall: &str) -> Brep {
     let rod = cone([0.; 3],[0.,0.,1.],5.,5.,4.).unwrap();
     let half = prism(&disc([-20.,0.,2.],[1.,0.,0.],15.),0.,20.).unwrap();
     let text = write(&boolean(&rod,&half,Op::Common,1e-9).unwrap(),"half",1e-7,Fit::Exact).unwrap();
     let at = text.find("CYLINDRICAL_SURFACE(").unwrap();
     let r = at+text[at..].find("5.0)").unwrap();
-    let loose = format!("{}5.00001){}",&text[..r],&text[r+4..]);
-    let b = &read(&loose).unwrap()[0].brep;
-    let at = |off: [f64;3]| volume(&b.moved(&Rigid {r:Rigid::identity().r,t:off}));
-    let (here,far) = (volume(b),at([1e3,0.,0.]));
-    for off in [[1e2,0.,0.],[0.,-1e3,1e3],[1e4,1e4,0.],[0.,1e5,0.]] {
-        let there = at(off);
-        assert!((there-far).abs() <= 1e-9*far,"{off:?}: {there} against {far}");
+    read(&format!("{}{wall}){}",&text[..r],&text[r+4..])).unwrap().remove(0).brep
+}
+
+/// **A solid whose faces do not quite meet has one volume** (#993): the wall's own, `½ π r² · 4`
+/// with the wall's radius and not its circles', the gap closed by flat rings at its ends. It is
+/// read so beside the origin and a hundred metres off, and by its moments as by its flux, with what
+/// the gap can hide beside it: nothing where the file's faces meet.
+#[test]
+fn a_solid_whose_faces_part_measures_one_volume() {
+    let want = [true,true,true,true,true,true,true,true,true,true];
+    for (wall,r,hides) in [("5.0",5.,0.),("5.0001",5.0001,1e-5),("5.001",5.001,1e-3)] {
+        let b = parted(wall);
+        let v = 2.*std::f64::consts::PI*r*r;
+        for off in [[0.;3],[1e2,0.,0.],[0.,-1e3,1e3],[1e4,1e4,0.],[0.,1e5,0.]] {
+            let there = volume(&b.moved(&Rigid {r:Rigid::identity().r,t:off}));
+            assert!((there-v).abs() <= 1e-9*v,"{wall} at {off:?}: {there} against {v}");
+        }
+        for c in [[0.;3],[2.5,0.,2.],[-7.,3.,1.]] {
+            let (m,e) = moments_within(&b,c,5.,want);
+            assert!((m[0]-v).abs() <= 1e-9*v,"{wall} about {c:?}: {} against {v}",m[0]);
+            // the middle along the rod's axis, by symmetry
+            assert!((m[3]/m[0]-(2.-c[2])/5.).abs() <= 1e-9,"{wall} about {c:?}: {}",m[3]/m[0]);
+            assert!(if hides == 0. { e == [0.;10] } else { e[0] > 0. && e[0] < hides },"{wall}: ± {e:?}");
+        }
     }
-    assert!((here-far).abs() <= 4e-5*10.,"beside the origin {here}, far off {far}");
 }

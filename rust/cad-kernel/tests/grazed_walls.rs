@@ -9,7 +9,7 @@
 use cad_kernel::boolean::{combined_written,Op};
 use cad_kernel::build::{prism,Profile,ProfileEdge};
 use cad_kernel::geom::{tolerance,Frame,V};
-use cad_kernel::props::{volume,volume_about};
+use cad_kernel::props::volume;
 use cad_kernel::topo::Brep;
 use std::f64::consts::{PI,TAU};
 
@@ -95,9 +95,7 @@ fn step(of: &str,a: &Brep,b: &Brep,op: Op) -> Result<Brep,String> {
     };
     let kept = build(op)?;
     let rest = build(if op == Op::Common { Op::Cut } else { Op::Common })?;
-    // (about one point: the profile's five decimals leave gaps, whose flux is a piece's own middle's)
-    let about = |b: &Brep| volume_about(b,[0.;3]);
-    let (v,whole) = (about(&kept)+about(&rest),about(a));
+    let (v,whole) = (volume(&kept)+volume(&rest),volume(a));
     assert!((v-whole).abs() < 1e-9*whole,"{of}: {v} in its halves, {whole} whole");
     Ok(kept)
 }

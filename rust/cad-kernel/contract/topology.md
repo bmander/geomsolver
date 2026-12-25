@@ -855,22 +855,35 @@ collapsed, `G` is nought at the pole, so the value a use arrives along weighs no
 measure. Its edges' rules are settled stretch by stretch and cut where a pcurve crosses a sheet's
 knot line or an area's turning line (on a net, where its normal turns over along the use); a spindle
 torus's area is the closed form of `∫|R + r cos v|`. Each use's ends are closed to where its curve
-arrives, a hair in, so the region read is the one `sound` judges. Gates:
+arrives, a hair in, so the region read is the one `sound` judges. A solid farther from the origin
+than ten times its size is measured moved to its middle (`props::volume`). Gates:
 `step_read::the_value_a_use_arrives_at_a_pole_along_weighs_nothing`,
 `a_spindle_torus_reads_to_its_closed_form`.
 
-## A solid's volume is the same wherever it stands
+## A solid whose faces do not quite meet measures one volume
 
-**Gate:** `far_from_origin::a_solid_closing_to_its_files_tolerance_measures_the_same_anywhere`.
+**Gate:** `far_from_origin::a_solid_whose_faces_part_measures_one_volume`.
 
-**A solid farther from the origin than its own size is measured moved to the middle of its
-vertices** (`props::volume`; #993): the flux of `X − p` differs from `X`'s by `p` along the normals'
-sum over the boundary, nought only where the faces close. A solid read from a file closes to the
-file's tolerance, so its volume about the world's origin ran with its distance from there: moved only
-past ten times its size, a fixture whose faces part by up to a hundredth of a millimetre read 2.5%
-large a metre off. Two pieces measure what the solid cut into them does, to the last digits, only
-about one point, which is `props::volume_about`'s to say
-(`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`).
+**The gaps in a boundary are closed before it is measured** (`props::strips`; #993). A face read off
+its loops ends at its edges' feet on its own surface, and its neighbour at theirs on its own; a
+file's solid has them its tolerance apart, and an open boundary has no volume: a benchmark's part
+read 4537, 4568 or 4558 mm³ as its flux was taken along x, y or z, and every such solid's reading ran
+with its distance from the origin. So wherever a loop's edges or vertices stand off by more than
+`props::LOOSE` (a hundred-thousandth of a millimetre), the ruled strip from each use's image out to
+its edge's own curve is measured with the face, and at each corner the triangles out to the vertex;
+an edge its faces meet to `LOOSE` is left by both. Both faces' strips end on the one curve, so what
+they complete is closed. A solid closed to `LOOSE`, as the kernel's own are, is read as it was.
+
+**A face beside a gap is measured about its own middle** (`props::middle`): a field constant over a
+closed face flows through it as `½ ∮ X × dX` round its edges' curves says, with nothing read over the
+face, so only what is left once the field's value at the middle is taken off is. A spline's face
+misread at a folded corner then errs by its own size: read about the solid's, one part's volume moved
+4.4 mm³ in 4559 with a metre's travel.
+
+**What the gaps can hide is said beside the number** (`props::moments_within`, `face_hidden`): the
+volume of a tube along each edge as wide as its gap there, with a ball at each vertex, and, for a face
+beside a gap that is itself misread, how far its area by its normal (closed out to its edges) stands
+from `½ ∮ X × dX` round them, by the face's reach. It is nought where the faces meet to `LOOSE`.
 
 ## Each loop turns as its face's sense says, judged against its measured tolerances
 

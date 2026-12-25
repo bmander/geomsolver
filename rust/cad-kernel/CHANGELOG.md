@@ -8,9 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- A solid's volume is the same wherever it stands: one read from a file
-  whose faces meet only to its tolerance was measured about the world's
-  origin, and read up to 2.5% off a metre away.
+- A solid whose faces do not quite meet, as a file's do not, measures one
+  volume wherever it stands and however it is read: the gaps between its
+  faces and their shared edges are closed. One file's part read 4537, 4568
+  or 4558 mm³ along x, y or z, and reads 4559 now; moved a metre, a part
+  read up to 2.5% off. `props::moments_within` gives beside each moment how
+  much of it the gaps can hide.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
