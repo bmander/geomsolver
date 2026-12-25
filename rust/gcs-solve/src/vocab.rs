@@ -244,6 +244,11 @@ pub fn num(v: f64) -> String {
     format!("{v}")
 }
 
+/// How the segment opens that says which `in` a given body is read under (#993, `{place}#in[f].
+/// bracket`, the flattener's `keys::stood`): the drawing's own bookkeeping, which `public_path`
+/// leaves out.
+pub const STOOD: &str = "#in[";
+
 /// Internal block identity is not part of a drawing reference. `#statement.copy.name`
 /// becomes `name[copy]`, which survives inserting or reordering unrelated statements; a copy
 /// holding a copy is named by the inner one (`#3.0.#7.1.drill` is `drill[1]`), as an index is
@@ -257,6 +262,9 @@ pub fn public_path(name: &str) -> String {
     while let Some(part) = parts.next() {
         if block(part) {
             index = parts.next();
+            continue;
+        }
+        if part.starts_with(STOOD) {
             continue;
         }
         path.push(match index.take() {

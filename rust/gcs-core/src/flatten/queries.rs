@@ -559,7 +559,7 @@ impl Walk<'_> {
     /// Whether `abs` names a solid the elaborator can name the faces of: declared, or given.
     pub(super) fn names_solid(&self, abs: &str) -> bool {
         self.faces.solids.contains(abs) || self.solid_named(abs)
-            || self.standard.given.paths().any(|p| p == abs)
+            || self.standard.given.gives(abs)
     }
 
     /// The set `q` of the faces `list`, its conditions asked of each.

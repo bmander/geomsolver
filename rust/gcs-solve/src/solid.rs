@@ -657,7 +657,13 @@ fn sound(sk: &Sketch, i: usize, unit: f64) -> Result<Vec<u32>, String> {
         }
         SolidDef::Body { .. } => return Ok(s.operands()),
         // a body a file gives was held sound as it was read (`brep::step_read`)
-        SolidDef::Given(_) => return Ok(on),
+        SolidDef::Given(_, at) => {
+            return match sk.stood(at) {
+                Some(_) => Ok(on),
+                None => Err(fail("the frame it stands in, or the centre of the ring turning it, is \
+                                  not there")),
+            };
+        }
         // its terms on one axis, bounded all round: what its meridian says; else in general
         // position, bounded all round
         SolidDef::Region { .. } => {

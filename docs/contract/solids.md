@@ -1506,16 +1506,19 @@ recipe refuses it once (`cad.rs`: its exact ruled walls are not yet written to S
 refuses it (`field/document.rs`). Its refusals are the panel's, in the core's words, said at the
 solid once (`solid::refusal`); the messages carry no solid name, which `refusal`'s callers add.
 
-**A body a file gives is its B-rep, untouched** (#993 stage 2). `SolidDef::Given(Arc<Given>)`
+**A body a file gives is its B-rep, untouched** (#993 stage 2). `SolidDef::Given(Arc<Given>, Stand)`
 holds a B-rep `brep::step_read` read — millimetres and radians about the world's origin, whatever
-the document's unit — and a digest of the file's text; it is made of nothing in the drawing, has
-no face of the drawing and no frame (`frame_origin` is the world's), and is held sound where it was
+the document's unit — and a digest of the file's text; and
+its `Stand` (stage 5), the frame whose axes the file's are there (the world's where none) and the
+turns of the `ring`s it is in, whose pose is `Sketch::stood`. Each place it stands is one of these
+over the one `Arc<Given>`, so the file is read once. It is made of nothing in the drawing but that
+frame, has no face of the drawing, and is held sound where it was
 read (`validate_at` checks nothing more). `Given::new` names face `k` `#given` and `k`
 (`Given::face_name`, `GIVEN_FACE`, read back by `vocab::given_face`): one segment, distinct, no statement's use and no name a written
 path reaches; the file's own `ADVANCED_FACE` names are dropped, since equal names would make two
 faces one in `from_brep` and drop the edges between them, and face `k` stays face `k`. The recipe
 hands it through as `recipe::Node::Given` — the same faces in the same order, each on its own
-surface, its tolerances as measured, moved only where a recipe is written about another origin —
+surface, its tolerances as measured, moved rigidly to where it stands and where a recipe is written about another origin —
 so `own_exact`, a body's build and `brep::export::exact` take one path, and `solid(bracket)`, a body
 whose stock it is and nothing else, builds to it untouched too; the export's `check`,
 `self_touching`, `pinches` and `step_check` hold it as they hold a built solid, and what they hold

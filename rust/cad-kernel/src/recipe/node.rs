@@ -171,23 +171,26 @@ impl Node {
 pub struct Swept { pub tool: i64,pub path: crate::trajectory::Trajectory,pub roll: [f64;2],pub bar: Option<f64>,pub tol: f64 }
 
 /// A `Given` node's B-rep as it was read (millimetres, about the file's origin), a digest of what
-/// it was read from, and `by`, what the build moves it by where the recipe is written about
-/// another origin (millimetres; nothing for the file's): shared, copied once, where the build
-/// makes it, and its `Debug` the digest and its size, since a read B-rep may be megabytes and a
-/// node's `Debug` is read where nodes are told apart.
+/// it was read from, and `by`, the motion that stands it where the recipe has it (millimetres;
+/// none where it stands as read): the frame it is placed in, and the other origin a recipe is
+/// written about.  The B-rep is shared, copied once, where the build makes it.  Its `Debug` is the
+/// digest, its size and that motion, since a read B-rep may be megabytes and a node's `Debug` is
+/// read where nodes are told apart.
 #[derive(Clone)]
-pub struct Given { pub brep: std::sync::Arc<crate::topo::Brep>,pub digest: u64,pub by: V }
+pub struct Given { pub brep: std::sync::Arc<crate::topo::Brep>,pub digest: u64,pub by: crate::geom::Rigid }
 
 impl Given {
     /// `brep` given where it stands, known by its digest (`plan::digest`).
     pub fn of(brep: std::sync::Arc<crate::topo::Brep>) -> Given {
-        Given {digest:super::plan::digest(&brep),brep,by:[0.;3]}
+        Given {digest:super::plan::digest(&brep),brep,by:crate::geom::Rigid::identity()}
     }
 }
 
 impl std::fmt::Debug for Given {
     fn fmt(&self,f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f,"Given {{ digest: {:016x}, faces: {} }}",self.digest,self.brep.faces().len())
+        write!(f,"Given {{ digest: {:016x}, faces: {}",self.digest,self.brep.faces().len())?;
+        if self.by != crate::geom::Rigid::identity() { write!(f,", by: {:?}",self.by)?; }
+        write!(f," }}")
     }
 }
 

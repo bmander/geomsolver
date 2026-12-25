@@ -208,7 +208,7 @@ fn static_part(sk: &Sketch,body: usize,say: &Say) -> Result<Exact,ExportRefusal>
 fn given_read(sk: &Sketch,body: usize) -> Option<(String,bool)> {
     use crate::model::SolidDef;
     let reached = crate::solid::operands_reached(sk,body).ok()?;
-    let given = reached.into_iter().find(|&i| matches!(sk.solids[i].def,SolidDef::Given(_)))?;
+    let given = reached.into_iter().find(|&i| matches!(sk.solids[i].def,SolidDef::Given(..)))?;
     Some((sk.solids[given].name.clone(),sk.given_untouched(body) == Some(given)))
 }
 

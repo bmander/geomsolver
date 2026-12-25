@@ -79,6 +79,8 @@ struct P<'a> {
     open: Option<OpenJoint>,
     /// The `in PLANE { … }` headers read so far — handed to the `Program` at the end.
     in_blocks: Vec<InBlock>,
+    /// `Program::frames`, as they are met.
+    frames: Vec<InBlock>,
     /// Whether the statements being read are a component's (§6.7): an `in PLANE { … }` block
     /// may stand there, over a plane the component was handed, where in a root block it may
     /// not — a header buried in a root statement's span is a splice no deletion could compose.
@@ -158,6 +160,7 @@ pub(crate) fn reference_at(text: &str, at: usize) -> Option<Ref> {
         in_claims: false,
         open: None,
         in_blocks: Vec::new(),
+        frames: Vec::new(),
         in_comp: false,
         in_preview: false,
         in_in: 0,
@@ -256,6 +259,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
         in_claims: false,
         open: None,
         in_blocks: Vec::new(),
+        frames: Vec::new(),
         in_comp: false,
         in_preview: false,
         in_in: 0,
@@ -368,6 +372,7 @@ fn parse_at(src: &str, base: usize, first_id: u32, limits: ParseLimits) -> (Prog
     }
     p.next_stmt = next_id;
     p.in_blocks = std::mem::take(&mut st.in_blocks);
+    p.frames = std::mem::take(&mut st.frames);
     p.uses = uses;
     p.words = words;
     p.interfaces = interfaces;

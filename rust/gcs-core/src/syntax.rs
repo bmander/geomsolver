@@ -1567,7 +1567,7 @@ pub enum Sweep {
     /// **The body a file gives** (#993 stage 2): what a given module contributes, named by the
     /// module's path (`bracket`) — made by the flattener where a document reads that name
     /// (`flatten::given`), never parsed.  The file and what the kernel read of it, shared.
-    Given(std::sync::Arc<crate::modules::Given>),
+    Given(Box<GivenAt>),
 }
 
 /// A face of an instance written in place, as one of the instance's numbers runs — what a face
@@ -1648,6 +1648,16 @@ impl Sweep {
                 | Sweep::Family(_) | Sweep::Given(_) => Vec::new(),
         }
     }
+}
+
+/// A given body where it is read (`flatten::given`): what its file gave, the frame whose axes the
+/// file's are there (the world's where none), and the turn of each `ring`'s copy it is in,
+/// outermost first — the ring's centre, which copy, and of how many — every name absolute.
+#[derive(Clone, Debug)]
+pub struct GivenAt {
+    pub file: std::sync::Arc<crate::modules::Given>,
+    pub frame: Option<Ref>,
+    pub turns: Vec<(Ref, u32, u32)>,
 }
 
 /// Which way a partial revolution turns.  **A word, never a sign** (§9.2): a negative sweep is

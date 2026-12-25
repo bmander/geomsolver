@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.334] A file's body stands where it is read.** `in f { part := solid(bracket) }`, `bracket` a
+STEP file's, stands the body on `f`'s origin and axes, as `fix((1, 2)) p` there is read in them; so a
+component's body reads it in the frame each instance stands in (`Holder() in f`, `Holder()
+mirrored(front)`), and a `ring` turns its copies. Through 0.318 every read but one at the world was
+E106. A body given to a component as an argument, and a set or a body made of it, stand where they
+were made, as they did. A read under a drawn plane, which is no frame, stays E106 (#993).
+
 **[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
 `bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
 std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is

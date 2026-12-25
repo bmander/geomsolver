@@ -451,8 +451,8 @@ pub struct Expansion {
     /// Where a declaration reads through a name already said to name nothing — a formal its
     /// call gave nothing that is (#253): the elaborator, finding nothing there, says no more.
     pub quiet: BTreeSet<Span>,
-    /// **Each read of a given body refused where it would have to be placed** (E106, #993 stage
-    /// 2), by where it is read: the body's path — so where the same read is a body statement's
+    /// **Each read of a given body refused under a drawn plane, which is no frame** (E106,
+    /// #993), by where it is read: the body's path — so where the same read is a body statement's
     /// body, refused as extending it (E080), the elaborator says that one alone (`body_rule`).
     pub misplaced: BTreeMap<Span, String>,
     /// Every region solid's probe, by absolute key: the point its set is applied to (§6.21).

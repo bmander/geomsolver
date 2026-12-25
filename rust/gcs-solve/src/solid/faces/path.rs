@@ -86,7 +86,7 @@ pub fn face_paths(sk: &Sketch, i: usize) -> Vec<FacePath> {
                 return v;
             }
             // a body a file gives (#993): each of its faces, by the key no path writes
-            SolidDef::Given(g) => {
+            SolidDef::Given(g, _) => {
                 return (0..g.brep().faces().len()).map(crate::model::Given::face_name).collect();
             }
             // a face family's walls by its station face's edges (`family::wall_names`), as its

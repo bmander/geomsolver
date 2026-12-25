@@ -220,6 +220,7 @@ pub fn render_flat(p: &mut Program) -> Result<&str, PrintError> {
     p.modules.clear();
     p.text = out;
     p.in_blocks.clear();
+    p.frames.clear();
     Ok(&p.text)
 }
 

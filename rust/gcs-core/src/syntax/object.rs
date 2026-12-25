@@ -34,7 +34,7 @@ impl Wire for Name {
 }
 
 // Module indices are assigned when the linker consumes the definitions.
-crate::record!(Program { text, components, in_blocks, preview, uses, words, interfaces, next_stmt; modules, written });
+crate::record!(Program { text, components, in_blocks, frames, preview, uses, words, interfaces, next_stmt; modules, written });
 crate::record!(CurveSpec { target, swept, domain, second, of });
 crate::record!(CurveOf { instance, point });
 crate::choice!(CurveTarget { Drawn(a0), Anon(a0, a1) });
@@ -162,7 +162,7 @@ crate::record!(Integration { body, var, over, span });
 
 // Only the linker can manufacture a given body. An unlinked program cannot
 // contain one, and must never silently lose one by writing its syntax.
-impl Wire for crate::modules::Given {
+impl Wire for crate::syntax::GivenAt {
     fn put(&self, _: &mut Vec<u8>) -> Option<()> { None }
     fn get(_: &mut Reader<'_>) -> Option<Self> { None }
     crate::whole!();

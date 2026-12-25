@@ -78,10 +78,9 @@ What (C) costs, stated:
 - **A file of several solids has no spelling yet.** It is refused at the `use`, saying how many
   (one given body is one solid). Naming the solids of one file — and an assembly's product
   structure, which the kernel does not read yet — is later work.
-- **Placement in a frame is refused, not built.** A given body stands where its file puts it, and
-  a reading at an instant stands it elsewhere as it does any solid. Read where a frame would have
-  to place it — a definition's body, a `ring`, an `in` of a frame of the document's own — it is
-  E106, never silently left at the world. Placing it, or part of it, so is stage 5.
+- **It stands where it is read** (stage 5, 0.334; refused until then). A given body's coordinates are
+  read in the frame its name is read in, as a point's are: an `in f { … }`'s, or an instance's.
+  Rule 7 below.
 
 ## The rules as built
 
@@ -200,25 +199,27 @@ row per face of the given body.
 
 **7. Where it stands, and units.** The file's origin and axes are the world's: the block's bounds
 are `x 0–40, y 0–30, z 0–20` as the file has them, with or without `in std.top { … }` around the
-statement. To stand it elsewhere it is read at an instant, as any solid is: `moved := bracket
-at(under: std.z) 90deg` is the block turned a quarter about the world's z (`moved.bounds.x0 = -30`,
-`moved.bounds.y1 = 40`, `moved.volume = 21738.1`), the one object. A read where the body would
-have to be placed is refused at the read:
+statement. To stand it elsewhere, **read it there**: its origin and axes are those of the
+frame around the read, as a point's coordinates are (stage 5, 0.334).
 
-| read in | `solventc` |
+| read in | where the block stands |
 |---|---|
-| a component's body, `component Holder() { part := solid(bracket) }` | `error[E106]: `` `bracket` `` is the body a file gives, which stands in the document's own space, and this reads it in a definition's body, which its instance's frame places: placing a given body is not built yet (#993 stage 5), so read it at the document's root` |
-| a `ring 4 about std.z { … }` | the same E106, "in a `ring`, which turns each copy", and nothing else |
-| `left := Holder() mirrored(front)`, or two instances of `Holder` | the definition's-body E106, said once |
-| `in (arm := frame) { part := solid(bracket) }`, `arm spins(1) o` | the same E106, ``in `in arm`, a frame that is not the world's`` |
-| `in f { claim every q in part: q in bracket }` | the same E106 at `bracket` |
-| `f := frame`, `in f { … }` | the same E106, ``in `in f`, a frame that is not the world's`` |
+| `in f { part := solid(bracket) }`, or `in f.top { … }` | on `f`'s origin and axes |
+| `component Holder() { part := solid(bracket) }`, `a := Holder() in f` | on `f`'s; `Holder()` alone, at the world |
+| `Holder() mirrored(front)` | its body's, reflected |
+| `ring 4 about std.z { part := solid(bracket) }` | each copy the first's, turned |
+| `in (arm := frame) { … }`, `arm spins(1) o` | on `arm`, and turns with it |
+| `in f { claim every q in a: q in bracket }` | the claim's `bracket` is the one on `f` |
+| `Copy(b: bracket) in g` | where the call reads it: the world. `in g { Copy(b: bracket) }` is on `g` |
+| `in lean { … }`, `lean := plane(u: std.x, v: std.z)` | E106: a drawn plane has no origin and axes to stand a body by |
 
-Only a read that a frame would place is refused. `repeat 2 { part := solid(bracket) }` makes two
-copies, each the file's body where it stands; `part at(under: std.z) 90deg` is the body made of it
-turned. A set or a body made of the given body at the root stands in the world wherever it is later
-read, as every root solid does: `S := { p | p in bracket }` at the root
-and `part := solid(S)` inside `in f { … }` is the block at the world (`part.bounds.x1 = 40`).
+It can also be read at an instant, as any solid is: `moved := bracket
+at(under: std.z) 90deg` is the block turned a quarter about the world's z (`moved.bounds.x0 = -30`,
+`moved.bounds.y1 = 40`, `moved.volume = 21738.1`), the one object. `repeat 2 { part :=
+solid(bracket) }` makes two copies in one place, a `repeat` turning nothing. A set or a body made of
+the given body stands where it was made wherever it is later read, as every solid does: `S := { p |
+p in bracket }` at the root and `part := solid(S)` inside `in f { … }` is the block at the world
+(`part.bounds.x1 = 40`).
 
 Lengths are the file's, read in its own units and carried to the document's: a `unit in` document
 reading the millimetre file has `part.volume = 1.32654` and `part.bounds.x1 = 1.5748`
@@ -522,8 +523,8 @@ rule above is the fixed one, run against `375efd5`.
   same file read in millimetres and in inches is two builds, never one mesh drawn in both
   (solids.md).
 - **Where a set made of it stands.** A set or a body made of the given body at the root stands at
-  the world wherever it is read later; only a direct read under a posed `in` is E106 (rule 7,
-  language.md).
+  the world wherever it is read later; only a direct read under a posed `in` was E106 (rule 7,
+  language.md), and is placed there since stage 5.
 - **The hosts.** An empty `NAME.step`, or one of other text, was E101 alone or a cascade of E100s;
   it is one E072 at the `use` (rules 1 and 8). A document named like its file read itself for
   `use bracket` and said `` no such entity: `bracket` ``; a document is never its own module now
@@ -598,8 +599,6 @@ in the kernel or the evaluator, and the measurements above are after the fixes.
 
 - **Several solids in one file**, and assemblies, a single part XCAF wrote with a location among
   them (`placed_ap214.step`): E072 at the `use`.
-- **Placing a given body** in a frame — a definition's body, a `ring`, a mirrored or posed
-  instance, a joint's frame, a claim or a formal under a posed `in` — is E106 (stage 5).
 - **Its faces have no name a document can write** (stage 3), and rounds, deletes and moves on it
   wait for stage 4. `repeat a in part` over a body made of one makes no copy, and says nothing.
 - **A face path that names nothing** (`input.near.side`, `ball.nosuch.side` alike) is accepted
