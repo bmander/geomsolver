@@ -95,7 +95,17 @@ fn a_reflection_is_occts_mirror() {
             k.sort();
             k
         };
-        assert_eq!(kinds(&ours.brep),kinds(&theirs),"{word}");
+        // (OCCT 7.6 turns the round's arc into a general surface of revolution where
+        // later releases read a torus: it stands on ours then, within the tolerance OCCT gives its faces)
+        let general = |k: c_int| (6..=8).contains(&k);
+        let placed = ours.brep.moved(&gcs_core::brep::geom::Rigid {r:[[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]],t:ours.origin.map(|x| x*ours.mm)});
+        let stood_in = session.faces(mirrored).unwrap().into_iter().filter(|&f| general(session.face_kind(f).unwrap())).count();
+        let off = session.off_surfaces(mirrored,&placed,&general).unwrap();
+        assert!(off <= session.tolerances(mirrored).unwrap()[0].max(1e-9),"{word}: a general face of OCCT's is {off:.1e} mm off ours");
+        let (mut mine,mut its) = (kinds(&ours.brep),kinds(&theirs));
+        its.retain(|k| match mine.iter().position(|j| j == k) { Some(i) => { mine.remove(i); false } None => true });
+        assert!(mine.len() == its.len() && its.len() <= stood_in && its.iter().all(|&k| k == "revolution"),
+            "{word}: ours beyond OCCT's {mine:?}, OCCT's beyond ours {its:?}");
         // every vertex of ours one of OCCT's, both in millimetres in the world
         let ours_at: Vec<[f64;3]> = ours.brep.vertices().iter().map(|p| std::array::from_fn(|k| p.p[k]+ours.origin[k]*ours.mm)).collect();
         for p in &ours_at {

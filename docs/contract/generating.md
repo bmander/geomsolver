@@ -5502,9 +5502,8 @@ is `brep::sweep::helical`'s, cut into faces at each fan's ends. The gate is
 `solid_sweeps_examples::the_flat_end_cuts_a_floor` (`solid_sweeps/flat_end.sv`, a bar's flat end
 facing down toward the axis turned across `turn.sv`'s block: the end's line turned is the floor, the
 inner side's the wall, the rim's fan between; held to the bar's shadow read apart, each height's
-slice of its half-spaces bounding what the turn removes there, within 2e-5 at 0.001 mm, 9e-5 at
-0.01 by the fit's bias) and `prism_twists::a_bars_flat_end_screwed_cuts_a_floor` (the bar screwed
-8 mm a turn, held to arithmetic over `z − kθ`, which the screw keeps, within 2e-5 at 0.002 mm), each
+slice of its half-spaces bounding what the turn removes there, within 1e-6) and `prism_twists::a_bars_flat_end_screwed_cuts_a_floor` (the bar screwed
+8 mm a turn, held to arithmetic over `z − kθ`, which the screw keeps, within 1e-6), each
 STL agreeing with the field; with the refusals
 `solid_sweeps_examples::the_capped_thread_goes_round_its_bars_vertices` (S1, `VERTEX`, before G1),
 `a_cap_in_the_blank_under_a_slide_turns_round_its_vertices` (G1b) and
@@ -5524,9 +5523,9 @@ a screw along the extrusion, the silhouette is read by the whole-edge reading of
 round side's crease is still not walked (S1, `OVER_CREASE`). The gate is
 `solid_sweeps_examples::the_creased_bar_crosses_its_crease` (`solid_sweeps/creased.sv`, a bar
 leaning across the turn drafted 2° both ways, its inner side's halves joined round the crease;
-its shadow from its ten half-spaces within 2e-5 at 0.001 mm) and
+its shadow from its ten half-spaces within 1e-6) and
 `prism_twists::a_bar_drafted_both_ways_screwed_crosses_its_crease` (screwed 6 mm a turn, by `z − kθ`,
-within 2e-5 at 0.001 mm), each STL agreeing with the field, with the refusal
+within 2e-5), each STL agreeing with the field, with the refusal
 `prism_twists::a_corner_meeting_its_crease_goes_round_the_vertex` (S1 before G1) and
 `object_builder::a_creased_bar_turned_builds_at_the_displays_samples`.
 
@@ -5548,10 +5547,10 @@ axis, and its rim at a cap runs along the turn's velocity there) was refused at 
 since #684 V (below). `Characteristic::lined` names the lined sides walked. The gate is
 `solid_sweeps_examples::the_facing_side_cuts_a_cone` (`solid_sweeps/facing.sv`, a bar leaning
 out in a plane through the axis, its inner side facing it squarely, turned: the wall that side's
-ruling turned, a cone, in closed form within 1e-5) and
+ruling turned, a cone, in closed form within 1e-6) and
 `prism_twists::a_side_facing_the_axis_screwed_runs_along_its_ruling` (`flat_end.sv`'s bar at 45°
 with its section square, screwed 8 mm a turn, from the end's line round the rim onto the ruling;
-by `z − kθ` within 2e-5 at 0.002 mm), each STL agreeing with the field, both refused at S1 before;
+by `z − kθ` within 1e-6), each STL agreeing with the field, both refused at S1 before;
 with the refusal of `prism_twists::a_corner_holding_the_turns_axis_is_the_closed_classs` (S1, a
 branch; the closed class builds it), and
 `object_builder::a_ruling_in_contact_all_along_it_turned_builds_at_the_displays_samples`.
@@ -5586,7 +5585,7 @@ stretch's fit, a flat strip its plane to rounding), and `judged`'s fold check co
 across a knot standing that often. The gate is `solid_sweeps_examples::the_end_mill_cuts_a_slot`
 (`solid_sweeps/slot.sv`, an end mill slid across a block, the slot `4 × 3 × 20` exactly) and
 `tests/flat_faces.rs` (the mill along the block's edge, a step, exactly; a bull-nose mill, within
-1e-6 at 0.001 mm; the mill turned across `turn.sv`'s block, Pappus over the annulus, and turned a
+1e-6; the mill turned across `turn.sv`'s block, Pappus over the annulus, and turned a
 whole turn, each within 1e-5; a tapered mill turned, its walls cones, within 1e-5), with
 `prism_twists::a_side_square_to_the_turn_cuts_a_floor` (a bar lying along the turn, its underside
 the floor, within 1e-5, an S1 refusal before), each STL agreeing with the field; what this class refuses that the closed class builds,
@@ -5601,6 +5600,21 @@ asked before these rows, to the same closed forms; the bull-nose mill, its round
 walk gated; the creased fit's
 `brep::a_grid_creased_along_a_row_is_its_stretches_fits_joined_there` (through every point, each
 side its plane to 1e-12); and `object_builder::a_flat_face_kept_in_its_plane_builds_at_the_displays_samples`.
+
+**The fitted sheet's own bias, and the grid it is laid on (#880 R1):** a withheld contact's bar is
+micrometres, and a cubic through a circle's points an angle `h` apart stands `h⁴/720` of the radius
+inside it on average, so a sheet well within its bar still took a turned bar's volume 4e-6 to 1e-4
+off its closed form, the same at every export tolerance the first grid met. The grid's nodes are closed
+forms, so `helical_sheet` lays it by that error and not only by its bar: columns every five degrees of
+the screw's turn and 48 rows. And the fit is parted (`nurbs::interpolate_creased`) wherever the
+sheet is cut into faces: at its creases, and at the ends of the fans cut out of it, where the
+section passes from a face's curve onto a corner's and its curvature steps, so that a cubic laid across
+converges no faster than the step lets it and its rings carry into the rows beside (a fluted
+drill's wall read 2e-5 off at 24 rows). The turned bars, wheels and cutters stand within 1e-6 of
+their closed forms at the default 0.01 mm, the bars of their gates; a drafted bar screwed across its
+crease is still 4.4e-6 off. (A thread several turns long has its sheet's box centred all but on the axis, so
+where a blank's own seam stands opposite it, `sector::whole`, is any angle, and a finer grid's another: the
+wall's faces are parted elsewhere, its area and edges with the thread the same.)
 
 **A sharp edge along one point's path in a constant-twist sheet (#684 V):** where both faces'
 characteristics meet a convex corner at one point (a face's root at its end within 1e-7 of the
@@ -5625,9 +5639,9 @@ wheel slid across a block square to its axis, the groove `2² tan 30° × 20` ex
 wedge its profile cuts from the rod's circle in closed form, within 1e-6),
 `an_upright_v_wheel_turned_once_leaves_its_v_turned` (`whole_turn.sv` upright, Pappus, within
 1e-6), `prism_twists::a_bar_lying_across_the_turn_creases_at_its_corner` (its section turned in
-closed form, which `Bar::removed` matches to 1e-9, within 1e-5) and
-`a_side_facing_the_axis_turned_onto_its_rim_creases_there` (`Bar::removed`, within 2e-5 at 0.001
-mm; S1 before, #684 AF), each STL agreeing with the field; the refusal in
+closed form, which `Bar::removed` matches to 1e-9, within 1e-6) and
+`a_side_facing_the_axis_turned_onto_its_rim_creases_there` (`Bar::removed`, within
+1e-6; S1 before, #684 AF), each STL agreeing with the field; the refusal in
 `turns_and_slides::an_engraving_bit_slid_square_to_its_axis_grooves_its_shadow` (an engraving bit
 slid square, stood along the normal of the planes its slide keeps: the planar subtraction class
 asked first, the closed class building it); and `object_builder::a_sharp_edge_along_one_points_path_builds_at_the_displays_samples`.
@@ -5719,9 +5733,9 @@ normal outward, the sheet creased at a vertex of the prism and nowhere else, the
 either side of one; a bar whose inner side bulges to an arc still refused, `VERTEX` turned and
 `OVER_CAP` screwed; and drawn, the bar turned ±30° and screwed to `Bar::lost` within 2e-5, its STL
 agreeing with the field, `a_bars_corner_running_to_its_end_screwed_cuts_as_the_bar`),
-`prism_twists::a_corner_meeting_its_crease_goes_round_the_vertex` (turned and screwed, within 2e-5)
+`prism_twists::a_corner_meeting_its_crease_goes_round_the_vertex` (turned and screwed, within 1e-6)
 and `solid_sweeps_examples::the_square_ended_bar_goes_round_its_vertex` (`square_end.sv`, within
-2e-5) and `the_capped_thread_goes_round_its_bars_vertices` (`capped_thread.sv`, within 2e-5 of
+1e-6) and `the_capped_thread_goes_round_its_bars_vertices` (`capped_thread.sv`, within 1e-6 of
 `closed_class::screwed_partway_away`), each STL agreeing with the field and the page's stepped
 build held to the export's. The fitted sheets come out a few millionths low, as every turned or
 screwed bar's do (F4).
@@ -5745,7 +5759,7 @@ columns' ends clear of the blank, adds a cut at its middle row where the loop ha
 the first, and cuts the sheet by `Fitted::named`'s `closed` into bands that close on each other
 (`brep::build::grid_sheet` with `closed: [true, _]`; N's ring is `[_, true]`).
 The gate is `closed_characteristics::a_bull_nosed_drum_punches_its_shadow_rounded`
-(within 2e-6 at 0.001 mm), its STL agreeing with the field; a plain drum — `solid_sweeps/punch.sv`'s
+(within 2e-6), its STL agreeing with the field; a plain drum — `solid_sweeps/punch.sv`'s
 pushed edge first through a plate (`solid_sweeps_examples::the_drum_punches_its_shadow_through_a_plate`,
 `8 × 4 × 4` exactly) and one turned through a ring sector
 (`closed_characteristics::a_drum_turned_through_a_ring_sector_bores_a_tunnel`, Pappus within 1e-5) —
@@ -5802,7 +5816,7 @@ zone of a ring trimming it, its normal facing it and the line to the zone crossi
 section. S3 is not read at a ring's ends. A ring of no radius is a pole (`POLE`) or an apex
 (`at_axis`), never `ALL_ROUND`. The
 gate is `solid_sweeps_examples::the_spoke_swings_a_slot_ended_by_a_zone_of_a_sphere`
-(`solid_sweeps/spoke.sv`, `π/6 (57.25 − 1/12)` within 1e-5) and
+(`solid_sweeps/spoke.sv`, `π/6 (57.25 − 1/12)` within 1e-6) and
 `rings_all_round::a_torus_leaning_toward_the_turns_axis_grooves_its_shadow` (Pappus over the shadow,
 2e-5, over a sector and a whole turn), each STL agreeing with the field; the refusals of a domed
 pin (S1 `POLE`, which the contact's road builds within the blank's reach since #880 T1c,

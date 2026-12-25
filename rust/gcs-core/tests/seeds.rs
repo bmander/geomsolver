@@ -549,7 +549,7 @@ fn a_direction_seed_is_spelled_one_way() {
 
 /// The loft station probes (`docs/lofts/l0/stations/`, #243 L0): every station along a line,
 /// the bottle's included — its rim drawn in the station's plane and in the front at once — solves
-/// over the one library at DOF 0, `OnLine` seeding its plane from the guide and `up` (#252).
+/// over the one library at DOF 0, L0's own `OnLine` seeding its plane from the guide and `up` (#252).
 #[test]
 fn every_line_station_solves_over_the_one_library() {
     let lofts = include_str!("../../../docs/lofts/l0/stations/lofts.sv");
