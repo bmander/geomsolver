@@ -87,3 +87,18 @@ fn a_part_is_boxed_square_to_its_own_faces() {
     let size = oriented(&points, std::iter::empty());
     assert!(size[0] > 10.0, "square to the world, the box round it: {size:?}");
 }
+
+/// A disc leaning in space has one flat direction and no straight edge: its box is the disc's own,
+/// not the world's round it.
+#[test]
+fn a_leaning_disc_is_boxed_square_to_its_face() {
+    let e = crate::common::text::solved("unit mm\nuse std\nuse std.solids\n\
+        component Disc() {\n in std.front {\n  o := point\n  fix((3, 4)) o\n\
+        \x20 k := radius(15) circle(center: o)\n }\n\
+        \x20body := solid(std.solids.Prism(face(k), from: 0mm, to: 2mm))\n}\n\
+        in (f := frame) { a := Disc() }\n\
+        fix(origin == (0, 0, 10), dir == (0.6, 0.64, 0.48)) f.u\nfix(dir == (0, -0.6, 0.8)) f.v\n");
+    let [l, w, t] = cut_list(&e.sketch).unwrap()[0].size;
+    // (read off the disc's facets, so a chord's sag short of round)
+    assert!((l - 30.0).abs() < 0.01 && (w - 30.0).abs() < 0.01 && (t - 2.0).abs() < 1e-6, "{l} {w} {t}");
+}

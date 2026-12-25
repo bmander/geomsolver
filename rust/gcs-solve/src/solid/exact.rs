@@ -62,6 +62,13 @@ impl Exact {
         Ok(self.with(brep, motion.point(self.origin), &super::evaluated::Renaming { from, to }))
     }
 
+    /// The same B-rep moved whole by `motion`, a rigid one, its origin left where it is: a body
+    /// supplied about no origin (#1371).
+    pub(crate) fn carried(&self, motion: &Rigid) -> Exact {
+        let by = geom::Rigid { r: motion.r, t: motion.t.map(|x| x * self.mm) };
+        Exact { brep: self.brep.moved(&by), ..self.clone() }
+    }
+
     /// `brep` about `origin`, under this one's names rewritten by `re`.
     fn with(&self, mut brep: Brep, origin: [f64; 3], re: &super::evaluated::Renaming<'_>) -> Exact {
         brep.rename_faces(|_, name| {
