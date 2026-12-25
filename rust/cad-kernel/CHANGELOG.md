@@ -244,6 +244,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Whether a surface's contact folds over a stretch of a motion can be
   proved: no fold, a contact past one, or undecided
   (`swept::envelope::unfolded::folds`).
+- The box of a wall swept by a moving contact is little larger than the
+  wall: over a long roll it stood metres past it, and a built sweep was
+  checked too coarsely by it.
 
 ## [0.42.2] - 2026-12-22
 

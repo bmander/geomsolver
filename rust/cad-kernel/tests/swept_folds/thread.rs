@@ -80,6 +80,107 @@ fn compare(turn: f64) -> Brep {
 #[test]
 fn a_short_roll_closes() { compare(0.3); }
 
+/// Whether the worm turned from 0 to `turn` holds `p`, by its inequalities at `n` poses a radian:
+/// nothing of the kernel's. (The tool's axis stands at `z = radius`, the inequalities' at nought.)
+fn held(w: &Worm,turn: f64,n: f64,[x,y,z]: [f64;3]) -> bool {
+    let z = z-w.radius;
+    let (taper,slope,[x0,x1]) = (w.taper.tan(),w.pressure.tan(),w.axial);
+    let last = ((turn*n).ceil() as usize).max(1);
+    (0..=last).any(|k| {
+        let t = turn*k as f64/last as f64;
+        let (s,c) = (t*w.ratio).sin_cos();
+        let (a,b) = (x*c-y*s,x*s+y*c-w.offset);
+        let u = b.hypot(z)-w.radius-a*taper;
+        let xi = a/w.rise-z.atan2(b)+t;
+        a >= x0 && a <= x1 && u.abs() <= w.depth && (xi-TAU*(xi/TAU).round()).abs()+u*slope/w.rise <= FRAC_PI_2
+    })
+}
+
+/// **Every face of `b` stands where the worm's sweep ends, turned out of it** (#1121): at a grid of
+/// its own points, the worm's inequalities hold the point five microns behind the face and not the
+/// one five microns before it. (The road's judge reads each face at four points, against the
+/// kernel's own membership and its own reading of the solid.)
+fn faces_stand(b: &Brep,w: &Worm,turn: f64,tol: f64) {
+    let (read,wrong) = faces_read(b,w,turn,tol);
+    eprintln!("{read} points of {} faces read, {} wrong {:?}",b.faces().len(),wrong.len(),&wrong[..wrong.len().min(6)]);
+    assert!(read > 20*b.faces().len() && wrong.is_empty());
+}
+
+/// How many points `faces_stand` reads, and each that stands wrong: its face and where.
+fn faces_read(b: &Brep,w: &Worm,turn: f64,tol: f64) -> (usize,Vec<(usize,[f64;3])>) {
+    const N: usize = 24;
+    const OFF: f64 = 5e-3;
+    let on = cad_kernel::Located::new(b,tol);
+    // (at poses close enough to find a point held for the moment a contact passes it, where those
+    // farther apart miss it)
+    let held = |p: [f64;3]| held(w,turn,4000.,p) || held(w,turn,200_000.,p);
+    let (mut read,mut wrong) = (0usize,Vec::new());
+    for fi in 0..b.faces().len() {
+        let [[u0,v0],[u1,v1]] = on.parameter_box(fi);
+        for k in 0..N*N {
+            let uv = [u0+(u1-u0)*((k%N) as f64+0.41)/N as f64,v0+(v1-v0)*((k/N) as f64+0.57)/N as f64];
+            if !on.holds_parameters(fi,uv) { continue }
+            // (its normal where it stands on its own sheet: `outward` seeks the point's foot again,
+            // which on a wall folded back beside itself may be the other layer's)
+            let f = &b.faces()[fi];
+            let (p,Some(n)) = (f.surface.point(uv),f.surface.normal(uv)) else { continue };
+            let n = if f.reversed { n.map(|x| -x) } else { n };
+            let stands = |off: f64| {
+                let [before,behind] = [off,-off].map(|h| held([0,1,2].map(|i| p[i]+h*n[i])));
+                behind && !before
+            };
+            read += 1;
+            // (nearer an edge than the step, a point a step off is past the next face: a face off by
+            // the step or more is wrong at the smaller one too. On an edge it is on two faces)
+            if !stands(OFF) && !stands(1e-4) && on.face_place(fi,p) != cad_kernel::Place::On { wrong.push((fi,p)) }
+        }
+    }
+    (read,wrong)
+}
+
+/// The reading tells a wrong solid from a right one: the worm at rest stands where its inequalities
+/// do, and not where they do turned a tenth of a radian.
+#[test]
+fn a_face_out_of_its_place_is_read() {
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let tol = geom::tolerance(tool.size());
+    faces_stand(&tool,&w,0.,tol);
+    let (read,wrong) = faces_read(&tool,&w,0.1,tol);
+    assert!(wrong.len() > read/10,"{} of {read}",wrong.len());
+}
+
+/// **A wall's box holds it and little more** (#1121): each candidate sheet of a radian's roll boxed
+/// about every point of it, no more than three times across what its points are. Its poses' ranges
+/// over the roll taken together, the walls were boxed two metres across, and the judge of the built
+/// solid read its grid in the empty space about it and its faces a quarter of a millimetre off.
+#[test]
+fn a_walls_box_holds_it_and_little_more() {
+    let w = Worm::default();
+    let tool = w.tool().unwrap();
+    let (sheets,_) = strips::candidate_sheets(&tool,&w.motion(),[0.,1.],geom::tolerance(tool.size())).unwrap();
+    let size = |lo: [f64;3],hi: [f64;3]| [0,1,2].map(|k| hi[k]-lo[k]).iter().fold(0f64,|m,x| m.hypot(*x));
+    let mut loose = Vec::new();
+    for (i,b) in sheets.iter().enumerate().skip(2) {
+        let s = &b.faces()[0].surface;
+        let (lo,hi) = b.bounds();
+        let (mut l,mut h) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
+        // (over its own stretch of the roll: a wall whose contact leaves its face stops there)
+        let geom::Surface::Defined(_,d) = s else { continue };
+        let spans = &d.of::<cad_kernel::family::Sheet>().unwrap().stations.spans;
+        let (v0,v1) = (spans[0][0],spans[spans.len()-1][1]);
+        for k in 0..33*129 {
+            let p = s.point([(k%33) as f64/32.,v0+(v1-v0)*(k/33) as f64/128.]);
+            for a in 0..3 { l[a] = l[a].min(p[a]); h[a] = h[a].max(p[a]) }
+        }
+        assert!((0..3).all(|a| lo[a] <= l[a]+1e-9 && hi[a] >= h[a]-1e-9),"sheet {i}: {lo:?} {hi:?} about {l:?} {h:?}");
+        let (is,its) = (size(lo,hi),size(l,h));
+        eprintln!("sheet {i} {}: boxed {is:.2}, stands in {its:.2}",s.kind());
+        if is > 3.*its { loose.push((i,is,its)) }
+    }
+    assert!(loose.is_empty(),"sheets boxed past three times their size: {loose:?}");
+}
+
 /// **The strip road closes the thread turned `turn`** (#1121): every face an exact sheet and every
 /// edge sewn by the meeting it lies on, one closed shell that passes its check; its volume within a
 /// standard error of the sweep's set definition, and, closer than that can say, within a thousandth
@@ -91,6 +192,7 @@ fn stripped(turn: f64) {
     let b = strips::built(&tool,&w.motion(),[0.,turn],0.01,tol).unwrap_or_else(|e| panic!("{e:?}"));
     b.check(tol).unwrap();
     assert_eq!((b.lumps().len(),b.shells().len()),(1,1));
+    faces_stand(&b,&w,turn,tol);
     let v = props::volume(&b);
     let (estimate,error) = volume(&w,turn,1_000_000,[26.,5.,-13.],[26.,38.,26.]);
     let near = props::volume(&fitted(&w,[0.,turn],0.15));
