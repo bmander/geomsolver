@@ -231,7 +231,8 @@ pub(crate) enum Onto { Stretch(f64),End(usize) }
 /// `own` is how far the vertex was itself measured off (0 where nothing was): the edge is cut at it
 /// from that and a tolerance where that is farther, as `same_edge` reaches its `off`. An end is taken
 /// for it from `ON_CURVE tol` alone: what a vertex was measured off says where an edge passes it, not
-/// that another vertex is this one.
+/// that another vertex is this one. (The end is the curve's, read at `t`: the edge's own vertex there
+/// may stand off it, and is not what is measured to.)
 pub(crate) fn onto_edge(c: &Curve,t: [f64;2],p: V,own: f64,tol: Tol) -> Option<Onto> {
     let reach = tol.on_curve().max(own+tol.length());
     let (s,stretch) = stretch_at(c,t,p,reach);

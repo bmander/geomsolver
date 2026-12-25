@@ -558,7 +558,11 @@ vertex whose edges stand on their faces reaches no farther than before.
 **It cuts an edge from that far and is never made one with an edge's end from it.** What a vertex was
 measured off says where an edge passes it, not that another vertex is this one: two corners 1.83e-6
 apart, one ending an edge measured 1.82e-6 off, were taken for one, and the two flat ends between them
-coincided (a keyed bore's rim chamfered beside a flat, geomsolver's `curved_ends`).
+coincided (a keyed bore's rim chamfered beside a flat, geomsolver's `curved_ends`). An end is
+taken for a vertex within `ON_CURVE` tolerances of **the end of the edge's curve**, not of the corner
+the edge ends at, which may stand off its curve: so two corners a little past `ON_CURVE` apart can
+still be made one (1.27e-6 at a reach of 1.04e-6, `side` at 7 degrees, one of the turns the gate lists
+as refused). Measured to the corner instead, that turn is still refused and six others are too.
 
 ## A closed meeting lying within a vertex's reach all round is that vertex
 
