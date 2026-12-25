@@ -449,7 +449,14 @@ fn region(
     for q in sk.own_params(p) {
         sk.params[q as usize].fixed = true;
     }
-    // a set that says what a sweep says is built as that sweep (#737), whoever wrote it
+    // a set that says what a sweep says is built as that sweep (#737), whoever wrote it — one under
+    // a frame the drawing may move once what moves it is known (`motions::settle`)
+    let swept = |t: &crate::model::RegionTerm| matches!(t.shape,
+        crate::model::RegionShape::Swept { motion, .. }
+            if super::super::motions::unsettled(sk, res, motion as usize));
+    if terms.iter().any(swept) {
+        return Some(SolidDef::Region { probe: p.idx, terms });
+    }
     if let Some(def) = crate::solid::defined::recognised(sk, &terms) {
         return Some(def);
     }
