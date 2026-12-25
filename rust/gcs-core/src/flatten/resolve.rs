@@ -2487,7 +2487,7 @@ impl<'a> Walk<'a> {
 /// step the document writes otherwise (`joint[0].pad` for `pad`) is shown.  `None` where it names
 /// one: a block that lists none of those (a round over its own faces).  A step an index short of a
 /// nested copy's is refused (E101).
-pub(super) fn names_no_face(abs: &str, rest: &[String], paths: &[crate::solid::faces::FacePath])
+pub(crate) fn names_no_face(abs: &str, rest: &[String], paths: &[crate::solid::faces::FacePath])
     -> Option<(Code, String)> {
     if paths.is_empty() || paths.iter().any(|f| f.matches(rest)) {
         return None;

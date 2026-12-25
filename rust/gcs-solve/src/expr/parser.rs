@@ -241,7 +241,19 @@ pub fn names_in(text: &str) -> Vec<NameAt> {
     out
 }
 
-fn tokenize(text: &str, units: Units, colon: bool) -> Result<Vec<(Tok, usize)>, String> {
+/// Past the `]` of the index opening at `i`, or `None` where none does or it is left open.
+fn index_at(chars: &[char], i: usize) -> Option<usize> {
+    if chars.get(i) != Some(&'[') {
+        return None;
+    }
+    let mut deep = 0;
+    chars[i..].iter().position(|c| {
+        deep += (*c == '[') as i32 - (*c == ']') as i32;
+        deep == 0
+    }).map(|k| i + k + 1)
+}
+
+fn tokenize(text: &str, units: Units, faces: bool) -> Result<Vec<(Tok, usize)>, String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -277,8 +289,21 @@ fn tokenize(text: &str, units: Units, colon: bool) -> Result<Vec<(Tok, usize)>, 
         // `.5` is still the number it always was.  A copy's key may also stand *inside* a path
         // (`side.#282.0.small`, the absolute name a measurement's argument resolves to).
         if let Some(end) = super::names::name_at(&chars, i, super::names::LEXER) {
-            out.push((Tok::Ident(chars[i..end].iter().collect()), at));
+            let mut name: String = chars[i..end].iter().collect();
             i = end;
+            // a face condition's names are references, and an index is part of one: `tops[1]`,
+            // `plate.hole[1].side`.  A number's text has no index, so elsewhere `[` is refused
+            while let Some(close) = if faces { index_at(&chars, i) } else { None } {
+                name.extend(chars[i..close].iter().filter(|c| !c.is_whitespace()));
+                i = close;
+                let on = chars.get(i) == Some(&'.');
+                if let Some(end) = if on { super::names::name_at(&chars, i + 1, super::names::LEXER) }
+                    else { None } {
+                    name.extend(&chars[i..end]);
+                    i = end;
+                }
+            }
+            out.push((Tok::Ident(name), at));
             continue;
         }
         i += 1;
@@ -309,7 +334,7 @@ fn tokenize(text: &str, units: Units, colon: bool) -> Result<Vec<(Tok, usize)>, 
             '(' => Tok::LParen,
             ')' => Tok::RParen,
             ',' => Tok::Comma,
-            ':' if colon => Tok::Colon,
+            ':' if faces => Tok::Colon,
             _ => return Err(format!("unexpected `{c}` at {}", at + 1)),
         };
         out.push((t, at));
@@ -422,7 +447,7 @@ impl Parser {
                               every face of a set is `every b in S.faces: …`", tok_text(&t))),
         };
         let bound = name(self, "every")?;
-        if bound.contains('.') {
+        if bound.contains(['.', '[']) {
             return Err(format!("`every {bound}` names each face in turn, so it is one new name: \
                                 `every b in S.faces: …`"));
         }

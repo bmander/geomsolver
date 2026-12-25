@@ -507,7 +507,18 @@ statement asked it of, where the drawing is solved, is **W122** there, with how 
 is not read.  What is no point is E103.  Gate: `tests/faces_chosen.rs`.  **A path past a face names
 none (#993)**: `a.side`, or any step past a whole face's name, on either side of an `in` is E103
 naming the face (`values::decide`, `Names::past`), never a face among none, which made `in` false
-and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.
+and `not in` true in silence.  Gate: `tests/when.rs`, `a_path_past_a_face_is_refused`.  **And a
+path that names no face is said, W116 (#993)**, in `names_no_face`'s words: by `in` and `every` in a
+condition (`Names::no_face`, `Asked::over`), whose answer it would only ever leave false or true;
+and in a drawn set of points (`{ p | p in part.edges }`), whether it is used or not, where the walk
+hands the elaborator each path its sets read (`Expansion::set_paths`) and `elaborate::past_no_face`
+looks among the solid's faces, so nothing is named for it nor any pass made.  A region solid's body
+reading one is refused where it is built, as before.  Gate:
+`faces_claimed::in_a_path_that_names_no_face_is_said`.  **A condition's names are references, index
+and all**: `part.pin[i + 1].k` is one name of a face condition (`tokenize`'s `faces`;
+`Ref::indexed`), resolved as any reference's index is; a number's text still takes none, and a set's
+faces have no index by design, so `tops[1]` is E101.  Gate:
+`faces_claimed::a_condition_names_a_copy_by_its_index`.
 
 **Of every face of a set ([0.319], #993).** `every b in S.faces: COND` is a condition of a set of
 faces (`Cond::Every`, read by `parse_face_condition_in` alone, `every` a word only before a name).

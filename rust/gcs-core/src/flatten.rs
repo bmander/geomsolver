@@ -72,6 +72,7 @@ use crate::lowering::Lowered;
 pub(crate) use values::{bearing_read, substitute_with, value_aff, value_read};
 use values::{free, typed, value_of, reads_geometry};
 use resolve::Lookup;
+pub(crate) use resolve::names_no_face;
 use table::{Table, Vals};
 use crate::syntax::ref_text;
 
@@ -521,6 +522,8 @@ pub struct Expansion {
     /// Every direction a set held a face against that it was not given (#763): for the
     /// elaborator to read off the drawing, and walk again (`Directions`).
     pub directions_wanted: BTreeSet<String>,
+    /// Each path into something drawn that a set's body puts its point in, or out of (`FacePast`).
+    pub set_paths: Vec<FacePast>,
     /// Every set of faces that held a face against a direction of a solid whose boundary was not built
     /// where the drawing is seeded (#948), by where its E103 is said: for the elaborator to read
     /// again where it solves (`program::at_solve`) — a seed off its arc's circle builds no face,
@@ -1787,6 +1790,7 @@ impl<'a> Walk<'a> {
             aliases = resolved;
         }
         let unmade = self.unmade();
+        let set_paths = self.set_paths();
         let voided = std::mem::take(&mut self.checks.voided);
         (Expansion {
             private_names: self.private_names,
@@ -1837,6 +1841,7 @@ impl<'a> Walk<'a> {
             along: self.faces.along,
             every: self.faces.every.into_inner(),
             directions_wanted: self.faces.wanted,
+            set_paths,
             unread: self.faces.unread,
             unbuilt: self.faces.unbuilt,
             across: self.faces.across,
@@ -1845,7 +1850,17 @@ impl<'a> Walk<'a> {
     }
 }
 
+/// A path read past `of` where a set's body names it: what the elaborator, which knows a solid's
+/// faces, checks names one of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FacePast {
+    pub of: String,
+    pub path: Vec<String>,
+    pub at: Span,
+}
+
 // Object file schema.
+crate::record!(FacePast { of, path, at });
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
 crate::record!(ThroughRead { solid, face, layer, point, held });

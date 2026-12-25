@@ -146,6 +146,11 @@ measures: `refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b
 no radius, so over `part.faces` that claim is refuted by one: name the set. Through 0.319 it was E001,
 `every` in a claim reading one solid within another alone (#993).
 
+A condition of faces names a copy by its index, `a in part.pin[1]`, `b == part.pin[i + 1].k`, as any
+reference does: through 0.319 the `[` was E103. And a path that names no face of its solid is **W116**
+wherever a set or a claim of faces reads it, `not (b in part.dril)`, and in a set of points,
+`{ p | p in part.edges }`: each was silent, and held of nothing or of everything.
+
 **[0.319] Of every face of a set.** A set of faces' condition may ask of every face of another set, or
 of its own: `deck := { a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`, the largest;
 `pilots := { a | a in bores.faces; every b in bores.faces: radius(a) <= radius(b) }`, the smallest holes;

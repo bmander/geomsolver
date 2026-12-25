@@ -1738,7 +1738,8 @@ drawing solved. The CLI names the face that refutes it, counts the rest and says
 the claims about solids, in its worker. A plane has no radius, so
 `claim every b in part.faces: radius(b) >= 3mm` is refuted by one: claim it of the holes,
 `bores := { a | a in part.faces; radius(a) > 0mm }`. Over an empty set it holds, and says so; over a
-path that names no face it is W116, and not judged.
+path that names no face it is W116, and not judged. A copy is named by its index, `b in
+part.pin[1]`; the faces of a set have no numbers.
 
 Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
 an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at

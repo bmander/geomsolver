@@ -2077,6 +2077,28 @@ impl Ref {
         Ref { root, path, span }
     }
 
+    /// `dotted` of a name that may hold indices, `plate.hole[i + 1].side`: each what a reference's
+    /// own is, text the flattener works out.
+    pub fn indexed(text: &str, span: Span) -> Ref {
+        let Some(at) = text.find('[') else { return Ref::dotted(text, span) };
+        let mut r = Ref::dotted(&text[..at], span);
+        let mut rest = &text[at..];
+        while let Some(inside) = rest.strip_prefix('[') {
+            let mut deep = 1;
+            let close = inside.find(|c| {
+                deep += (c == '[') as i32 - (c == ']') as i32;
+                deep == 0
+            }).unwrap_or(inside.len());
+            r.path.push(Seg::Index(inside[..close].to_string()));
+            rest = inside.get(close + 1..).unwrap_or("");
+            let to = rest.find('[').unwrap_or(rest.len());
+            r.path.extend(rest[..to].split('.').filter(|f| !f.is_empty())
+                .map(|f| Seg::Field(Name { text: f.to_string(), span })));
+            rest = &rest[to..];
+        }
+        r
+    }
+
     /// The member the reference ends in, where the flattener read one (`S.ends`, #188).
     pub fn member(&self) -> Option<Member> {
         match self.path.last() {

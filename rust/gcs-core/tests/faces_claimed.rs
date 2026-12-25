@@ -1,7 +1,7 @@
 //! **A claim over a set of faces** (#993, [0.320]), `claim every b in S.faces: COND`, asked of
 //! `faces_queried`'s block, drawn and given by a file: 40 × 30 × 20, drilled through along z by a
 //! hole of radius 6.
-use gcs_core::program::{judge_faces, FacesJudged};
+use gcs_core::program::{judge_faces, Code, FacesJudged};
 use gcs_core::report::{face_claim_text, face_claims_json};
 
 use crate::common::linked::solving;
@@ -144,4 +144,55 @@ fn a_path_that_names_no_face_is_said() {
         let (_, e, _) = read(DRAWN, &format!("{more}\n"));
         assert!(e.face_claims.is_empty(), "{more}");
     }
+}
+
+/// `in` of such a path says so too, whichever way it is asked, and so does a set of points on it,
+/// used or not.
+#[test]
+fn in_a_path_that_names_no_face_is_said() {
+    for more in ["claim every b in part.faces: not (b in part.dril)",
+                 "odd := { a | a in part.faces; not (a in part.dril.faces) }",
+                 "odd := { a | a in part.edges }", "odd := { a | a in part.dril.side }"] {
+        let word = if more.contains("edges") { "`part.edges`" } else { "`part.dril`" };
+        one(&format!("{more}\n"), "W116", &[word, "names no face of `part`"]);
+    }
+    // a distance to one side of a face takes the face: its `.side` is no path of its own there
+    one("odd := { a | a distance(<= 2mm, side: outside) part.drill.hole.side }\n", "W116",
+        &["`part.drill.hole.side` names no face of `part`"]);
+    // a face there is, whole or a part of a path, says nothing
+    for more in ["on := { a | a in part.drill.hole }", "on := { a | a in part.drill.hole.side }",
+                 "on := { a | a distance(<= 2mm) part.drill.hole.side }",
+                 "on := { a | a distance(<= 2mm, side: outside) part.drill.hole }",
+                 "on := { a | a in boundary(part.drill.hole.side) }",
+                 "on := { a | a in part }"] {
+        let (_, _, d) = read(DRAWN, &format!("{more}\n"));
+        assert!(d.is_empty(), "{more}: {d:?}");
+    }
+}
+
+/// A condition's names take an index as a reference does, an expression of the binders in scope;
+/// a set's faces have no numbers.
+#[test]
+fn a_condition_names_a_copy_by_its_index() {
+    let copies = "repeat 3 as i {\n  c := point in std.top\n  fix((8 + 12 * i, 5)) c\n\
+        \x20 k := circle(center: c) in std.top\n  radius(1mm + 1mm * i / 2) k\n\
+        \x20 pin := solid(std.solids.Through(face(k)))\n  pin cut part\n}\n";
+    let more = "claim every b in part.pin[2].faces: radius(b) == 2mm\n\
+        claim every b in part.faces: b in part.pin[1] or not (radius(b) == 1.5mm)\n\
+        second := { a | a in part.faces; a in part.pin[ 0 + 1 ].k }\n\
+        claim every b in second.faces: radius(b) == 1.5mm\n\
+        claim every b in part.faces: b == part.pin[0].k or radius(b) > 1mm or radius(b) < 1mm or \
+        b parallel std.x or b parallel std.y or b perpendicular std.z\n";
+    let (_, e, d) = read(DRAWN, &format!("{copies}{more}"));
+    assert!(d.is_empty(), "{d:?}");
+    let e = solving(e);
+    for (c, of) in e.face_claims.iter().zip([1, 10, 1, 10]) {
+        let j = judge_faces(&e.sketch, &e.map, c);
+        assert_eq!((&j.holds, j.of), (&Ok(true), of), "{j:?}");
+    }
+    let (_, _, d) = read(DRAWN, "tops := { a | a in part.faces; a perpendicular std.z }\n\
+        claim every b in part.faces: b in tops[1]\n");
+    assert!(d.len() == 1 && d[0].code == Code::E101 && d[0].message.contains("`tops[1]`"), "{d:?}");
+    let (_, _, d) = read(DRAWN, "odd := { a | a in part.faces; every b[1] in part.faces: b == a }\n");
+    assert!(d.len() == 1 && d[0].code == Code::E103 && d[0].message.contains("one new name"), "{d:?}");
 }
