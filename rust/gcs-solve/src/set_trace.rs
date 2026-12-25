@@ -43,7 +43,7 @@ use crate::fmath::Det;
 use crate::constraints::{Arg, Constraint};
 use crate::kernels::KernelKey;
 use crate::linalg::{lu_det_sign, lu_factor, lu_solve, min_norm_solve, norm, svd, Mat};
-use crate::model::{orientation_xy, EntKind, EntRef, SetUse, Sketch};
+use crate::model::{orientation_xy, EntKind, EntRef, Origin, SetUse, Sketch};
 use crate::space::{add, distance, dot as dot3, scale, sub};
 use crate::vocab::Cmp;
 
@@ -211,7 +211,8 @@ struct Local<'s> {
     axes: Vec<P3>,
     /// Where the drawing stands it.
     from: P3,
-    /// The drawing copied for a bound to be read on with the point elsewhere, where there is one.
+    /// The drawing copied to be read with the point elsewhere, where a bound is, or a row whose
+    /// constants follow what moves (`Constraint::consts_follow`).
     moved: Option<RefCell<Sketch>>,
     size: f64,
 }
@@ -359,8 +360,10 @@ impl<'s> Local<'s> {
             return Err(Why::Unread("it reads one direction along another set and not both".into()));
         }
         // what the body makes stands where its own rows put it, and moves as they do
-        let intrinsic = sk.constraints.iter().filter(|c| {
-            c.is_intrinsic() && c.along.is_some_and(|d| duals.binary_search(&d).is_ok())
+        let intrinsic = sk.constraints.iter().filter(|c| match (c.along, c.origin) {
+            (Some(d), _) => c.is_intrinsic() && duals.binary_search(&d).is_ok(),
+            (None, Origin::Intrinsic(of)) => u.owns(of),
+            _ => false,
         });
         let stated: Vec<&Constraint> = stated.into_iter().chain(intrinsic).collect();
         for c in &stated {
@@ -388,7 +391,8 @@ impl<'s> Local<'s> {
             }
             limits.push(turn(sk, q.i(), t, ccw)?);
         }
-        let moved = stated.iter().any(|c| c.bound.is_some())
+        let follows = |c: &&Constraint| c.bound.is_some() || c.consts_follow();
+        let moved = stated.iter().any(follows)
             .then(|| RefCell::new(sk.clone_with(Default::default())));
         let from = sk.world_point(q.i());
         Ok(Local {
@@ -467,14 +471,28 @@ impl<'s> Local<'s> {
         &t[..self.axes.len()]
     }
 
+    /// The copied drawing with every number the unknowns move at `z`.
+    fn placed_at(&self, z: &[f64]) -> Option<std::cell::RefMut<'_, Sketch>> {
+        let mut sk = self.moved.as_ref()?.borrow_mut();
+        for (&p, m) in &self.moves {
+            sk.params[p as usize].value = m.value(z);
+        }
+        Some(sk)
+    }
+
     /// The statements at `z`: how far each is from holding, as a length, and what moves it.
     fn read(&self, z: &[f64]) -> (Vec<f64>, Mat) {
         let n = self.n();
+        let there = self.rows.iter().any(|r| r.c.consts_follow()).then(|| self.placed_at(z)).flatten();
         let (mut r, mut j) = (Vec::new(), Vec::new());
         for row in &self.rows {
             let elsewhere;
             let (mut v, cols, consts) = match row.spline {
-                None => (row.v.clone(), &row.cols, row.c.consts(self.sk)),
+                None => {
+                    // two directions across a line turn with it: as it stands here
+                    let at = there.as_deref().filter(|_| row.c.consts_follow()).unwrap_or(self.sk);
+                    (row.v.clone(), &row.cols, row.c.consts(at))
+                }
                 // the span its place is in now
                 Some((s, t)) => {
                     let t = self.number(t, z);
@@ -596,10 +614,7 @@ impl<'s> Local<'s> {
     /// How far inside its bound a statement reads with the point at `z`.
     fn margin(&self, c: &Constraint, z: &[f64]) -> f64 {
         let (Some(b), Some(at)) = (c.bound, c.kind.dimension_slot()) else { return f64::NAN };
-        let Some(mut sk) = self.moved.as_ref().map(|m| m.borrow_mut()) else { return f64::NAN };
-        for (&p, m) in &self.moves {
-            sk.params[p as usize].value = m.value(z);
-        }
+        let Some(sk) = self.placed_at(z) else { return f64::NAN };
         let Some(r) = c.reading(&sk) else { return f64::NAN };
         let lo = c.args[at].num();
         match b.cmp {

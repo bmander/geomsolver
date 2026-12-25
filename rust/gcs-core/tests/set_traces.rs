@@ -6,7 +6,7 @@ use gcs_core::program::Elaborated;
 use gcs_core::model::Sketch;
 use gcs_core::report::set_texts;
 use gcs_core::set_trace::{elsewhere, pieces, sheets, traced, Ends, Piece, Sheet, Stop, Why, HELD};
-use gcs_core::space::{cross, distance, dot, norm, sub};
+use gcs_core::space::{cross, distance, dot, norm, scale, sub};
 
 /// The one piece a drawing shows, or why there is none.
 fn only(src: &str) -> (Elaborated, Sketch, Result<Piece, Why>) {
@@ -224,6 +224,86 @@ fn a_surface_and_a_lone_place_are_no_curves() {
                           S := { p | p distance(20mm) c; p distance(10mm) d }\n\
                           q := point hint((20, 0, 0))\nq in S\n");
     assert_eq!(p, Err(Why::Alone));
+}
+
+/// **A line the body makes turns as the point goes round**, and what says a point is on it, or
+/// another line parallel to it, is read across it as it stands there: a quarter turn on from where
+/// the drawing stands, neither says less than it did.
+#[test]
+fn a_line_that_turns_with_the_point_holds_it_all_the_way_round() {
+    let n = [3.0, 5.0, 30.0];
+    for says in ["p coincident l", "k := line(c, p)\n  k parallel l"] {
+        let (_, sk, p) = curve(&format!("c := point\nd := point\nfix((0, 0, 0)) c\nfix((3, 5, 30)) d\n\
+            ax := line(c, d)\nS := {{ p |\n  m := point hint((10, 1, 0))\n  l := line(c, m)\n  \
+            c distance(10mm) m\n  l perpendicular ax\n  {says}\n  p distance(20mm) c\n}}\n\
+            q := point hint((19, 3, 0))\nq in S\n"));
+        assert_eq!(p.ends, Ends::Closed);
+        held(&sk, &p, |w| norm(w) - 20.0);
+        held(&sk, &p, |w| dot(w, n) / norm(n));
+        close_to(p.length(), std::f64::consts::TAU * 20.0, 1e-2);
+    }
+}
+
+/// **An arc the body draws** goes with the point, its ends held to its circle by rows no statement
+/// wrote: the point on an arc about a fixed centre goes round it, and the centre of one that touches
+/// a line and ends at a point runs along the parabola they give.
+#[test]
+fn an_arc_the_body_draws_goes_with_the_point() {
+    let (_, sk, p) = curve("use std\no := point in std.front\nfix((0, 0)) o\nS := { p |\n  \
+        s := point in std.front hint((20, 0))\n  a := arc(o, s, p)\n  l := line(o, s)\n  \
+        horizontal l\n  radius(30mm) a\n}\nq := point in std.front hint((3, 29))\nq in S\n");
+    assert_eq!(p.ends, Ends::Closed);
+    held(&sk, &p, |w| norm(w) - 30.0);
+    close_to(p.length(), std::f64::consts::TAU * 30.0, 1e-2);
+
+    let (_, sk, p) = curve(&format!("{FRONT}f := point in std.front\nfix((-50, 0)) a\n\
+        fix((50, 0)) b\nfix((0, 20)) f\nl := line(a, b)\nS := {{ p |\n  \
+        t := point in std.front hint((5, 0))\n  k := arc(p, t, f)\n  t coincident l\n  \
+        l tangent(at: t) k\n}}\nq := point in std.front hint((3, 10))\nq in S\n"));
+    assert_eq!(p.ends, Ends::Open { back: Stop::Past, on: Stop::Past });
+    // the front stands on x and z
+    held(&sk, &p, |w| distance(w, [0.0, 0.0, 20.0]) - w[2]);
+}
+
+/// **An axis the body makes** is of unit length and stands in one place on it, by rows no statement
+/// wrote, and turns or goes with the point whichever way round it was seeded.
+#[test]
+fn an_axis_the_body_makes_turns_with_the_point() {
+    let from = "use std\nc := point\nd := point\nfix((0, 0, 0)) c\nfix((3, 5, 30)) d\nl := line(c, d)\n";
+    let n = scale([3.0, 5.0, 30.0], 1.0 / norm([3.0, 5.0, 30.0]));
+    for dir in ["(1, 0.1, 0)", "(-1, -0.1, 0)"] {
+        let (_, sk, p) = curve(&format!("{from}S := {{ p |\n  n := axis hint(dir: {dir})\n  \
+            n perpendicular l\n  c coincident n\n  p coincident n\n  p distance(20mm) c\n}}\n\
+            q := point hint((19, 3, 0))\nq in S\n"));
+        assert_eq!(p.ends, Ends::Closed);
+        held(&sk, &p, |w| norm(w) - 20.0);
+        held(&sk, &p, |w| dot(w, n));
+        close_to(p.length(), std::f64::consts::TAU * 20.0, 1e-2);
+    }
+    // a cylinder by an axis along it, met by a level plane, and as a surface
+    let round = "S := { p |\n  n := axis hint(dir: (0, 0.1, 1))\n  n parallel l\n  p coincident n\n  \
+                 h := point hint((11, 0, 0))\n  h coincident n\n  g := line(c, h)\n  \
+                 g perpendicular n\n  c distance(12mm) h\n}\n";
+    let off = |w: [f64; 3]| norm(sub(w, scale(n, dot(w, n)))) - 12.0;
+    let (_, sk, p) = curve(&format!("{from}{round}P := plane(u: std.x, v: std.y)\n\
+                                     q := point in P hint((12, 1))\nq in S\n"));
+    assert_eq!(p.ends, Ends::Closed);
+    held(&sk, &p, off);
+    let (_, sk, p) = only(&format!("{from}{round}q := point hint((12, 1, 3))\nq in S\n"));
+    assert_eq!(p, Err(Why::Surface));
+    let found = sheets(&sk);
+    let s = found[0].1.as_ref().as_ref().expect("a surface");
+    assert!(s.pts.len() > 100 && s.pts.iter().all(|&w| off(w).abs() <= 4.0 * HELD * sk.extent()));
+}
+
+/// An arc over points in space is drawn in a plane through them, which turns as the point goes.
+#[test]
+fn a_body_that_draws_in_a_plane_of_its_own_is_refused_by_name() {
+    let (_, _, p) = only("c := point\nd := point\nfix((0, 0, 0)) c\nfix((3, 5, 30)) d\nS := { p |\n  \
+        s := point hint((20, 0, 1))\n  a := arc(c, s, p)\n  radius(25mm) a\n  d distance(25mm) p\n  \
+        d distance(28mm) s\n}\nq := point hint((3, 20, 14))\nq in S\n");
+    let Err(Why::Unread(said)) = p else { panic!("{p:?}") };
+    assert_eq!(said, "its body draws in a plane of its own, which turns as the point goes");
 }
 
 /// The cone of a half-angle of 30 degrees about the line from `apex` to the middle of the drawing,

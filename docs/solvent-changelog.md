@@ -18,6 +18,11 @@ they took a curve drawn in a view: the interval, in the curve's own formal, choo
 the contact takes, alone and in a set's body. A traced surface, whose place is two numbers, is
 refused by name (E040). Through 0.324 every traced body was E040, "not bounded yet".
 
+**[0.324] A set whose body makes an arc or an axis is drawn.** `S := { p | t := point in std.front;
+k := arc(p, t, f); t coincident l; l tangent(at: t) k }`, the centres of the arcs that touch a line
+and end at a point, is drawn as its curve from a point on it, and so is a set placed by an `axis` its
+body makes. Through 0.323 the report said the body made one of its own, and nothing was drawn (#106).
+
 **[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
 seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
 (§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile
