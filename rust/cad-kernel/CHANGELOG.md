@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A STEP file's curve in a spline face's parameters stays on the sheet beside
+  a corner the sheet is collapsed at. Where an edge stood a little off the
+  sheet there, the curve ran up to thousands of the sheet's widths off it:
+  this kernel read the file as the solid, and Open CASCADE as another one
+  (one part of 297,163 mm³ as 644,553, called valid), or as an invalid one.
+  Solids read from a STEP file and written again are what it was found on.
+  `step_check::verify` now reads every such curve as another reader does,
+  against its edge, and refuses a file where one leaves its sheet or its
+  edge.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the

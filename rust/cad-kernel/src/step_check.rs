@@ -12,7 +12,8 @@
 //! multiplicities, poles and weights, a swept surface's axis or direction and its curve's numbers,
 //! and an offset's distance and basis, within `NEAR` of the solid's. It is not a check that a reader would rebuild the same solid (that
 //! is `--verify-step full`, the kernel's own read-back); it is a check that the file carries this
-//! solid's topology and surfaces, entity for entity, as the writer was given them.
+//! solid's topology and surfaces, entity for entity, as the writer was given them — and that its
+//! curves in its faces' parameters are where its edges are (`pcurves`).
 use crate::{About,KernelError};
 use std::collections::{BTreeMap,BTreeSet};
 use super::step_file::{Entity,File,Value};
@@ -200,8 +201,87 @@ pub fn verify(text: &str,solid: &Solid) -> Result<Verified,KernelError> {
     }
     let walked = walk(&file,&breps,solid,true,&lap)?;
     lap("walked");
+    pcurves(&file)?;
+    lap("curves in parameters");
     Ok(Verified {entities:file.entities.len(),faces:walked.faces,edges:walked.edges.len(),vertices:walked.vertices.len(),splines:walked.splines})
 }
+
+/// **Every curve in a face's parameters the file writes lies on its edge, and on its sheet's
+/// domain** (`step`'s `pcurve_plan`): at eight places between each two of its knots (thirty-two
+/// along a line or a conic) its image stands within twice the uncertainty the file states of the
+/// edge's curve at the same parameter, and on a net it leaves the domain by no more than
+/// `OUTSIDE` of its width. The net is read past its domain as a reader reads it, on its end
+/// spans' continuation, not held at the domain's edge as `Surface::point` holds it: a curve run
+/// 4929 widths off a sheet beside the corner it is collapsed at read as standing on the corner,
+/// and a file OCCT read as twice the solid's volume passed (CADGenBench 243 written again). A
+/// surface read as another in its place (`Sheet::seat`), or whose parameters are no scaling of the
+/// file's, is passed over.
+fn pcurves(file: &File) -> Result<(),KernelError> {
+    use crate::geom::{Curve,Surface};
+    use crate::step_read::{context::Context,geometry::{Flat,Geometry}};
+    let failed = |m: String| KernelError::failed(m);
+    let stated = file.entities.iter().filter_map(|e| e.part("UNCERTAINTY_MEASURE_WITH_UNIT")?.first()?.measure()).fold(0.,f64::max);
+    let g = Geometry {file,context:Context {entity:0,length:1.,angle:1.,uncertainty:Some(stated)}};
+    let edges: Vec<(u32,&[Value])> = file.entities.iter().filter_map(|e| match e.simple() { Some(("EDGE_CURVE",v)) => Some((e.id,v)),_ => None }).collect();
+    let one = |&(id,v): &(u32,&[Value])| -> Result<(),KernelError> {
+        let refused = |r: crate::step_read::Refusal| failed(format!("the edge #{id}: {r}"));
+        let Some(("SURFACE_CURVE" | "SEAM_CURVE",sc)) = v.get(3).and_then(Value::reference).and_then(|r| file.get(r).simple()) else { return Ok(()) };
+        let spatial = g.curve(id,sc.get(1).and_then(Value::reference)).map_err(refused)?;
+        let (c,rate) = (&spatial.curve,spatial.rate);
+        for pc in sc.get(2).and_then(Value::list).unwrap_or(&[]).iter().filter_map(Value::reference) {
+            let (_,p) = file.of(Some(pc),&["PCURVE"],&format!("the edge #{id}"))?;
+            let sheet = g.surface(pc,p.get(1).and_then(Value::reference)).map_err(refused)?;
+            if sheet.seat.is_some() { continue }
+            let rep = p.get(2).and_then(Value::reference);
+            let (_,d) = file.of(rep,&["DEFINITIONAL_REPRESENTATION"],&format!("the curve #{pc}"))?;
+            let item = d.get(1).and_then(Value::list).and_then(|l| l.first()).and_then(Value::reference);
+            let Some(flat) = g.flat(pc,item).map_err(refused)?.scaled(sheet.scale) else { continue };
+            // (a spline's own knots, over all of it: the edge's span; else the edge's ends' on its curve)
+            let at: Vec<f64> = if let Flat::Curve(Curve::BSpline(b)) = &flat {
+                let [a,z] = b.domain();
+                crate::nurbs::distinct(&b.knots).into_iter().map(|k| k.0).filter(|k| (a..=z).contains(k)).collect()
+            } else {
+                let end = |k: usize| -> Result<f64,KernelError> {
+                    let (_,x) = file.of(v.get(k).and_then(Value::reference),&["VERTEX_POINT"],&format!("the edge #{id}"))?;
+                    Ok(c.inverse(g.point(id,x.get(1).and_then(Value::reference)).map_err(refused)?))
+                };
+                let (a,mut z) = (end(1)?,end(2)?);
+                if z <= a { if let Some(p) = c.period() { z += p } }
+                (0..=4).map(|k| (a+(z-a)*k as f64/4.)/rate).collect()
+            };
+            let mut off = (0f64,0.);
+            for w in at.windows(2) {
+                for k in 0..=8 {
+                    let t = w[0]+(w[1]-w[0])*((k as f64+0.381966)/8.).min(1.);
+                    let q = flat.at(t);
+                    let x = match &sheet.surface {
+                        Surface::BSpline(_,n) => {
+                            let d = n.domain();
+                            let out = (0..2).map(|k| (d[k][0]-q[k]).max(q[k]-d[k][1])/(d[k][1]-d[k][0])).fold(0.,f64::max);
+                            if !(out <= OUTSIDE) {
+                                return Err(failed(format!("the edge #{id}'s curve #{pc} leaves its surface's domain, by {out:.3e} of its width at {t}")))
+                            }
+                            n.d2_continued(q[0],q[1])[0]
+                        }
+                        s => s.point(q),
+                    };
+                    let d = crate::util::space::distance(x,c.point(t*rate));
+                    if !(d <= off.0) { off = (d,t) }
+                }
+            }
+            if !(off.0 <= 2.*stated) {
+                return Err(failed(format!("the edge #{id}'s curve #{pc} stands {:.3e} mm off it at {}, where the file states {stated:e}",off.0,off.1)))
+            }
+        }
+        Ok(())
+    };
+    crate::util::par::indices(edges.len(),|k| one(&edges[k])).into_iter().collect()
+}
+
+/// How far off its net's domain `pcurves` lets a curve run, in the domain's width: a thousandth, what
+/// a fit held to `step::OUTSIDE` at its sixteenths may do between them and more, and far under what
+/// moves a face.
+const OUTSIDE: f64 = 1e-3;
 
 /// The kinds of entity a solid is written as: a lump, and a lump with voids.
 const SOLIDS: [&str;2] = ["MANIFOLD_SOLID_BREP","BREP_WITH_VOIDS"];
@@ -539,6 +619,7 @@ pub fn verify_assembly(text: &str,s: &Structure) -> Result<Verified,KernelError>
             _ => {}
         }
     }
+    pcurves(&file)?;
     Ok(Verified {entities:file.entities.len(),faces,edges:edges.len(),vertices:vertices.len(),splines})
 }
 

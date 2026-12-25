@@ -563,10 +563,39 @@ fn bezier_pcurve(uv: &dyn Fn(f64) -> super::geom::Uv,duv: &dyn Fn(f64) -> super:
     let off = |q: [f64;2],s: f64| {
         let foot = surface.point(uv(s));
         gap.set(gap.get().max(distance(foot,c.point(s))));
-        distance(surface.point(q),foot)
+        image_off(surface,q,foot)
     };
-    let (poles,knots,miss) = hermite_fit(uv,duv,&off,t,&breaks_of(c,t),bar)?;
+    // (none where the sheet is collapsed: `hermite_fit` reads it one-sided there)
+    let duv = |s: f64| { let d = duv(s); if collapsed(surface,uv(s)) { [f64::NAN;2] } else { d } };
+    let (poles,knots,miss) = hermite_fit(uv,&duv,&off,t,&breaks_of(c,t),bar)?;
     Some((poles,knots,miss,gap.get()))
+}
+
+/// **How far the point a reader gives a fitted pcurve at `q` stands from `foot`**: a net's read past
+/// its domain on its end spans' continuation (`Net::d2_continued`), as a reader evaluates the
+/// surface it was given, where `Surface::point` holds the point at the domain's edge and so reads a
+/// curve run off the sheet beside a corner it is collapsed at as standing on the corner. Off the
+/// domain by more than `OUTSIDE` of its width no nearness counts: the face's region is bounded by
+/// the curve in its parameters.
+fn image_off(surface: &Surface,q: [f64;2],foot: V) -> f64 {
+    let Surface::BSpline(_,n) = surface else { return distance(surface.point(q),foot) };
+    let d = n.domain();
+    if (0..2).any(|k| (d[k][0]-q[k]).max(q[k]-d[k][1]) > OUTSIDE*(d[k][1]-d[k][0])) { return f64::INFINITY }
+    distance(n.d2_continued(q[0],q[1])[0],foot)
+}
+
+/// How far a fitted pcurve may leave its sheet's domain where it is measured, in the domain's width.
+const OUTSIDE: f64 = 1e-6;
+
+/// Whether `surface`'s parameters are not places at `uv`: a net's rate one way under a millionth of
+/// the other's over their domains, a row of its poles come to one point. A foot's rate along that
+/// row is a quotient by next to nothing, finite and thousands of times what the curve does.
+fn collapsed(surface: &Surface,uv: super::geom::Uv) -> bool {
+    let Surface::BSpline(_,n) = surface else { return false };
+    let d = n.domain();
+    let (_,su,sv) = surface.d1(uv);
+    let (a,b) = (norm(su)*(d[0][1]-d[0][0]),norm(sv)*(d[1][1]-d[1][0]));
+    a.min(b) < 1e-6*a.max(b)
 }
 
 /// **A traced intersection as a cubic** over its own parameter (`hermite_fit`), which no entity

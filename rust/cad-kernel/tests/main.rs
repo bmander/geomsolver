@@ -115,6 +115,7 @@ mod solid_graph;
 mod space;
 mod spline_bands;
 mod spline_walls;
+mod step_corner_nets;
 mod step_corpus;
 mod step_curves;
 mod step_file;

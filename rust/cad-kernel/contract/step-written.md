@@ -296,6 +296,29 @@ two written both or neither — an edge needs only its curve in space, and the r
 without them — and a traced curve's cubic is written within what `MOST` pieces hold, the file
 stating it.
 
+## A fitted pcurve stays on its sheet, and the file's check reads every pcurve past the domain as a reader does
+
+`Net::point` holds a point at its domain's edge; another reader evaluates the net it was given
+wherever the curve goes, on its end spans' continuation (`Net::d2_continued`). So a fit measured
+through `Net::point` does not see a curve that leaves the sheet beside a corner the sheet is
+collapsed at (a row of its poles one point): held at the edge, every place past it is the corner. An
+edge standing a little off the sheet there makes such a curve: its foot's rate along the row is a
+quotient by next to nothing, finite, and the cubic through it ran thousands of the domain's widths
+off (CADGenBench 243 read and written again: OCCT read 644,553 mm³ of a part of 297,163 and called it
+valid; 215: invalid).
+
+- **The rate is read one-sided where the sheet is collapsed** (`step::collapsed`), as where a foot
+  has none.
+- **The fit is measured on the continuation, and off the domain nothing is near** (`step::image_off`):
+  a piece past the domain is a miss, and is cut again.
+- **`step_check::pcurves` holds the file to it**: every pcurve's image, read past a net's domain on
+  its continuation, stands within twice the stated uncertainty of the edge's curve at the same
+  parameter, and on a net it stays on the domain within a thousandth of its width. A file that does
+  not is refused, naming the edge and the curve. A surface the reader seats by its faces
+  (`Sheet::seat`), or whose parameters are no scaling of the file's, is not compared.
+
+**Gate:** `curves_beside_a_collapsed_corner_stay_on_the_sheet`, `a_curve_off_its_sheet_is_not_verified`.
+
 ## The representation a curve on a surface prefers is the exact one
 
 **Gate:** `step_roundtrip::the_curve_in_space_is_the_master_where_it_is_exact`.
