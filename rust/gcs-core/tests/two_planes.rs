@@ -156,7 +156,7 @@ fn a_twin_is_called_by_its_points_name() {
     );
     let e = solved(&src);
     let c = e.sketch.user_constraints().into_iter().find(|c| c.kind == CKind::Distance).unwrap();
-    let said = gcs_core::io::describe_with(c, &|r| e.map.name_of(r).cloned());
+    let said = gcs_core::io::describe_with(c, e.map.word_of(c.id), &|r| e.map.name_of(r).cloned());
     assert_eq!(said, "O distance(20) F");
     let doc = gcs_core::drawing::parse(
         "model m from \"x.sv\"\nsheet s {\n  sketch g(m) from m.G at (50mm, 50mm)\n  \

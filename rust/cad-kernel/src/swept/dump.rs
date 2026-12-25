@@ -183,6 +183,7 @@ fn curve(out: &mut Written,c: &Curve) -> Result<Json,KernelError> {
                     for (k,v) in [("kind","turned section".into()),("n",v3(c.n)),("d",c.d.into()),("v",reals(&c.v))] { o.set(k,v) }
                     o
                 }
+                crate::turned::Source::Line(c) => object([("kind","turned line".into()),("a",v3(c.a)),("b",v3(c.b))]),
                 crate::turned::Source::Crossing(c) =>
                     object([("kind","turned crossing".into()),("c",v3(c.c)),("e1",v3(c.e1)),("e2",v3(c.e2)),("a",v3(c.a)),("r",c.r.into())]),
             };
@@ -229,13 +230,14 @@ fn rcurve(r: &mut Read,j: &Json) -> Result<Curve,KernelError> {
         "iso" => crate::blend::Iso::curve(Arc::new(rblend(r,field(j,"blend")?)?),num(j,"u")?),
         "affine" => { let at = rreals(field(j,"at")?);
             Curve::Affine(Arc::new(crate::affine::MappedCurve::new(raffine(field(j,"map")?)?,rcurve(r,field(j,"of")?)?,[at[0],at[1]]))) }
-        kind @ ("turned" | "turned rim" | "turned section" | "turned crossing") => {
+        kind @ ("turned" | "turned rim" | "turned line" | "turned section" | "turned crossing") => {
             use crate::turned::{Crossing,Rim,Section,Source,Turned};
             let (frame,span) = (rframe(field(j,"frame")?)?,pair(j,"span")?);
             let unread = || KernelError::failed(format!("sweep dump: a {kind} curve its inputs do not make"));
             let (source,posed) = match kind {
                 "turned" => (Source::Contact(rcontact(j)?),j.get("posed").is_some_and(|p| p.as_bool())),
                 "turned rim" => (Source::Rim(Rim {o:rv3(field(j,"o")?),x:rv3(field(j,"x")?),y:rv3(field(j,"y")?),r:num(j,"r")?}),false),
+                "turned line" => (Source::Line(crate::turned::Line {a:rv3(field(j,"a")?),b:rv3(field(j,"b")?)}),false),
                 "turned section" => (Source::Section(Section::new(rcontact(j)?,rv3(field(j,"n")?),num(j,"d")?,pair(j,"v")?).ok_or_else(unread)?.0),true),
                 _ => (Source::Crossing(Crossing::new(rv3(field(j,"c")?),rv3(field(j,"e1")?),rv3(field(j,"e2")?),rv3(field(j,"a")?),num(j,"r")?)
                     .ok_or_else(unread)?),true),

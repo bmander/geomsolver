@@ -224,7 +224,7 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                 Measure::Signed(Signed::new(std::sync::Arc::new(at)))
             }
             // a face's patch swept by a screw or a slide (#846): its path crosses the section's
-            // plane once, or once a turn (`carried::Reading`)
+            // plane once, or once a turn (`carried::Reading`); or turned about a line off its plane
             RegionShape::Swept { motion, roll, face } if let Some(c) =
                 crate::solid::carried::Carried::advancing(sk, motion, roll, face) => {
                 let mut r = c.map_err(named)?.reading(sk).map_err(named)?;

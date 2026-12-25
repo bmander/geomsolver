@@ -48,8 +48,7 @@ What the words are:
 
 - `fix(value == law) f` drives a joint by a law of the declared `t`: `f` stands at the law's value
   of the roll, so `envelope(… under: f, seen_from: cam)` is a cam cut from the law. A slide's
-  value is an angle, so each cam says what a turn of it is (`slides(h)`: `360deg` is the whole
-  lift). A law with corners (`min`, `max`, `abs`) takes one envelope per piece, each reading the
+  value is how far it has slid, a length, so the law is the follower's lift. A law with corners (`min`, `max`, `abs`) takes one envelope per piece, each reading the
   law on its own side.
 
 The gears and `conjugate_cams.sv` stay on constant-rate joints: their partners roll at a fixed

@@ -1316,9 +1316,11 @@ unless a rule names another.
 
 - **Scoping, decided** (#510 P4). A scenario's name is its own namespace (**E001** twice),
   colliding with no geometry. `scenario B: A` begins with `A`'s supports and loads (copied, with
-  the lines they were written on), then its own; requirements are never inherited; `A` is
-  written above `B` (**E101**), so there is no cycle. A load combination is written out, no
-  construct. A scenario adds no geometry of its own: a load patch is drawn in the body.
+  the lines they were written on), then its own; requirements are never inherited; either
+  may be written first (P2, [0.278]): `scenarios::based` reads a base before what extends it and
+  keeps the list in the order written, a base nothing states is **E101** and a cycle **E041**, said
+  once and naming its members (`a_scenario_may_stand_above_its_base`). A load combination is
+  written out, no construct. A scenario adds no geometry of its own: a load patch is drawn in the body.
   `Elaborated::scenarios` holds each as a `program::Stated` beside the `Line` (statement, index)
   of every support, load and requirement, so a later report says it where it is written and
   survives `retext`.

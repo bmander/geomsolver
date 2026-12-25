@@ -533,7 +533,8 @@ claim L reciprocal(seen_from: rest) gear_turn
     assert_eq!(claimed, [CKind::Rate]);
     // a statement the diagnosis names is said as written: the word, not its rows
     let rate = first.sketch.constraints.iter().find(|c| c.kind == CKind::Rate).unwrap();
-    assert_eq!(gcs_core::io::describe_with(rate, &|e| first.map.name_of(e).cloned()),
+    assert_eq!(gcs_core::io::describe_with(rate, first.map.word_of(rate.id),
+                                           &|e| first.map.name_of(e).cloned()),
                "L reciprocal(seen_from: pinion_turn) gear_turn");
     // the screw, its pitch the motion's to say, two carried points, their rates along the axis
     // and the first's distance along it; and of the mesh read the other way, read as any motion
