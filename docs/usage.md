@@ -76,10 +76,13 @@ said after the diagnosis, under `not built: the drawing did not solve`, as a not
 of the document. The wording of the report is the core's, so the CLI and the app describe a
 drawing the same way.
 
-`--lint` adds the drift lint's warnings, `W201`–`W206`: a pun (`teeth: teeth`) in a call, a
+`--lint` adds warnings about how a document is written. `W201`–`W206` are the drift lint's: a pun (`teeth: teeth`) in a call, a
 component call standing as a statement, a component that only states relations, a path reaching
 through one instance into another, an `Int` read only by `when`, and a `group` handed on unread
-([the contract](contract/language.md)). They are advisory and never change the exit code.
+([the contract](contract/language.md)). `W207` names a definition that leaves which root it takes
+to its seeds. `W208` names a solid said to be a part and used only as a tool, which no export writes:
+a cutter made `of` a material, or one of several copies that cuts where another is a part. They are
+advisory and never change the exit code.
 
 `--no-check` leaves the claims about solids (`clear`, `fits`, `inside`) unjudged, so a run builds
 no solid for one: the quick look at a layout whose full check builds every part. Where their
@@ -147,7 +150,8 @@ with the statement that emptied it (`` `body` (part.sv:16:1) is empty: `q common
 material ``), a cutter's too, which would have cut nothing, and so is each that does not build. The
 exit is 1 where there is one; `build` in `--json`.
 
-`--parts` (#940) prints a cut list: each part — the objects of one binding one part, and objects
+`--parts` (#940) prints a cut list: each part — the objects of one binding one part, the copies of
+one solid that a motion carries (`one.body at(under: lift) 7deg * i`) one part, and objects
 called alike in their components with one box and one volume one part too — how many there are,
 the box it is cut from (its length, width and thickness in the document's unit, square to its own
 faces however it stands, so a rafter pitched at 25° is its board's length) and the objects that
@@ -163,7 +167,8 @@ are it; `cutList` in `--json`:
 for a CAD system to open as an assembly. Each object is a part. A sub-assembly is made for each
 step of the objects' names, so `wheel.hub` is `hub` inside `wheel`. Objects of one binding (closed
 instances of one definition with the same arguments, or the copies of a `ring`) are one part,
-built once and placed where each instance stands. A part a closed instance makes is written in
+built once and placed where each instance stands, and so are the copies of one solid that a motion
+carries (`one.body at(under: lift) 7deg * i`). A part a closed instance makes is written in
 its instance's frame. A mirrored instance is a part of its own. `--solid NAME` after it narrows
 the file to the objects under that name. The core's kernel writes it; `--kernel occt` writes one
 solid at a time.
