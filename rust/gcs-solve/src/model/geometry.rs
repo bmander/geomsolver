@@ -382,8 +382,9 @@ impl Sketch {
     }
 
     /// **What a point carried by a frame the drawing moves is written over** (#398 F): the twin
-    /// the frame holds, its trace as it was written and as it is held to, and each point on it —
-    /// minted by the elaboration, declared nowhere and drawn nowhere.
+    /// the frame holds, its trace as it was written and as it is held to, each point on it, and
+    /// each place it stands on its way through several frames (`#carried{n}`, a name no source
+    /// spells) — minted by the elaboration, declared nowhere and drawn nowhere.
     pub fn carried_owned(&self) -> std::collections::BTreeSet<EntRef> {
         let mut out = std::collections::BTreeSet::new();
         for (i, t) in self.traced.iter().enumerate() {
@@ -400,6 +401,8 @@ impl Sketch {
                 out.insert(c.args[0].ent());
             }
         }
+        out.extend((0..self.points.len()).filter(|&p| self.point_label(p).starts_with("#carried"))
+            .map(EntRef::point));
         out
     }
 

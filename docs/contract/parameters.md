@@ -712,7 +712,7 @@ where a rule came from.
     relation); the bodies are evaluated where they stand, so a scrub re-evaluates every moving
     part's.
 - **A frame the drawing moves** (#398 F, [0.150], `motion/track.rs`): a frame with axes and no
-  joint, riding on none, placed by relations on geometry the drawing moves as a declared parameter
+  joint, placed by relations on geometry the drawing moves as a declared parameter
   runs (`coupler := std.Turned(b, c) in std.front`), is a motion over it — so a sweep, an envelope
   and a placement read the followed drawing as they read a joint.
   - **Minted where a reading runs over a declared parameter** (`motions::frame_motion`'s `over`,
@@ -766,8 +766,37 @@ where a rule came from.
     one point is read at under one frame.  Every followed point is lowered before any twin is tied
     (`elaborate::held_to_followed`), so no body is lowered over a tie.  None of it is declared,
     drawn or reported (`Sketch::carried_owned`, in `undrawn` and past `reconcile`).
-  - **Refused**: a carried point seen from a frame that moves (E080 in `relations`,
-    `envelope::held` behind it, `motion::unread_march`'s words); one at an instant outside the
+  - **A frame riding on one** ([0.348], `motions::Leg`, `legs`): a path of frames
+    ([frames.md](frames.md)) is read as legs, outermost first — a run of joints, or a frame the
+    drawing moves.  Where such a frame stands is already where the drawing puts it, whatever it
+    rides on, so of several before a joint only the **innermost** carries it: `[coupler, wheel]` is
+    `C(τ)·J(τ)`, `J` about its axis where the drawing now stands, and `[coupler, wheel, grip]` is
+    `C·J·C⁻¹·G` where the drawing moves `grip` as well.  Seen from another path, `o⁻¹·s`, what the
+    two share is left out (`motions::parted`), so the wheel seen from its coupler is its joint, a
+    constant twist that reads no march.
+    - **Which frames the drawing moves is known once its rows are stated** (`followed::moves`): one
+      some number of whose origin or axes is worked out, by the matching `upstream` reads, from a
+      row reading the parameter.  A number something moving is only held to is worked out from none
+      of it.  Until then a reading through a frame it may move (`motions::movable`: axes, no joint,
+      not held outright) is a motion node of its own (`motions::borne`, `Resolver::borne`), its
+      joints' alone, and `motions::settle` makes it its legs composed.  Where the parameter moves
+      none of the path's frames the node is left as its joints', so a document that declares a
+      parameter beside a seated gear reads the gear's turn as if it declared none.
+    - A face swept over a roll of the set's own (`some r in (a, b)`) is not read over the parameter
+      (`relations::swept_term`): the joint turns by `r`, the drawing standing where it is
+      (`a_face_swept_over_its_own_roll_leaves_the_coupler_standing`).  One swept over the parameter
+      stays the region its set says until its motion is settled, and only then is read as the
+      revolution it may be (`defined::recognised`).
+    - A profile in the plane is cut again under the settled motion (`Resolver::profiles`).
+    - **A carried point** goes a leg at a time (`moved_points::Plan`): a run of joints is a joint's
+      carried point to a place minted on the way, a frame the drawing moves the twin, the trace and
+      the point on it, and one undone the same with its ends changed about, `y` where `C(τ)·y` is
+      the place the leg starts at.  The relation is stated of the last.  It is **seen from another
+      moving frame** so.  Every trace is still lowered before any twin is tied.
+  - **Refused**: a point read by several motions at an instant the solve is left to find (E080,
+    `moved_points::plan`: a joint's roll and a place along a trace are not one unknown); an
+    envelope in space the solve holds to, a prism's side or a meshing under a frame riding on one
+    (E080, `motions::settle`, `motion::unread_march`'s words); one at an instant outside the
     parameter's interval (E080, `motion::past`, a placed solid's words); a relation held to a
     profile generated under one (`constraints::validate`); a graft carries none.
   - **A trace in space**: `trace(m over t)` of a point in space is no longer E060
@@ -801,11 +830,19 @@ where a rule came from.
     point on the coupler and one on the ground carried to six instants of the turn against the
     closed form's pose (1e-8), in a view by two rows, a plane whole, and the coupler's length and an
     instant solved through one; the refusals.
-  - **Not built**: a point carried by one seen from another that moves, a roll through a
+  - **Gate for what rides** ([0.348]): `followed_frames` again — a wheel on the coupler, five
+    points, a placed ball and a sweep each 5° of the turn against the closed form (1e-8)
+    (`a_frame_riding_on_a_coupler_turns_as_the_coupler_goes`); a frame with no axes and a point drawn
+    in the wheel's block (`what_a_couplers_block_holds_rides_on_the_coupler`); points seen from the
+    rocker, from a drum, and on a drum from the rocker
+    (`a_carried_point_is_seen_from_another_moving_frame`); the wheel seen from its coupler and an
+    idler on a frame at rest, each a constant twist (`a_wheel_seen_from_what_carries_it_is_its_joint`);
+    a roller's profile under the wheel (`a_profile_is_generated_under_a_wheel_on_a_coupler`).
+  - **Not built**: an instant several motions share solved for, a jointed frame whose own axes the
+    drawing moves (it is its joint's, about where that now stands), a roll through a
     body under one (the whole roll, `solid({ p | some t: p in tool at(under: f) t })` cut from a
     body,
-    reads the roll about 0), a frame riding on one, and a
-    meshing on one.
+    reads the roll about 0), and a meshing on one.
 - **A profile in the plane generated under a drive** (#398 G, [0.155], `generate::Drive`): a
   turn or a slide in a planar envelope's motion whose frame's value reads a declared parameter
   stands at the law's value of the roll, so a cam is cut from its law.

@@ -133,21 +133,24 @@ pub(super) fn held_meshings(sk: &mut Sketch, res: &mut Resolver, map: &mut Sourc
             let flanks = [flank(sk,0)?,flank(sk,1)?];
             // each flank read on its own frames where `under:` is left out (#383)
             let seen = super::motions::seen(sk, res, d)?;
+            let over = super::motions::declared_of(d);
             let m = match operand(2) {
-                Ok(u) => super::motions::reading(sk, res, u, seen, None),
+                Ok(u) => super::motions::reading(sk, res, u, seen, over),
                 Err(_) => {
                     let rode = |sk: &Sketch, i: usize| match &flanks[i] {
                         Flank::Envelope(k) => Some(EntRef::new(EntKind::Envelope, *k as usize)),
                         _ => ridden(sk, res, &decls, operand(i).ok()?),
                     };
                     match (rode(sk, 0), rode(sk, 1)) {
-                        (Some(a), Some(b)) => super::motions::meshing(sk, res, a, b, seen),
+                        (Some(a), Some(b)) => super::motions::meshing(sk, res, a, b, seen, over),
                         _ => Err("a meshing names the frame its flanks turn under, `under:`"
                             .into()),
                     }
                 }
-            }.map(|m| EntRef::new(EntKind::Motion, m))
-                .map_err(|why| format!("a meshing turns its flanks `under:` the second's frame \
+            }.and_then(|m| match super::motions::followed_in(sk, m) {
+                Some((f, over)) => Err(crate::motion::unread_march(&f, &over)),
+                None => Ok(EntRef::new(EntKind::Motion, m)),
+            }).map_err(|why| format!("a meshing turns its flanks `under:` the second's frame \
                     `seen_from:` the first's: {why}"))?;
             let ease = match d.angular_span.as_ref().and_then(|s| s.ease.as_deref()) {
                 Some(e) => {
