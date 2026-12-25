@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
+seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
+(§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile
+moves the cam's control points. A closed spline is cut with across its seam; past an open one's end
+there is no cut; a corner in its knots is E080. A profile now reads up to 127 coordinates, its tool's
+and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
+plane" (#70).
+
 **[0.307] Fine threads, and threads with clearance** (#904 C10). `std.threads` holds every size of
 ISO 262 from 3 mm to 64, coarse (`m36`) and fine (`m10x1_25`, a point in a pitch written `_`), and with
 each its pitch's fundamental deviations from ISO 965-1, `e`, `f` and `g`. `Thread` takes the two its
@@ -75,13 +83,21 @@ seats it in the shaft and cuts its way there, `k.way grooves bore` cuts the hub'
 shaft its row is not for is a claim refuted. The rows past 44 mm are left out until a second
 source is read for them.
 
+**[0.292] More sets are drawn from a point on them** (#106). A curve is now followed where the body puts
+its point, or a point of its own, on a drawn spline or curve (`{ p | p coincident s }`, a spline
+raised by 5mm), where it measures from a set by a foot (2mm off a cone), and where the point is drawn
+in a frame with axes of its own. A curve's ends are ends of the set. Through 0.287 each was refused by
+name.
+
 **[0.291] A face chosen by a point on it.** `when p in a { … }`, `p` a drawn point and `a` a face a
 block runs over, is made where the point is on the face, so a face of a body a file gives, which
 has no name to write, is chosen by where it is: `repeat a in part { when p in a { a round(r: 1mm)
 part } }`. A point on none of a solid's faces is W122, with how far off the nearest is. A given
 body's faces are run over as any solid's, by `parallel`, `perpendicular` and `meets` too; through
 0.290 a block over them made nothing and said nothing, so `round(r: 1mm) part` left every edge sharp
-in silence (#993). `p in a` of a point was E103, "names no faces", through 0.290.
+in silence (#993). `p in a` of a point was E103, "names no faces", through 0.290. A path past a face
+(`p in a.side`, `a not in a.side`) is E103: it names no face, and `in` it never held, `not in` it
+always did, with nothing said.
 
 **[0.290] A `when` that measures the drawing.** `when length(wall) > 96in { … }` makes its block
 where the condition holds once the drawing is solved: a splice where a rafter is longer than a board.
@@ -106,6 +122,16 @@ in space, marched on 64 pieces from its home at 0 across (0, 3)`. One that 128 d
 refused, its count named, and nothing reads it. Through 0.287 it was 32 whatever the length, so a
 front over a whole turn stood twenty times further from its curve than half of it.
 
+**[0.287] A set is drawn from a point on it** (#106). Where `q in S` puts a point on a set, or `l
+tangent S` a contact, the curve the set is there is drawn: an ellipse written by its distances, the
+circle a view cuts from a sphere, the curve two spheres meet in. Nothing new is written. The curve is
+followed from the point by the body's own statements: the piece the point stands on, its parameter
+the length from the point, ending where a bound or a turn of the body stops it. Where the way on is
+open (branches cross, the curve comes to a point, a surface only touches the view) it is refused with
+the place, and a set that is a surface is reported so. Through 0.286 only a set whose body is a
+circle's was drawn. A body stating an equality beside a bound, `{ p | p distance(30mm) o; p in near
+}`, is stated of a drawn point as written; `q in S` read the equality as a bound, or was E040.
+
 **[0.286] A place bounded on an arc, a spline and a curve** (#109). `p coincident(t in (a, b)) k`
 held a point on a line within an interval; it does so on an arc (`t in (0, 1)` the arc and its ends,
 where `p coincident k` is its circle), a spline and a curve, alone, in a set's body and for a
@@ -119,6 +145,14 @@ view. A turn is read in the plane its points are drawn in, a point in space at i
 such plane, or two, it is E040. Through 0.266 a point in space was read by its world x and y, so a
 tangent to an arc held in the top view alone and failed in the others. `not in` a disc cut by a turn
 is E040, as outside any conjunction is: the turn was kept, and half the outside lost.
+
+**[0.284] A set that is a surface is drawn from a point on it** (#106). Where `q in S` puts a point in
+space on a surface, or `l tangent S` a contact, the piece of the surface the point stands on is drawn:
+a sphere written by its distance, a cylinder by a foot on its axis, a cone cut by a bound. Nothing new
+is written. It is whole where it closes or its bounds end it, else as far as the drawing reaches, and
+left open where it comes to a point, with the place reported. Before, it was reported as a surface and not
+drawn. The reach is measured in space, for curves too: a drawing standing up from the page was
+read as having no size.
 
 **[0.283] A function of numbers** (#825). `component inv(a: Angle) := tan(a) * 1rad - a` names an
 expression over formals, and `inv(20deg)` is a number wherever one is written: in a value, a

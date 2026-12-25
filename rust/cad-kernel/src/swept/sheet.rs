@@ -477,8 +477,9 @@ pub fn feet_near(face: &Brep,points: &[V],guesses: &[[f64;2]],trust: f64) -> Vec
 /// foot on the face farther than `STRAY` times what the sheet was measured to leave its own withheld
 /// contacts by, or the face turned from its normal there by more than half a right angle. By the
 /// sheet's own error and not the gross fit's bar: another patch of the envelope may leave this one
-/// tangent, and pass a blank smaller than that bar beside it (a post under the rolled ring, its second
-/// patch 4 µm off and 8° turned, the sheet within 0.02 µm of its own contacts).
+/// tangent, and pass a blank smaller than that bar beside it (`contact_trace::
+/// a_patch_leaving_the_sheet_tangent_is_refused`: 4 µm off and 8° turned, the sheet within 0.02 µm of
+/// its own contacts).
 pub(crate) fn first_off(fitted: &Fitted,contacts: &[(V,V)],unit: f64) -> Option<usize> {
     let (nu,nv) = (4*(fitted.sheet.rows-1)+1,4*(fitted.sheet.columns-1)+1);
     let points: Vec<V> = contacts.iter().map(|c| c.0).collect();
