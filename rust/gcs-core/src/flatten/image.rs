@@ -164,6 +164,7 @@ impl Walk<'_> {
             initially: false,
             within: Vec::new(),
             name: None,
+            also: None,
         };
         let local = |text: &str| Ref::dotted(text, at);
         let key = |text: &str| DeclName::Key(Name { text: text.to_string(), span: at });

@@ -320,6 +320,7 @@ fn word_relation(
         initially: false,
         within: Vec::new(),
         name: None,
+        also: None,
     }
 }
 

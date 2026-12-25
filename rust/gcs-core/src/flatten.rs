@@ -260,6 +260,13 @@ impl Scope {
         }
     }
 
+    /// Whether what is read here is read as an edge a face is swept from (`faces::reading`): the
+    /// rows of a face's set, which no file wrote, name the document's by absolute name and stand
+    /// beside none of it — so a word in one is a word whatever the document declares (#1580).
+    fn edges(&self) -> bool {
+        !self.owner.is_empty() && self.prefixes.iter().any(|p| p.is_empty())
+    }
+
     /// The scope of a reference the walk makes to a name it has found, by its absolute name: one
     /// no source wrote, so no reader answers for it (`Scope::found`).
     fn absolute() -> Scope {

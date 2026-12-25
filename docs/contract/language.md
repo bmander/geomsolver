@@ -937,7 +937,18 @@ written against its file's numbers by name (`flatten::file_number_names`, `fault
 `a_traced_body_reads_the_constants_of_its_file`, `a_traced_body_reads_no_unknown_of_its_file`,
 `a_definition_reads_no_unknown_no_instance_number_and_no_preview_value`) and `tests/modules.rs`
 (`a_definition_reads_the_constants_of_the_modules_its_file_uses`,
-`a_definition_reads_no_number_of_its_caller`). A component scope holds only its formals and
+`a_definition_reads_no_number_of_its_caller`). **What a body says does not turn on what its caller
+calls things** (#1580). A direction word (`along: right`, `level(up)`) is ambiguous only with a line
+or an axis the statement's own scope names: the flattener, which has the scope, says what the word
+also names there (`Relation::also`, set by `rewrite_relation`), and `ordinate_operands` refuses it
+by its kind, never by a lookup of its own in the flat names, where the document's are the only bare
+ones. The rows of a face's set, which no file wrote, name nothing by a word (`Scope::edges`); a
+direction a use gives a relation word (`dir: right`) is the use's, whatever the word's body calls
+`right`; and a unit after a number's digits is no name to put a text for (`values::SUBSTITUTED`),
+so a number called `deg` leaves `360deg` alone. **A new question asked of a bare name after the
+flattener is asked there instead.** The gate is `tests/callers_names.rs`, whose law declares every
+name the library writes as each kind of thing a document can
+(`no_name_of_a_library_body_is_its_callers`). A component scope holds only its formals and
 declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
 geometry aliases; `dims: group` is a required formal. Groups nest, by name or in place
 (`{bar: {at: o}}`, `InstVal::Group`, flattened to dotted members by `members_of`, each nested

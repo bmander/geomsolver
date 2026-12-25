@@ -1138,6 +1138,10 @@ fn rewrite_relation(
     bad: &mut Vec<(Code, Span, String)>,
     fix: &impl Fn(&mut Ref, &mut Vec<(Code, Span, String)>),
 ) {
+    // what the direction word is besides a word, read where the statement is written (#1580)
+    if let Some(word) = rel.form.written().and_then(|w| w.direction_word()).filter(|_| !sc.edges()) {
+        rel.also = look.find(&Ref::new(word), sc).filter(|(_, past)| past.is_empty()).map(|f| f.0);
+    }
     // the operands a defined word was written with, read where it was written (§9.9);
     // the body holds the same references, so one that names nothing is said there
     if let Some(w) = rel.word.as_mut() {
@@ -1181,9 +1185,11 @@ fn rewrite_relation(
                 crate::syntax::OpArg::Ent(r) => fix(r, bad),
                 // a direction an ordinate is measured along, `along: f.axis`; a name that
                 // is nothing is a direction word misspelt, which the elaborator says
-                // what `along:` takes about
-                crate::syntax::OpArg::Named(_, crate::syntax::Arg::Ref(r)) => {
-                    if look.find(r, sc).is_some() {
+                // what `along:` takes about — and a direction word given there is one a use gave
+                // the body (`dir: right`): the use's word, whatever the body calls `right`
+                crate::syntax::OpArg::Named(n, crate::syntax::Arg::Ref(r)) => {
+                    let given = n.text == "along" && r.direction_word().is_some();
+                    if !given && look.find(r, sc).is_some() {
                         fix(r, bad)
                     }
                 }

@@ -1929,6 +1929,12 @@ pub struct Relation {
     /// `b0.rim.taken.round` (`flatten::keys::labelled`).  Only a word a file defines makes
     /// anything, so a built-in relation named is refused where it is elaborated.
     pub name: Option<Name>,
+    /// What the direction word this ordinate or `level` is said with (`along: right`) also names
+    /// where the statement is written, by absolute name, if anything (#1580).  Set by the
+    /// flattener, which has the scope: a component's body reads its own names there and never its
+    /// caller's.  A line or an axis by it is refused where the kinds are known
+    /// (`program::relations::ordinate_operands`).
+    pub also: Option<String>,
 }
 
 impl Relation {
@@ -1955,6 +1961,7 @@ impl Relation {
             initially: false,
             within: Vec::new(),
             name: None,
+            also: None,
         }
     }
 }

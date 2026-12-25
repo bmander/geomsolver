@@ -1955,9 +1955,9 @@ fn ordinate_operands(
         true => format!("level({d})"),
         false => format!("distance(…, along: {d})"),
     };
-    // the word read as a word, though the scope has a direction by that name
-    if toward.is_some() {
-        let named = res.lookup(&Ref::new(word.as_str())).is_some_and(|e| {
+    // the word read as a word, though the scope it is written in has a direction by that name
+    if let Some(also) = r.also.filter(|_| toward.is_some()) {
+        let named = res.lookup(&Ref::new(also)).is_some_and(|e| {
             matches!(e.kind, EntKind::Axis | EntKind::Line)
         });
         if named {
@@ -2294,6 +2294,7 @@ impl Relation {
             class: &self.class,
             bound: self.form.bound(),
             worded: self.word.is_some(),
+            also: self.also.as_deref(),
         })
     }
 }

@@ -518,6 +518,20 @@ impl Written {
         Ok(())
     }
 
+    /// The direction word the statement is said with, if it is said with one: `along: right`'s
+    /// `right`, `level(up)`'s `up`.  Not one a use gave a word's body in place of a name
+    /// (`along: dir`, a reference still): that is the use's word, and the body's names are none
+    /// of its own.
+    pub fn direction_word(&self) -> Option<&str> {
+        self.args.iter().find_map(|a| match a {
+            OpArg::Named(n, Arg::Word(w)) if n.text == "along" => {
+                crate::constraints::Toward::of(w).map(|_| w.as_str())
+            }
+            OpArg::Ent(r) if self.word.text == "level" => r.direction_word(),
+            _ => None,
+        })
+    }
+
     /// **An ordinate's direction, where it was written** (`docs/ordinate-plan.md`): `along:` an
     /// ordinate is measured on and the parentheses of `level` hold a word of
     /// `constraints::ALONG` or a reference.  The word goes to the kind's word slot — the core

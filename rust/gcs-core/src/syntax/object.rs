@@ -132,7 +132,7 @@ crate::record!(KidSeed { v, text, spans, span, axis, dir });
 crate::record!(DirRef { what, about, turn });
 crate::record!(AtRef { what, bearing, toward, along, by, turn, x, y, z });
 crate::record!(Relation { form, place, place_span, claim, witness, class, class_span, word, along, used, space,
-    initially, within, name });
+    initially, within, name, also });
 crate::choice!(RelationForm { Written(a0), Canonical { kind, args, bound } });
 crate::choice!(Arg { Ref(a0), Num(a0), Int(a0), Bool(a0), Word(a0), Dim { text, span }, Seed { value, pinned
     }, SeedExpr { text, pinned, span }, Tie { name, seed, m, c, span } });

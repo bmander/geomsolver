@@ -149,6 +149,8 @@ pub struct Relation {
     pub space: bool,
     /// Holds at a body's home alone (#339 D2, D3) — see `syntax::Relation::initially`.
     pub initially: bool,
+    /// What its direction word also names where it is written — see `syntax::Relation::also`.
+    pub also: Option<String>,
 }
 
 /// An operator selected against the declared entity kinds, before argument validation.
@@ -162,6 +164,8 @@ pub(crate) struct ResolvedRelation<'a> {
     pub bound: Option<(syntax::Cmp, Option<Arg>)>,
     /// Stated by a defined word's body (§9.9, `Relation::word`), not where it is written (#464).
     pub worded: bool,
+    /// What its direction word also names where it is written — see `syntax::Relation::also`.
+    pub also: Option<&'a str>,
 }
 
 #[derive(Clone, Debug)]
@@ -195,6 +199,7 @@ impl Statement {
             S::Relation(r) => Operation::Relation(Relation {
                 form: r.form, place: r.place, claim: r.claim, witness: r.witness, class: r.class,
                 word: r.word, along: r.along, used: r.used, space: r.space, initially: r.initially,
+                also: r.also,
             }),
             S::Branch(b) => Operation::Branch(b),
             S::Unit(n) => Operation::Unit(n),
