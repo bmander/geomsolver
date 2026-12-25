@@ -16,7 +16,10 @@ host meshing fields elsewhere supplies them (`Deferred`, `Sketch::field_jobs`, `
 or it is unbuilt with the kernel's reason.  The page's sketch builds every object elsewhere
 (`FieldMeshing::Supplied`, `Sketch::supply_objects`): `Sketch::object_jobs` names one job a binding
 (`Sketch::job_of`: the placements of one build share it, and the sketch places each from it by its
-evaluation, a closed instance's swept copy too — `Sketch::placing`), keyed by `solid::field_key`.
+evaluation, a closed instance's swept copy too, and a swept solid that only says another, followed
+to the solid it is a build of (`Sketch::copied`, #668) — `Sketch::placing`), keyed by
+`solid::field_key`; the same jobs of a drawing whoever builds its objects, since a worker names one
+as the page that asks for it does.
 A build supplied says whether it is current: what the solid reads is what the build read within a
 solve's own tolerance (`solid::same_reads`, `NEAR`), so an object's last build, offered to the next
 drawing, is filed under its new key where a solve settling the drawing again moved nothing it

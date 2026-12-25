@@ -3,7 +3,7 @@
 // speed, square to itself, its Cauchy data the profile the drawing has.
 //
 // The cam is `generation/heart_cam.sv`'s rising half: the follower driven by the heart cam's own
-// law of the cam's turn `t`, `180deg - abs(180deg - t)`, which slides it out `lift` along its line
+// law of the cam's turn `t`, `lift * (1 - abs(180deg - t) / 180deg)`, out `lift` along its line
 // over the first half turn, seen from the turning cam. The profile `cam_rise` is the envelope of
 // the roller under that motion (`side: near`, the side facing the cam's centre), and the pitch
 // curve `pitch_rise` the envelope of the roller's centre. `Pitch` marches the first into the
@@ -48,8 +48,8 @@ in std.front {
 cam := frame
 cam spins(1) o
 follower := frame
-follower slides(2 * lift) path                      // out `lift` in half a turn of its value...
-fix(value == 180deg - abs(180deg - t)) follower     // ...which rises and falls uniformly
+follower slides path     // its value is how far it is out...
+fix(value == lift * (1 - abs(180deg - t) / 180deg)) follower   // ...up and down uniformly
 
 in std.front {
   c_rise := point hint((25, 0))

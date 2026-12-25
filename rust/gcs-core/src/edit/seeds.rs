@@ -38,7 +38,6 @@ pub fn commit_seeds(e: &Elaborated, sk: &Sketch, prog: &Program) -> Edit {
     // nor the find-by-kind that re-derived the parent is needed.
     let radii = dimensioned_radii(sk);
     let statements = seeded_statements(prog);
-    let corners = rounded_ends(e, sk, &statements);
     let mut edits = Vec::new();
     for (st, nested) in statements {
         let StmtKind::Decl(d) = &st.kind else { continue };
@@ -52,7 +51,8 @@ pub fn commit_seeds(e: &Elaborated, sk: &Sketch, prog: &Program) -> Edit {
         }
         // a declaration that could not be built made nothing, and has no pose to record
         let Some(parent) = e.map.ents_made_by(st.id).next() else { continue };
-        edits.extend(DeclPose::new(sk, prog, st, d, parent, &radii, &corners).splices(nested));
+        let pose = DeclPose::new(sk, prog, st, d, parent, &radii, &e.map.unseeded);
+        edits.extend(pose.splices(nested));
     }
     edits.extend(unknown_seeds(sk, prog, &e.map));
     if edits.is_empty() {
@@ -68,29 +68,6 @@ fn dimensioned_radii(sk: &Sketch) -> std::collections::BTreeSet<EntRef> {
         .filter(|c| c.kind == crate::constraints::CKind::Radius
             && c.acts() && c.free.is_none())
         .map(|c| c.args[0].ent()).collect()
-}
-
-/// The ends a corner round touches its sides at, by point, with the corner written there: a side
-/// written `line(a, b)` ends where the round touches it and not at `b` (`round_corner` empties the
-/// slot), and the round seeds that end from the corner — so it has no pose of its own to record,
-/// and the name in the source is the corner's.
-fn rounded_ends(
-    e: &Elaborated,
-    sk: &Sketch,
-    statements: &[(&Stmt, bool)],
-) -> std::collections::BTreeMap<u32, syntax::Ref> {
-    let mut ends = std::collections::BTreeMap::new();
-    for (st, _) in statements {
-        let StmtKind::Decl(d) = &st.kind else { continue };
-        let Some(corner) = d.round.as_ref().and_then(|r| r.corner.as_ref()) else { continue };
-        for arc in e.map.ents_made_by(st.id).filter(|a| a.kind == EntKind::Arc) {
-            for k in sk.rounds.iter().filter(|k| k.arc as usize == arc.i()) {
-                ends.insert(sk.side_ends(k.from).1, corner.clone());
-                ends.insert(sk.side_ends(k.to).0, corner.clone());
-            }
-        }
-    }
-    ends
 }
 
 /// The statements a solve's pose is written into, each with whether it is a definition's
@@ -133,8 +110,9 @@ struct DeclPose<'a> {
     kids: Vec<EntRef>,
     /// A radius a driving dimension holds and the clause never wrote: nothing to record.
     omit_radius: bool,
-    /// The corner written where a round took the end (`rounded_ends`).
-    corners: &'a std::collections::BTreeMap<u32, syntax::Ref>,
+    /// The points that would start where they were scattered (`SourceMap::unseeded`), and not at
+    /// the zero an omitted scalar reads as.
+    scattered: &'a std::collections::BTreeSet<usize>,
 }
 
 /// The splices recording a pose where the source wrote its seeds, and what they left over.
@@ -154,11 +132,12 @@ impl<'a> DeclPose<'a> {
         d: &'a Decl,
         parent: EntRef,
         radii: &std::collections::BTreeSet<EntRef>,
-        corners: &'a std::collections::BTreeMap<u32, syntax::Ref>,
+        scattered: &'a std::collections::BTreeSet<usize>,
     ) -> Self {
         let omit_radius =
             radii.contains(&parent) && d.seed_spans.first().is_none_or(|span| span.is_empty());
-        DeclPose { sk, prog, st, d, parent, kids: sk.children(parent), omit_radius, corners }
+        DeclPose { sk, prog, st, d, parent, kids: sk.children(parent), omit_radius,
+            scattered }
     }
 
     /// The statement's slot for each child, in field order — the same order `sk.children` hands
@@ -173,9 +152,11 @@ impl<'a> DeclPose<'a> {
         }
     }
 
-    /// The corner written where a round took child `k`, an end of this side.
-    fn corner(&self, k: EntRef) -> Option<&'a syntax::Ref> {
-        (k.kind == EntKind::Point).then(|| self.corners.get(&(k.i() as u32))).flatten()
+    /// Where a round took child `j`, an end of this side, at a written corner: the corner as this
+    /// side's own list names it, `None` within where the other side does (`Decl::rounded`).  The
+    /// round seeds that end from the corner, so it has no pose of its own to record.
+    fn corner(&self, j: usize) -> Option<Option<&'a syntax::Ref>> {
+        self.d.rounded.iter().find(|(slot, _)| *slot == j).map(|(_, named)| named.as_ref())
     }
 
     /// Whether a kid's text is this statement's own: a chain's thread fills slots with references
@@ -253,7 +234,13 @@ impl<'a> DeclPose<'a> {
     fn in_place(&self) -> InPlace {
         let (sk, d, parent) = (self.sk, self.d, self.parent);
         let mut mine: Vec<Splice> = Vec::new();
-        let mut missing = false;
+        let scattered =
+            |r: EntRef| r.kind == EntKind::Point && self.scattered.contains(&r.i());
+        let free = |p: &u32| !self.held(*p);
+        // (its clause may have been written since it was elaborated)
+        let bare = (0..d.seed.len()).all(|i| !self.written(i));
+        let mut missing =
+            bare && scattered(parent) && sk.own_params(parent).iter().any(free);
         let mut redundant = false;
         for (i, p) in sk.own_params(parent).iter().enumerate() {
             if self.omit_radius { continue; }
@@ -277,7 +264,7 @@ impl<'a> DeclPose<'a> {
             }
             // an end a round took from a written corner is seeded from it, and has nothing to
             // record
-            if self.slot_kid(j).is_none() && self.corner(k).is_some() {
+            if self.slot_kid(j).is_none() && self.corner(j).is_some() {
                 continue;
             }
             let seed = match self.slot_kid(j) {
@@ -318,7 +305,7 @@ impl<'a> DeclPose<'a> {
                         missing |= miss;
                     }
                 }
-                None => missing |= v.iter().any(|&c| c != 0.0),
+                None => missing |= scattered(k) || v.iter().any(|&c| c != 0.0),
             }
         }
         // a circle's own normal (#363 S6) is seeded in its `normal:` as a plane's axis is in its
@@ -484,9 +471,8 @@ impl<'a> DeclPose<'a> {
             None if self.seeded(*k).iter().all(|&p| self.held(p)) => None,
             // an end a round took keeps the corner this list named there, and is left to the
             // round where the other side named it
-            None if self.corner(*k).is_some() => {
-                let named = self.corner(*k).map(|c| syntax::Kid::Ref(c.clone()));
-                named.filter(|kid| self.written_here(kid))
+            None if self.corner(j).is_some() => {
+                self.corner(j).flatten().map(|c| syntax::Kid::Ref(c.clone()))
             }
             Some(syntax::Kid::Ref(r)) => Some(syntax::Kid::Ref(r.clone())),
             Some(syntax::Kid::Hint(s)) if s.dir.is_some() => Some(syntax::Kid::Hint(s.clone())),
