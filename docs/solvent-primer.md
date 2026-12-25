@@ -2159,7 +2159,10 @@ drawing; it means what its uses say:
   ellipse is its construction with a point on it, and `{ p | p distance(30mm) c; p distance(30mm)
   d }` is the circle two spheres meet in. `ccw(a, b, p)` or a bound beside the equality (`p in near`)
   makes it an arc. The body may put a point on a spline or a traced curve, draw an arc or stand
-  an axis (0.324), or measure from a cone.
+  an axis (0.324), or measure from a cone, or meet an envelope or a meshing (0.327): `{ p | p
+  coincident(t in (-30deg, 30deg)) flank }` is a generated flank's section in the view `q` is drawn
+  in. Without the interval it runs on past the envelope's `over`; one that comes to a cusp there, as
+  an involute does at its base circle, is not drawn, so end it short of the cusp.
   A second piece needs a point of its own; `solventc` says where one is, how long
   each curve is, and why a set is not drawn (a place where branches cross).
 - **So is a surface** (0.284): with `q` in space, `q in S` draws the sphere, the cylinder or the cone

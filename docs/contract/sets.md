@@ -140,6 +140,12 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
   cannot pass over one; at nought it is `Why::Crossing` with the place, and no branch is taken.
 - *Held*: every place kept has each residual within `HELD` of the drawing's size and is inside every
   bound: the march proposes, the predicate disposes.
+- *An envelope's contact, a meshing's* (**[0.327]**): the source's place and the roll are unknowns with
+  no ends (`place_of`), since `over` holds no contact (§6.15.3); `t in (a, b)` in the body is its
+  bound, and ends the set (`an_envelopes_section_runs_past_its_roll_until_an_interval_ends_it`).  A
+  cusp of the envelope is a crossing, refused with its place: the interval stops short of it
+  (`an_envelopes_section_is_the_involute_and_stops_at_its_cusp`).  What carries it is in the
+  contact's constants, so `key` holds those.
 
 It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
 entity, and on the sheet (`overview::sets_drawn`), while its point is shown, and picked there by the
@@ -149,7 +155,8 @@ where it has no name (`unnamed`); a drawing's sketch draws it as `.visible` in i
 its name is in, and a style naming the set is over it (`drawing/render.rs::sets`), one naming a set drawn
 as no curve refused saying why (`tests/set_sheets.rs`); `report::set_texts` is a
 line a set.  No shape is recognised.  Refused by name: a point with
-twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
+twins, a place tied to a number of the drawing's, a body reading a traced surface or a point a motion
+carries, and one that
 draws in a plane of its own, an arc or a circle through points in space with it.
 
 **A set that is a surface is meshed from a point on it (#106, [0.284]):** `set_trace::sheet`, over the

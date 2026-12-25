@@ -4,6 +4,12 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
+on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
+draws the sheet, and of a meshing the path of contact. It runs past the roll its `over` states, as a
+contact does, and `p coincident(t in (a, b)) flank` ends it. Through 0.326 the report said it found a
+place on neither a spline nor a curve, and nothing was drawn (#106).
+
 **[0.326] A place bounded on an envelope and a meshing** (#109). `p coincident(t in (a, b)) flank`
 and its one-sided forms hold the roll a point meets an envelope at, and the phase it meets a meshing
 at, within an interval, and choose the contact by it; a bare `p coincident flank` is held to no

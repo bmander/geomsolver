@@ -447,11 +447,9 @@ p coincident{how} flank
     broken(&text("(t in (5deg, 30deg))"));
 }
 
-/// **An interval of a meshing's phase**: the contact is walked along its path to where the interval
-/// says, and is there the contact a pin of that phase finds.
-#[test]
-fn an_interval_of_a_meshings_phase_says_where_on_the_path_of_contact() {
-    let text = |how: &str| format!("{}\
+/// A gear flank in mesh with a mismatched pinion's, `Q` a point near where they meet, and `rest`.
+pub fn meshed(rest: &str) -> String {
+    format!("{}\
 generator := line(M, apex)
 apex2 := point hint((44, -87, -44))
 apex2 coincident(t == 1.25) generator
@@ -465,8 +463,14 @@ cutting_turn turns(-0.5 * 0.995) gear_ax
 pinion_flank := envelope(boundary(cutter) over t in (-40deg, 40deg), under: cutting_turn, seen_from: pinion_turn)
 contact := meshing(pinion_flank, boundary(flank) over t in (-20deg, 20deg), under: gear_turn, seen_from: pinion_turn)
 Q := point hint((1, 47, 1))
-Q coincident({how}) contact
-", crate::meshing::MESH);
+{rest}", crate::meshing::MESH)
+}
+
+/// **An interval of a meshing's phase**: the contact is walked along its path to where the interval
+/// says, and is there the contact a pin of that phase finds.
+#[test]
+fn an_interval_of_a_meshings_phase_says_where_on_the_path_of_contact() {
+    let text = |how: &str| meshed(&format!("Q coincident({how}) contact\n"));
     let q = |how: &str| crate::meshing::at(&solved(&text(how)), "Q");
     for (within, at) in [("t in (-1deg, 1deg)", "t == 0deg"), ("t in (5deg, 9deg)", "t == 7deg"),
                          ("t in (-9deg, -5deg)", "t == -7deg")] {
