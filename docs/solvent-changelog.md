@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.335] A curve claimed on faces of several surfaces** (#1394). `flats := { a | a in body.faces;
+a perpendicular std.z }`, `claim every q in score: q in flats`, holds where the curve is on one of the
+set's faces, whatever surface each lies on, and refuted says how far off the nearest it comes. Through
+0.327 it was E040, "`flats` has no one side", which is what a point's `.side` asks for. Stated,
+`score in flats` is E040 still, since a curve is laid in one surface. How far off a curve is said to
+come is now the most it comes and not the most at the places looked at: a score 60 mm long over a
+hole of 3 mm radius is 3 mm off, wherever along it the hole is.
+
 **[0.327] A set of an envelope's points is drawn.** `Sec := { p | p coincident flank }` with a point
 on it in a view, `q in Sec`, draws the curve the view cuts from the envelope; with `q` in space it
 draws the sheet, and of a meshing the path of contact. It runs past the roll its `over` states, as a
