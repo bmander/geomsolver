@@ -1,28 +1,11 @@
-/* JSON (de)serialization of sketches, and the rebuild operations: deletion, copy, paste.
- *
- * The document format lives in the core; this module only moves strings. */
+/* Reading a sketch saved in the old JSON format, and the rebuild operations: deletion, copy,
+ * paste.  A document's file is its source, and nothing here writes JSON (#6): the tests do, as a
+ * check beside the printer (`test/saved.ts`).  This module only moves strings. */
 import { Constraint, ENTITY_KINDS } from './constraints.js';
 import { Primitive, Sketch, expand } from './model.js';
 import { core, lastError, takeJson, takeStr, withJson, withStr } from './wasm.js';
 
 export type Ref = [string, number];
-
-export interface SketchJSON {
-  version: number;
-  points: { x: number; y: number; fixed: boolean }[];
-  lines: { p1: number; p2: number; class: string[] }[];
-  circles: { center: number; r: number; fixed: boolean; class: string[] }[];
-  arcs: { center: number; start: number; end: number; r: number; fixed: boolean; class: string[] }[];
-  constraints: { type: string; args: unknown[] }[];
-  branches: Record<string, number>;
-  /** The unit a `unit` line named — `null` where none did, and the document is in millimetres
-   *  (Solvent §3.3.2). */
-  unit: string | null;
-}
-
-export function dumps(sk: Sketch, space = -1): string {
-  return takeStr(core().gcs_sketch_to_json(sk.handle, space));
-}
 
 /** The drawing as SVG, at a page width in pixels.
  *
@@ -41,18 +24,11 @@ export function svg(sk: Sketch, width: number): string {
   return takeStr(core().gcs_sketch_svg(sk.handle, width));
 }
 
+/** A sketch read from the JSON one was saved as: what importing an old file reads. */
 export function loads(s: string): Sketch {
   const h = withStr(s, (p, n) => core().gcs_sketch_from_json(p, n));
   if (!h) throw new Error(lastError() || 'bad sketch document');
   return new Sketch(h);
-}
-
-export function toJSON(sk: Sketch): SketchJSON {
-  return JSON.parse(dumps(sk)) as SketchJSON;
-}
-
-export function fromJSON(d: SketchJSON): Sketch {
-  return loads(JSON.stringify(d));
 }
 
 /** Copy of the sketch with the given entities/constraints removed, plus everything that depends
@@ -67,7 +43,7 @@ export function without(sk: Sketch, entities: Iterable<Primitive> = [],
 
 /** The selection as a sketch of its own: the entities picked, the points that define them and
  *  the constraints all of whose entities came along.  It is an ordinary sketch, so a clipboard
- *  is a document — `dumps` it and it saves, `loads` it and it pastes. */
+ *  is a document. */
 export function copy(sk: Sketch, entities: Iterable<Primitive>): Sketch {
   const ents = [...entities].map((e) => e.ref);
   return withJson(ents, (p, n) => new Sketch(core().gcs_copy(sk.handle, p, n)));

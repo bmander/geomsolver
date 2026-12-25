@@ -274,6 +274,15 @@ fn a_dangling_reference_is_an_error_not_a_panic() {
     }
 }
 
+/// A sketch's JSON holds no curve, and what was related to one says so when it is read (#6).
+#[test]
+fn a_relation_to_a_curve_is_refused_as_what_the_json_never_held() {
+    let gear = crate::common::read(examples::GEAR).sketch;
+    assert!(!gear.curves.is_empty());
+    let e = io::loads(&io::dumps(&gear, None)).unwrap_err();
+    assert!(e.contains("the JSON of a sketch holds none"), "{e}");
+}
+
 #[test]
 fn a_load_that_is_in_range_still_works() {
     let sk = io::loads(
