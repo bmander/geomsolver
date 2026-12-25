@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.271 — December 2026**
+**Specification, Draft 0.272 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3606,6 +3606,10 @@ Explicitly passing private geometry to another component grants access through t
 it does not copy the geometry or change its original visibility. Passing an instance as a group
 grants its public interface, not access to private members inside it. Public geometry can expose
 its constituent entities (for example, `hole.center`) even when their declaration names are private.
+**[0.272]** A group whose member names private geometry, `{o: o}`, passes it explicitly, whether the
+group is written in place or defined first. An instance's own arguments are among the member paths a
+private instance hides: outside the component that declares `row`, `t.row.q` is **E101** whatever `q`
+was given. `private` never restricts what the instance itself reads of its arguments.
 Privacy restricts names, not geometric identity, solver participation, or editor inspection.
 
 `construction` designates supporting geometry; `centerline` designates an axis or center path.
