@@ -543,7 +543,8 @@ fn a_grid_of_holes_is_36_names() {
         for j in 0..6 {
             let name = format!("plate.drill[{i}][{j}].hole.area");
             let a = areas.get(&name).unwrap_or_else(|| panic!("{name}"));
-            assert!((a - 60.0 * pi).abs() < 1e-3, "{name}: {a}");
+            // one hole's, at the report's faceting: two copies' under one name are twice it
+            assert!((a - 60.0 * pi).abs() < 1e-3 * 60.0 * pi, "{name}: {a}");
             let solid = format!("drill[{i}][{j}]");
             assert_eq!(e.sketch.solid_name(e.sketch.solid_called(&solid).unwrap()), solid);
         }
