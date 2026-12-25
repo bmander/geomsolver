@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.314] `std.stations.OnLine` is retired** (#367). `std.stations.On(g, up: …, s: s)` stands on a line as
+on any path, and along a straight guide its frame cannot turn, so nothing is integrated and it is the
+same station in the same time. A document that writes `OnLine` is told so (E103). It read the same
+arguments, so the name is the whole change.
+
 **[0.299] A clearance below none is a press fit** (#539). `claim bush clear(-0.03mm) eye` says what
 `clear(d)` says of any `d`, the distance negative inside the second solid: no point of `bush` is
 deeper than 0.03 in `eye`. It is decided by the exact solids. The check of every pair,

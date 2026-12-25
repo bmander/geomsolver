@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.299 — December 2026**
+**Specification, Draft 0.314 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -1188,9 +1188,10 @@ block := solid(std.solids.Prism(face(mouth, side_r, lid, side_l), from: face, to
 - **[0.100] A loft is a face family over a station word.** What a loft or a sweep along a path
   means is written in the library, never in the constructor. A station word of the standard library
   is a component holding a plane `n` square to its path where its parameter is `s`, its `v` along an
-  axis `up`: `OnLine(g, up:, s:)` at the fraction `s` of a line's run, `OnArc` of an arc's turn,
-  `OnSpline` at a spline's parameter, `On` over a `path` whose tangent at a point it reads in space
-  (a line, a spline, a traced curve), and `Helix` and `OnHelix` along a screw (0.110; through 0.109
+  axis `up`: `On(g, up:, s:)` over a `path` whose tangent at a point it reads in space (a line, a
+  spline, a traced curve), at the fraction `s` of a line's run; `OnArc` at the fraction of an arc's
+  turn; `OnSpline` at a spline's parameter; and `Helix` and `OnHelix` along a screw (**[0.314]**
+  `OnLine`, a line's alone, is retired; 0.110; through 0.109
   `Screwed` and `OnHelix`, each about an axis given apart from its base). The section is the
   document's own component drawn `in st.n`, reading `s` where it runs (a size `inlet + (outlet -
   inlet) * s`, a corner's coordinates, a turn): `duct := solid({ p | p coincident(over s)
@@ -3826,7 +3827,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.rounds` | rounds and chamfers (§6.9): `round`, `chamfer`, `Run`, `Fill`, `Corner`, `CornerFill`, `Flat`, `FlatFill`, `Rounded`, `Chamfered`, `Grown`, `shell` |
 | `std.panels` | developable panels: `Developable`, `Development` |
 | `std.solids` | **[0.199]** the solids a drawing makes of its faces, each a set (§6.9): `Prism`, `Drafted`, `Revolution`, `Through`; **[0.201]** `Countersink`; **[0.246]** `Between`; **[0.263]** `Tube` |
-| `std.stations` | stations of a face family and frames along a path: `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted` |
+| `std.stations` | stations of a face family and frames along a path: `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted` |
 | `std.gears` | **[0.283]** the numbers gear work is written in, functions of numbers (§6.3): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)` |
 | `std.motion` | a frame's joint and its twist (§6.14): `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`, `Screw` |
 | `std.ports` | **[0.217]** how parts are joined: the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the mates `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |

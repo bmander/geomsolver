@@ -1272,7 +1272,7 @@ use std.place (horizontal, vertical)   // and import those two words bare
 | `std.rounds` | the words `round`, `chamfer`, `shell`; `Rounded`, `Chamfered`, `Grown` and the sets the words make (1.14) |
 | `std.panels` | `Developable`, `Development` (1.14) |
 | `std.solids` | `Prism`, `Between`, `Drafted`, `Revolution`, `Through`, `Countersink`: solids as sets (1.14) |
-| `std.stations` | `OnLine`, `OnArc`, `OnSpline`, `On`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
+| `std.stations` | `On`, `OnArc`, `OnSpline`, `Helix`, `OnHelix`, `Minimal`, `Frenet`, `Along`, `AlongFrenet`, `Across`, `Ruled`, `Apex`, `Affine`, `Similar`, `Twisted`; the words `scaled`, `scaled_radius` (1.14) |
 | `std.gears` | functions of numbers (1.6): `inv(a)`, the involute function; `involute_angle(base, r)`; `transverse(phi, beta)`, a helical gear's transverse pressure angle |
 | `std.motion` | the words `turns`, `screws`, `spins`, `slides`, `rolls`, `reciprocal`; `Screw` (1.15) |
 | `std.ports` | how parts are joined (below): the interfaces `Seat`, `Seated`, `Flat`, `RingSeat`, `Grooved`; the words `seats_in`, `abuts`, `grooves`; `FrameOn`, `Station` |
@@ -2478,9 +2478,9 @@ of the geometry it was given (`rim.r`).
   needs no formal for it; an `axis` formal is for an `up` the call chooses.
 
 **Where the section stands, and what it is**, are constraints in the component: a station word of
-`std` for the plane square to the guide at `s` — `std.stations.OnLine(g, up: up, s: s)` on a line,
-`std.stations.OnArc` an arc, `std.stations.OnSpline` a spline, `std.stations.On` any of a line, an
-arc, a spline or a traced curve — then the section drawn `in st.n`, its sizes and turns reading `s`.
+`std` for the plane square to the guide at `s` — `std.stations.On(g, up: up, s: s)` on a line,
+an arc, a spline or a traced curve, `std.stations.OnArc` and `std.stations.OnSpline` on one kind,
+their `v` held along `up` throughout — then the section drawn `in st.n`, its sizes and turns reading `s`.
 `On`'s `v` leans toward `up` where the family is drawn (the middle of its interval) and from there
 its frame turns only as the guide makes it: with `up` the normal of the guide's plane its `v` stays
 along `up`, and along a guide in space its plane stays square to the guide.

@@ -1065,14 +1065,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   the gate: the L0 programs (`docs/lofts/l0/`) against their closed forms, every one to 1e-9 off
   the B-rep (`props::volume`, `Brep::check`), a slab cut by the twisted duct, STEP read back.
 - **A loft is library words over the family** (§6.9 [0.100], `rust/lib/std/stations.sv`; #243 L3).
-  The station words say only where a station stands: `std.stations.OnLine` (a fraction of a line's
-  run), `std.stations.OnArc` (of an arc's turn), `std.stations.OnSpline` (a spline's parameter),
+  The station words say only where a station stands: `std.stations.OnArc` (of an arc's turn), `std.stations.OnSpline` (a spline's parameter),
   `std.stations.On` (any `path`: a line, an arc, a spline, a traced curve — L4, a line touching a
   round at a point of it drawn in its plane, `planes::incidences`), `std.stations.Helix` and
   `std.stations.OnHelix` (L6, below) — each a component holding a plane `n` square to its path, its
   `v` along `up` (`On`'s at its home: [0.123], its frame integrated, below).  `On` and `OnSpline`
   seed their tangent ahead along the guide (`hint(at: m, along: g)`, `entities::rate_along`) and
-  their plane off it as `OnLine` does, so the drawn station starts on the branch whose `v` is `up`'s
+  their plane off `up`, so the drawn station starts on the branch whose `v` is `up`'s
   and whose normal runs the way the guide does — never the mirror, which a sign-free `parallel`
   would otherwise leave to wherever the solve started (`tests/paths.rs`,
   `the_frame_keeps_up_up_on_every_guide`).  The section is the writer's component drawn `in st.n`,
@@ -1307,7 +1306,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   that stands still (a line the station does not move, or one stated parallel to it), and what it
   states `initially` reads nothing else, `u`'s rate is nothing and the rows of the home hold
   everywhere; the station is solved with them as rows, no flow marched — `std.stations.On` over a
-  straight guide is `OnLine`'s station, in its time (`tests/rates.rs`,
+  straight guide solves at every station, as a station with no rate does (`tests/rates.rs`,
   `a_frame_that_cannot_turn_is_not_integrated`).  A
   station's part holds **no plane's normal of its own** (`part_of`): a normal is minted where read
   (`Sketch::plane_normal`), under no name of the station's, and moves with its plane.

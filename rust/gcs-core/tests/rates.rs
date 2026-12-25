@@ -237,16 +237,26 @@ algebraic := solid({ p | some s: p in Algebraic(curvy, std.z).f at s })");
 }
 
 /// **Along a straight guide `std.stations.On` integrates nothing** (#367): its frame is held square
-/// to a line that stands still, so it cannot turn, and the station is solved at every place as
-/// `std.stations.OnLine`'s is — the same solid, corner for corner, for a section that turns in the
-/// frame and for one that does not.  Along a bend it is marched, and so is a frame of `Minimal`'s
-/// laid over it, which is held about a direction the station moves; and along a chain every leg
-/// is, a straight one too, since the frame is carried across its joints.
+/// to a line that stands still, so it cannot turn, and the station is solved at every place as one
+/// that states no rate is (`Stood`) — the same solid, corner for corner, for a section that turns
+/// in the frame and for one that does not.  Along a bend it is marched, and so is a frame of
+/// `Minimal`'s laid over it, which is held about a direction the station moves; and along a chain
+/// every leg is, a straight one too, since the frame is carried across its joints.
 #[test]
 fn a_frame_that_cannot_turn_is_not_integrated() {
     let e = with("
+component Stood(g: line, up: axis, s: Scalar) {
+  m := point
+  m coincident(t == s) g
+  n := plane(u: hint(dir: up, turn: -90deg, about: g), v: hint(dir: up))
+  n.origin coincident m
+  n.u perpendicular g
+  n.v perpendicular g
+  n.u perpendicular n.v
+  n.u perpendicular up
+}
 component Lined(g: line, up: axis, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := Stood(g, up: up, s: s)
   sec := Rect(st.n, off: 2mm, w: 3mm, h: 1mm)
   f := face(sec.a, sec.b, sec.c, sec.d, -> close)
 }
@@ -258,7 +268,7 @@ component OnTurned(g: path, up: axis, s: Scalar) {
   f := face(k)
 }
 component LineTurned(g: line, up: axis, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := Stood(g, up: up, s: s)
   tw := std.stations.Twisted(st.n, twist: 200deg, reach: 5mm, s: s)
   in st.n { k := circle(center: tw.t) }
   radius(2mm) k

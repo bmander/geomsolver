@@ -8,7 +8,7 @@ use std.place (horizontal, vertical, above, below)
 use std.stations
 
 component Blade(g: line, up: axis, plan: plane, port: line, starboard: line, t: Length, s: Scalar) {
-  st := std.stations.OnLine(g, up: up, s: s)
+  st := std.stations.On(g, up: up, s: s)
   l := point in st.n, plan
   r := point in st.n, plan
   l coincident port
