@@ -8,6 +8,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+## [0.43.0] - 2026-12-25
+
 - A STEP file's part carries curves beside its solid, a score or a bend
   line: named, trimmed, and checked in the file as it is written.
 - The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
