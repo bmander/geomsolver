@@ -779,3 +779,30 @@ top_flange union body\nside_flange union body\ncore_turn cut body\ncore_v cut bo
     let want = turn_volume(tube)+legs+2.*60.*60.*6.-passage;
     assert!((v-want).abs() <= band,"the fixture: {v} against {want} ({:e}, the band {band:e})",v-want);
 }
+
+/// **A region with no point in it is found among what a body is made of** (#993): a slab above a
+/// block's top and below its foot at once is empty, and so is the block's own cutter, while one above
+/// the top alone is not, nor is either said of a body not made of it.
+#[test]
+fn an_empty_region_a_body_is_made_of_is_found() {
+    let sk = |foot: &str| crate::common::text::solved(&format!("unit mm\nuse std\nuse std.solids (union, cut)\nin std.top {{\n\
+        \x20 a := point\n  b := point\n  c := point\n  d := point\n\
+        \x20 fix((0, 0)) a\n  fix((40, 0)) b\n  fix((40, 30)) c\n  fix((0, 30)) d\n\
+        \x20 south := line(a, b)\n  east := line(b, c)\n  north := line(c, d)\n  west := line(d, a)\n}}\n\
+        block := solid(std.solids.Prism(face(south, east, north, west), from: 0mm, to: 10mm))\n\
+        slab := solid({{ p | p not in block.near.side; p distance(<= 6mm, side: outside) block.near\n\
+        p in block.south.side; p in block.east.side; p in block.north.side; p in block.west.side\n\
+        {foot} }})\nbody := solid(block)\nslab union body\nless := solid(block)\nslab cut less\n"));
+    let of = |e: &gcs_core::program::Elaborated, body: &str| {
+        let i = e.sketch.solids.iter().position(|s| s.name == body).unwrap();
+        export::empty_pieces_said(&e.sketch,i)
+    };
+    let e = sk("p not in block.far.side");
+    for body in ["body","less"] {
+        assert_eq!(of(&e,body),[format!("`slab` is empty: its bounds have no point in common, so it \
+            adds nothing to `{body}` and takes nothing away")]);
+    }
+    assert!(of(&e,"block").is_empty());
+    let e = sk("p in block.far.side");
+    assert!(of(&e,"body").is_empty() && of(&e,"less").is_empty());
+}
