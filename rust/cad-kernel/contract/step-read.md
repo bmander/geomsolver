@@ -456,6 +456,21 @@ by Pappus, to 1e-9), `a_closed_edge_on_a_spline_runs_round_from_its_vertex`; the
 by their corpus rows (springrep coin-turned-about-a-line-through-its-rim,
 bull-nose-carried-along-a-spline, v-wheel-turned-once-round-rod).
 
+## An edge along a closed spline runs through the point the spline closes at
+
+**Gate:** `step_kinds::an_edge_runs_through_the_point_its_closed_spline_closes_at`.
+
+**An edge whose second vertex comes no later than its first along a closed spline runs through the
+point the spline closes at** (`topology::parameters`, `closed::restarted`): an `edge_curve` runs from
+its start to its end in the sense it states, and on a closed curve that is one stretch. A vertex
+within the reader's tolerance (the file's uncertainty, or 1e-7 of its size) of that point is at the
+spline's start where the edge leaves it and at its end where the edge reaches it. CADGenBench 217's
+edge #2590 has both vertices 1.3e-3 and 1.6e-3 mm from it, the file's uncertainty 0.01 mm: it is the
+whole spline, the hair back between them edge #3249, and the two together the rim both their faces
+wind round; taken for the hair alone, neither face's loop would wind. Where neither vertex stands
+there, the spline is started again at the first, as a closed edge's is. On a spline that does not
+close, a second vertex before the first is refused as running against its curve.
+
 ## A band round a torus is the part of its tube its bounds keep left
 
 **Gate:** `step_kinds::a_band_round_a_torus_is_the_part_its_bounds_keep_left`.

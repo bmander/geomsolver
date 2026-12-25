@@ -971,37 +971,76 @@ pub struct TurnHandle {
     pub base: (f64, f64),
     pub arc: Vec<(f64, f64)>,
     pub tip: Option<(f64, f64)>,
-    pub turn: f64,
+    /// `None` for a turn that starts off its face (`from: 10deg, to: 60deg`), which no one number
+    /// says: its arc runs from the one end to the other.
+    pub turn: Option<f64>,
+    /// Its two ends, `from` and then `to`: how far from the face each is, in the same signed
+    /// degrees, and where it is seen — what one end is sized by where no one number says both.
+    pub ends: [(f64, Option<(f64, f64)>); 2],
 }
 
-/// Revolution `solid`'s turning frame as the eye sees it: the foot on the axis of its profile's
-/// middle, the middle less that foot and the same turned a right angle about the axis (seeing
-/// is linear, so the middle turned `φ` is seen at `foot + cos φ·p + sin φ·q`), the determinant of
-/// the two arms where the turn reads as more than a line (`None` where the eye looks along the
-/// turning plane), and how far it turns, signed (radians) — `None` for a solid that is not a
-/// revolution, or one whose middle is on its axis.
-fn seen_turn(sk: &Sketch, proj: &Projection, solid: usize)
-    -> Option<((f64, f64), (f64, f64), (f64, f64), Option<f64>, f64)> {
-    let crate::model::SolidDef::Revolve { face, axis, sweep, sense } = &sk.solids.get(solid)?.def
-    else {
-        return None;
+/// A revolution as it stands in space: the foot on the axis of its profile's middle, the middle
+/// less that foot and the same turned a right angle about the axis, so the middle turned `φ` is at
+/// `foot + cos φ·p + sin φ·q`; its ends from its face (radians, `from` the lesser), and which it is
+/// turned to where it starts at its face, `None` where it does not.
+struct Turning {
+    foot: [f64; 3],
+    p: [f64; 3],
+    q: [f64; 3],
+    ends: [f64; 2],
+    to: Option<crate::model::End>,
+}
+
+/// Revolution `solid` as it stands — `None` for a solid that is not one, or whose middle is on its
+/// axis.
+fn turning(sk: &Sketch, solid: usize) -> Option<Turning> {
+    use crate::model::{End, Sense, SolidDef};
+    let (face, axis, ends, to) = match &sk.solids.get(solid)?.def {
+        SolidDef::Revolve { face, axis, sweep, sense: Sense::Cw } => {
+            (*face, *axis, [-sweep.value, 0.0], Some(End::From))
+        }
+        SolidDef::Revolve { face, axis, sweep, .. } => {
+            (*face, *axis, [0.0, sweep.value], Some(End::To))
+        }
+        _ => {
+            let t = crate::solid::defined::turned(sk, solid)?;
+            (t.face, t.axis, t.ends, None)
+        }
     };
-    let (poly, c) = face_middle(sk, *face)?;
-    let (a, b) = sk.revolve_axis(*face, *axis)?;
+    let (poly, c) = face_middle(sk, face)?;
+    let (a, b) = sk.revolve_axis(face, axis)?;
     let a = poly.basis.lift(a.0, a.1);
     let d = crate::plane::unit(sub(poly.basis.lift(b.0, b.1), a))?;
     let foot = crate::space::add(a, crate::space::scale(d, dot(sub(c, a), d)));
-    let e1 = sub(c, foot);
-    let r2 = dot(e1, e1);
-    if !(r2 > 0.0) {
-        return None;
+    let p = sub(c, foot);
+    (dot(p, p) > 0.0).then(|| Turning { foot, p, q: cross(d, p), ends, to })
+}
+
+/// A revolution's turning frame as the eye sees it (seeing is linear): the foot and the two arms,
+/// and the arms' determinant where the turn reads as more than a line (`None` where the eye looks
+/// along the turning plane).
+struct SeenTurning {
+    foot: (f64, f64),
+    p: (f64, f64),
+    q: (f64, f64),
+    readable: Option<f64>,
+}
+
+impl SeenTurning {
+    fn of(proj: &Projection, t: &Turning) -> SeenTurning {
+        let (p, q) = (proj.seen(t.p), proj.seen(t.q));
+        // the arms are `|p|` long in space: seen nearly parallel, the eye looks along the plane
+        let det = p.0 * q.1 - p.1 * q.0;
+        let readable = (det.abs() >= EDGE_ON_NORMAL * dot(t.p, t.p)).then_some(det);
+        SeenTurning { foot: proj.seen(t.foot), p, q, readable }
     }
-    let (p, q) = (proj.seen(e1), proj.seen(cross(d, e1)));
-    // the arms are `r` long in space: seen nearly parallel, the eye looks along the plane
-    let det = p.0 * q.1 - p.1 * q.0;
-    let readable = (det.abs() >= EDGE_ON_NORMAL * r2).then_some(det);
-    let sign = if *sense == crate::model::Sense::Cw { -1.0 } else { 1.0 };
-    Some((proj.seen(foot), p, q, readable, sign * sweep.value))
+
+    /// Where the middle turned `phi` is seen.
+    fn at(&self, phi: f64) -> (f64, f64) {
+        let (sn, cs) = phi.dsin_cos();
+        let (f, p, q) = (self.foot, self.p, self.q);
+        (f.0 + cs * p.0 + sn * q.0, f.1 + cs * p.1 + sn * q.1)
+    }
 }
 
 /// How finely a turn handle's arc is drawn: steps a whole turn.
@@ -1009,32 +1048,59 @@ const TURN_STEPS: usize = 96;
 
 /// The handle revolution `solid` is sized by, seen: `None` for a solid that is not a revolution.
 pub fn turn_handle(sk: &Sketch, proj: &Projection, solid: usize) -> Option<TurnHandle> {
-    let (f, p, q, readable, turn) = seen_turn(sk, proj, solid)?;
-    let at = |phi: f64| {
-        let (sn, cs) = phi.dsin_cos();
-        (f.0 + cs * p.0 + sn * q.0, f.1 + cs * p.1 + sn * q.1)
-    };
-    let steps = ((turn.abs() / std::f64::consts::TAU * TURN_STEPS as f64).ceil() as usize).max(2);
-    let arc = (0..=steps).map(|k| at(turn * k as f64 / steps as f64)).collect();
-    let tip = readable.map(|_| at(turn));
-    Some(TurnHandle { base: at(0.0), arc, tip, turn: turn.to_degrees() })
+    use crate::model::End;
+    let t = turning(sk, solid)?;
+    let seen = SeenTurning::of(proj, &t);
+    let [from, to] = t.ends;
+    // from the face to the end it is turned to; off its face, from the lesser end to the greater
+    let (start, stop) = if t.to == Some(End::From) { (to, from) } else { (from, to) };
+    let far = stop - start;
+    let steps = ((far.abs() / std::f64::consts::TAU * TURN_STEPS as f64).ceil() as usize).max(2);
+    let arc = (0..=steps).map(|k| seen.at(start + far * k as f64 / steps as f64)).collect();
+    let tip = |phi: f64| seen.readable.map(|_| seen.at(phi));
+    Some(TurnHandle {
+        base: seen.at(start), arc, tip: tip(stop),
+        turn: t.to.map(|_| far.to_degrees()),
+        ends: t.ends.map(|a| (a.to_degrees(), tip(a))),
+    })
 }
 
 /// How far revolution `solid` turns where the eye sees its handle's end dragged to `at`, in signed
 /// degrees (positive right-handed about the axis): the angle of the point of its turning plane
-/// the eye's ray through `at` meets, taken the whole turns round nearest `near` and within a whole
-/// turn either way — so a drag carried back past the start turns it the other way.  `None` where
-/// the eye looks along the turning plane.
+/// the eye's ray through `at` meets, taken the whole turns round nearest `near` and, of one that
+/// starts at its face, within a whole turn either way — so a drag carried back past the start turns
+/// it the other way.  `None` where the eye looks along the turning plane.
 pub fn turn_at(sk: &Sketch, proj: &Projection, solid: usize, at: (f64, f64), near: f64)
     -> Option<f64> {
-    let (f, p, q, readable, _) = seen_turn(sk, proj, solid)?;
+    let t = turning(sk, solid)?;
+    let SeenTurning { foot: f, p, q, readable } = SeenTurning::of(proj, &t);
     let det = readable?;
     // the point's coordinates along the two arms, by Cramer's rule
     let (x, y) = (at.0 - f.0, at.1 - f.1);
     let (c, s) = ((x * q.1 - y * q.0) / det, (p.0 * y - p.1 * x) / det);
     let phi = s.datan2(c).to_degrees();
-    let k = ((near - phi) / 360.0).round();
-    Some((phi + 360.0 * k).clamp(-360.0, 360.0))
+    let phi = phi + 360.0 * ((near - phi) / 360.0).round();
+    Some(if t.to.is_some() { phi.clamp(-360.0, 360.0) } else { phi })
+}
+
+/// Which end of revolution `solid` a press at `at`, in space, asks for: the nearer round its axis,
+/// so a cut end is itself and a side the end the press was toward (`prism_end_at`'s twin).  `None`
+/// for no revolution, and for a press on its axis.
+pub fn turn_end_at(sk: &Sketch, solid: usize, at: [f64; 3]) -> Option<crate::model::End> {
+    use crate::model::End;
+    use std::f64::consts::TAU;
+    let t = turning(sk, solid)?;
+    let r = sub(at, t.foot);
+    let (c, s) = (dot(r, t.p), dot(r, t.q));
+    if c == 0.0 && s == 0.0 {
+        return None;
+    }
+    let phi = s.datan2(c);
+    let off = |end: f64| {
+        let d = phi - end;
+        (d - TAU * (d / TAU).round()).abs()
+    };
+    Some(if off(t.ends[0]) < off(t.ends[1]) { End::From } else { End::To })
 }
 
 /// Every entity whose figure touches the box `lo`–`hi` on the eye's picture plane — a rubber
