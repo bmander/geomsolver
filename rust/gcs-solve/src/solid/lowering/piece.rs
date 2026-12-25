@@ -42,8 +42,8 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
         let fs = body.faces(r);
         if fs.is_empty() {
             return match body.unnamed_over(r) {
-                Some(cut) => Err(format!("`{}` names a face that its body's exact boundary does not: the faces `{cut}` made there \
-                    are built as one that carries no name of their own, so which of them this is cannot be read", r.path.join("."))),
+                Some([face, cut]) => Err(format!("`{face}` names a face that its body's exact boundary does not: the faces `{cut}` made there \
+                    are built as one that carries no name of their own, so which of them this is cannot be read")),
                 None => Ok(Vec::new()),
             };
         }

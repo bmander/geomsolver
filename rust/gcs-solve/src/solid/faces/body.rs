@@ -459,16 +459,16 @@ impl BodyFaces {
         fs
     }
 
-    /// The operand a reference names a face of (its path as far as it), where that operand's faces
+    /// A path a reference names a face by and the operand it names one of (the path as far as it), where that operand's faces
     /// are built on this boundary without names of their own (a planar sweep's envelope, one sheet
     /// over every face of its cutter): a reference no face answers to is then no face a Boolean
     /// ate, but one that cannot be told.  None where some face of the operand is named, the others
     /// then truly gone (a corner's fan beside them carries no name, being no face of the cutter's).
-    pub fn unnamed_over(&self, f: &FaceRef) -> Option<String> {
-        (1..f.path.len()).rev().map(|k| &f.path[..k]).find_map(|prefix| {
+    pub fn unnamed_over(&self, f: &FaceRef) -> Option<[String; 2]> {
+        f.path.paths().iter().flat_map(|path| (1..path.len()).rev().map(move |k| (path, &path[..k]))).find_map(|(path, prefix)| {
             let mut lengths = self.paths.iter().filter(|p| p.matches(prefix)).map(|p| p.segments().count()).peekable();
             lengths.peek()?;
-            lengths.all(|n| n == prefix.len()).then(|| prefix.join("."))
+            lengths.all(|n| n == prefix.len()).then(|| [path.join("."), prefix.join(".")])
         })
     }
 
