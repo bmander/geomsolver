@@ -295,6 +295,20 @@ and the corner was given for the foot — up to 2.5e-3 off a point lying on the 
 second asking of the same point used to start again from there and walk on; since a foot asked twice
 is answered once (`util::warm::found`), the first is the answer.
 
+## A wall's foot not settled in sixty steps is walked on with the wall's curvature
+
+**Gate:** `family_nets::a_foot_near_the_walls_centre_of_curvature_is_reached`.
+
+**A wall's foot not settled in sixty steps is walked on with the wall's curvature**
+(`family::Sheet::newton`, #1041): a step of Gauss–Newton leaves the wall's curvature out, and comes
+nearer the foot each time only by the point's distance over the radius the wall curves by. Sixty of
+them were all there were, and where they ran out the walk stood was given for the foot: 5e-4 of the
+radius short, nine tenths of the way to the centre. A walk not settled by then goes on with the
+curvature read into its steps, Newton's own, for forty more, each bent by the wall's second rates where
+that bends it by no more than its length (beside a fold a straight step runs off the wall); one that
+has settled is what it was, to the last digit.  It is no promise of a foot: at the centre itself and on
+a fold some walks still run out, and stand where they stood.
+
 ## Near is a part of what is searched: a foot is kept from the last within a thousandth of the patch's size
 
 **Gate:** `swept_closed::a_point_of_a_long_section_screwed_a_fine_lead_is_its_own_foot`,

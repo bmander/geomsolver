@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point's foot on a face family's wall is walked on with the wall's
+  curvature where sixty steps do not settle it: near the wall's centre of
+  curvature the walk stopped 5e-4 of the radius short, nine tenths of the
+  way there.
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.
