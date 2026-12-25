@@ -339,7 +339,7 @@ label is the name the document gave it (`port_rim#17.0.taken` is `port_rim.taken
 keeps the statement, for the route of a face alone); a section's number is said as its section
 writes it (`#f0.s` is `s`). A part the language made for itself (`rail.#srun`) has no name: the
 report leaves it out, and a sentence says its kind and index (`L4`). A face no path reaches is a
-face of its body (`vocab::face_said`). Where two blocks of one scope make one name, the report
+face of its body, and several are counted (`vocab::face_said`, `faces_quoted`). Where two blocks of one scope make one name, the report
 and the page number it (`a[0].x (2)`, `vocab::told_apart`). `--solid`
 picks by the same number and by no key (`Sketch::solid_called`). Gate:
 `every_example::every_example_and_library_module_elaborates` holds every example and library module

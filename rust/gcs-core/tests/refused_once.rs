@@ -160,6 +160,11 @@ fn a_refusal_is_said_at_its_round_by_the_names_the_document_reads() {
     assert_eq!(public_words("`v.rim#17.0.#7.0.#9.1.taken` rim#17.0.filled.round rim#17.1.taken"),
                "`v.rim.taken[0][1]` rim.filled.round rim[1].taken");
     assert_eq!(public_words("(1 - #f0.s) * 2mm in plate.far#surface"), "(1 - s) * 2mm in plate.far.surface");
+    assert_eq!(public_words("`#s382` states 2 numbers"), "the set written here states 2 numbers");
+    // faces a file gives, which no path reaches, are counted by the body they are of
+    let faces = ["part.b.#given10", "part.b.#given6", "part.a.near", "part.b.#given6", "c.#given0"];
+    assert_eq!(gcs_core::vocab::faces_quoted(&faces),
+               ["2 faces of `part.b`", "`part.a.near`", "a face of `c`"]);
     let no_key = "a key `#12` is none, nor is #4's";
     assert_eq!(public_words(no_key), no_key);
     let src = include_str!("../../examples/rounds/bullnose.sv")

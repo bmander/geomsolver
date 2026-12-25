@@ -762,7 +762,7 @@ fn faces_said(sk: &Sketch,i: usize) -> Option<(String,Option<String>)> {
     if faces.len() < 2 {
         return None;
     }
-    let said = crate::vocab::all_of(&faces.iter().map(|f| format!("`{f}`")).collect::<Vec<_>>());
+    let said = crate::vocab::all_of(&crate::vocab::faces_quoted(&faces));
     Some((said,match &shared[..] {
         [] => None,
         named => Some(format!("{} the faces of rounds or chamfers of several statements written bare under one \

@@ -406,6 +406,25 @@ pub fn face_quoted(key: &str) -> String {
     unwritten_face(&path).unwrap_or_else(|| format!("`{path}`"))
 }
 
+/// **Several faces' keys as a reader is told them**: each path once, quoted, and the faces no path
+/// reaches counted by the body they are of (`` 2 faces of `part.bracket` ``), where each said by
+/// itself would be one phrase over again.
+pub fn faces_quoted<S: AsRef<str>>(keys: &[S]) -> Vec<String> {
+    let mut each: Vec<(String, usize)> = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for key in keys.iter().map(AsRef::as_ref).filter(|&k: &&str| seen.insert(k)) {
+        let said = face_quoted(key);
+        match each.iter_mut().find(|(s, _)| *s == said) {
+            Some((_, n)) => *n += 1,
+            None => each.push((said, 1)),
+        }
+    }
+    each.into_iter().map(|(said, n)| match said.strip_prefix("a face").filter(|_| n > 1) {
+        Some(of) => format!("{n} faces{of}"),
+        None => said,
+    }).collect()
+}
+
 fn unwritten_face(path: &str) -> Option<String> {
     let at = path.split_once('#')?.0;
     Some(at.rsplit_once('.').map_or("a face".into(), |(of, _)| format!("a face of `{of}`")))
@@ -426,7 +445,7 @@ pub fn given_face(path: &str) -> Option<&str> {
 /// digits and a dot, then more of a name; an issue's number (`#218`) is none and stays.  A number
 /// of a face family's station is said as its section writes it (`#f0.s` is `s`,
 /// `model::station_prefix`), and a set's surface as a reference does (`plate.far#surface` is
-/// `plate.far.surface`).
+/// `plate.far.surface`).  A set written in place has no name, and is called that (`` `#s382` ``).
 pub fn public_words(message: &str) -> String {
     if !message.contains('#') {
         return message.to_string();
@@ -460,6 +479,13 @@ pub fn public_words(message: &str) -> String {
             false if said != token => said.to_string(),
             false => String::new(),
         };
+        let unnamed = token.strip_prefix("#s").is_some_and(is_number);
+        if unnamed && out.ends_with('`') && rest[token.len()..].starts_with('`') {
+            out.pop();
+            out.push_str("the set written here");
+            rest = &rest[token.len() + 1..];
+            continue;
+        }
         // (a key with no name after it, `#34.0`, has no path to be said by)
         out.push_str(if public.is_empty() { token } else { &public });
         out.push_str(&rest[token.len()..len]);

@@ -52,7 +52,8 @@ fn errors<F: Into<modules::Found>>(text: &str, resolve: &mut dyn FnMut(&str) -> 
 }
 
 /// **Every name a reader is told of the document that carries a `#`**: of a number the report
-/// lists, a solid, a face as a refusal names it, a constraint as the diagnosis words it.  A key
+/// lists, a solid, a face as a refusal names it, a constraint as the diagnosis words it, and every
+/// diagnostic's words.  A key
 /// holds a statement's number, which no source writes and an edit above it moves.
 fn keys_said(e: &program::Elaborated) -> Vec<String> {
     let sk = &e.sketch;
@@ -65,7 +66,8 @@ fn keys_said(e: &program::Elaborated) -> Vec<String> {
             .map(|f| vocab::face_said(&format!("{name}.{}", f.text()))).collect();
         std::iter::once(name).chain(faces)
     });
-    let mut out: Vec<String> = numbers.chain(rows).chain(solids)
+    let words = e.diags.iter().map(|d| d.message.clone());
+    let mut out: Vec<String> = numbers.chain(rows).chain(solids).chain(words)
         .filter(|n| n.contains('#')).collect();
     out.sort();
     out.dedup();
