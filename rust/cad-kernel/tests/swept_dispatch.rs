@@ -211,3 +211,37 @@ fn a_smooth_joint_of_a_profile_is_a_convex_corner_with_no_fan() {
     let stepped = convex((0..6).map(|k| line(step[k],step[(k+1)%6])).collect());
     assert_eq!(stepped.iter().filter(|&&c| !c).count(),1,"{stepped:?}");
 }
+
+/// **A cut is one cut wherever it stands** (#668): a rack's tooth, module 1.5 at 20°, rolled past a
+/// twenty-tooth blank, its flank's envelope turning back a hair past the root it undercuts, sweeps
+/// the same region with the blank's centre at the world's origin, 40 from it either way along each
+/// axis, and 2 000 out. The region's tolerances were taken from how far the tool stands from the
+/// world's origin, so at 40 the turn back was kept, and the gear refused as folding on itself.
+#[test]
+fn a_racks_region_is_the_same_wherever_the_gear_stands() {
+    use cad_kernel::swept::subtraction::Subtraction;
+    let (r,m) = (15.,1.5);
+    let lean = 20f64.to_radians().tan();
+    let hw = std::f64::consts::PI*m/4.;
+    let reach = f64::sqrt((r+m)*(r+m)-(r-1.25*m)*(r-1.25*m))+hw+1.5*m*lean;
+    let region = |c: [f64;2]| -> Result<f64,String> {
+        let tooth = [[-hw+1.25*m*lean,r-1.25*m],[hw-1.25*m*lean,r-1.25*m],[hw+1.5*m*lean,r+1.5*m],[-hw-1.5*m*lean,r+1.5*m]]
+            .map(|p| [c[0]+p[0],c[1]+p[1],-1.]);
+        let tool = prism(&Profile {origin:tooth[0],normal:[0.,0.,1.],loops:vec![crate::brep::poly(&tooth)],names:Vec::new()},0.,8.).unwrap();
+        let o = [c[0],c[1],0.];
+        let rack = Trajectory::Twist(Screw {origin:[c[0],c[1]+r,0.],axis:[-1.,0.,0.],ratio:0.,advance:std::f64::consts::TAU*r});
+        let blank = Trajectory::Twist(Screw {origin:o,axis:[0.,0.,1.],ratio:1.,advance:0.});
+        let path = Trajectory::Relative {source:Box::new(rack),observer:Box::new(blank)};
+        let names = Names {sweep:"space".into(),tool:"tooth".into(),motion:"rack".into()};
+        let inside = |p: V| (p[0]-c[0]).hypot(p[1]-c[1]) < r+m && p[2] > 0. && p[2] < 6.;
+        let found = Subtraction::read(&tool,&path,[-reach/r,reach/r],1.,names).map_err(|e| e.1)?
+            .check(&[Motion::identity()],&inside,Some(([c[0]-r-m,c[1]-r-m,0.],[c[0]+r+m,c[1]+r+m,6.]))).map_err(|e| e.1)?;
+        Ok(found.slabs.iter().flat_map(|s| s.stations.iter().flat_map(|(_,r)| r.loops.iter().map(|l| l.area))).sum())
+    };
+    let home = region([0.;2]).unwrap();
+    assert!(home > 1.,"{home}");
+    for c in [[40.,0.],[-40.,0.],[0.,40.],[0.,-40.],[15.,0.],[2000.,-700.]] {
+        let there = region(c).unwrap_or_else(|e| panic!("at {c:?}: {e}"));
+        assert!((there-home).abs() < 1e-6*home,"at {c:?}: {there} against {home}");
+    }
+}

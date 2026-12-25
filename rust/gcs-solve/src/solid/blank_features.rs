@@ -3,7 +3,7 @@
 //! host's kernel supplies through `BlankTopology`, and the material field, which says what a
 //! sweep took. A point `p` on a blank face (outward normal `n`) is material exactly when
 //! `p − εn` is, so the field read that far inside says whether a sweep took it: along each
-//! sharp blank edge (read along the inward bisector) the surviving stretches are features,
+//! sharp blank edge (read along the inward bisector, within the blank's faces at its corners) the surviving stretches are features,
 //! their ends found by bisection as corners; over each blank face, the zero contour of that
 //! reading on the face's parameter grid (marching squares, crossings bisected) is where the
 //! swept boundary meets the face. A contour ends where the grid meets a trim or a seam, a cell
@@ -13,7 +13,7 @@
 //! The field alone can find the same curves (`crease`, as the app does); this reading is the
 //! one a host with the blank's kernel topology can afford to trust.
 use super::MaterialField;
-use crate::space::{add,norm,distance as dist};
+use crate::space::{add,dot,norm,sub,distance as dist};
 use std::{cell::Cell,collections::BTreeMap};
 use crate::clock::Instant;
 
@@ -86,7 +86,10 @@ impl BlankTopology for KernelBlank {
         let e = &b.edges()[index as usize];
         let EdgeCurve::Curve(curve) = &e.curve else { return Err("a collapsed edge has no tangent".into()) };
         let t = e.t[0]+(e.t[1]-e.t[0])*fraction;
-        let position = curve.point(t);
+        // its ends are its vertices, one point to every edge there: a curve's own end stands off the
+        // vertex by what the drawing was solved to, and the mesher read one corner as two
+        let position = if fraction == 0. { b.vertices()[e.v[0].index()].p } else if fraction == 1. { b.vertices()[e.v[1].index()].p }
+            else { curve.point(t) };
         let tangent = normalised(curve.tangent(t)).ok_or("the blank's edge has no tangent there")?;
         // each face's outward normal at the edge, read at its use's parameters
         let normal = |u: EdgeUse| -> Result<P,String> {
@@ -158,7 +161,7 @@ pub fn features(blank: &dyn BlankTopology,field: &MaterialField,scale: f64,diago
     let size = diagonal*scale;
     let eps = 1e-4*size;
     let field_time = Cell::new((0usize,0f64));
-    let within = |p: P,n: P| -> bool {
+    let within_by = |p: P,n: P,eps: f64| -> bool {
         let q: P = std::array::from_fn(|k| (p[k]-eps*n[k])/scale);
         let clock = Instant::now();
         let value = field.side(q);
@@ -167,18 +170,37 @@ pub fn features(blank: &dyn BlankTopology,field: &MaterialField,scale: f64,diago
         field_time.set((c+1,t+clock.elapsed().as_secs_f64()));
         inside
     };
+    let within = |p: P,n: P| within_by(p,n,eps);
     let model = |p: P| -> P { p.map(|x| x/scale) };
     let mut lines: Vec<Vec<P>> = Vec::new();
     let mut corners: Vec<P> = Vec::new();
-    // Sharp edges.
-    for edge in 0..blank.edges()? {
-        let steps = 200;
+    // Sharp edges, each point read as deep as the blank's own faces leave room for: at a corner the
+    // way in between an edge's two faces comes out of a third, the sooner the sharper the corner, and
+    // read out there the blank's own corner was a stretch a sweep had taken.
+    let steps = 200;
+    let ends: Vec<[EdgePoint;2]> = (0..blank.edges()?).map(|e| Ok([blank.edge_point(e,0.)?,blank.edge_point(e,1.)?])).collect::<Result<_,String>>()?;
+    let depth = |edge: usize,p: P,n: P| -> f64 {
+        let mut deep = eps;
+        for c in &ends[edge] {
+            let others = ends.iter().flatten().filter(|x| dist(x.position,c.position) <= 1e-7*size).flat_map(|x| x.normals);
+            for m in others.filter(|&m| c.normals.iter().all(|&own| norm(sub(m,own)) > 1e-6)) {
+                let (room,into) = (-dot(sub(p,c.position),m),-dot(n,m));
+                if room > 0. && into > 0. { deep = deep.min(0.5*room/into); }
+            }
+        }
+        deep
+    };
+    for edge in 0..ends.len() {
         let at = |f: f64| -> Result<(P,bool,f64),String> {
             let e = blank.edge_point(edge,f)?;
-            let [a,b] = e.normals;
+            // (an end is read a thousandth of a step in from it, where there is room)
+            let hair = 1e-3/steps as f64;
+            let r = if f < hair || f > 1.-hair { blank.edge_point(edge,f.clamp(hair,1.-hair))? } else { e };
+            let [a,b] = r.normals;
             let n = add(a,b);
             let l = norm(n).max(1e-12);
-            Ok((e.position,within(e.position,n.map(|x| x/l)),e.dihedral))
+            let n = n.map(|x| x/l);
+            Ok((e.position,within_by(r.position,n,depth(edge,r.position,n)),e.dihedral))
         };
         let samples: Vec<(P,bool,f64)> = (0..=steps).map(|i| at(i as f64/steps as f64)).collect::<Result<_,_>>()?;
         if samples.iter().all(|s| s.2.abs() < 1e-3) { continue; }

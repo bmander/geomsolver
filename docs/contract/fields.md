@@ -95,7 +95,10 @@ overlapping between their ends have balls that meet however fine, and the body i
 crease is cut where another ends on it, where one passes through a corner others already share, and
 where two cross (`crossings`: a wall's edge running on down a plate's side flush with it); a closed
 one met twice is cut at both; one whose ends both lie on another cuts the half each is on; and a
-trace's second side stops at the first's end where it comes round to it (`trace::looped`).
+trace's second side stops at the first's end where it comes round to it (`trace::looped`). What is
+near a walk is its own path come back to only a step's length back along it or more, however short
+its steps (`refused_look::a_crease_that_comes_to_nothing_is_not_walked_back`), and a hand-off's
+point is asked as any step's is.
 `crease::creases_crossing_between_their_ends_share_a_corner_there`,
 `crease::a_closed_crease_met_twice_is_cut_at_both`; in the slow tier
 `refused_look::a_refused_rounds_body_is_drawn_where_its_edges_cross`.
@@ -118,7 +121,13 @@ builds it (`blank_features::KernelBlank`, over `brep::query::Located`: the edges
 along, each face by its trimmed parameters), by OCCT only where the build has it and it is asked
 for by name, or traced from the field alone (`SOLVENT_FEATURES=field`)
 (`kernel_blank::a_blanks_features_are_read_by_the_core_kernel`,
-`cli::a_refined_mesh_is_written_without_occt`).
+`cli::a_refined_mesh_is_written_without_occt`). Whether a sweep took a point of a sharp edge is asked
+of the field a little way in between the edge's two faces, and near a corner no deeper than the
+corner's other faces leave room for: out through a third face, the end of an edge no sweep touched
+was read as taken, and its curve stopped short of the corner the others run to. An edge ends at its
+vertices, not at its curve's own ends, which stand off them by what the drawing was solved to
+(`kernel_blank::a_sharp_plates_features_end_at_its_corners`,
+`cli::a_plate_with_an_arc_for_an_edge_is_refined`).
 
 **A convex meridian's arc ending on the axis about a centre off it is bounded by its tangent there**
 (`solid/field/profile.rs`'s `convex`, #721 G5): the convex construction bounds an arc's disk only
@@ -207,32 +216,33 @@ range against the readings it is of.
 
 **Meshing speed (2026-09-25):** sweeps read from adaptive distance fields (`solid/field/adf.rs`,
 `SweptField::cached`, `Source::Cached`): an octree per sweep and `Resolution`, exact corners,
-trilinear between, split while wider than a facet or its centre reads off by over a tenth of the
-facet distance. Readings, never claims; creases and admission read
-exactly. Sweep readings are one `RollSearch` (`swept.rs`) under a `Goal`; clones share
-`SweepCaches`; keys and locks in `field/memo.rs` (immutable). Root finders are `crate::roots`. A
-body's cuts are one union (`document.rs`, `Spread` lower bounds); `MaterialField::symmetries` /
-`crease::creases_under` trace each crease once.  What is near a point of a trace — the crease it
-walks onto (`graph::meets`), a seed already on one, an image already there — is asked of the
-segments a grid lists in the point's cell (`graph::Segments`: each segment in every cell its box,
-grown by half a step, touches; kept beside the creases as each is traced and split), never of every
-segment traced (#996: asked at every step of every trace, that was quadratic in the creases'
-length: 88% of the samples of a rounded casting's half-hour field mesh); the choice is the one
-reading every segment makes.  **A trace that walks back onto its own path ends there** (`End::Looped`,
-#996): handed on to a crease that runs round a loop its start is not on, it never came back
-within a step and a half of its start, and went round again until its 200,000 points ran out —
-over half an hour of exact readings on a casting whose round was refused, where it now ends after
-one lap (the path's segments in a `graph::Segments` of its own, the last few steps left out).
+trilinear between, split while wider than a facet or its centre, or a face's, reads off by over a
+tenth of the facet distance (the centre alone passed cells 0.17 off beside others split, #961:
+`refused_look::a_round_read_from_its_distance_field_is_near_it_all_round`). Readings, never claims;
+creases and admission read exactly. Sweep readings are one `RollSearch` (`swept.rs`) under a `Goal`;
+clones share `SweepCaches`; keys and locks in `field/memo.rs` (immutable). Root finders are
+`crate::roots`. A body's cuts are one union (`document.rs`, `Spread` lower bounds);
+`MaterialField::symmetries` / `crease::creases_under` trace each crease once.  What is near a point
+of a trace — the crease it walks onto (`graph::meets`), a seed already on one, an image already
+there — is asked of the segments a grid lists in the point's cell (`graph::Segments`: each segment
+in every cell its box, grown by half a step, touches; kept beside the creases as each is traced and
+split), never of every segment traced (#996: asked at every step of every trace, that was quadratic
+in the creases' length: 88% of the samples of a rounded casting's half-hour field mesh); the choice
+is the one reading every segment makes.  **A trace that walks back onto its own path ends there**
+(`End::Looped`, #996): handed on to a crease that runs round a loop its start is not on, it never
+came back within a step and a half of its start, and went round again until its 200,000 points ran
+out — over half an hour of exact readings on a casting whose round was refused, where it now ends
+after one lap (the path's segments in a `graph::Segments` of its own, the last few steps left out).
 **A body's faces are read by their boxes** (#996): which of a group of faces has the nearest patch
 (`BodyFaces::nearest_patch`) and which edge is nearest (`nearest_edge`, and a face's own edges in
-`patch_distance`) read only the faces and edges whose boxes (`Located::face_gap`, `edge_gap`,
-less the boundary's tolerance) come within the best so far, nearest box first, and choose what
-reading every one in order chooses — the least, the first among equals; a field over a body's
-faces asks it at every step of every query, and a traced edge is a search to invert
-(`refused_look::the_nearest_face_and_edge_read_by_their_boxes_are_the_scans`, each read from no
-warm start: a search starts from the last foot its thread found on that surface, so two reads of
-one patch agree to the bit only from the same start).  Measure with instructions retired
-(`/usr/bin/time -l`); Spotlight on a fresh target doubles wall-clock noise.
+`patch_distance`) read only the faces and edges whose boxes (`Located::face_gap`, `edge_gap`, less
+the boundary's tolerance) come within the best so far, nearest box first, and choose what reading
+every one in order chooses — the least, the first among equals; a field over a body's faces asks it
+at every step of every query, and a traced edge is a search to invert
+(`refused_look::the_nearest_face_and_edge_read_by_their_boxes_are_the_scans`, each read from no warm
+start: a search starts from the last foot its thread found on that surface, so two reads of one
+patch agree to the bit only from the same start).  Measure with instructions retired (`/usr/bin/time
+-l`); Spotlight on a fresh target doubles wall-clock noise.
 
 **A static field that searches is read as a sweep is** (#961): a region whose terms are read by a
 nearest-point search rather than in closed form (`RegionField::searched`: a `Measure::Signed` —
