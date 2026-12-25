@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A traced meeting with a sheet on either side (an extrusion, a
+  revolution, a blend, a family's wall, a net, an offset) is enclosed with
+  a proof, as one of two analytic surfaces is: a search through it was
+  read by the trace's own error bound, measured. So is a piece of any
+  trace a rounding or two long.
+- A rational spline, curve or net, is enclosed as closely across a knot
+  as many times over as its degree as beside it, where it is smooth there
+  (an ellipse's quarters): its rate held values no point near it has.
 - The sheet a turned or screwed tool cuts is laid on a finer grid, and fitted
   apart either side of a corner's fan: the volumes of turned bars, wheels and
   cutters stand within 1e-6 of their closed forms at the default tolerance,
@@ -316,8 +324,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - That bound covers the strips between a face's edges and the chords they
   are sampled by, and a gap no two solids' faces are nearer than is proved
   from it (`apart::faces_gap`, not yet on the public surface).
-- A stretch of a traced meeting cut a rounding from one of the trace's own
-  points has a proved enclosure: it was said measured, however short.
 - A point's foot on a spline curve beside a corner of it is on the arm it is
   nearest: it was read down one arm alone.
 - A meeting that turns a corner on a creased B-spline sheet, a plane cutting

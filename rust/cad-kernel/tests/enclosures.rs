@@ -1065,3 +1065,27 @@ fn a_trace_cut_a_rounding_from_its_own_point_is_proved() {
         }
     } } }
 }
+
+/// **A rational spline smooth across a knot is enclosed as closely there as beside it**: an
+/// ellipse's four quarters meet at knots as many times over as its degree, where its homogeneous
+/// rates step and its own does not. A stretch across one is read quarter by quarter, its rate no
+/// wider than twice the same stretch's within a quarter — it was as wide over a millionth as over a
+/// tenth — as a curve and as the side of a cone's net on it.
+#[test]
+fn a_rational_splines_smooth_knot_is_enclosed_as_beside_it() {
+    use cad_kernel::enclose::Enclosed;
+    let c = crate::brep::ellipse_spline(3.,2.);
+    let poles = c.poles.iter().map(|&[x,y,_]| vec![[x,y,0.],[1.5*x,1.5*y,4.]]).collect();
+    let weights = c.weights.as_ref().unwrap().iter().map(|&w| vec![w,w]).collect();
+    let net = cad_kernel::nurbs::Net::of(2,1,c.knots.clone(),vec![0.,0.,1.,1.],poles,Some(weights));
+    let wide = |d: [cad_kernel::util::interval::Iv;3]| d.iter().map(|x| x.hi()-x.lo()).fold(0.,f64::max);
+    for h in [1e-2,1e-4,1e-6] {
+        for knot in [0.25,0.5,0.75] {
+            let curve = |t: f64| wide(c.enclose([[t-h,t+h]]).d[0]);
+            let side = |t: f64| wide(net.enclose([[t-h,t+h],[0.3,0.3+h]]).d[0]);
+            for (what,at,beside) in [("curve",curve(knot),curve(knot-3.*h)),("net",side(knot),side(knot-3.*h))] {
+                assert!(at < 2.*beside+1e-9,"{what} at {knot} ± {h}: {at:e} across, {beside:e} beside");
+            }
+        }
+    }
+}

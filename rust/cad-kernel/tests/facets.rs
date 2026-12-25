@@ -68,25 +68,25 @@ fn a_facets_bound_is_never_under_what_is_sampled() {
     }
 }
 
-/// **A kind with no proved bound says so by its name**: a cylinder over a trace no curvature bounds, a
-/// contact's wall (its root and its rates are held by a miss measured) and a pipe about a curve that
+/// **A kind with no proved bound says so by its name**: a cylinder over a trace that comes to a
+/// touch, a contact's wall (its root and its rates are held by a miss measured) and a pipe about a curve that
 /// is no conic have none, whatever their facet.
 #[test]
 fn a_surface_with_no_proved_enclosure_is_named() {
     let spline = crate::enclosures::surfaces().into_iter().find_map(|(what,s,_)| match s {
         Surface::Extrusion(_,c) if what == "an extrusion" => Some(c),_ => None }).unwrap();
-    // two equal cylinders crossing: their trace, an ellipse between their axes, runs through the
-    // points they touch at, (0, ±2, 0), a quarter of the way round and three
-    let rise = 1./(2f64.sqrt()-1.);
-    let ring: Vec<V> = (0..=48).map(|k| { let t = std::f64::consts::TAU*k as f64/48.; [2.*t.cos(),2.*t.sin(),2.*rise*t.cos()] }).collect();
-    let across = Frame::about([0.,0.,0.],[1.,0.,1.]);
+    // two equal cylinders crossing: their trace runs through the points they touch at,
+    // the first of them its first (the facets each reach it)
+    let ring: Vec<V> = (0..=48).map(|k| { let t = std::f64::consts::TAU*k as f64/48.; [2.*t.cos(),2.*t.sin(),2.*t.sin()] }).collect();
+    let across = Frame::about([0.,0.,0.],[0.,1.,0.]);
     let traced = Traced::new(Surface::Cylinder(Frame::WORLD,2.),Surface::Cylinder(across,2.),ring,true);
-    let mid = [[0.1,0.],[0.4,0.],[0.2,0.3]];
-    for (what,s,kind,uv) in [
-        ("a pipe about a spline",Surface::Tube(Frame::WORLD,spline,0.1),"tube",mid),
-        ("a contact's wall",Surface::Defined(Frame::WORLD,DefinedSurface::new(crate::exact_runs::contact_wall())),"family",mid),
-        ("a trace that touches",Surface::Extrusion(Frame::about([0.,0.,0.],[0.,0.,1.]),Arc::new(Curve::Traced(Arc::new(traced)))),"extrusion",[[11.8,0.],[12.3,0.],[12.1,0.3]]),
+    assert!(traced.pts.iter().all(|&p| traced.a.implicit(p).abs() < 1e-12 && traced.b.implicit(p).abs() < 1e-12));
+    for (what,s,kind) in [
+        ("a pipe about a spline",Surface::Tube(Frame::WORLD,spline,0.1),"tube"),
+        ("a contact's wall",Surface::Defined(Frame::WORLD,DefinedSurface::new(crate::exact_runs::contact_wall())),"family"),
+        ("a trace that touches",Surface::Extrusion(Frame::about([0.,0.,0.],[0.,0.,1.]),Arc::new(Curve::Traced(Arc::new(traced)))),"extrusion"),
     ] {
+        let uv = [[0.,0.],[0.4,0.],[0.2,0.3]];
         assert_eq!(stray(&s,uv,&[uv.map(|p| s.point(p))],0.).0,Stray::Open(kind),"{what}");
     }
 }

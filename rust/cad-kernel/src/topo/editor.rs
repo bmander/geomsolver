@@ -145,14 +145,6 @@ impl Editor {
         VertexId::new(self.b.vertices.len()-1)
     }
 
-    /// Record that `merged_point` was merged into vertex `v`, measuring `distance(v.p, merged_point)`.
-    /// Crate-only, as `vertex_merged`: outside the crate a vertex's tolerance is only measured
-    /// (`measure_tolerances`) or carried from a vertex already measured.
-    pub(crate) fn record_vertex_merge(&mut self,v: VertexId,merged_point: V) {
-        let vt = &mut self.b.vertices[v.index()];
-        vt.tol = vt.tol.max(distance(vt.p,merged_point));
-    }
-
     /// Carry an already-measured tolerance from another [`Vertex`] onto vertex `v`.
     pub fn carry_vertex_tol(&mut self,v: VertexId,from: &Vertex) {
         let vt = &mut self.b.vertices[v.index()];
