@@ -76,8 +76,6 @@ pub enum Code {
     E081,
     /// a face of a body that the body no longer has (§6.9)
     E082,
-    /// a section whose cutting plane is not parallel to the view it is drawn in (§6.11)
-    E084,
     /// syntax
     E100,
     /// no such name
@@ -208,7 +206,6 @@ impl Code {
             Code::E080 => "E080",
             Code::E081 => "E081",
             Code::E082 => "E082",
-            Code::E084 => "E084",
             Code::E100 => "E100",
             Code::E101 => "E101",
             Code::E102 => "E102",
@@ -308,7 +305,7 @@ impl Diag {
 
 // Object file schema.
 crate::choice!(Code { E001, E002, E003, E004, E015, E020, E021, E022, E023, E031, E040, E041, E060, E061,
-    E062, E065, E067, E070, E071, E072, E080, E081, E082, E084, E100, E101, E102, E103, E104, E105, E106,
+    E062, E065, E067, E070, E071, E072, E080, E081, E082, E100, E101, E102, E103, E104, E105, E106,
     E107, E108, E109, E111, E112, W110, W112, W113, W114, W115, W116, W117, W118, W119, W120, W121, W122,
     W201, W202, W203, W204, W205, W206, W207, W208, N080 });
 crate::record!(Diag { code, span, stmt, message, cause });

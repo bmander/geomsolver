@@ -176,7 +176,11 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   at the size it has with the same arrow and number, and closed by a press elsewhere.  The splice
   is `set_sweep`'s or `set_turn`'s, tried first, so what the core would refuse to rewrite is said
   before anything is dragged; its first size is an undo step of its own, and one left at the size
-  it had keeps its text, an expression included.  A closed part's object opens the part instead.
+  it had keeps its text, an expression included.  An extrusion whose ends no one thickness says
+  (`from: -5, to: 2`) opens at the end the click is nearer (`workspace::prism_end_at`, `LiveExtent`
+  kind `end`): that end alone is dragged (`Sketch::set_prism_end`, never onto the other or past it)
+  and written (`set_sweep` given one end), the other keeping its text; a turn that starts off its
+  face has no handle and is sent to its source.  A closed part's object opens the part instead.
 - **Revolve** (#162 F3): `Revolution`'s `about:` takes an **axis** lying in the face's plane as well
   as a line drawn there (`SolidDef::Revolve::axis` an `EntRef`; every reader goes through
   `Sketch::revolve_axis`, the axis in the profile plane's coordinates, `None` off the plane, within
@@ -980,7 +984,8 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   and shown by its eye it is drawn (`SketchView.shownRows`, which Inside parts turned on or off lets
   go); View ▸ Show ▸ Inside parts draws every part's insides.  **Shown on its parts**
   (`Sketch::on_parts`), the datums left are drawn small and quiet: a pane is the box of what is
-  shown on it, no narrower than half the objects' largest side (`overview::panes`, `PART_DATUM`)
+  shown on it, no narrower than half the objects' largest side (`overview::panes`, `PART_DATUM`;
+  half the whole drawing's before the first object is built, `drawn_side`, #668)
   rather than the workspace, an axis reaches as far, the box draws them faint (`QUIET`) and labels
   each pane with its plane's name.  Gates:
   `an_assembly_on_its_parts_draws_its_datums_the_size_of_its_objects` (`tests/workspace.rs`) and

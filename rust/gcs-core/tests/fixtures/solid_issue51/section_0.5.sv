@@ -31,4 +31,3 @@ slice := plane hint(origin: (0, -0.5mm, 0))
 fix(origin == (0, -0.5mm, 0)) slice
 fix(dir == (1, 0, 0)) slice.u
 fix(dir == (0, 0, 1)) slice.v
-section(result,at:slice) in std.front

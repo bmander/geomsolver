@@ -204,6 +204,8 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
             empty.push(gcs_core::brep::export::empty_drawn(sk, i));
             continue;
         }
+        // a piece of it that holds no point, said as an export of it says it (#993)
+        empty.extend(gcs_core::brep::export::empty_pieces_said(sk, i));
         any = true;
         let o = solid.origin().0;
         let frame: Frame = axes.map(|e| (solid.vector_to_local(e), dot(e, o)));

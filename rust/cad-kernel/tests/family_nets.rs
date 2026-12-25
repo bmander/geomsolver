@@ -140,3 +140,53 @@ fn a_flat_walls_foot_is_found_from_every_start() {
     } }
     assert!(off_a_corner > 100,"{off_a_corner}");
 }
+
+/// **Newton's method runs to the foot however near the wall's centre of curvature the point
+/// stands** (#1041): a step that leaves the wall's curvature out comes nearer the foot by the
+/// distance over the radius a step, so a point nineteen twentieths of the way to the axis was left
+/// a twentieth of its way short after the sixty steps there were. Two quarter cylinders of radius
+/// two and length three: one's arc its edge (`Run::Round`), the other's its rails, read to the
+/// stations' quintic. The foot of a point within the quarter is the point of the wall at its own
+/// angle.
+#[test]
+fn a_foot_near_the_walls_centre_of_curvature_is_reached() {
+    use std::f64::consts::FRAC_PI_2;
+    let (radius,length) = (2.,3.);
+    let stations = |n: usize| {
+        let spans: Vec<[f64;2]> = (0..n).map(|j| [j as f64/n as f64,(j+1) as f64/n as f64]).collect();
+        let at = spans.iter().map(|sp| NODES.map(|t| sp[0]+(sp[1]-sp[0])*(t+1.)/2.)).collect::<Vec<[f64;6]>>();
+        (Arc::new(Stations::new(spans,at.clone()).unwrap()),at)
+    };
+    let round = {
+        let (st,at) = stations(1);
+        let nodes = at.iter().flatten().map(|&s| vec![0.,0.,length*s,radius,0.,0.,0.,radius,0.,FRAC_PI_2]).collect();
+        Sheet::new(Run::Round,st,nodes,false).unwrap()
+    };
+    let turned = {
+        let (st,at) = stations(8);
+        let nodes = at.iter().flatten().map(|&s| {
+            let (y,x) = (s*FRAC_PI_2).sin_cos();
+            vec![radius*x,radius*y,0.,radius*x,radius*y,length]
+        }).collect();
+        Sheet::new(Run::Line,st,nodes,false).unwrap()
+    };
+    let mut worst = [0f64;2];
+    for part in [0.5,0.9,0.95,0.99,0.999] { for i in 1..=5 { for z in [0.6,2.1] {
+        let angle = FRAC_PI_2*i as f64/6.;
+        let (sn,cs) = angle.sin_cos();
+        let p = [(1.-part)*radius*cs,(1.-part)*radius*sn,z];
+        for a in 0..=6 { for b in 0..=6 {
+            let start = [a as f64/6.,b as f64/6.];
+            let [u,s] = round.newton(p,start);
+            let [v,t] = turned.newton(p,start);
+            // the turned wall's angle and height the other way about
+            for (k,(at,h)) in [(u*FRAC_PI_2,s*length),(t*FRAC_PI_2,v*length)].into_iter().enumerate() {
+                let off = ((at-angle)*radius).hypot(h-z);
+                // (a distance fixes its foot to the root of its rounding, wider by the curvature's share)
+                assert!(off < 1e-7/(1.-part),"wall {k}, {part} of the way in at {angle}, from {start:?}: {off:e} off its foot");
+                worst[k] = worst[k].max(off);
+            }
+        } }
+    } } }
+    eprintln!("the farthest off its foot: {worst:?}");
+}

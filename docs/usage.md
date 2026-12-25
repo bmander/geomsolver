@@ -145,10 +145,11 @@ build/solventc kit.sv --flat out                             # each flat part's 
 
 `--build` builds every body and writes no file: a check builds none, so a body its own statements
 leave no material passes it, and is met first by the export that refuses it. The check says that it
-built none, in a note (`notes` in `--json`). Each empty one is said
-with the statement that emptied it (`` `body` (part.sv:16:1) is empty: `q common body` leaves no
-material ``), a cutter's too, which would have cut nothing, and so is each that does not build. The
-exit is 1 where there is one; `build` in `--json`.
+built none, in a note (`notes` in `--json`). Each empty one is said with the statement that emptied
+it (`` `body` (part.sv:16:1) is empty: `q common body` leaves no material ``), a cutter's too,
+which would have cut nothing, a set `{ p | … }` whose bounds have no point in common, which a file
+or a picture of the body says as well, and so is each that does not build. The exit is 1 where
+there is one; `build` in `--json`.
 
 `--parts` (#940) prints a cut list: each part — the objects of one binding one part, the copies of
 one solid that a motion carries (`one.body at(under: lift) 7deg * i`) one part, and objects

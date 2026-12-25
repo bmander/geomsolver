@@ -644,6 +644,10 @@ there), and a body traced in space resolves `p.x` against the points it declares
 the dimension (`program::traced::Lowering::dimension`); curves.md's "A number the body places"
 says what it becomes.  A trace in a plane compiles its dimensions over the formals and the geometry
 alone, so there the name is still E103 ("not something this curve can read").
+A number a call gives as a text over the curve's variables (`k: s / A^2`) is kept under the
+formal's name inside the instance (`Walk::keep_call`): bound, never the unknown an unbound formal is,
+and the same read as `c.k` by the caller's relations and definitions
+(`traced_rates::a_number_over_the_running_formal_is_handed_on`).
 
 **Every braced definition is a function of its arguments and of the frame its instance stands in**
 (§8.2, [0.162], [0.176], #461, #562, [plan](../parts-plan.md)).  There is one definition form:
@@ -1310,7 +1314,12 @@ before ports 0.9 s to 0.4 s.
   no name to write refused rather than taken as the whole body; `retext` and `adopt` hold, and the
   outline has one row, the body (`edits_over_a_given_body_are_made_or_refused_in_words`).  The
   library's case is `rust/examples/given/bought_block.sv`, its file beside it, held by
-  `every_example` and `the_librarys_case_drills_a_bought_block`.  `tests/given_bodies.rs` is the
+  `every_example` and `the_librarys_case_drills_a_bought_block`; the same block changed, its top
+  and its bore, is `altered_block.sv` (`the_librarys_case_alters_a_bought_block`).  **A given body is
+  changed by the piece of space that changes** (#993), said by the sides of the faces round it and
+  united or cut: a bore filled, widened or narrowed, a top raised or lowered, each to its closed form
+  (`a_given_body_is_changed_by_the_piece_that_changes`); a piece is every place on those sides, two
+  opposite holes alike (`a_piece_said_by_sides_is_every_place_on_them`).  `tests/given_bodies.rs` is the
   gate, the stage's own (`a_document_naming_a_file_exports_the_same_solid`) among it.
 - **`port` is retired** (issue #47, item 1).  Everything an instance makes is reached by its dotted
   name (`five.s[0].p1`).  The **computed point** is `p := point(x: xexpr, y: yexpr)`
@@ -1383,10 +1392,10 @@ before ports 0.9 s to 0.4 s.
   the solved pose in as the clause.  A component's points take the same clause; `gear.sv` /
   `gear_trace.sv` state theirs (else a flank's first step can reach the mirror branch).
 - **Presentation is a separate statement from what the drawing is** (`style.rs`, Solvent §13.2).
-  A declaration carries a **class** (`datum := line(o, q) class construction`) and a top-level
+  A declaration carries a **class** (`datum := line(o, q) class construction`) and a drawing's
   `style .NAME { dash: 7 4; width: 0.5; color: #888888 }` says what a class looks like.
   **No algorithm in the core consults a class**.  `construction` is a class, not a word:
-  `style .construction { dash: 7 4 }` is the one rule in `style::base()`, which a document may
+  `style .construction { dash: 7 4 }` is the one rule in `style::base()`, which a drawing may
   override.  **The core resolves and the front end strokes**: `paint.ts` reads `ent.style` (dash,
   width, colour) and knows what a class is nowhere; `app/edit.ts`'s toggle sets and clears the
   *name*.  A sheet's lengths are **screen pixels**, never world units.  An unmatched class is not
@@ -1394,9 +1403,11 @@ before ports 0.9 s to 0.4 s.
   whole base sheet under the whole document's, each in written order, so a document beats what
   ships whichever class it is written on.  A base rule states only what its class **adds**
   (`.reference` is the lighter ink only; a reference dimension is `class dimension reference`).
-  A value the sheet cannot read (`color:` with nothing after it) is **dropped**, as an unknown
-  property is.  `Sketch::style_epoch` is bumped by the one write path (`set_class`, `set_sheet`)
-  so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
+  A value the sheet cannot read (`color:` with nothing after it) is **refused** by the drawing's
+  parser, as an unknown property is.  A model's parser refuses `style`, `view`, `section` and
+  `dimensions` once each, stepping over the braces (`drawings_own`,
+  `style::a_drawings_statement_is_refused_in_a_model`).  `Sketch::style_epoch` is bumped by the
+  one write path (`set_class`, `set_sheet`) so a binding may cache against it.  JSON writes `"class"` and **reads `"construction": true`**
   and never writes it.
 
 - **A chain is a named traversal** (§6.6; issue #49, item 3). `profile := line -> … -> close`

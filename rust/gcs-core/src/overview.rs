@@ -91,11 +91,12 @@ pub(crate) struct Panes {
 }
 
 /// The rule the panes and axes are drawn by: off the drawing and the workspace (`WORKSPACE_MM`),
-/// or — an assembly shown on its parts (`Sketch::on_parts`, #679) with an object built — off the
-/// objects alone (`PART_DATUM`), what is hidden left out.
+/// or — an assembly shown on its parts (`Sketch::on_parts`, #679) — off the objects alone
+/// (`PART_DATUM`), what is hidden left out: those built, or while none is yet (#668, a host
+/// building them elsewhere) the drawing they are made from (`drawn_side`).
 pub(crate) fn panes(sk: &Sketch) -> Panes {
     if sk.on_parts {
-        if let Some(side) = objects_side(sk) {
+        if let Some(side) = objects_side(sk).or_else(|| drawn_side(sk)) {
             let span = side * PART_DATUM;
             return Panes { least: span, span, shown_only: true, reach: span / 2.0 };
         }
@@ -121,6 +122,18 @@ fn objects_side(sk: &Sketch) -> Option<f64> {
     let side = side_of(sk, &shown);
     *sk.caches.objects_side.borrow_mut() = Some((sk.get_x(), epochs, shown, side));
     side
+}
+
+/// How large the objects shown are taken for before one is built: the larger side of the box round
+/// the whole drawing, hidden or not, since it is what they are made from.  `None` with no object
+/// shown, or nothing drawn to say.
+fn drawn_side(sk: &Sketch) -> Option<f64> {
+    if shown_objects(sk).is_empty() || sk.points.is_empty() {
+        return None;
+    }
+    let (x0, y0, x1, y1) = sk.bbox();
+    let side = (x1 - x0).max(y1 - y0);
+    (side > 0.0).then_some(side)
 }
 
 /// The largest side of the box round each of `objects` that builds.

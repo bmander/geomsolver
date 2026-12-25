@@ -681,6 +681,13 @@ impl Way {
     }
 }
 
+/// One of an extrusion's two ends, as the language names it (`from:`, `to:`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    From,
+    To,
+}
+
 impl Sketch {
     /// Re-extrude a prism where it stands, `d` thick the `way` it runs — the preview an
     /// extrusion being sized shows before the source says it (#162 F2).  Evaluated solids are
@@ -693,6 +700,27 @@ impl Sketch {
                 *f = Extent::at(from);
                 *t = Extent::at(to);
                 Some(())
+            }
+            _ => None,
+        });
+        if set.is_some() {
+            self.shape_epoch = self.shape_epoch.wrapping_add(1);
+        }
+        set.is_some()
+    }
+
+    /// Move one end of a prism where it stands, `end` along its face's normal and the other end
+    /// kept — the preview of an extrusion whose ends are sized one at a time (#162 F6), as
+    /// `set_prism` is of one sized by its thickness.  False for a solid that is not a prism, and
+    /// for an end put on the other or past it, which the language refuses (`from:` the lesser).
+    pub fn set_prism_end(&mut self, i: usize, end: End, at: f64) -> bool {
+        let set = self.redefine(i, |d| match d {
+            SolidDef::Prism { from, to, .. } => {
+                let (moved, ordered) = match end {
+                    End::From => { let ok = at < to.value; (from, ok) }
+                    End::To => { let ok = from.value < at; (to, ok) }
+                };
+                (ordered && at.is_finite()).then(|| *moved = Extent::at(at))
             }
             _ => None,
         });

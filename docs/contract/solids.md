@@ -919,7 +919,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   `hub.body`, `part.joint[1].pad.near` for a copy's, [0.203], #760, [sets.md](sets.md)).
   A name whose face a boolean ate is a *fact the report carries*, never an error.
   E080 a face that is not a loop on one plane, E081 a revolution's axis, E082 a face a body no
-  longer has, E084 a section cut across its own view.
+  longer has.  A section cut across its own view is the drawing's to refuse (`drawing::render`).
 - **A solid is called by the name the language reads it by** (#904 A14, `Sketch::solid_name`):
   a block's copy by its index on the declaration it holds (`vocab::public_path`) — the `pin` copy
   1 of a `repeat` in an instance `box` makes is `box.pin[1]`, the `body` of an instance `planet`
@@ -1508,9 +1508,9 @@ placement carries inside the blank; CLI test readers zero the offset.
   pad inside the ring uncut, beyond it and drilled, a boss bored through, two lost hubs and two
   drilled copies, the remedy of a body bored first).
 
-- **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  `view(body) in
-  views.right` and `section(body, at: swing) in views.front` are *outputs*: no `Int` draw flag, no
-  `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
+- **A part carries no views; a sheet asks for them** (§6.11, `hidden.rs`).  A `.svd`'s
+  `view right(m.body)` and `section across(m.body) from front cut m.swing` are *outputs*: no
+  `Int` draw flag, no `when draw_side == 1 { … }`, no second copy of the geometry and no `project` to keep in step.
   Three draughtsman's rules.  **A corner is drawn and a tessellation seam is not** — a `smooth`
   seam is drawn only where it is a *silhouette*.  **What the material covers is dashed, not
   dropped** — the eye's ray is classified against the term and the piece carries `.hidden`.

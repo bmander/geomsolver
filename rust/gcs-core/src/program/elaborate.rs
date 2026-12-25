@@ -18,7 +18,6 @@ use crate::expr;
 use crate::flatten::{Directions, Expansion, Listed, Named};
 use crate::ir::{Operation as StmtKind, Statement};
 use crate::model::{entity_name, EntKind, EntRef, Sketch};
-use crate::style::Presented;
 use crate::syntax::{Program, StmtId};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -145,7 +144,7 @@ pub(super) fn elaborate_in(
         crate::ir::Operation::Measured(m) => !m.integrates(),
         _ => false,
     };
-    style_sheet(&mut cx, &body);
+    stray_units(&mut cx, &body);
     let skip = names(&mut cx, &body);
     // nothing stated of what `names` left unmade either (a round it refused, #948)
     let stating: Vec<&Statement> = body.iter().copied()
@@ -336,11 +335,8 @@ fn expand(
     expansion
 }
 
-/// The style sheet, before anything is built: it says nothing about what the drawing is, so it
-/// is collected once and never consulted again by anything here (spec §14) — and a `unit` the
-/// expansion carried out of a component or a block refused.
-fn style_sheet(cx: &mut Elab<'_>, body: &[&Statement]) {
-    let mut sheet = crate::style::Sheet::new();
+/// A `unit` the expansion carried out of a component or a block, refused.
+fn stray_units(cx: &mut Elab<'_>, body: &[&Statement]) {
     for st in body {
         // a `unit` inside a component or a block is expanded into the flat list and read by
         // nobody — phase 0 takes the root's alone, a component being reusable and a unit being
@@ -357,13 +353,7 @@ fn style_sheet(cx: &mut Elab<'_>, body: &[&Statement]) {
                 ));
             }
         }
-        if let StmtKind::Style(r) = &st.kind {
-            // a class stated twice cascades, later over earlier — the same rule that decides a
-            // conflicting property between two classes on one declaration
-            sheet.entry(r.name.text.clone()).or_default().over(&r.style);
-        }
     }
-    cx.sk.set_sheet(sheet);
 }
 
 /// **Phase 1b: names, in one pre-pass.**  Indices come from declaration order within a kind,

@@ -315,6 +315,7 @@ mod roll_through;
 mod rolled_on_seams;
 mod round_lowering;
 mod round_onto_round;
+mod rounds_on_swept;
 mod rounds;
 mod rounds_examples;
 mod row_scale;
@@ -432,6 +433,7 @@ mod witness;
 mod word_names;
 mod words_alone;
 mod workspace;
+mod written_back;
 
 /// Every `tests/*.rs` beside this file is declared above: with `autotests := false` a file
 /// nobody lists is a test nobody runs, silently.
