@@ -24,6 +24,8 @@ enum Tok {
     LParen,
     RParen,
     Comma,
+    /// `every b in S:`'s, which only a set of faces' condition reads (#993).
+    Colon,
     /// A comparison, which only a condition reads (`parse_condition_in`); in a number it stops
     /// the parse where it stands.
     Cmp(Cmp),
@@ -239,7 +241,7 @@ pub fn names_in(text: &str) -> Vec<NameAt> {
     out
 }
 
-fn tokenize(text: &str, units: Units) -> Result<Vec<(Tok, usize)>, String> {
+fn tokenize(text: &str, units: Units, colon: bool) -> Result<Vec<(Tok, usize)>, String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -307,6 +309,7 @@ fn tokenize(text: &str, units: Units) -> Result<Vec<(Tok, usize)>, String> {
             '(' => Tok::LParen,
             ')' => Tok::RParen,
             ',' => Tok::Comma,
+            ':' if colon => Tok::Colon,
             _ => return Err(format!("unexpected `{c}` at {}", at + 1)),
         };
         out.push((t, at));
@@ -321,6 +324,8 @@ struct Parser {
     depth: usize,
     /// Whether what a face is measured by is read (`OF_FACES`).
     faces: bool,
+    /// The text, where a condition over every face of a set keeps its own of it.
+    text: Vec<char>,
 }
 
 impl Parser {
@@ -396,11 +401,45 @@ impl Parser {
         }
         let r = if self.word("not") {
             Cond::Not(Box::new(self.negation()?))
+        } else if self.faces && matches!((self.peek(), self.toks.get(self.pos + 1)),
+                                         (Tok::Ident(w), Some((Tok::Ident(_), _))) if w == "every") {
+            self.every()?
         } else {
             self.comparison()?
         };
         self.leave();
         Ok(r)
+    }
+
+    /// `every b in S: COND`, the condition reading on as far as one goes: to the end of the text or
+    /// the `)` it stands in.
+    fn every(&mut self) -> Result<Cond, String> {
+        let from = self.toks[self.pos].1;
+        self.next();
+        let name = |p: &mut Parser, after: &str| match p.next() {
+            Tok::Ident(n) => Ok(n),
+            t => Err(format!("expected a name after `{after}`, not `{}`: a condition asked of \
+                              every face of a set is `every b in S.faces: …`", tok_text(&t))),
+        };
+        let bound = name(self, "every")?;
+        if bound.contains('.') {
+            return Err(format!("`every {bound}` names each face in turn, so it is one new name: \
+                                `every b in S.faces: …`"));
+        }
+        if !self.word("in") {
+            return Err(format!("expected `in` after `every {bound}` at {}: `every {bound} in S.faces: …`",
+                               self.here()));
+        }
+        let of = name(self, "in")?;
+        if *self.peek() != Tok::Colon {
+            return Err(format!("expected `:` after `every {bound} in {of}` at {}: what each is to \
+                                meet follows it", self.here()));
+        }
+        self.next();
+        let cond = Box::new(self.cond()?);
+        let to = self.toks[self.pos].1;
+        let text: String = self.text[from..to].iter().collect();
+        Ok(Cond::Every { name: bound, of, cond, text: text.trim_end().to_string() })
     }
 
     /// Two numbers and how they compare, or a condition in parentheses.  A `(` may open either —
@@ -694,20 +733,24 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
 }
 
 pub fn parse_in(text: &str, units: Units) -> Result<Parsed, String> {
-    whole(text, units, Parser::expr).map(|body| Parsed { body })
+    whole(text, units, false, Parser::expr).map(|body| Parsed { body })
 }
 
 /// The whole of a text read by one rule of the grammar, nothing left over.
 fn whole<T>(
     text: &str,
     units: Units,
+    faces: bool,
     rule: fn(&mut Parser) -> Result<T, String>,
 ) -> Result<T, String> {
     let most = if text.contains(super::AS) { super::MAX_WRITTEN } else { MAX_TEXT };
     if text.len() > most {
         return Err(format!("expression longer than {most} characters"));
     }
-    let mut p = Parser { toks: tokenize(text, units)?, pos: 0, depth: 0, faces: false };
+    let mut p = Parser {
+        toks: tokenize(text, units, faces)?, pos: 0, depth: 0, faces,
+        text: if faces { text.chars().collect() } else { Vec::new() },
+    };
     let body = rule(&mut p)?;
     if *p.peek() != Tok::End {
         return Err(format!("unexpected `{}` at {}", tok_text(p.peek()), p.here()));
@@ -719,13 +762,13 @@ fn whole<T>(
 /// document's units.  A number alone is no condition: `when n { … }` is refused, since what a
 /// number's truth would be is a convention the language does not keep.
 pub fn parse_condition_in(text: &str, units: Units) -> Result<Cond, String> {
-    whole(text, units, Parser::cond)
+    whole(text, units, false, Parser::cond)
 }
 
 /// `parse_condition_in` of a set of faces' condition, which may measure a face by its area too
-/// (`OF_FACES`, #993).
+/// (`OF_FACES`, #993), and ask of every face of another (`Cond::Every`).
 pub fn parse_face_condition_in(text: &str, units: Units) -> Result<Cond, String> {
-    whole(text, units, |p| { p.faces = true; p.cond() })
+    whole(text, units, true, Parser::cond)
 }
 
 fn tok_text(t: &Tok) -> String {
@@ -737,6 +780,7 @@ fn tok_text(t: &Tok) -> String {
         Tok::LParen => "(".to_string(),
         Tok::RParen => ")".to_string(),
         Tok::Comma => ",".to_string(),
+        Tok::Colon => ":".to_string(),
         Tok::Cmp(c) => c.text().to_string(),
         Tok::End => "end".to_string(),
     }
@@ -765,7 +809,7 @@ pub fn notation(text: &str) -> bool {
         return false;
     }
     let mm = Units::with_length("mm").expect("mm is a unit");
-    let Ok(toks) = tokenize(t, mm) else { return false };
+    let Ok(toks) = tokenize(t, mm, false) else { return false };
     // a sign in front changes nothing about whether the text is one number
     let v = match toks.as_slice() {
         [(Tok::Num(v, ..), _), (Tok::End, _)]
@@ -789,7 +833,7 @@ pub fn literal_in(text: &str, units: Units) -> Option<Literal<'_>> {
     if let Some(value) = literal(t) {
         return Some(Literal { value, unit: None });
     }
-    let toks = tokenize(t, units).ok()?;
+    let toks = tokenize(t, units, false).ok()?;
     let (value, dim) = match toks.as_slice() {
         [(Tok::Num(v, d, _), _), (Tok::End, _)]
         | [(Tok::Op('+'), _), (Tok::Num(v, d, _), _), (Tok::End, _)] => (*v, *d),
@@ -816,7 +860,7 @@ pub fn literal_in(text: &str, units: Units) -> Option<Literal<'_>> {
 /// asks before putting a degree sign after it.
 pub fn names_unit(text: &str) -> bool {
     let mm = Units::with_length("mm").expect("mm is a unit");
-    let Ok(toks) = tokenize(text.trim(), mm) else { return false };
+    let Ok(toks) = tokenize(text.trim(), mm, false) else { return false };
     match toks.as_slice() {
         [(Tok::Num(_, d, _), _), (Tok::End, _)]
         | [(Tok::Op('-' | '+'), _), (Tok::Num(_, d, _), _), (Tok::End, _)] => !d.is_scalar(),

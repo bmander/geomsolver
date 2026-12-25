@@ -93,8 +93,8 @@ function need(ok: boolean, what: string): boolean {
 
 /** The single incidence button: read the selection and pick the constraint that fits it. */
 function cCoincident(): void {
-  applyWord('coincident', 'two points, a point and a line, a point and a circle/arc/curve, or a '
-             + 'point, line or axis and a plane or axis');
+  applyWord('coincident', 'two points, a point and a line, two lines, a point and a circle/arc/curve, '
+             + 'or a point, line or axis and a plane or axis');
 }
 
 /** One of the three dimensions between two points, stated at what the sketch measures now.

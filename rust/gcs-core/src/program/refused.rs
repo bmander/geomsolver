@@ -79,8 +79,8 @@ impl<'a> Placing<'a> {
 /// document's statement that used it), so a round's piece refused deep in an export (`` `b.#…
 /// filled`: its exact construction disagrees with the field ``) is said at its round, and a
 /// chamfer read over a body that round left unbuilt is said there too (#948).  A solid is named
-/// by its key or as the document calls it (`Sketch::solid_name`): copies a name goes by alike (a
-/// block's within a block's copy) are made by one statement, so placed there; a name solids made
+/// by its key or as the document calls it (`Sketch::solid_name`): copies a name goes by alike (what
+/// one use of a word makes more than once) are made by one statement, so placed there; a name solids made
 /// apart go by (two rounds over one body each make a `filled[3]`) places none, so a refusal calls
 /// such a solid by its key (`Sketch::solid_said`).  `None` where the message names no solid, or
 /// none the document holds.

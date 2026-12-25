@@ -1,6 +1,6 @@
 unit mm
 use std
-use std.solids
+use std.solids (cut)
 in std.front {
 stockfp0 := point
 fix((0, 0)) stockfp0
@@ -22,4 +22,4 @@ radius(2mm) fc
 f := face(fc)
 tool := solid(std.solids.Prism(f, from: -1mm, to: 0))
 result := solid(stock)
-dimensions(result) in std.front
+tool cut result

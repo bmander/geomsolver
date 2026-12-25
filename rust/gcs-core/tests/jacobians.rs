@@ -230,6 +230,7 @@ fn all_constraints(seed: u32) -> Sketch {
         Constraint::new(CKind::SplineLength, vec![e(spwe), Arg::Num(30.0)]),
         Constraint::two_line(CKind::EqualLength, le1, le2),
         Constraint::new(CKind::PointOnLine, vec![e(pe), e(le1)]),
+        Constraint::two_line(CKind::LineOnLine, le1, le2),
         Constraint::point_on_circle(pe, ce1),
         Constraint::point_on_circle(pe, ae),
         Constraint::radius(ce1, 2.0),
@@ -352,6 +353,7 @@ fn all_constraints(seed: u32) -> Sketch {
         // distance along a plane's normal and its ordinates, and a line on a plane — each over a
         // free plane and a held one
         Constraint::new(CKind::PointOnLine3, vec![e(qe), e(me1)]),
+        Constraint::new(CKind::LineOnLine3, vec![e(me1), e(me2)]),
         Constraint::two_line(CKind::EqualLength3, me1, me2),
         Constraint::new(CKind::LineOnPlane, vec![e(me2), e(pce)]),
         Constraint::new(CKind::LineOnPlane, vec![e(me1), e(pae)]),
@@ -363,6 +365,8 @@ fn all_constraints(seed: u32) -> Sketch {
         Constraint::new(CKind::AxisUnit, vec![e(axis_b)]),
         Constraint::new(CKind::AxisFoot, vec![e(axis_a)]),
         Constraint::new(CKind::PointOnAxis, vec![e(qe), e(axis_a)]),
+        // how far a point stands from an axis's line (#904 B1)
+        Constraint::new(CKind::PointAxisDistance, vec![e(qe), e(axis_b), Arg::Num(2.0)]),
         Constraint::new(CKind::Angle3, vec![e(axis_a), e(me1), Arg::Num(0.9)]),
         Constraint::two_line(CKind::Perpendicular3, axis_a, axis_b),
         Constraint::two_line(CKind::Parallel3, axis_b, me2),
@@ -460,6 +464,7 @@ fn all_constraints(seed: u32) -> Sketch {
         },
         fx(CKind::Distance3, vec![e(pe), e(EntRef::point(lc))], "u3", 3.0),
         fx(CKind::PointLine3, vec![e(qe), e(me1)], "2 * v3 - 1", 2.0),
+        fx(CKind::PointAxisDistance, vec![e(qe), e(axis_a)], "2 * va - 1", 2.0),
         fx(CKind::LineLine3, vec![e(me1), e(me2)], "w3 / 2", 1.5),
         {
             let mut c = fx(CKind::LineLine3, vec![e(me2), e(me1)], "x3", 1.5);

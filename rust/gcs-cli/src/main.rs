@@ -1164,6 +1164,11 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 let judged = gcs_core::program::judge_measured(&sk, &e.map, c);
                 println!("  {}", gcs_core::report::measured_claim_text(sk.units, &judged));
             }
+            // and each over a set of faces (#993), which builds the solid they are of
+            for c in e.face_claims.iter().filter(|_| !opts.no_check) {
+                let judged = gcs_core::program::judge_faces(&sk, &e.map, c);
+                println!("  {}", gcs_core::report::face_claim_text(sk.units, &judged));
+            }
         }
         if let Some(d) = &d {
             println!("  {}", gcs_core::diagnose::summary(d));
@@ -1273,7 +1278,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let unanswered = rows.is_empty() && values.is_empty();
             let refused = refused_where(&sk, &e, q, unanswered);
             if unanswered && refused.is_empty() {
-                println!("  where {q}: the source names nothing there");
+                println!("  where {q}: {}", report::nothing_named(&e.map, q));
             }
             unmeasured |= !refused.is_empty();
             for why in refused {
@@ -1556,6 +1561,12 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let mut doc = doc_json(s, &[], Some(&r), d.as_ref().map(|d| (&sk, d)), &e, &unbuilt,
                                    positions.unwrap_or(Json::Null),
                                    components.unwrap_or(Json::Null), &opts.wanted);
+            // each claim over a set of faces (#993), where the drawing solved
+            if solved && !opts.no_check && !e.face_claims.is_empty() {
+                let judged: Vec<_> = e.face_claims.iter()
+                    .map(|c| gcs_core::program::judge_faces(&sk, &e.map, c)).collect();
+                doc.set("faceClaims", report::face_claims_json(sk.units, &judged));
+            }
             // each given body's faces, asked for by its name (#993 stage 3)
             let faces = faces_wanted(&sk, &e.map, &opts.wanted);
             if !faces.is_empty() {
@@ -1873,7 +1884,7 @@ fn values_wanted<'e>(e: &'e Elaborated, names: &[String])
 /// Whether `name` is `asked` or something under it: `cyl` reaches `cyl.pivot.x`, and `head`
 /// reaches `head.casting`.
 fn under(name: &str, asked: &str) -> bool {
-    name == asked || name.strip_prefix(asked).is_some_and(|r| r.starts_with(['.', '[']))
+    gcs_core::vocab::reaches(name, asked)
 }
 
 /// Whether solid `i` is `asked` or something under it (`under`), by its key or by the name the

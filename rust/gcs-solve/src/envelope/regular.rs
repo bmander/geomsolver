@@ -45,7 +45,7 @@
 
 use super::held::{self, dot, unit, vscale, vsub, Col, Layout};
 use crate::kernels::{Dual, Kernel, Num};
-use crate::model::{EntKind, Held, RegionShape, RegionTerm, SetKind, Sketch, SolidDef, Target,
+use crate::model::{EntKind, EntRef, Held, RegionShape, RegionTerm, SetKind, Sketch, SolidDef, Target,
                    TermNumber};
 use crate::vocab::Cmp;
 
@@ -227,7 +227,11 @@ fn from_surface<T: Num>(t: &Term, c: &[T], p: [T; 3], v: T) -> (T, [T; 3]) {
         }
         Shape::Cylinder => {
             let a = col3(c, t.at[0]);
-            let d = unit(vsub(col3(c, t.at[1]), a));
+            // about a line, by its other end; about an axis, by its direction
+            let d = unit(match t.at[2] >= 0 {
+                true => col3(c, t.at[2]),
+                false => vsub(col3(c, t.at[1]), a),
+            });
             let q = vsub(p, a);
             let r = vsub(q, vscale(d, dot(q, d)));
             (dot(r, r).sqrt() - v, unit(r))
@@ -444,7 +448,12 @@ impl Ask<'_> {
         let tool = |t: &&Term| t.side != Side::Member && t.shape != Shape::Round;
         let points = self.p.terms.iter().filter(tool).flat_map(|t| {
             // an axis's direction is no place
-            let places = if t.shape == Shape::Plane && t.at[2] < 0 { 1 } else { 3 };
+            let direction = match t.shape {
+                Shape::Plane => t.at[2] < 0,
+                Shape::Cylinder => t.at[2] >= 0,
+                _ => false,
+            };
+            let places = if direction { 1 } else { 3 };
             t.at[..places].iter().copied().filter(|&a| a >= 0)
         });
         2.0 * points.fold(1.0f64, |far, at| far.max(crate::space::distance(col3(c, at), apex)))
@@ -914,7 +923,7 @@ impl Parts {
         };
         let own = match shape.kind {
             SetKind::Cone => RegionShape::Cone { axis: shape.axis },
-            SetKind::Cylinder => RegionShape::Cylinder { line: shape.axis },
+            SetKind::Cylinder => RegionShape::Cylinder { about: EntRef::line(shape.axis as usize) },
             SetKind::Plane => {
                 return Err(format!("`{}` is a plane's envelope: a flank's regularity is read of a \
                                     cone's or a cylinder's", env.name))
@@ -1061,8 +1070,12 @@ impl Builder<'_> {
             RegionShape::Ball { center } => {
                 (Shape::Ball, [self.col(Col::Lift(center as usize)), -1, -1], 1.0)
             }
-            RegionShape::Cylinder { line } => {
-                let [a, b] = self.line(line)?;
+            RegionShape::Cylinder { about } if about.kind == EntKind::Axis => {
+                let x = self.sk.axes.get(about.i()).ok_or("no such axis")?;
+                (Shape::Cylinder, [self.col(Col::Three(x.a)), -1, self.col(Col::Three(x.d))], 1.0)
+            }
+            RegionShape::Cylinder { about } => {
+                let [a, b] = self.line(about.idx)?;
                 (Shape::Cylinder, [a, b, -1], 1.0)
             }
             RegionShape::Cone { axis } => {
