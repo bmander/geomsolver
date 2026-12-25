@@ -291,6 +291,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - Whether a surface's contact folds over a stretch of a motion can be
   proved: no fold, a contact past one, or undecided
   (`swept::envelope::unfolded::folds`).
+- How far a mesh stands from its solid is bounded by proof, beside the sag
+  measured, facet by facet (`facets::strays`, not yet on the public surface).
 - A point's foot on a spline curve beside a corner of it is on the arm it is
   nearest: it was read down one arm alone.
 - A meeting that turns a corner on a creased B-spline sheet, a plane cutting
