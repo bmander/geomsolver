@@ -74,8 +74,8 @@ the radius a guess.
 **Seeds** go in the trailing clause, whole or by member, keys in any order:
 `p := point hint((0, 0))`, `a := arc(center: c, start: s, end: e) hint(r: 5)`. An omitted
 coordinate is 0; an omitted radius is computed from the geometry, never 0. A point with no clause
-starts off the origin and apart from other unseeded points, and a solve writes the pose it reached
-back as its clause. A point its constraints place without a choice (a midpoint, where two lines
+starts off the origin and apart from other unseeded points (one held at a number's place on a traced
+curve starts there), and a solve writes the pose it reached back as its clause. A point its constraints place without a choice (a midpoint, where two lines
 cross) needs no seed at all.
 
 **A seed may read other seeds, never solved values**: `hint((k.center.x + k.r, pin.y))`. Naming a
@@ -89,8 +89,8 @@ place needs no arithmetic:
 - `hint(at: P, (3, 4))`, `P` a plane, is in `P`'s own coordinates (1.12).
 
 A place drawn in another view is read in space and projected into the seeded point's view. A point
-in space is seeded `hint((x, y, z))`. Seeds settle in statement order, so one reading a seed written
-below reads its provisional start. A geometry read is a length: write `pin.x - 10mm`, not
+in space is seeded `hint((x, y, z))`. A seed may read one written
+below it (0.278). A geometry read is a length: write `pin.x - 10mm`, not
 `pin.x - 10`. A value may **not** read geometry, since a seed must never change what a document
 says. An unbound numeric formal (1.8) reads as 0 in a hint.
 
@@ -633,7 +633,11 @@ ROUND  ::= round(r: E)  |  '(' NAME ':=' round(r: E) ')'
 **`->` states that two links share a boundary point; nothing else does.** Threading runs left to
 right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
 
-- `->` alone is a plain corner; `-> tangent` is a corner also tangent there (the regular at-form).
+- `->` alone is a plain corner; `-> tangent` is a corner the walk **runs on** through: it leaves one
+  link in the direction it enters the next (0.273), between a line and an arc or between two arcs,
+  whatever the hints say. A walk that doubles back there, a cusp, is written as a plain corner with
+  the tangency beside it, `k1 -> k2` and `k1 tangent(at: P) k2`, which holds either way (of two
+  arcs `k1 tangent(at: end) k2` says the same at the first one's end, 0.337).
 - The shared point may be named by either side (or both, agreeing) or by neither, and then the
   chain mints it: `(l1 := line) -> (l2 := line)` is two lines and three points.
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
@@ -646,8 +650,7 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
   chain may still say where: `(t := line(p3, k.start)) -> tangent k`.
 - `-> close` seals the loop back to the first link. Links may be anonymous:
   `line -> tangent arc -> tangent line` is a whole contour with no names, `arc -> tangent
-  arc(sense: cw)` turns one way and then the other (0.337: the hint says whether two arcs bend
-  apart or one runs inside the other), and an anonymous link
+  arc(sense: cw)` turns one way and then the other, and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
   (0.219).
 - With no `->`, a bare element keyword is a name (0.239): `p distance(r) axis` relates `p` to the
@@ -1925,8 +1928,7 @@ line, not an `axis` (a revolution's takes either, 1.14).
 plane `u × v`, up out × u, so `v` need not be square to `u`: it picks the plane and which side is
 up. `P.origin` (drawn in `P`, held at `(0, 0)`) lies on both axes, so where the axes stand the plane
 stands; `P.normal` is the axis along `u × v` through `P.origin`, read wherever an axis is (`l
-parallel P.normal`, `plane(u: P.normal, v: P.u)`) and adding no freedom — declare `P` before
-anything naming it; two held axes that do not meet are E067. A point drawn in a plane names it as
+parallel P.normal`, `plane(u: P.normal, v: P.u)`) and adding no freedom; two held axes that do not meet are E067. A point drawn in a plane names it as
 `p.plane` (`t perpendicular p.plane`); one standing in space has none (E040). A plane over a
 line stands on it, and over two lines sharing an end, at that end. **A slot left out mints a free
 axis**: `P := plane` is seven freedoms, `plane(u: std.x)` mints only `P.v`. A minted axis starts as the front's unless seeded,
@@ -3127,9 +3129,11 @@ A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.s
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
 drafted prism's straight side, which leans, where the prism stands to one side of its face's plane.
 A prism's side over a circle or an arc, `boundary(boss.rim.side)`, is the cylinder it is: a point
-stands on it, a plane touches it by the same two statements and a claim reads it (0.317). A
-**point** alone is put on its side over a spline, or on what a spline sweeps about an axis, as it is
-on a loft's wall: at a place on the curve the solve finds. A plane does not touch one of those yet.
+stands on it, a plane touches it by the same two statements and a claim reads it (0.317); drafted,
+it is a cone, and the same is read of it (0.356). On its side over a spline, or on what a spline
+sweeps about an axis, a point stands at a place on the curve the solve finds, and a plane touches it
+at a point said to be there, by the same two statements in either order (0.356). A claim is not read
+of one of those yet.
 
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
@@ -3167,9 +3171,10 @@ face. Mark a drill centre by a small circle.
 
 Refused (E040): a point in the bare face (write `boundary(….side)`), a curve stated in one that is
 not flat (claim it), a `Through` cutter's caps (its ends are known only once the drawing is solved),
-an edge with no name, the ends of a whole turn, a curved side drafted or one either side of its
-face's plane, a wall of a family run over a chain, a tangency to a family's wall, a side over a
-spline or what one sweeps about an axis, or a claim of one; and the faces of a motion's sweep. A
+an edge with no name, the ends of a whole turn, a side over a spline drafted or one either side of
+its
+face's plane, a wall of a family run over a chain, a tangency to a family's wall, or a claim of one,
+of a side over a spline or of what one sweeps about an axis; and the faces of a motion's sweep. A
 mirrored part's curved side is drawn on inside its component.
 
 #### Rounds and chamfers
@@ -3458,7 +3463,7 @@ scenario lift {
   deflection(tip, along: down) <= 0.5mm  // a bound
   safety(plate) == 2                     // a driving row: one scenario's may drive
 }
-scenario overload: lift {                // lift's supports and loads, then these
+scenario overload: lift {                // lift's supports and loads, then these; either first
   pressure plate.near 2MPa
   claim mode(plate, 1) >= 120Hz          // judged, never solved for
 }
@@ -3473,6 +3478,7 @@ scenario overload: lift {                // lift's supports and loads, then thes
 | `fixed std.front` | E040 — applied to a point, an edge, a face or a solid |
 | `claim deflection(tip) <= u` | E040 — `u` is an unknown; a scenario's numbers are stated |
 | `== v` in two scenarios | E106 — state the second a claim |
+| `scenario a: b` and `scenario b: a` | E041 — it extends itself: let one of them extend no other |
 | a scenario in a component | syntax — at the top of a document |
 
 #### Frames

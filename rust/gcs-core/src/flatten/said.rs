@@ -287,8 +287,10 @@ fn moved(lit: &SetLit, bind: &dyn Fn(&str) -> Option<Bound>,
 /// its own.  Its key is the reader's to give.
 pub(crate) fn family(lit: &SetLit) -> Option<(crate::syntax::FamilySpec, bool)> {
     use crate::syntax::Seg;
-    let [call, on] = lit.body.as_slice() else { return None };
-    let (StmtKind::Instance(inst), StmtKind::Relation(r)) = (&call.kind, &on.kind) else {
+    let [a, b] = lit.body.as_slice() else { return None };
+    // the call and what reads it, whichever is written first (P2)
+    let ((StmtKind::Instance(inst), StmtKind::Relation(r))
+        | (StmtKind::Relation(r), StmtKind::Instance(inst))) = (&a.kind, &b.kind) else {
         return None;
     };
     let w = r.form.written()?;

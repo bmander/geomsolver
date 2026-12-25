@@ -161,7 +161,7 @@ pub(super) fn bends(sk: &Sketch, steps: &[usize], scattered: &BTreeSet<usize>,
     let mut touching: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
     for c in &sk.constraints {
         if c.claim || !matches!(c.kind, CKind::TangentArcLine | CKind::TangentLineCircleAt
-            | CKind::TangentLineCircle | CKind::TangentCircleAt) {
+            | CKind::TangentLineCircle | CKind::TangentCircleAt | CKind::RunsOn) {
             continue;
         }
         let of = |kind: EntKind| c.args.iter().find_map(|a| match a {
@@ -232,6 +232,11 @@ fn run_of(sk: &Sketch, steps: &[usize], start: usize, end: usize) -> Option<Alon
 }
 
 impl Bend {
+    /// The point the walk reaches it at.
+    pub(super) fn start(&self) -> usize {
+        self.start
+    }
+
     /// The end, the centre and the radius put where the walk so far has them.
     pub(super) fn place(&self, sk: &mut Sketch, seeds: &Seeds<'_>, scattered: &BTreeSet<usize>) {
         let (far, s) = (sk.point_xy(sk.lines[self.from].p1 as usize), sk.point_xy(self.start));
