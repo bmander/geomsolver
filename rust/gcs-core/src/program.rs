@@ -30,6 +30,7 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+mod laid;
 mod mated;
 mod beams;
 mod bends;
@@ -316,6 +317,10 @@ pub fn elaborate_with(p: &Program, incremental: Option<std::rc::Rc<crate::solid:
                         renamed = 0;
                         continue;
                     }
+                }
+                // and a curve laid on a face it is held to already states nothing more (#1394)
+                if e.ok() {
+                    laid::settle(&mut e);
                 }
                 // a part is held to being a function of what it is given (#461), judged on a
                 // document that elaborated: over one that did not, its rows are not all there

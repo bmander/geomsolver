@@ -189,6 +189,7 @@ fn ledger(sk: &Sketch) {
         rides: _,
         solid_claims: _,
         solid_bearings: _,
+        on_faces: _,
         plane_names: _,
         spline_traced: _,
         walked_back: _,               // `arcs`, in a plane; a gap for one in space

@@ -328,6 +328,12 @@ pub(super) fn follow(sk: &Sketch, mut e: EntRef, path: &[Seg]) -> Result<EntRef,
                 None => return Err("a plane's normal is not built yet".to_string()),
             }
         }
+        // a spline's control point, which only the flattener names (#1394)
+        if let (EntKind::Spline, Some(n)) = (e.kind, crate::flatten::control_of(&f.text)) {
+            let point = sk.splines.get(e.i()).and_then(|s| s.ctrl.get(n));
+            e = EntRef::point(*point.ok_or("a spline has no such control point")? as usize);
+            continue;
+        }
         // the plane a point is drawn in (#463)
         if e.kind == EntKind::Point && f.text == PLANE {
             e = EntRef::frame(drawn_in(sk, e.i())?);

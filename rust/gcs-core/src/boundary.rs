@@ -641,6 +641,7 @@ pub(crate) fn reduced(sk: &Sketch, kept: &BTreeSet<u32>, fixed: impl Fn(u32, boo
     let mut out = sk.clone();
     out.keep_rows(|c| kept.contains(&c.id));
     out.solid_claims.clear();
+    out.on_faces.clear();
     for (i, p) in out.params.iter_mut().enumerate() {
         p.fixed = fixed(i as u32, p.fixed);
     }

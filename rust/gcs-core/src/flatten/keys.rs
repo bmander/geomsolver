@@ -28,6 +28,16 @@ pub(super) const GROW: &str = "#grow";
 /// The signed distance a reach's point stands from its foot, given to the application.
 pub(super) const REACH: &str = "#reach";
 
+/// The `n`th control point of a spline, a field no source can write (`control_of`).
+pub(crate) fn control(n: usize) -> String {
+    format!("#ctrl{n}")
+}
+
+/// Which control point a field `control` names is.
+pub(crate) fn control_of(field: &str) -> Option<usize> {
+    field.strip_prefix("#ctrl")?.parse().ok()
+}
+
 /// The plane a face's edges are drawn in, after the face's name: `f0#plane`.
 pub(super) const PLANE: &str = "#plane";
 

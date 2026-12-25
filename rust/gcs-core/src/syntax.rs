@@ -196,6 +196,10 @@ pub struct Worded {
     /// The sets the relation was applied through, outermost first, each as its use wrote it
     /// (#212): `region`, then `tip` for a bound `p inside tip` states in `region`'s body.
     pub through: Vec<String>,
+    /// Which of the relations laying a curve in the set it is, where its operand is a curve said
+    /// to lie there whole (#1394, `score in plate.body.far`): each reads a point of the curve or
+    /// its plane, where any other use of a set puts the point it names there.
+    pub laid: Option<u32>,
     /// The word as the statement wrote it, where a fault in what it expanded to is said.
     pub span: Span,
 }

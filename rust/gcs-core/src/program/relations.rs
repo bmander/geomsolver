@@ -958,7 +958,7 @@ fn set_words(
     };
     if let (Some(w), Some(found)) = (r.word.as_ref().filter(point_word), word) {
         if let (Some(&op), Some((_, set))) = (found.ops.first(), w.sets.first()) {
-            if op.kind != EntKind::Point {
+            if op.kind != EntKind::Point && w.laid.is_none() {
                 let at = w.span;
                 let m = format!("`{set}` is a set of points, and `{}` puts a point on it, not {}",
                     w.word, op.kind.a());
@@ -1306,6 +1306,23 @@ fn inferred(
         return None;
     }
     if let Err(message) = seed_omitted_named(sk, ckind, args, |i| left_out[i], &name) {
+        // a curve laid on a face it is drawn in the plane of, or a plane beside: nothing to state,
+        // or nothing that can be (#1394)
+        let laid = match &st.kind {
+            crate::ir::Operation::Relation(r) => r.word.as_ref().filter(|w| w.laid.is_some()),
+            _ => None,
+        };
+        if let (Some(w), Some(off)) = (laid, crate::constraints::drawn_off(sk, ckind, args)) {
+            if off.abs() > 1e-9 {
+                let (curve, face) = (crate::syntax::ref_text(&w.ops[0]), &w.sets[0].1);
+                let view = sk.plane_of(args[0].ent().i()).map_or_else(String::new, |v| sk.plane_name(v));
+                let off = crate::expr::reading(crate::constraints::SpecKind::Length, off.abs());
+                say_once(&mut cx.diags, w.span, st.id, format!(
+                    "`{curve}` is drawn in {view}, and `{face}` lies {off} {} off it: draw it in a \
+                     view on that face, or in one free to move there", sk.units.name()));
+            }
+            return None;
+        }
         cx.diags.push(Diag::on(Code::E061, st, message));
         return None;
     }

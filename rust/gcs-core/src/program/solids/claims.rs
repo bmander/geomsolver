@@ -77,6 +77,9 @@ fn solid_claim(
         }
         return;
     };
+    if on_face(sk, res, st, r, over, map, diags) {
+        return;
+    }
     let Some(word) = crate::constraints::solid_word(&w.word.text) else {
         if let Some(over) = over {
             unswept(st, &format!("`{}`", w.spelled()), over, diags);
@@ -219,6 +222,43 @@ fn solid_claim(
     sk.solid_claims.push(crate::model::SolidClaim::new(requirement, ends[0], ends[1],
         over.cloned(), st.id.0));
     map.record(st, Made::Gauge);
+}
+
+/// **A curve said to lie on a face** (#1394): `score in plate.body.far`, stated or claimed, put
+/// on the drawing's list of them (`Sketch::on_faces`) for the diagnosis to read off the exact
+/// face — whether `st` is one.  What it lays in the face's plane, where it is stated, are rows of
+/// their own (`flatten::faces`).
+fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
+           over: Option<&crate::model::Sweep>, map: &mut SourceMap, diags: &mut Vec<Diag>) -> bool {
+    use crate::model::{EntKind, OnFace};
+    // inside a `claim over` neither spelling has been read before here (`flatten::faces` reads a
+    // statement's own), and both are refused as one
+    let Some(w) = r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Every
+        || over.is_some() && w.lowered == crate::syntax::Lowered::Set) else { return false };
+    let [score, on] = &w.ops[..] else { return false };
+    let Some(curve) = res.entity(sk, score).filter(|e| {
+        matches!(e.kind, EntKind::Line | EntKind::Arc | EntKind::Circle | EntKind::Spline)
+    }) else { return false };
+    let face = match res.operand(sk, on) {
+        Ok(f) => f.faces().filter(|f| !f.path.is_empty()),
+        Err(_) => None,
+    };
+    let Some(face) = face else {
+        if w.lowered != crate::syntax::Lowered::Every {
+            return false;
+        }
+        diags.push(Diag::within(Code::E040, on.span, st.id, format!("a curve lies on a face of a \
+            solid, `{}.far`, and `{0}` is none", crate::syntax::ref_text(on))));
+        return true;
+    };
+    if let Some(over) = over {
+        unswept(st, "a curve on a face", over, diags);
+        return true;
+    }
+    let name = map.name_of(curve).cloned().unwrap_or_else(|| crate::model::entity_name(curve));
+    sk.on_faces.push(OnFace { curve, name, face, claim: r.claim, stmt: st.id.0 });
+    map.record(st, Made::Gauge);
+    true
 }
 
 /// The interval a swept claim runs over: a free variable of the drawing, a declared parameter or

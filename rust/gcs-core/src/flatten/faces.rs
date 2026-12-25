@@ -43,7 +43,7 @@ use super::apply::local;
 use crate::model::EntKind;
 use crate::program::public_path;
 use crate::constraints::Fixity::Infix;
-use crate::syntax::{Arg, Chained, DeclName, Member, OpArg, Relation, SetLit, Sweep};
+use crate::syntax::{Arg, Chained, DeclName, Lowered, Member, OpArg, Relation, SetLit, Sweep, Worded};
 
 /// The plane a face of a solid is drawn in, by the hidden name its carriers read it under — see
 /// `Expansion::face_planes`.
@@ -93,6 +93,9 @@ struct Table {
     rounds: BTreeSet<String>,
     /// Each body's operands, by absolute name: its stock and what is united, cut or bound.
     operands: BTreeMap<String, Vec<String>>,
+    /// What is drawn that can lie on a face (#1394), by absolute name: its kind, and how many
+    /// control points a spline has.
+    drawn: BTreeMap<String, (EntKind, usize)>,
 }
 
 impl Walk<'_> {
@@ -138,6 +141,10 @@ impl Walk<'_> {
             let surface = |l: &String| Member::of(l) == Some(Member::Surface);
             let face = rest.split_last().filter(|(l, f)| surface(l) && !f.is_empty())
                 .map(|(_, f)| f);
+            // a curve in the face itself (#1394): the relation, or its claim
+            if face.is_none() && self.curve_on_face(&table, &alias, (i, k), span, &abs, &rest) {
+                continue;
+            }
             let Some(face) = face else {
                 let said = format!("{}.{}", public_path(&abs), rest.join("."));
                 let m = if rest.len() == 1 && surface(&rest[0]) {
@@ -191,6 +198,135 @@ impl Walk<'_> {
         }
     }
 
+    /// **A curve in a face** (§6.9 [0.272], #1394): `score in plate.body.far`, statement `i`'s
+    /// operand `k` the face `{abs}.{rest}` itself and its other a line, an arc, a circle or a
+    /// spline — whether it is one, so nothing more is to be read of it here.
+    ///
+    /// Claimed, `claim every q in score: q in F` or `claim score in F`, it is a claim read off
+    /// the exact face (`model::OnFace`), and nothing is made of it.  Stated, it is that as well,
+    /// and lays the curve in the plane the face lies on: a line by its ends, a spline by its
+    /// control points, and a circle or an arc by its centre and the plane it is drawn in, each an
+    /// ordinary use of `boundary(F.side)` made here beside it, described as the statement was
+    /// written.
+    fn curve_on_face(&mut self, t: &Table, alias: &BTreeMap<String, String>, (i, k): (usize, usize),
+                     span: Span, abs: &str, rest: &[String]) -> bool {
+        let (st, path, sc) = {
+            let (st, path, sc) = &self.out[i];
+            (st.clone(), path.clone(), sc.clone())
+        };
+        let StmtKind::Relation(r) = &st.kind else { return false };
+        let Some(w) = r.form.written().filter(|w| {
+            w.word.text == "inside" && w.ops.len() == 2 && k == 1 && w.args.is_empty()
+                && matches!(w.lowered, Lowered::Set | Lowered::Every)
+        }) else { return false };
+        if rest.len() == 1 && Member::of(&rest[0]) == Some(Member::Surface) {
+            return false;
+        }
+        let Some((curve, past)) = self.look(alias).raw(&w.ops[0], &sc) else { return false };
+        let Some(&(kind, ctrl)) = t.drawn.get(&curve).filter(|_| past.is_empty()) else {
+            return false;
+        };
+        let said = format!("{}.{}", public_path(abs), rest.join("."));
+        let mut refuse = |m: String| {
+            self.once(Code::E040, span, m);
+            self.checks.refused.push(span);
+            true
+        };
+        if !matches!(kind, EntKind::Line | EntKind::Circle | EntKind::Arc | EntKind::Spline) {
+            return refuse(format!("`{}` is {}, which is not yet read on a face: a line, an arc, a \
+                circle or a spline is", public_path(&curve), kind.a()));
+        }
+        let (at, score) = (w.word.span, w.ops[0].clone());
+        let claim = r.claim;
+        if !claim {
+            // the plane it is laid in, or why the face has none to lay it in
+            let checked = format!("; where it lies is checked by `claim every q in {}: q in {said}`",
+                                  ref_text(&score));
+            let key = format!("{abs}.{}{}", rest.join("."), Member::Surface.key());
+            if !self.sets.made.contains_key(&key) {
+                match self.carrier(t, alias, abs, rest, span) {
+                    Ok(Carrier::Set(site)) => {
+                        self.names.insert(key.clone());
+                        self.sets.made.insert(key.clone(), site);
+                    }
+                    Ok(Carrier::Station(_)) => {}
+                    Err(m) => {
+                        self.once(Code::E040, span, format!("{m}{checked}"));
+                        self.checks.refused.push(span);
+                        return true;
+                    }
+                }
+            }
+            if !self.sets.made.get(&key).is_some_and(|_| self.flat(t, abs, rest)) {
+                self.once(Code::E040, span, format!("`{said}` is not a flat face, and a curve is \
+                    stated to lie on a flat one alone yet{checked}"));
+                self.checks.refused.push(span);
+                return true;
+            }
+            let worded = Worded {
+                word: "in".to_string(),
+                ops: vec![score.clone()],
+                args: String::new(),
+                sets: vec![(1, said.clone())],
+                through: Vec::new(),
+                laid: Some(0),
+                span: at,
+            };
+            let mut surface = w.ops[1].clone();
+            surface_of(&mut surface, "");
+            let on = |p: Ref| relation("coincident", vec![p, surface.clone()], Vec::new(), at);
+            let rows = match kind {
+                EntKind::Line => vec![on(field(&score, "p1", at)), on(field(&score, "p2", at))],
+                EntKind::Spline => (0..ctrl).map(|n| {
+                    on(field(&score, &keys::control(n), at))
+                }).collect(),
+                _ => {
+                    let center = field(&score, "center", at);
+                    let about = OpArg::Named(Name { text: "at".into(), span: at },
+                                             Arg::Ref(center.clone()));
+                    let plane = field(&center, "plane", at);
+                    vec![on(center), relation("tangent", vec![plane, surface.clone()], vec![about], at)]
+                }
+            };
+            for (n, mut row) in rows.into_iter().enumerate() {
+                // each a use of the face's surface as the notation of sets says one
+                if let Some(w) = row.form.written_mut() {
+                    w.lowered = Lowered::Set;
+                }
+                // (and an application of its own)
+                row.word = Some(Worded { laid: Some(n as u32), ..worded.clone() });
+                row.class = r.class.clone();
+                row.within = r.within.clone();
+                let made = Stmt { kind: StmtKind::Relation(row), ..st.clone() };
+                self.out.push((made, path.clone(), sc.clone()));
+            }
+        }
+        // and the statement itself is read once the solids are made (`program::solids::claims`)
+        if let StmtKind::Relation(r) = &mut self.out[i].0.kind {
+            if let Some(w) = r.form.written_mut() {
+                w.lowered = Lowered::Every;
+            }
+        }
+        true
+    }
+
+    /// Whether the face `{abs}.{rest}` a carrier was found for is flat: a prism's cap or side, a
+    /// family's cap — and not what a revolution's edge sweeps, or a family's.
+    fn flat(&self, t: &Table, abs: &str, rest: &[String]) -> bool {
+        let mut solid = abs.to_string();
+        let mut steps = &rest[..rest.len() - 1];
+        while !t.solids.contains_key(&solid) {
+            let next = t.operands.get(&solid).into_iter().flatten().find_map(|o| {
+                let step = crate::solid::step_between(&public_path(&solid), &public_path(o));
+                crate::solid::route_past(&step, steps).map(|r| (o.clone(), r))
+            });
+            let Some((next, r)) = next else { return false };
+            (solid, steps) = (next, r);
+        }
+        t.solids.get(&solid).is_some_and(|(d, ..)| matches!(d.sweep,
+            Some(Sweep::Depth { .. } | Sweep::Prism { .. } | Sweep::Family(_))))
+    }
+
     fn table(&self, alias: &BTreeMap<String, String>) -> Table {
         let mut t = Table {
             solids: BTreeMap::new(),
@@ -198,6 +334,7 @@ impl Walk<'_> {
             lines: BTreeSet::new(),
             rounds: BTreeSet::new(),
             operands: BTreeMap::new(),
+            drawn: BTreeMap::new(),
         };
         let abs = |r: &Ref, sc: &Scope| {
             self.look(alias).raw(r, sc)
@@ -208,6 +345,10 @@ impl Walk<'_> {
             match &st.kind {
                 StmtKind::Decl(d) => {
                     let key = d.name.key().text.clone();
+                    if !matches!(d.kind, EntKind::Solid | EntKind::Point | EntKind::Frame) {
+                        let ctrl = d.children.first().map_or(0, Vec::len);
+                        t.drawn.insert(key.clone(), (d.kind, ctrl));
+                    }
                     match d.kind {
                         EntKind::Solid => {
                             if matches!(d.sweep, Some(Sweep::Body)) {
@@ -344,7 +485,7 @@ impl Walk<'_> {
                     _ => (from, to),
                 };
                 let d = if face == "near" { hi } else { lo };
-                if crate::expr::literal(&d) == Some(0.0) {
+                if crate::program::written_zero(&d, self.units) {
                     vec![relation("coincident", vec![p, plane], Vec::new(), at)]
                 } else {
                     let along = OpArg::Named(Name { text: "along".into(), span: at },

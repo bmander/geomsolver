@@ -42,7 +42,7 @@ crate::record!(SetDecl { name, lit });
 crate::record!(Along { point, toward, key, made });
 crate::choice!(AlongBy { Line(a0), Chart(a0) });
 crate::record!(WordDef { word, fixity, operands, types, params, body, span, module });
-crate::record!(Worded { word, ops, args, sets, through, span });
+crate::record!(Worded { word, ops, args, sets, through, laid, span });
 crate::record!(Formal { name, ty, span, interface, within, default, frame });
 crate::record!(Interface { name, members, span, module });
 crate::choice!(Ty { Int, Scalar, Length, Angle, Quantity(a0), Side, Group, Set, Path, Ent(a0) });
