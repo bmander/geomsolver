@@ -322,7 +322,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   stationary point of the row, which the raw form left only by shrinking a line, so which way they
   turn is the other rows'.  A line of no length still has no direction (its floored unit is nil,
   so every such row holds there), so the lines a row reads by direction are named
-  (`Constraint::direction_lines`, #496: the three tangencies' line, both of `Parallel`'s and an
+  (`Constraint::direction_lines`, #496: the three tangencies' line and a
+  chain's joint's, `RunsOn` and `RunsOn3`, both of `Parallel`'s and an
   unsensed `Perpendicular`'s, a spline's or a curve's tangent line, a rate's line, a `Level`'s
   along a line, a `PointOnLine`'s, a `Symmetric`'s mirror, and in space both of `Perpendicular3`'s
   and an unsensed `Parallel3`'s (a sensed one reads a nil line at a half turn, #535),
@@ -566,7 +567,11 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   starts with its points scattered about what the blocks before it placed, at their size, and its
   axes turned (a fixed `rng::Rng` stream per start) — each a DogLeg, else followed along the
   Newton homotopy `r(z) = (1 − t) r(start)` (`follow_block`, `HOMOTOPY_STEPS`); a drawing stating
-  no bound and no orientation has no root to search for. **A start that came to no root is not
+  no bound and no orientation has no root to search for. A block that comes to no root and holds a
+  chain's joint (`RunsOn`, `RunsOn3`, `TangentArcsAt`) is searched for all the same, the joint having
+  one root (#373): a line tangent to two arcs, started on the side the walk turns back on, shortens
+  to a point between them and stops there (`tests/runs_on.rs`, the loft's section drawn on a plane
+  the same solve turns). **A start that came to no root is not
   tried again** (`System::rootless`): a steered solve searches a block once for each place it stands
   a point, from the same scattered starts, and `start_key` is everything such a try depends on, to
   the bit; a block with a row that keeps something between readings (`System::plain`) is tried

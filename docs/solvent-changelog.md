@@ -123,8 +123,9 @@ refused at that marker with what to write. The three spellings said one thing.
 tangent arc(sense: cw) -> tangent line(c, d)`. Between two arcs the word is the tangency at the
 point they share, what `a tangent(at: p) b` has said since 0.224 — their centres and the corner on
 one line — in a chain, between names (`a -> tangent b`) and half and half, where it was refused.
-One arc may turn inside the other or beside it: both are roots, and the hint picks. `a tangent(at:
-end) b` says the same at the first arc's own end (#952).
+The walk runs on through it (0.273): `sense:` says whether one arc turns inside the other or beside
+it. `a tangent(at: end) b`, at the first arc's own end and with no `->`, holds either way, and the
+hint picks (#952).
 
 **[0.336] What is made in a moving frame's block is read as that frame sees it.** `in blank { cut :=
 envelope(tool over t in (a, b), under: cutter) }` is what `seen_from: blank` gives: an envelope, a
@@ -614,6 +615,21 @@ otherwise free to turn, carrying no moment. Geometry pressing it between its end
 0.274 an integrand read the point and the tangent alone, a third name was E001, and `tangent(at: a)`
 at a free curve's own end was refused for want of a contact. A canonical name the integral did not
 bind (`p.y` in `integral(p.y over q)`) is E101; it was read as the point.
+
+**[0.273] A chain's `-> tangent` runs on** (#373). `a -> tangent b` says the walk leaves `a` in the
+direction it enters `b`.  A line and an arc are tangent at a cusp too, where the walk doubles back,
+and through 0.272 the hints chose which: with none, seven shipped examples solved doubled back.
+Two arcs are joined so too, turning on or turning back.
+
+In a plane and in space alike the joint is one relation with one solution, so no hint is needed to
+choose it.  The turbine blade's section is written as one chain of five arcs by it, and the square
+lofted to a circle with no hint.
+
+A document whose joint doubles back changes: it is solved the other way, or, where nothing lets it
+be, refused as unsolved, the joint named. A side shorter than the two fillets at its ends had a
+figure through 0.272, its line running backwards between them; it is met now by rounds that loop,
+each through 270°, where the drawing leaves them free to. Write a corner that may double back
+`a -> b`, with `a tangent(at: P) b` beside it, which holds either way.
 
 **[0.272] `private` hides a name, never an argument** (#1392). A private instance inside a component
 reads what it is given however that is written: a list, a record or a group in place
