@@ -336,7 +336,10 @@ keeps the order of its ways.
 ρ)`, and within that, and `TANGENT`, no angle at the edge orders two. Where a third surface crosses
 a ball and the cylinder it touches a hair from their circle, the two crossings are one edge, on the
 one and 2e-7 off the other, and the two left it 6e-6 apart in the wrong order (#931: moves 141, 143
-and 153 of a nine-pass raster cut one after another).
+and 153 of a nine-pass raster cut one after another). Only where a touch beside the edge
+accounts for `off`, the two normals leaning `√(2 off / ρ)` from one another there: two walls running
+side by side a merging's reach apart touch nowhere near, and are ordered by their ways (#976's
+grazed corners, two arcs 1e-6 off and 8e-7 of a radian apart).
 
 **Where an exact surface stands a step in is where it crosses the circle of that radius about the
 edge**, in the plane across it (`complex::standing`), not where a step in its own parameters ends:

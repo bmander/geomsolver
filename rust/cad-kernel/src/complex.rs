@@ -98,8 +98,16 @@ fn tie_between(a: Option<f64>,b: Option<f64>,tol: Tol) -> f64 {
 /// is turned `√(2 off / ρ)` from its own. Beside the circle a ball touches a cylinder of its radius in,
 /// a third surface crosses both within the tolerance, the two crossings are one edge, on the one and
 /// 2e-7 off the other, and the two ways leave it 6e-6 apart in either order. No more than `TANGENT`.
-fn off_edge(a: Option<f64>,b: Option<f64>,off: f64) -> f64 {
-    match (a,b) { (Some(a),Some(b)) => (2.*off/a.min(b)).sqrt().min(TANGENT),_ => 0. }
+///
+/// **Only where a touch beside the edge accounts for `off`**: two surfaces `s` from where they touch
+/// stand `s² / 2ρ` apart, their normals `s / ρ`, so `lean`, the sine between their normals at the
+/// edge, is `√(2 off / ρ)` too. Two walls running side by side a merging's reach apart, 1e-6 off and
+/// 8e-7 apart, touch nowhere near, and their ways order them.
+fn off_edge(a: Option<f64>,b: Option<f64>,off: f64,lean: f64) -> f64 {
+    let (Some(a),Some(b)) = (a,b) else { return 0. };
+    let r = a.min(b);
+    if off > r*lean*lean { return 0. }
+    (2.*off/r).sqrt().min(TANGENT)
 }
 
 /// **The way an exact surface `s` stands at a step `h` round `c`** (#931): where it crosses the circle
@@ -364,7 +372,7 @@ impl Complex {
                 let off = |x: &(f64,f64,usize,V,V,[f64;2])| norm(sub(b[uses[e][x.2].face].surface.point(x.5),m));
                 let (rx,ry) = (radii[x.2],radii[y.2]);
                 let off = off(x).max(off(y));
-                g <= tie_between(rx,ry,tol).max(off_edge(rx,ry,off)) || turned_back(g,wrapped(y.1-x.1),step,tol)
+                g <= tie_between(rx,ry,tol).max(off_edge(rx,ry,off,norm(cross(x.4,y.4)))) || turned_back(g,wrapped(y.1-x.1),step,tol)
                     || rx.is_some() && ry.is_some() && g*tol.clear() <= off && crossed_beside(b,&uses,e,[uses[e][x.2].face,uses[e][y.2].face])
             };
             let Some(s) = (0..k).find(|&i| !tied(&round[i],&round[(i+1)%k])) else {
