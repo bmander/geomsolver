@@ -86,13 +86,15 @@ corner := point
     );
     let name = |x| e.map.name_of(x).cloned();
     let texts: Vec<String> =
-        e.sketch.user_constraints().iter().map(|c| io::describe_with(c, &name)).collect();
+        e.sketch.user_constraints().iter()
+            .map(|c| io::describe_with(c, e.map.word_of(c.id), &name)).collect();
     assert_eq!(texts, ["horizontal base", "corner distance(60) along"]);
     // a named line with an anonymous child: the line by its name, and without a namer the
     // sketch's own label
     let e = read("use std\nin std.front {\np := point hint((0, 0))\nl := line(p, hint((10, 0)))\nhorizontal l\n}\n");
     let name = |x| e.map.name_of(x).cloned();
-    assert_eq!(io::describe_with(&e.sketch.user_constraints()[0], &name), "horizontal l");
+    let c = e.sketch.user_constraints()[0];
+    assert_eq!(io::describe_with(c, e.map.word_of(c.id), &name), "horizontal l");
     // without a namer, the sketch's own labels
     assert_eq!(io::describe(&e.sketch.user_constraints()[0]), "horizontal L0");
 }

@@ -316,7 +316,7 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
                     crate::flatten::frame_datum(k).map(|(_, d)| (x, format!("std.{d}")))
                 })
                 .collect()).get(&x).cloned());
-        let text = |c: &Constraint| crate::io::describe_with(c, &named);
+        let text = |c: &Constraint| crate::io::describe_with(c, map.word_of(c.id), &named);
         let past = |verb: &str, text: &str, beside: &str| format!(
             "`{word}` {verb} `{text}` past what its own unknowns take (in `{instance}`){beside}: a \
              definition's rows determine what it makes, and one more says something of what it \
@@ -479,7 +479,9 @@ fn read_parts(e: &Elaborated, sk: &Sketch, d: &Diagnosis, settled: bool) -> Read
     out.definitions = read.iter().map(|r| r.inst.comp).collect::<BTreeSet<_>>().len();
     let name_of = |r: EntRef| e.map.said(r);
     let text = |id: u32| {
-        sk.constraint(id).map(|c| format!("`{}`", crate::io::describe_with(c, &name_of)))
+        sk.constraint(id).map(|c| {
+            format!("`{}`", crate::io::describe_with(c, e.map.word_of(id), &name_of))
+        })
     };
     let label = |r: &Read| format!("part `{}` (`{}`)",
         crate::vocab::public_path(r.inst.prefix.trim_end_matches('.')),
