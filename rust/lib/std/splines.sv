@@ -11,7 +11,7 @@ use std.rounds (round)
 use std.motion (spins, slides)
 use std.ports
 use std.ports (seats_in, grooves)
-use std.place (right_of, above)
+use std.place (right_of, above, seats)
 
 // A form of spline, as its basic rack's figure gives it: the pressure angle `alpha`; how far from
 // the reference line the shaft's teeth reach out, `ha`, and its spaces in, `hf`, the hub's as far
@@ -30,7 +30,7 @@ fillet45 := {alpha: 45deg, ha: 0.4, hf: 0.6, rho: 0.25, hs: 0.5, least: 0.25mm, 
 // basic rack of `form`, rolled on the pitch circle.  The rack's tooth is half a pitch wide at its
 // reference line and rounded at its corners, so each flank is an involute and each root the fillet
 // the standard's rack leaves.  The reference line stands `shift` outside the pitch circle.
-component Toothed(form: SplineForm, m: Length, Z: Int, ra: Length, shift: Length, L: Length) {
+component FormToothed(form: SplineForm, m: Length, Z: Int, ra: Length, shift: Length, L: Length) {
   rp := m * Z / 2
   tip := rp + shift - form.hf * m
   back := rp + shift + 1.5 * m
@@ -85,12 +85,12 @@ component Toothed(form: SplineForm, m: Length, Z: Int, ra: Length, shift: Length
 // A spline of the form `form`, module `m` and `Z` teeth on a shaft turned `d` across, its teeth `L`
 // long, and the hub's way cut `through` long about the same middle.  The teeth are the basic ones,
 // half a pitch thick as the spaces are, less `es`, the fundamental deviation the fit gives the
-// shaft (0 for h, below it for f, e and d), which stands the shaft's rack that much farther in: its tips
-// and roots come in with its flanks, as the standard has them.  The rack leaves the shaft's root
+// shaft (0 for h, below it for f, e and d), which stands the shaft's rack that much farther in: its
+// tips and roots come in with its flanks, as the standard has them.  The rack leaves the shaft's root
 // fillets; the hub's roots, at its major diameter, are drawn sharp, where the standard rounds them,
 // and no run-out is drawn past the teeth's ends.
-component Spline(form: SplineForm, m: Length, Z: Int, d: Length, L: Length, through: Length,
-                 es: Length) {
+component FormSpline(form: SplineForm, m: Length, Z: Int, d: Length, L: Length, through: Length,
+                     es: Length) {
   shift := es / (2 * tan(form.alpha))
   dee := m * (Z + 2 * form.ha) + 2 * shift       // the shaft's major diameter
   dei := m * (Z + 2 * form.hf)                   // the hub's
@@ -99,8 +99,8 @@ component Spline(form: SplineForm, m: Length, Z: Int, d: Length, L: Length, thro
   rb := m * Z / 2 * cos(form.alpha)
   roll := m * Z / 2 * sin(form.alpha) - form.hs * m / sin(form.alpha)
   dii := 2 * sqrt(rb ^ 2 + roll ^ 2) + 0.2 * m
-  shaft := Toothed(form, m: m, Z: Z, ra: dee / 2, shift: shift, L: L + 2 * m)
-  space := Toothed(form, m: m, Z: Z, ra: dei / 2, shift: 0mm, L: through)
+  shaft := FormToothed(form, m: m, Z: Z, ra: dee / 2, shift: shift, L: L + 2 * m)
+  space := FormToothed(form, m: m, Z: Z, ra: dei / 2, shift: 0mm, L: through)
   in std.top {
     stock := circle(center: std.top.origin)
     radius(d / 2 + m) stock
@@ -115,4 +115,19 @@ component Spline(form: SplineForm, m: Length, Z: Int, d: Length, L: Length, thro
   way := {groove: broach}
   claim m >= form.least and m <= form.most and es <= 0mm
   claim d >= dee
+}
+
+// The spline of the form most are, `flat30`, by the same numbers: `Spline(m: 1mm, Z: 19, d: 20mm,
+// L: 20mm, through: 32mm, es: 0mm)`.
+component Spline(m: Length, Z: Int, d: Length, L: Length, through: Length, es: Length) {
+  of := FormSpline(flat30, m: m, Z: Z, d: d, L: L, through: through, es: es)
+  of seats(turn: 0deg, up: std.z, east: std.x) std.origin
+  seat := {at: std.top, pocket: of.seat.pocket}
+  way := {groove: of.way.groove}
+}
+
+// And its toothed bar.
+component Toothed(m: Length, Z: Int, ra: Length, shift: Length, L: Length) {
+  of := FormToothed(flat30, m: m, Z: Z, ra: ra, shift: shift, L: L)
+  construction body := solid(of.body)
 }

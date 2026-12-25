@@ -13,10 +13,10 @@ and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot 
 plane" (#70).
 
 **[0.308] The four forms of a spline** (#904 C10). `std.splines` holds the rest of ISO 4156's basic
-racks: a `Spline` takes its form first, as a key takes its size, `Spline(std.splines.fillet45, m:
-1mm, Z: 19, …)`, one of `flat30`, `fillet30`, `fillet37_5` and `fillet45`. A call written for [0.294],
-which had only the flat root at 30 degrees, says `std.splines.flat30` first. The hub's roots, at its
-major diameter, are drawn sharp in every form.
+racks: `FormSpline(std.splines.fillet45, m: 1mm, Z: 19, …)` takes its form first, as a key takes its
+size, one of `flat30`, `fillet30`, `fillet37_5` and `fillet45`. `Spline(m: 1mm, Z: 19, …)` is [0.294]'s,
+the flat root at 30 degrees, and a call to it is written as it was. The hub's roots, at its major
+diameter, are drawn sharp in every form.
 
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:

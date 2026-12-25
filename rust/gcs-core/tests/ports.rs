@@ -254,12 +254,12 @@ fn a_key_in_a_shaft_it_is_not_for_is_a_claim_refuted() {
 }
 
 /// A shaft 20 across with a hub 30 long on it, a spline of 19 teeth and module 1 seated in the
-/// shaft at 13 and broached through the hub.
-fn splined(form: &str, es: f64) -> String {
+/// shaft at 13 and broached through the hub: `call` the component and the form it takes, if any.
+fn splined(call: &str, es: f64) -> String {
     KEYED.replace("use std.keys", "use std.splines")
         .replace("q not in std.sets.Cylinder(ax, r: 10mm)", "q not in std.sets.Cylinder(ax, r: 9mm)")
         .replace("k := std.keys.Key(std.keys.SIZE, d: 20mm, L: 25mm, through: 32mm)", &format!(
-            "k := std.splines.Spline(std.splines.{form}, m: 1mm, Z: 19, \
+            "k := std.splines.{call}m: 1mm, Z: 19, \
              d: 20mm, L: 20mm, through: 32mm, es: {es}mm)"))
 }
 
@@ -310,7 +310,10 @@ fn a_spline_cuts_the_shaft_and_the_hub_as_its_basic_rack_does() {
         ("fillet45", 45., 0.4, 0.6, 0.25, 0.5, -0.05),
     ] {
         let alpha = deg.to_radians();
-        let v = volumes(&splined(form, es), &["shaft", "hub"]);
+        // the form most are has a name of its own, by numbers alone
+        let call = if es < 0. && form == "flat30" { "Spline(".to_string() }
+                   else { format!("FormSpline(std.splines.{form}, ") };
+        let v = volumes(&splined(&call, es), &["shaft", "hub"]);
         let shift = es / 2. / alpha.tan();
         // the shaft turned to its major diameter over the teeth, less nineteen spaces
         let (root, tip) = (9.5 - hf + shift, 9.5 + ha + shift);

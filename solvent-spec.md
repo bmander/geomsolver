@@ -3884,7 +3884,7 @@ by its dotted path, asked for by its own `use` and named by that path (`use std.
 | `std.bearings` | **[0.217]** deep-groove ball bearings (ISO 15) with their ports: `BearingSize`, the rows `b6901`, `b6903`, `b6804`, `b6805`, `Bearing`; a bearing held by a ring, `Held` |
 | `std.retaining` | **[0.217]** retaining rings (DIN 471, 472) with their ports: `RingSize`, the rows `din471_17`, `din471_20`, `din471_25`, `din472_24`, `Ring` (a row's `band` signed: outward on a shaft, inward in a bore) |
 | `std.keys` | **[0.293]** parallel keys (DIN 6885-1, high form A) with their ports: `KeySize`, the rows `key2x2`, `key3x3`, `key4x4`, `key5x5`, `key6x6`, `key8x7`, `key10x8`, `key12x8`, `Key` |
-| `std.splines` | **[0.294]** involute splines (ISO 4156, side fit) with their ports: `Spline`, of a form `SplineForm` **[0.308]**: `flat30`, `fillet30`, `fillet37_5` or `fillet45`; and `Toothed`, a bar cut by the standard's basic rack |
+| `std.splines` | **[0.294]** involute splines (ISO 4156, side fit) with their ports: `Spline`, the 30° flat root; **[0.308]** `FormSpline`, of a form `SplineForm`: `flat30`, `fillet30`, `fillet37_5` or `fillet45`; and `Toothed` and `FormToothed`, a bar cut by the standard's basic rack |
 | `std.threads` | **[0.295]** screw threads of ISO 68-1's basic profile, right- and left-handed, with their ports: `Thread`; `ThreadSize` and the sizes `m3` to `m30`, `bsa`, `pedal`; and `Groove`, a trapezoid carried up a screw |
 | `std.seals` | **[0.298]** rotary shaft lip seals (ISO 6194-1) with their port: `LipSeal`; `SealSize` and the sizes for shafts up to 50 mm, `seal20x35x7` and the rest |
 
