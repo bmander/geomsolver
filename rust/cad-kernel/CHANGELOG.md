@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An ellipsoid's face cut aslant is thickened to a sound solid: an edge of its moved face could
+  stand well off its corner. What `normal_sweep` returns, and a sheet thickened as one piece,
+  are held to `Brep::check` and refused where they fail it.
+- A point's foot on a rational sheet beside a pole is on the sheet: it could be
+  given past the sheet's far edge, or, on an offset, across the pole on the
+  other side, as the points asked before it fell.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
