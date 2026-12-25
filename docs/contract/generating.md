@@ -25,6 +25,19 @@ The analytic snapshots are made of parts too (`GeneratedEnvelope::new`, `Trimmed
 `BoundaryVertex::new`, `JunctionVertex::new`, `SpatialEdge::new`, `SpatialFaceBoundary::new`).
 `tests/swept_faces.rs` is the gate.
 
+A prism's sheet under a motion in its section's plane (`swept::extruded`, a rack's) is cut and
+named the same way, by the side of the prism each stretch is a section of (`cutter::side_tag`; the
+prism read off a B-rep names each side by its face, `Cutter::sided`) (#904 C9): it was one face with
+no name, so `body.indexed[0].left` answered to nothing. A body built as **one sector turned round** is
+named as one built whole: each copy's cut faces under the placement that stands there
+(`Sector::keys`, `pattern::Built::rename`), where every copy had carried the sector's own
+placement, one tooth space's name on all of them. A copy's spline edges are cut
+to their stretch as its sheets are (`pattern::pattern`), an edge between two of a sheet's faces
+being drawn along the whole of the cutter's. A planar sweep's envelope and a planar
+subtraction's region are one surface over every side of the cutter: their faces are named by the
+cut alone, and what names one of the cutter's faces there is told which cannot be read
+(`BodyFaces::unnamed_over`). Gate: `rounds_on_swept.rs`, and the kernel's `swept_named.rs`.
+
 **A frame's joint is its motion** (#383 stage 3, [frames plan](../frames-plan.md)): a frame's
 `axis`, `ratio` and `advance` are minted where a reference names them (`Expansion::joints`, read in
 `program::entities` by `Sketch::mint_joint`: an `AxisE`, its direction seeded along z then by
@@ -6125,7 +6138,9 @@ of one placement about one axis (`solid::sector::indexing`), from a blank alike 
 built as one sector (`brep::sweep::sector`): its side runs midway across the gaps
 between neighbours' contacts (`sector::Boundary`, sliced by spheres about the blank's centres or
 planes square to the axis — a spiral tooth space turns most of a pitch, so no flat half-plane
-clears it), is read back against gaps and field, and with its pitch turn splits the blank (remade
+clears it; a contact on the border of two slices is read in both, so that a body gives the same side
+wherever it stands, #668: the kernel's `swept_sector::contacts_on_the_borders_of_slices_are_read_wherever_the_body_stands`),
+is read back against gaps and field, and with its pitch turn splits the blank (remade
 about the axis). Its material is turned and sewn (`brep::pattern`, no
 face intersected); a ring's pieces are moved into one period and split at the seam so rings close
 on an iso line. A failed premise builds whole and says why. Faces and volume are the whole
