@@ -1133,7 +1133,7 @@ fn rewrite_decl(
 /// `level(up)`, `along: u` read as the word, though a line or an axis the statement could name is
 /// called so.  Asked in the scope of the text that says it, so a line of the file is nothing to the
 /// body of a component or a word it uses.  A component's own line called so is not refused there:
-/// its `along: left` is the word.
+/// its `along: left` is the word.  Nor are the rows of a face's set (`Scope::edges`).
 fn shadowed(
     st: &Stmt,
     sc: &Scope,
@@ -1142,7 +1142,7 @@ fn shadowed(
 ) -> Option<(Code, Span, String)> {
     use crate::syntax::{Arg, OpArg};
     let StmtKind::Relation(rel) = &st.kind else { return None };
-    if sc.closed {
+    if sc.closed || sc.edges() {
         return None;
     }
     let w = rel.form.written()?;
@@ -1218,9 +1218,11 @@ fn rewrite_relation(
                 crate::syntax::OpArg::Ent(r) => fix(r, bad),
                 // a direction an ordinate is measured along, `along: f.axis`; a name that
                 // is nothing is a direction word misspelt, which the elaborator says
-                // what `along:` takes about
-                crate::syntax::OpArg::Named(_, crate::syntax::Arg::Ref(r)) => {
-                    if look.find(r, sc).is_some() {
+                // what `along:` takes about — and a direction word given there is one a use gave
+                // the body (`dir: right`): the use's word, whatever the body calls `right`
+                crate::syntax::OpArg::Named(n, crate::syntax::Arg::Ref(r)) => {
+                    let given = n.text == "along" && r.direction_word().is_some();
+                    if !given && look.find(r, sc).is_some() {
                         fix(r, bad)
                     }
                 }
