@@ -95,7 +95,7 @@ struct Recognised {
 fn whole(t: &RegionTerm, cmp: Cmp) -> Option<u32> {
     let RegionShape::FaceSide { face } = &t.shape else { return None };
     let at_nothing = t.lo.free.is_none() && t.lo.c == 0.0;
-    (t.cmp == cmp && at_nothing && t.hi.is_none() && t.grow.is_none() && face.path.is_empty() && !face.surface
+    (t.cmp == cmp && at_nothing && t.hi.is_none() && t.grow.is_none() && face.path.is_whole() && !face.surface
         && !face.smooth).then_some(face.solid)
 }
 

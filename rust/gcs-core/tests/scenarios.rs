@@ -95,7 +95,7 @@ fn a_scenario_holds_its_supports_loads_and_requirements() {
     assert_eq!((plate.kind, tip.kind, down.kind), (EntKind::Solid, EntKind::Point, EntKind::Axis));
     let face = |path: &str| Applied::Face(FaceRef {
         solid: plate.i() as u32,
-        path: vec![path.to_string()],
+        path: gcs_core::model::Named::Path(vec![path.to_string()]),
         surface: false,
         smooth: false,
     });
