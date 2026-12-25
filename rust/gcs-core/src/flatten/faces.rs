@@ -48,6 +48,7 @@ use super::*;
 use super::apply::local;
 use crate::model::EntKind;
 use crate::program::public_path;
+use crate::vocab::written_path;
 use crate::constraints::Fixity::Infix;
 use crate::syntax::{Arg, Chained, DeclName, Lowered, Member, OpArg, Relation, SetLit, Sweep, Worded};
 
@@ -605,7 +606,7 @@ impl Walk<'_> {
                 break;
             }
             let past = |o: &String| {
-                let step = crate::solid::step_between(&public_path(&solid), &public_path(o));
+                let step = crate::solid::step_between(&written_path(&solid), &written_path(o));
                 crate::solid::route_past(&step, steps).map(|r| (o.clone(), r))
             };
             let Some((next, r)) = t.operands.get(&solid).and_then(|ops| ops.iter().find_map(past))

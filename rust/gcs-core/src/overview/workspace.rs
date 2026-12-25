@@ -834,6 +834,9 @@ pub struct ExtrudeHandle {
     /// `None` for extents none of the three ways say (`from: 2, to: 7`, written by hand).
     pub way: Option<crate::model::Way>,
     pub thick: f64,
+    /// Its two ends, `from` and then `to`: how far along the normal each is, signed, and where the
+    /// arrow to it ends — what one end is sized by where no one thickness says both.
+    pub ends: [(f64, Option<(f64, f64)>); 2],
 }
 
 /// How short a unit normal may look and still be dragged along: under it, the eye is looking
@@ -905,7 +908,20 @@ pub fn extrude_handle(sk: &Sketch, proj: &Projection, solid: usize) -> Option<Ex
         Some((way, d)) => (Some(way), d),
         None => (None, to - from),
     };
-    Some(ExtrudeHandle { base: arrow.base, tip: arrow.tip(far), way, thick })
+    let ends = [from, to].map(|t| (t, arrow.tip(t)));
+    Some(ExtrudeHandle { base: arrow.base, tip: arrow.tip(far), way, thick, ends })
+}
+
+/// Which end of prism `solid` a press at `at`, in space, asks for: the nearer along its normal, so
+/// a cap is its own end and a side the end the press was toward.  `None` for no prism.
+pub fn prism_end_at(sk: &Sketch, solid: usize, at: [f64; 3]) -> Option<crate::model::End> {
+    use crate::model::End;
+    let crate::model::SolidDef::Prism { face, from, to, .. } = &sk.solids.get(solid)?.def else {
+        return None;
+    };
+    let (poly, _) = face_middle(sk, *face)?;
+    let t = dot(sub(at, poly.basis.o), poly.basis.normal());
+    Some(if (t - from.value).abs() < (t - to.value).abs() { End::From } else { End::To })
 }
 
 /// How far along prism `solid`'s normal the point under `at` is, as the eye sees it: the signed

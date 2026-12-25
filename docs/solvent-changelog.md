@@ -42,6 +42,20 @@ distance(p, std.y) <= 5mm`), and it places an axis that nothing else does. A set
 a cylinder, so `std.sets.Cylinder(std.y, r: 5mm)` needs no line drawn along the axis. Through 0.322
 it was E040, "`distance` does not relate a point to an axis".
 
+**[0.322] A copy in a copy is named by an index of each block.** `hole` in a `repeat 3 as j` within
+a `repeat 2 as i` is `hole[i][j]`, the outermost block first: in a reference (`line(p[0][2], p[1][0])`,
+`part.far round(r: 1mm) part.hole[1][2]`), in a report, in `--where` and `--solid`, and in an
+exported file. A `cycle` and a `ring` give an index as a `repeat` does, a `when` gives none. Through
+0.318 such a copy was published by its inner index alone, so `hole[0]` stood for one hole of each
+outer copy: a `repeat` over the faces of a body with six holes made three copies for them,
+`part.hole[1]` in a round took two, a point was reported by its internal key, and no reference
+reached one copy. `hole[1]` for such a name is now **E101**, listing the names, and `part.hole` is
+still every copy's. An instance a copy holds is reached with the index of what it repeats,
+`row[1].hole[2]`, which was published and could not be written. No report, diagnosis or refusal says
+an internal key: a conflict in a copy is `a[0] distance(5) b[0]` where it was `#8.0.a distance(5)
+#8.0.b`, and the pieces of a round named `port_rim` are `port_rim.taken[0][1]`. `--solid` takes no key: where
+two solids go by one name it is `pad[0] (1)` and `pad[0] (2)`, in the order they are written.
+
 **[0.320] A claim over a set of faces.** `claim every b in bores.faces: radius(b) >= 3mm` says a
 condition of every face of a set, a path or a solid, any condition a set of faces asks. It is judged
 where the drawing solved, holds or is refuted there, and names the face that refutes it with what it

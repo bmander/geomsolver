@@ -830,6 +830,23 @@ from inside to anything the turn would move — outside geometry but the centre,
 place — or to a copy by index rather than `next`/`prev` (E021); a ring in a ring (E022); a plane,
 axis or motion declared in it, a point outside its view, or a hold on a copy (E023).
 
+**A copy in a copy has an index of each block** (0.322), the outer one first, whether the blocks are
+`repeat`, `cycle` or `ring`; a `when` adds none. One index alone is refused (E101), listing the names:
+
+```
+unit mm
+use std
+in std.front {
+  repeat 2 as i {
+    repeat 3 as j {
+      p := point
+      fix((20 * i, 10 * j)) p
+    }
+  }
+  diagonal := line(p[0][0], p[1][2])
+}
+```
+
 **A ring places instances** (0.177). An instance declared in a ring stands in its copy's frame —
 the representative's turned `k · 360°/N` about `C` — so its body's relations may read its own
 `std.*` (`c right_of(d: 20mm) std.origin`), which the turn carries with each copy; a declaration
@@ -1485,6 +1502,13 @@ passing a reference line and measuring bearings from it. Contacts with a curve (
 `tangent`, `curvature`) are exact. A whole turn that comes back is closed: a contact wraps across
 its seam.
 
+A body may be written over a run as over any other geometry: `g: path` given a line, an arc or a
+spline (or `g: arc`, `g: spline`), with a point on it where the formal says, `q coincident(t == u)
+g`. The curve moves with the run. An arc's `t` goes from the start written, whichever way it turns,
+and a spline's over its knots (0 to 1 for four points, 0 to 2 for five), as on the sheet. A named
+chain is several runs, so trace once over each link. A curve reads at most 16 coordinates, its
+formals' and its numbers' together: a spline of seven points and one number.
+
 A locus usually has several solutions. The body selects one by, strongest first: a **signed**
 constraint (a point-to-line distance's sign chooses a winding); an orientation predicate `ccw`/`cw`
 (read at the anchor and carried by continuity); a seed. Where no place of its points is found that
@@ -1518,7 +1542,8 @@ they leave free); written in place, from the call's value of the formal (or the 
 where `initially { … }` in the body says what holds there alone. The relations without a rate plus
 the rate rows must fix every rate — in the plane as many rows as the body places numbers; one short
 is refused naming the points it leaves free. A component handed the running formal as itself
-(`Drag(o, a: a, u: u)`) rates over the caller's; the formal must be a `Scalar` or a `Length`.
+(`Drag(o, a: a, u: u)`) rates over the caller's; the formal must be a `Scalar` or a `Length`. Any
+number over it is handed on the same way: `c := Bending(o, x, k: s / A^2, s: s)`.
 A point a motion carries (`X coincident(under: m, t == τ) x`, below) is a relation like any here,
 in the body or in `initially`: a starting circle may be a drawn point turned about an
 axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`). A rate as a
@@ -2847,10 +2872,46 @@ document's root:
 
   `round(r: 1mm) part` rounds every edge it has. A point on none of the faces is **W122**, with how
   far off the nearest is; one on an edge is on both its faces. Name the face itself: `p in a.side`
-  is E103, for a path past a face names none. A face of a given body cannot yet be
-  deleted or moved (#993 stage 4), and a face path over it that names nothing
+  is E103, for a path past a face names none. A face path over a given body that names nothing
   (`bracket.near.side`) is not refused until the solid is built. `use bracket (x)` is E101, and a
   top-level `bracket` of your own beside `use bracket` E071.
+
+  **To change a body the file gives, say the piece of space that changes**, by the sides of the
+  faces round it, and put it on the body or cut it (`rust/examples/given/altered_block.sv`). There
+  is no word that deletes a face or moves one (#993). With `ends` the faces square to `std.z`, `top`
+  the upper of them and `sides` the four round the block:
+
+  ```
+  // the hole filled: outside the wall's side, within the two ends'
+  plug := solid({ p | p not in wall.side; repeat a in ends { p in a.side } })
+  plug union part
+  // the hole 2 mm wider in radius
+  wide := solid({ p | p distance(<= 2mm, side: inside) wall; repeat a in ends { p in a.side } })
+  wide cut part
+  // the hole 2 mm narrower
+  sleeve := solid({ p | p not in wall.side; p distance(<= 2mm, side: outside) wall
+    repeat a in ends { p in a.side } })
+  sleeve union part
+  // the top 5 mm higher, the hole running up through it
+  rise := solid({ p | p not in top.side; p distance(<= 5mm, side: outside) top
+    p in wall.side; repeat a in sides { p in a.side } })
+  rise union part
+  // the top 5 mm lower
+  shave := solid({ p | p in top.side; p distance(<= 5mm, side: inside) top
+    repeat a in sides { p in a.side } })
+  shave cut part
+  ```
+
+  Each is one change on its own. The faces named are the one that changes and those it meets, never
+  all the body's, so a corner or a pocket elsewhere is no matter. A piece that runs on without end is
+  refused, one cut away too. Three things to watch:
+
+  - **A piece is everywhere on those sides.** Two opposite holes of a pipe, one radius about one
+    axis, are on the same side of every face round them, so the plug for one fills both. Add what
+    tells them apart, `std.origin distance(>= 0mm, along: std.x) p`.
+  - **A rounded corner's side is its small cylinder's**, not the corner's: name only the flat faces
+    round the change. A round itself is not taken off so: its piece runs on without end.
+  - The new face and the old one it goes on from stay two faces.
 - **A document is never its own module.** `bracket.sv` saying `use bracket` reads the
   `bracket.step` beside it. `rust/examples/given/bought_block.sv`, beside `drilled_block.step`,
   is the library's case.
@@ -3097,7 +3158,8 @@ pad.boss round(r: 3mm) pad.plate     // where the boss stands on the plate
 - **One copy of a pattern** (0.157): an operand written in a `repeat` or a `ring` is named with
   its copy's index, as `--where` reports it — the hole the second drill cut is
   `flange.drill[1].hole`. `flange.cd chamfer(d: 1mm) flange.drill[1]` chamfers that one hole
-  (`drill[i]` in a `repeat`); `flange.drill` is every copy's.
+  (`drill[i]` in a `repeat`); `flange.drill` is every copy's.  In a `repeat` within a `repeat` a
+  copy has an index of each, the outer first (0.322): `flange.drill[i][j]`.
 - **An operand is its whole path** (0.203): `hub.body union part` puts the hub's faces under
   `part.hub.body` (`part.hub.body.ab`, …), apart from `spine.body`'s, so `part.spine round(r: 3mm)
   part.hub` rounds where the two meet — no wrapper solid each. An instance a `repeat` makes carries

@@ -29,4 +29,3 @@ result := solid(stock)
 boss union result
 back := plane(u: std.back, v: std.z)
 fix(origin == (0, 0, 0)) back
-view(result) in back

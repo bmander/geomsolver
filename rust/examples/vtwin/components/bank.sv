@@ -63,6 +63,11 @@ component Bank(pin: point, piv: point, z: Length) {
   claim cyl.b_tl distance(D) cyl.b_tr
   claim pin_z distance(L) crown
   claim pis.ra distance(rt) pis.rc
+
+  // the piston runs on its O-ring and never on the bore
+  claim pis.body clear(0.25mm) cyl.body
+  // what an assembly stands clear of its other parts
+  bodies := {cylinder: cyl.body}
 }
 
 // Open this file to preview bank B with the crank pin at the bottom.
