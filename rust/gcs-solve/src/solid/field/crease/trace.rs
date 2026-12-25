@@ -305,7 +305,7 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
             // back onto its own path, short of the last few steps: what it was handed on to is a
             // loop it has gone round, and going round again finds nothing more.  It ends where it
             // came back, a point its path then has twice
-            if let Some(x) = looped(&own,side,&halves[side],p0,q,options.step) {
+            if let Some(x) = looped(&own,side,&halves,p0,q,options.step) {
                 halves[side].push(x);
                 break End::Looped;
             }
@@ -326,17 +326,24 @@ pub(super) fn trace<S: CreaseSource + ?Sized>(field: &S,start: P,operands: [Oper
     Some(Crease {points,closed,operands:first,ends:[ends[1],ends[0]]})
 }
 
-
-/// **Where a walk comes back onto its own path** (#996): the point of `path` (side `side` of a trace,
-/// from `start`; segment `j` from point `j − 1`, the start for the first) nearest `q` where that is
-/// within a quarter of a step, read in `own`, the path's segments by where they lie — but for the
-/// last few, which `q` has only just left.  `None` where it has not come back.
-fn looped(own: &Segments,side: usize,path: &[P],start: P,q: P,step: f64) -> Option<P> {
+/// **Where a walk comes back onto its own path** (#996): the point of `halves` (each side of a
+/// trace, from `start`; segment `j` from point `j − 1`, the start for the first) nearest `q` where
+/// that is within a quarter of a step, read in `own`, the path's segments by where they lie — but
+/// for the last few of the side walked, which `q` has only just left.  `None` where it has not.
+/// On the second side it may be the first it comes to, round a loop the first side left at a corner
+/// this one does not see: a corner coming one way and a hand-off going the other (#961).  It ends
+/// there at the first side's end where that is no more than a step back, else it would run past the
+/// corner by what is left of its step.
+fn looped(own: &Segments,side: usize,halves: &[Vec<P>;2],start: P,q: P,step: f64) -> Option<P> {
     const RECENT: usize = 4;
-    let at = |j: usize| if j == 0 { start } else { path[j-1] };
-    own.near(q).filter(|&(k,j)| k == side && j+RECENT < path.len())
-        .map(|(_,j)| (j,segment_distance(q,at(j),path[j])))
+    let at = |k: usize,j: usize| if j == 0 { start } else { halves[k][j-1] };
+    let gone = halves[side].len();
+    let (k,j) = own.near(q).filter(|&(k,j)| if k == side { j+RECENT < gone } else { gone > RECENT })
+        .map(|(k,j)| ((k,j),segment_distance(q,at(k,j),halves[k][j])))
         .filter(|&(_,d)| d < 0.25*step)
-        .min_by(|a,b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
-        .map(|(j,_)| closest_on_segment(q,at(j),path[j]))
+        .min_by(|a,b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))?.0;
+    match halves[k].last() {
+        Some(&end) if k != side && distance(q,end) <= step => Some(end),
+        _ => Some(closest_on_segment(q,at(k,j),halves[k][j])),
+    }
 }
