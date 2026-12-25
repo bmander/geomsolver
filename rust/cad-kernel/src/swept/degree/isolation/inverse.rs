@@ -12,6 +12,10 @@ use std::{
     sync::{Arc, Mutex, OnceLock},
 };
 
+#[path = "inverse/trace_jet.rs"]
+mod trace_jet;
+pub(super) use trace_jet::Trace;
+
 type UvBox = [Iv; 2];
 
 // Every regular source edge has exactly two oppositely directed
@@ -327,12 +331,22 @@ impl RadialInverse {
 
 // The measured edge parameter is unnecessary. Contract all possible
 // points above one angular interval. Only disjoint boxes are discarded.
-fn projected_height(
+fn projected_height(sheet: &Surface, f: &crate::geom::Frame, uv: UvBox, xy: UvBox) -> Option<Iv> {
+    let uv = projected_uv(sheet, f, uv, xy)?;
+    let q = sheet.enclose(uv.map(|u| [u.lo(), u.hi()]));
+    Some(if q.proved {
+        frame_local(f, q.at)[2]
+    } else {
+        Iv::ANY
+    })
+}
+
+fn projected_uv(
     sheet: &Surface,
     f: &crate::geom::Frame,
     mut uv: UvBox,
     xy: UvBox,
-) -> Option<Iv> {
+) -> Option<UvBox> {
     for _ in 0..4 {
         let Some(inverse) = RadialInverse::over(sheet, f, uv) else {
             break;
@@ -356,12 +370,7 @@ fn projected_height(
             break;
         }
     }
-    let q = sheet.enclose(uv.map(|u| [u.lo(), u.hi()]));
-    Some(if q.proved {
-        frame_local(f, q.at)[2]
-    } else {
-        Iv::ANY
-    })
+    Some(uv)
 }
 
 // A complete outer cover of an implicit cut, independent of the
