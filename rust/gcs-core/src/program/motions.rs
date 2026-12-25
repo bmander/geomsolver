@@ -254,10 +254,10 @@ fn read_in(sk: &Sketch, m: usize, leaf: &dyn Fn(&MotionE) -> Option<(String, Str
     }
 }
 
-/// **A joint's value** (#391 S3): `fix(value == τ) f` states the instant of the shared roll at
-/// which the jointed frame `f` stands — its joint turned `ratio · τ` and risen `advance · τ / 360°`
-/// from where it is drawn, so the value is linear in `τ` with the joint's ratio and advance as
-/// its slopes, and `0deg`, the joint at rest, where none is stated.  It is an angle worked out
+/// **A joint's value** (#391 S3): `fix(value == v) f` states how far the jointed frame `f`
+/// has moved from where it is drawn, `0`, at rest, where none is stated.  `joint_values::settle`
+/// has made it the instant `τ` of the shared roll the joint has moved so far at (#398 D) — turned
+/// `ratio · τ` and risen `advance · τ / 360°` — and that is what is read here, an angle worked out
 /// as a dimension is (the flattener settled it), so it may read a face family's running number
 /// and is read again at every station, or name an unknown the solve finds.  Recorded by the frame
 /// (`Resolver::values`) for what is drawn in it (`n := x in f`) to be read at, and no number the

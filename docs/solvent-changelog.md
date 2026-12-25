@@ -13,7 +13,7 @@ another are solved together where their values are linear in each other (E103 wh
 settle nothing); a joint stating no value is read where its ratio and advance put it at the roll
 asked, so a train may be written as relations between values or by `ratio:`, which stays.
 
-Through 0.331 a value was the instant of the roll the joint stood at, and `a.value` was E080. The two
+Through 0.331 a value was the instant of the roll the joint stood at, and `a.value` was E103. The two
 agree at ratio 1. Elsewhere the statement is now an error naming its replacement, and nothing
 changes in silence: `b turns(-0.5) l` with `fix(value == t) b` is E040 (write `b turns l`, `fix(value
 == -0.5 * t) b`), and `f slides(12mm) l` with `fix(value == 360deg * x) f` is E040 (write `f slides

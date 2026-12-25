@@ -33,8 +33,8 @@ pub(super) struct Resolver {
     /// Each read of a given body refused where it would have to be placed, by where it is read:
     /// the body's path (`Expansion::misplaced`).
     pub(super) misplaced: BTreeMap<Span, String>,
-    /// Each jointed frame's value, by the frame's index (#391 S3): the instant `fix(value == τ) f`
-    /// states, as worked out text, and where it was written — what a reading of something drawn
+    /// Each jointed frame's value, by the frame's index (#391 S3): the instant of the roll at
+    /// which it has moved by `fix(value == v) f`, as worked out text, and where it was written — what a reading of something drawn
     /// in the frame (`x in f`) is read at.  A frame stating none stands at rest, `0deg`.
     pub(super) values: BTreeMap<usize, (String, Span)>,
     /// How each jointed frame whose value is not its shared roll moves (#398 D), by its name.
