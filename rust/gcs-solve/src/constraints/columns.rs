@@ -718,7 +718,9 @@ impl Constraint {
         let s = &sk.splines[sp];
         let at = self.args[self.spline_slots()?.1].param();
         let (kind, held) = match self.kind {
-            CKind::PointOnSpline => (RowKind::Spline, sk.point_params(self.args[0].ent().i()).to_vec()),
+            CKind::PointOnSpline => {
+                (RowKind::Spline, sk.point_params(self.args[0].ent().i()).to_vec())
+            }
             CKind::Rate if self.rate_word() == crate::contact_rate::Word::Parallel
                 && s.weights.as_ref().is_none_or(|w| w.iter().all(|&w| w == 1.0)) => {
                 (RowKind::SplineRate, sk.line_params(self.args[1].ent().i()).to_vec())

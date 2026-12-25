@@ -256,7 +256,8 @@ where a rule came from.
     line along its tangent `RowKind::SplineRate`), as the place runs past the span the drawing stands
     on, whose four control points are all its own kernel reads
     (`followed_held::a_trace_runs_past_the_span_it_starts_on`); a point a motion carries to a roll
-    of the parameter is `RowKind::Carried` (`Constraint::carried_along`). `Followed::put` stands a drawing at any instant reached, solved from the
+    of the parameter is `RowKind::Carried` (`Constraint::carried_along`).
+    `Followed::put` stands a drawing at any instant reached, solved from the
     stations either side, on the branch carried. `follow::followed` remembers a march on the sketch
     (`Caches::followed`) against every parameter, every constraint's numbers and the interval.
     **A station solves only what the parameter reaches** (`follow::Still`, #498): the blocks of
