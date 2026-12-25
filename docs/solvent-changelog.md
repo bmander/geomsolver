@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.320] A claim over a set of faces.** `claim every b in bores.faces: radius(b) >= 3mm` says a
+condition of every face of a set, a path or a solid, any condition a set of faces asks. It is judged
+where the drawing solved, holds or is refuted there, and names the face that refutes it with what it
+measures: `refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b) = 2.5 mm`. A plane has
+no radius, so over `part.faces` that claim is refuted by one: name the set. Through 0.319 it was E001,
+`every` in a claim reading one solid within another alone (#993).
+
 **[0.319] Of every face of a set.** A set of faces' condition may ask of every face of another set, or
 of its own: `deck := { a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`, the largest;
 `pilots := { a | a in bores.faces; every b in bores.faces: radius(a) <= radius(b) }`, the smallest holes;

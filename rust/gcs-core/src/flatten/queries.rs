@@ -25,6 +25,15 @@ use std::collections::BTreeSet;
 /// The member `X.faces` is: the faces of a solid or a path of one, or a set of faces' own.
 pub(super) const FACES: &str = "faces";
 
+/// A claim over a set of faces, as the walk met it (`Aside::claims`).
+pub(super) struct Claim {
+    pub text: String,
+    pub span: Span,
+    pub scope: Scope,
+    /// The document's statement it was met under.
+    pub at: Span,
+}
+
 /// A set of faces the walk met and has not made.
 #[derive(Clone)]
 pub(super) struct Query {
@@ -286,10 +295,10 @@ fn no_side(name: &str) -> (Code, String) {
 
 impl Walk<'_> {
     /// `conds` decided together in `scope`, `bound` the set's name standing for the face it is
-    /// asked of.  Nothing is kept of it until it is heard (`hear`).
-    fn ask_faces(&self, conds: &[&str], vals: &Vals, scope: &Scope, bound: Bound,
+    /// asked of, or none where a claim asks.  Nothing is kept of it until it is heard (`hear`).
+    fn ask_faces(&self, conds: &[&str], vals: &Vals, scope: &Scope, bound: Option<Bound>,
         over: &Overs) -> Heard {
-        let names = Asked::new(self, scope, Some(bound), over);
+        let names = Asked::new(self, scope, bound, over);
         let decide = || super::values::decided_all(conds, vals, scope, self.units, &names);
         let truths = decide();
         // faces read apart where the drawing is seeded that alone left the block out, to be read
@@ -473,6 +482,39 @@ impl Walk<'_> {
         }
     }
 
+    /// **The claims over a set of faces** (#993), `claim every b in S.faces: COND`, each read as a
+    /// set's own condition is but of no face asking: once every set is made, for its lists to be
+    /// had, and the claim kept for the drawing solved (`Expansion::face_claims`).
+    pub(super) fn claim_faces(&mut self) {
+        for c in std::mem::take(&mut self.aside.claims) {
+            let vals = Vals::over(c.scope.vals.clone());
+            let mark = std::mem::replace(&mut self.faces.at, c.at);
+            let mut heard = self.ask_faces(&[&c.text], &vals, &c.scope, None, &Overs::default());
+            // of a set that waits, or was refused where it is written
+            let unmade = heard.unmade.as_ref()
+                .and_then(|set| self.faces.waiting.iter().find(|w| w.set == *set));
+            let solid = unmade.map(|w| w.solid.clone())
+                .or_else(|| heard.unnamed.clone().filter(|_| heard.decided.is_err()));
+            if let Some(solid) = solid {
+                self.faces.repeats.insert(solid.clone());
+                self.faces.waiting.push(Waiting { set: String::new(), called: c.text, solid,
+                                                  at: c.span });
+            } else {
+                // judged by itself: no set of it turns, and no statement selects by it
+                let read = heard.reads.drain(..).find_map(|r| match r {
+                    super::FaceRead::Every(read) => Some(read),
+                    _ => None,
+                });
+                (heard.truth, heard.faced) = (None, false);
+                heard.apart.clear();
+                if let (Some(_), Some(read)) = (self.hear(heard, c.span, &c.text), read) {
+                    self.face_claims.push(super::FacesClaimed { text: c.text, span: c.span, read });
+                }
+            }
+            self.faces.at = mark;
+        }
+    }
+
     fn waits(&mut self, q: &Query, solid: String) {
         self.faces.repeats.insert(solid.clone());
         self.faces.waiting.push(Waiting { set: q.abs.clone(), called: q.called.clone(), solid,
@@ -602,7 +644,7 @@ impl Walk<'_> {
         let over = Overs::default();
         for (k, f) in list.faces.iter().enumerate().filter(|(k, _)| !skip.contains(k)) {
             let face = format!("{}.{f}", list.solid);
-            let heard = self.ask_faces(&conds, &vals, sc, Bound { name, face: &face }, &over);
+            let heard = self.ask_faces(&conds, &vals, sc, Some(Bound { name, face: &face }), &over);
             if let Err((code, m)) = &heard.decided {
                 if let Some(set) = heard.unmade {
                     self.faces.at = mark;

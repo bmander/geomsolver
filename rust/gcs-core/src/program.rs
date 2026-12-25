@@ -31,6 +31,7 @@ mod scenarios;
 mod measures;
 mod claimed;
 mod at_solve;
+pub use at_solve::{judge_faces, FacesJudged};
 mod counted;
 mod mated;
 mod beams;

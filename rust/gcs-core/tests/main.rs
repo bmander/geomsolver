@@ -139,6 +139,7 @@ mod extruded_envelope;
 mod extruded_fields;
 mod faces_along;
 mod faces_chosen;
+mod faces_claimed;
 mod faces_every;
 mod faces_measured;
 mod faces_queried;

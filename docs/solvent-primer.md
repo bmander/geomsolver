@@ -140,6 +140,7 @@ claim CONSTRAINT                        judged, never solved for                
 claim { DECL* CONSTRAINT* }             a claim with witnesses of its own              (1.11)
 claim CONDITION                         a comparison of the document's values, judged  (1.11)
 claim length(l) <= 96"                  a measurement of the solved drawing compared   (1.11)
+claim every b in S.faces: CONDITION     a condition of each face of a set or a solid   (1.11)
 fix((E, E[, E])) REF | fix(MEMBER == E, ...) REF   hold an entity's own numbers      (1.4)
 ccw(a, b, c) | cw(a, b, c)              choose a root; adds no equation              (1.5)
 K minimizes E | K maximizes E           a free curve's energy                        (1.10)
@@ -1667,6 +1668,15 @@ the measure (a point's length), is E101; an unknown read beside it is E040, as i
 values. In a component's body it is judged once per instance, by the instance's names
 (`length(short.post)`). A bound on a relation stays the solve's (`claim a distance(<= 96) b` is
 E040): a claim compares the measurement.
+
+**A claim over a set of faces** (0.320). `claim every b in bores.faces: radius(b) >= 3mm` says a
+condition of each face of the set `bores`, or of a solid (`part.faces`) or a path (`part.drill.faces`):
+any condition a set of faces asks (`radius`, `area`, `parallel`, `meets`, `in`). It is judged where the
+drawing solved. The CLI names the face that refutes it, counts the rest and says what it measures:
+`refuted by `part.drill.hole` (and 2 faces more), of 9 faces: radius(b) = 2.5 mm`; `--json` has them as
+`faceClaims`, and `--no-check` leaves them out, for they build the solid. A plane has no radius, so
+`claim every b in part.faces: radius(b) >= 3mm` is refuted by one: claim it of the holes,
+`bores := { a | a in part.faces; radius(a) > 0mm }`. Over an empty set it holds, and says so.
 
 Over a sweep it is judged at every sample: `claim over t { distance(toe, ground) <= 2mm }`, or over
 an unknown, `claim over reach in (10mm, 40mm) { length(rod) >= 30mm }`, the drawing solved again at

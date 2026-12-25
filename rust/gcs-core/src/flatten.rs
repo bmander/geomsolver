@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod values;
 mod queries;
 pub mod every;
+pub use every::FacesClaimed;
 mod emitted;
 mod expand;
 mod bindings;
@@ -409,6 +410,8 @@ pub struct Expansion {
     /// Every claim over measurements of the solved drawing, to be judged after the solve (#940)
     /// — see `MeasuredClaim`.
     pub measured_claims: Vec<MeasuredClaim>,
+    /// Every claim over a set of faces, in the order walked (#993).
+    pub face_claims: Vec<FacesClaimed>,
     /// Every block whose count measures the solved drawing (#1056) — see `Counted`.
     pub counted: Vec<Counted>,
     /// Every `ring` expanded, its centre resolved — what the elaborator turns copies about.
@@ -1080,6 +1083,8 @@ struct Walk<'a> {
     values: BTreeMap<String, Valued>,
     value_claims: Vec<ValueClaimed>,
     measured_claims: Vec<MeasuredClaim>,
+    /// See `Expansion::face_claims`.
+    face_claims: Vec<FacesClaimed>,
     /// See `Expansion::counted`, and each count the elaborator has read (`Named::counts`).
     counted: Vec<Counted>,
     counts: BTreeMap<String, Count>,
@@ -1182,6 +1187,8 @@ struct Aside {
     blocks: Vec<Pending>,
     /// The sets of faces waiting for their solid's faces, or a set they read — see `queries`.
     queries: Vec<queries::Query>,
+    /// The claims over a set of faces, judged of what the sets are once each is made.
+    claims: Vec<queries::Claim>,
     /// The splines through a chain's corners, waiting for every chain — see `through::Fit`.
     fits: Vec<through::Fit>,
     /// The splines whose items may be curves, waiting for every curve — see `sheets::Sheet`.
@@ -1557,6 +1564,7 @@ impl<'a> Walk<'a> {
             values: BTreeMap::new(),
             value_claims: Vec::new(),
             measured_claims: Vec::new(),
+            face_claims: Vec::new(),
             counted: Vec::new(),
             counts: BTreeMap::new(),
             claims_judged: BTreeSet::new(),
@@ -1755,6 +1763,7 @@ impl<'a> Walk<'a> {
             values: self.values,
             value_claims: self.value_claims,
             measured_claims: self.measured_claims,
+            face_claims: self.face_claims,
             counted: self.counted,
             rings: self.rings.infos,
             lowered,

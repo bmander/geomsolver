@@ -89,7 +89,7 @@ pub(super) fn read_again(sk: &Sketch, map: &SourceMap) -> Vec<Diag> {
     }).collect();
     let read: Read = meets.union(&lays).filter_map(|&solid| {
         let e = map.ent_named(solid).filter(|e| e.kind == EntKind::Solid)?;
-        Some((solid, Layered::read(sk, &Layers::of(sk, e.i()), &face_paths(sk, e.i())).ok()?))
+        Some((solid, read_of(sk, e).ok()?))
     }).collect();
     let mut diags = apart(map, &read);
     diags.extend(along(sk, map, &read));
@@ -227,6 +227,74 @@ pub(super) fn off_every_face(sk: &Sketch, map: &SourceMap, said: &[Diag]) -> Vec
         }).collect()
 }
 
+/// **A claim over a set of faces, judged** (#993), at the drawing `sk` solved to.
+#[derive(Clone, Debug)]
+pub struct FacesJudged {
+    pub text: String,
+    pub span: Span,
+    /// Whether it holds of every face, or why it has no answer.
+    pub holds: Result<bool, String>,
+    /// How many faces it was asked of, and each that breaks it by its absolute name.
+    pub of: usize,
+    pub broken: Vec<String>,
+    /// The name it gives a face, and what it measures of the first that breaks it: `None` where
+    /// that has no such measure.
+    pub bound: String,
+    pub reads: Vec<(String, Option<crate::flatten::Valued>)>,
+}
+
+/// **Judge a claim over a set of faces** at the drawing `sk` solved to, its solids read there.
+pub fn judge_faces(sk: &Sketch, map: &SourceMap, c: &crate::flatten::FacesClaimed) -> FacesJudged {
+    let mut judged = FacesJudged { text: c.text.clone(), span: c.span, holds: Ok(true), of: 0,
+        broken: Vec::new(), bound: c.read.bound.clone(), reads: Vec::new() };
+    if !crate::solid::EVALUATES {
+        judged.holds = Err("this build evaluates no solid".to_string());
+        return judged;
+    }
+    let _holding = sk.caches.held.open();
+    let mut read = Read::new();
+    for solid in c.read.solids(&map.every) {
+        if read.contains_key(solid) { continue }
+        match map.ent_named(solid).filter(|e| e.kind == EntKind::Solid).map(|e| read_of(sk, e)) {
+            Some(Ok(r)) => { read.insert(solid, r); }
+            _ => {
+                judged.holds = Err(format!("the faces of `{}` cannot be read where the drawing \
+                    solves", public_path(solid)));
+                return judged;
+            }
+        }
+    }
+    let (at, faces) = (At { sk, map, read: &read }, &map.every[c.read.over].faces);
+    let mut first = None;
+    for (k, held) in c.read.each(&map.every, &at) {
+        judged.of += 1;
+        match held {
+            Some(true) => {}
+            Some(false) => {
+                first.get_or_insert(k);
+                judged.broken.push(faces[k].name.clone());
+            }
+            None => {
+                judged.holds = Err(format!("it cannot be read of {}",
+                                           crate::vocab::face_quoted(&faces[k].name)));
+                return judged;
+            }
+        }
+    }
+    judged.holds = Ok(first.is_none());
+    if let Some(k) = first {
+        judged.reads = c.read.measured(&map.every, &at, k).into_iter().map(|(text, m, v)| {
+            (text, v.map(|value| crate::flatten::Valued { value, dim: m.dim() }))
+        }).collect();
+    }
+    judged
+}
+
+/// Solid `e`'s faces where the drawing stands, in each of its layers.
+fn read_of(sk: &Sketch, e: EntRef) -> Result<Layered, String> {
+    Layered::read(sk, &Layers::of(sk, e.i()), &face_paths(sk, e.i())).map_err(|_| String::new())
+}
+
 /// What an `every` reads where the drawing stands in `sk`.
 struct At<'r, 'm> {
     sk: &'r Sketch,
@@ -349,9 +417,10 @@ fn said<'r>(r: &'r FaceRead, sk: &Sketch, map: &'r SourceMap, read: &Read)
             };
             // the face that breaks it, wherever it is broken
             let broke = e.broke.or_else(|| e.decide(&map.every, &At { sk, map, read }).ok()?)?;
-            (e.on.solid.as_str(), format!(
+            let on = e.on.as_ref()?;
+            (on.solid.as_str(), format!(
                 "`{}`, asked of {}, {seeded} where the drawing is seeded, but {solved} where it \
-                 solves (`{}` being {})", e.text, crate::vocab::face_quoted(&e.on.name), e.bound,
+                 solves (`{}` being {})", e.text, crate::vocab::face_quoted(&on.name), e.bound,
                 crate::vocab::face_quoted(&map.every[e.over].faces[broke].name)
             ))
         }

@@ -2454,8 +2454,10 @@ pub(super) struct Bound<'b> {
 pub(super) struct Asked<'w, 'a> {
     walk: &'w Walk<'a>,
     scope: &'w Scope,
-    /// The face a set asks its conditions of, and the scope its name is read in: the root's.
-    bound: Option<(Bound<'w>, Scope)>,
+    /// The face a set asks its conditions of.
+    bound: Option<Bound<'w>>,
+    /// The scope the face a bound name stands for is read in: the root's.
+    root: Scope,
     alias: super::resolve::Lazy<'w, 'a>,
     /// Every pair of faces `meets` read apart (#625): the solid, and each face by its name from it.
     pub(super) apart: std::cell::RefCell<Vec<(String, [String; 2], usize)>>,
@@ -2502,7 +2504,8 @@ impl<'w, 'a> Asked<'w, 'a> {
         Asked {
             walk,
             scope,
-            bound: bound.map(|b| (b, Scope::absolute())),
+            bound,
+            root: Scope::absolute(),
             alias: super::resolve::Lazy::new(walk),
             apart: Default::default(),
             every: Default::default(),
@@ -2598,10 +2601,12 @@ impl<'w, 'a> Asked<'w, 'a> {
         let every = every.iter().rev().find_map(|(b, face)| match name.strip_prefix(b.as_str())? {
             rest if rest.is_empty() || rest.starts_with('.') => Some(format!("{face}{rest}")),
             _ => None,
-        }).zip(self.bound.as_ref()).map(|(face, (_, sc))| (face, sc));
+        }).map(|face| (face, &self.root));
         // a set's own name for the face it asks of is that face, whatever else is called so
-        let own = every.or_else(|| self.bound.as_ref().and_then(|(b, sc)| match name.strip_prefix(b.name)? {
-            rest if rest.is_empty() || rest.starts_with('.') => Some((format!("{}{rest}", b.face), sc)),
+        let own = every.or_else(|| self.bound.as_ref().and_then(|b| match name.strip_prefix(b.name)? {
+            rest if rest.is_empty() || rest.starts_with('.') => {
+                Some((format!("{}{rest}", b.face), &self.root))
+            }
             _ => None,
         }));
         let (r, sc) = match &own {
@@ -2828,8 +2833,9 @@ impl super::values::Names for Asked<'_, '_> {
     }
 
     fn bound_to(&self, name: &str, over: usize, k: usize, ask: &mut dyn FnMut()) {
-        let face = self.walk.faces.every.borrow()[over].faces.get(k).map(|f| f.name.clone())
-            .or_else(|| self.bound.as_ref().map(|(b, _)| b.face.to_string())).unwrap_or_default();
+        // (over no face, asked of the set's own; a claim's has none, and nothing to ask)
+        let Some(face) = self.walk.faces.every.borrow()[over].faces.get(k).map(|f| f.name.clone())
+            .or_else(|| self.bound.as_ref().map(|b| b.face.to_string())) else { return };
         let (reads, apart) = (self.reads.borrow().len(), self.apart.borrow().len());
         self.every_of.borrow_mut().push((name.to_string(), face));
         ask();
@@ -2839,7 +2845,7 @@ impl super::values::Names for Asked<'_, '_> {
     }
 
     fn is_bound(&self, name: &str) -> bool {
-        self.bound.as_ref().is_some_and(|(b, _)| b.name == name)
+        self.bound.as_ref().is_some_and(|b| b.name == name)
             || self.every_of.borrow().iter().any(|(n, _)| n == name)
     }
 
@@ -2847,12 +2853,20 @@ impl super::values::Names for Asked<'_, '_> {
         // inside another it is that one's to read, which keeps the whole
         let mut names = BTreeMap::new();
         self.stood(cond, &mut vec![bound], &mut names)?;
-        let on = self.at(self.bound.as_ref()?.0.face)?;
+        let on = match &self.bound {
+            Some(b) => Some(self.at(b.face)?),
+            None => None,
+        };
         let mut read = super::every::EveryRead {
             text: text.to_string(), bound: bound.to_string(), over, cond: cond.clone(), names, on,
             broke: None,
         };
-        read.broke = read.decide(&self.walk.faces.every.borrow(), self.walk).ok()?;
+        // (one claimed is judged where the drawing solves, however it stands here)
+        read.broke = match read.decide(&self.walk.faces.every.borrow(), self.walk) {
+            Ok(broke) => broke,
+            Err(_) if read.on.is_none() => None,
+            Err(_) => return None,
+        };
         let held = read.broke.is_none();
         self.reads.borrow_mut().push(super::FaceRead::Every(read));
         Some(held)
@@ -2869,7 +2883,7 @@ impl super::values::Names for Asked<'_, '_> {
             return Some(n.clone());
         }
         Some(match &self.bound {
-            Some((b, _)) if past == b.face => b.name.to_string(),
+            Some(b) if past == b.face => b.name.to_string(),
             _ => past,
         })
     }

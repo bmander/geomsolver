@@ -347,6 +347,9 @@ pub struct Elaborated {
     /// Every claim over measurements of the solved drawing (#940), in the order walked: judged
     /// after the solve by `program::judge_measured`.
     pub measured_claims: Vec<crate::flatten::MeasuredClaim>,
+    /// Every claim over a set of faces (#993), in the order walked: judged after the solve by
+    /// `program::judge_faces`.
+    pub face_claims: Vec<crate::flatten::FacesClaimed>,
     /// The program every span in here indexes.  Carried rather than borrowed: a span without the
     /// text it cuts is a pair of numbers about nothing, an edit needs the statements as well as
     /// the characters, and the caller that most needs all of it is across an ABI where a borrow
@@ -471,7 +474,7 @@ pub(super) fn spans(prog: &Program) -> BTreeMap<StmtId, Span> {
 }
 
 // Object file schema.
-crate::record!(Elaborated { sketch, map, diags, scenarios, measures, values, value_claims, measured_claims,
+crate::record!(Elaborated { sketch, map, diags, scenarios, measures, values, value_claims, measured_claims, face_claims,
     taken; program });
 crate::record!(InstPath { 0 });
 crate::record!(Instanced { path, prefix, comp, drawn });
