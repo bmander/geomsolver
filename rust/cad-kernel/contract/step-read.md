@@ -549,7 +549,9 @@ within their bars of its row of `step_corpus/reference.tsv`. The reference is th
 at the bench's own grade where the file holds the case's solid and the case states one (`closed`); a
 case's value that is a measure — the mean of kernels' values of their own models, or the measurer's
 of the reference shape — is said to be one (`measured`). Otherwise the file read two independent
-ways — OCCT, healing off, its solids only, and only where its adaptive integration has converged,
+ways — OCCT, healing off, its solids only, its volume by its Gauss–Kronrod rule asked for ever finer
+precisions until two agree (its other adaptive rule agrees with itself away from the volume: 4.4e-5
+off CADGenBench 204, saying 2.9e-7), its area by that other rule and only where it has converged,
 and brep-bench's measurer — and, where both share an error, a third reader's quadrature of the faces
 in question (`mass+quad`: brep-bench's Utah teapot, whose case area is 7.1e-6 under its whole faces'
 Gauss quadrature from the file's own control points, its knob's four patches read low by OCCT, the
