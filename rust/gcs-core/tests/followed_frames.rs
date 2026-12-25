@@ -431,6 +431,7 @@ fn a_rebuilt_drawing_keeps_the_motion_of_a_frame_it_moves() {
     let plate = e.map.ent_named("plate").expect("a solid").i();
     let why = MaterialField::read(&copy, plate, 1e-8).err().expect("nothing runs in a copy");
     assert!(why.contains("`t` is no parameter the drawing declares"), "{why}");
+}
 
 /// The traced body the point of `rssr` is held to through.
 fn body(e: &Elaborated) -> usize {
