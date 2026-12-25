@@ -83,7 +83,7 @@ impl Constraint {
         // a contact with a traced body: its values, its home and its body (#326)
         if self.kind.traced_contact().is_some() {
             return self.traced_of().and_then(|e| sk.traced.get(e.i()))
-                .map(crate::traced::consts_of).unwrap_or_default();
+                .map(|t| crate::traced::consts_of(sk, t)).unwrap_or_default();
         }
         // a flank's regularity within a blank: the envelope's, the roll's, the regions' terms' and
         // the number (#345)
@@ -388,7 +388,7 @@ impl Constraint {
         let own = match src {
             RateSource::Spline | RateSource::Curve => self.curve_consts(sk, span),
             RateSource::Traced => self.traced_of().and_then(|e| sk.traced.get(e.i()))
-                .map(crate::traced::consts_of),
+                .map(|t| crate::traced::consts_of(sk, t)),
             RateSource::Meshing => self.meshing_parts(sk).map(|p| p.consts(sk, 0)),
             RateSource::Carried => self.motion_parts(sk).map(|p| p.encode()),
             RateSource::Envelope => self.envelope_parts(sk).map(|p| p.consts_at(0)),

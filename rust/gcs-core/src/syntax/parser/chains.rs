@@ -1216,7 +1216,7 @@ impl<'a> P<'a> {
         chained: Chained,
         next_id: &mut u32,
     ) -> Option<Stmt> {
-        let rel = self.joint_relation(word, args, at, left, right, threaded)?;
+        let rel = self.joint_relation(word, args, at, left, right, threaded);
         let id = self.mint_stmt(next_id, span)?;
         Some(Stmt { id, kind: StmtKind::Relation(rel), span, chained })
     }
@@ -1646,23 +1646,23 @@ impl<'a> P<'a> {
     /// Lower a joint word for the operand kinds.  A threaded `tangent` is the regular form the
     /// core's table gives for the shared point (`constraints::tangency_at`), never chosen here.
     fn joint_relation(
-        &mut self,
+        &self,
         word: &str,
         extra: &[OpArg],
         at: Span,
         left: Side,
         right: Side,
         threaded: bool,
-    ) -> Option<Relation> {
-        let Side { ent: lref, kind: lk, .. } = left;
-        let Side { ent: rref, kind: rk, .. } = right;
+    ) -> Relation {
+        let Side { ent: lref, .. } = left;
+        let Side { ent: rref, .. } = right;
         // A joint is the infix operator its word already is, written between two links instead
         // of between two names — so it makes the same `Written` a lone statement does, and
         // `program::constrain` settles both.  The chain contributes the one thing it knows and
         // the operator cannot: *which end* two links meet at.
         let written = |w: &str, ops: Vec<Ref>, args: Vec<OpArg>| {
             let word = Name { text: w.to_string(), span: at };
-            Some(word_relation(word, Fixity::Infix, ops, args, at, self.lowered_word(at)))
+            word_relation(word, Fixity::Infix, ops, args, at, self.lowered_word(at))
         };
         let end = |w: &str| {
             vec![OpArg::Named(Name { text: "at".into(), span: at }, Arg::Word(w.to_string()))]
@@ -1680,31 +1680,11 @@ impl<'a> P<'a> {
             // known yet: the declared side names the point, and elaboration refuses a name of a
             // kind the form does not take
             let touch = |s: Side| Touch { kind: s.kind, end: s.end };
-            let ended = |k: Option<EntKind>| k.filter(|k| k.ends().is_some());
-            match tangency_at(touch(left), touch(right)) {
-                Some(t) => {
-                    let (x, y) = if t.swap { (rref, lref) } else { (lref, rref) };
-                    let args = t.at.map_or_else(|| extra.to_vec(), end);
-                    return written(t.word, vec![x.clone(), y.clone()], args);
-                }
-                // two arcs meeting at a corner already touch there, so `TangentCircleCircle`
-                // would be a row that is zero at every solution — a *tangency between names* is
-                // a real statement, but at a shared corner there is nothing left for it to say.
-                // A side with no ends threads nothing, which `thread` has said already
-                None => {
-                    if let (Some(a), Some(b)) = (ended(lk), ended(rk)) {
-                        self.errs.push(SynErr {
-                            span: at,
-                            message: format!(
-                                "`tangent` does not join {} to {} at a corner: they already \
-                                 meet there, and there is no regular form left to state",
-                                a.a(),
-                                b.a()
-                            ),
-                        });
-                        return None;
-                    }
-                }
+            // a side with no ends has no form, and threads nothing, which `thread` has said already
+            if let Some(t) = tangency_at(touch(left), touch(right)) {
+                let (x, y) = if t.swap { (rref, lref) } else { (lref, rref) };
+                let args = t.at.map_or_else(|| extra.to_vec(), end);
+                return written(t.word, vec![x.clone(), y.clone()], args);
             }
         }
         written(word, vec![lref.clone(), rref.clone()], extra.to_vec())
