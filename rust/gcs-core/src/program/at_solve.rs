@@ -12,7 +12,7 @@
 //! stands.  What still comes out otherwise where the drawing solves is said here, at the
 //! document's statement that made the block, rather than built wrong.
 use super::{own_values, public_path, Code, Diag, Elaborated, SourceMap, Stood};
-use crate::flatten::{Drawn, FaceRead};
+use crate::flatten::{Drawn, FaceRead, MeasuredRead};
 use crate::model::{EntKind, EntRef, Sketch};
 use crate::solid::faces::{face_paths, Layered, Layers};
 use crate::syntax::Span;
@@ -80,10 +80,11 @@ pub(super) fn read_again(sk: &Sketch, map: &SourceMap) -> Vec<Diag> {
             FaceRead::Meets { solid, .. } => Some(solid.as_str()),
             _ => None,
         })).collect();
-    let lays: BTreeSet<&str> = reads.filter_map(|r| match r {
-        FaceRead::Along(a) => Some(a.solid.as_str()),
-        FaceRead::Through(t) => Some(t.solid.as_str()),
-        _ => None,
+    let lays: BTreeSet<&str> = reads.flat_map(|r| match r {
+        FaceRead::Along(a) => vec![a.solid.as_str()],
+        FaceRead::Through(t) => vec![t.solid.as_str()],
+        FaceRead::Measured(m) => m.faces.iter().map(|f| f.solid.as_str()).collect(),
+        _ => Vec::new(),
     }).collect();
     let read: Read = meets.union(&lays).filter_map(|&solid| {
         let e = map.ent_named(solid).filter(|e| e.kind == EntKind::Solid)?;
@@ -265,6 +266,11 @@ fn along(sk: &Sketch, map: &SourceMap, read: &Read) -> Vec<Diag> {
             let Drawn::Point(p) = drawn(sk, |n| map.ent_named(n), &t.point)? else { return None };
             read.get(t.solid.as_str())?.faces(t.layer).through(&t.face, p)?.ok()
         })().unwrap_or(t.held),
+        FaceRead::Measured(m) => MeasuredRead::decide(&m.cond, &|by, name| {
+            let at = m.faces.iter().find(|f| f.name == name).ok_or("no face")?;
+            read.get(at.solid.as_str()).and_then(|r| r.faces(at.layer).measures(&at.face, by))
+                .ok_or("no face")?
+        }).unwrap_or(m.held),
         FaceRead::Fixed(held) => *held,
     };
     let turned = map.along.iter().flat_map(|w| {
@@ -304,6 +310,17 @@ fn said(r: &FaceRead) -> Option<(&str, String)> {
             (t.solid.as_str(), format!(
                 "`{}` is {seeded}on {} where the drawing is seeded, but {solved}where it solves",
                 public_path(&t.point), crate::vocab::face_quoted(&format!("{}.{}", t.solid, t.face))
+            ))
+        }
+        FaceRead::Measured(m) => {
+            let (seeded, solved) = if m.held { ("holds", "not") } else { ("does not hold", "does") };
+            let face = m.faces.first()?;
+            let measures = m.cond.measures();
+            let (by, of) = measures.first()?;
+            (face.solid.as_str(), format!(
+                "`{}`, asked of {}, {seeded} as compared where the drawing is seeded, but {solved} \
+                 where it solves", by.text(of),
+                crate::vocab::face_quoted(&format!("{}.{}", face.solid, face.face))
             ))
         }
         FaceRead::Meets { solid, faces: [x, y], held, .. } => {

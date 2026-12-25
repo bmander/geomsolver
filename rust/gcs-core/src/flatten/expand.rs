@@ -2674,6 +2674,36 @@ impl super::values::Names for Asked<'_, '_> {
         Some(held)
     }
 
+    /// Each face measured in the layer its solid is read in there, as a direction and a point are
+    /// asked of one; the comparison kept with its answer.
+    fn measured(&self, cond: &crate::expr::Cond, of: &[(String, String)])
+        -> Option<Result<bool, (Code, String)>> {
+        let mut faces = Vec::new();
+        for (name, stands) in of {
+            let (solid, rest, path, listed) = self.face(stands)?;
+            self.faced.set(true);
+            if listed.read.is_err() {
+                return Some(Err((Code::E103, self.unnamed(solid))));
+            }
+            faces.push(super::FaceAt {
+                name: name.clone(), solid: solid.to_string(), face: rest.to_string(),
+                layer: listed.layers.layer(self.scope.prefix(), &[path]),
+            });
+        }
+        let held = super::MeasuredRead::decide(cond, &|m, name| {
+            let at = faces.iter().find(|f| f.name == name).ok_or("no face")?;
+            let layered = self.walk.faces.given.get(&at.solid).and_then(|g| g.read.as_ref().ok());
+            layered.and_then(|l| l.faces(at.layer).measures(&at.face, m)).ok_or("no face")?
+                .map_err(|why| format!("`{}` is of the face `{name}`, and {why}",
+                                       m.text(&[name.to_string()])))
+        });
+        Some(held.map_err(|e| (Code::E103, e.message)).inspect(|&held| {
+            self.reads.borrow_mut().push(super::FaceRead::Measured(super::MeasuredRead {
+                cond: cond.clone(), faces, held,
+            }));
+        }))
+    }
+
     fn past(&self, name: &str) -> Option<String> {
         let past = self.ask(name, |r, sc, alias| self.walk.past_a_face(r, sc, alias))?;
         // a set's own name for its face is what it is said by
