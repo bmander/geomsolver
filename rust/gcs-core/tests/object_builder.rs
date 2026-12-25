@@ -623,8 +623,11 @@ nested := solid(compound)
     // the two gears overlap 2 mm of their 6, each turned off the other's tooth space
     let gear = PI*(22.*22.-0.)*6.;
     assert!(volume > gear && volume < 2.*gear,"{volume} ({faces} faces)");
-    // each gear's tooth space named for the sweep that cut it
-    assert_eq!(d.faces.names.iter().filter(|n| *n == "space").count(),2,"{:?}",d.faces.names);
+    // each gear's tooth space named for the sweep that cut it, and each face of it for the side of
+    // the rack that made it (#904): its tip `close0` and its flanks, one of each on either gear
+    for side in ["space.close0","space.close1","space.close3"] {
+        assert_eq!(d.faces.names.iter().filter(|n| *n == side).count(),2,"`{side}` in {:?}",d.faces.names);
+    }
 }
 
 
