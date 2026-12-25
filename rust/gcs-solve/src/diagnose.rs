@@ -186,6 +186,9 @@ pub struct Diagnosis {
     /// why in the core's words (`Reach::text`): the conflict set, where there is one, and no
     /// search was made for another (`System::stop_at`).
     pub out_of_reach: Vec<(u32, String)>,
+    /// Those of `out_of_reach` that are distances the rest of the drawing makes less than nothing
+    /// (`negative`), rather than requirements.
+    pub negative: Vec<u32>,
     pub warnings: Vec<String>,
     /// Stage 4 analysis, on demand.
     pub witness: Option<WitnessReport>,
@@ -360,6 +363,8 @@ pub fn summary(d: &Diagnosis) -> String {
              stationary point; no verdict on them",
             d.violated.len()
         ));
+    } else if !d.negative.is_empty() {
+        parts.push("CONFLICT — a distance no length satisfies".to_string());
     } else if !d.out_of_reach.is_empty() {
         parts.push(
             "CONFLICT — a requirement out of reach of what drives it: change what it states, or \
@@ -626,6 +631,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         violated,
         conflicts,
         out_of_reach: reach.out_of_reach,
+        negative: reach.negative,
         warnings,
         witness: wit,
         dof,
@@ -821,6 +827,8 @@ fn standing_warnings(sk: &Sketch, refusals: bool) -> Vec<String> {
 struct Reach {
     /// The driven deflections out of reach, each with why (`unmet`).
     out_of_reach: Vec<(u32, String)>,
+    /// Those of `out_of_reach` that are distances made less than nothing (`negative`).
+    negative: Vec<u32>,
     /// A scratch solve settled: the constraints are consistent and the pose is merely
     /// *unsolved* — no conflict, no culprits.
     stalled: bool,
@@ -872,7 +880,78 @@ fn reach(sk: &Sketch, sys: &mut System, violated: &[u32], tol: f64) -> Reach {
             out.unsettled = out.out_of_reach.is_empty();
         }
     }
+    if out.out_of_reach.is_empty() && !out.stalled {
+        match negative(sk) {
+            Negative::Only(rows) => {
+                out.negative = rows.iter().map(|(c, _)| *c).collect();
+                out.out_of_reach = rows;
+                out.unsettled = false;
+            }
+            // a length does meet it, from another start: consistent, and merely unsolved
+            Negative::Both => (out.stalled, out.unsettled) = (true, false),
+            Negative::Not => {}
+        }
+    }
     out
+}
+
+/// What a failed drawing's found distances come to where a length may be negative (`negative`).
+enum Negative {
+    /// Nothing: the drawing does not solve that way either.
+    Not,
+    /// These are met by a negative number and by no length the solve finds from there, with why.
+    Only(Vec<(u32, String)>),
+    /// The drawing solves with its lengths positive, started from there.
+    Both,
+}
+
+/// **A distance a failed drawing meets only at less than nothing**, with why in words: a distance
+/// between two points over a number the drawing is to find is `|p − q| − d`, which no negative
+/// `d` meets.  Written over `−d` in a scratch copy, in every one that reads the one unknown, the
+/// drawing solves with it negative.  The same drawing is then solved as it is written from that
+/// answer with the number's sign turned: where that settles there is a length after all, and the
+/// failure was the start's.  An unknown at a time, in the order they are kept.
+fn negative(sk: &Sketch) -> Negative {
+    use crate::constraints::{CKind, SpecKind};
+    let found = |c: &crate::constraints::Constraint| {
+        c.free.filter(|_| c.acts() && matches!(c.kind, CKind::Distance | CKind::Distance3))
+    };
+    let unknowns: BTreeSet<u32> =
+        sk.constraints.iter().filter_map(|c| Some(found(c)?.param)).collect();
+    let tol = crate::solve::bound_tol(sk);
+    for u in unknowns {
+        let reads = |c: &crate::constraints::Constraint| found(c).filter(|f| f.param == u);
+        let mut scratch = sk.clone();
+        for c in scratch.constraints.iter_mut().filter(|c| reads(c).is_some()) {
+            if let Some(f) = &mut c.free {
+                (f.m, f.c) = (-f.m, -f.c);
+            }
+        }
+        if !System::new(&scratch).solve(&mut scratch, SolveOpts::default()).settled() {
+            continue;
+        }
+        let at = scratch.params[u as usize].value;
+        let below: Vec<(u32, String)> = sk.constraints.iter()
+            .filter_map(|c| {
+                let f = reads(c)?;
+                let v = f.m * at + f.c;
+                (v < -tol).then(|| (c.id, format!(
+                    "the solve meets it only at {}{}, and no length is negative",
+                    crate::expr::reading(SpecKind::Length, v), sk.units.name())))
+            })
+            .collect();
+        if below.is_empty() {
+            continue;
+        }
+        let mut turned = sk.clone();
+        turned.set_x(&scratch.get_x());
+        turned.params[u as usize].value = -at;
+        if System::new(&turned).solve(&mut turned, SolveOpts::default()).settled() {
+            return Negative::Both;
+        }
+        return Negative::Only(below);
+    }
+    Negative::Not
 }
 
 /// The bounds that do not hold, and those that hold at their edge.

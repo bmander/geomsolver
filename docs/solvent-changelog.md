@@ -649,6 +649,17 @@ holes and all, exactly, where the drawing stands, so it is claimed and drives no
 body is of degree two or less in its point; anything else is E040. Through 0.238 only a solid's
 faces were (E040, "`slot` is a face").
 
+**[0.260] A distance the drawing finds is never negative.** `param d: Length` with `a distance(d) b`
+between two points is `‖a − b‖ − d`, the row §9.2 gives it, whatever else reads `d`. It was solved
+squared, `‖a − b‖² − d²`, which `−d` meets as well: a hint below zero, or two points begun together,
+could leave `d` at −5mm for points 5 mm apart, a bound `distance(<= d)` then held of nothing, and an
+ordinate over the same `d` ran the other way. **A drawing that solved only with a negative length no
+longer solves**: with `a` at (0, 0) and `b` at (3, 4), `a distance(d) c`, `b distance(d, along: u)
+c` and `c distance(1mm, along: v) b` solved with `d` at −3mm, and is now a conflict that names the
+distance, "the solve meets it only at -3mm, and no length is negative". Where a number is to have a
+sign, write an ordinate, `distance(d, along: u)`. A drawing that leaves `d` loose may settle at
+another of the places that meet it.
+
 **[0.259] A trace that traces nothing says so.** Where a `trace`'s body is had nowhere at the
 parameter it starts from — no place of its points was found that meets its relations, or only one
 turned against a `ccw` or `cw` it states — that is **W121** at the trace, read where the drawing is
