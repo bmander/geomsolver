@@ -207,11 +207,18 @@ f := frame
     is_u_cross_v(&solved(sk), p);
 }
 
-/// A plane's normal is minted with it, so a declaration before the plane cannot name it.
+/// A plane's normal is minted with it, and a declaration written above the plane may name it all
+/// the same (P2, #61): refused through 0.277.  Two planes each over the other's are refused.
 #[test]
-fn a_normal_read_before_its_plane_is_refused() {
-    refused("use std\nQ := plane(u: P.normal, v: std.x)\nP := plane\n", "E040",
-            "`P` is declared after this", "P.normal");
+fn a_normal_may_be_read_above_its_plane() {
+    let q = "Q := plane(u: P.normal, v: std.x)\n";
+    let e = read(&format!("use std\n{q}P := plane\n"));
+    let sk = &e.sketch;
+    let (p, q) = (ent(&e, "P").i(), ent(&e, "Q").i());
+    let chart = |f: usize| sk.frames[f].chart.as_ref().unwrap();
+    assert_eq!(Some(chart(q).u), chart(p).normal);
+    refused("use std\nQ := plane(u: P.normal, v: std.x)\nP := plane(u: Q.normal, v: std.y)\n",
+            "E040", "`Q` is declared after this", "Q.normal");
 }
 
 /// Across JSON the normal stays its plane's — its rows put back by the reader — and a lifted
