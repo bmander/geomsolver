@@ -69,13 +69,6 @@ const UNSEEDED: &[&str] = &["sundial/horizontal.sv", "sundial/polar.sv"];
 /// is chosen by nothing written, nor whether it comes to one, so only how it reads is compared.
 const SEVERAL: &[&str] = &["spiral_bevel/meshing_problem.sv"];
 
-/// **An open defect** the law found: where benchy's house and name plate start follows the order of
-/// its statements.  The axes a `raised` mints are seeded by their place in the drawing, and a frame
-/// whose normal is stated is placed without the rows that hold its axes to it, so it tilts to what
-/// they were seeded at (`program::views`).  Only where it starts is not compared: what it says and
-/// holds and where it solves to, from each order's own start, are, as any document's.
-const PLACED_UNSETTLED: &[&str] = &["benchy/benchy.sv"];
-
 /// How many points, lines, circles, arcs, solids and stated relations a drawing holds.  A point
 /// nothing names, draws or relates is no part of it: a set's body is applied to one wherever a
 /// solid reads the set (`#probe`).  Nor is a row the language derives of an entity, made where
@@ -130,7 +123,7 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
     // whatever is seeded from one; every other start is the document's, whatever its order
     let scattered = !a.map.unseeded.is_empty() || UNSEEDED.contains(&name);
-    if !scattered && !PLACED_UNSETTLED.contains(&name) {
+    if !scattered {
         if let Some(m) = moved(&numbers(a, &a.sketch), &numbers(b, &b.sketch)) {
             return Some(format!("starts otherwise: it {m}"));
         }
@@ -601,6 +594,74 @@ fn a_plane_its_seeds_contradict_moves_no_other() {
             assert!((x - y).abs() < 1e-9, "{text}{got:?} and not {on_its_own:?}");
         }
     }
+}
+
+/// Where plane `name` of `text` starts, and where it solves to: its `u`, its `v` and its origin.
+fn starts_and_solves(text: &str, name: &str) -> [Vec<f64>; 2] {
+    let e = elaborate(&linked(text, text, &examples()));
+    assert!(e.errors().next().is_none(), "{text}{}", e.errors().next().unwrap().message);
+    let chart = e.sketch.frames[e.map.ent_named(name).unwrap().i()].chart.clone().unwrap();
+    let at = |sk: &Sketch| {
+        [chart.u, chart.v].into_iter().flat_map(|k| sk.axes[k as usize].d).chain(chart.o)
+            .map(|p| sk.params[p as usize].value).collect::<Vec<_>>()
+    };
+    let mut sk = e.sketch.clone();
+    assert!(solve::solve(&mut sk, Default::default()).success, "{text}");
+    [at(&e.sketch), at(&sk)]
+}
+
+fn near(got: &[f64], want: &[f64], text: &str) {
+    let close = got.iter().zip(want).all(|(x, y)| (x - y).abs() < 1e-6);
+    assert!(close, "{text}{got:?} and not {want:?}");
+}
+
+/// **An axis stated to run as another does starts that way** (#61), however many axes are made
+/// before it: seeded by its place among them, it started either way round.
+#[test]
+fn an_axis_starts_the_way_it_is_stated_to_run() {
+    for before in 0..8 {
+        let more: String = (0..before).map(|k| format!("x{k} := axis\n")).collect();
+        for (one, two) in [("l", "m"), ("m", "l")] {
+            // `m` runs as `l` does, which runs as the rake does: read outward from the rake
+            let text = format!("unit mm\nuse std\nrake := axis\nfix(dir == (0, 0.6, 0.8)) rake\n\
+                                {more}{one} := axis\n{two} := axis\nm parallel l\nl parallel rake\n");
+            let e = elaborate(&linked(&text, &text, &examples()));
+            assert!(e.errors().next().is_none(), "{text}{}", e.errors().next().unwrap().message);
+            for name in ["l", "m"] {
+                let d = e.sketch.axes[e.map.ent_named(name).unwrap().i()].d;
+                near(&d.map(|q| e.sketch.params[q as usize].value), &[0.0, 0.6, 0.8], &text);
+            }
+        }
+    }
+}
+
+/// **A plane placed by its normal starts turned as it is stated to be** (#61): its axes are solved
+/// with it, by the rows that hold it square to them.
+#[test]
+fn a_plane_whose_normal_is_stated_starts_square_to_it() {
+    let head = "unit mm\nuse std\nrake := axis hint(dir: (0, 1, 1))\nfix(dir == (0, 1, 1)) rake\n";
+    let plane = "p := plane\np.normal parallel(sense: same) rake\np.u parallel(sense: same) std.x\n\
+                 p.origin coincident std.origin\n";
+    let text = format!("{head}{plane}");
+    let [start, _] = starts_and_solves(&text, "p");
+    let h = 0.5f64.sqrt();
+    near(&start, &[1.0, 0.0, 0.0, 0.0, h, -h, 0.0, 0.0, 0.0], &text);
+}
+
+/// **A plane placed on an axis is placed by what says where the axis runs** (#61), though the
+/// axis's direction is placed before it: on an axis free to slide, it started wherever the search
+/// had left it.
+#[test]
+fn a_plane_on_an_axis_starts_on_the_axis_as_stated() {
+    let text = "unit mm\nuse std\nuse std.place (aligned, raised)\n\
+                in std.front { a := point hint((-8, 35)) }\nfix((-8, 35)) a\n\
+                q := plane(v: hint(dir: (0, 1, 0)))\nq.v parallel(sense: same) std.y\n\
+                std.x angle(-5deg, about: std.y) q.u\nq.u perpendicular q.v\n\
+                q.origin coincident a\n\
+                p := plane(v: hint(dir: (0, 1, 0))) hint(origin: (0, 0, 39))\np aligned q\n\
+                p.origin raised(d: 4mm, along: q.normal) a\n";
+    let [start, solved] = starts_and_solves(text, "p");
+    near(&start, &solved, text);
 }
 
 /// **A body over a solid written under it is that solid's** (#61), whatever stands between them:
