@@ -184,6 +184,9 @@ pub(super) fn elaborate_in(
     entities::stood_on_points(&mut cx.sk);
     walked(&mut cx, &flat.body, &deferred, &held);
     super::rounds::rounds(&mut cx, &flat.body, &deferred, &held);
+    // a round at a right turn is drawn from its end
+    super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
+                                    &flat.expansion.instances, &mut cx.diags);
     twins(&mut cx, &flat);
     place_planes(&mut cx, &deferred, &held, settled);
     let Elab { sk, map, doc, sought, .. } = &mut cx;
@@ -715,6 +718,8 @@ fn holds(
     entities::ropes_in_space(&mut cx.sk, &mut cx.res, &mut cx.map);
     let back = entities::walked_back(&cx.sk, &cx.res, &mut cx.diags);
     entities::arcs_in_space(&mut cx.sk, &cx.map, deferred, [&back, &turned], &mut cx.diags);
+    super::curves::over_turned_arcs(&mut cx.sk, &cx.res, &flat.body, cx.doc,
+                                    &flat.expansion.instances, &mut cx.diags);
     entities::circles_in_space(&mut cx.sk, &cx.res, &cx.map, deferred, &mut cx.diags);
     entities::drawn_in_planes(&cx.sk, &cx.map, &mut cx.diags);
     entities::axes_along(&mut cx.sk, deferred);

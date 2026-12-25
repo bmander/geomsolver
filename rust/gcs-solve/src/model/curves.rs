@@ -82,6 +82,14 @@ impl CurveDef {
             format!("{component}.{point}/{swept}+{}", columns.join(","))
         }
     }
+
+    /// Its name under another component's name, or with other columns: its new `key`, and what
+    /// its name says past the old one (`HOME`, the runs it is written over) as it was.
+    pub fn renamed(&self, component: &str, columns: &[String]) -> String {
+        let old = CurveDef::key(&self.component, &self.port, &self.param, &self.columns);
+        let past = self.name.strip_prefix(old.as_str()).unwrap_or_default();
+        CurveDef::key(component, &self.port, &self.param, columns) + past
+    }
 }
 
 /// How a family says where `C(u)` is: as two expressions, or as the constraints that force it.

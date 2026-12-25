@@ -306,7 +306,8 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
         }
         w.extend(tape);
         let consts = c.consts_on(sk, None);
-        lowered.push(crate::locus::Row { kid: c.kernel_id(), cols: row_cols, consts });
+        lowered.push(crate::locus::Row {
+            kind: crate::traced::RowKind::Kernel(c.kernel_id()), cols: row_cols, consts });
     }
     let value_numbers: Vec<f64> = values.iter().map(|&p| sk.params[p as usize].value).collect();
     // a pose starts it, so its seeds are read by nothing
@@ -315,7 +316,7 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     let seeds = vec![zero; n_q];
     if in_space {
         let rows = lowered.into_iter().map(|r| crate::traced::Row {
-            kind: crate::traced::RowKind::Kernel(r.kid), cols: r.cols, consts: r.consts,
+            kind: r.kind, cols: r.cols, consts: r.consts,
         }).collect();
         let body = crate::traced::Body::new(1, n_outer, n_theta, n_q, 0, w, seeds, rows,
                                             Default::default())?.posed();
