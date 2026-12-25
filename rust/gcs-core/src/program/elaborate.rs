@@ -302,6 +302,7 @@ fn expand(
     cx.map.counted = std::mem::take(&mut expansion.counted);
     cx.map.unbuilt = std::mem::take(&mut expansion.unbuilt);
     cx.map.sets = std::mem::take(&mut expansion.sets);
+    cx.map.made_of = std::mem::take(&mut expansion.made_of);
     // an instance drawn has its path; one cut short (a recursion refused) has none and is not one
     cx.map.called = expansion.aliases.clone();
     cx.map.instances = expansion.instances.iter().filter(|i| !i.drawn || !i.path.is_empty())

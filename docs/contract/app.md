@@ -954,12 +954,18 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   `web/src/test/shown.test.ts`.
 - **An assembly opens on its parts** (#679; `hidden.ts`): a *part* is an instance that makes an
   object, at any depth — the core's outline marks it (`outline::Node::part`, the row's `part`;
-  `an_instance_that_makes_an_object_is_a_part`) — and **what a closed part makes, other than its
+  `an_instance_that_makes_an_object_is_a_part`), or that an object made outside it **is made of**
+  (#668): one making a set the object's set reads, however deep (`SourceMap::made_of`, noted where
+  the walk applies a set at a solid's point), a face it is swept from or reads, or a solid it has
+  as an operand (`outline::made_of`; `an_instance_an_object_outside_is_made_of_is_a_part`,
+  `a_wheel_the_root_grinds_a_drill_with_is_a_part`).  An instance no object reads stays drawn, and
+  so does one giving an object only a point, a line or a plane: a layout is the assembly's own.
+  And **what a closed part makes, other than its
   objects, is not drawn** — its planes, axes, sketches, points, fixed marks and callouts — told the
-  core as hidden is.  The line is *made inside the instance*, not Onshape's *used by an object*:
-  what the root draws is the assembly's own layout and is drawn, a profile the root makes a solid of
-  included, and a document with no part opens as it always did.  **Opening a part** — a double-click
-  on its object (`hidden.partToOpen`; a double-click on the part open, or on an object the root
+  core as hidden is.  The line is still *made inside an instance*, not Onshape's *used by an
+  object*: what the root itself draws is the assembly's own layout and is drawn, a profile the root
+  makes a solid of included, and a document with no part opens as it always did.  **Opening a
+  part** — a double-click on its object (`hidden.partToOpen`; a double-click on the part open, or on an object the root
   made, draws on its face as before), *Open* on its right-click menu or the `open` on its outline
   row, or selecting one of its members' rows — draws its insides and only its own (a part inside it
   stays closed), and **dims the rest of the assembly** rather than hiding it (`DIMMED`: the box's
