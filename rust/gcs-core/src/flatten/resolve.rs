@@ -920,9 +920,10 @@ fn rewrite(
         }
         StmtKind::Relation(rel) => {
             rewrite_relation(rel, sc, look, bad, &fix);
-            // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)
+            // (`p in S`, and every point of a curve claimed so, is in the faces, whatever
+            // surface each lies on: `lowered` says which)
             if let Some(w) = rel.form.written().filter(|w| match w.lowered {
-                crate::syntax::Lowered::Set => false,
+                crate::syntax::Lowered::Set | crate::syntax::Lowered::Every => false,
                 crate::syntax::Lowered::Side => true,
                 _ => w.side().is_some(),
             }) {
@@ -960,9 +961,10 @@ fn rewrite(
             for inner in &mut c.body {
                 if let StmtKind::Relation(rel) = &mut inner.kind {
                     rewrite_relation(rel, sc, look, bad, &fix);
-            // (`p in S` is in the faces, whatever surface each lies on: `lowered` says which)
+            // (`p in S`, and every point of a curve claimed so, is in the faces, whatever
+            // surface each lies on: `lowered` says which)
             if let Some(w) = rel.form.written().filter(|w| match w.lowered {
-                crate::syntax::Lowered::Set => false,
+                crate::syntax::Lowered::Set | crate::syntax::Lowered::Every => false,
                 crate::syntax::Lowered::Side => true,
                 _ => w.side().is_some(),
             }) {
@@ -1033,8 +1035,12 @@ fn rewrite_decl(
     for r in d.membership.rides_mut() {
         fix(r, bad);
     }
-    if d.kind.bears_points() || d.kind == crate::model::EntKind::Frame {
-        let own = !from_instance && d.membership.plane().is_some();
+    for r in d.membership.stands_mut() {
+        fix(r, bad);
+    }
+    let stands = d.reads_motion();
+    if d.kind.bears_points() || d.kind == crate::model::EntKind::Frame || stands {
+        let own = stands || !from_instance && d.membership.plane().is_some();
         let around = sc.stamps.rides.iter().chain(sc.stamps.plane.iter().filter(|_| own));
         let mut outer = Vec::new();
         for ip in around {
@@ -1052,8 +1058,12 @@ fn rewrite_decl(
                 }
             }
         }
-        for r in outer.iter().rev() {
-            d.membership.ride_in(r);
+        if stands {
+            d.membership.stands_mut().splice(0..0, outer);
+        } else {
+            for r in outer.iter().rev() {
+                d.membership.ride_in(r);
+            }
         }
     }
     // a circle's normal is a name of the scope (#363 S6), as what its seed is read off is
@@ -1912,7 +1922,8 @@ impl<'a> Walk<'a> {
                     }
                     free.extend(d.membership.plane().map(|r| r.span));
                     // and the frames it rides on carry every copy alike (#383)
-                    free.extend(d.membership.rides().iter().map(|r| r.span));
+                    let around = d.membership.rides().iter().chain(d.membership.stands());
+                    free.extend(around.map(|r| r.span));
                 }
                 let mut seen = seen.into_inner();
                 seen.retain(|s| !free.contains(&s.span));
@@ -2287,6 +2298,13 @@ impl<'a> Walk<'a> {
         // mint it a free variable of its own, and a drawn instance and its own trace would
         // disagree about what the component says.  Refused, the statement is not emitted
         let mut refused: Vec<Span> = std::mem::take(&mut self.checks.refused);
+        let frames: BTreeSet<String> = match self.checks.dim_reads.is_empty() {
+            true => BTreeSet::new(),
+            false => self.out.iter().filter_map(|(st, ..)| match &st.kind {
+                StmtKind::Decl(d) if d.kind == EntKind::Frame => Some(d.name.key().text.clone()),
+                _ => None,
+            }).collect(),
+        };
         for (name, span, sc, key) in std::mem::take(&mut self.checks.dim_reads) {
             let segs: Vec<&str> = name.split('.').collect();
             let r = Ref {
@@ -2302,7 +2320,16 @@ impl<'a> Walk<'a> {
             // (#243 L1): held as that geometry stands at each station, never an unknown — but
             // not its own, which its solve moves
             let station = self.in_station(&sc);
-            match self.look(alias).raw(&r, &sc) {
+            let found = self.look(alias).raw(&r, &sc);
+            // a joint's value is its frame's movement, and any dimension reads it (#398 D)
+            if let Some((abs, rest)) = &found {
+                if *rest == [crate::constraints::JOINT_VALUE] && frames.contains(abs) {
+                    let read = key.unwrap_or_else(|| format!("{}{name}", sc.instance_prefix()));
+                    self.checks.joint_reads.insert(read, abs.clone());
+                    continue;
+                }
+            }
+            match found {
                 Some((abs, rest)) if !rest.is_empty() && !self.group_names.contains(&abs)
                     && station.is_some() =>
                 {

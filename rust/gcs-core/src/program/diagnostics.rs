@@ -72,7 +72,7 @@ pub enum Code {
     E072,
     /// a face that is not a loop on one plane (§6.8)
     E080,
-    /// a revolution's axis: not a line, or not in the face's own plane (§6.9)
+    /// a revolution's axis: neither a line nor an axis, or square to the face (§6.9)
     E081,
     /// a face of a body that the body no longer has (§6.9)
     E082,

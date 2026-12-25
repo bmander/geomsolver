@@ -172,12 +172,14 @@ fn a_cusp_is_a_corner_and_a_tangency_at_its_point() {
     }
 }
 
-/// Said on its own of two arcs' ends, `tangent` names no walk, and is refused naming both ways.
+/// Said on its own of two arcs' ends, `tangent` names no walk: it holds on both sides, as it does
+/// at their point by name, and the start chooses (#952).
 #[test]
-fn an_end_named_alone_is_refused_between_arcs() {
-    let e = elaborated(&two_arcs("","k1 tangent(at: end) k2\n",5.),"alone");
-    let said: Vec<_> = e.errors().map(|d| d.message.clone()).collect();
-    assert!(said.iter().any(|m| m.contains("`j -> tangent k`") && m.contains("`j tangent(at: P) k`")),"{said:?}");
+fn an_end_named_alone_is_either_side_between_arcs() {
+    for (start,x) in [(5.3,5.),(14.6,15.)] {
+        let e = solved(&two_arcs("","k1 tangent(at: end) k2\n",start));
+        assert!((at(&e,"c2").0-x).abs() < 1e-6,"from {start}: {:?}",at(&e,"c2"));
+    }
 }
 
 /// An orientation said beside a joint and against it leaves nothing that is both.

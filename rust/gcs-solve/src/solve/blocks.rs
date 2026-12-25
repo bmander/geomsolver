@@ -326,7 +326,8 @@ impl System {
         }
         let s = p.search.get_or_insert_with(|| Search::new(self, sk));
         let decided = s.deciding(&b.cols, &p.solved);
-        if ok && s.holds(self, z, &decided) {
+        let lines = s.directions(self, b);
+        if ok && s.holds(self, z, &decided, &lines) {
             return true;
         }
         // the root the words say, or else what the block's own start came to
@@ -342,7 +343,7 @@ impl System {
             }
             (p.nfev, p.njev) = (p.nfev + info.nfev, p.njev + info.njev);
             if fine {
-                if s.holds(self, z, &decided) {
+                if s.holds(self, z, &decided, &lines) {
                     return true;
                 }
                 attempts.found(s, self, z);
@@ -1101,12 +1102,41 @@ impl Search {
         }
     }
 
-    /// Whether each of the bounds and stated orientations `decided` holds at the pose `z`.
-    fn holds(&mut self, sys: &System, z: &[f64], decided: &[Choice]) -> bool {
-        if decided.is_empty() {
+    /// The lines block `b` places an end of that a row of its own reads by their direction
+    /// (`Constraint::direction_lines`, `Constraint::sensed_lines`).  A line the blocks before it
+    /// placed is no choice of this one's.
+    fn directions(&self, sys: &System, b: &SolveBlock) -> Vec<usize> {
+        let own: std::collections::BTreeSet<usize> = self.points.iter()
+            .filter(|(_, cols)| cols.iter().any(|c| b.cols.binary_search(c).is_ok()))
+            .map(|&(p, _)| p)
+            .collect();
+        let rows: std::collections::BTreeSet<u32> =
+            b.instances.iter().map(|&(k, i)| sys.blocks[k].cids[i]).collect();
+        let placed = |l: &usize| {
+            let ln = &self.sk.lines[*l];
+            own.contains(&(ln.p1 as usize)) || own.contains(&(ln.p2 as usize))
+        };
+        let lines: std::collections::BTreeSet<usize> = self.sk.constraints.iter()
+            .filter(|c| c.acts() && rows.contains(&c.id))
+            .flat_map(|c| c.direction_lines().chain(c.sensed_lines()))
+            .filter(placed)
+            .collect();
+        lines.into_iter().collect()
+    }
+
+    /// Whether each of the bounds and stated orientations `decided` holds at the pose `z`, and
+    /// each of `lines`, which a row reads by its direction, has one.  **A root that collapses such
+    /// a line is none of the block's** (`solve::collapsed`, #479): its rows hold there whatever
+    /// the line's direction, a bound at zero holds at its edge, and every block after it would be
+    /// solved off a figure the document's own solve refuses at the end.
+    fn holds(&mut self, sys: &System, z: &[f64], decided: &[Choice], lines: &[usize]) -> bool {
+        if decided.is_empty() && lines.is_empty() {
             return true;
         }
         self.sk.set_x(&sys.full_x(z));
+        if super::any_short(&self.sk, lines) {
+            return false;
+        }
         let tol = bound_tol(&self.sk);
         decided.iter().all(|c| match c {
             Choice::Bound(ci) => {

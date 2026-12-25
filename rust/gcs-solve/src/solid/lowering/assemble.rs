@@ -224,7 +224,7 @@ fn creases<'a>(pieces: &[&'a Piece], size: f64) -> Vec<std::borrow::Cow<'a, Piec
     let facing = |i: usize, c: usize| -> Vec<usize> {
         let Some((k, w)) = stretch(i) else { return Vec::new() };
         let (p, d, _) = w.cuts[c];
-        (0..pieces.len()).filter(|&j| j != i && stretch(j).is_some_and(|(l, v)| near(k.r - l.r)
+        (0..pieces.len()).filter(|&j| j != i && stretch(j).is_some_and(|(l, v)| near(k.r - l.r) && k.flat.map(|f| f.0) == l.flat.map(|f| f.0)
             && v.cuts.iter().any(|&(q, e, _)| near(distance(p, q)) && dot(d, e) < 0.0))).collect()
     };
     let mut out: Vec<Option<Cow<'a, Piece>>> = pieces.iter().map(|&p| Some(Cow::Borrowed(p))).collect();
