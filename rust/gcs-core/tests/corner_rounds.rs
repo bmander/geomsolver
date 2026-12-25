@@ -110,6 +110,12 @@ fn a_solve_written_back_keeps_the_corners_named() {
     let casting = include_str!("../../examples/rounds/casting.sv");
     let (_, text, _) = committed(casting);
     assert_eq!(text, casting);
+    // a ring's open joint, whose two sides name the one corner each its own way
+    let star = include_str!("../../examples/star_handle.sv");
+    let (_, text, _) = committed(star);
+    for side in ["line(tip, notch)", "line(notch, next.tip)"] {
+        assert!(text.contains(&format!("side := {side})")), "`{side}` in\n{text}");
+    }
 }
 
 /// The other end of a side only one of whose ends is a rounded corner is recorded, beside the
