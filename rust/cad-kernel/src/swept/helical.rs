@@ -44,8 +44,8 @@ type V = [f64;3];
 /// along the characteristic. Every node is a closed form and costs next to nothing, so the grid is
 /// laid as fine as the sheet's own error asks, not only its bar: a cubic through a circle's points
 /// `h` apart stands `h⁴/720` of its radius inside it on average, a bias no withheld contact's bar
-/// (micrometres) sees — at ten degrees and 24 rows a turned bar's volume was 4e-6 to 1.5e-5 off
-/// its closed form, at these 5e-7 and less (#880 R1).
+/// (micrometres) sees — at ten degrees and 24 rows a turned bar's volume was 4e-6 to 1e-4 off
+/// its closed form, at these mostly under 8e-7 (#880 R1).
 const COLUMN_TURN: f64 = 5./180.*std::f64::consts::PI;
 const FIRST_ROWS: usize = 48;
 /// How far the roll's stretch is widened past where the characteristic leaves the blank's heights:

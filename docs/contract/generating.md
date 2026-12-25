@@ -5603,7 +5603,7 @@ side its plane to 1e-12); and `object_builder::a_flat_face_kept_in_its_plane_bui
 
 **The fitted sheet's own bias, and the grid it is laid on (#880 R1):** a withheld contact's bar is
 micrometres, and a cubic through a circle's points an angle `h` apart stands `h⁴/720` of the radius
-inside it on average, so a sheet well within its bar still took a turned bar's volume 4e-6 to 1.5e-5
+inside it on average, so a sheet well within its bar still took a turned bar's volume 4e-6 to 1e-4
 off its closed form, the same at every export tolerance the first grid met. The grid's nodes are closed
 forms, so `helical_sheet` lays it by that error and not only by its bar: columns every five degrees of
 the screw's turn and 48 rows. And the fit is parted (`nurbs::interpolate_creased`) wherever the
@@ -5611,7 +5611,8 @@ sheet is cut into faces: at its creases, and at the ends of the fans cut out of 
 section passes from a face's curve onto a corner's and its curvature steps, so that a cubic laid across
 converges no faster than the step lets it and its rings carry into the rows beside (a fluted
 drill's wall read 2e-5 off at 24 rows). The turned bars, wheels and cutters stand within 1e-6 of
-their closed forms at the default 0.01 mm, the bars of their gates. (A thread several turns long has its sheet's box centred all but on the axis, so
+their closed forms at the default 0.01 mm, the bars of their gates; a drafted bar screwed across its
+crease is still 4.4e-6 off. (A thread several turns long has its sheet's box centred all but on the axis, so
 where a blank's own seam stands opposite it, `sector::whole`, is any angle, and a finer grid's another: the
 wall's faces are parted elsewhere, its area and edges with the thread the same.)
 
