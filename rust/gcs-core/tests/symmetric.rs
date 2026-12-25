@@ -101,9 +101,9 @@ fn stating_each_edge_once_makes_the_same_body() {
 fn flats(d: &str, e: &str, other: bool) -> String {
     let both = if other { "other := std.rounds.Flat(b, a, la: e, lb: d)\n        made := solid(other)\n        made cut A.body\n" } else { "" };
     let src = BLOCK.replace("use std\nuse std.rounds (round, chamfer)", "use std\nuse std.rounds");
-    format!("{src}A flats(d, e) B := {{\n  repeat a in A {{\n    repeat b in B {{\n      when b != a {{\n        \
+    format!("{src}A flats(d, e) B := {{\n  repeat a in A {{\n    others := {{ b | b in B.faces; b != a }}\n    repeat b in others {{\n        \
         one := std.rounds.Flat(a, b, la: d, lb: e)\n        taken := solid(one)\n        taken cut A.body\n        \
-        {both}      }}\n    }}\n  }}\n}}\nblock flats(d: {d}, e: {e}) block\n")
+        {both}    }}\n  }}\n}}\nblock flats(d: {d}, e: {e}) block\n")
 }
 
 /// **A tuple changes places whole**: `Flat` is `symmetric((a, la), (b, lb))`, each face with the
@@ -172,8 +172,8 @@ fn an_edge_rounded_twice_is_cut_once() {
 /// `a` and `b` and stated over the block, under `head` (a family or nothing).
 fn over_pairs(head: &str, body: &str) -> usize {
     let src = BLOCK.replace("use std\nuse std.rounds (round, chamfer)", "use std\nuse std.rounds");
-    let src = format!("{src}{head}A pairs() B := {{\n  repeat a in A {{\n    repeat b in B {{\n      \
-        when b != a {{\n{body}      }}\n    }}\n  }}\n}}\nblock pairs() block\n");
+    let src = format!("{src}{head}A pairs() B := {{\n  repeat a in A {{\n    others := {{ b | b in B.faces; b != a }}\n    \
+        repeat b in others {{\n{body}    }}\n  }}\n}}\nblock pairs() block\n");
     read(&src).sketch.solids.iter().filter(|s| s.name != "block").count()
 }
 
