@@ -167,7 +167,7 @@ impl<T: Num> Num for Tay<T> {
         let r = self.rest();
         let z = T::of(0.);
         let cr = Tay::series(r,[T::of(1.),z,T::of(-0.5),z]);
-        let sr = Tay::series(r,[z,T::of(1.),z,T::of(-1./6.)]);
+        let sr = Tay::series(r,[z,T::of(1.),z,T::of(-1.)/T::of(6.)]);
         let (s,c) = (Tay::constant(s),Tay::constant(c));
         (s*cr+c*sr,c*cr-s*sr)
     }
