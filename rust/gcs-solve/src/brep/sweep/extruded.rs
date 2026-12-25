@@ -9,13 +9,13 @@
 use super::sheet::{Fitted,SweptCut};
 use super::Say;
 use crate::brep::geom::Frame;
-use crate::brep::swept::trace::Inside;
+use crate::brep::swept::sheet::Near;
 use crate::solid::export::{ExportRefusal,Stage,Tolerance};
 
 /// The sheet of `cut`, built from its profile's planar envelope, when its cutter is a prism and its
-/// motion carries the profile's plane within itself; none otherwise (it is traced). `inside` asks
-/// the blank (mm); `tolerance` sets the fit's bar (half of it), else `FIT`.
-pub fn planar_sheet(cut: &SweptCut,inside: Inside,tolerance: Option<Tolerance>,say: &Say) -> Option<Result<Fitted,ExportRefusal>> {
+/// motion carries the profile's plane within itself; none otherwise (it is traced). `near` reads
+/// the blank's field (mm); `tolerance` sets the fit's bar (half of it), else `FIT`.
+pub fn planar_sheet(cut: &SweptCut,near: Near,tolerance: Option<Tolerance>,say: &Say) -> Option<Result<Fitted,ExportRefusal>> {
     let cutter = cut.cutter().ok()?;
     let (walks,extent) = cutter.prism_profile()?;
     let frame = Frame::about(cutter.origin,cutter.axis);
@@ -26,7 +26,7 @@ pub fn planar_sheet(cut: &SweptCut,inside: Inside,tolerance: Option<Tolerance>,s
         Err(e) => return Some(Err(ExportRefusal::at(Stage::Reach,e))),
     };
     let roll = cut.limits.map(f64::to_degrees);
-    Some(say.kernel(|say| crate::brep::swept::extruded::sheet(&cut.name,walks,&convex,extent,frame,&program,roll,inside,tolerance,say))
+    Some(say.kernel(|say| crate::brep::swept::extruded::sheet(&cut.name,walks,&convex,extent,frame,&program,roll,near,tolerance,say))
         .map_err(ExportRefusal::from))
 }
 
@@ -34,9 +34,9 @@ pub fn planar_sheet(cut: &SweptCut,inside: Inside,tolerance: Option<Tolerance>,s
 /// The sheet of `cut`, a leaned prism under a rack's roll (#826), built from the envelope of its
 /// section square to the observer's axis carried up a helix (`brep::swept::extruded::screwed`):
 /// where its cutter is an undrafted prism of lines and arcs, its motion a slide seen from a turn,
-/// and its extrusion leans along the slide; none otherwise (it is traced). `inside` asks the blank
-/// (mm); `tolerance` sets the fit's bar (half of it), else the kernel's.
-pub fn screwed_sheet(cut: &SweptCut,inside: Inside,tolerance: Option<Tolerance>,say: &Say) -> Option<Result<Fitted,ExportRefusal>> {
+/// and its extrusion leans along the slide; none otherwise (it is traced). `near` reads the blank's
+/// field (mm); `tolerance` sets the fit's bar (half of it), else the kernel's.
+pub fn screwed_sheet(cut: &SweptCut,near: Near,tolerance: Option<Tolerance>,say: &Say) -> Option<Result<Fitted,ExportRefusal>> {
     // (the prism the tool's B-rep reads, as every sheet of it is sectioned by, #721 F1d)
     let cutter = cut.cutter().ok()?;
     let (walks,extent) = cutter.prism_profile()?;
@@ -46,5 +46,5 @@ pub fn screwed_sheet(cut: &SweptCut,inside: Inside,tolerance: Option<Tolerance>,
     let program = cut.family.in_frame(&frame,cut.scale)?;
     let screwed = crate::brep::swept::extruded::Screwed::read(walks,cutter.axis,extent,frame,&program)?;
     let roll = cut.limits.map(f64::to_degrees);
-    Some(say.kernel(|say| crate::brep::swept::extruded::screwed(&cut.name,&screwed,roll,inside,tolerance,say)).map_err(ExportRefusal::from))
+    Some(say.kernel(|say| crate::brep::swept::extruded::screwed(&cut.name,&screwed,roll,near,tolerance,say)).map_err(ExportRefusal::from))
 }

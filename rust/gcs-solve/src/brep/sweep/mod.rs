@@ -274,9 +274,9 @@ impl Drawn<'_> {
 pub fn sheet(prepared: &Prepared,k: usize,tolerance: Option<Tolerance>,say: &Say) -> Result<sheet::Fitted,ExportRefusal> {
     let (inside,near) = (|p: &[[f64;3]]| prepared.inside(p),|p: [f64;3]| prepared.field.value(p));
     match &prepared.classes[k] {
-        crate::solid::admission::Class::Generating => match extruded::planar_sheet(&prepared.cuts[k],&inside,tolerance,say) {
+        crate::solid::admission::Class::Generating => match extruded::planar_sheet(&prepared.cuts[k],&near,tolerance,say) {
             Some(fitted) => fitted,
-            None => match extruded::screwed_sheet(&prepared.cuts[k],&inside,tolerance,say) {
+            None => match extruded::screwed_sheet(&prepared.cuts[k],&near,tolerance,say) {
                 Some(fitted) => fitted,
                 None => sheet::swept_sheet(&prepared.cuts[k],&inside,&near,tolerance,say),
             },

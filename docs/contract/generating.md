@@ -173,6 +173,17 @@ joint (a round's end) as a convex corner with no fan, `swept_dispatch::a_smooth_
 points over their fans, `generate::cut_at`, Hermite spans, extruded; `Family::in_frame`), else
 traced (`sweep::traced` kept to compare). `tests/extruded_envelope.rs`, `rack_cut.rs`.
 
+**A piece of a profile's cut is left off its sheet by proof, not by samples (#699):** the sheet runs
+over the pieces that reach the blank, and one is left out only where the blank's field proves its
+whole stretch clear (`swept::extruded::reaches`): the field is one-Lipschitz, so a patch of the
+sheet whose middle reads more than the patch reaches from it holds no point of the blank, and one
+not so proven is halved, to the fit's bar. The sheet's ends, and a helical one's rims, are held out
+of the blank the same way. (Asked at nine heights, a hoop standing between two of them kept its
+whole ring where the rack should have cut it, written with nothing said.)
+`swept_rack::a_rack_cuts_a_hoop_thinner_than_any_spacing_of_its_heights`,
+`rack_cut::a_flange_thinner_than_the_heights_a_flank_was_asked_at_is_cut`,
+`…::a_hoop_thinner_than_the_heights_a_flank_was_asked_at_is_not_left_whole`.
+
 **A helical rack's flank is its transverse envelope carried up a helix (#826):** an undrafted prism
 of lines and arcs whose extrusion leans along the rack's slide, under a slide seen from a turn (a
 helical rack against the blank it cuts), is the same set slid along its extrusion, so its section

@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A rack's sheet is laid as far up its flank as the blank reaches, however thin
+  the blank is there: a flange between the heights the blank was asked at was
+  refused, and a hoop standing off a gear's rim was left whole where the rack
+  should have cut it, with nothing said.
+
 ## [0.43.0] - 2026-12-25
 
 - A STEP file's part carries curves beside its solid, a score or a bend
