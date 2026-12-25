@@ -705,6 +705,12 @@ placement carries inside the blank; CLI test readers zero the offset.
   mirrored publishes its build reflected, which is not the binding's own evaluation, so the
   part is then the first unmirrored object of the binding's; **a mirrored object is a part of its
   own**, its reflection in its solid and its placement proper (STEP places by right-handed axes).
+  **A copy a motion carries is the part it is a copy of** (#1056, `course := one.body at(under:
+  lift) τ`, `SolidDef::Placed`): what its chain of placements ends in (`cad::placed`), used where
+  the motion stands it, so a hundred courses are one part used a hundred times — and one part to the
+  cut list and the colours too (`colours::carried`;
+  `step_assembly::a_copy_a_motion_carries_is_a_use_of_its_part`,
+  `stock::copies_a_motion_carries_are_one_row`).
   Any other object is written where it stands and used at the root's axes.  A part is written
   once however often it is used: each use a next assembly usage occurrence, its shape the
   transformation carrying the child's axes onto its placement, each an item of its
@@ -727,7 +733,8 @@ placement carries inside the blank; CLI test readers zero the offset.
   part's solid's and presented; `step_check::colours` reads each part's colour from a file
   (`each_part_is_written_in_its_colour_and_read_back_so`, `a_colour_not_the_parts_is_refused`).
   **A part's colour is one rule for the page and the file** (`colours.rs`, #676/#677): a part is
-  a solid's binding (`model::Binding`'s key), else the solid; its colour is the drawing's `fill`
+  a solid's binding (`model::Binding`'s key), else the solid, a carried copy's the solid it is a copy
+  of; its colour is the drawing's `fill`
   (`drawing::fills`/`drawing::colours`: a rule outside every sheet naming an object, a scope of
   objects or a solid one is made of, every object of that part taking it, later rules over
   earlier) and otherwise the palette's (`colours::palette`: twelve muted colours, indexed by a
@@ -764,6 +771,19 @@ placement carries inside the blank; CLI test readers zero the offset.
   and `Outline::frame` is where the outline was read, so what else lies on the face is one more
   layer (`a_layer_of_open_paths_is_written`).  Nothing of the run is in the file, so one document
   is one file byte for byte (`a_file_is_the_same_every_time`).
+- **Two models differ by the bodies that are not one set of points** (`differ.rs`, #1056,
+  `solventc --diff`), read from two STEP files as assemblies (`step_read::assembly`).
+  **The same where they stand** is told by the volumes, the centres of mass, and each one's
+  vertices and edges' middles on the other's boundary, to `differ::WITHIN`: never by faces, edges
+  or parts, which another writer splits otherwise
+  (`each_way_a_body_can_differ_is_said_and_nothing_else` reads each file shared and flat).
+  **Moved** is one the same as the other under a rigid motion, the least turning of those that do,
+  so a body is not said to be turned by a turn that is its own image's
+  (`a_body_that_is_its_own_image_is_not_said_to_be_turned`), and a reflection is another shape
+  (`a_reflection_is_another_shape`).
+  **Paired by name, then by place**: a place taken under a new name is a renaming only where
+  neither name is in both models, so a row moved one pitch is moved and not renamed along
+  (`a_row_moved_one_pitch_is_moved_under_its_names`).
 - **A mesh is welded, and grouped by face** (`mesh.rs`).
   **Welding** is a T-junction fix and not a vertex merge: `weld` puts the vertices lying on an
   edge's interior into it.  A hash **cell** is sized to the object (`scale / 128`) while the
@@ -880,7 +900,7 @@ placement carries inside the blank; CLI test readers zero the offset.
   too) — so the copies of one component are told apart, and an N080 never names a face by its
   key (`` `w.p.#a477` ``).  The statement whose term writes the face says nothing more.
   **A round is refused, some, only as its body is built** (#387), never alone: a statement whose
-  `when a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
+  `a meets b` read a body left unbuilt so asks the body's own refusal, at the pose the
   drawing stands at, which solid it leads to, says that one once at its statement and itself as
   N080 pointing there — not the refusal over again at every round of a body the first is unioned
   into, and never at the one that failed
@@ -1520,8 +1540,9 @@ face meets — and never by the file's own number, name or order, so a file writ
 program, its faces in another order, reads and edits the same.  `face_paths` lists its faces, as
 any solid's, each by a key no path writes (`Given::face_name`, a `#` in it), so a block runs over
 them and `round(r: 1mm) part` rounds every edge the file gave (through 0.290 it listed none, and
-the word made nothing and said nothing); which of them a statement means is a `when`'s to say:
-`p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A point on a face*).
+the word made nothing and said nothing); which of them a statement means is said by a
+set of them: `p in a`, `a parallel l`, `a meets b` ([language.md](language.md), *A set
+of faces*).
 Gate: `faces_chosen::every_edge_of_a_given_body_is_rounded`,
 `faces_chosen::the_face_through_a_point_is_chosen` (the same whichever way the file lists its
 faces, and in inches).  **No reader is shown their keys**: `--where part`

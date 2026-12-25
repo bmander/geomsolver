@@ -33,7 +33,7 @@ over t in (a, b)]) X` (`over t` where `t` names a declared `param`, none for the
 `coincident` where `X` is a face, or a family's member read at a declared parameter, `some s: p in
 F(…).f at s`), `some h: p in F at(along: n) h` as `p inside F` and `not some …` as `p outside F`,
 a distance from `{ q | q not in S }` as one with `side: inside` from `S`, and `n := x at f`, `f`
-declared `:= frame` or a `frame` formal, as `n := x in f`; `when w not in A` is the condition
+declared `:= frame` or a `frame` formal, as `n := x in f`; `w not in A` in a set of faces is the condition
 reader's own (`expr::parser`). A lowered token carries the span of the word it stands for, so
 every diagnosis lands on the source, and the relation read from a lowered word is marked
 (`Written::lowered`, `Lowered::Set` or, from `.side`, `Lowered::Side`; the parser's `lowered_word`
@@ -110,7 +110,7 @@ reads `{ NAME |` after `:=` as a body, not a group) and `component Name(F) := { 
 (`Walk::expand_sets`, rounds, E003 past `MAX_DEPTH`): `q coincident S` walks the body under the
 use's own prefix (`{use scope prefix}#{stmt}.0.`, path + `Instance(stmt)`), the bound name an
 alias of `q`; `l tangent S` declares the contact at the bound name (in space, seeded at `l`'s
-middle), states it `coincident l`, walks the body, then walks it again with `Scope::twin` set —
+middle until it is started on the set, below), states it `coincident l`, walks the body, then walks it again with `Scope::twin` set —
 relations only, each with `Relation::along` (`syntax::Along { point, toward: AlongBy::Line,
 key, made }`, `key` the use's derivative, `made` the prefix its geometry is under; refs resolved
 in `rewrite`).  Every relation made carries
@@ -142,7 +142,12 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
   bound: the march proposes, the predicate disposes.
 
 It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
-entity, and on the sheet (`overview::sets_drawn`), while its point is shown; `report::set_texts` is a
+entity, and on the sheet (`overview::sets_drawn`), while its point is shown, and picked there by the
+set's name (`workspace::pick_set`, [app.md](app.md)): `SetUse::set` is what a statement of the document
+would call it, `boundary(u.k)` for an instance's (`flatten/sets.rs::expand_use`), or what the use wrote
+where it has no name (`unnamed`); a drawing's sketch draws it as `.visible` in its plane, by the scope
+its name is in, and a style naming the set is over it (`drawing/render.rs::sets`), one naming a set drawn
+as no curve refused saying why (`tests/set_sheets.rs`); `report::set_texts` is a
 line a set.  No shape is recognised.  Refused by name: a point with
 twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
 makes an axis, an arc or a frame of its own.
@@ -168,6 +173,14 @@ what the body makes goes with it.  The rules, gated in `tests/set_traces.rs`:
 The size both are measured by is `set_trace::reach`: `Sketch::extent` reads a page, on which a drawing
 going up from it has none.  It is memoised (`Caches::set_sheets`), drawn as `overview::Part::Surface`,
 triangles with a normal at each corner, and is on no sheet: a view shows what it cuts, by a point in it.
+
+**A line's contact starts on the set (#106, [0.279]):** `program::set_uses::start_contacts`, once
+everything is stated and before the solve, reads `S` in the plane `l`'s two ends are drawn in
+(`Local::read_in`: the contact stands in space, held to that plane), traces the piece nearest the
+contact, and starts the contact and all the body makes at the place on it where the curve runs along
+`l`, the nearest `l` (`set_trace::beside_line`).  No plane, a set that is no curve there, or no such
+place: the middle of the line stands.  It moves starts and states nothing, so a `hint` on the line
+chooses the tangent (`a_tangent_line_starts_where_the_set_runs_along_it`).
 
 **What a body reads beside its point is followed with it (#106):** `Local`'s unknowns are, in order,
 the point's numbers, what the body makes (`firm`, what says two places are one), the places on
@@ -305,8 +318,8 @@ designs, both members) are the gates.
 the centre's value within its half-diagonal), its support the box of the planes every term lies
 within (`polytope_box`, refused unbounded). Evaluated as sweeps are (`sweeps_among` over `region::route`: the field's
 surface) unless the lowering table builds it ([rounds.md](rounds.md)) or **the common of its terms** does (#238,
-`solid::bounded`: every term a ball, a cylinder, a cone narrower than square or a half-space, no
-offset — each a primitive bounded past the support, kept within in common, kept outside taken
+`solid::bounded`: every term a ball, a cylinder, a cone narrower than square, a half-space or a
+drawn face's prism, no offset — each a primitive bounded past the support, kept within in common, kept outside taken
 away; the recipe's `"region"` node, `"pieces"` each with `"keep"`; gated by agreement with the
 field, `Caches::bounded`); else no exact construction (`cad.rs` says so, naming the region).
 
@@ -326,6 +339,16 @@ field's, which a face kept within a ball, a torus, a cylinder, a cone or its con
 as the shapes' own do (`region::general`), else the box of the bodies it reads grown by its own
 diagonal — so a region reaching past that is cut off there and the gate refuses it.
 `tests/face_edits.rs` (brep-bench's `edit/` cases, to closed forms) is the gate.
+
+**A drawn face's prism is a primitive of a region** (#1056): `some h: p in sec at(along: n) h` in a
+set no entry of `solid::defined` recognises is the prism over `sec` (`bounded::Shape::Prism`), kept
+within or taken away (`not some h: …`), running past the region's support either way so that only
+the other terms end it: a face stopped by a plane at each end that leans to it, with no length
+stated, is built exactly.  Its sides are named by the face's edges, as a prism's are
+(`faces::face_paths`), an edge with no name by the set; its ends by their sets, `body.top` for `p
+in top`.  A section grown in its plane by a number stays the field's.
+`solids_as_sets::a_prism_ends_at_planes_that_lean_to_its_section` and
+`solids_as_sets::a_face_is_a_primitive_of_a_region` are the gates.
 
 **A sum of distances the meridian folds** (#238, `region::meridian::foci`): from one point, or two alike in
 weight, on its axis (the line through them chooses it when nothing else does) — a ball, an
@@ -494,6 +517,10 @@ functions) — is [some-points-of-sets.md](../some-points-of-sets.md).
 **Faces as sets** (#183 F1, F9): in a set's body a solid and the fields past it are a face
 reference (`model::FaceRef { solid, path, surface }`: `pad.plate.near`, `pad.boss` every face
 `boss` gave `pad`, `block`, `.surface` its whole surface).
+
+**A set whose members are faces** ([0.316], #993), `{ a | a in part.faces; … }`, is
+[language.md](language.md)'s, *A set of faces*: here it is a face reference with several paths
+(`model::Named::Set`).
 
 **Face references as resolved operands** (#188, [0.70]): a face's name is a
 `solid::faces::FacePath` (route through the operands, `document::operand_primitives`, the walk
@@ -820,7 +847,9 @@ by what its terms say and never by the word that wrote them; the recipe walk ask
 node it is built on (`Route::built_on`).  **A body shrunk names its faces by the ones they line** ([0.271],
 `shelled::face_names`), as a cavity does: `inner.body.south`, `inner.body.form.port` the inside of a
 hull's port flank, `round` within a concave edge, so the rounds of a well sunk in a hull are written
-between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`).
+between its walls (`grown::a_body_shrunk_is_rounded_between_the_faces_it_lines`), and either
+of its set's two conditions may be written first (P2,
+`grown::a_body_shrunk_is_the_same_whichever_condition_is_first`).
 **The construction is the kernel's own offset**
 (`brep::offset::grown`, rust/cad-kernel/contract/offsets.md): the recipe's `offset` node
 (`Node::Offset`, `Offset::Grown`, its body a `placed` node of the body's own, unmoved), every face

@@ -439,8 +439,9 @@ function pressedApart(v: SketchView, e: PointerEvent, sp: [number, number], at: 
     v.draw();
     return true;
   }
-  if (at.kind === 'solid') {
-    v.pickSolid(at.pick, e.shiftKey);
+  if (at.kind === 'solid' || at.kind === 'set') {
+    if (at.kind === 'set') v.pickSet(at.pick, e.shiftKey);
+    else v.pickSolid(at.pick, e.shiftKey);
     v.onSelect();
     v.onChanged();
     v.draw();
@@ -476,7 +477,8 @@ export function takeHit(v: SketchView, hit: Hit, add: boolean): void {
   if (takes !== 'all') return;
   // assigned, never grown in place: the setter is where the other selections are let go
   if (hit.kind === 'solid') v.pickSolid(hit.pick, add);
-  else v.selected = toggled(v.selected, hit.ent, add);
+  else if (hit.kind === 'set') v.pickSet(hit.pick, add);
+  else v.selectWith(toggled(v.selected, hit.ent, add), add ? v.selectedSets : []);
   v.onSelect();
   v.onChanged();
   v.draw();
@@ -647,7 +649,7 @@ function toggleOrTurn(v: SketchView, from: [number, number], ent: Primitive): Ge
         return;
       }
       // assigned, never grown in place: the setter is where the other selections are let go
-      v.selected = toggled(v.selected, ent, true);
+      v.selectWith(toggled(v.selected, ent, true), v.selectedSets);
       v.onSelect();
     },
     abandon: () => g?.abandon?.(),
@@ -831,6 +833,7 @@ export function calloutGesture(v: SketchView, c: Constraint, from: [number, numb
 export function bandGesture(v: SketchView, from: [number, number],
                             base: Primitive[] = v.selected, click?: () => void): Gesture {
   base = [...base];
+  const sets = v.selectedSets;       // held beside what the band takes, where the press kept them
   let to = from;                     // the gesture owns both corners, so paint reads no globals
   let moved = false;
   return {
@@ -841,7 +844,7 @@ export function bandGesture(v: SketchView, from: [number, number],
       moved ||= Math.hypot(sp[0] - from[0], sp[1] - from[1]) >= MENU_SLOP_PX;
       to = sp;
       // live preview: the canvas shows what would be selected, the status line the count
-      v.selected = [...new Set([...base, ...boxContents(v, from, sp)])];
+      v.selectWith([...new Set([...base, ...boxContents(v, from, sp)])], sets);
       v.onSelect();
       v.onDragFrame();
     },
@@ -872,7 +875,8 @@ export function boxContents(v: SketchView, from: [number, number], to: [number, 
 /** What is under the pointer, in the order a press offers itself to things.
  *
  *  The order is the whole content of this function and it is stated **once**: a corner handle,
- *  then a dimension callout, then the geometry, then an object's face, then the traced picture,
+ *  then a dimension callout, then the geometry, then a set drawn from a point on it or an
+ *  object's edge or face, then the traced picture,
  *  then a pane's frame, then nothing.  Handles and callouts are painted over everything and so
  *  outrank it; the **drawing outranks the picture**, so a line lying across a photograph is what a
  *  click on that line picks, and the picture answers only where the geometry did not.  A pane's
@@ -885,8 +889,7 @@ export function boxContents(v: SketchView, from: [number, number], to: [number, 
 type Target =
   | { kind: 'handle'; corner: number }
   | { kind: 'callout'; callout: Constraint }
-  | { kind: 'entity'; ent: Primitive }
-  | { kind: 'solid'; pick: SolidPick }
+  | Hit
   | { kind: 'image' }
   | { kind: 'none' };
 
@@ -895,15 +898,12 @@ function whatIsAt(v: SketchView, sp: [number, number]): Target {
   if (corner >= 0) return { kind: 'handle', corner };
   const callout = v.pickCallout(sp[0], sp[1]);
   if (callout) return { kind: 'callout', callout };
-  const ent = v.pick(sp[0], sp[1]);
-  if (ent && !(ent instanceof Plane)) return { kind: 'entity', ent };
-  // beneath the drawing: an object's edge the eye sees within reach, else its face, where the eye
-  // sees it — the smaller target first, as a point outranks a line
-  const pick = v.edgeAt(sp[0], sp[1]) ?? v.solidAt(sp[0], sp[1]);
-  if (pick) return { kind: 'solid', pick };
+  const hit = v.hitAt(sp[0], sp[1]);
+  if (hit) return hit;
   if (bodyAt(v, sp)) return { kind: 'image' };
   // and beneath everything, a pane's frame: a plane
-  if (ent) return { kind: 'entity', ent };
+  const pane = v.pick(sp[0], sp[1]);
+  if (pane) return { kind: 'entity', ent: pane };
   return { kind: 'none' };
 }
 
@@ -972,7 +972,7 @@ export function hover(v: SketchView, sp: [number, number]): void {
   }
   const at = whatIsAt(v, sp);
   v.hovered = at.kind === 'entity' ? { kind: 'entity', ent: at.ent }
-    : at.kind === 'solid' ? { kind: 'solid', pick: at.pick } : null;
+    : at.kind === 'solid' || at.kind === 'set' ? at : null;
   v.canvas.style.cursor =
       at.kind === 'handle' ? (at.corner % 2 ? 'nesw-resize' : 'nwse-resize')
     : at.kind === 'callout' || at.kind === 'image' ? 'move'

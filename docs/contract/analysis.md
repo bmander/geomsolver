@@ -283,8 +283,9 @@ unless a rule names another.
     so.
   - **A factor of safety leaves out the twist's shear**, and stress is read on Euler–Bernoulli's
     terms (no shear stress). Its failure criterion is the material's to state (decided, below).
-  - **NAFEMS FV2** (the pin-ended double cross) waits on its published values in hand, and on a
-    pin: every joint is rigid.
+  - **Every joint between members is rigid**: a hinge between two members has no spelling. A pinned
+    end is a support, and has one (`pinned p`: its point held, its turns free), which is all NAFEMS
+    FV2 asks (below).
   - **No load at a moment**: a scenario's load is a force.
   - **What is worked out once is per read**: a frame is analysed once per scenario, its `K`
     assembled once, its modes solved once for the most any requirement asks, its buckling and
@@ -1881,8 +1882,14 @@ unless a rule names another.
   - **The frame cases** are S0's (above): the cantilever, Euler's column and a beam built in at
     both ends, as frames (`cantilever_frame.sv`, `column_frame.sv`, `clamped_frame.sv`), read
     `Reading::Frame` off the beam's line, section and material. CalculiX reads no frame: a
-    frame's answers are the core's own, held to the closed forms (`tests/beams.rs`). NAFEMS FV2
-    waits.
+    frame's answers are the core's own, held to the closed forms (`tests/beams.rs`).
+  - **NAFEMS FV2** (`nafems_fv2.sv`, the pin-ended double cross in its plane) is drawn with no form
+    of its own: its ends are `pinned`, and each arm's line `pinned … along: std.y`, so nothing moves
+    across the front. Its sixteen published frequencies are beams' closed forms, no arm stretching
+    (`closed::FV2`); the claims bracket them within 1%. A frame's arms stretch, and where the middle
+    moves (modes 2, 3, 10 and 11) its frequency is 0.2% and 0.6% lower: the core is held to that
+    exact frame (`closed::double_cross`) within the cubic's own error, both rings of seven whole
+    (`beams::the_double_cross_answers_its_frames_own_frequencies`).
   - **NAFEMS FV52's supports** are published two ways, the lower edges or the middle plane's.
     The case waits for the publication in hand, and `plate_modes.sv` is the same physics with
     supports under which the answer is exact.
