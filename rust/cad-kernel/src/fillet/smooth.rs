@@ -1058,7 +1058,7 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
             let reach: Vec<V> = pts.iter().copied().chain([across(c,e,r)]).collect();
             let carry = |f: usize| { let s = &b.faces()[f].surface; match s {
                 Surface::Extrusion(..) => super::carried_on(s,&reach),
-                _ => super::run_on_past(s,&reach).unwrap_or_else(|| reframed(s,&pts)),
+                _ => super::run_on_past(s,&reach,false).unwrap_or_else(|| reframed(s,&pts)),
             } };
             let mut at: [usize;2] = [0,1].map(|k| if j == 0 { rolled_before[k] } else { rolled_before[k]+side_faces[k].len()-1 });
             let mut surfaces = [0,1].map(|k| carry(faces_in_turn[k][at[k]]));
@@ -1270,7 +1270,7 @@ fn rolled_along(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<R
             let carried = carried_on.get(&(k,i)).cloned();
             let own = &b.faces()[f].surface;
             let surface = match own {
-                Surface::BSpline(..) => super::run_on_past(own,&pts),
+                Surface::BSpline(..) => super::run_on_past(own,&pts,false),
                 _ => None,
             }.or(carried).unwrap_or_else(|| reframed(own,&pts));
             let reversed = b.faces()[f].reversed != concave;
