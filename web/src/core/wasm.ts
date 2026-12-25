@@ -93,13 +93,16 @@ export interface Abi {
   gcs_sketch_set_prism_end(h: number, i: number, end: number, at: number): number;
   gcs_elab_revolve(h: number, p: number, n: number): number;
   gcs_sketch_set_turn(h: number, i: number, degrees: number): number;
+  gcs_sketch_set_turn_end(h: number, i: number, end: number, degrees: number): number;
   gcs_elab_set_turn(h: number, solid: number, p: number, n: number): number;
+  gcs_elab_set_turn_end(h: number, solid: number, end: number, p: number, n: number): number;
   gcs_workspace_turn_handle_json(h: number, az: number, el: number, solid: number): number;
   gcs_workspace_turn_at(h: number, az: number, el: number, solid: number,
                         x: number, y: number, near: number): number;
   gcs_sketch_shape_epoch(h: number): number;
   gcs_workspace_extrude_handle_json(h: number, az: number, el: number, solid: number): number;
   gcs_workspace_prism_end_at(h: number, solid: number, x: number, y: number, z: number): number;
+  gcs_workspace_turn_end_at(h: number, solid: number, x: number, y: number, z: number): number;
   gcs_workspace_extent_at(h: number, az: number, el: number, solid: number,
                           x: number, y: number): number;
   gcs_workspace_offset_handle_json(h: number, az: number, el: number, id: number): number;
