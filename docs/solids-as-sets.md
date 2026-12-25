@@ -90,8 +90,8 @@ regression of one document is `sized_conrod.sv`, 558.8 → 575.0 s (+2.9%), and 
 `engine/conrod.sv`, 90.2 → 80.2 s; none is attributable to the rewrite beyond that spread. A set
 written by hand that says a prism, a drafted prism, a revolution about a line or a prism through
 everything is read by the flattener as the word is (#744), so it adds nothing to the solve either;
-one only the elaborator recognises (a turn under a frame's motion, a number reading a formal under
-arithmetic) adds the region solid's probe point (three fixed parameters) and is recognised from
+one only the elaborator recognises (a turn under a frame's motion, a number of the set's own body,
+`lo := -t`, a family saying another word's set, ordinates along an axis held in space) adds the region solid's probe point (three fixed parameters) and is recognised from
 its terms (`solid/defined.rs`). `tests/solids_as_sets.rs` holds each to the word's bytes. No
 document of the corpus writes such a set by hand, so #744 leaves the comparison above as it was.
 
