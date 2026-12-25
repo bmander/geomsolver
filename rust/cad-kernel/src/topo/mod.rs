@@ -1463,9 +1463,9 @@ impl Brep {
     /// operation). What `step::write` states and `tests/step_roundtrip.rs` holds a file to.
     pub fn standing(&self,fi: FaceId,u: &Coedge) -> f64 {
         let (f,e) = (&self.faces[fi.index()],&self.edges[u.edge.index()]);
-        let EdgeCurve::Curve(c) = &e.curve else { return 0. };
         let mut ts: Vec<f64> = (0..=64).map(|k| e.t[0]+(e.t[1]-e.t[0])*k as f64/64.).collect();
-        ts.extend(c.breaks(e.t));
+        // (a pole's edge read against its vertex: a file's sheet may collapse there only to 1e-5)
+        if let EdgeCurve::Curve(c) = &e.curve { ts.extend(c.breaks(e.t)); }
         if let Pcurve::Curve(pc) = &u.pcurve { ts.extend(pc.breaks(e.t)); }
         // (and halfway between each two: an edge may stand off its face at a spike between its
         // knots, `creased.sv`'s 2e-5 where its knots read 4e-6)

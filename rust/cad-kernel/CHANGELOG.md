@@ -30,6 +30,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   strips between a face's edges and the chords they are sampled by, and a
   gap no two solids' faces are nearer than is proved from it
   (`apart::faces_gap`, not yet on the public surface).
+- A STEP file whose spline sheet collapses to a pole only within its own
+  tolerance (1e-5) can be cut, joined and written again: it was read, then
+  refused as soon as a body was made of it ("off it, at 1/8 of its
+  degenerate"). One standing farther off than the file's stated uncertainty
+  is refused as it is read.
 
 ## [0.43.0] - 2026-12-25
 
