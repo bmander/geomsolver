@@ -16,6 +16,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A plane a hair off a cylinder's axis (1e-11 to 1e-9) meets it in two lines
   leaning as it does: read as an ellipse thousands of kilometres long and more, the cut
   was refused, or beside a touch a few millionths of its volume out.
+- A face family's flat wall that narrows to a point closes at that point,
+  with no edge of no length: a pyramid, a roof or a square blended into a
+  circle is cut, joined and met by other solids, where it was refused
+  ("a plane has a hole of no curve").
+- A face family whose section closes on a line (a roof, along its ridge)
+  ends in one edge there: it was given an end face of no area, and written
+  to STEP so. A section closed in a way that is no one edge is refused by
+  name.
 - A point's foot on a sheet's offset is a foot: Newton's method that ran
   out of steps gave where it stood, and a round's spine through such a
   point folded back on itself.
