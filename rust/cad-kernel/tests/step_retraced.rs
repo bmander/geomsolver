@@ -3,6 +3,7 @@
 //! curve, as OCCT writes a rim other faces share, and one of them has its sense turned: it covers
 //! the other two where it should close them, and the ring bounds nothing. Read, half a ball was the
 //! whole of it, and a frustum its whole cone.
+use crate::common::step::Ents;
 use cad_kernel::boolean::{combined, Op};
 use cad_kernel::build::{cone, prism, sphere, square, torus, Profile, ProfileEdge};
 use cad_kernel::geom::{Frame, V};
@@ -127,4 +128,45 @@ fn a_slit_a_millionth_wide_is_read() {
     let plate: Brep = prism(&Profile { names: vec![], origin: [0.; 3], normal: Z, loops: vec![outer, vec![arc(1.), arc(1. + w)]] }, 0., 4.).unwrap();
     assert_eq!(plate.faces().len(), 8);
     sound(&plate, &Context { entity: 1, length: 1., angle: 1., uncertainty: Some(1e-7) }).unwrap_or_else(|u| panic!("{u:?}"));
+}
+
+/// **A slit of no width between two lines is read**: a box one of whose faces has a hole out along a
+/// line and back along another on it, a face of no area between them. Neither line can run any other
+/// way between its corners, so no edge is turned, and the box is the box (OCCT's shelled till its
+/// walls meet is so, brep-bench's `box-walls-meeting`).
+#[test]
+fn a_slit_of_no_width_between_open_curves_is_read() {
+    let mut e = Ents::new();
+    let at = |k: usize| -> V { [if k & 1 > 0 { 10. } else { 0. }, if k & 2 > 0 { 8. } else { 0. }, if k & 4 > 0 { 6. } else { 0. }] };
+    let v: Vec<u32> = (0..8).map(|k| e.vertex(at(k))).collect();
+    let mut edges = std::collections::BTreeMap::new();
+    for a in 0..8usize {
+        for d in [1, 2, 4] {
+            if a & d > 0 { continue }
+            let l = e.line(at(a), [(d == 1) as u8 as f64, (d == 2) as u8 as f64, (d == 4) as u8 as f64], 1.);
+            edges.insert((a, a | d), e.edge(v[a], v[a | d], l, true));
+        }
+    }
+    let round = |c: [usize; 4]| -> Vec<(u32, bool)> { (0..4).map(|k| { let (a, b) = (c[k], c[(k + 1) % 4]); (edges[&(a.min(b), a.max(b))], a < b) }).collect() };
+    let mut faces = Vec::new();
+    for (c, z, x) in [([0, 2, 3, 1], [0., 0., -1.], [1., 0., 0.]), ([0, 1, 5, 4], [0., -1., 0.], [1., 0., 0.]), ([1, 3, 7, 5], [1., 0., 0.], [0., 1., 0.]),
+        ([3, 2, 6, 7], [0., 1., 0.], [1., 0., 0.]), ([2, 0, 4, 6], [-1., 0., 0.], [0., 1., 0.])] {
+        let s = e.plane(at(c[0]), z, x);
+        faces.push(e.outer_face(&round(c), s, true));
+    }
+    let (p, q) = (e.vertex([4., 4., 6.]), e.vertex([6., 4., 6.]));
+    let mut line = || { let l = e.line([4., 4., 6.], [1., 0., 0.], 1.); e.edge(p, q, l, true) };
+    let (out, back) = (line(), line());
+    let mut bound = |uses: &[(u32, bool)], kind: &str| {
+        let uses: Vec<String> = uses.iter().map(|&(x, along)| format!("#{}", e.add(format!("ORIENTED_EDGE('',*,*,#{x},{})", if along { ".T." } else { ".F." })))).collect();
+        let l = e.add(format!("EDGE_LOOP('',({}))", uses.join(",")));
+        e.add(format!("{kind}('',#{l},.T.)"))
+    };
+    let (rim, slit) = (bound(&round([4, 5, 7, 6]), "FACE_OUTER_BOUND"), bound(&[(out, true), (back, false)], "FACE_BOUND"));
+    let top = e.plane([0., 0., 6.], [0., 0., 1.], [1., 0., 0.]);
+    faces.push(e.add(format!("ADVANCED_FACE('',(#{rim},#{slit}),#{top},.T.)")));
+    let between = e.plane([4., 4., 6.], [0., 1., 0.], [1., 0., 0.]);
+    faces.push(e.outer_face(&[(back, true), (out, false)], between, true));
+    let v = measured(&e.file(&faces)).unwrap_or_else(|r| panic!("{r}"));
+    assert!((v - 480.).abs() <= 1e-9, "read {v}");
 }

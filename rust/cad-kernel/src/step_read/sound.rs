@@ -49,7 +49,7 @@
 //! measured at its middle, not proved.
 use super::context::Context;
 use super::{Given,Refusal,Why};
-use crate::geom::Uv;
+use crate::geom::{Curve,Uv};
 use crate::topo::{unwrap,Brep,Coedge,Edge,EdgeCurve,FaceId,Pcurve,VertexId};
 use crate::util::space::{distance,norm,segment_distance};
 use crate::geom::V;
@@ -212,8 +212,12 @@ fn face(b: &Brep,fi: usize,floor: f64) -> Result<(),Unsound> {
 /// whose sense is turned on a closed curve it shares with them. The face either side of it is then
 /// not the face its other edges bound (a ball's half with its rim so is the whole ball), and which
 /// edge is wrong is not read. To rounding, never to the edges' tolerances: two sides of a slit
-/// stand apart, however little, and are read. The whole of an outer loop so is a face of no area,
-/// which moves nothing of itself; the faces across its edges are held to this rule.
+/// stand apart, however little, and are read. And only where one of them lies on a closed curve:
+/// two lines or arcs of open curves between the same corners, out by one and back by the other,
+/// are a slit of no width, no edge of it turned, and the face either side is the one its edges
+/// bound (a box shelled till its walls meet, as OCCT leaves it). The whole of an outer loop so is
+/// a face of no area, which moves nothing of itself; the faces across its edges are held to this
+/// rule.
 fn retraced(b: &Brep,fi: usize,floor: f64) -> Result<(),Unsound> {
     let f = &b.faces()[fi];
     for (li,l) in f.loops.iter().enumerate() {
@@ -235,14 +239,24 @@ fn retraced(b: &Brep,fi: usize,floor: f64) -> Result<(),Unsound> {
     Ok(())
 }
 
+/// Whether a curve comes back to where it starts, so an edge on it between two points of it may run
+/// either way round.
+fn closed(c: &EdgeCurve,floor: f64) -> bool {
+    match c {
+        EdgeCurve::Curve(c) => c.period().is_some() || matches!(c,Curve::BSpline(s) if { let [a,z] = s.domain(); distance(c.point(a),c.point(z)) <= floor }),
+        _ => false,
+    }
+}
+
 /// Whether every edge of `ring`, two or more and each used once, lies all along the others within
 /// `floor`, read at its sixteenths, and reaches farther than that and its vertices' tolerances
-/// from where it starts: the longest of them, if so.
+/// from where it starts, one of them on a closed curve: the longest of them, if so.
 fn covered(b: &Brep,ring: &[&Coedge],floor: f64) -> Option<usize> {
     let mut es: Vec<usize> = ring.iter().map(|c| c.edge.index()).collect();
     es.sort_unstable();
     if es.len() < 2 || es.windows(2).any(|w| w[0] == w[1]) { return None }
     if es.iter().any(|&e| matches!(b.edges()[e].curve,EdgeCurve::Degenerate)) { return None }
+    if !es.iter().any(|&e| closed(&b.edges()[e].curve,floor)) { return None }
     let at = |e: usize,x: f64| { let e = &b.edges()[e]; e.point(e.t[0]+(e.t[1]-e.t[0])*x,b.vertices()) };
     // (the nearest of 64 places along the edge, and that narrowed between its neighbours)
     let off = |p: V,e: usize| -> f64 {
