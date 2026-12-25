@@ -70,6 +70,18 @@ pub const NOT_BUILT: &str = "not built: the drawing did not solve";
 /// it made.  `p` is the program `map`'s spans index: what a word of a module made is said at the
 /// document's statement that used it.
 pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    solids_said(sk, map, p, true)
+}
+
+/// The errors of `solid_diagnostics`, for a caller that says no warning: what only a warning would
+/// come of — a Boolean of a body's members, or of a union and a cut (W119, W123) — is not asked.
+pub fn solid_errors(sk: &crate::model::Sketch, map: &SourceMap, p: &Program) -> Vec<Diag> {
+    let mut said = solids_said(sk, map, p, false);
+    said.retain(|d| d.severity() == Severity::Error);
+    said
+}
+
+fn solids_said(sk: &crate::model::Sketch, map: &SourceMap, p: &Program, warned: bool) -> Vec<Diag> {
     // every solid's refusal read over one reading held still (#994): each body's stratum and each
     // solid's key worked out once, not once for each region of a body rounded all over
     let _holding = sk.caches.held.open();
@@ -130,10 +142,12 @@ pub fn solid_diagnostics(sk: &crate::model::Sketch, map: &SourceMap, p: &Program
     diags.extend(views::degenerate(sk, map));
     diags.extend(views::coplanar(sk, map, &place));
     diags.extend(solids::arcs_turned_in(sk, map, &place));
-    // a union a body keeps none of, its cuts taking all it would add (#961)
-    diags.extend(unkept::unions(sk, map, &place));
-    // one joined after the cuts, filling one (#993)
-    diags.extend(unkept::refilled(sk, map, &place));
+    if warned {
+        // a union a body keeps none of, its cuts taking all it would add (#961)
+        diags.extend(unkept::unions(sk, map, &place));
+        // one joined after the cuts, filling one (#993)
+        diags.extend(unkept::refilled(sk, map, &place));
+    }
     for i in 0..sk.envelopes.len() {
         // a set's envelope has no side to read after the solve: its contacts are its rows (#283)
         if sk.envelopes[i].surface.is_none() { continue; }

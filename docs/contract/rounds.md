@@ -19,7 +19,9 @@ them that no entry recognises (`lowering::face_name`), and that reads none of a 
 **W123** at its statement where it shares material with that cut (`solid::refilled`, #993): the order
 is the rule and is kept, and `raised union part` over `part.low.near` fills the hole `drill cut part`
 made, where over `low.near` it is cut too. Settled by a vertex or an edge's middle of one inside the
-other, or by the arrangement of the two alone; `tests/refilled_union.rs` is the gate. A face path
+other, or by the arrangement of the two alone, and asked where a document's warnings are said (`solventc`,
+once a run), never where only errors are (`program::solid_errors`: a drawing's objects, all the page
+asks); `tests/refilled_union.rs` is the gate. A face path
 is matched against `solid::exact`'s names (`BodyFaces` is built from `exact::build`, shifted to its
 origin; cached in `Caches::faces`); one naming nothing holds nowhere, and a region over it is
 `RegionField::empty`, no term of a body. A block over a solid's faces whose path names none the

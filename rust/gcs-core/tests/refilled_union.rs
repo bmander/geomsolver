@@ -71,3 +71,15 @@ fn a_fill_that_means_it_or_meets_no_cut_is_not_said() {
         assert_eq!(said(&tail).0, Vec::<String>::new(), "{what}");
     }
 }
+
+/// A drawing's own objects are built past every warning (`solid_errors`): what only one would come of
+/// is not asked there, nor is it an error.
+#[test]
+fn no_warning_is_said_where_only_errors_are_asked() {
+    let mut e = crate::common::build(&format!("{BLOCK}{}", raised("part.low", true)));
+    solve(&mut e.sketch, SolveOpts::default());
+    let all = program::solid_diagnostics(&e.sketch, &e.map, &e.program);
+    assert!(all.iter().any(|d| d.code == Code::W123));
+    let codes: Vec<&str> = program::solid_errors(&e.sketch, &e.map, &e.program).iter().map(|d| d.code.as_str()).collect();
+    assert_eq!(codes, Vec::<&str>::new());
+}
