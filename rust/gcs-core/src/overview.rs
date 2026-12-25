@@ -180,6 +180,8 @@ pub enum Part {
     /// A plane's own x and y at its origin — which way the view's coordinates run, which is the
     /// one thing a pane alone cannot say.
     Axis,
+    /// A set, drawn from a point on it (`set_trace`, #106): no entity's.
+    Set,
     /// The object itself: its edges, reconstructed from the views or read off the term.
     Solid,
     /// **A face of the solid**, filled — what "show solid" asks for.  Back-facing surfaces are
@@ -194,6 +196,7 @@ impl Part {
             Part::Drawn => "drawn",
             Part::Face => "face",
             Part::Axis => "axis",
+            Part::Set => "set",
             Part::Solid => "solid",
             Part::Shell => "shell",
         }
@@ -565,6 +568,12 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
             }
         }
     }
+    if datums {
+        for (plane, pts) in sets(sk) {
+            let in_plane = plane.map(EntRef::frame);
+            items.push(Item3 { of: None, in_plane, what: Part::Set, pts });
+        }
+    }
     // **the object's creases, and none of its silhouettes.**  A silhouette is a fact about a
     // viewpoint, and this scene has none: it is handed to a renderer that owns the camera and
     // turns it as the pointer moves.  What draws the round of a cylinder there is the shading,
@@ -655,6 +664,15 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
                 shade: None,
             });
         }
+    }
+    for (plane, pts) in sets(sk) {
+        items.push(Item {
+            of: None,
+            in_plane: plane.map(EntRef::frame),
+            what: Part::Set,
+            pts: pts.into_iter().map(&flat).collect(),
+            shade: None,
+        });
     }
     // **and the object itself.**  Where the document *has* a solid, that is the object and there
     // is nothing to reconstruct: its edges are the term's own, classified against the orbit's eye
@@ -769,6 +787,30 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
         }
     }
     finish(items)
+}
+
+/// **The sets a drawing puts points on** (§6.21, #106): each curve traced from a point on it that
+/// is shown, in space, with the plane it is drawn in; one that is no curve is not drawn
+/// (`report::set_texts` says why).
+pub fn sets(sk: &Sketch) -> Vec<(Option<usize>, Vec<[f64; 3]>)> {
+    crate::set_trace::pieces(sk).into_iter().filter_map(|(i, piece)| {
+        let p = sk.set_uses[i].point as usize;
+        let piece = piece.as_ref().as_ref().ok()?;
+        (piece.pts.len() >= 2 && sk.shown(EntRef::point(p)))
+            .then(|| (sk.plane_of(p), piece.pts.clone()))
+    }).collect()
+}
+
+/// The sets of `sets` whose point is drawn in a plane, or on the page, as that plane's own
+/// coordinates — where the sheet draws what is in it.
+pub fn sets_drawn(sk: &Sketch) -> Vec<Vec<(f64, f64)>> {
+    crate::set_trace::pieces(sk).into_iter().filter_map(|(i, piece)| {
+        let p = sk.set_uses[i].point as usize;
+        let piece = piece.as_ref().as_ref().ok().filter(|_| sk.points[p].z.is_none())?;
+        let basis = sk.plane_of(p).map_or_else(Basis::page, |f| sk.basis(f));
+        sk.shown(EntRef::point(p))
+            .then(|| piece.pts.iter().map(|&w| basis.view_coords(w)).collect())
+    }).collect()
 }
 
 fn finish(items: Vec<Item>) -> Scene {

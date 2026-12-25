@@ -2110,6 +2110,12 @@ drawing; it means what its uses say:
 - **A set whose body is a circle's is the circle**: `k := { p | p coincident std.front; p
   distance(25mm) o }`, `o` drawn in `std.front`, is drawn, dragged, dimensioned and swept exactly as
   `circle(center: o)` with `radius(25mm)`.
+- **Any other curve is drawn from a point on it** (0.287): put one there, `q in S`, and the piece of
+  the set `q` stands on is drawn, in `q`'s plane or in space, with nothing more to write. So an
+  ellipse is its construction with a point on it, and `{ p | p distance(30mm) c; p distance(30mm)
+  d }` is the circle two spheres meet in. `ccw(a, b, p)` or a bound beside the equality (`p in near`)
+  makes it an arc. A second piece needs a point of its own; `solventc` says where one is, how long
+  each curve is, and why a set is not drawn (a surface; a place where branches cross).
 
 **The library's sets** (`use std.sets`) are regions, and draw nothing; each is a centre or a line
 and a number or two, which may be left unbound as an unknown (`r: hint(10mm)`; the solve writes it

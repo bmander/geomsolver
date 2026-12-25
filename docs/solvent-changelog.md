@@ -101,6 +101,16 @@ in space, marched on 64 pieces from its home at 0 across (0, 3)`. One that 128 d
 refused, its count named, and nothing reads it. Through 0.287 it was 32 whatever the length, so a
 front over a whole turn stood twenty times further from its curve than half of it.
 
+**[0.287] A set is drawn from a point on it** (#106). Where `q in S` puts a point on a set, or `l
+tangent S` a contact, the curve the set is there is drawn: an ellipse written by its distances, the
+circle a view cuts from a sphere, the curve two spheres meet in. Nothing new is written. The curve is
+followed from the point by the body's own statements: the piece the point stands on, its parameter
+the length from the point, ending where a bound or a turn of the body stops it. Where the way on is
+open (branches cross, the curve comes to a point, a surface only touches the view) it is refused with
+the place, and a set that is a surface is reported so. Through 0.286 only a set whose body is a
+circle's was drawn. A body stating an equality beside a bound, `{ p | p distance(30mm) o; p in near
+}`, is stated of a drawn point as written; `q in S` read the equality as a bound, or was E040.
+
 **[0.286] A place bounded on an arc, a spline and a curve** (#109). `p coincident(t in (a, b)) k`
 held a point on a line within an interval; it does so on an arc (`t in (0, 1)` the arc and its ends,
 where `p coincident k` is its circle), a spline and a curve, alone, in a set's body and for a

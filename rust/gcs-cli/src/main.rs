@@ -1142,6 +1142,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                     println!("  {}", gcs_core::diagnose::leaning_said(&p));
                 }
             }
+            // each set a point is put on, as the curve it is (#106)
+            for s in gcs_core::report::set_texts(&sk, &|r| e.map.name_of(r).cloned()) {
+                println!("  {s}");
+            }
             // each declared parameter: what reads it, and how far the drawing runs over it (#391)
             for p in d.parameters.iter().filter(|p| !p.readers.is_empty()) {
                 report_set(&sk, &e.map, &format!("driven by {}", p.name), &p.readers);

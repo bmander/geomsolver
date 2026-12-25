@@ -688,6 +688,8 @@ export class Box3D {
       if (it.kind === 'traced') this.curves.push({ it, line: this.fatLine(it, false) });
       else this.frames.push({ it, line: this.lines(this.datums, [it], INK.drawn, 1)! });
     }
+    // a set a point is put on is a curve of the drawing no entity owns, in a view or not
+    for (const it of items.filter((i) => i.part === 'set')) this.fatLine(it, false);
   }
 
   /** Each pane named at its corner (#679): a label already made moved there, one no longer

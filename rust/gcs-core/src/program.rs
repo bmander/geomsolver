@@ -36,6 +36,7 @@ mod beams;
 mod bends;
 mod bound;
 mod mirrors;
+mod set_uses;
 mod source_map;
 mod refused;
 mod unkept;

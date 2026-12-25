@@ -1,7 +1,7 @@
 # Sets and regions
 
 Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you touch
-`flatten/sets.rs`, `solid/region.rs`, `solid/faces.rs`, a set in `std.sets`, or a drawn face read
+`flatten/sets.rs`, `set_trace.rs`, `program/set_uses.rs`, `solid/region.rs`, `solid/faces.rs`, a set in `std.sets`, or a drawn face read
 as a set (`RegionShape::Section`, an `over` in a relation's parentheses). An issue number (#n)
 or a spec version ([0.n], see the [language changelog](../solvent-changelog.md)) says where a rule
 came from.
@@ -115,6 +115,41 @@ relations only, each with `Relation::along` (`syntax::Along { point, toward: Alo
 key, made }`, `key` the use's derivative, `made` the prefix its geometry is under; refs resolved
 in `rewrite`).  Every relation made carries
 `Worded { sets: [(k, name)], span }`, so `describe` reads `l tangent shaft` (`WordUse::sets`).
+
+**A set is drawn from a point on it (#106, [0.287]):** its parameterisation is found, never stated.
+`Walk::expand_use` marks each relation the body makes of the use's point with `Relation::used`
+(`syntax::Used`: the use's prefix, the set, the point), a use in its body carrying the outer one's (`apply`);
+`program::set_uses::record` gathers them into `Sketch::set_uses` (`model::SetUse`: the rows by
+constraint id, the turns, what the body made that the solve moves, or why the body is not those
+alone), saved, archived and grafted, a use short of a row dropped (it would be of a larger set).
+A claim, the use's own derivative, a `not in` and a solid's probe register nothing.
+`set_trace::trace` reads one as a system of its own: the unknowns are the point's two or three
+numbers and the made points' and circles', everything else held; the rows are the constraints' own
+residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set_traces.rs`:
+
+- *Dimension*: the null space at the point — one way is a curve; more is a surface where the set goes
+  on every way, else a crossing (`freed`); none is a place alone.  A surface is refused by name.
+- *Piece*: the one the point is on (`another_piece_is_said_and_not_drawn`); `elsewhere` projects a
+  fixed grid of places on to the set and names the nearest found off it, claiming no more.
+- *Start and way*: length from the point; the determinant of the rows in the order written over the
+  tangent is positive (`oriented`).  No comparison chooses either, so neither jumps
+  (`a_small_change_moves_the_parameter_little`).
+- *Ends*: closed where the place abreast of the start is the start (`meets`); else a bound or a turn,
+  bisected to its edge, or `Stop::Past` the drawing's reach.
+- *Crossing*: a dip in the least singular value is searched to its bottom (`weakest`), so a step
+  cannot pass over one; at nought it is `Why::Crossing` with the place, and no branch is taken.
+- *Held*: every place kept has each residual within `HELD` of the drawing's size and is inside every
+  bound: the march proposes, the predicate disposes.
+
+It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
+entity, and on the sheet (`overview::sets_drawn`), while its point is shown; `report::set_texts` is a
+line a set.  No shape is recognised.  A row that owns a place on a curve, a derivative a use in the body takes
+(a distance by a foot), a frame's point and a
+point with twins are refused by name.
+
+**An equality beside a bound is as written** ([0.287]): for a drawn point, `q in S` keeps `{ p | p
+distance(30mm) o; p in near }`'s equality; only a solid's probe has its one number bounded
+(`expand_use`'s `as_written`, `a_bound_beside_an_equality_ends_a_curve`).
 
 **Differentiated at elaboration (#104):** `program::relations::constrain` registers one
 `model::Dual` per key (`Sketch::add_dual`: the point, `Toward::Line(l)` or `Chart`, `owned` =
