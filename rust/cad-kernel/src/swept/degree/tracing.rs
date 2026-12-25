@@ -595,6 +595,8 @@ fn trace(
         key.sort();
         groups.entry(key).or_insert_with(Vec::new).push([a, b]);
     }
+    // Made here, where every core is free to help.
+    timed("mesh", || env.meshed().is_some());
     let mut known = BTreeMap::<_, Vec<Seam>>::new();
     let mut traces = Vec::new();
     let mut junction_errors = 0;
@@ -909,8 +911,12 @@ fn recover(
                     s.kind as u8,
                 ))
         });
-        // The two directions from a start do not depend on each other.
-        let arms = par::indices(2 * starts.len(), |i| {
+        // The two directions from a start do not depend on each other. Where
+        // a contact leaves its face takes longest to follow, and goes first
+        // so that none is left to run alone at the end.
+        let mut order = (0..2 * starts.len()).collect::<Vec<_>>();
+        order.sort_by_key(|&i| starts[i / 2].kind != SeamKind::Tangent);
+        let mut arms = par::map(&order, |&i| {
             let mut errors = 0;
             let seed = starts[i / 2];
             let dir = [-1., 1.][i % 2];
@@ -936,14 +942,15 @@ fn recover(
                     Ok(None) => break,
                 }
             }
-            (v, errors)
+            (i, v, errors)
         });
+        arms.sort_by_key(|a| a.0);
         let batch = arms.chunks_exact(2).zip(&starts).map(|(arms, &seed)| {
             let (back, ahead) = (&arms[0], &arms[1]);
-            let mut v = back.0.iter().rev().copied().collect::<Vec<_>>();
+            let mut v = back.1.iter().rev().copied().collect::<Vec<_>>();
             v.push(seed);
-            v.extend(&ahead.0);
-            (v, back.1 + ahead.1)
+            v.extend(&ahead.1);
+            (v, back.2 + ahead.2)
         });
         let mut added = 0;
         for (v, errors) in batch {

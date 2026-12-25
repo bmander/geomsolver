@@ -112,6 +112,8 @@ pub struct Envelope<'a> {
     slabs: Vec<solve::Slab>,
     retries: reuse::Retries,
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
+    /// The source meshed, for what only has to be deep inside it.
+    meshed: std::sync::OnceLock<Option<super::member::Solid>>,
     has_poles: bool,
     source_uncertainty: f64,
     tol: f64,
@@ -206,6 +208,7 @@ impl<'a> Envelope<'a> {
             slabs: Vec::new(),
             retries: Default::default(),
             theta_source: Default::default(),
+            meshed: Default::default(),
             has_poles: tool
                 .edge_ids()
                 .any(|id| matches!(tool.edge(id).curve, EdgeCurve::Degenerate)),
