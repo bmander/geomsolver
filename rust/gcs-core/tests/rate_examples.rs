@@ -371,8 +371,8 @@ fn on_flank(phi: f64, sigma: f64) -> [f64; 3] {
 /// perpendicular NL` its sliding on the flank, a rate of a point a motion places; the line is the
 /// one that moves rb1 a radian along the line of action, and the flank the pinion's involute
 /// helicoid.  Held square to itself instead (D0's gauge) the points of the line slide along it: the
-/// line is the same on few pieces, and more of them are no better, since what the discretisation
-/// adds is carried along the line and grows (`docs/rates/README.md`, D5).
+/// line is the same on few pieces, and more of them are worse at the end whose points pass the line
+/// the home drew, where only its data's continuation places them (`docs/rates/README.md`, D5).
 #[test]
 fn a_contact_line_is_marched_as_its_member_sees_it() {
     let src = include_str!("../../examples/rates/helical_contact.sv");

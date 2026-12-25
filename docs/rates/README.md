@@ -692,15 +692,16 @@ and no new spelling: `relative_to:` on a rate is not added.
 
 ### Findings
 
-1. **The gauge decides whether more pieces help.** D0's gauge, the line moving square to itself,
-   slides each point along the line at rb1 sin β a radian, so a disturbance is carried from node to
-   node and a growing part of it is the discretisation's. Over ±30° and 30 mm, the greatest
-   distance to the closed form, the same line at 2 / 4 / 8 / 16 / 32 / 64 pieces, is 2e-12 / 1e-11 /
-   7e-11 / 6e-10 / 3e-8 / 1e-6: worse with every doubling, and 1 to 2e-12 at any count once each
-   point is kept in its transverse plane, where nothing is carried along the line. `lines::settle`
-   only ever doubles, so a body whose gauge carries its points far is refused for what fewer pieces
-   would hold; marched 60° from one end instead of 30° each way, this one is 9e-5 from the march on
-   twice its 32 pieces and 3e-11 on 2.
+1. **A gauge that carries points past the line given at home is ill posed there, and more pieces
+   show it.** D0's gauge, the line moving square to itself, slides each point along the line, 1.7 mm
+   by ±20°, so at one end the points come to stand past the 20 mm the home draws, where only the
+   continuation of its data says anything. All the error is at that end: on 32 pieces at ±20° the
+   last point is 1.3e-8 off and every other within 2e-12; on 8, 3e-11 and 6e-13. A finer sampling
+   continues less well, so the end worsens with every doubling. The march is not at fault, and
+   `lines::settle`, which only doubles, refuses a body whose end drifts too far, as it should: the
+   same line 30 mm long marched 60° from one end is 9e-5 from the march on twice its 32 pieces. The
+   document keeps each point in its transverse plane, where nothing leaves the line drawn, and holds
+   1 to 2e-12 at any count.
 2. **A flank has no area on its base cylinder.** The contact's rate there is the member's own, so
    the sliding stops and the surface has an edge, where the march is refused as a fold: started
    1 mm out from it instead of at the pitch point, at −2.84°, against −2.86° for the closed form.
