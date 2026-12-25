@@ -322,7 +322,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   stationary point of the row, which the raw form left only by shrinking a line, so which way they
   turn is the other rows'.  A line of no length still has no direction (its floored unit is nil,
   so every such row holds there), so the lines a row reads by direction are named
-  (`Constraint::direction_lines`, #496: the three tangencies' line, both of `Parallel`'s and an
+  (`Constraint::direction_lines`, #496: the three tangencies' line and a
+  chain's joint's, `RunsOn` and `RunsOn3`, both of `Parallel`'s and an
   unsensed `Perpendicular`'s, a spline's or a curve's tangent line, a rate's line, a `Level`'s
   along a line, a `PointOnLine`'s, a `Symmetric`'s mirror, and in space both of `Perpendicular3`'s
   and an unsensed `Parallel3`'s (a sensed one reads a nil line at a half turn, #535),
@@ -372,6 +373,23 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   (`System::conditioned_over`, a column per witness unknown after the free ones) — every motion
   the drawing allows is followed by one of the witnesses; with no witness it is the lone claim's
   test — and *consuming* otherwise.  Every row of the block is filed under the one verdict.
+  **A theorem's margin is proved, or not stated** (#61, [0.347], `diagnose::certified`): *theorem*
+  is the rank test's word and stays so; "certified to X" says besides that every equation the claim
+  rests on — those that reach its columns through others — holds exactly at some pose by the
+  drawn one, and the claim is out there by at most `X` of its own size (`Sizes`) to its kernel's degree.
+  Krawczyk's test over the equations' own rows read as outward-rounded intervals, `m` of them over
+  `m` pivot columns, the freedoms left held where drawn; the inverse, the middle and the box are
+  floats, whose error can only fail it.  None is given where a row has no enclosure (a curve's, a
+  trace's, an analysis's), where the equations depend on one another, or past `certified::MOST` of
+  them.  Asked for by `DiagnoseOptions::certify`, which `solventc` sets and the page does not, and
+  read off the system in hand; it changes nothing else the diagnosis says
+  (`a_margin_changes_nothing_else`).  **A kernel's rows are written over `enclosure::Row`, which
+  gives no value**: a floor, a wrap, a sign or a comparison is asked of the number, and an interval
+  that stands on both sides says it cannot tell, so a kernel that branches on a value does not
+  compile into an enclosure.  `Row::bearing` is a bearing to whole turns, for a row that wraps it or
+  takes its sine; one that scales it reads `Row::atan2`.  A constant is squared or turned in the
+  row's own arithmetic, never in floats before it.  `tests/certified.rs` holds every enclosure to
+  its kernel (`an_enclosure_holds_what_the_kernel_reads`) and names the kernels with none.
   `io::describe` prefixes `claim `; `callout.rs` draws a claimed dimension
   **parenthesised** — the whole label (`(R50)`, never `R(50)`), wrapped *before* measuring.
   **A verdict is shown where the claim is written, quietly**: a wash behind the statement
@@ -549,11 +567,20 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   starts with its points scattered about what the blocks before it placed, at their size, and its
   axes turned (a fixed `rng::Rng` stream per start) — each a DogLeg, else followed along the
   Newton homotopy `r(z) = (1 − t) r(start)` (`follow_block`, `HOMOTOPY_STEPS`); a drawing stating
-  no bound and no orientation has no root to search for. **A root a bound refuses is a place to
-  cross from**: two bounds choose one root of four, and crossing one may come to the root that
-  breaks the other alone. A tip relief's kink is on one side of its flank or the other, 8 µm apart,
-  and one side of the cutter's axis or the other, and from its own solution and start alone the
-  shaft drive written back found its kinks or not by the thirteenth digit of its hints
+  no bound and no orientation has no root to search for. A block that comes to no root and holds a
+  chain's joint (`RunsOn`, `RunsOn3`, `TangentArcsAt`) is searched for all the same, the joint having
+  one root (#373): a line tangent to two arcs, started on the side the walk turns back on, shortens
+  to a point between them and stops there (`tests/runs_on.rs`, the loft's section drawn on a plane
+  the same solve turns). **A start that came to no root is not
+  tried again** (`System::rootless`): a steered solve searches a block once for each place it stands
+  a point, from the same scattered starts, and `start_key` is everything such a try depends on, to
+  the bit; a block with a row that keeps something between readings (`System::plain`) is tried
+  afresh (`a_bound_no_contact_meets_is_refused_without_trying_a_start_twice`). An envelope contact is
+  differentiated in the columns that move alone (`held::moved_jac`). **A root a bound refuses is a
+  place to cross from**: two bounds choose one root of four, and crossing one may come to the root
+  that breaks the other alone. A tip relief's kink is on one side of its flank or the other, 8 µm
+  apart, and one side of the cutter's axis or the other, and from its own solution and start alone
+  the shaft drive written back found its kinks or not by the thirteenth digit of its hints
   (`written_back::a_kink_is_found_by_crossing_one_bound_and_then_the_other`, and in the slow tier
   `the_shaft_drive_written_back_solves_at_every_last_digit`). **Nor is a root that collapses a
   line a row reads by its direction one of the block's** (`Search::directions`, by

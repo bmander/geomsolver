@@ -59,14 +59,14 @@ horizontal top
 vertical left
 vertical right
 
-a_br tangent(at: start) bottom
-a_br tangent(at: end) right
-a_tr tangent(at: start) right
-a_tr tangent(at: end) top
-a_tl tangent(at: start) top
-a_tl tangent(at: end) left
-a_bl tangent(at: start) left
-a_bl tangent(at: end) bottom
+bottom -> tangent a_br
+a_br -> tangent right
+right -> tangent a_tr
+a_tr -> tangent top
+top -> tangent a_tl
+a_tl -> tangent left
+left -> tangent a_bl
+a_bl -> tangent bottom
 
 a_br equal a_tr
 a_tr equal a_tl
@@ -193,11 +193,10 @@ fn threading_fills_the_ends_nobody_wrote() {
         .sketch
         .user_constraints()
         .iter()
-        .filter(|c| c.kind == CKind::TangentArcLine)
-        .map(|c| format!("{:?}", c.args))
+        .filter(|c| c.kind == CKind::RunsOn)
+        .map(|c| c.contact_point(&e.sketch).unwrap() as u32)
         .collect();
-    assert_eq!(ats.len(), 2, "one tangency per joint");
-    assert!(ats[0].contains("start") && ats[1].contains("end"), "{ats:?}");
+    assert_eq!(ats, [e.sketch.arcs[0].start, e.sketch.arcs[0].end], "one tangency per joint");
 }
 
 /// `close` threads the last exit to the first entry, which is what makes a contour a loop.
@@ -343,10 +342,11 @@ c := point hint((5, 5))
                 c := point hint((5, 5))\nd := point hint((15, 5))\n\
                 (k := arc(center: c, start: p1, end: p2) hint(r: 5)) -> tangent \
                 (m := arc(center: d, start: p2, end: p3) hint(r: 5))\n";
+    // two arcs run on into one another there (0.273)
     let e = read(arcs);
     let at: Vec<_> = e.sketch.user_constraints().into_iter()
-        .filter(|c| c.kind == CKind::TangentCirclesAt).map(|c| c.args[2].ent()).collect();
-    assert_eq!(at, vec![EntRef::point(1)], "the two arcs' tangency is at `p2`");
+        .filter(|c| c.kind == CKind::TangentArcsAt).map(|c| c.contact_point(&e.sketch)).collect();
+    assert_eq!(at, vec![Some(1)], "the two arcs' tangency is at `p2`");
 
     let circle = "p1 := point hint((0, 0))\np2 := point hint((10, 0))\nc := point hint((5, 5))\n\
                   (q := circle(center: c) hint(r: 5)) -> (b := line(p1, p2))\n";
@@ -473,7 +473,7 @@ fn removing_a_chain_relation_splices_a_word() {
         .sketch
         .user_constraints()
         .iter()
-        .find(|c| c.kind == CKind::TangentArcLine)
+        .find(|c| c.kind == CKind::RunsOn)
         .expect("a joint")
         .id;
     let out = edit::remove(&e, &e.program, &e.sketch, &[], &[tangency]);
@@ -481,7 +481,7 @@ fn removing_a_chain_relation_splices_a_word() {
     assert!(out.text.contains("(a := line(p1, p2)) -> (k := arc"), "{}", out.text);
     let again = read(&out.text);
     assert_eq!(
-        again.sketch.user_constraints().iter().filter(|c| c.kind == CKind::TangentArcLine).count(),
+        again.sketch.user_constraints().iter().filter(|c| c.kind == CKind::RunsOn).count(),
         1,
         "one joint stepped down to a plain corner"
     );
@@ -789,9 +789,8 @@ b := line(p2, p3)
 /* -- the joint marker: threading stated per joint (spec §6.6) ------------------------------- */
 
 /// **A joint may state several relations**: `-> equal angle(30deg)` is `equal` and `angle`
-/// both, between the two links, at the corner the marker threads.  The marker may stand on
-/// either side of the words or both — `A -> equal -> B` is the joint `A -> equal B` is — and
-/// without a marker the words state their relations and weld nothing.
+/// both, between the two links, at the corner the marker threads.  Without a
+/// marker the words state their relations and weld nothing.
 #[test]
 fn a_joint_states_several_relations() {
     let e = read("use std\nin std.front {\n(A := line) -> equal angle(30deg) (B := line)\n}\n");
@@ -802,11 +801,6 @@ fn a_joint_states_several_relations() {
         e.sketch.children(EntRef::line(1))[0],
         "and the corner still welds"
     );
-
-    // the marker on the far side of the words is the same joint
-    let e = read("use std\nin std.front {\n(A := line) -> equal -> (B := line)\n}\n");
-    assert!(e.sketch.user_constraints().iter().any(|c| c.kind == CKind::EqualLength));
-    assert_eq!(e.sketch.points.len(), 3 + STD_POINTS, "threaded: three points, one shared");
 
     // between two names, no marker: the relations, and no weld
     let e = read(
@@ -836,14 +830,39 @@ A equal angle(30deg) B
     };
     assert_eq!(tint("equal"), Some(Tint::Relation));
     assert_eq!(tint("angle"), Some(Tint::Relation));
+}
 
-    // a word standing against the far-side marker is a relation too
-    let src = "use std\nin std.front {\n(A := line) -> equal -> (B := line)\n}\n";
-    let run = highlight(src)
-        .into_iter()
-        .find(|(_, s)| src[s.lo as usize..].starts_with("equal"))
-        .map(|(t, _)| t);
-    assert_eq!(run, Some(Tint::Relation));
+/// **A joint's `->` stands once, before its words** ([0.338], #76).  One after them, alone or as
+/// well, is refused once, at that marker, with what to write — around a word, a word with
+/// arguments, several, a round, and before `close`; and across a line's end, which the words
+/// themselves may still end.
+#[test]
+fn a_joints_marker_stands_once_before_its_words() {
+    let read_errs = |body: &str| {
+        let src = format!("use std\nin std.front {{\n{body}\n}}\n");
+        let (_, errs) = parse(&src);
+        errs.iter().map(|e| (e.span.slice(&src).to_string(), e.message.clone())).collect::<Vec<_>>()
+    };
+    for (old, new, said) in [
+        ("line equal -> line", "line -> equal line", "`-> equal`"),
+        ("line -> equal -> line", "line -> equal line", "`-> equal`"),
+        ("line -> equal ->\nline", "line -> equal\nline", "`-> equal`"),
+        ("line angle(30deg) -> line", "line -> angle(30deg) line", "`-> angle(…)`"),
+        ("line -> equal angle(30deg) -> line", "line -> equal angle(30deg) line",
+         "`-> equal angle(…)`"),
+        ("line -> round(r: 2mm) -> line", "line -> round(r: 2mm) line", "`-> round(…)`"),
+        ("line -> (k := round(r: 2mm)) ->\nline", "line -> (k := round(r: 2mm))\nline",
+         "`-> round(…)`"),
+        ("line -> line -> line -> perpendicular -> close",
+         "line -> line -> line -> perpendicular close", "`-> perpendicular`"),
+        ("line -> line -> line -> round(r: 2mm) -> close",
+         "line -> line -> line -> round(r: 2mm) close", "`-> round(…)`"),
+    ] {
+        let errs = read_errs(old);
+        assert_eq!(errs.len(), 1, "{old}: {errs:?}");
+        assert!(errs[0].0 == "->" && errs[0].1.contains(said), "{old}: {errs:?}");
+        assert_eq!(read_errs(new), [], "{new}");
+    }
 }
 
 /// The retired 0.8 list errors saying what to write, the way `to` does.
@@ -1077,7 +1096,7 @@ fn a_corner_onto_existing_geometry() {
         .sketch
         .user_constraints()
         .into_iter()
-        .find(|c| c.kind == CKind::TangentLineCircleAt)
+        .find(|c| c.kind == CKind::RunsOn)
         .expect("the at-form");
     assert!(format!("{:?}", c.args).contains("p2"), "tangent at the line's exit: {:?}", c.args);
 
@@ -1088,7 +1107,7 @@ fn a_corner_onto_existing_geometry() {
         .sketch
         .user_constraints()
         .into_iter()
-        .find(|c| c.kind == CKind::TangentLineCircleAt)
+        .find(|c| c.kind == CKind::RunsOn)
         .expect("the at-form");
     assert!(format!("{:?}", c.args).contains("p1"), "tangent at the line's entry: {:?}", c.args);
     assert_eq!(c.contact_point(&e.sketch), Some(e.sketch.arcs[0].end as usize));
@@ -1107,7 +1126,7 @@ fn a_corner_onto_existing_geometry() {
     let e = read(&format!("{base}(t := line(p3)) -> tangent k\n"));
     assert_eq!(e.sketch.lines.last().unwrap().p2, e.sketch.arcs[0].start);
     let c = e.sketch.user_constraints().into_iter()
-        .find(|c| matches!(c.kind, CKind::TangentLineCircleAt | CKind::TangentArcLine))
+        .find(|c| c.kind == CKind::RunsOn)
         .expect("the at-form");
     assert_eq!(c.contact_point(&e.sketch), Some(e.sketch.arcs[0].start as usize));
 }

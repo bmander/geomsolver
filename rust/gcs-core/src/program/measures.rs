@@ -547,7 +547,7 @@ fn drive(
         }
     }
     if let Ok(crate::constraints::InteriorRow::Meshed(row)) =
-        crate::measured::row_in(sk, index, fills)
+        crate::measured::row_in(&sk.unremembered(), index, fills)
     {
         sk.meshed.insert(key, row);
     }

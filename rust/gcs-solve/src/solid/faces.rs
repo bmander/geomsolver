@@ -200,6 +200,20 @@ pub fn measured_face(t: &RegionTerm) -> Option<(&FaceRef, f64)> {
     Some((f, *c))
 }
 
+/// **What the face a region's term makes is called**: by the set the term came from, and a body's
+/// face's side that no set names (`p in block.top.side`) by that face, as a body shrunk names its
+/// own by the faces it lines (`shelled::face_names`) — by its path from its solid, or by the set of
+/// faces it is.  Nothing for any other term no set names.
+pub fn term_face(t: &RegionTerm) -> String {
+    match &t.shape {
+        RegionShape::FaceSide { face } if t.name.is_empty() => match &face.path {
+            crate::model::Named::Path(path) => path.join("."),
+            crate::model::Named::Set { name, .. } => name.rsplit('.').next().unwrap_or(name).to_string(),
+        },
+        _ => t.name.clone(),
+    }
+}
+
 /// Whether any of a region's terms reads a body's faces (`reads_faces`).
 pub fn terms_read_faces(terms: &[RegionTerm]) -> bool {
     terms.iter().any(|t| reads_faces(&t.shape))

@@ -66,7 +66,7 @@ fn described(e: &Elaborated) -> Vec<String> {
     e.sketch
         .user_constraints()
         .iter()
-        .map(|c| io::describe_with(c, &|x| e.map.name_of(x).cloned()))
+        .map(|c| io::describe_with(c, e.map.word_of(c.id), &|x| e.map.name_of(x).cloned()))
         .collect()
 }
 
