@@ -209,8 +209,8 @@ pub(crate) fn settle(
         return Ok((kind, args));
     }
     if let Some(at) = w.key_span(crate::syntax::WITHIN).filter(|_| !kind.places()) {
-        return Err((at, "an interval of a contact's place is of a line, an arc, a spline or a \
-            curve: this contact's is not bounded yet".to_string()));
+        return Err((at, "an interval of a contact's place is of a line, an arc, a spline, a curve, \
+            an envelope or a meshing: this contact has no `t` to bound".to_string()));
     }
     // the interval's marker is the flattener's, no selector of the kind's
     if kind.places() {
@@ -852,6 +852,15 @@ fn traced_contact(cx: &Elab<'_>, kind: CKind, args: &mut Vec<CArg>, left_out: &m
         }
         return Ok(kind);
     }
+    if kind == CKind::CurvePlace {
+        if let Some(t) = args.get(1).and_then(|a| match a {
+            CArg::Ent(e) if e.kind == EntKind::Traced => cx.sk.traced.get(e.i()),
+            _ => None,
+        }).filter(|t| t.formals() == 2) {
+            return Err(format!("`{}` is a surface, where a point's place is two numbers: an \
+                interval bounds a place along a curve", t.name));
+        }
+    }
     if kind.traced_contact().is_none() {
         return Ok(kind);
     }
@@ -1015,7 +1024,7 @@ fn set_words(
     };
     if let (Some(w), Some(found)) = (r.word.as_ref().filter(point_word), word) {
         if let (Some(&op), Some((_, set))) = (found.ops.first(), w.sets.first()) {
-            if op.kind != EntKind::Point {
+            if op.kind != EntKind::Point && w.laid.is_none() {
                 let at = w.span;
                 let m = format!("`{set}` is a set of points, and `{}` puts a point on it, not {}",
                     w.word, op.kind.a());
@@ -1398,6 +1407,23 @@ fn inferred(
         return None;
     }
     if let Err(message) = seed_omitted_named(sk, ckind, args, |i| left_out[i], &name) {
+        // a curve laid on a face it is drawn in the plane of, or a plane beside: nothing to state,
+        // or nothing that can be (#1394)
+        let laid = match &st.kind {
+            crate::ir::Operation::Relation(r) => r.word.as_ref().filter(|w| w.laid.is_some()),
+            _ => None,
+        };
+        if let (Some(w), Some(off)) = (laid, crate::constraints::drawn_off(sk, ckind, args)) {
+            if off.abs() > 1e-9 {
+                let (curve, face) = (crate::syntax::ref_text(&w.ops[0]), &w.sets[0].1);
+                let view = sk.plane_of(args[0].ent().i()).map_or_else(String::new, |v| sk.plane_name(v));
+                let off = crate::expr::reading(crate::constraints::SpecKind::Length, off.abs());
+                say_once(&mut cx.diags, w.span, st.id, format!(
+                    "`{curve}` is drawn in {view}, and `{face}` lies {off} {} off it: draw it in a \
+                     view on that face, or in one free to move there", sk.units.name()));
+            }
+            return None;
+        }
         cx.diags.push(Diag::on(Code::E061, st, message));
         return None;
     }
@@ -1588,6 +1614,7 @@ pub(super) fn tangents_at(sk: &Sketch, map: &SourceMap, diags: &mut Vec<Diag>) {
         }).collect();
         // a rate shares the first of its contact's unknowns, the slot it runs over (#365)
         let reads = |h: Vec<u32>| {
+            let h = c.reads_place(&h);
             h.len() >= place.len() && h.iter().zip(&place).all(|(&a, &b)| Some(a) == b)
         };
         // a place bounded is any one contact's of them, the one it is stated beside (#109)

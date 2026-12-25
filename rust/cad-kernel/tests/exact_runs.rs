@@ -133,6 +133,12 @@ fn contact_numbers(path: &Trajectory,across: &Across,seeds: usize,s: f64) -> Res
     Ok(out)
 }
 
+/// A contact's wall over one unit of the roll, on no net: the strip's in mesh.
+pub(crate) fn contact_wall() -> Sheet {
+    let (path,across) = (in_mesh(),strip());
+    sheet(Run::Contact(Arc::new(across.clone())),1.,&|s| contact_numbers(&path,&across,9,s))
+}
+
 /// **A contact run's every point touches**: posed back into the tool where the motion has it, it
 /// lies on the tool's surface and its normal stands square to the motion's own velocity there, to
 /// the rounding — the root polished on its line, not the seeds' polynomial — and its rates in `u`

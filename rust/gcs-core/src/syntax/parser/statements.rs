@@ -335,8 +335,11 @@ impl<'a> P<'a> {
     fn value_claim_ahead(&self, j: usize) -> bool {
         let numeric = |k: usize| matches!(self.t.get(k).map(|(t, _)| t),
             Some(Tok::EqEq | Tok::P('<' | '>' | '!' | '+' | '-' | '*' | '/' | '^')));
+        let word = |k: usize| matches!(self.t.get(k), Some((Tok::Ident(_), _)));
         match self.t.get(j).map(|(t, _)| t) {
             Some(Tok::Num(_) | Tok::P('(' | '-')) => true,
+            // over a set of faces (#993), `claim every b in S.faces: COND`
+            Some(Tok::Ident(w)) if w == "every" && word(j + 1) => true,
             // a measurement of the solved drawing compared (#940), `claim length(post) <= 96"`:
             // after its call's `)`, arithmetic or a comparison, where `radius(10) rim` has its
             // operand

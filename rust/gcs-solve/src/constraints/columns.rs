@@ -58,6 +58,15 @@ impl Constraint {
         k
     }
 
+    /// Whether its constants are two directions across a line, an axis or a plane's normal as it
+    /// stands: right where the drawing stands, and to be read again wherever else the row is.
+    pub fn consts_follow(&self) -> bool {
+        matches!(self.kind, CKind::Parallel3 | CKind::PointOnLine3 | CKind::PointOnAxis
+            | CKind::LineOnAxis | CKind::PlaneAxis | CKind::AxisCoincident
+            | CKind::AxisPerpendicularPlane | CKind::LinePerpendicularPlane
+            | CKind::PlaneParallel)
+    }
+
     fn own_consts_on(&self, sk: &Sketch, span: Option<usize>) -> Vec<f64> {
         // a rate of a contact: what its one kernel reads, then its source's own (#365)
         if let Some(src) = self.rate_source() {

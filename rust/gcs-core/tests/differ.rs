@@ -26,11 +26,11 @@ fn slid(t: V) -> Rigid { Rigid { t, ..Rigid::identity() } }
 /// The bodies under one root, each its name, its part and the motion standing it; a part none of
 /// them is, left out.
 fn stood(parts: Vec<(&str, Brep)>, bodies: &[(&str, usize, Rigid)]) -> Read {
-    let mut products = vec![Product { name: "all".into(), solid: None, colour: None }];
+    let mut products = vec![Product { name: "all".into(), solid: None, colour: None, marks: vec![] }];
     let mut at = vec![0; parts.len()];
     for (k, (n, b)) in parts.into_iter().enumerate().filter(|(k, _)| bodies.iter().any(|b| b.1 == *k)) {
         at[k] = products.len();
-        products.push(Product { name: n.into(), solid: Some(b), colour: None });
+        products.push(Product { name: n.into(), solid: Some(b), colour: None, marks: vec![] });
     }
     let uses = bodies.iter().map(|(n, k, m)| Usage { parent: 0, child: at[*k], name: (*n).into(), placement: placed(m) }).collect();
     read(&write_assembly(&Assembly { products, uses }, "all", 1e-7, Fit::Exact).unwrap()).unwrap()

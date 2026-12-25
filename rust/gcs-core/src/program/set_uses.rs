@@ -19,9 +19,11 @@ pub(super) enum CameTo {
 }
 
 /// The relation `r`, stated as the row `id` or as `cx.came_to`, recorded against the set's use its
-/// body stated it for.  A point a solid's set is read at is no point of the drawing.
+/// body stated it for.  A point a solid's set is read at is no point of the drawing, and a curve laid
+/// on a face (#1394) puts none of its points on a set: the curve is what the statement draws.
 pub(super) fn record(cx: &mut Elab<'_>, r: &Relation, id: Option<u32>) {
-    let Some(u) = r.used.as_ref().filter(|_| !r.claim && !r.initially) else {
+    let laid = r.word.as_ref().is_some_and(|w| w.laid.is_some());
+    let Some(u) = r.used.as_ref().filter(|_| !r.claim && !r.initially && !laid) else {
         return;
     };
     let Some(p) = cx.res.entity(&cx.sk, &u.point).filter(|e| e.kind == EntKind::Point) else {
@@ -56,15 +58,27 @@ pub(super) fn record(cx: &mut Elab<'_>, r: &Relation, id: Option<u32>) {
 }
 
 /// Once everything is stated and held: what each use's body made that the solve moves, which goes
-/// where the point does — a point or a circle; anything else has rows of its own no statement
-/// wrote, and is why the set is not read.
+/// where the point does — a point, a circle, an arc or an axis, by the rows it brings with it
+/// (`SetUse::owns`).  A plane is why the set is not read: what is drawn in it turns with it.
 pub(super) fn settle(cx: &mut Elab<'_>) {
     for (key, &i) in &cx.set_uses {
         let point = EntRef::point(cx.sk.set_uses[i].point as usize);
         let made = cx.map.ents_under(key).into_iter().filter(|&e| e != point)
             .filter(|&e| cx.sk.own_params(e).iter().any(|&p| !cx.sk.params[p as usize].fixed));
+        // the axes of a plane it makes, which stand with the plane
+        let planes: Vec<u32> = cx.map.ents_under(key).into_iter()
+            .filter(|e| e.kind == EntKind::Frame)
+            .filter_map(|e| cx.sk.frames[e.i()].chart.as_ref())
+            .flat_map(|c| c.axes()).collect();
         for e in made.collect::<Vec<_>>() {
-            if matches!(e.kind, EntKind::Point | EntKind::Circle) {
+            // nor is one it draws through points in space (#363 S6)
+            if e.kind == EntKind::Axis && planes.contains(&e.idx) || cx.sk.round(e).is_some() {
+                cx.sk.set_uses[i].unread.get_or_insert_with(|| {
+                    "its body draws in a plane of its own, which turns as the point goes".into()
+                });
+                continue;
+            }
+            if matches!(e.kind, EntKind::Point | EntKind::Circle | EntKind::Arc | EntKind::Axis) {
                 cx.sk.set_uses[i].made.push(e);
                 continue;
             }
