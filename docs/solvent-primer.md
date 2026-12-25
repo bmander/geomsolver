@@ -1619,6 +1619,11 @@ nearest — or, overlapping, the deepest of their common material:
     deepest at (20, 0, 15), between bore.k and stock.far
 ```
 
+`claim every q in score: q in body.far` (or `claim score in body.far`) says the same of a drawn
+curve and one face of a solid, flat or round: judged on the exact face, and where it is refuted, the
+place it leaves the face and the edge it crosses (*Sketching on a face*). It moves nothing and
+is written to no file; without `claim`, `score in body.far` does both.
+
 **A bound** is a dimension's number that adds no row: it says which of the drawing's solutions is
 meant, which a seed could only pick by where it started.
 
@@ -2808,7 +2813,30 @@ two walls is on the edge between them. Sketch on a cap: a plane does not touch a
 A side is named as the solid names it, through a chain or another component's loop
 (`face(outer.loop, holes: bore.loop)` has the sides `plate.ab` and `plate.bore.loop.ab`).
 
-Refused (E040): the bare face (write `boundary(….side)`), a prism's curved side, a `Through` cutter's
+**A line on the face** (0.272) — a score, a bend line, where a rib is welded — is said to be in the
+face itself, named bare, its edges and holes counted:
+
+```sv
+score in plate.body.far                       // a mark on the part: it goes with it
+claim every q in score: q in plate.body.far   // checked, and nothing more
+```
+
+The first lays a drawn line, arc, circle or spline in the flat face's plane, adding nothing where the
+view it is drawn in is that plane already, and marks the part with it: `--step`, `--step-assembly` and
+`--gltf` write it beside the solid, named `score`, once for every instance and reflected in a mirrored
+one. State it on the finished body's face, not the stock's it was cut from. A layout line that only
+lies in the face is written nowhere. The second is judged and marks nothing, and reads a cylinder,
+cone, sphere or torus too. Either way, off the face is said with where:
+
+```
+  score in plate.body.far — broken: it leaves the face at (60, 10, 0), over its edge with plate.body.bc, and comes 20 mm off it
+```
+
+A line drawn in another plane beside the face is E040, saying how far off; draw it in a view on the
+face. Mark a drill centre by a small circle.
+
+Refused (E040): a point in the bare face (write `boundary(….side)`), a curve stated in one that is
+not flat (claim it), a prism's curved side, a `Through` cutter's
 caps (its ends are known only once the drawing is solved), an edge with no name, a partial turn's
 `start` and `end`, what a spline sweeps, a wall of a family run over a chain, a tangency to a
 family's wall or a claim of one; and the faces of a motion's sweep.
@@ -2976,7 +3004,8 @@ They are written in Solvent (`rust/lib/std/rounds.sv`), from region bodies you c
 | `taken := solid(run)`, `taken cut A.body` | a solid of a set, cut from the body `A`'s faces are of |
 
 `.ends`, `.surface` and `.body` are members only past a set or a solid where nothing declared
-takes the name. A drawn point may not read a bare face (draw on `.surface`), and a bound on
+takes the name. A drawn point may not read a bare face (draw on `.surface`), though a drawn curve may
+(`score in block.near`, Sketching on a face), and a bound on
 measurements stands only in a region's body. In a region's own body,
 `p in std.rounds.Rounded(wall, top, r: 1.5mm)` and `std.rounds.Chamfered(wall, bottom, la: 1mm,
 lb: 1mm)` round or chamfer between two of its bounds, built exactly where the region is a

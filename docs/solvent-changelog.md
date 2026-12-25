@@ -4,6 +4,18 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.272] A curve on a face** (#1394). `score in plate.body.far` puts a drawn line, arc, circle or
+spline on a face of a solid, bounded by the face's edges: a score, a bend line, the outline of a
+weld. It lays the curve in the face's plane, adding no row where the plane it is drawn in holds it
+there already, and whether it keeps within the edges and off the holes is read on the exact face once
+the drawing is solved. One that does not is a drawing broken, said with where the curve leaves the
+face and over which. So stated, the curve is a mark on the part and goes with it into STEP and glTF;
+one that only happens to lie in a face goes nowhere. `claim every q in score: q in plate.body.far`,
+or `claim score in plate.body.far`, checks as much, states nothing and marks nothing, and reads a
+cylinder's side, a cone's, a sphere's and a torus's too. Through 0.271 each was E040, "a point is
+drawn on `boundary(plate.body.far.side)`", which is the surface the face lies on, run on for ever. A
+point in a bare face still is.
+
 **[0.271] Parts that own what they are drawn over.** #3DBenchy was one drawing of 900 lines, every
 part placed by world coordinates; it is a hull, a cabin and its fittings now, each a module drawn on
 its own frame and placed by what it stands on, and a number changed in one moves what it is of.

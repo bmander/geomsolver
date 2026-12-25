@@ -81,7 +81,7 @@ component call standing as a statement, a component that only states relations, 
 through one instance into another, an `Int` read only by `when`, and a `group` handed on unread
 ([the contract](contract/language.md)). They are advisory and never change the exit code.
 
-`--no-check` leaves the claims about solids (`clear`, `fits`, `inside`) unjudged, so a run builds
+`--no-check` leaves the claims about solids (`clear`, `fits`, `inside`, a curve on a face) unjudged, so a run builds
 no solid for one: the quick look at a layout whose full check builds every part. Where their
 verdicts would be, the report says how many it left, and that nothing was built for them, so a
 solid whose build fails is not said (`3 claims about solids not judged: no solid was built for
@@ -156,6 +156,11 @@ are it; `cutList` in `--json`:
     2 × body: 96 × 3.5 × 1.5 — one.body, two.body
     1 × rafter.body: 72 × 3.5 × 1.5 — rafter.body
 ```
+
+A line, arc, circle or spline the document states to lie on a face of a solid (`score in body.far`)
+goes with the solid: in `--step` and `--step-assembly` a named curve of the part beside its B-rep, in
+`--gltf` a line under the solid's node, `extras.mark` its name. One not on its face refuses the file,
+under `--no-check` too. A mark on a stock the part was cut from is not written, and the run says so.
 
 `--step-assembly` writes every object of the document as one STEP file with a product structure,
 for a CAD system to open as an assembly. Each object is a part. A sub-assembly is made for each
