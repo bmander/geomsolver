@@ -790,6 +790,10 @@ fn certify(r: &mut Reader, c: &crate::model::SolidClaim, e: &crate::clear::Geome
 /// Every claim about solids at the drawing's own pose that holds, proved or said why not
 /// (`SolidVerdict::certified`): no verdict is changed.
 pub(super) fn certify_all(sk: &Sketch, boxes: &mut Boxes, verdicts: &mut [SolidVerdict]) {
+    // (with no evaluator of solids no claim holds, so there is none to prove)
+    if !crate::solid::EVALUATES {
+        return;
+    }
     let mut r = Reader { sk, boxes, bodies: BTreeMap::new(), meshes: BTreeMap::new() };
     for (v, c) in verdicts.iter_mut().zip(&sk.solid_claims) {
         if v.outcome() != SolidOutcome::Holds {
