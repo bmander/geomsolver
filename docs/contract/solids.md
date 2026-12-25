@@ -684,6 +684,13 @@ placement carries inside the blank; CLI test readers zero the offset.
   the outline's *not built*, the build bar's list, and Tools ▸ Diagnose, which lists each object
   the pool refused and how many are still being built.  Gate:
   `a_refused_solid_is_said_among_the_warnings_unless_the_host_says_it`.
+  **A refused solid keeps its place until every solid is built** (`program::solids::build_solids`):
+  a solid may name one declared below it, by the place that one will have, so nothing is moved up
+  while solids are built.  What was built over a refused one is refused with it, as it is when
+  written below it; then the solids that stand are renumbered once, in the solids, the names and the
+  sets that hold one.  Moved up at each refusal, a body already built was made of the next solid
+  without a word.  Gates: `a_body_is_made_of_the_solid_it_names_past_a_refused_one`,
+  `a_body_over_a_refused_solid_is_refused_with_it`.
 - **One builder serves every object, and the page draws only what it builds** (#670, #671):
   `brep::export::Builder` builds any object — a static body as `export::exact` builds it (one stage,
   then its mesh), a swept one by the generating class's stages — to a `Display`: its mesh, each face
