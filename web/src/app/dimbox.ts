@@ -173,8 +173,8 @@ export function onDimension(live: LiveDim | null, at: [number, number] | null): 
   dimBox.place(at);
 }
 
-const extentBox = new NumberBox('how thick, where an extrusion\'s end is, how far a plane is '
-  + 'set off, or how far a revolution turns (degrees, negative clockwise): a number, or an '
+const extentBox = new NumberBox('how thick, where an extrusion\'s or a turn\'s end is, how far a '
+  + 'plane is set off, or how far a revolution turns (degrees, negative clockwise): a number, or an '
   + 'expression over the document\'s numbers.\nDrag the arrow to size it — past its face for the other '
   + 'side, an extrusion with ⇧ both ways, a turn back past its start the other way.\nEnter to accept, Esc to stop sizing',
   (commit, keepOpen) => finishExtent(commit, keepOpen));
