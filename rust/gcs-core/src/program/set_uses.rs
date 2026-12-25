@@ -32,8 +32,9 @@ pub(super) fn record(cx: &mut Elab<'_>, r: &Relation, id: Option<u32>) {
     }
     let i = *cx.set_uses.entry(u.key.clone()).or_insert_with(|| {
         let unread = u.beside.then(|| "its body states more than relations of its point".into());
-        let (set, point) = (u.set.clone(), p.idx);
-        cx.sk.set_uses.push(SetUse { set, point, rows: Vec::new(), turns: Vec::new(), made: Vec::new(),
+        let (set, unnamed, point) = (u.set.clone(), u.unnamed, p.idx);
+        cx.sk.set_uses.push(SetUse { set, unnamed, point, rows: Vec::new(), turns: Vec::new(),
+            made: Vec::new(),
                                   unread });
         cx.sk.set_uses.len() - 1
     });

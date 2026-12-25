@@ -142,7 +142,10 @@ residuals and Jacobians, scaled to lengths.  The rules, each gated in `tests/set
   bound: the march proposes, the predicate disposes.
 
 It is memoised (`Caches::set_traces`) against what it reads, and drawn as `overview::Part::Set`, of no
-entity, and on the sheet (`overview::sets_drawn`), while its point is shown; `report::set_texts` is a
+entity, and on the sheet (`overview::sets_drawn`), while its point is shown, and picked there by the
+set's name (`workspace::pick_set`, [app.md](app.md)): `SetUse::set` is what a statement of the document
+would call it, `boundary(u.k)` for an instance's (`flatten/sets.rs::expand_use`), or what the use wrote
+where it has no name (`unnamed`); `report::set_texts` is a
 line a set.  No shape is recognised.  Refused by name: a point with
 twins, a place tied to a number of the drawing's, a body reading a surface or a motion, and one that
 makes an axis, an arc or a frame of its own.

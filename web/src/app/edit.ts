@@ -125,7 +125,12 @@ export function deleteSelected(v: SketchView): void {
     if (v.apply(v.doc.remove(refs), `deleted ${what}`)) v.onSelect();
     return;
   }
-  if (!v.selected.length) return;
+  if (!v.selected.length) {
+    // a set is drawn because a point is put on it, and what it is stays written: neither is this
+    // key's to take
+    if (v.selectedSets.length) v.onStatus('a set is taken away where it is written, in the program');
+    return;
+  }
   const e = v.doc.remove(v.selected);
   const n = v.selected.length - e.kept;
   const left = e.kept ? `; ${e.kept} made by a component stay` : '';

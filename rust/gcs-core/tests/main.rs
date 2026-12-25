@@ -314,6 +314,7 @@ mod seated_ball;
 mod sections;
 mod sector;
 mod seeds;
+mod set_picks;
 mod set_regions;
 mod set_traces;
 mod sets;

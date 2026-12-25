@@ -1887,8 +1887,9 @@ impl Relation {
 pub struct Used {
     /// The use's own prefix, which its relations and what its body makes share.
     pub key: String,
-    /// The set, as the source calls it.
+    /// The set, as the source calls it, and whether that is no name of it (`SetUse::unnamed`).
     pub set: String,
+    pub unnamed: bool,
     /// The point put on it.
     pub point: Ref,
     /// What its body states that is no relation, if anything: such a set is not its relations.
