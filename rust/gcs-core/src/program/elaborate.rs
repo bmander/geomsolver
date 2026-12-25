@@ -35,6 +35,10 @@ pub(super) struct Elab<'p> {
     pub(super) map: SourceMap,
     pub(super) diags: Vec<Diag>,
     pub(super) duals: BTreeMap<String, usize>,
+    /// Each use of a set that puts a point on it, by the key the flattener gave it, into
+    /// `Sketch::set_uses` (`set_uses::record`), and what the relation being stated came to.
+    pub(super) set_uses: BTreeMap<String, usize>,
+    pub(super) came_to: super::set_uses::CameTo,
     pub(super) gauges: Gauges,
     pub(super) probes: Probes,
     /// Each `claim { … }` block (#460), by its id and the path of the copy it was written in,
@@ -108,6 +112,8 @@ pub(super) fn elaborate_in(
         map: SourceMap::default(),
         diags: Vec::new(),
         duals: BTreeMap::new(),
+        set_uses: BTreeMap::new(),
+        came_to: Default::default(),
         gauges: Gauges::default(),
         probes: Probes::default(),
         witnesses: BTreeMap::new(),
@@ -171,6 +177,7 @@ pub(super) fn elaborate_in(
     let extruded = prism_sides(&mut cx, &flat);
     let (generated, held_in_space) = held_envelopes(&mut cx, &flat, &planar, &extruded);
     let (after_solids, on_followed) = constraints(&mut cx, &flat, &drawn, &kept_off);
+    stations_beside(&mut cx, &expansion.stations_beside);
     // a plane whose axes the relations just stated hold through one point stands there (#850)
     entities::stood_on_points(&mut cx.sk);
     walked(&mut cx, &flat.body, &deferred, &held);
@@ -794,6 +801,31 @@ fn constraints(
     (later, on_followed)
 }
 
+/// The stations of face families drawn beside them for a use of a side (#243): one whose frame
+/// cannot turn stands by its rows, and one that states how it turns is refused at the use — what
+/// it is at a station is integrated from the family's home, which the drawing's one solve does not.
+fn stations_beside(cx: &mut Elab<'_>, stations: &[crate::flatten::StationBeside]) {
+    for s in stations {
+        let own = format!("{}.", s.station);
+        let (made, beside): (Vec<_>, Vec<_>) =
+            cx.res.of.iter().partition(|(name, _)| name.starts_with(&own));
+        let ents = |of: Vec<(&String, &EntRef)>| of.into_iter().map(|(_, &e)| e).collect();
+        let (made, beside): (BTreeSet<EntRef>, BTreeSet<EntRef>) = (ents(made), ents(beside));
+        let overs: BTreeSet<String> = cx.sk.rates.iter()
+            .filter(|r| r.over.starts_with(&own)).map(|r| r.over.clone()).collect();
+        for over in overs {
+            if let Err(rate) = crate::solid::rated::rest_beside(&mut cx.sk, &over, &made,
+                                                                &beside) {
+                cx.diags.push(Diag::new(Code::E040, s.span, None, crate::flatten::not_beside(
+                    &s.face, &format!("`{}`: its frame turns along its path, and how far it \
+                                       has turned is integrated from where the family stands",
+                                      rate.replace(&own, "")))));
+                break;
+            }
+        }
+    }
+}
+
 /// The points followed along a parameter (`trace(m over t)`) a relation names among its operands.
 fn followed_operands(cx: &Elab<'_>, r: &crate::ir::Relation) -> Vec<EntRef> {
     let written = r.form.written().into_iter().flat_map(|w| w.ops.iter());
@@ -1134,6 +1166,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         }
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
+    super::set_uses::settle(&mut cx);
 
     // Roles follow creation provenance, including unnamed children. Referenced geometry
     // belongs to its own declaration, even when a construction component borrows it.

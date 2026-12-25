@@ -223,8 +223,7 @@ const LOCAL_TRUST: f64 = 0.005;
 /// How near the blank (by its field) a withheld contact must lie for a fit to be held to it.
 const NEAR_BLANK: f64 = 0.5;
 /// How many times a sheet's grid is refined toward its tolerance, and the most nodes it may have
-/// each way (a kernel interpolates at most 512): past either it is refused. The native
-/// construction (`gcs-cli`'s `sweep_boundary`) refines its sheets by the same bars.
+/// each way (a kernel interpolates at most 512): past either it is refused.
 pub const MOST_REFINEMENTS: usize = 4;
 pub const MOST_ROWS: usize = 480;
 pub const MOST_COLUMNS: usize = 400;
@@ -236,9 +235,10 @@ const CARRIED: [f64;5] = [0.25,0.5,1.,2.,4.];
 
 /// A native export's stated tolerance: how far the written surface may lie from the exact one,
 /// in native millimetres (a physical length, whatever unit the document is written in), and
-/// every bar that follows from it. Without one an export keeps its gross bars (a fit within
+/// every bar that follows from it. A build held to none keeps its gross bars (a fit within
 /// 0.25 mm and 20°, the mesher's 0.01 mm deflection, the field probed 0.1 mm off), which separate
-/// a fit that follows its contacts from one that does not and are no fabrication claim.
+/// a fit that follows its contacts from one that does not and are no fabrication claim: what a
+/// drawing is read at, and not what is written of it.
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub struct Tolerance { pub millimetres: f64 }
 
@@ -477,8 +477,9 @@ pub fn feet_near(face: &Brep,points: &[V],guesses: &[[f64;2]],trust: f64) -> Vec
 /// foot on the face farther than `STRAY` times what the sheet was measured to leave its own withheld
 /// contacts by, or the face turned from its normal there by more than half a right angle. By the
 /// sheet's own error and not the gross fit's bar: another patch of the envelope may leave this one
-/// tangent, and pass a blank smaller than that bar beside it (a post under the rolled ring, its second
-/// patch 4 µm off and 8° turned, the sheet within 0.02 µm of its own contacts).
+/// tangent, and pass a blank smaller than that bar beside it (`contact_trace::
+/// a_patch_leaving_the_sheet_tangent_is_refused`: 4 µm off and 8° turned, the sheet within 0.02 µm of
+/// its own contacts).
 pub(crate) fn first_off(fitted: &Fitted,contacts: &[(V,V)],unit: f64) -> Option<usize> {
     let (nu,nv) = (4*(fitted.sheet.rows-1)+1,4*(fitted.sheet.columns-1)+1);
     let points: Vec<V> = contacts.iter().map(|c| c.0).collect();

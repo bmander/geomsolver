@@ -259,7 +259,7 @@ fn a_family_of_posts_is_cut_right_or_refused() {
     let (built,refused,wrong) = family(60);
     eprintln!("{built} built, {refused} refused");
     assert!(wrong.is_empty(),"{wrong:#?}");
-    assert!(built >= 20,"{built} built");
+    assert!(built >= 25,"{built} built");
 }
 
 /// The same of a family seven times as large, 15 of which were built wrong where no contact beside the
@@ -270,4 +270,42 @@ fn a_large_family_of_posts_is_cut_right_or_refused() {
     let (built,refused,wrong) = family(420);
     eprintln!("{built} built, {refused} refused, {} wrong: {wrong:#?}",wrong.len());
     assert!(wrong.is_empty(),"{wrong:#?}");
+}
+
+/// Whether the post is cut to what the ring leaves of it.
+fn is_cut(x: f64,r: f64,span: [f64;2]) {
+    let (kept,of) = left(x,r,span,0.25);
+    let held = PI*r*r*(span[1]-span[0])*kept.len() as f64/of as f64;
+    let built = cut(x,r,span,0.25).unwrap();
+    assert!((built-held).abs() < 5e-3*held,"{built} against {held}");
+}
+
+/// **A band of contacts across the start of the cutter's section is one band** (#699). The ring's
+/// section is one face, and this post is reached at both ends of its walk: counted by the faces
+/// missed, the walk was the whole section less a sliver, and no station's curve ran so far.
+#[test]
+fn a_band_across_the_sections_start_is_walked_the_short_way() { is_cut(4.38,0.1,[0.5,1.95]) }
+
+/// **A post thinner than the grid's step is still reached** (#699): it stood between the stations' and
+/// places' contacts, and the ring was said not to reach it.
+#[test]
+fn a_post_between_the_grids_contacts_is_reached() { is_cut(4.35,0.06,[0.5,1.8]) }
+
+/// **A patch that leaves the sheet tangent is another patch** (#699): 4 µm off the groove's sheet and
+/// turned 8 degrees from it, where that sheet is within 0.02 µm of its own contacts. By the gross
+/// fit's bar, half this post across, it was on it, and the post was built half a percent short.
+#[test]
+fn a_patch_leaving_the_sheet_tangent_is_refused() {
+    let why = cut(4.4,0.1,[0.5,2.2],0.25).unwrap_err();
+    assert!(why.contains("two patches"),"{why}");
+}
+
+/// **No sheet passes through a cell of its own split** (#699 E). The post's side stands where the ring
+/// reaches farthest, x = 4.5: the sheet cuts it below, touches it there at one point and cuts it again
+/// above. The split followed the first pass alone, the piece above went with what is removed, and the
+/// post was built 3.5% short.
+#[test]
+fn a_sheet_touching_the_blank_between_two_passes_is_refused() {
+    let why = cut(4.39,0.11,[0.5,2.35],0.25).unwrap_err();
+    assert!(why.contains("passes through a cell of its own split"),"{why}");
 }

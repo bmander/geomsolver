@@ -472,6 +472,19 @@ fn a_point_on_a_lofts_side_follows_its_section() {
     assert_eq!(crate::common::dof(&mut e.sketch.clone()) - plain, 2);
 }
 
+/// **A station standing by its rate is one too, where nothing turns** (#367): `std.stations.On`
+/// over the reducer's straight guide holds its frame by a rate, which cannot turn it there, so its
+/// sides are the sets above.  Along a bend the frame is integrated from the family's own station,
+/// which no other station of the drawing knows.
+#[test]
+fn a_side_of_a_loft_whose_frame_turns_is_refused() {
+    let bend = ELBOW.replace("std.stations.OnArc(", "std.stations.On(").replace("g: arc", "g: path");
+    assert!(bend.contains("std.stations.On(g"), "{bend}");
+    refused(&format!("{bend}\nq := point\nq in boundary(body.sec.bc.side)\n"), "E040",
+            "`rate(st.n.u over s) perpendicular st.n.v`: its frame turns",
+            "boundary(body.sec.bc.side)");
+}
+
 /// Each use is at a station of its own: a point on two sides is on the edge between them, and
 /// held 10 along it the drawing is determined — `12 − 0.15·10` out both ways.
 #[test]

@@ -31,7 +31,8 @@ fn rod(c: V,d: V,r: f64,half: f64) -> Brep {
 
 /// The rods: radius 6 along x, and `6 + dr` turned `theta` from it about z, lifted `e`.
 fn pair(dr: f64,theta: f64,e: f64) -> (Brep,Brep,f64) {
-    let half = 30.+6./theta.sin();
+    // (what they share reaches `6 (1 + cos θ) / sin θ` along each)
+    let half = 30.+6.*(1.+theta.cos())/theta.sin();
     let a = rod([0.;3],[1.,0.,0.],6.,half);
     let b = rod([0.,0.,e],[theta.cos(),theta.sin(),0.],6.+dr,half);
     (a,b,rods_shared(6.,6.+dr,theta,e))
@@ -70,6 +71,63 @@ fn rods_crossing_at_60_at_radii_nearly_equal() { for dr in DR { held(dr,60.,0.) 
 
 #[test]
 fn rods_crossing_at_30_at_radii_nearly_equal() { for dr in DR { held(dr,30.,0.) } }
+
+/// **Of one radius with axes that cross, the two ellipses at a lean of any size** (#931): under
+/// `SHALLOW` (1.003°) as over it, down to a twentieth of a degree, the ellipses 27,500 long.
+#[test]
+fn rods_of_one_radius_crossing_at_a_small_lean() { for deg in [1.01,1.,0.5,0.2177,0.1,0.05] { held(0.,deg,0.) } }
+
+/// Two rods of `r` leaning `h` either side of x, `e` apart in height, each cut by the planes 10 either
+/// side of their crossing, square to x.
+fn short_pair(r: [f64;2],h: f64,e: f64) -> (Brep,Brep) {
+    let q = [[-10.,-20.],[10.,-20.],[10.,20.],[-10.,20.]].map(|[x,y]| [x,y,-20.]);
+    let edges = (0..4).map(|i| ProfileEdge::Line {a:q[i],b:q[(i+1)%4]}).collect();
+    let slab = prism(&Profile {names:vec![],origin:q[0],normal:[0.,0.,1.],loops:vec![edges]},0.,40.).unwrap();
+    let cut = |r: f64,s: f64,z: f64| combined(&rod([0.,0.,z],[h.cos(),s*h.sin(),0.],r,20.),&slab,Op::Common,0.).unwrap();
+    (cut(r[0],1.,0.),cut(r[1],-1.,e))
+}
+
+/// Simpson's rule over `[a, b]`.
+fn simpson(a: f64,b: f64,n: usize,f: impl Fn(f64) -> f64) -> f64 {
+    (0..=n).map(|i| (if i == 0 || i == n { 1. } else if i%2 == 1 { 4. } else { 2. })*f(a+(b-a)*i as f64/n as f64)).sum::<f64>()*(b-a)/(3*n) as f64
+}
+
+/// The same crossing where the rods end well short of the ellipses' ends, as two moves of a ball-end
+/// mill leave them. At `x` along the line midway between them their sections are two ellipses `6 /
+/// cos h` by 6, `h` half the lean, their centres `2 x tan h` apart: circles of 6 stretched, sharing
+/// a lens.
+#[test]
+fn rods_of_one_radius_crossing_within_their_ends() {
+    for deg in [1.01_f64,1.,0.5,0.2177,0.1] {
+        let h = 0.5*deg.to_radians();
+        let (a,b) = short_pair([6.;2],h,0.);
+        let lens = |x: f64| { let c = x*h.sin()/6.; 36.*(2.*c.acos()-2.*c*(1.-c*c).sqrt())/h.cos() };
+        let common = 2.*simpson(0.,10.,2000,lens);
+        every_boolean(&a,&b,common,1e-7,&format!("rods of 6 at {deg}°, 20 long"),|x,y,op| boolean(x,y,op,TOL));
+    }
+}
+
+/// Past it, on the other side of the exception, nothing is built as if the axes crossed: radii or
+/// axes apart by more than the tolerance times the lean are cut right, or refused by name. (What they
+/// share by its strips: at `x` and the height `z`, two chords `2 √(r² − z²) / cos h` long about
+/// centres `2 x tan h` apart.)
+#[test]
+fn rods_nearly_of_one_radius_at_a_small_lean_are_cut_right_or_refused() {
+    // (each traced, a few seconds: one Boolean of the one pair and of the other)
+    for (dr,e) in [(1e-6,0.),(0.,1e-5)] {
+        let h = 0.5*0.2177_f64.to_radians();
+        let (a,b) = short_pair([6.,6.+dr],h,e);
+        let chord = |r: f64,z: f64| (r*r-z*z).max(0.).sqrt()/h.cos();
+        let strip = |x: f64,z: f64| {
+            let (p,q,d) = (chord(6.,z),chord(6.+dr,z-e),2.*x*h.tan());
+            (p.min(d+q)-(-p).max(d-q)).max(0.)
+        };
+        let common = 2.*simpson(0.,10.,200,|x| simpson(-0.5*PI,0.5*PI,400,|u| strip(x,6.*u.sin())*6.*u.cos()));
+        let Ok(out) = boolean(&a,&b,Op::Cut,TOL) else { continue };
+        let (v,want) = (volume(&out),volume(&a)-common);
+        assert!((v-want).abs() <= 1e-5*common,"radii {dr:e} apart, axes {e:e}: {v} against {want}");
+    }
+}
 
 /// Axes passing a hair apart, the radii further apart than that: the lesser still goes right
 /// through the other, two loops. (Of one radius, the axes' gap opens one neck and closes the other
