@@ -831,7 +831,7 @@ fn an_instances_image_prints_back() {
     let x = sk.point_params(b)[0] as usize;
     sk.params[x].value += 3.0;
     let edit = gcs_core::edit::commit_seeds(&e, &sk, &prog);
-    let text = edit.program.text();
+    let text = &edit.text;
     assert!(text.contains("point hint((48") && text.ends_with("starboard := left mirrored(side)\n"),
             "{text}");
 }

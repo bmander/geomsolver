@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
+seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
+(§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile
+moves the cam's control points. A closed spline is cut with across its seam; past an open one's end
+there is no cut; a corner in its knots is E080. A profile now reads up to 127 coordinates, its tool's
+and its motion's, where it read 15. Through 0.314 it was E080, "a spline cannot cut a profile in the
+plane" (#70).
+
 **[0.310] What an instance drew, and a solid, mirrored by name** (#1056). `right := left
 mirrored(side)` takes an instance or a solid the body has, and an arc or a circle, beside the point,
 the line, the spline and the sheet of [0.238]. An instance's image is the image of what it drew,

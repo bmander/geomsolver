@@ -1073,13 +1073,14 @@ before ports 0.9 s to 0.4 s.
   module it reads, which is linted as a document of its own), and never by `elaborate`: only
   `solventc --lint` adds the warnings, which fail nothing.  `tests/drift.rs` holds each pattern to
   one document that trips it and one that does not, and holds the corpus (`rust/examples`,
-  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W204, W206),
-  each of which the language can say another way today: an instance names what a parent reads of
+  `rust/lib`) to `ALLOWED`, a list that only shrinks, for the patterns in `GATED` (W202, W204,
+  W206), each of which the language can say another way today: a component called for what it states
+  is a relation word, or an instance with a name whose members the caller relates (`standoff.boss
+  union body`, in `solid_tray.sv`), an instance names what a parent reads of
   its instance as a group of aliases (`HypoidPair`'s `gear_member := {ax: gear_cone.ax, …}`,
   `Tooth`'s `left` and `right`), or the parent reads it off a member one level down
   (`inlet.tbore.center`, a set's `flank.apex`).  The list is empty.  The rest are said, not held:
-  W201 waits on a word's unlabelled measure (#463), W202 on `Standoff` (the motion components are
-  words since #464, `rolls` since #562), W203 on a word that may leave a number to the solve
+  W201 stands 369 times in 87 documents, W203 waits on a word that may leave a number to the solve
   (`std.motion.Screw`'s pitch, a joint's ratio: a word's parameter left out is E040); W205 is a
   heuristic, since a flag chooses a model as often as a picture.
 - **A solid said to be a part and used as a tool is said by the lint** (#1056; `program::cutters`,
