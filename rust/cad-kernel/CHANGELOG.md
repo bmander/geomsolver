@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `Brep::reflected` reflects a section carried along a line or a screw (a
+  loft, a thread, an elbow) and a face family of lines, arcs or splines: they
+  were refused as "a swept section's edge is not reflected yet". A wall a
+  tool's own curve or surface sweeps is still refused.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
