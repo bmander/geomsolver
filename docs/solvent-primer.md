@@ -74,8 +74,8 @@ the radius a guess.
 **Seeds** go in the trailing clause, whole or by member, keys in any order:
 `p := point hint((0, 0))`, `a := arc(center: c, start: s, end: e) hint(r: 5)`. An omitted
 coordinate is 0; an omitted radius is computed from the geometry, never 0. A point with no clause
-starts off the origin and apart from other unseeded points, and a solve writes the pose it reached
-back as its clause. A point its constraints place without a choice (a midpoint, where two lines
+starts off the origin and apart from other unseeded points (one held at a number's place on a traced
+curve starts there), and a solve writes the pose it reached back as its clause. A point its constraints place without a choice (a midpoint, where two lines
 cross) needs no seed at all.
 
 **A seed may read other seeds, never solved values**: `hint((k.center.x + k.r, pin.y))`. Naming a
@@ -89,8 +89,8 @@ place needs no arithmetic:
 - `hint(at: P, (3, 4))`, `P` a plane, is in `P`'s own coordinates (1.12).
 
 A place drawn in another view is read in space and projected into the seeded point's view. A point
-in space is seeded `hint((x, y, z))`. Seeds settle in statement order, so one reading a seed written
-below reads its provisional start. A geometry read is a length: write `pin.x - 10mm`, not
+in space is seeded `hint((x, y, z))`. A seed may read one written
+below it (0.278). A geometry read is a length: write `pin.x - 10mm`, not
 `pin.x - 10`. A value may **not** read geometry, since a seed must never change what a document
 says. An unbound numeric formal (1.8) reads as 0 in a hint.
 
@@ -1925,8 +1925,7 @@ line, not an `axis` (a revolution's takes either, 1.14).
 plane `u × v`, up out × u, so `v` need not be square to `u`: it picks the plane and which side is
 up. `P.origin` (drawn in `P`, held at `(0, 0)`) lies on both axes, so where the axes stand the plane
 stands; `P.normal` is the axis along `u × v` through `P.origin`, read wherever an axis is (`l
-parallel P.normal`, `plane(u: P.normal, v: P.u)`) and adding no freedom — declare `P` before
-anything naming it; two held axes that do not meet are E067. A point drawn in a plane names it as
+parallel P.normal`, `plane(u: P.normal, v: P.u)`) and adding no freedom; two held axes that do not meet are E067. A point drawn in a plane names it as
 `p.plane` (`t perpendicular p.plane`); one standing in space has none (E040). A plane over a
 line stands on it, and over two lines sharing an end, at that end. **A slot left out mints a free
 axis**: `P := plane` is seven freedoms, `plane(u: std.x)` mints only `P.v`. A minted axis starts as the front's unless seeded,
@@ -3458,7 +3457,7 @@ scenario lift {
   deflection(tip, along: down) <= 0.5mm  // a bound
   safety(plate) == 2                     // a driving row: one scenario's may drive
 }
-scenario overload: lift {                // lift's supports and loads, then these
+scenario overload: lift {                // lift's supports and loads, then these; either first
   pressure plate.near 2MPa
   claim mode(plate, 1) >= 120Hz          // judged, never solved for
 }
@@ -3473,6 +3472,7 @@ scenario overload: lift {                // lift's supports and loads, then thes
 | `fixed std.front` | E040 — applied to a point, an edge, a face or a solid |
 | `claim deflection(tip) <= u` | E040 — `u` is an unknown; a scenario's numbers are stated |
 | `== v` in two scenarios | E106 — state the second a claim |
+| `scenario a: b` and `scenario b: a` | E041 — it extends itself: let one of them extend no other |
 | a scenario in a component | syntax — at the top of a document |
 
 #### Frames

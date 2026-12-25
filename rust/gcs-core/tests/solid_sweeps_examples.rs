@@ -439,6 +439,41 @@ fn the_v_wheel_slid_square_cuts_a_v_groove() {
     near(exported(&e,"block"),2000.-4.*(PI/6.).tan()*20.,1e-6);
 }
 
+/// `vgroove.sv`'s wheel, larger, slid across a block 200 mm long that a portal 0.2 mm thick stands
+/// over, its lintel from 2 to 5 mm above the block, so that the flanks pass above the groove through
+/// the lintel alone (#699). Each point's path was asked of the blank at 360 steps, 0.56 mm apart
+/// here, which passed the portal: the characteristic stopped at the block's top and the lintel was
+/// left whole. Read by how far off the blank stands, the lintel is cut wherever it stands: the body
+/// loses the V's section, `tan(flank) × 2²` along the block and `tan(flank) × (7² − 4²)` through the
+/// lintel, in closed form.
+#[test]
+fn a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it() {
+    let rectangle = |n: &str,[a,b]: [f64;2],w: f64| {
+        let corner = |k: usize,u: f64,v: f64| format!("  private {n}{k} := point\n  {n}{k} coords(du: {u}mm, dv: {v}mm) std.top\n");
+        let side = |k: usize| format!("  private {n}s{k} := line({n}{k}, {n}{})\n",(k+1)%4);
+        format!("in std.top {{\n{}{}{}{}{}}}\n",corner(0,a,-w),corner(1,b,-w),corner(2,b,w),corner(3,a,w),(0..4).map(side).collect::<String>())
+    };
+    let face = |n: &str| format!("face({n}s0, {n}s1, {n}s2, {n}s3)");
+    for at in [90.1,90.33,90.7] {
+        let mut src = text("vgroove.sv");
+        let portal = format!("{}{}wall := solid(std.solids.Prism({}, from: 5mm, to: 15mm))\n\
+            gap := solid(std.solids.Prism({}, from: 10mm, to: 12mm))\ngap cut wall\n\
+            part := solid({{ p | p in block or p in wall }})\n",
+            rectangle("f",[at,at+0.2],9.),rectangle("g",[80.,110.],7.),face("f"),face("g"));
+        for (old,new) in [("length := 20mm","length := 200mm"),("width := 10mm","width := 24mm"),("wheel := 6mm","wheel := 20mm"),
+            ("vee := 3mm","vee := 10mm"),("slides(36mm)","slides(300mm)"),("origin == (-8mm,","origin == (-40mm,"),
+            ("groove cut block",&*format!("{portal}groove cut part"))] {
+            assert_eq!(src.matches(old).count(),1,"{old}");
+            src = src.replace(old,new);
+        }
+        let mut e = crate::common::build(&src);
+        assert!(gcs_core::solve::solve(&mut e.sketch,Default::default()).success);
+        // (the portal within the block's top 5 mm is the block's own)
+        let blank = 24.*200.*10.+0.2*(18.*5.-14.*2.);
+        near(exported(&e,"part"),blank-(PI/6.).tan()*(4.*200.+0.2*(7.*7.-4.*4.)),1e-6);
+    }
+}
+
 /// `punch.sv` (#684 W): a drum pushed edge first wholly through a plate, its characteristic closed
 /// on itself: along its side's line one side of the push, across a flat end, which the push keeps in
 /// its own plane, back along the other side's line and across the other end, a rectangle carried up
