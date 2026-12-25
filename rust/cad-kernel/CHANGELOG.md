@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A point's foot on a face family's wall is walked on with the wall's
+  curvature where sixty steps do not settle it: near the wall's centre of
+  curvature the walk stopped 5e-4 of the radius short, nine tenths of the
+  way there.
+
 ## [0.43.0] - 2026-12-25
 
 - A STEP file's part carries curves beside its solid, a score or a bend
