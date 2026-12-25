@@ -527,7 +527,7 @@ export function tangencyAt(
   if (e.at === null) return build(e.type, [x, y]);
   // the form reads the end by its word, or — between two rounds — as the point it is
   const point = REGISTRY().types.find((t) => t.name === e.type)!.spec
-    .some(([name, kind]) => name === 'at' && kind === 'Point');
+    .some(([name, kind]) => name === 'at' && kind === 'point');
   return build(e.type, [x, y, point ? (x as unknown as Record<string, Primitive>)[e.at] : e.at]);
 }
 

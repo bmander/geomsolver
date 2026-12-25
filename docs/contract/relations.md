@@ -402,7 +402,7 @@ came from.
   corner and has no pose to record (`edit::seeds::rounded_ends`), so `line(a, b)` stays as written
   and a side with one rounded end records the other beside the name
   (`corner_rounds::a_solve_written_back_keeps_the_corners_named`).
-- **Two arcs tangent at the corner they meet at** (#952, [0.334]): `a -> tangent b` states
+- **Two arcs tangent at the corner they meet at** (#952, [0.337]): `a -> tangent b` states
   `TangentCirclesAt` at the corner, the relation `a tangent(at: p) b` states at any point both
   hold (#962).  `constraints::tangency_at` names the end, `at: end` of the arc written first — an
   arc's, never a circle's, which has none — and `program::relations::settle` reads that word as the

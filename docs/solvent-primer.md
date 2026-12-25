@@ -646,7 +646,7 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
   chain may still say where: `(t := line(p3, k.start)) -> tangent k`.
 - `-> close` seals the loop back to the first link. Links may be anonymous:
   `line -> tangent arc -> tangent line` is a whole contour with no names, `arc -> tangent
-  arc(sense: cw)` turns one way and then the other (0.334: the hint says whether two arcs bend
+  arc(sense: cw)` turns one way and then the other (0.337: the hint says whether two arcs bend
   apart or one runs inside the other), and an anonymous link
   may stand in parentheses as a named one does, `(line(a, b)) -> round(r: 4mm) (line(b, c))`
   (0.219).
