@@ -336,6 +336,7 @@ are met, once each, until none is left, not once when the seeds run out.
 **Gate:** `degenerate_touches::branches_tangent_at_a_touch_are_refused_not_run_through`,
 `degenerate_touches::two_touches_within_a_step_part_the_meeting`,
 `degenerate_touches::a_dip_a_step_passes_over_is_seen_from_its_knots`,
+`degenerate_touches::a_touch_along_a_curve_is_not_stepped_over`,
 `degenerate_touches::a_curve_ending_at_a_touch_is_not_carried_on_to_the_next`,
 `degenerate_touches::a_block_under_the_sheet_cut_level_is_right_or_refused_for_the_touch`.
 
@@ -369,10 +370,12 @@ along" an edge laid beside it.
 **And no step passes over a sheet's detail finer than itself unread** (`ssi::detail_passed`): between
 two places the surfaces' angle is level, two touches, or a tangent one, within one step leave no
 trace at either end of it, and a dip a five-hundredth of its sheet wide was run through. The sheet's
-knots say where its detail is: a step past two of them or more is read at each and in the middle of
-each span between, and shortened where the way `∇a × ∇b` faces has turned about there, or fallen to
-under half what it is at the step's ends. The step a march leaves a touch by, and the one to a touch
-found ahead of it, are read whatever they pass: the search settles on either of two touches a step
+knots say where its detail is: a step past any of them is read at each and in the middle of each
+span between, its own ends' among them, and shortened where the way `∇a × ∇b` faces has turned about
+there, or fallen to under half what it is at the step's ends. One knot is enough: a touch along a
+curve square to the march, on a knot, was run over by a step past that knot alone. The step a march
+leaves a touch by, and the one to a touch found ahead of it, are read whatever they pass: the search
+settles on either of two touches a step
 holds, and the march ends at the nearer.
 
 **A touch is settled by height only where the two stand nearly parallel** (`ssi::touch_near`, within
@@ -602,13 +605,19 @@ hole next to it (a turned rim's chamfer from 32 out,
 
 ## A plane a hair off a cylinder's axis meets it in two lines
 
-**Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`.
+**Gate:** `meeting::a_plane_a_hair_off_a_cylinders_axis_meets_it_in_two_lines`,
+`meeting::a_cylinder_cut_a_hair_off_its_axis_is_the_leaning_segments_volume`.
 
-**A plane parallel to a cylinder's axis, or leaning so little that their ellipse is longer than any
-vertex may stand (`part::FARTHEST`), meets it in two lines** (`ssi`'s `plane_cylinder`), as far off
-the ellipse over a part as that lean is, thousandths of the tolerance. Over the bar for parallel by a
-third, the 3DBenchy's rim cut along its sheer's cylinder was an ellipse 6e13 long, a point of it
-read to no nearer than millimetres, and a vertex laid at its start.
+**A plane parallel to a cylinder's axis, or leaning so little that a point of their ellipse is read
+to no nearer than the tolerance, its parameter's rounding times its length, meets it in two lines**
+(`ssi`'s `plane_cylinder`). Each leans as the plane does and goes round the cylinder as the chord's
+end goes, the ellipse's tangent: off it by the square of what the plane leans over the part, a
+thousandth of the tolerance at most, else (beside a touch, where the chord's ends run fast) the
+ellipse stays. Over the bar for parallel by a third, the 3DBenchy's rim cut along its sheer's
+cylinder was an ellipse 6e13 long, a point of it read to no nearer than millimetres, and a vertex
+laid at its start. Read as lines only where the
+ellipse was longer than any vertex may stand, a rod cut 1e-11 to 1e-9 off its axis was refused, and
+beside a touch cut 2e-5 out of its volume unsaid (#948, a round's end read off a fitted spine).
 
 ## A wall touches a plane or another wall at the reach an edge lies on it at
 
