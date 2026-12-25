@@ -314,7 +314,7 @@ fn a_turn_off_its_face_written_backwards_is_refused() {
         (turn("from: -10deg, to: -30deg"), "at least `-10deg` and at most `-30deg`"),
         (turn("from: 10deg, to: -30deg"), "at least `10deg` and at most `-30deg`"),
         (set("30deg, 10deg"), "at least `30deg` and at most `10deg`"),
-        (set("30deg, 10deg").replace("ring :=", "lean := frame at std.origin\nlean turns \
+        (set("30deg, 10deg").replace("ring :=", "lean := frame\nlean turns \
             std.z\nring :=").replace("under: std.z", "under: lean")
             .replace("use std\n", "use std\nuse std.motion (turns)\n"), "at most `10deg`"),
         (turn("from: e, to: 10deg").replace("ring :=", "param e: Angle := 30deg\nring :="),
