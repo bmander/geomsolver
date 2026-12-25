@@ -2161,6 +2161,9 @@ fn flat(sk: &Sketch, opts: &Opts, dir: &str, solid: Option<&str>, solved: bool)
     for r in &cut.refused {
         eprintln!("solventc: {dir}: {}", r.said());
     }
+    for unwritten in &cut.unwritten {
+        eprintln!("solventc: {dir}: {unwritten}");
+    }
     if !cut.parts.is_empty() {
         std::fs::create_dir_all(dir).map_err(|err| format!("{dir}: {err}"))?;
         let mut staged = cad::output::Staged::new();

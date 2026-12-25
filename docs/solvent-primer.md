@@ -3001,7 +3001,8 @@ claim every q in score: q in plate.body.far   // checked, and nothing more
 The first lays a drawn line, arc, circle or spline in the flat face's plane, adding nothing where the
 view it is drawn in is that plane already, and marks the part with it: `--step`, `--step-assembly` and
 `--gltf` write it beside the solid, named `score`, once for every instance and reflected in a mirrored
-one. State it on the finished body's face, not the stock's it was cut from. A layout line that only
+one, and `--flat` draws it on the part's outline, on a layer of its own (`MARKS`, or `MARKS_FAR` on
+the face turned away). State it on the finished body's face, not the stock's it was cut from. A layout line that only
 lies in the face is written nowhere. The second is judged and marks nothing, and reads a cylinder,
 cone, sphere or torus too. Either way, off the face is said with where:
 
