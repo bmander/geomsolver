@@ -210,7 +210,10 @@ impl Walk<'_,'_,'_> {
 }
 
 /// The parameters of an edge's ends on its curve, the points `p` of its first and last vertex
-/// (`one` where they are one vertex): refused where the edge runs against its curve.
+/// (`one` where they are one vertex): refused where the edge runs against its curve.  An edge
+/// running along a closed spline from a vertex to one that comes no later on it runs through the
+/// point the spline closes at, so a vertex standing within `within` of that point is at whichever of
+/// the spline's two ends the edge leaves or reaches there.
 fn parameters(c: &Curve,p: [V;2],one: bool,entity: u32,within: f64) -> Result<[f64;2],Refusal> {
     match c {
         Curve::Circle(..) | Curve::Ellipse(..) => {
@@ -231,9 +234,9 @@ fn parameters(c: &Curve,p: [V;2],one: bool,entity: u32,within: f64) -> Result<[f
             }
             let (mut t0,mut t1) = (c.inverse(p[0]),c.inverse(p[1]));
             if shut && t1 <= t0 {
-                let end = 1e-9*(z-a);
-                if (t0-z).abs() <= end { t0 = a; }
-                if (t1-a).abs() <= end { t1 = z; }
+                let closes = b.point(a);
+                if distance(p[0],closes) <= within { t0 = a; }
+                if distance(p[1],closes) <= within { t1 = z; }
             }
             if !(t1 > t0) { return Err(Refusal::malformed(entity,"an edge whose vertices run against its curve")) }
             Ok([t0,t1])
