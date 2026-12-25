@@ -26,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 // Expansion state stays here; each private module owns one phase of the walk.
 mod values;
+mod above;
 mod queries;
 pub mod every;
 pub use every::FacesClaimed;
@@ -59,11 +60,12 @@ pub(crate) mod said;
 
 pub(crate) use faces::REACH;
 pub(crate) use faces::not_beside;
-pub use faces::{CurvePlace, FaceAxis, FacePlane, RoundSide, StationBeside, Toward as AxisToward};
+pub use faces::{CurvePlace, CurveTouch, FaceAxis, FacePlane, RoundLean, RoundSide, StationBeside,
+                Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
-pub(crate) use words::{among, faults as word_faults, file_number_names};
+pub(crate) use words::{among, faults as word_faults, file_number_names, texts_mut as written_texts};
 pub(crate) use interfaces::check as interface_faults;
 pub(crate) use keys::{control_of, is_of_a_set, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
@@ -72,6 +74,7 @@ use crate::lowering::Lowered;
 pub(crate) use values::{bearing_read, substitute_with, value_aff, value_read};
 use values::{free, typed, value_of, reads_geometry};
 use resolve::Lookup;
+pub(crate) use resolve::names_no_face;
 use table::{Table, Vals};
 use crate::syntax::ref_text;
 
@@ -460,8 +463,8 @@ pub struct Expansion {
     /// Where a declaration reads through a name already said to name nothing — a formal its
     /// call gave nothing that is (#253): the elaborator, finding nothing there, says no more.
     pub quiet: BTreeSet<Span>,
-    /// **Each read of a given body refused where it would have to be placed** (E106, #993 stage
-    /// 2), by where it is read: the body's path — so where the same read is a body statement's
+    /// **Each read of a given body refused under a drawn plane, which is no frame** (E106,
+    /// #993), by where it is read: the body's path — so where the same read is a body statement's
     /// body, refused as extending it (E080), the elaborator says that one alone (`body_rule`).
     pub misplaced: BTreeMap<Span, String>,
     /// Every region solid's probe, by absolute key: the point its set is applied to (§6.21).
@@ -500,6 +503,9 @@ pub struct Expansion {
     /// its traced body would: the name the text reads it by (`#f12.g.p2.y`), the declaration it
     /// resolved to and the fields past it — for the elaborator to hold as the geometry stands.
     pub reads: Vec<(String, String, Vec<String>)>,
+    /// Every joint's value a dimension reads (#398 D, `a.value`): the name the text reads it by,
+    /// and the frame it resolved to — for the elaborator to write in (`program::joint_values`).
+    pub joint_reads: BTreeMap<String, String>,
     /// Every pair of faces a set left apart (#625): faces it read as meeting nowhere where the
     /// drawing is seeded, which made the copy nothing — for the elaborator to read again where
     /// it is solved (`program::at_solve`).
@@ -518,6 +524,8 @@ pub struct Expansion {
     /// Every direction a set held a face against that it was not given (#763): for the
     /// elaborator to read off the drawing, and walk again (`Directions`).
     pub directions_wanted: BTreeSet<String>,
+    /// Each path into something drawn that a set's body puts its point in, or out of (`FacePast`).
+    pub set_paths: Vec<FacePast>,
     /// Every set of faces that held a face against a direction of a solid whose boundary was not built
     /// where the drawing is seeded (#948), by where its E103 is said: for the elaborator to read
     /// again where it solves (`program::at_solve`) — a seed off its arc's circle builds no face,
@@ -1018,12 +1026,15 @@ struct Walk<'a> {
     /// resolve references afterwards, so forward reference works — which spec P2 requires, since
     /// a body is a set and a set has no "before".
     names: BTreeSet<String>,
+    /// Those of them that are also direction words (`down`), of every body walked into: known
+    /// before its first statement is walked, which is asked of there (`names_here`).
+    directions: BTreeSet<String>,
     /// Those of them a solid's declaration makes: a reference past one may name one copy's faces
     /// (`flange.drill[1]`, `Lookup::face_of_copy`).
     solid_names: BTreeSet<String>,
     /// Each set whose body says a sweep, by absolute name (#737, `said`): the sweep, and what
-    /// it sweeps as the set's scope names it.
-    said: BTreeMap<String, said::Said>,
+    /// it sweeps as the scope of the call that made it names it, that scope beside it.
+    said: BTreeMap<String, (said::Said, Scope)>,
     /// A formal bound to an actual: one name for what another names.  Resolved transitively,
     /// after the walk.
     aliases: Vec<(String, Ref, Scope)>,
@@ -1181,6 +1192,8 @@ struct Checks {
     /// A station's text kept whole (`Walk::station_text`) carries the key each read is written
     /// in as, its copy's own (`#3.0.e.p1.x`), so the corners of a block's copies stay apart.
     dim_reads: Vec<(String, Span, Scope, Option<String>)>,
+    /// See `Expansion::joint_reads`.
+    joint_reads: BTreeMap<String, String>,
     /// The absolute names a number given in a face family's station already reads (#243 L8,
     /// `Walk::station_text`): its geometry's, set aside where the number is written, and the
     /// unknowns it is affine in.  A text they are written into is settled with them as they are.
@@ -1560,6 +1573,7 @@ impl<'a> Walk<'a> {
             } else { BTreeSet::new() }.into_iter().chain(given_names.iter().cloned()).collect(),
             solid_names: given_names,
             said: BTreeMap::new(),
+            directions: BTreeSet::new(),
             aliases: Vec::new(),
             listed: Vec::new(),
             alias_keys: Default::default(),
@@ -1782,6 +1796,7 @@ impl<'a> Walk<'a> {
             aliases = resolved;
         }
         let unmade = self.unmade();
+        let set_paths = self.set_paths();
         let voided = std::mem::take(&mut self.checks.voided);
         (Expansion {
             private_names: self.private_names,
@@ -1825,12 +1840,14 @@ impl<'a> Walk<'a> {
             kinds: self.checks.kinds,
             held: self.held.names,
             reads: self.held.reads,
+            joint_reads: self.checks.joint_reads,
             apart: self.faces.apart.into_iter().collect(),
             pruned: self.faces.pruned,
             unmade,
             along: self.faces.along,
             every: self.faces.every.into_inner(),
             directions_wanted: self.faces.wanted,
+            set_paths,
             unread: self.faces.unread,
             unbuilt: self.faces.unbuilt,
             across: self.faces.across,
@@ -1839,7 +1856,17 @@ impl<'a> Walk<'a> {
     }
 }
 
+/// A path read past `of` where a set's body names it: what the elaborator, which knows a solid's
+/// faces, checks names one of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FacePast {
+    pub of: String,
+    pub path: Vec<String>,
+    pub at: Span,
+}
+
 // Object file schema.
+crate::record!(FacePast { of, path, at });
 crate::record!(AlongRead { solid, face, layer, along, line, held });
 crate::record!(Apart { solid, faces, layer, at });
 crate::record!(ThroughRead { solid, face, layer, point, held });

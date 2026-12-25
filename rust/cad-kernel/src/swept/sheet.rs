@@ -53,6 +53,10 @@ pub struct Say<'a> { pub stage: &'a (dyn Fn(&str)+Sync),pub mark: &'a (dyn Fn(St
 /// Whether points lie inside the blank, in native millimetres.
 pub type Inside<'a> = &'a (dyn Fn(&[V]) -> Result<Vec<bool>,KernelError>+Sync);
 
+/// The blank's field at a point, in native millimetres: negative within it, and one-Lipschitz, so
+/// that what it reads is no more than the distance to the blank.
+pub type Near<'a> = &'a (dyn Fn(V) -> f64+Sync);
+
 /// A sheet band's face where the stations do not say (#212).
 pub const UNNAMED: u32 = u32::MAX;
 

@@ -1200,7 +1200,7 @@ pub fn tapered(p: &Profile,origin: V,axis: V,angle: f64,advance: f64,taper: f64)
 }
 
 /// **The solid `p` sweeps carried by `carry`** (#846): a screw's (`screwed`), a turn's — a screw of
-/// no advance, its axis in the profile's plane (`revolve`) — or a slide's, a step along a line
+/// no advance (`turned`) — or a slide's, a step along a line
 /// crossing the profile's plane (`ruled`). Its faces are the section where it starts (`start`) and
 /// where it ends (`end`) and each edge's sheet between them, named by the edge. The caller's to know
 /// it meets itself nowhere: a section square to a screw's axis never does, nor one a slide crosses.
@@ -1211,9 +1211,101 @@ pub fn carried(p: &Profile,carry: Carry) -> Result<Brep,KernelError> {
             ruled(p,&p.moved(&Rigid {r:Rigid::identity().r,t:delta}),carry)
         }
         Carry::Screw {axis,angle,advance,..} if angle == 0. => carried(p,Carry::Line {delta:scale(unit(axis),advance)}),
-        Carry::Screw {center,axis,angle,advance} if advance == 0. => revolve(p,center,axis,angle),
+        Carry::Screw {center,axis,angle,advance} if advance == 0. => turned(p,center,axis,angle),
         Carry::Screw {center,axis,angle,advance} => screwed(p,center,axis,angle,advance),
     }
+}
+
+/// How near square a turn's axis stands to a profile's normal, or along it, to be read as that.
+const FLAT: f64 = 1e-9;
+
+/// How far the curve `s` reaches along `out`, a linear function, where either end of it is within or
+/// past `tol` of nothing: each stretch is read by its poles, which hold it, and halved until they
+/// are all on one side or the stretch is as short as `tol`, so what is said to reach nothing does.
+fn spline_reach(s: &BSpline,out: &dyn Fn(V) -> f64,tol: f64) -> [f64;2] {
+    let mut reach = [f64::INFINITY,f64::NEG_INFINITY];
+    let mut open = vec![s.clone()];
+    while let Some(b) = open.pop() {
+        let v: Vec<f64> = b.poles.iter().map(|&q| out(q)).collect();
+        let (lo,hi) = v.iter().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),&x| (l.min(x),h.max(x)));
+        let ends = [v[0],v[v.len()-1]];
+        // its ends are on the curve: they stand either side of nothing, or it is all on one side
+        let settled = lo > tol || hi < -tol || ends[0].min(ends[1]) <= tol && ends[0].max(ends[1]) >= -tol || hi-lo <= tol;
+        let [a,c] = b.domain();
+        match settled {
+            true => reach = [reach[0].min(lo),reach[1].max(hi)],
+            false => { let m = 0.5*(a+c); open.push(b.segment([a,m])); open.push(b.segment([m,c])) }
+        }
+    }
+    reach
+}
+
+/// **The solid `p` sweeps turned about the line through `origin` along `axis`** by `angle`, the line
+/// in its plane or off it (#49 item 8): in it, `revolve`'s.
+///
+/// Off it, each circle about the axis meets the plane in two points or none, mirror images in the
+/// plane through the axis square to the profile's; so a profile clear of that plane (`e` the way out
+/// of it, in the profile's plane) is met by each circle once a turn, and its sweep meets itself
+/// nowhere. One that crosses it is refused, and one that touches it, whose wall there leaves along
+/// its own end; so is a plane square to the axis, which slides on itself.
+/// Through part of a turn it is the profile's sheets carried (`ruled`, the screw of no
+/// advance). Through a whole one it is the solid its meridian turns (`revolve`): each edge read in
+/// `(ρ, z)`, a line that is level, or runs along the axis or toward it, a line there, any other the
+/// hyperbola's stretch it turns into (`turned::Line`), and an arc a sharp circle's (`turned::Rim`).
+fn turned(p: &Profile,origin: V,axis: V,angle: f64) -> Result<Brep,KernelError> {
+    let (z,n) = (unit(axis),unit(p.normal));
+    let tol = tolerance(p.size()+distance(origin,p.origin));
+    if dot(n,z).abs() <= FLAT && dot(sub(origin,p.origin),n).abs() <= tol { return revolve(p,origin,axis,angle) }
+    let square = cross(z,n);
+    if norm(square) <= FLAT { return Err(KernelError::failed("a profile turned in its own plane sweeps no volume")) }
+    let mut e = unit(square);
+    let out = |q: V| dot(sub(q,origin),e);
+    // how far each way out the profile comes
+    let mut reach = [f64::INFINITY,f64::NEG_INFINITY];
+    let mut take = |v: f64| { reach = [reach[0].min(v),reach[1].max(v)] };
+    for edge in p.loops.iter().flatten() {
+        match edge {
+            ProfileEdge::Line {a,b} => { take(out(*a)); take(out(*b)) }
+            ProfileEdge::Arc {frame,r,span} => {
+                let [a,b] = span.unwrap_or([0.,TAU]);
+                let [a,b] = [a.min(b),a.max(b)];
+                let at = |w: f64| out(add(frame.o,add(scale(frame.x,r*w.dcos()),scale(frame.y,r*w.dsin()))));
+                let top = dot(frame.y,e).datan2(dot(frame.x,e));
+                for w in [top,top+std::f64::consts::PI] { let w = a+(w-a).rem_euclid(TAU); if w <= b { take(at(w)) } }
+                take(at(a)); take(at(b));
+            }
+            ProfileEdge::Spline(s) => for v in spline_reach(s,&out,tol) { take(v) },
+            ProfileEdge::Exact(c) => return Err(KernelError::failed(format!("a {} curve is not turned about a line off its plane",c.kind()))),
+        }
+    }
+    if reach[0] <= tol && reach[1] >= -tol {
+        return Err(KernelError::failed("a profile turned about a line off its plane stands clear of the plane \
+            through the line square to its own, on one side of it: past it, its sweep meets itself"))
+    }
+    if angle.abs() < TAU-1e-12 {
+        return ruled(p,&p.moved(&screw(origin,z,angle,0.)),Carry::Screw {center:origin,axis:z,angle,advance:0.})
+    }
+    if reach[1] < 0. { e = scale(e,-1.) }
+    let f = Frame::new(origin,z,e);
+    let meridian = |q: V| { let l = f.local(q); f.at([l[0].dhypot(l[1]),0.,l[2]]) };
+    let edge = |x: &ProfileEdge| Ok(match x {
+        ProfileEdge::Line {a,b} => {
+            let (la,lb) = (f.local(*a),f.local(*b));
+            let d = sub(lb,la);
+            let along = norm(d);
+            // level, along the axis, or in one plane with it: its image is a line
+            let flat = d[2].abs() <= tol || d[0].dhypot(d[1]) <= tol || (la[0]*lb[1]-la[1]*lb[0]).abs() <= tol*along;
+            if flat { ProfileEdge::Line {a:meridian(*a),b:meridian(*b)} }
+            else { ProfileEdge::Exact(crate::turned::Turned::line(f,crate::turned::Line {a:la,b:lb}).curve()) }
+        }
+        ProfileEdge::Arc {frame,r,span} => {
+            let rim = crate::turned::Rim {o:f.local(frame.o),x:f.dir_local(frame.x),y:f.dir_local(frame.y),r:*r};
+            ProfileEdge::Exact(crate::turned::Turned::rim(f,rim,span.unwrap_or([0.,TAU])).curve())
+        }
+        _ => return Err(KernelError::failed("a spline is not turned whole about a line off its plane")),
+    });
+    let loops = p.loops.iter().map(|l| l.iter().map(edge).collect::<Result<Vec<_>,KernelError>>()).collect::<Result<Vec<_>,_>>()?;
+    revolve(&Profile {origin,normal:f.y,loops,names:p.names.clone()},origin,z,TAU*angle.signum())
 }
 
 /// **The tube a ball sweeps along a path no closed form carries** (#684 D): `tube`, the solid a face

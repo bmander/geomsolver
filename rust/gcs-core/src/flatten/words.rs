@@ -50,7 +50,7 @@ pub(super) fn refs_mut(w: &mut Written) -> Vec<&mut Ref> {
 
 /// Every number a written relation holds as text, with its span: the dimension, a defined word's
 /// argument, a pin or a seed written as an expression.
-pub(super) fn texts_mut(w: &mut Written) -> Vec<(&mut String, &mut Span)> {
+pub(crate) fn texts_mut(w: &mut Written) -> Vec<(&mut String, &mut Span)> {
     fn arg(a: &mut Arg) -> Option<(&mut String, &mut Span)> {
         match a {
             Arg::Dim { text, span } | Arg::SeedExpr { text, span, .. } => Some((text, span)),
@@ -89,6 +89,39 @@ fn relations(def: &WordDef) -> impl Iterator<Item = &Written> {
         StmtKind::Relation(r) => r.form.written(),
         _ => None,
     })
+}
+
+/// The text a `fix`'s slot is held at.
+fn slot_text(a: &Arg) -> Option<&str> {
+    match a {
+        Arg::Dim { text, .. } | Arg::SeedExpr { text, .. } => Some(text.trim()),
+        _ => None,
+    }
+}
+
+/// Whether parameter `p` is read in the word's body only as the whole of a number a `fix` holds
+/// (`fix(ratio == 0, advance == advance) f`, #398 D): a use leaving it out then states nothing of
+/// that number, as a component's formal left out does, and every other parameter is asked for.
+fn only_fixes(def: &WordDef, p: &str) -> bool {
+    let mut fixed = false;
+    let only = def.body.iter().all(|st| {
+        let StmtKind::Relation(r) = &st.kind else { return false };
+        let Some(w) = r.form.written() else { return false };
+        let mut w = w.clone();
+        if w.word.text == "fix" {
+            let n = w.args.len();
+            w.args.retain(|a| !matches!(a, OpArg::Slot { arg, .. } if slot_text(arg) == Some(p)));
+            // a `fix` of nothing else would state nothing
+            if n > 0 && w.args.is_empty() {
+                return false;
+            }
+            fixed |= w.args.len() < n;
+        }
+        let word = |a: &OpArg| matches!(a, OpArg::Named(_, Arg::Word(v)) if v == p);
+        !w.args.iter().any(word) && refs_mut(&mut w).iter().all(|r| r.root.text != p)
+            && texts_mut(&mut w).iter().all(|(t, _)| !reads(t).contains(p))
+    });
+    only && fixed
 }
 
 /// How each parameter of a word is read in its body — or, for one read both ways, the fault.
@@ -522,6 +555,9 @@ impl<'a> Walk<'a> {
         for st in body.iter_mut() {
             let StmtKind::Relation(r) = &mut st.kind else { continue };
             let Some(w) = r.form.written_mut() else { continue };
+            // a number left out is one the use does not state (`only_fixes`)
+            w.args.retain(|a| !matches!(a, OpArg::Slot { arg, .. } if slot_text(arg)
+                .is_some_and(|t| !values.contains_key(t) && def.params.iter().any(|p| p.text == t))));
             let defined = !builtin_word(&w.word.text, w.fixity);
             for a in w.args.iter_mut() {
                 match a {
@@ -533,7 +569,8 @@ impl<'a> Walk<'a> {
                     // passed on to another word as it stands, by label or bare
                     OpArg::Named(_, Arg::Dim { text, .. }) => pass_on(text, &words, &texts),
                     OpArg::Dim(text, _) if defined => pass_on(text, &words, &texts),
-                    OpArg::Dim(text, _) | OpArg::Slot { arg: Arg::Dim { text, .. }, .. }
+                    OpArg::Dim(text, _)
+                    | OpArg::Slot { arg: Arg::Dim { text, .. } | Arg::SeedExpr { text, .. }, .. }
                         if !texts.is_empty() =>
                     {
                         *text = substitute_with(text, |w| texts.get(w).cloned());
@@ -677,7 +714,8 @@ impl<'a> Walk<'a> {
                 }
             }
         }
-        if let Some(p) = def.params.iter().find(|p| !values.contains_key(&p.text)) {
+        if let Some(p) = def.params.iter()
+            .find(|p| !values.contains_key(&p.text) && !only_fixes(def, &p.text)) {
             let m = format!("`{word}` needs `{}`: `{word}({}: …)`", p.text, p.text);
             self.once(Code::E040, given.word.span, m);
             return None;
@@ -695,12 +733,30 @@ impl<'a> Walk<'a> {
     }
 
     /// Whether `name` is something declared or bound where `scope` reads it — a formal called
-    /// `up` given on (`square(up: up)`) is that formal, not the direction word.
+    /// `up` given on (`square(up: up)`) is that formal, not the direction word, and so is an axis
+    /// `down` the body declares, above the statement or below it.
     fn names_here(&self, name: &str, scope: &Scope) -> bool {
         scope.prefixes.iter().any(|p| {
             let key = format!("{p}{name}");
-            self.names.contains(&key) || self.aliases.iter().any(|(a, _, _)| *a == key)
+            self.names.contains(&key) || self.directions.contains(&key)
+                || self.aliases.iter().any(|(a, _, _)| *a == key)
         })
+    }
+
+    /// Every direction word `body` declares a thing by, under `prefix` — see `directions`.
+    pub(super) fn directions_of(&mut self, body: &[Stmt], prefix: &str) {
+        for st in body {
+            match &st.kind {
+                StmtKind::Block(b) => self.directions_of(&b.body, prefix),
+                StmtKind::Param(_) => {}
+                kind => {
+                    let name = kind.bound_name().map(|n| n.text.as_str());
+                    if let Some(n) = name.filter(|n| crate::constraints::Toward::of(n).is_some()) {
+                        self.directions.insert(format!("{prefix}{n}"));
+                    }
+                }
+            }
+        }
     }
 
     /// How each parameter of word `k` is read in its body, worked out once a walk; `None` for a

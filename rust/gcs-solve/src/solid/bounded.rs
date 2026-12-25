@@ -139,7 +139,9 @@ fn region_node(sk: &Sketch, pieces: &[Piece], w: &Writer) -> Result<Node, String
                     Node::Revolve { profile: profile(section)?, origin: w.line_origin(mm(c), d), axis: d, angle: TAU }
                 }
             };
-            Ok(Kept { node, keep: piece.keep })
+            // a half-space's plane is its block's cap, which no edge names
+            let half = matches!(piece.shape, Shape::Half { .. }) && !piece.name.is_empty();
+            Ok(Kept { node, keep: piece.keep, face: half.then(|| piece.name.clone()) })
         }).collect::<Result<Vec<_>, String>>()?;
         Ok(Node::Region(pieces))
     }
@@ -343,7 +345,7 @@ fn gather(sk: &Sketch, name: &str, terms: &[crate::model::RegionTerm], middle: V
         let Some(lo) = t.lo.read(sk) else {
             return Some(Err(format!("`{name}`: a term reads an unknown nothing determines")));
         };
-        let piece = |keep: bool, shape: Shape| Piece { keep, shape, name: t.name.clone() };
+        let piece = |keep: bool, shape: Shape| Piece { keep, shape, name: super::faces::term_face(t) };
         // a face's side: the solid its surface bounds at each of the term's numbers
         if let RegionShape::FaceSide { face } = &t.shape {
             use super::faces::{Bound, Level};
