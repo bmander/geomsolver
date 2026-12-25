@@ -197,3 +197,22 @@ fn a_circle_no_plane_holds_is_read_by_no_march() {
     let codes: Vec<&str> = e.errors().map(|d| d.code.as_str()).collect();
     assert!(codes.contains(&"E101") && codes.contains(&"E060"), "{:?}", e.diags);
 }
+
+/// **A contact pinned at the parameter moves with it** (`m coincident(t == t) g`), though no
+/// number's text reads it: the point `c` hung on `m` is traced from the ledge and not from where
+/// `m` stood at the start, with another number of `t` beside the pin and with the pin alone.
+#[test]
+fn a_place_pinned_at_the_parameter_runs_with_it() {
+    for (rise, at) in [("5mm + 10mm * t", [30.0, 10.0]), ("5mm", [30.0, 5.0])] {
+        let e = solved(&format!("unit mm\nuse std\nparam t: Scalar over (0, 1)\nin std.front {{\n  \
+            a := fix((0mm, 0mm)) point\n  b := fix((40mm, 0mm)) point\n  g := line(a, b)\n  \
+            m := point\n  c := point hint((10mm, 5mm))\n  y := point hint((25mm, 5mm))\n}}\n\
+            m coincident(t == t) g\nm distance({rise}, along: v) c\n\
+            m distance(10mm, along: u) c\nk := trace(c over t)\ny coincident(t == 0.5) k\n"));
+        let y = e.sketch.point_xy(e.map.ent_named("y").expect("drawn").i());
+        assert!((y.0 - at[0]).abs() < 1e-9 && (y.1 - at[1]).abs() < 1e-9, "{rise}: {y:?}");
+        let march = followed(&e.sketch, "t");
+        let f = march.as_ref().as_ref().expect("followed");
+        assert!(f.singular.is_none() && f.over.to == 1.0);
+    }
+}

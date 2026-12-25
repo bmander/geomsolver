@@ -249,8 +249,9 @@ where a rule came from.
     cross: a four-bar at its change point). The march stops at the last station that stands and
     records the instant (`Followed::singular`). A drawing short of rank at the start is refused
     (`not_held`): its freedom is a free function of the parameter. A drawing no relation of which
-    reads the parameter (`follow::readers`, the constraints whose `Arg::Expr` text reads its name)
-    is refused too. `Followed::put` stands a drawing at any instant reached, solved from the
+    reads the parameter (`follow::readers`, the constraints whose `Arg::Expr` text reads its name,
+    and a contact pinned at it, `m coincident(t == t) g`, whose place is the parameter's own column:
+    `followed_held::a_place_pinned_at_the_parameter_runs_with_it`) is refused too. `Followed::put` stands a drawing at any instant reached, solved from the
     stations either side, on the branch carried. `follow::followed` remembers a march on the sketch
     (`Caches::followed`) against every parameter, every constraint's numbers and the interval.
     **A station solves only what the parameter reaches** (`follow::Still`, #498): the blocks of

@@ -287,7 +287,7 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
             }
             if let Some(n) = free.get(&p) {
                 columns.insert(n);
-            } else if !moved.contains(&p) && !within.contains(&p) {
+            } else if !moved.contains(&p) && !within.contains(&p) && p != clock {
                 values.insert(p);
             }
         }
@@ -304,8 +304,9 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     }
     let n_outer = vars.len();
     let n_q = pose.len();
-    let outer: BTreeMap<u32, usize> = columns.iter().enumerate()
-        .map(|(k, n)| (sk.free_vars[n], 1 + k))
+    // (a contact pinned at the parameter reads it as a column of its own, the body's formal)
+    let outer: BTreeMap<u32, usize> = std::iter::once((clock, 0))
+        .chain(columns.iter().enumerate().map(|(k, n)| (sk.free_vars[n], 1 + k)))
         .chain(within.iter().enumerate().map(|(k, &p)| (p, 1 + columns.len() + k)))
         .chain(values.iter().enumerate().map(|(k, &p)| (p, 1 + n_theta + k)))
         .collect();
