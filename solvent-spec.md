@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.341 — December 2026**
+**Specification, Draft 0.342 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -1855,7 +1855,9 @@ turn from the frame at the home to the one at `u`): a face drawn in it and swept
 parameter runs, `solid({ p | some s: p in sec at s })` (§6.9), stands at every station where the
 frame does, `s` the path's parameter, and a frame drawn off its path is refused once the drawing has
 solved (**E080**). A relation the solve holds reads no frame along a path (**E080**): draw in it,
-and sweep what is drawn.
+and sweep what is drawn. **[0.342]** A solid under such a frame is read at an angle, a radian for
+each unit of `u` (`some t in (0rad, 1rad)`, `x at(under: f) 0.5rad`), and a number other than 0
+written there with no unit is **E103**.
 
 **[0.143] A drive.** A value that reads a declared parameter (`param t: Angle over (a, b)`, §6.3)
 *drives* its frame by it: the value is the frame's **law**, any expression of the parameter — a

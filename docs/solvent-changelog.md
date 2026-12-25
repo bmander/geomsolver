@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.342] A roll along a path says its unit.** `solid({ p | some t in (0, 1): p in tool at(under:
+along.f) t })`, with `along.f` a frame along a path, is E103 naming what to write, `1rad`; so is
+`tool at(under: along.f) 0.5`. Through 0.327 the bare number was read in degrees, as a turn's is, so
+the tool stopped a 57th of the way along its path and nothing said so (#880).
+
 **[0.341] A face turned about a line off its plane.** `some t in (a, b): p in sec at(under: ax) t`,
 and `std.solids.Revolution(sec, about: ax)`, which is that set, are the solid they say wherever `ax`
 stands but square to the face: built exactly, whole or in part. The face stands clear of

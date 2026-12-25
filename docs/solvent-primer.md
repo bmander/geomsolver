@@ -4031,8 +4031,11 @@ it — square to the tangent, turned as the path makes it from its home (where i
 rotation-minimising frame for ratio 0 and the path's own (toward its centre of curvature) for
 ratio 1. `al := std.stations.Along(g, up: std.z, home: 0)` and `std.stations.AlongFrenet(g)` make
 the frame, `al.f`, and draw it at its home; a face drawn in `al.f` and swept over a declared `s`
-stands at every station where the frame does, `s` the path's own parameter. Its pose is read off the
-path after the solve, so a relation the solve holds reads none (E080).
+stands at every station where the frame does, `s` the path's own parameter. A solid carried by it is
+swept over an angle, a radian for each unit of that parameter: `solid({ p | some t in (0rad, 1rad):
+p in tool at(under: al.f) t })` runs a line's, an arc's or a spline's whole length, and a bare `1`
+there is refused (E103). Its pose is read off the path after the solve, so a relation the solve
+holds reads none (E080).
 
 **A value over a parameter is a drive**: any expression of it, a cam's law, and the frame
 stands at the law's value for every `t`. A reading of its motion over the roll reads the roll as
