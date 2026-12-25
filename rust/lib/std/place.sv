@@ -105,6 +105,17 @@ g seats(turn, up, east) p := {
   east angle(turn, about: up) g.std.x
 }
 
+// A part stood by two of its own axes (#1370): its origin on `p`, its z along `z` and its y along
+// `y` — `shaft stands(z: throw, y: std.y) centre`, a crank whose length runs along the line `throw`
+// and whose bore runs along the shaft, with no turn to work out.  By its z and its x it is `seats`
+// with no turn, `up` and `east` the two.  `y` square to `z` is the drawing's to keep: where it is
+// not, the part's y is `y`'s part square to `z`.
+g stands(z, y) p := {
+  g.std.origin coincident p
+  g.std.z parallel(sense: same) z
+  y angle(0deg, about: z) g.std.y
+}
+
 // A point raised from another (#595): `q` stands `d` from `p` along `along`, on the axis through
 // `p` that runs that way — `q raised(d: 12mm, along: std.z) p`, a station above a point drawn in
 // a plane, where a part's origin seats at its height.  An axis rather than a line from `p` to `q`,

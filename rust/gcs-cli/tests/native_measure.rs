@@ -148,7 +148,7 @@ fn a_step_file_is_verified_against_its_solid_and_a_corrupted_one_refused() {
     let at = text.find("ORIENTED_EDGE('',*,*,#").unwrap()+"ORIENTED_EDGE('',*,*,#".len();
     let digits = text[at..].find(|c: char| !c.is_ascii_digit()).unwrap();
     let dangling = format!("{}999999{}",&text[..at],&text[at+digits..]);
-    assert!(refused(&dangling,"a dangling reference").contains("#999999, which the file does not define"));
+    assert!(refused(&dangling,"a dangling reference").to_string().contains("#999999, which the file does not define"));
     // the shell's first face taken out of its list, and its entity out of the file
     let shell = text.find("CLOSED_SHELL('',(#").unwrap()+"CLOSED_SHELL('',(".len();
     let end = shell+text[shell..].find(',').unwrap();
@@ -156,14 +156,14 @@ fn a_step_file_is_verified_against_its_solid_and_a_corrupted_one_refused() {
     let line = text.find(&format!("\n{face} = ADVANCED_FACE")).unwrap()+1;
     let line_end = line+text[line..].find(";\n").unwrap()+2;
     let missing = format!("{}{}{}",&text[..shell],&text[end+1..line],&text[line_end..]);
-    assert!(refused(&missing,"a missing face").contains("faces"));
+    assert!(refused(&missing,"a missing face").to_string().contains("faces"));
     // a cone's semi-angle moved by a part in a million
     let cone = text.find("CONICAL_SURFACE(").unwrap();
     let close = cone+text[cone..].find(");").unwrap();
     let comma = cone+text[cone..close].rfind(',').unwrap()+1;
     let angle: f64 = text[comma..close].trim().parse().unwrap();
     let moved = format!("{}{}{}",&text[..comma],angle*(1.+1e-6),&text[close..]);
-    assert!(refused(&moved,"a moved cone").contains("CONICAL_SURFACE"));
+    assert!(refused(&moved,"a moved cone").to_string().contains("CONICAL_SURFACE"));
     // and an entity that does not parse
     let broken = text.replacen("CARTESIAN_POINT('',(","CARTESIAN_POINT('',((",1);
     refused(&broken,"an entity that does not parse");

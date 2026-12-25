@@ -57,7 +57,14 @@ pub fn render(sk: &Sketch, width_px: f64) -> String {
     // callout is, so the export and the canvas stroke one answer
     let derived = crate::renderer::layout(sk, unit);
 
+    // each set a point is put on (#106), where the plane it is drawn in puts it on the page; one
+    // in space is in no view
+    let sets: Vec<Vec<(f64, f64)>> = crate::overview::sets_drawn(sk);
+
     let mut b = geo;
+    for p in sets.iter().flatten() {
+        grow(&mut b, *p);
+    }
     for d in &derived {
         for p in &d.pts {
             grow(&mut b, *p);
@@ -94,6 +101,11 @@ pub fn render(sk: &Sketch, width_px: f64) -> String {
         if sk.style_of(e).shown() {
             entity(&mut out, sk, e, unit, &at, &polys);
         }
+    }
+    for pts in &sets {
+        out.push_str("<polyline points=\"");
+        points(&mut out, pts, &at);
+        out.push_str(&format!("\"{}/>\n", stroke(&Style::default())));
     }
     // a derived view is geometry too, stroked in the ink the core resolved for it
     for d in &derived {
