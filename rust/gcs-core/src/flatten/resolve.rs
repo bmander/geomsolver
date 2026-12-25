@@ -2477,22 +2477,25 @@ impl<'a> Walk<'a> {
 
     /// The instance a curve of the point `abs` is a curve *of*: the innermost drawn instance
     /// whose prefix the name starts with **and whose component declares `swept` as a numeric
-    /// formal** — so `o.i.t over u` sweeps `Outer`'s `u` when `Inner` has none, and `Inner`'s
-    /// own when it does.
+    /// formal of its own** — so `o.i.t over u` sweeps `Outer`'s `u` when `Inner` has none, and
+    /// `Inner`'s when it does.  One the call hands on as itself, `Inner(…, u: u)`, is `Outer`'s:
+    /// run alone it would leave what else `Inner` is given over `u` standing at the drawn place.
     fn owner_of(&self, abs: &str, swept: &str) -> Option<crate::syntax::CurveOf> {
         let mut owners: Vec<&InstanceInfo> =
             self.instances.iter().filter(|i| i.drawn && abs.starts_with(&i.prefix)).collect();
         owners.sort_by_key(|i| std::cmp::Reverse(i.prefix.len()));
-        owners
-            .into_iter()
-            .find(|i| {
-                self.prog.components[i.comp].formals.iter()
-                    .any(|f| f.name.text == swept && !matches!(f.ty, Ty::Ent(_) | Ty::Path | Ty::Group | Ty::Set))
-            })
-            .map(|i| crate::syntax::CurveOf {
-                instance: i.prefix.clone(),
-                point: abs[i.prefix.len()..].to_string(),
-            })
+        let runs = |i: &InstanceInfo| self.prog.components[i.comp].formals.iter()
+            .any(|f| f.name.text == swept && !matches!(f.ty, Ty::Ent(_) | Ty::Path | Ty::Group | Ty::Set));
+        let mut at = owners.iter().position(|i| runs(i))?;
+        while owners[at].handed.iter().any(|f| f == swept)
+            && owners.get(at + 1).is_some_and(|i| runs(i)) {
+            at += 1;
+        }
+        let i = owners[at];
+        Some(crate::syntax::CurveOf {
+            instance: i.prefix.clone(),
+            point: abs[i.prefix.len()..].to_string(),
+        })
     }
 }
 

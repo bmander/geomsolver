@@ -949,6 +949,9 @@ pub struct InstanceInfo {
     /// The numeric formals, by name: a number, or the drawing's unknown a formal left unbound
     /// became (a free `Aff`, `bind`).
     pub values: BTreeMap<String, Aff>,
+    /// The numeric formals its call gives as the caller's of the same name (`s: s`): what the
+    /// caller's runs over, this one's runs over with it (`Walk::owner_of`).
+    pub handed: Vec<String>,
     /// Whether its body was expanded onto the sheet.  An instance written in place inside a
     /// curve is bound and never drawn: the curve is the only thing made of it.
     pub drawn: bool,
