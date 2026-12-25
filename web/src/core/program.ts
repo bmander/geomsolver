@@ -17,7 +17,7 @@
 import type { Level, Pictured, ScenarioMark } from './scenario.js';
 import { Constraint } from './constraints.js';
 import { Kind, KINDS, Primitive, Sketch, fromWire } from './model.js';
-import type { Way } from './model.js';
+import type { SweepEnd, Way } from './model.js';
 import type { Row } from './outline.js';
 import type { Word, WordRequest } from './lexicon.js';
 import type { SolveResult } from './system.js';
@@ -626,6 +626,13 @@ export class Document {
    *  expression the way it already turns. */
   setTurn(solid: number, angle: string): Edit {
     return edit(withStr(angle, (p, n) => core().gcs_elab_set_turn(this.h, solid, p, n)));
+  }
+
+  /** Rewrite one end of revolution `solid`, `angle` in degrees from its face as written, the other
+   *  end's text kept. */
+  setTurnEnd(solid: number, end: SweepEnd, angle: string): Edit {
+    return edit(withStr(angle,
+      (p, n) => core().gcs_elab_set_turn_end(this.h, solid, end === 'from' ? 0 : 1, p, n)));
   }
 
   /** The body rule: `what union body`, `what cut body`, `what common body` — a statement for each
