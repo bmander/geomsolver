@@ -35,6 +35,8 @@
 //! of the other). There the shell runs flat over dimples left between the passes of the
 //! lettering, up to 5.0e-3 mm deep in the one and 4.1e-3 in the other (at
 //! [194.2330, 107.8119, 84.4610] and [200.1600, 108.0925, 83.2542]).
+//! Of the shell built at 9fc4bb926 (1839 faces): nothing above 1e-3 mm, the most 2.8e-4, by b, e
+//! and m at SCALE 1, SEED 3, and by 50 points on every face but a sliver of 2e-5 mm^2.
 //!
 //! A sliver, a fold or a wavy edge can mislead this checker too: an outlier is read again by a
 //! plain scan and by the kernel's query, and is no finding until they agree.
