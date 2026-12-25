@@ -137,10 +137,11 @@ impl<'a> Walk<'a> {
         self.aliases.push((key, r, u.scope.clone()));
     }
 
-    /// The application puts the point `r`, read in `scope`, on the set `set`: every relation it
+    /// The application puts the point `r`, read in `scope`, on the set `set` — what it is called,
+    /// and whether that is no name of it: every relation it
     /// makes says so (`Relation::used`).
     pub(super) fn puts_on(
-        &mut self, app: &mut Application, set: String, r: Ref, scope: &Scope, beside: bool,
+        &mut self, app: &mut Application, set: (String, bool), r: Ref, scope: &Scope, beside: bool,
     ) {
         let key = format!("{}{}", app.prefix, keys::ON_SET);
         self.words.use_aliases.insert(key.clone());
@@ -148,7 +149,8 @@ impl<'a> Walk<'a> {
         // by its absolute name: a word in the body closes over another scope
         let point = local(key.clone(), r.span);
         self.aliases.push((key, r, scope.clone()));
-        let used = crate::syntax::Used { key: app.prefix.clone(), set, point, beside };
+        let (set, unnamed) = set;
+        let used = crate::syntax::Used { key: app.prefix.clone(), set, unnamed, point, beside };
         app.used = Some((used, self.out.len()));
     }
 

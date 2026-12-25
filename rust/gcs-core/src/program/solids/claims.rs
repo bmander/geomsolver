@@ -234,18 +234,18 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
     // inside a `claim over` neither spelling has been read before here (`flatten::faces` reads a
     // statement's own), and both are refused as one
     let Some(w) = r.form.written().filter(|w| w.lowered == crate::syntax::Lowered::Every
-        || over.is_some() && w.lowered == crate::syntax::Lowered::Set) else { return false };
+        || w.lowered == crate::syntax::Lowered::Set) else { return false };
     let [score, on] = &w.ops[..] else { return false };
     let Some(curve) = res.entity(sk, score).filter(|e| {
         matches!(e.kind, EntKind::Line | EntKind::Arc | EntKind::Circle | EntKind::Spline)
     }) else { return false };
     let face = match res.operand(sk, on) {
-        Ok(f) => f.faces().filter(|f| !f.path.is_empty()),
+        Ok(f) => f.faces().filter(|f| !f.path.is_whole()),
         Err(_) => None,
     };
     let Some(face) = face else {
         if w.lowered != crate::syntax::Lowered::Every {
-            return false;
+            return false; // a point's set, or a solid
         }
         diags.push(Diag::within(Code::E040, on.span, st.id, format!("a curve lies on a face of a \
             solid, `{}.far`, and `{0}` is none", crate::syntax::ref_text(on))));
@@ -255,10 +255,23 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
         unswept(st, "a curve on a face", over, diags);
         return true;
     }
+    // stated, a curve is laid in the plane of one face; a set of them is no one plane
+    if let (crate::model::Named::Set { name, .. }, false) = (&face.path, r.claim) {
+        diags.push(Diag::within(Code::E040, on.span, st.id, format!("a curve is stated to lie on one \
+            face, and `{name}` is a set of them: name the face; where it lies is checked by `claim \
+            every q in {}: q in {name}`", crate::syntax::ref_text(score))));
+        return true;
+    }
     // a face there never was, said as that: one a cut left nothing of is the judgement's to say
     let paths = crate::solid::faces::face_paths(sk, face.solid as usize);
-    if !paths.is_empty() && !paths.iter().any(|p| p.matches(&face.path)) {
-        let (_, before) = face.path.split_last().expect("a path");
+    // (a set of faces is of ones there are)
+    let missed = match &face.path {
+        crate::model::Named::Path(p) if !paths.is_empty() && !paths.iter().any(|f| f.matches(p)) => {
+            p.split_last()
+        }
+        _ => None,
+    };
+    if let Some((_, before)) = missed {
         let mut there: Vec<&str> = paths.iter().filter(|p| p.matches(before))
             .filter_map(|p| p.segments().nth(before.len())).collect();
         let mut seen = BTreeSet::new();

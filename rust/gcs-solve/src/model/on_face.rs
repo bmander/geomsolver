@@ -29,7 +29,7 @@ impl OnFace {
 
     /// The face as the document names it, `plate.body.far`.
     pub fn face_said(&self, sk: &super::Sketch) -> String {
-        format!("{}.{}", sk.solid_name(self.face.solid as usize), self.face.path.join("."))
+        self.face.path.said(&sk.solid_name(self.face.solid as usize))
     }
 }
 

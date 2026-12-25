@@ -496,7 +496,7 @@ impl Walk<'_> {
         // through bodies, operand by operand, by the step each is (§6.9 [0.18], #760: its path
         // as the body's scope writes it, `solid::step_between`, the rule a face is named by)
         let mut solid = abs.to_string();
-        let (end, mut steps) = rest.split_last().expect("a path");
+        let (_, mut steps) = rest.split_last().expect("a path");
         while let Some(seg) = steps.first() {
             // past a solid that is no body the rest is one name, a hole's side's (`pad.bore.ab`)
             // or a family's, by the path its station's are (`body.sec.bc`)
@@ -1186,7 +1186,7 @@ fn surface_of(r: &mut Ref, one: &str) {
     let key = format!("{}{one}", Member::Surface.key());
     match r.path.iter_mut().rev().find_map(|s| match s {
         Seg::Field(f) => Some(f),
-        Seg::Index(_) | Seg::Member(_) => None,
+        Seg::Index(_) | Seg::Member(_) | Seg::Faces(..) => None,
     }) {
         Some(f) => f.text.push_str(&key),
         None => r.root.text.push_str(&key),

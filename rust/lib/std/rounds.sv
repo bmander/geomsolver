@@ -148,24 +148,22 @@ component FlatFill(a: face, b: face, la: Length, lb: Length) symmetric((a, la), 
 // the terms that do not read it.  `round(r) X` is every edge among `X`'s faces.
 A round(r) B := {
   repeat a in A {
-    repeat b in B {
-      when b != a and a meets b {
-        run := Run(a, b, r: r)
-        taken := solid(run)
-        A.body and { p | p not in taken }
-        fill := Fill(a, b, r: r)
-        filled := solid(fill)
-        A.body or { p | p in filled }
-        repeat c in A {
-          when c in B and c != a and c != b and c meets a and c meets b {
-            corner := Corner(a, b, c, r: r)
-            cornered := solid(corner)
-            A.body and { p | p not in cornered }
-            corner_fill := CornerFill(a, b, c, r: r)
-            corner_filled := solid(corner_fill)
-            A.body or { p | p in corner_filled }
-          }
-        }
+    beside := { b | b in B.faces; b != a; a meets b }
+    repeat b in beside {
+      run := Run(a, b, r: r)
+      taken := solid(run)
+      A.body and { p | p not in taken }
+      fill := Fill(a, b, r: r)
+      filled := solid(fill)
+      A.body or { p | p in filled }
+      third := { c | c in A.faces; c in B; c != a; c != b; c meets a; c meets b }
+      repeat c in third {
+        corner := Corner(a, b, c, r: r)
+        cornered := solid(corner)
+        A.body and { p | p not in cornered }
+        corner_fill := CornerFill(a, b, c, r: r)
+        corner_filled := solid(corner_fill)
+        A.body or { p | p in corner_filled }
       }
     }
   }
@@ -176,15 +174,14 @@ round(r) X := X round(r: r) X
 // face, measured from the other; where three meet, their flats meet in a point.
 A chamfer(d) B := {
   repeat a in A {
-    repeat b in B {
-      when b != a and a meets b {
-        flat := Flat(a, b, la: d, lb: d)
-        taken := solid(flat)
-        A.body and { p | p not in taken }
-        flat_fill := FlatFill(a, b, la: d, lb: d)
-        filled := solid(flat_fill)
-        A.body or { p | p in filled }
-      }
+    beside := { b | b in B.faces; b != a; a meets b }
+    repeat b in beside {
+      flat := Flat(a, b, la: d, lb: d)
+      taken := solid(flat)
+      A.body and { p | p not in taken }
+      flat_fill := FlatFill(a, b, la: d, lb: d)
+      filled := solid(flat_fill)
+      A.body or { p | p in filled }
     }
   }
 }
@@ -238,12 +235,11 @@ component Grown(B: solid, d: Length) {
 A shell(t) B := {
   within := { c | c in B }
   cavity := solid(within)
-  repeat w in B {
-    when w not in A {
-      wall := { p | p distance(<= t) w }
-      walled := solid(wall)
-      cavity and { p | p not in walled }
-    }
+  closed := { w | w in B.faces; w not in A }
+  repeat w in closed {
+    wall := { p | p distance(<= t) w }
+    walled := solid(wall)
+    cavity and { p | p not in walled }
   }
   B.body and { p | p not in cavity }
 }

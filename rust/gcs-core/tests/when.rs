@@ -4,10 +4,9 @@
 //! the numbers in scope, compares only numbers of one dimension (E103), and may not read an
 //! unknown of the drawing (E040), since the block is made or not before there is a solve.
 //!
-//! **Identity** (#267): two names that are not numbers compare by what they stand for (`a != b`),
-//! and `c in B` asks whether `c` is one of the faces `B` names — so `when` is the one conditional
-//! of statements (a number is chosen by `if(c, a, b)`, `choice.rs`), and a block over a solid's
-//! faces keeps the copies it wants by a `when` in its body.
+//! **Identity** (#267): two names that are not numbers compare by what they stand for (`p != q`).
+//! `when` is the one conditional of statements (a number is chosen by `if(c, a, b)`, `choice.rs`);
+//! what is asked of faces is a set of them's (#993), a block running over the faces it wants.
 
 use std::collections::BTreeMap;
 
@@ -178,7 +177,7 @@ fn a_when_has_no_index_and_no_next_copy() {
     syntax(&format!("{head}when w > 0mm as i {{\n}}\n"), "no index");
     syntax(&format!("{head}when {{\n}}\n"), "decided by comparing numbers");
     // a filter on a face repeat is a `when` in its body (#267)
-    syntax(&format!("{head}repeat b in w if b != w {{\n}}\n"), "a `when` in the body");
+    syntax(&format!("{head}repeat b in w if b != w {{\n}}\n"), "which faces a block runs over is a set's to say");
     syntax(
         &format!("{head}in std.front {{\nwhen w > 0mm {{\n(s := line) -> perpendicular\n}}\n}}\n"),
         "a `when` has none",
@@ -257,22 +256,26 @@ fn made(e: &Elaborated, last: &str) -> usize {
 /// faces (6 × 5), `c in X` the faces among `X`'s, and either joins numbers and identities under
 /// `and`, `or` and `not` alike — decided where the copies are made, once the faces are named.
 #[test]
-fn a_when_over_faces_keeps_copies_by_what_they_stand_for() {
+fn a_set_of_faces_keeps_faces_by_what_they_stand_for() {
     let count = |body: &str, last: &str| {
         let (e, d) = read(&format!("{BLOCK}k := 2\n{body}"));
         assert!(d.is_empty(), "{body}: {d:?}");
         made(&e, last)
     };
-    let pairs = "repeat a in block {\nrepeat b in block {\nwhen b != a {\nm := point\n}\n}\n}\n";
+    let pairs = "repeat a in block {\ns := { b | b in block.faces; b != a }\n\
+                 repeat b in s {\nm := point\n}\n}\n";
     assert_eq!(count(pairs, "m"), 30);
-    let same = "repeat a in block {\nrepeat b in block {\nwhen b == a {\nm := point\n}\n}\n}\n";
+    let same = "repeat a in block {\ns := { b | b in block.faces; b == a }\n\
+                repeat b in s {\nm := point\n}\n}\n";
     assert_eq!(count(same, "m"), 6);
-    let among = "repeat c in block {\nwhen c in block.near or c in block.far {\nn := point\n}\n}\n";
+    let among = "s := { c | c in block.faces; c in block.near or c in block.far }\nrepeat c in s {\nn := point\n}\n";
     assert_eq!(count(among, "n"), 2);
-    let mixed = "repeat c in block {\nwhen c not in block.near and k > 1 {\nn := point\n}\n}\n";
+    let mixed = "s := { c | c in block.faces; c not in block.near and k > 1 }\nrepeat c in s {\nn := point\n}\n";
     assert_eq!(count(mixed, "n"), 5);
-    let off = "repeat c in block {\nwhen c != block.near and k > 2 {\nn := point\n}\n}\n";
-    assert_eq!(count(off, "n"), 0);
+    let off = "s := { c | c in block.faces; c != block.near and k > 2 }\nrepeat c in s {\nn := point\n}\n";
+    let (e, d) = read(&format!("{BLOCK}k := 2\n{off}"));
+    assert!(d.len() == 1 && d[0].starts_with("W116"), "{d:?}");
+    assert_eq!(made(&e, "n"), 0);
 }
 
 /// **A path past a face is no face** (#993): `a.side`, a step no face has, on either side of `in`,
@@ -282,7 +285,7 @@ fn a_when_over_faces_keeps_copies_by_what_they_stand_for() {
 fn a_path_past_a_face_is_refused() {
     let q = "q := point\nfix((1mm, 1mm, 0mm)) q\n";
     let block = |cond: &str| {
-        format!("{BLOCK}{q}repeat a in block {{\nwhen {cond} {{\nn := point\n}}\n}}\n")
+        format!("{BLOCK}{q}s := {{ a | a in block.faces; {cond} }}\nrepeat a in s {{\nn := point\n}}\n")
     };
     for (cond, path, face) in [
         ("q in a.side", "a.side", "a"),
@@ -301,10 +304,57 @@ fn a_path_past_a_face_is_refused() {
                 "{cond}: {d:?}");
         assert_eq!(made(&e, "n"), 0, "{cond}");
     }
+    // and by its identity, or how it lies (`a.side == a` never held, in silence)
+    for (cond, path, word) in [("a.side == a", "a.side", "=="), ("a != a.side", "a.side", "!="),
+                               ("a.side meets a", "a.side", "meets"),
+                               ("a.side parallel std.z", "a.side", "parallel")] {
+        let (e, d) = read(&block(cond));
+        let want = format!("`{path}` names no face: it is a path past the face `a`, and `{word}`");
+        assert!(d.iter().any(|d| d.contains("E103") && d.contains(&want)), "{cond}: {d:?}");
+        assert_eq!(made(&e, "n"), 0, "{cond}");
+    }
+    // a point is asked of one face, never of a solid, where it was among none of its faces
+    for cond in ["q in block", "q not in block"] {
+        let (e, d) = read(&block(cond));
+        assert!(d.iter().any(|d| d.contains("E103") && d.contains("a point is asked of one face")),
+                "{cond}: {d:?}");
+        assert_eq!(made(&e, "n"), 0, "{cond}");
+    }
     for (cond, n) in [("a in block.near", 1), ("a in block", 6), ("q in a", 1)] {
         let (e, d) = read(&block(cond));
         assert!(d.is_empty(), "{cond}: {d:?}");
         assert_eq!(made(&e, "n"), n, "{cond}");
+    }
+}
+
+/// **What a `when` asked of faces is a set's to ask** (#993): `meets`, how a face lies, a face among
+/// others, a point on one and two faces' identity are E100 in a `when`, at its condition, once,
+/// naming the set to write — which chooses what the `when` did — and make nothing.
+#[test]
+fn a_when_that_asks_of_faces_is_retired() {
+    let q = "q := point\nfix((1mm, 1mm, 0mm)) q\n";
+    let points = |body: &str| {
+        let (e, d) = read(&format!("{BLOCK}{q}{body}"));
+        (made(&e, "n"), d)
+    };
+    for (cond, n) in [("a meets block.near", 4), ("a parallel std.z", 4), ("a perpendicular std.y", 2),
+                      ("a in block.near", 1), ("a not in block.near", 5), ("q in a", 1),
+                      ("a != block.near", 5), ("a == block.near and 1 > 0", 1)] {
+        let (none, d) = points(&format!("repeat a in block {{\nwhen {cond} {{\nn := point\n}}\n}}\n"));
+        let set = format!("`chosen := {{ a | a in X.faces; {cond} }}`");
+        assert!(d.len() == 1 && d[0].starts_with("E100") && d[0].contains(&set), "{cond}: {d:?}");
+        assert_eq!(none, 0, "{cond}");
+        let (some, d) = points(&format!(
+            "chosen := {{ a | a in block.faces; {cond} }}\nrepeat a in chosen {{\nn := point\n}}\n"));
+        assert!(d.is_empty(), "{cond}: {d:?}");
+        assert_eq!(some, n, "{cond}");
+    }
+    // outside a block over faces too, and beside a comparison of numbers
+    for cond in ["block.near == block.far", "block.near meets block.far", "block.near in block",
+                 "1mm > 0mm and q in block.near"] {
+        let (none, d) = points(&format!("when {cond} {{\nn := point\n}}\n"));
+        assert!(d.len() == 1 && d[0].starts_with("E100"), "{cond}: {d:?}");
+        assert_eq!(none, 0, "{cond}");
     }
 }
 
@@ -338,8 +388,7 @@ fn a_when_compares_formals_by_what_they_were_given() {
 }
 
 /// **Identity refused**: a number against something drawn (E103), something drawn compared as a
-/// number (E103), `in` over what names no faces (E103), and a name that stands for nothing
-/// (E101).  None makes its block.
+/// number (E103), and a name that stands for nothing (E101).  None makes its block.
 #[test]
 fn an_identity_is_between_two_drawn_things() {
     let refused = |cond: &str, code: &str, words: &str| {
@@ -355,9 +404,7 @@ fn an_identity_is_between_two_drawn_things() {
     };
     refused("w != a", "E103", "`w` is a number and `a` is drawn");
     refused("a > 0mm", "E103", "`a` is drawn, not a number");
-    refused("a in b", "E103", "`b` names no faces");
     refused("a != nothing", "E101", "`nothing` is not a number here");
-    refused("a in nothing", "E101", "`nothing` is not a number here");
     // and the comparison holds as the two stand
     let (e, d) = read("unit mm\nuse std\nin std.front {\na := point\nfix((0, 0)) a\n\
                        b := point hint((3, 0))\nwhen a != b {\nq := point hint((8, 3))\n}\n}\n");

@@ -51,12 +51,17 @@ solventc — check a Solvent document
     solventc compile MODEL.sv -o MODEL.svo
     solventc solve MODEL.svo -o MODEL.svs
     solventc build MODEL [OPTIONS]
+    solventc --diff OLD.step NEW.step [--json]
 
 Each FILE is a model (.sv: geometry, constraints, hints and claims) or a drawing (.svd: sheets,
 views and dimensions over the models it imports).  Each is parsed, elaborated, solved and
 diagnosed, and the report says where it stands.
 
     --json              structured output instead of the text report
+    --diff OLD NEW      what differs between two STEP files, parts or assemblies, from this program
+                        or another: the bodies moved, reshaped, renamed, missing and extra, by name
+                        and by place, in mm.  Two bodies are the same where they are one set of
+                        points, however their faces are split.  Only --json goes with it
     --set NAME=VALUE    read VALUE for the document's top-level `NAME := …` this run, the file
                         left as it is: an expression in the document's units (--set checks=1,
                         --set travel=3mm), a bare number in the unit of the value it replaces
@@ -495,7 +500,33 @@ fn main() -> ExitCode {
     ExitCode::from(run(&args, std::io::stderr().is_terminal()))
 }
 
+/// What the STEP files `paths` differ by, printed (`differ`): 0 where nothing does, 1 where
+/// something does, 2 where one of them could not be read, as `diff` itself exits.
+fn diff(paths: &[&String], json: bool) -> u8 {
+    let mut read = Vec::new();
+    for p in paths {
+        let text = std::fs::read(p).map_err(|e| e.to_string());
+        // a STEP file is ASCII, and a stray byte of a comment's no reason to refuse one
+        match text.and_then(|t| gcs_core::differ::read(&String::from_utf8_lossy(&t)).map_err(|e| e.to_string())) {
+            Ok(a) => read.push(a),
+            Err(e) => { eprintln!("solventc: {p}: {e}"); return 2; }
+        }
+    }
+    let d = gcs_core::differ::compared(&read[0], &read[1]);
+    if json { println!("{}", gcs_core::differ::json(&d, &read[0], &read[1]).dump(Some(2))); } else {
+        for l in gcs_core::differ::text(&d, &read[0], &read[1]) { println!("{l}"); }
+    }
+    u8::from(!d.none())
+}
+
 fn run(argv: &[String], terminal: bool) -> u8 {
+    if argv.iter().any(|a| a == "--diff") {
+        let rest: Vec<&String> = argv.iter().filter(|a| !matches!(a.as_str(), "--diff" | "--json")).collect();
+        if rest.len() != 2 || rest.iter().any(|a| a.starts_with('-')) {
+            return misuse("--diff needs two STEP files, the old and the new, and takes only --json beside them");
+        }
+        return diff(&rest, argv.iter().any(|a| a == "--json"));
+    }
     let mut opts = Opts::default();
     let mut inputs = objects::Inputs::default();
     let mut args = argv.iter().cloned().peekable();

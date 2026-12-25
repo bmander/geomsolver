@@ -279,6 +279,9 @@ Currently: **Stage 5 done, and Stage 7a/7b — solids**, in **one** implementati
   staged and committed together, a part refused is said on stderr in the core's words and fails
   the run, and the parts that are flat are written still
   (`flat_parts_are_written_and_the_rest_refused`).
+  **What two models differ by is the core's** (#1056): `--diff OLD.step NEW.step` prints
+  `differ::text` of `differ::compared` ([solids.md](solids.md)) and exits as `diff` does, 0, 1 or
+  2 (`two_step_files_are_compared`).
   Exit codes 0/1/2 are
   `Diag::severity` and `SolveResult::success`; 64 is the command line itself (`misuse`: the one
   line saying what was wrong, the synopsis and a pointer to `--help`, never the whole of it), and

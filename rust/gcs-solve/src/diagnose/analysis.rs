@@ -577,7 +577,7 @@ fn points(sk: &Sketch, at: &Applied) -> Result<Vec<V>, String> {
             let faces = body.faces(f);
             let name = &sk.solids[f.solid as usize].name;
             if faces.is_empty() {
-                return Err(format!("`{name}.{}` names no face of `{name}`", f.path.join(".")));
+                return Err(format!("`{}` names no face of `{name}`", f.path.said(name)));
             }
             let mut out = Vec::new();
             for fi in faces {
@@ -734,7 +734,7 @@ fn said(sk: &Sketch, sc: &Scenario, frames: crate::beams::Read,
     }
     for (solid, of) in asked {
         let name = match of {
-            Applied::Face(f) => format!("{}.{}", sk.solids[solid].name, f.path.join(".")),
+            Applied::Face(f) => f.path.said(&sk.solids[solid].name),
             _ => sk.solids[solid].name.clone(),
         };
         match BodyFaces::whole(sk, solid) {

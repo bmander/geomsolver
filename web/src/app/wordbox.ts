@@ -24,6 +24,8 @@ export function hitNamed(v: SketchView, h: Hit): { name: string; kind: string } 
     const name = v.doc.nameOf(h.ent);
     return name ? { name, kind: toWire(h.ent.kind) } : null;
   }
+  // one written where it is used has no name a statement could give it
+  if (h.kind === 'set') return h.pick.named ? { name: h.pick.set, kind: 'set' } : null;
   if (h.pick.edge) return null;
   return h.pick.face ? { name: h.pick.face, kind: 'face' } : { name: h.pick.name, kind: 'solid' };
 }
@@ -33,10 +35,11 @@ function takesKind(kinds: readonly string[], k: string): boolean {
   return kinds.includes('any') || kinds.includes(k) || (k === 'plane' && kinds.includes('frame'));
 }
 
-/** What is selected, as hits: the drawing's entities, then the objects' parts. */
-function selectedHits(v: SketchView): Hit[] {
+/** What is selected, as hits: the drawing's entities, its sets, then the objects' parts. */
+export function selectedHits(v: SketchView): Hit[] {
   return [
     ...v.selected.map((ent): Hit => ({ kind: 'entity', ent })),
+    ...v.selectedSets.map((pick): Hit => ({ kind: 'set', pick })),
     ...v.selectedSolids.map((pick): Hit => ({ kind: 'solid', pick })),
   ];
 }

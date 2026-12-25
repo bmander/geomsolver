@@ -226,6 +226,57 @@ in std.front {
             "checked by `claim every q in ruling: q in rod.rim`", "rod.rim");
 }
 
+/// How far off is the farthest it comes, and not the farthest of the places it was looked at.
+#[test]
+fn how_far_off_a_curve_comes_is_the_most_it_does() {
+    // through a hole of radius 3 whose middle, at x = 20, is at no even step of the line
+    let v = verdict(&plate("in std.top {
+      o := point
+      fix((20, 15)) o
+      rim := circle(o)
+      radius(3mm) rim
+      drill := solid(std.solids.Through(face(rim)))
+      drill cut body
+    }
+    claim every q in score: q in body.near"));
+    let off = v.off.clone().unwrap().expect("off the face");
+    assert!((off.by - 3.0).abs() < 1e-6, "{off:?}");
+}
+
+/// What a chamfer takes of the face is no longer the face's.
+#[test]
+fn a_curve_in_what_a_chamfer_took_is_refuted() {
+    let near = |more: &str| {
+        let src = plate(&format!("{more}claim every q in low: q in part.body.near\n"))
+            .replace("use std.solids (cut, union)\n",
+                     "use std.solids (cut, union)\nuse std.rounds (chamfer)\n")
+            .replace("  score := line(s1, s2)\n", "  score := line(s1, s2)\n  l1 := point\n  \
+                      l2 := point\n  fix((10, 0.5)) l1\n  fix((50, 0.5)) l2\n  \
+                      low := line(l1, l2)\n");
+        verdict(&src)
+    };
+    assert_eq!(near("part := solid(body)\n").holds(), Some(true));
+    let off = near("part := solid(body)\nchamfer(d: 1mm) part\n").off.unwrap().expect("off");
+    assert!((off.by - 0.5).abs() < 1e-6 && off.in_surface && !off.partly, "{off:?}");
+}
+
+/// **A set of faces** (§6.21, #993) is read as the one face is, its faces together: a curve is
+/// claimed on them, and stated on one alone.
+#[test]
+fn a_curve_is_claimed_on_a_set_of_faces() {
+    let flats = "flats := { a | a in body.faces; a perpendicular std.z }\n";
+    let v = verdict(&plate(&format!("{flats}claim every q in score: q in flats\n")));
+    assert_eq!((v.holds(), v.text.as_str()), (Some(true), "claim score in flats"));
+    // run off the near face, 7 past its edge, the far one 3 below no nearer
+    let long = plate(&format!("{flats}claim every q in score: q in flats\n"))
+        .replace("fix((50, 30)) s2", "fix((67, 10)) s2");
+    let v = verdict(&long);
+    let off = v.off.clone().unwrap().expect("off the faces");
+    assert!((off.by - 7.0).abs() < 1e-6 && off.partly, "{off:?}");
+    assert!((off.at[0] - 60.0).abs() < 1e-6, "{off:?}");
+    refused(&plate(&format!("{flats}score in flats\n")), "E040", "`flats` is a set of them", "flats");
+}
+
 #[test]
 fn what_is_no_curve_on_a_face_is_refused_by_name() {
     refused(&plate("score in body.far"), "E040", "`body.far` lies 3 mm off it", "in");

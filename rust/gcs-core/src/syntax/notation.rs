@@ -452,6 +452,12 @@ impl Lowering<'_> {
                     continue;
                 }
             }
+            // the conditions of a set of faces are the expression reader's, as a `when`'s are
+            if let Some(end) = super::words::faces_at(t, i).and_then(|_| close(t, i)) {
+                out.extend(t[i..=end].iter().cloned());
+                i = end + 1;
+                continue;
+            }
             if let Some(next) = self.boundary(i, out) {
                 i = next;
                 continue;

@@ -379,11 +379,13 @@ pub struct Item3 {
     pub pts: Vec<[f64; 3]>,
     /// Of a surface, whose corners `pts` are: the normal at each, and its triangles.
     pub mesh: Option<(Vec<[f64; 3]>, Vec<[u32; 3]>)>,
+    /// Of a set, which use of one it is drawn from (`Sketch::set_uses`).
+    pub set: Option<usize>,
 }
 
 impl Item3 {
     fn line(of: Option<EntRef>, in_plane: Option<EntRef>, what: Part, pts: Vec<[f64; 3]>) -> Item3 {
-        Item3 { of, in_plane, what, pts, mesh: None }
+        Item3 { of, in_plane, what, pts, mesh: None, set: None }
     }
 }
 
@@ -571,13 +573,14 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
         }
     }
     if datums {
-        for (plane, pts) in sets(sk) {
-            let in_plane = plane.map(EntRef::frame);
-            items.push(Item3::line(None, in_plane, Part::Set, pts));
+        for (i, plane, pts) in sets(sk) {
+            let line = Item3::line(None, plane.map(EntRef::frame), Part::Set, pts);
+            items.push(Item3 { set: Some(i), ..line });
         }
-        for sheet in surfaces(sk) {
+        for (i, sheet) in surfaces(sk) {
             let (pts, mesh) = (sheet.pts.clone(), Some((sheet.normals.clone(), sheet.tris.clone())));
-            items.push(Item3 { of: None, in_plane: None, what: Part::Surface, pts, mesh });
+            let (what, set) = (Part::Surface, Some(i));
+            items.push(Item3 { of: None, in_plane: None, what, pts, mesh, set });
         }
     }
     // **the object's creases, and none of its silhouettes.**  A silhouette is a fact about a
@@ -671,7 +674,7 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
             });
         }
     }
-    for (plane, pts) in sets(sk) {
+    for (_, plane, pts) in sets(sk) {
         items.push(Item {
             of: None,
             in_plane: plane.map(EntRef::frame),
@@ -681,7 +684,7 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
         });
     }
     // a surface a set is, far first and lit from either side, since both of it are seen
-    for sheet in surfaces(sk).iter().filter(|_| shaded) {
+    for (_, sheet) in surfaces(sk).iter().filter(|_| shaded) {
         let seen = eye(az, el);
         let dir = crate::plane::cross(seen.0, seen.1);
         let depth = |t: &[u32; 3]| -> f64 {
@@ -817,35 +820,46 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
 }
 
 /// **The sets a drawing puts points on** (§6.21, #106): each curve traced from a point on it that
-/// is shown, in space, with the plane it is drawn in; one that is no curve is not drawn
-/// (`report::set_texts` says why).
-pub fn sets(sk: &Sketch) -> Vec<(Option<usize>, Vec<[f64; 3]>)> {
+/// is shown, in space, by the use it is traced from, with the plane it is drawn in; one that is no
+/// curve is not drawn (`report::set_texts` says why).
+pub fn sets(sk: &Sketch) -> Vec<(usize, Option<usize>, Vec<[f64; 3]>)> {
     crate::set_trace::pieces(sk).into_iter().filter_map(|(i, piece)| {
         let p = sk.set_uses[i].point as usize;
         let piece = piece.as_ref().as_ref().ok()?;
         (piece.pts.len() >= 2 && sk.shown(EntRef::point(p)))
-            .then(|| (sk.plane_of(p), piece.pts.clone()))
+            .then(|| (i, sk.plane_of(p), piece.pts.clone()))
     }).collect()
+}
+
+/// The name a set in use `u` has in the document: `k` for `k` and for `boundary(k)`.  `None` for one
+/// with none.
+pub fn set_name(u: &crate::model::SetUse) -> Option<&str> {
+    let mut name = u.set.as_str();
+    while let Some(of) = name.strip_prefix("boundary(").and_then(|n| n.strip_suffix(')')) {
+        name = of;
+    }
+    (!u.unnamed).then_some(name)
 }
 
 /// **The surfaces a drawing puts points on** (§6.21, #106), each meshed from a point on it that is
-/// shown.
-pub fn surfaces(sk: &Sketch) -> Vec<crate::set_trace::Sheet> {
+/// shown, by the use it is meshed from.
+pub fn surfaces(sk: &Sketch) -> Vec<(usize, crate::set_trace::Sheet)> {
     crate::set_trace::sheets(sk).into_iter().filter_map(|(i, sheet)| {
         let shown = sk.shown(EntRef::point(sk.set_uses[i].point as usize));
-        sheet.as_ref().as_ref().ok().filter(|_| shown).cloned()
+        sheet.as_ref().as_ref().ok().filter(|_| shown).map(|s| (i, s.clone()))
     }).collect()
 }
 
-/// The sets of `sets` whose point is drawn in a plane, or on the page, as that plane's own
-/// coordinates — where the sheet draws what is in it.
-pub fn sets_drawn(sk: &Sketch) -> Vec<Vec<(f64, f64)>> {
+/// The sets of `sets` whose point is drawn in a plane, or on the page: the use each is traced from,
+/// that plane, and the curve in its own coordinates — where the sheet draws what is in it.
+pub fn sets_drawn(sk: &Sketch) -> Vec<(usize, Option<usize>, Vec<(f64, f64)>)> {
     crate::set_trace::pieces(sk).into_iter().filter_map(|(i, piece)| {
         let p = sk.set_uses[i].point as usize;
         let piece = piece.as_ref().as_ref().ok().filter(|_| sk.points[p].z.is_none())?;
-        let basis = sk.plane_of(p).map_or_else(Basis::page, |f| sk.basis(f));
+        let plane = sk.plane_of(p);
+        let basis = plane.map_or_else(Basis::page, |f| sk.basis(f));
         sk.shown(EntRef::point(p))
-            .then(|| piece.pts.iter().map(|&w| basis.view_coords(w)).collect())
+            .then(|| (i, plane, piece.pts.iter().map(|&w| basis.view_coords(w)).collect()))
     }).collect()
 }
 

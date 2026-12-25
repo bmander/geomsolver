@@ -4,6 +4,36 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.318] What a face measures.** A set of faces' condition reads a face's radius and its area:
+`bores := { a | a in part.faces; radius(a) == 3mm }`, `lands := { a | a in part.faces; a perpendicular
+std.z; area(a) > 100mm^2 }`. The radius is a cylinder's or a sphere's. A face with no one radius is
+chosen by no comparison of it, `radius(a) != 3mm` included; `not (radius(a) == 3mm)` holds of it.
+Through 0.316 `radius(a)` there was E107 and `area(a)` an unknown function (#993).
+
+**[0.316] Sets of faces.** `top := { a | a in part.faces; a perpendicular std.z }` is the set of the
+faces of `part` of which its conditions hold, and is read wherever a path naming faces is: `top
+round(r: 1mm) part`, `repeat a in top`, `a not in top`, `q distance(<= 1mm) top`, a `face`
+argument, a scenario's `fixed top`. The faces are of a solid, of a path (`part.plate.faces`), or of
+another such set, and `part.faces` written alone is all of them. So a face of a body a file gives, which has no name to write, is given one: `wall := { a
+| a in part.faces; p in a }`, `plug := solid({ q | q not in wall.side; … })`, where through 0.315 the
+whole edit stood in nested blocks. `.side` of a set whose faces lie on several surfaces is E040; a
+set no face is in is W116, with the face nearest being in it and the condition it breaks; sets of one
+another, or of the faces of a solid made with it, are E003 (#993).
+
+A solid over faces it makes itself (`thin := solid({ q | q in part; q distance(>= 1mm) thin.near
+})`) is E041, where it ended the program. A round in a block over faces (`repeat f in part.drill { f
+round(r: 1mm) part }`) is no longer said to make nothing (W120) where it makes its edges. A member
+`faces` written past a solid, where the solid names no face so, is now this one, where it was a name
+that named nothing.
+
+**Retired: a `when` over faces.** `a meets b`, `a parallel l`, `a perpendicular l`, `c in B`, `p in
+a` and the identity of two faces are a set's conditions and no `when`'s, which is left to numbers and
+to whether two names are one entity. `repeat b in B { when b != a and a meets b { … } }` is
+`beside := { b | b in B.faces; b != a; a meets b }`, then `repeat b in beside { … }`, and the old
+spelling is E100 naming the new. `std.rounds` and the examples are so written, and every body they
+make is the one it was. In a condition, `a.side == a`, which never held, and `p in part`, a point
+among a solid's faces, which never did, are E103 (#993).
+
 **[0.315] A spline cuts a profile.** `conj := envelope(cam over t in (0deg, 360deg), under: cam_a,
 seen_from: cam_b)` takes a `spline` for its tool, as it takes a line, a circle or a formula curve
 (§6.15.1): a cam drawn through its points cuts its follower or its mate, and a contact on the profile
@@ -22,7 +52,8 @@ one that only happens to lie in a face goes nowhere. `claim every q in score: q 
 or `claim score in plate.body.far`, checks as much, states nothing and marks nothing, and reads a
 cylinder's side, a cone's, a sphere's and a torus's too. Before it each was E040, "a point is
 drawn on `boundary(plate.body.far.side)`", which is the surface the face lies on, run on for ever. A
-point in a bare face still is.
+point in a bare face still is. A curve is claimed on a set of faces too (`q in flats`, 0.316), and
+stated on one alone.
 
 With it, a face is read wherever its solid was made. A side whose edge a component inside drew
 (`boundary(box.body.ab.side)`, `box.body` over `sq.f`) was E101 in names nobody wrote; a face of a
@@ -30,6 +61,14 @@ mirrored instance read from outside is its image's, where it was the unmirrored 
 straight runs of a face given by corners are sides read by the names they have, `close0` on. A name
 indexed twice, `m[0].score[1]`, is copy 1 of what a block inside `m[0]` repeats, where it was E101.
 A claim on a face there is none of is E040, listing those there are, and no longer undecided.
+**[0.302] §10's `path` is retired** (#338). `path outline: ccw = a -> b ~C~ c`, a named and oriented
+traversal of points already declared, was in the specification from 0.1 and parsed by nothing. A
+contour is a chain (§6.6): bound to a name, closed by `-> close`, an arc walked clockwise by
+`arc(sense: cw)`, and carried from copy to copy by a block's body that ends mid-joint. `rev` is no
+keyword, and E011, E012 and E013 are withdrawn. No document changes. Two spellings asked for beside it
+are not added, the language having both: a line's direction from the view's `u`, which is
+`std.x angle(30deg) ab`, and a step `from:` a line or a point, which is `from: along.axes` with
+`along := std.Turned(ab.p1, ab.p2)`.
 
 **[0.301] A hexagon names its outline** (#1375). `std.shapes.Hex` gives its corners `v[i]`, its
 edges `e[i]` and its closed outline `loop`, so a nut is `std.solids.Prism(face(hex.loop, holes:
@@ -192,6 +231,15 @@ curved side, `q in boundary(boss.rim.side)`, over a circle, an arc or a spline, 
 turned about an axis sweeps, at a place on the curve the solve finds: two freedoms are left it. A
 plane touching one of those, or a claim of one, is E040. All of them were, as an end of a whole turn
 still is, now for the reason that it stops nowhere.
+
+**[0.279] A line stated tangent to a set turns to a tangent near it** (#106). The contact of `l tangent
+S` starts where the set, met by the plane `l` is drawn in, runs along `l` as drawn, the nearest it of
+such places, and what `S`'s body makes starts there with it. Nothing new is written; a `hint` on the
+line says which tangent, as it did. Before, the contact started at the middle of the line, on the set or
+not: of 288 starts of a line at an ellipse written by its construction, 103 did not solve and 64 came to
+the farther of the two tangents, where now every one solves and 17 do. A drawing whose line stands
+between two tangents may come to the other one. A contact with no such plane, or on a set that is no
+curve in it, starts at the line's middle still.
 
 **[0.277] A face family's set takes a name** (#744). `w := { p | some s: p in Station(g, s: s).f at s }`
 and `body := solid(w)` is the family `solid({ … })` is, as a motion's sweep and every other set
