@@ -543,6 +543,21 @@ the farther of the two tangents, where now every one solves and 17 do. A drawing
 between two tangents may come to the other one. A contact with no such plane, or on a set that is no
 curve in it, starts at the line's middle still.
 
+**[0.278] Statements in any order.** A statement may stand above anything it reads, in the document,
+a component, a block or a traced body (P2, #61). Through 0.277 some were refused or misread unless
+what they read came first: a solid or an envelope of a set defined below it, a chain given to a face
+family, a traced or rated component whose points stood below the relations over them, a line drawn
+over the end another line mints, a face cut by a face below it, a plane square to another's own
+axes, `tangent(at: h)` above what puts `h` on the curve, a seed reading a seed written below it, and
+a scenario extending one below it, `scenario B: A`; a scenario that extends itself is E041, naming
+those it does so through. A point nothing seeds still starts where the implementation puts it, so a
+drawing with several solutions may come to another of them; seed the point to choose. One stated at
+a place on a traced curve, `m coincident(t == 0.3) g`, starts at that place, so a plane of
+`std.stations.Frenet` faces the way its curve runs in any order. Planes that share nothing are placed
+apart, so one whose statements disagree at the seeds no longer moves another's start. And two repairs to a solve written
+back: a line round a ring's open joint, `line(notch, next.tip) -> round(r: 5mm)`, keeps the corner it
+names, which was overwritten with a pose; and a point solved to the origin with no seed is given one.
+
 **[0.277] A face family's set takes a name** (#744). `w := { p | some s: p in Station(g, s: s).f at s }`
 and `body := solid(w)` is the family `solid({ … })` is, as a motion's sweep and every other set
 already was; through 0.276 the set parsed in `solid(…)` alone. An interval of its own, `some s in (0,
