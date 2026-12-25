@@ -563,7 +563,13 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   **A line starts with a direction** (`System::parted`, #1056): a failed document solve that
   started with a constrained line's two ends at one place (`hint(at: p)`, set off `p` by rows) is
   started again with them apart. A line is refused as of no length (E061) only where both its ends
-  are held (`tests/collapsed_side.rs`).  An angle's
+  are held (`tests/collapsed_side.rs`).  Two points a distance is stated between, and a point on a
+  circle and its centre, are started apart the same way: the row reads the square of how far apart
+  they stand, which pulls neither way where they stand as one.  They are judged one, and set apart,
+  by the distance or the radius stated, never by the extent a point far out stretches
+  (`a_point_seeded_on_the_one_it_is_set_off_solves`), in a view or in space.  What a recovery
+  starts is solved on at its rows' own sizes where the extent's measure stops it, as a first solve
+  is (`System::recompiled`).  An angle's
   bound is held to the relative tolerance itself, not the length one read as radians
   (`bound_reading`): an offset's side about a far apex is a turn of 1e-4.
   `Parallel3` frames across its second operand where that is held and the first not. **A skew
