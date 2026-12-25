@@ -1,7 +1,7 @@
-//! **A condition asked of every face of a set** (#993, [0.319]): `every b in S.faces: COND` among a set of
-//! faces' conditions.  Asked of `faces_queried`'s block, drawn and given by a file: 40 × 30 × 20,
-//! drilled through along z by a hole of radius 6, so two sides of 800, two of 600, two flats of
-//! 1200 − 36π and the hole's wall of 240π.
+//! **A condition asked of every face of a set** (#993, [0.319]): `every b in S.faces: COND` among a
+//! set of faces' conditions.  Asked of `faces_queried`'s block, drawn and given by a file: 40 × 30
+//! × 20, drilled through along z by a hole of radius 6, so two sides of 800, two of 600, two flats
+//! of 1200 − 36π and the hole's wall of 240π.
 use gcs_core::brep::props;
 
 use crate::common::close;

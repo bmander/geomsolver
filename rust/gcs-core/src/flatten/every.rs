@@ -1,11 +1,10 @@
-//! **A condition asked of every face of a set** (§6.21, #993): `every b in S: COND` in a set of
-//! faces' condition, `{ a | a in flats; every b in flats: area(b) <= area(a) }`.
-//!
-//! It is one read of faces, whatever it ranges over (`FaceRead::Every`): what each name of its
+//! **A condition asked of every face of a set** (§6.21, #993): `every b in S.faces: COND` in a set
+//! of faces' condition, `{ a | a in flats.faces; every b in flats.faces: area(b) <= area(a) }`.  It
+//! is one read of faces, whatever it ranges over (`FaceRead::Every`): what each name of its
 //! condition stands for is found once for the face the set asks of, and the condition decided face
-//! by face over what the body has of `S`, up to the first that breaks it.  So a set keeps one record for each face it is
-//! asked of, the faces each `S` holds kept once for them all (`List`), and `EveryRead::decide` is
-//! the one rule where the drawing is seeded and where it solves.
+//! by face over what the body has of `S`, up to the first that breaks it.  So a set keeps one
+//! record for each face it is asked of, the faces each `S` holds kept once for them all (`List`),
+//! and `EveryRead::decide` is the one rule where the drawing is seeded and where it solves.
 
 use std::collections::BTreeMap;
 
