@@ -3405,6 +3405,13 @@ fn plane_cylinder(n: V,h: f64,c: &Frame,r: f64,tol: Tol) -> Vec<Curve> {
     let centre = add(c.o,scale(c.z,(h-dot(n,c.o))/cos));
     let minor = cross(c.z,n);
     if norm(minor) <= part::LENGTH_NOUGHT { return vec![Curve::Circle(Frame::new(centre,c.z,c.x),r)] }
+    // (its two half axes one number to rounding, it is a circle: in the plane, and off the cylinder by
+    // the square of the plane's lean. Read as an ellipse, a rim a solve left 1e-11 off square had
+    // its round rolled as a canal, fitted, where it is a torus: #3DBenchy's bow, refused)
+    if (r/cos.abs()-r).abs() <= 4.*f64::EPSILON*r {
+        let z = scale(n,cos.signum());
+        return vec![Curve::Circle(Frame::new(centre,z,unit(sub(c.x,scale(z,dot(c.x,z))))),r)]
+    }
     let minor = unit(minor);
     let major = cross(minor,n);
     vec![Curve::Ellipse(Frame::new(centre,cross(major,minor),major),r/cos.abs(),r)]

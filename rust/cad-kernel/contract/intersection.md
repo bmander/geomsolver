@@ -632,6 +632,17 @@ at (the next rule's) from end to end. Their ellipse was kept there, 1e11 long, a
 faces beside the one they share: moved by 1e-11 of its size, the 3DBenchy's roof was refused its rim's
 round.
 
+## A plane a hair off square to a cylinder's axis meets it in a circle
+
+**Gate:** `meeting::a_plane_a_hair_off_square_to_a_cylinder_meets_it_in_a_circle`.
+
+**Where the ellipse's two half axes are one number to rounding, the meeting is a circle** (`ssi`'s
+`plane_cylinder`), in the plane and off the cylinder by the square of the plane's lean: no tolerance
+is spent. An edge's kind is what its round is built by, a circle's a torus and an ellipse's a fitted
+canal, which knows its contact with the two faces it rolls on and not with a wall it ends tangent
+to: moved by 1e-11 of its size, the 3DBenchy's bow had its rim read as an ellipse of equal axes, and
+its gunwale was refused, the canal and the hull's side "nearly touching".
+
 ## A wall touches a plane or another wall at the reach an edge lies on it at
 
 **Gate:** `grazed_walls::the_four_drawings_of_the_issue_are_cut`,

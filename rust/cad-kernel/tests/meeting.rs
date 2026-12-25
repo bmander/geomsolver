@@ -267,6 +267,30 @@ fn a_plane_touching_a_cylinder_a_hair_off_its_axis_touches_it_in_one_line() {
     } }
 }
 
+/// **A plane a hair off square to a cylinder's axis meets it in a circle** (`ssi`'s
+/// `plane_cylinder`): leaning so little that the ellipse's two half axes are one number, their
+/// meeting is that circle, in the plane and on the cylinder to rounding, whichever way the plane
+/// faces; and one leaning more is the ellipse it was.
+#[test]
+fn a_plane_a_hair_off_square_to_a_cylinder_meets_it_in_a_circle() {
+    use cad_kernel::ssi::{intersect,Ssi};
+    let cylinder = Surface::Cylinder(Frame::about([0.;3],[0.,0.,1.]),2.3);
+    let leaning = |up: f64,lean: f64| Surface::Plane(Frame::about([0.,0.,5.],unit([lean,0.3*lean,up])));
+    for up in [1.,-1.] { for lean in [0.,1.2e-11,-3e-10,1e-9] {
+        let plane = leaning(up,lean);
+        let Ssi::Curves(curves) = intersect(&plane,&cylinder,1e-7) else { panic!("leaning {lean:e}: no closed form") };
+        assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["circle"],"leaning {lean:e}");
+        for k in 0..12 {
+            let x = curves[0].point(TAU*k as f64/12.);
+            assert!(cylinder.implicit(x).abs() <= 1e-14 && plane.implicit(x).abs() <= 1e-14,"leaning {lean:e}: {x:?}");
+        }
+    } }
+    for lean in [1e-6,1e-3] {
+        let Ssi::Curves(curves) = intersect(&leaning(1.,lean),&cylinder,1e-7) else { panic!("no closed form") };
+        assert_eq!(curves.iter().map(|c| c.kind()).collect::<Vec<_>>(),["ellipse"],"leaning {lean:e}");
+    }
+}
+
 /// **A slab's rim is cut to its round though its side leans a hair off the round's axis**: the roof
 /// of #3DBenchy, its drawing's numbers moved by 1e-11 of their size, and the cut its rim's round
 /// makes of it (`refused_booleans/roof_rim`, the operands as the lowering gave them, written whole).
