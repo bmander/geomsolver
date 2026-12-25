@@ -1069,7 +1069,7 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   The station is outside the set's body, an instance whose rows are its definition's (PT2, PT3), so
   the set is one use's (`Carrier::Station`, `#surface_on{n}`) and nothing is read *along* it:
   a tangency would hold the station still and state a wrong row, so it is refused (`BodyShape::beside`),
-  as is a claim, which cannot add the unknown.  **A plane touches it** (#1576, [0.358],
+  as is a claim, which cannot add the unknown.  **A plane touches it** (#1576, [0.364],
   `Walk::swept_side`) at a point said to be on it, `v tangent(at: p)` and `p in boundary(S)` in either
   order, and both are then read of the *surface* the edge sweeps: `trace(q over (s, t))`, `q` a hidden
   point `q coincident(t == t) e` on the station the family itself holds drawn, `s` its running number
