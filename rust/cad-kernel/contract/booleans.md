@@ -558,6 +558,28 @@ A vertex is taken onto a given curve only within `ON_CURVE` tolerances (`points_
 meeting smoothly along their shared rail, the sine of their angle nought, took a vertex 3e-3 off
 it).
 
+## A vertex reaches an edge as far as its own edges were measured off
+
+**Gate:** `grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`,
+`grazed_walls::two_corners_a_merged_ones_gap_apart_stay_two`.
+
+**A vertex cuts an edge it stands on within `ON_CURVE` tolerances, or within what it or an edge
+ending at it was measured off and a tolerance, where that is farther** (`boolean`'s
+`vertices_inside`, `tolerant::onto_edge`, #976). An edge standing a gap off its faces ends that far
+off them, so a line laid along it on one of those faces passes its end by as much: a pocket's corner,
+its edge measured 1.23e-6 off, stood 1.42e-6 from the line a groove's wall laid there, past the 1.2e-6
+of `ON_CURVE`, and the line was not cut at it. The reach is measured, not a tolerance widened: a
+vertex whose edges stand on their faces reaches no farther than before.
+
+**It cuts an edge from that far and is never made one with an edge's end from it.** What a vertex was
+measured off says where an edge passes it, not that another vertex is this one: two corners 1.83e-6
+apart, one ending an edge measured 1.82e-6 off, were taken for one, and the two flat ends between them
+coincided (a keyed bore's rim chamfered beside a flat, geomsolver's `curved_ends`). An end is
+taken for a vertex within `ON_CURVE` tolerances of **the end of the edge's curve**, not of the corner
+the edge ends at, which may stand off its curve: so two corners a little past `ON_CURVE` apart can
+still be made one (1.27e-6 at a reach of 1.04e-6, `side` at 7 degrees, one of the turns the gate lists
+as refused). Measured to the corner instead, that turn is still refused and six others are too.
+
 ## A closed meeting lying within a vertex's reach all round is that vertex
 
 **Gate:** `bored_block_grown::a_bore_grown_past_its_radius_is_measured_by_its_dimple`.
@@ -865,6 +887,17 @@ gain only `cos² θ` a step — #1034, a trace setting out from a touch beside a
 stopped 2e-3 along it from its start and cut there, the ball-end mill screwed then missing a cell)
 and the point polished onto all three surfaces (`shared_point`); and a cell too thin to mesh is read
 inside at its faces' points stepped in (`Complex::inside_points`).
+
+## Two parallel edges leaving one vertex are ordered from the vertex they share
+
+**Gate:** `grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`.
+
+**Ways out of a node still one to rounding (`part::ALIGNED`) at the farthest they are read are read
+from the node they share, half way along the shortest of them** (`boolean::pieces_of_face`, #976).
+Two parallel edges a hair apart, their ends there merged into one vertex, agree at every length while
+each is read from its own end: the walk took either, and the face's pieces did not close. From the
+one node each turns to the side it stands on. Ways that part at any length read before are ordered as
+they were.
 
 ## A face's pieces are ordered by their curvature where they leave a point tangent
 

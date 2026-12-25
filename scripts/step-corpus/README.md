@@ -251,11 +251,11 @@ as the standard has them and mends nothing) and the shell's edge uses are the ev
 it silently is evidence the file is defective, not that it is sound: its translation turns a loop,
 raises a tolerance and orders a wire with healing off.
 
-The account has 99 rows: 68 `defective`, 4 `assembly`, 17 `nosolid`, 7 `reference` (the Utah
+The account has 100 rows: 69 `defective`, 4 `assembly`, 17 `nosolid`, 7 `reference` (the Utah
 teapot's five, CADGenBench 211 and 250), 3 `bar` (CADGenBench 212, brepkit's saddle-drum-bored
 and helical-pipe-round-ends, each read within what its file determines), and no `gap` and no
 `open`: every file of the corpus is read right or finished by its account. The defects: a loop's
-sense against its neighbours or its face 20; open shells, edges used otherwise than once each way
+sense against its neighbours or its face 21; open shells, edges used otherwise than once each way
 and a non-manifold edge 18; edges past `LOOSE` off their faces 11; loops not closed by vertex
 identity 7 (four of them OCCT's own rewrites of a file that reads); bounds that cross or overlap
 4 (brepkit's l-block open at its step, whose hole crosses its outer bound, and kentron's three
@@ -421,10 +421,14 @@ so a refusal can be checked face by face.
   shape processing (`FixShape` and the rest) does not run; it reads again with it on and records
   what changed (`healed`). The translation itself still fixes what it fixes (a vertex's tolerance
   raised to cover its edges' ends, a wire's order, missing pcurves computed): no switch reaches it.
-* **Its measures have an error, measured per file.** Volume and area at the adaptive rule's
-  1e-6, 1e-8 and 1e-10 and the fixed Gauss rule. On CADGenBench the adaptive ones agree to 1e-8
-  on most files and differ by up to 4e-3 on some (211); the fixed rule is off by up to 7e-2 (204).
-  A reading that has not converged is not used as a reference beside a second reader's.
+* **Its measures have an error, measured per file.** Its volume is by its Gauss–Kronrod rule at
+  1e-7, 1e-9 and 1e-11, the finest that ends in 15 minutes: of the 69 public files that hold a
+  solid 63 end at 1e-11, 203 at 1e-7 alone (its own bound 3.6e-7) and 202, 211, 240, 243 and 248 at 1e-9,
+  and no last two stand farther apart than 2.1e-8. The adaptive rule the volumes were read by before says
+  1e-6, 1e-8 and 1e-10 agree where they are off: 204 by 4.4e-5 (saying 2.9e-7), 249 by 8.4e-7
+  (saying 2.1e-7). Its areas are still by that rule, OCCT having no other: on CADGenBench they
+  agree to 1e-8 on most files. The fixed Gauss rule is off by up to 7e-2 (204). A reading that
+  has not converged is not used as a reference beside a second reader's.
 * **A second reader.** brep-bench's measurer (`harness/mass`) integrates the exact geometry with
   each edge's curve in space put on its faces, not the file's pcurves. On files written to 1e-7
   the two agree to 1e-12; on CADGenBench, written to 0.005–0.02 mm, they differ by up to 2e-4:

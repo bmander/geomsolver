@@ -71,6 +71,7 @@ macro_rules! undrawn {
             | CKind::EqualAngle
             | CKind::EqualLength
             | CKind::PointOnLine
+            | CKind::LineOnLine
             | CKind::PointOnCircle
             | CKind::EqualRadius
             | CKind::TangentLineCircle
@@ -108,6 +109,7 @@ macro_rules! undrawn {
             | CKind::Coincident3
             | CKind::Distance3
             | CKind::PointLine3
+            | CKind::PointAxisDistance
             | CKind::LineLine3
             | CKind::Angle3
             | CKind::Perpendicular3
@@ -120,6 +122,7 @@ macro_rules! undrawn {
             | CKind::TangentCircleAt3
             | CKind::TangentLineCircle3
             | CKind::PointOnLine3
+            | CKind::LineOnLine3
             | CKind::EqualLength3
             | CKind::Midpoint3
             | CKind::Symmetric3

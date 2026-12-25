@@ -87,6 +87,7 @@ fn kinds(sk: &Sketch,i: usize) -> std::collections::BTreeSet<String> {
         let Some(solid) = sk.solids.get(k) else { continue };
         match &solid.def {
             SolidDef::Placed {source,..} => { out.insert("placed".into()); todo.push(*source as usize) }
+            SolidDef::Mirrored {source,..} => { out.insert("mirrored".into()); todo.push(*source as usize) }
             SolidDef::Swept {source,..} => { out.insert("swept material".into()); todo.push(*source as usize) }
             SolidDef::Prism {draft,..} => { out.insert(if draft.is_some() { "prism, drafted" } else { "prism" }.into()); }
             SolidDef::Through {..} => { out.insert("prism through".into()); }
@@ -623,8 +624,11 @@ nested := solid(compound)
     // the two gears overlap 2 mm of their 6, each turned off the other's tooth space
     let gear = PI*(22.*22.-0.)*6.;
     assert!(volume > gear && volume < 2.*gear,"{volume} ({faces} faces)");
-    // each gear's tooth space named for the sweep that cut it
-    assert_eq!(d.faces.names.iter().filter(|n| *n == "space").count(),2,"{:?}",d.faces.names);
+    // each gear's tooth space named for the sweep that cut it, and each face of it for the side of
+    // the rack that made it (#904): its tip `close0` and its flanks, one of each on either gear
+    for side in ["space.close0","space.close1","space.close3"] {
+        assert_eq!(d.faces.names.iter().filter(|n| *n == side).count(),2,"`{side}` in {:?}",d.faces.names);
+    }
 }
 
 
