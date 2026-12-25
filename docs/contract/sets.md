@@ -305,8 +305,8 @@ designs, both members) are the gates.
 the centre's value within its half-diagonal), its support the box of the planes every term lies
 within (`polytope_box`, refused unbounded). Evaluated as sweeps are (`sweeps_among` over `region::route`: the field's
 surface) unless the lowering table builds it ([rounds.md](rounds.md)) or **the common of its terms** does (#238,
-`solid::bounded`: every term a ball, a cylinder, a cone narrower than square or a half-space, no
-offset — each a primitive bounded past the support, kept within in common, kept outside taken
+`solid::bounded`: every term a ball, a cylinder, a cone narrower than square, a half-space or a
+drawn face's prism, no offset — each a primitive bounded past the support, kept within in common, kept outside taken
 away; the recipe's `"region"` node, `"pieces"` each with `"keep"`; gated by agreement with the
 field, `Caches::bounded`); else no exact construction (`cad.rs` says so, naming the region).
 
@@ -326,6 +326,16 @@ field's, which a face kept within a ball, a torus, a cylinder, a cone or its con
 as the shapes' own do (`region::general`), else the box of the bodies it reads grown by its own
 diagonal — so a region reaching past that is cut off there and the gate refuses it.
 `tests/face_edits.rs` (brep-bench's `edit/` cases, to closed forms) is the gate.
+
+**A drawn face's prism is a primitive of a region** (#1056): `some h: p in sec at(along: n) h` in a
+set no entry of `solid::defined` recognises is the prism over `sec` (`bounded::Shape::Prism`), kept
+within or taken away (`not some h: …`), running past the region's support either way so that only
+the other terms end it: a face stopped by a plane at each end that leans to it, with no length
+stated, is built exactly.  Its sides are named by the face's edges, as a prism's are
+(`faces::face_paths`), an edge with no name by the set; its ends by their sets, `body.top` for `p
+in top`.  A section grown in its plane by a number stays the field's.
+`solids_as_sets::a_prism_ends_at_planes_that_lean_to_its_section` and
+`solids_as_sets::a_face_is_a_primitive_of_a_region` are the gates.
 
 **A sum of distances the meridian folds** (#238, `region::meridian::foci`): from one point, or two alike in
 weight, on its axis (the line through them chooses it when nothing else does) — a ball, an
@@ -926,7 +936,13 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `Walk::lean`) is a side's, its axis `M` not parallel to the plane but at `90deg ± θ` from its
   normal, `+` over ordinates above the face's plane; which way along the plane it leans is the
   material's side of the edge, where `M` starts out (`solid::material_side`). Either side of the
-  plane it is two planes, refused. **What a curve sweeps square to its plane, or a spline about an
+  plane it is two planes, refused. **A prism's side over a circle or an arc** (#162, [0.317],
+  `Walk::round_side`) is `{ p | p coincident(about: M) L }`, the cylinder a revolution's straight
+  edge sweeps: `M` a hidden axis through the centre along the face's normal, `L` a hidden line
+  parallel to it from the arc's start, or from a hidden point of the circle level with its centre.
+  No unknown of a use moves either, so the set is every use's, a plane touches it and a claim reads
+  it. All of it starts where it stands (`planes::round_sides`).  **What a spline sweeps square to
+  its plane, or about an
   axis** (#373, #737, [0.280], `Walk::along_curve`) is read at a place of the use's own, a hidden
   point `C` on the curve and a line `L` from it along the direction swept: `p coincident L`, or
   turned, `p level(L) C` and `p coincident(about: ax) L`. So it too is one use's
@@ -957,7 +973,8 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   `a_plane_lies_on_the_end_of_a_turn`, `a_point_on_a_drafted_side_leans_with_it`,
   `a_drafted_side_that_is_no_one_plane_is_refused`,
   `a_point_on_what_a_spline_sweeps_stands_out_as_the_spline_does`,
-  `a_point_on_a_curved_side_is_on_the_curve_carried`, `what_a_curved_side_cannot_say_is_refused`,
+  `a_point_on_a_curved_side_is_on_the_curve_carried`, `a_plane_touches_a_prisms_round_side`,
+  `what_a_curved_side_cannot_say_is_refused`,
   `an_arc_turned_about_its_diameter_is_a_sphere`, `a_plane_touches_a_rings_torus`.
   **Sketching on a face** is `v1.origin coincident b0.near.surface` + `v1 tangent(at:
   v1.origin) b0.near.surface` (`at:` takes a path), written by `edit::sketch_on_face` seeded on the numeric twin
@@ -967,11 +984,13 @@ painted. A non-plane or no `at:`, E040; a labelled reference fills its slot
   already the solution; with no click, half way round the turn and half way along the edge.  Only a
   flat one (a line square to the axis) has a plane lying on it for `face_plane` to find; a cone's
   tip is refused, no one plane touching it there.  The app offers it as Constrain to plane
-  (app.md).  **On an end or a leaning side** (#162) the plane lies on the face, and is found lying
-  there: an end of a partial turn is the profile's plane or it turned as far as the solid goes, a
-  drafted side leans off the normal into the material, a face family's end is the plane its section
-  stands in there (`family::cap`).  Refused, the cause said: an end of a whole turn, a drafted side
-  either side of the face's plane, a family's wall, a prism's curved side.
+  (app.md).  **On a prism's round side** (#162) it touches at the click, out of the material, a
+  hole's side facing its centre (`carrier::walled`).  **On an end or a leaning side** the plane lies
+  on the face, and is found lying there: an end of a partial turn is the profile's plane or it
+  turned as far as the solid goes, a drafted side leans off the normal into the material, a face
+  family's end is the plane its section stands in there (`family::cap`).  Refused, the cause said:
+  an end of a whole turn, a drafted side either side of the face's plane or over a round edge, a
+  prism's side over a spline and a family's wall.
   A plane dropped from a plane states `P distance(d) v` and is sized as an
   extrusion is (`LiveExtent` kind `offset`, `workspace::offset_handle`/`offset_at`; previewed by
   the constraint's number and a solve, written once by `set_dimension`).  `tests/face_sets.rs`

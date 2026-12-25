@@ -2,8 +2,9 @@
 //! the set `flatten::faces` makes of the face — a cap the profile's plane at its extent, a side
 //! over a straight edge the plane through the edge along the profile's normal or leaning off it by
 //! the draft, an end of a partial turn the profile's plane or it turned, a face family's end the
-//! plane its section stands in there, and of what a
-//! revolution's edge sweeps the plane touching it where it is asked — for a gesture to seed a plane on it, and to find one lying there already.
+//! plane its section stands in there, and of a side over a round edge or what a revolution's edge
+//! sweeps the plane touching it where it is asked — for a gesture to seed a plane on it, and to
+//! find one lying there already.
 
 #[allow(unused_imports)]
 use crate::fmath::Det;
@@ -123,7 +124,20 @@ pub fn carrier(sk: &Sketch, solid: usize, path: &str, near: Option<[f64; 3]>)
             }
             _ if draft.is_some() => Err(format!("`{path}` is a curved side drafted: sketch on a \
                                                  flat one or a cap")),
-            _ => Err(format!("`{path}` is a curved side: sketch on a flat one")),
+            e => match round(sk, e) {
+                Some(r) => {
+                    let (of, hole) = f.holes.iter().find(|h| h.edges.contains(&e))
+                        .map_or((&f.edges, false), |h| (&h.edges, true));
+                    let ring = super::profile::loop_poly(sk, of, &[], f.plane, 1e-3 * r.radius);
+                    let (up, at) = near.map_or(((lo + hi) / 2.0, None), |p| {
+                        let (x, y) = profile.view_coords(p);
+                        (dot(sub(p, profile.o), n), Some((x - r.center.0, y - r.center.1)))
+                    });
+                    Ok(walled(&profile, &r, ring.map(|p| p.pts), hole, at, up))
+                }
+                None => Err(format!("`{path}` is swept by a curve that is no circle: sketch on a \
+                                     flat side or a round one")),
+            },
         },
     }
 }
@@ -176,6 +190,26 @@ fn round(sk: &Sketch, e: EntRef) -> Option<RoundEdge> {
     let (sin, cos) = mid.dsin_cos();
     Some(RoundEdge { center: sk.point_xy(center as usize), middle: (cos, sin),
                      radius: sk.params[radius as usize].value.abs() })
+}
+
+/// **Where the plane touching a prism's round side stands** (#162): at the point of it on the side
+/// of the centre `at` is (off the centre, in the plane), else at the edge's middle, `up` the
+/// normal; facing out of the material, which is inside the loop `ring` or, the loop a hole's,
+/// outside it.
+fn walled(profile: &Basis, r: &RoundEdge, ring: Option<Vec<(f64, f64)>>, hole: bool,
+          at: Option<(f64, f64)>, up: f64) -> Carrier {
+    let n = profile.normal();
+    let w = at.and_then(|(x, y)| {
+        let len = x.dhypot(y);
+        (len > 0.0).then(|| (x / len, y / len))
+    }).unwrap_or(r.middle);
+    let on = |k: f64| (r.center.0 + k * r.radius * w.0, r.center.1 + k * r.radius * w.1);
+    let (foot, centre) = (on(1.0), profile.lift(r.center.0, r.center.1));
+    let within = ring.is_none_or(|pts| super::section::inside_ring(&pts, on(0.98)));
+    let foot = profile.lift(foot.0, foot.1);
+    let out = scale(sub(foot, centre), if within == hole { -1.0 } else { 1.0 } / r.radius);
+    let o = add(foot, scale(n, up));
+    Carrier { basis: Basis { u: cross(n, out), v: n, o }, middle: o, flat: false }
 }
 
 /// **Where the plane touching what a revolution's edge sweeps stands** (#162 F5): at the point of

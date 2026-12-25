@@ -47,6 +47,7 @@ Read them in this order:
 | `cantilever_frame.sv` | The cantilever as a beam on its neutral axis | `P L³ / 3EI` and the root's `P L / S`, exact; its first mode and mass as the solid's | frame | S0 |
 | `column_frame.sv` | Euler's column as a beam | `π² E I / 4L²`, a repeated pair | frame | S0 |
 | `clamped_frame.sv` | A beam built in at both ends, loaded at its middle, then by its weight | `P L³ / 192EI` and `P L / 8`; `q L⁴ / 384EI` and `q L² / 12`, exact | frame | S0 |
+| `nafems_fv2.sv` | NAFEMS FV2, the pin-ended double cross, in its plane | 11.336 Hz, 17.709 Hz seven times, 45.345 Hz, 57.390 Hz seven times | frame | S0 |
 
 Each document states its tolerance in its own claims. A displacement, a frequency or a buckling
 factor is bracketed within 1%. A factor of safety is bracketed within 3%, since stress is read at
@@ -68,5 +69,5 @@ What the documents write:
   z the front's normal, so `Iz` bends it in the front and `Iy` across it.  A point drawn on a
   member where a load stands cuts it there.
 
-What is not here yet, and why (NAFEMS FV2's frame and FV52), is recorded in the
+What is not here yet, and why (NAFEMS FV52), is recorded in the
 contract: `docs/contract/analysis.md`, "What P8 leaves".

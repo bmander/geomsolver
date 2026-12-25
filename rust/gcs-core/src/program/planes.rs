@@ -746,6 +746,49 @@ fn stands_along(sk: &Sketch, e: EntRef) -> Option<([f64; 3], [f64; 3])> {
     }
 }
 
+/// **The parts of a prism's round side** (`flatten::faces`, #162) start where they stand: the axis
+/// through the centre along the face's normal, and the line parallel to it from the arc's start or
+/// from the circle's point along its plane's `u`.  Once every seed the source gives is in.
+pub(super) fn round_sides(sk: &mut Sketch, res: &Resolver, sides: &[crate::flatten::RoundSide]) {
+    use crate::space::{add, dot, scale, sub};
+    for f in sides {
+        let of = |name: &str, kind| ent(sk, res, name).filter(|e| e.kind == kind);
+        let (Some(m), Some(far), Some(curve)) =
+            (of(&f.axis, EntKind::Axis), of(&f.far, EntKind::Point), ent(sk, res, &f.curve))
+            else { continue };
+        let Some(view) = plane_of_entity(sk, curve) else { continue };
+        let (centre, start) = match curve.kind {
+            EntKind::Circle => (sk.circles[curve.i()].center, None),
+            EntKind::Arc => (sk.arcs[curve.i()].center, Some(sk.arcs[curve.i()].start)),
+            _ => continue,
+        };
+        let normal = sk.basis(view).normal();
+        let c = sk.world_point(centre as usize);
+        let foot = scale(normal, dot(c, normal));
+        let axis = &sk.axes[m.i()];
+        let mut set: Vec<(u32, f64)> = axis.d.into_iter().zip(normal)
+            .chain(axis.a.into_iter().zip(sub(c, foot))).collect();
+        let stands = match (start, f.at.as_deref().and_then(|n| of(n, EntKind::Point))) {
+            (Some(p), _) => sk.world_point(p as usize),
+            (None, Some(at)) => {
+                let (x, y) = sk.point_xy(centre as usize);
+                let x = x + sk.params[sk.circles[curve.i()].radius as usize].value;
+                let p = &sk.points[at.i()];
+                set.extend([(p.x, x), (p.y, y)]);
+                sk.world_in(Some(view), (x, y))
+            }
+            (None, None) => continue,
+        };
+        let reach = add(stands, scale(normal, crate::flatten::REACH));
+        let far = &sk.points[far.i()];
+        set.extend([(far.x, reach[0]), (far.y, reach[1])]);
+        set.extend(far.z.map(|z| (z, reach[2])));
+        for (q, v) in set {
+            sk.params[q as usize].value = v;
+        }
+    }
+}
+
 /// **Where a point put on what a curve sweeps is read on the curve** starts where that point stands
 /// (`flatten::faces`, #373): carried back into the curve's plane, square to it or about the axis —
 /// on the side of the axis the curve is — and the line it is carried along starts out that way.

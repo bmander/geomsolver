@@ -1891,7 +1891,7 @@ drum := solid(std.solids.Revolution(face(base, side, top, up), about: up))
 });
 
 test('held to the cut end of a partial turn, what is drawn lies on it', () => {
-  const view = docView(`use std
+  const drum = (turn: string) => docView(`use std
 use std.solids
 in std.front {
   o := point hint((0, 0))
@@ -1907,20 +1907,24 @@ fix((0, 0)) o
 fix((10, 0)) e
 fix((10, 30)) g
 fix((0, 30)) h
-drum := solid(std.solids.Revolution(face(base, side, top, up), about: up, to: 90deg))
+drum := solid(std.solids.Revolution(face(base, side, top, up), about: up, to: ${turn}))
 `);
+  const view = drum('60deg');
   const index = view.doc.solids().find((s) => s.name === 'drum')!.index;
-  view.holdToFace({ name: 'drum', index, face: 'drum.end', at: [0, -5, 12] });
+  view.holdToFace({ name: 'drum', index, face: 'drum.end', at: [3, -3 * Math.sqrt(3), 12] });
   const name = view.heldTo!;
-  assert.ok(name && name !== 'std.front', view.source);
+  assert.ok(name, view.source);
   assert.ok(view.source.includes(`${name} tangent(at: ${name}.origin) boundary(drum.end.side)`),
             view.source);
-  assert.ok(view.source.includes('hint(origin: (0, -5, 12))'), view.source);
   assert.ok(view.doc.ok, JSON.stringify(view.doc.diagnostics));
   // held to it again, the same plane is found
   view.holdTo(null);
-  view.holdToFace({ name: 'drum', index, face: 'drum.end', at: [0, -7, 20] });
+  view.holdToFace({ name: 'drum', index, face: 'drum.end', at: [2, -2 * Math.sqrt(3), 20] });
   assert.equal(view.heldTo, name);
+  // and one that stops on a plane there already is held to that
+  const quarter = drum('90deg');
+  quarter.holdToFace({ name: 'drum', index, face: 'drum.end', at: [0, -5, 12] });
+  assert.equal(quarter.heldTo, 'std.side');
 });
 
 test('a point put on a face stands on it, selected, and is one step to undo', () => {

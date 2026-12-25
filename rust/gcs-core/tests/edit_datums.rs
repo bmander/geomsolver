@@ -228,6 +228,39 @@ fn sketching_on_a_turned_face_writes_the_plane_touching_it_where_it_was_clicked(
     }
 }
 
+/// **Sketch on a prism's round side** (#162): over an arc bowing out of the profile, over one bowing
+/// into it and round a hole, touching it where it was clicked and facing out of the material; with
+/// no click at the middle of the edge, half way along the prism.
+#[test]
+fn sketching_on_a_prisms_round_side_writes_the_plane_touching_it() {
+    let plate = "use std\nuse std.solids\nin std.front {\n  a := point hint((0, 0))\n  \
+        b := point hint((40, 0))\n  c := point hint((40, 20))\n  d := point hint((0, 20))\n  \
+        m := point hint((40, 10))\n  n := point hint((0, 10))\n  o := point hint((20, 10))\n  \
+        ab := line(a, b)\n  nose := arc(center: m, start: b, end: c)\n  cd := line(c, d)\n  \
+        notch := arc(center: n, start: a, end: d)\n  bore := circle(center: o) hint(r: 5)\n}\n\
+        fix((0, 0)) a\nfix((40, 0)) b\nfix((40, 20)) c\nfix((0, 20)) d\nfix((20, 10)) o\n\
+        a distance(40, along: u) m\na distance(0, along: u) n\nradius(5) bore\n\
+        b0 := solid(std.solids.Prism(face(ab, nose, cd, notch, holes: bore), from: -8, to: 0))\n";
+    let r = 0.5f64.sqrt();
+    type Case = (&'static str, Option<[f64; 3]>, [f64; 3], [f64; 3]);
+    let cases: [Case; 4] = [
+        ("b0.nose", Some([40. + 10.2 * r, 3., 10. + 10.2 * r]),
+         [40. + 10. * r, 3., 10. + 10. * r], [r, 0., r]),
+        ("b0.nose", None, [50., 4., 10.], [1., 0., 0.]),
+        ("b0.notch", Some([10.1, 2., 10.]), [10., 2., 10.], [-1., 0., 0.]),
+        ("b0.bore", Some([20., 6., 15.1]), [20., 6., 15.], [0., 0., -1.]),
+    ];
+    for (face, at, o, n) in cases {
+        let (text, planes) = touching(plate, "b0", face, at);
+        assert!(text.ends_with(&format!("v0.origin in boundary({face}.side)\n\
+                                         v0 tangent(at: v0.origin) boundary({face}.side)\n")), "{text}");
+        for (normal, origin) in planes {
+            assert!(len(sub(origin, o)) < 1e-6, "{face}: {origin:?}, not {o:?}");
+            assert!(len(sub(normal, n)) < 1e-6, "{face}: {normal:?}, not {n:?}");
+        }
+    }
+}
+
 /// With no click the plane stands at the face's middle — half the way round a turn, half the way
 /// along its edge — and a line square to the axis sweeps a flat, whose plane is found again.
 #[test]
