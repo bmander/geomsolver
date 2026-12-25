@@ -150,8 +150,8 @@ fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4
 /// as far as a vertex reaches): the turns still refused, by name.
 #[test]
 fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() {
-    turned(1..90,5,false,&[("coax",&[9,38,52]),("side",&[5,19,22,68,71,85]),("tan2",&[5,19,57,61,71,77])]);
-    turned(1..90,5,true,&[("coax",&[31,38,52]),("side",&[31,59]),("tan2",&[19,32,34,43,58])]);
+    turned(1..90,5,false,&[("coax",&[9,38,52]),("side",&[5,19,22,68,71,85]),("tan2",&[5,57,61,71,77])]);
+    turned(1..90,5,true,&[("coax",&[31,38,52]),("side",&[31,59]),("tan2",&[19,32,58])]);
 }
 #[test]
 fn a_wall_grazed_as_a_drawing_to_six_decimals_leaves_it_is_cut() { every_turn(6,false); every_turn(6,true) }
