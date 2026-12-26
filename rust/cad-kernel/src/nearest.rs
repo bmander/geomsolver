@@ -175,15 +175,28 @@ fn halves<const P: usize>(bx: [[f64;2];P],patch: &Patch<P>) -> Option<[[[f64;2];
     Some([a,b])
 }
 
+/// A foot: where, how far off, and whether every enclosure that passed a part over is proved and no
+/// part was left unread.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct Foot<const P: usize> { pub at: [f64;P],pub d: f64,proved: bool }
+
+impl<const P: usize> Foot<P> {
+    /// It, a foot not proved the nearest said in the build's profile (`Meter::report`).
+    fn noted(self) -> Foot<P> {
+        if !self.proved { crate::util::meter::analysis("a foot not proved the nearest",1) }
+        self
+    }
+}
+
 /// **The nearest point of `s` to `p`** over its `tiles`, `found` a place on it to begin from and
 /// `size` its size: no point of it is nearer by more than `SLACK` of it, as far as its
 /// enclosures are proved. A shape that encloses nothing (a tube about a spline) is
 /// read by its parts' middles alone, each piece in `BLIND` a way, and its foot counted in the
 /// build's profile as not proved.
-pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64),tiles: &Tiles<P>,size: f64) -> ([f64;P],f64) {
+pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64),tiles: &Tiles<P>,size: f64) -> Foot<P> {
     let (mut best,mut d) = found;
     let slack = SLACK*size+16.*f64::EPSILON*(norm(p)+size);
-    if d <= slack { return (best,d) }
+    if d <= slack { return Foot {at:best,d,proved:true} }
     let mut proved = true;
     // the parts that may come nearer, the nearest last, so read first
     let mut near: Vec<(f64,usize)> = tiles.parts.iter().enumerate().map(|(i,t)| (gap(&t.patch.at,p),i)).filter(|g| g.0 < d-slack).collect();
@@ -248,9 +261,7 @@ pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64)
         left.push((k,a,None));
         left.push((k,b,None));
     }
-    // (said in the build's profile, `Meter::report`)
-    if !proved { crate::util::meter::analysis("a foot not proved the nearest",1) }
-    (best,d)
+    Foot {at:best,d,proved}.noted()
 }
 
 /// `over` cut at each of `breaks` strictly inside it.

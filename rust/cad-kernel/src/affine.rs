@@ -343,7 +343,7 @@ impl Mapped {
                 nearest(self,p,found,&Tiles::of(self,pieces([[0.,TAU],[v-run,v+run]]),self.size.max(found.1)),self.size)
             }
         };
-        self.wrapped(foot.0)
+        self.wrapped(foot.at)
     }
     /// **The foot on a torus's or a revolution's image that is one of revolution still** — the map
     /// stretching along its axis, and alike every way across it: its meridian's in the half-plane
@@ -368,7 +368,7 @@ impl Mapped {
         let [a,b] = [0,1].map(|k| {
             let s = Meridian {of:self,u:[0.,PI][k]};
             let foot = nearest(&s,q,newton(&s,q,[v],[within]),&tiles[k],self.size);
-            (foot.1,[turn+s.u,foot.0[0]])
+            (foot.d,[turn+s.u,foot.at[0]])
         });
         Some(self.wrapped(if b.0 < a.0 { b.1 } else { a.1 }))
     }
@@ -498,7 +498,7 @@ fn foot_on(map: &Affine,c: &Curve,p: V,t: f64,tiles: Option<&Tiles<1>>,size: f64
     let within = if c.period().is_some() { open } else { super::geom::curve_domain(c).unwrap_or(open) };
     let found = newton(&s,p,[t],[within]);
     // (a line's one foot is its nearest point)
-    tiles.map_or(found,|tiles| nearest(&s,p,found,tiles,size)).0[0]
+    tiles.map_or(found.0,|tiles| nearest(&s,p,found,tiles,size).at)[0]
 }
 
 /// A surface's image's meridian at the turn `u`.
