@@ -424,6 +424,7 @@ fn a_least_its_second_order_does_not_show_is_said_so() {
         length(L) w"));
     assert!((of(&sk, "L") - 17.5).abs() < 1e-6, "{}", of(&sk, "L"));
     assert_eq!(d.leasts[0].verdict, Verdict::Degenerate);
+    assert!(!d.leasts[0].verdict.told(), "a reader is shown what is said of it");
     assert_eq!(d.dof, 1, "a freedom not surely taken is not counted taken");
 }
 
@@ -752,7 +753,10 @@ fn simplex(f: impl Fn(&[f64; 12]) -> f64, mut at: [f64; 12]) -> f64 {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 40 s: twelve rods and a search beside")]
 fn a_leg_from_what_is_wanted_of_its_walk() {
     let (sk, d) = solved(include_str!("fixtures/walking_leg.sv"));
-    assert!(d.leasts[0].verdict.met());
+    // where it is left it still falls: met, said, and never passed for the least or for a drawing
+    // that is wholly stated
+    let least = d.leasts[0].verdict.clone();
+    assert!(least.met() && (least.told() || d.dof > 0), "{least:?}, {} free", d.dof);
     let mut rods = [of(&sk, "a"), of(&sk, "l"), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
     for (i, n) in ["b", "c", "d", "e", "f", "g", "h", "i", "j", "k"].iter().enumerate() {
         rods[i + 2] = of(&sk, &format!("leg.{n}"));

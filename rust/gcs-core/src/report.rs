@@ -225,12 +225,15 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
                     .collect(),
             ),
         ),
-        // each `least`'s verdict (§9.13, #74): its constraint, whether it is met, and what is said
+        // each `least`'s verdict (§9.13, #74): its constraint, whether it is met, whether it is told to
+        // be the least, and what is said
         (
             "leasts",
             Json::Arr(d.leasts.iter().map(|s| {
                 let said = least_text(sk, s, &|r| Some(crate::model::entity_name(r)));
-                Json::Arr(vec![Json::Int(s.cid as i64), s.verdict.met().into(), Json::Str(said)])
+                Json::Arr(vec![
+                    Json::Int(s.cid as i64), s.verdict.met().into(), s.verdict.told().into(), Json::Str(said),
+                ])
             }).collect()),
         ),
         // the claims about solids, each with what was measured and how far the faceting could be

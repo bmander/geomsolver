@@ -658,6 +658,11 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   requirement out of reach of what drives it (`Diagnosis.outOfReach`, #510 P7) it says with the
   core's words for why — `…: out of reach of the dimensions that drive it: 4.79mm is the least
   they reach here` — since what is wrong is the number stated, not a statement to delete.
+  A `least` (§9.13) that is not told to be one (`Verdict::told`) is said there as well, in
+  `report::least_text`'s words, though the drawing is solved: one still falling where it was left,
+  one a freedom may lower, one not found.  Its statement takes the amber wash, not a met one's
+  green, and *Diagnose* lists every `least`.  Gate `a least that is not told to be one is met, and
+  not passed for one` (`core.test.ts`).
 - **The colouring is the parser's own scan** (`syntax::highlight`), not a second lexer in
   TypeScript, so a colour and the parser cannot disagree.  `Tint` names the classes and the
   stylesheet says what they look like; the front end writes one element per run, parsing nothing.

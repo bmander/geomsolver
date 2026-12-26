@@ -87,6 +87,12 @@ impl Verdict {
     pub fn met(&self) -> bool {
         matches!(self, Verdict::Least | Verdict::Degenerate | Verdict::Slow | Verdict::Unmoved)
     }
+
+    /// Whether `L` is told to be the least there: met, and nothing left to say of it.  A `Slow` one
+    /// still falls and a `Degenerate` one may, so a reader is shown what is said of either.
+    pub fn told(&self) -> bool {
+        matches!(self, Verdict::Least | Verdict::Unmoved)
+    }
 }
 
 /// What a `least` came to at one pose, and the rows it holds the drawing by there.

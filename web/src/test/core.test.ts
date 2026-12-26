@@ -1674,6 +1674,34 @@ test('an energy is told what its stationary curve is', () => {
   sk.dispose();
 });
 
+test('a least that is not told to be one is met, and not passed for one', () => {
+  // `M` moves `L` at neither first nor second order here, so its freedom is kept and said
+  const doc = Document.read(`unit mm
+use std
+param L: Length hint(18)
+param M: Length hint(65)
+least L
+in std.front {
+  a := fix((-30, 0)) point
+  b := fix((30, 0)) point
+  o := fix((22.5, 0)) point
+  p := point hint((39, 5))
+  u := line(a, p)
+  v := line(p, b)
+  length(M) u
+  length(80mm - M) v
+  w := line(o, p)
+  length(L) w
+}
+`);
+  assert.ok(solve(doc.sketch).success);
+  const d = diagnose(doc.sketch);
+  assert.equal(d.dof, 1);
+  assert.deepEqual(d.leasts.map((x) => [x.met, x.told]), [[true, false]]);
+  assert.match(d.leasts[0].text, /it may not be the least near where it is drawn$/);
+  doc.dispose();
+});
+
 test('a least is met, said in the core\'s words, and kept by a drag', () => {
   // the shortest ladder over a wall (#74): `least L` takes its one freedom
   const sk = examples.build('shortest_ladder');
@@ -1681,7 +1709,7 @@ test('a least is met, said in the core\'s words, and kept by a drag', () => {
   const d = diagnose(sk);
   assert.equal(d.dof, 0);
   assert.equal(d.leasts.length, 1);
-  assert.ok(d.leasts[0].met);
+  assert.ok(d.leasts[0].met && d.leasts[0].told);
   assert.equal(io.describe(d.leasts[0].constraint), 'least L');
   assert.equal(d.leasts[0].text, 'least L: 4.99433m, least near where it is drawn');
   // its foot does not follow the pointer: anywhere else the ladder is longer
