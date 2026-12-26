@@ -1757,12 +1757,28 @@ with it. A buried point's witness on a sharp edge is its foot on the turn the ed
 another edge was read nearest, and the cut of two fans was never seeded. Two
 marks are one in a face's parameters by each parameter's own stretch, not the longer of the two
 (`one_in_parameters`). With these the strip road closes the tapered thread turned 0.3 rad, 72
-faces, 0.8 and 1 rad, 71 at a radian (and, run once, 0.5, 0.6, 1.2, 1.5 and 2 rad; 3.1 rad and the
-whole turn it refuses by name), its volume on the fitted road's as that is refined.
+faces, 0.8 and 1 rad, 71 at a radian (and, run once, 0.5, 0.6, 1.2, 1.5 and 2 rad; 3.1 rad and
+0.3 to 1.3 it refuses by name), its volume on the fitted road's as that is refined.
 (`swept_candidates::a_walls_rim_is_imaged_across_the_patches_it_crosses`,
 `swept_folds::thread::the_strip_road_closes_a_short_roll`,
 `the_strip_road_closes_where_a_cut_crosses_a_rim_beside_a_corner` and
 `the_strip_road_closes_a_radian`, slow tier)
+
+**A touch is no cut, and two curves that run as one meet once** (`strips::laid_in`,
+`arranged::one_crossing`, `along_side`, #1121). A wall is tangent, at one instant, to the path of a
+vertex its contact passes there, and lies within the tolerance of that vertex's fan some way along
+the fan's rail. Three things came of it, each a lens between two curves no face fills. A cut every
+point of which lies on one side of its own face or its partner's, no longer than `ALONG` tolerances,
+is that touch and is not laid. Two cuts tangent where they pass from a wall to the fan past its rail,
+their images 1e-10 apart, cross as often as their rounding does: along a stretch no longer than
+`TOUCHING` tolerances where the two stand within the tolerance of each other, only the vertices a
+third curve or an end of either holds are kept, or the first where none is. And a cut's piece between
+the same two vertices as a piece of the face's own side, one with it along its length in space and in
+the face's parameters, is that side's: it bounds nothing on that face, and a cell of another face it
+did bound is left open and refused. None of the three closes a face by itself: what is dropped wrongly
+leaves the shell open, which `check` and the judge refuse. With them the tapered thread turned whole
+is built, 93 faces.
+(`swept_folds::thread::the_strip_road_closes_a_whole_turn`, slow tier)
 
 **A meeting's sampled image on a face is read as the pcurve fitted through it** (`arranged::sewn`,
 `Image::Fitted`, #1121): each image given as samples on a face is fitted once (`fitted`), and the

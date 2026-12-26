@@ -122,6 +122,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A STEP file states what its curves in its faces' parameters hold where they
   are a read file's own, or joined by chords: some stood up to 1.5e-4 mm off
   their edges in a file stating 2e-6.
+- A tapered worm's thread swept over a whole turn is built on its exact
+  sheets: where a wall touches the path of a vertex, the touch was cut into
+  slivers no face filled, and the sweep was refused.
 
 ## [0.43.0] - 2026-12-25
 
