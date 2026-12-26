@@ -10,6 +10,10 @@
 //! A trim that goes round has no end, so nothing is open where it was not
 //! found. But the contact it bounds then goes out of sight at the cut with no
 //! pass there, and that is a place beside it to look for it from.
+//!
+//! A contact also ends where it comes to a point that the motion leaves still
+//! (`still.rs`). The sheet has the tip of a cone there, and nothing trims it:
+//! the end of the sheet and its beginning are joined at that point.
 use super::*;
 use Generator::{Edge, Face, Start};
 use SeamKind::{Boundary, Crossing, Smooth, Tangent};
@@ -59,8 +63,16 @@ enum End {
 /// A seam's station with its times unrolled along the trace.
 type Station = (Seam, [f64; 2]);
 
-/// A contact at the cut, and the pass at each of its ends if it has any.
-type Stretch = (Vec<Seam>, [Option<usize>; 2]);
+/// Where a contact at the cut ends.
+#[derive(Clone, Copy, Debug)]
+enum Tip {
+    Pass(usize),
+    /// At a point that stands still.
+    Still,
+}
+
+/// A contact at the cut, and what is at its ends unless it closes on itself.
+type Stretch = (Vec<Seam>, Option<[Tip; 2]>);
 
 /// A station of the cut, where the end of a sheet meets its beginning.
 fn both_ends(h: Hit, tangent: V) -> Seam {
@@ -320,7 +332,7 @@ impl Envelope<'_> {
             for n in [s.sides[0].normal, scale(s.sides[0].normal, -1.)] {
                 if self.shows(Edge(i), s.point, n)? {
                     let line = self.edge_cut(i, [from, from + b - a], n).ok_or_else(lost)?;
-                    return Ok(vec![(line, [None, None])]);
+                    return Ok(vec![(line, None)]);
                 }
             }
             return Ok(vec![]);
@@ -354,7 +366,7 @@ impl Envelope<'_> {
             .map(|k| {
                 let normal = order[k % n].2.hit.normal;
                 let line = self.edge_cut(i, [end(k), end(k + 1)], normal).ok_or_else(lost)?;
-                Ok::<_, Lost>((line, [Some(order[k % n].1), Some(order[(k + 1) % n].1)]))
+                Ok::<_, Lost>((line, Some([Tip::Pass(order[k % n].1), Tip::Pass(order[(k + 1) % n].1)])))
             })
             .collect()
     }
@@ -362,16 +374,22 @@ impl Envelope<'_> {
     /// The stretches of a face's contact that are seen at the cut.
     fn face_cuts(&self, j: usize, passes: &[(usize, Pass)]) -> Result<Vec<Stretch>, Lost> {
         let mut out: Vec<Stretch> = vec![];
-        let mut used = vec![false; passes.len()];
+        // The points that stand still and are seen come after the passes.
+        let mut still: Vec<Still> = vec![];
+        for s in self.still().iter().filter(|s| s.face == j) {
+            if self.tip_shows(s)? {
+                still.push(*s);
+            }
+        }
+        let place = |k: usize| if k < passes.len() { passes[k].1.hit.point } else { still[k - passes.len()].point };
+        let mut used = vec![false; passes.len() + still.len()];
         for at in 0..passes.len() {
             if used[at] {
                 continue;
             }
             let (id, pass) = passes[at];
-            let others: Vec<(usize, V)> = (0..passes.len())
-                .filter(|&k| k != at && !used[k])
-                .map(|k| (k, passes[k].1.hit.point))
-                .collect();
+            let others: Vec<(usize, V)> =
+                (0..used.len()).filter(|&k| k != at && !used[k]).map(|k| (k, place(k))).collect();
             let from = pass.hit.point;
             let lost = || failed(format!("cannot follow the contact of face {j} from {from:?}"));
             // The contact at the pass itself, whose ends a face can hide.
@@ -393,8 +411,12 @@ impl Envelope<'_> {
                     missed.push((line, matches!(end, End::Stuck)));
                     continue;
                 };
-                line.push(both_ends(passes[k].1.hit, line[line.len() - 1].tangent));
-                if pass.trims.is_none() && passes[k].1.trims.is_none() {
+                let last = line[line.len() - 1];
+                line.push(match passes.get(k) {
+                    Some(p) => both_ends(p.1.hit, last.tangent),
+                    None => self.end_still(&still[k - passes.len()], last.sides[0], last.tangent),
+                });
+                if pass.trims.is_none() && passes.get(k).is_none_or(|p| p.1.trims.is_none()) {
                     let s = if line.len() > 2 {
                         line[line.len() / 2]
                     } else {
@@ -414,10 +436,56 @@ impl Envelope<'_> {
                 why: lost(),
             })?;
             (used[at], used[k]) = (true, true);
-            out.push((line, [Some(id), Some(passes[k].0)]));
+            let end = passes.get(k).map_or(Tip::Still, |p| Tip::Pass(p.0));
+            out.push((line, Some([Tip::Pass(id), end])));
+        }
+        // From one such point to another there is no trim to start from.
+        for at in passes.len()..used.len() {
+            if used[at] {
+                continue;
+            }
+            let tip = still[at - passes.len()];
+            let lost = || failed(format!("cannot follow the contact of face {j} from where it stands still, {:?}", tip.point));
+            let others: Vec<(usize, V)> =
+                (passes.len()..used.len()).filter(|&k| k != at && !used[k]).map(|k| (k, place(k))).collect();
+            let from = self.from_still(&tip).ok_or_else(lost)?;
+            let (mut line, end) = self.walk_cut(j, from, &others);
+            let End::Pass(k) = end else {
+                let missed = self.out_of_sight(&line, matches!(end, End::Stuck)).into_iter().collect();
+                return Err(Lost { missed, why: lost() });
+            };
+            let last = line[line.len() - 1];
+            line.push(self.end_still(&still[k - passes.len()], last.sides[0], last.tangent));
+            (used[at], used[k]) = (true, true);
+            out.push((line, Some([Tip::Still, Tip::Still])));
         }
         self.face_loops(j, passes, &mut out)?;
         Ok(out)
+    }
+
+    /// The contact at the cut at a point that stands still, on the way out of
+    /// it along the nappe that bounds the sweep.
+    fn from_still(&self, at: &Still) -> Option<Seam> {
+        let [u, v] = at.uv;
+        let m = self.path.at(self.span[0]).ok()?;
+        let (_, fu, fv, _, [gu, gv, _]) = self.contact(at.face, [u, v, self.span[0]], m)?;
+        let way = normalised(m.vector(sub(scale(fu, gv), scale(fv, gu))))?;
+        let way = scale(way, dot(way, at.out).signum());
+        let n = normalised(m.vector(cross(fu, fv)))?;
+        let normal = scale(n, if self.tool.faces()[at.face].reversed { -1. } else { 1. });
+        Some(self.end_still(at, Hit { generator: Face(at.face), args: [u, v, 0.], normal, point: at.point, distance: 0. }, way))
+    }
+
+    /// The sheet at such a point is seen, just beside it.
+    fn tip_shows(&self, at: &Still) -> Result<bool, KernelError> {
+        let Some(s) = self.from_still(at) else { return Ok(false) };
+        let p = add(s.point, scale(s.tangent, self.size / 2000.));
+        let Some(s) = self.face_at_cut(at.face, s.sides[0].args, p, s.tangent) else { return Ok(false) };
+        self.shows(Face(at.face), s.point, s.sides[0].normal)
+    }
+
+    fn end_still(&self, at: &Still, near: Hit, tangent: V) -> Seam {
+        both_ends(Hit { args: [at.uv[0], at.uv[1], 0.], point: at.point, ..near }, tangent)
     }
 
     /// Contacts of a face at the cut that close without meeting a trim.
@@ -442,8 +510,8 @@ impl Envelope<'_> {
         };
         let values: Vec<Option<f64>> =
             (0..CELLS * CELLS).map(|k| value(k / CELLS, k % CELLS)).collect();
-        let marks: Vec<(usize, V)> =
-            passes.iter().enumerate().map(|(k, p)| (k, p.1.hit.point)).collect();
+        let still = self.still().iter().filter(|s| s.face == j).map(|s| s.point);
+        let marks: Vec<(usize, V)> = passes.iter().map(|p| p.1.hit.point).chain(still).enumerate().collect();
         let points = |line: &[Seam]| line.iter().map(|s| s.point).collect::<Vec<V>>();
         let mut seen: Vec<Vec<V>> = out.iter().map(|l| points(&l.0)).collect();
         for k in 0..CELLS * CELLS {
@@ -479,7 +547,7 @@ impl Envelope<'_> {
                 }
                 seen.push(points(&line));
                 if matches!(end, End::Start) && self.shows(Face(j), s.point, s.sides[0].normal)? {
-                    out.push((line, [None, None]));
+                    out.push((line, None));
                 }
             }
         }
@@ -609,14 +677,21 @@ impl Envelope<'_> {
         for (line, ends) in found {
             let arc = parts.len();
             match ends {
-                [Some(a), Some(b)] => {
-                    for (end, pass) in [a, b].into_iter().enumerate() {
+                Some(ends) => {
+                    for (end, tip) in ends.into_iter().enumerate() {
+                        let k = if end == 0 { 0 } else { line.len() - 1 };
+                        let Tip::Pass(pass) = tip else {
+                            let sectors = vec![line[k].sides[0]];
+                            let corner = Junction { point: line[k].point, sectors, gap: 0. };
+                            vertices.push((corner, vec![EndUse::at(2 * arc + end, 0)]));
+                            continue;
+                        };
                         if tips[pass].replace(EndUse::at(2 * arc + end, 0)).is_some() {
                             return Err(failed("meets a trim twice in one place").into());
                         }
                     }
                 }
-                _ => {
+                None => {
                     let ends = vec![EndUse::at(2 * arc, 0), EndUse::at(2 * arc + 1, 1)];
                     vertices.push((Junction::at(line[0]), ends));
                 }

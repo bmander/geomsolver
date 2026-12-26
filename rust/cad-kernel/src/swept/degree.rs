@@ -83,6 +83,9 @@ mod solve;
 #[path = "degree/steady.rs"]
 mod steady;
 pub use steady::steady;
+#[path = "degree/twisted.rs"]
+mod twisted;
+pub use twisted::twisted;
 #[path = "degree/theta.rs"]
 mod theta;
 #[path = "degree/tracing.rs"]
@@ -130,6 +133,8 @@ pub struct Envelope<'a> {
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     /// The source meshed, for what only has to be deep inside it.
     meshed: std::sync::OnceLock<Option<super::member::Solid>>,
+    /// Where the motion leaves a face at rest all the time.
+    still: std::sync::OnceLock<Vec<network::Still>>,
     has_poles: bool,
     source_uncertainty: f64,
     tol: f64,
@@ -225,6 +230,7 @@ impl<'a> Envelope<'a> {
             retries: Default::default(),
             theta_source: Default::default(),
             meshed: Default::default(),
+            still: Default::default(),
             has_poles: tool
                 .edge_ids()
                 .any(|id| matches!(tool.edge(id).curve, EdgeCurve::Degenerate)),

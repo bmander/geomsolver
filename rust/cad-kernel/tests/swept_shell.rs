@@ -477,3 +477,44 @@ fn a_rim_of_an_end_pose_is_parted_at_a_pinch() {
 fn a_circle_that_was_not_found_is_looked_for_from_the_cut() {
     holds(20018);
 }
+
+/// A tool that turns about an axis through two of its faces sweeps a cone from
+/// where the axis comes out of each, a corner of three trims that is one point
+/// for all the time.
+#[test]
+fn the_trims_that_end_where_a_part_turn_leaves_a_point_still_are_joined() {
+    holds(20081);
+}
+
+/// The crossing of the two end poses comes to such a corner with a scrap of
+/// itself between.
+#[test]
+fn a_scrap_of_a_trim_beside_a_still_point_is_not_its_end() {
+    holds(20062);
+}
+
+/// Out and back about one axis is once out.
+#[test]
+fn a_motion_that_goes_back_the_way_it_came_is_swept_once() {
+    holds(20060);
+}
+
+/// Once round, no trim comes to the tip of the cone at all.
+#[test]
+fn the_cut_of_a_whole_turn_ends_where_a_point_stands_still() {
+    holds(20012);
+}
+
+/// The sheet about such a tip is parted at instants between those its trims
+/// come to it at. An edge stood 0.1 mm off its faces.
+#[test]
+fn a_sheet_is_parted_at_the_tip_of_a_cone_at_the_instant_asked_for() {
+    holds(20016);
+}
+
+/// An edge that turns about a fixed point crosses its own sheet, the same
+/// point of it at two instants, from where it meets the axis of an instant.
+#[test]
+fn a_crossing_starts_where_an_edge_meets_the_axis_of_an_instant() {
+    holds(20051);
+}

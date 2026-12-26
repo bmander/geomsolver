@@ -6337,3 +6337,51 @@ A crossing that turns back within a step is walked round to the loose end it com
 (`degree/hairpin.rs`). A trim is closed on its own start only from a station within a chord of it: a
 solve can find the start from any distance, and a contact may go round its edge at another time.
 A loose trim every station of which lies on one that is sewn is a second copy of it, and is dropped.
+
+### A motion that is one twist at any pace is swept as the even twist over what it covers
+
+**Gate:** in the kernel's suite `swept_shell::a_motion_that_goes_back_the_way_it_came_is_swept_once`,
+and in its library `swept::degree::twisted::tests`.
+
+A tool carried by `exp(f(t) S)` is at the same poses, whatever the pace `f`, as one carried evenly by
+the twist `S` from the least of `f` to the greatest, and sweeps the same. A motion that turns back
+goes over every pose twice, and each of its trims would be under itself. So `swept::shell::sweep`
+reads the body's twist all along the motion (`degree/twisted.rs`), and where it is one twist but for
+its pace, turn, slide or screw alike, takes the even one. A turn of a whole circle or more is once
+round, and closed. Every station's pose is held to the even twist's to 1e-10 of the tool's size: a
+motion that is only nearly one twist is left as it is.
+
+### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
+
+**Gate:** in the kernel's suite
+`swept_shell::the_trims_that_end_where_a_part_turn_leaves_a_point_still_are_joined`,
+`swept_shell::a_scrap_of_a_trim_beside_a_still_point_is_not_its_end`,
+`swept_shell::the_cut_of_a_whole_turn_ends_where_a_point_stands_still` and
+`swept_shell::a_sheet_is_parted_at_the_tip_of_a_cone_at_the_instant_asked_for`.
+
+A point of a face on the axis of a turn is where it is at every instant. In the face's arguments it
+is a stretch of all the times at one place, in space one point. No solve for the instants of a corner
+comes to it, so these points are found from the axis (`degree/still.rs`). The boundary has the nappe
+of the cone on the outer side of the face.
+
+* **Part of the way round** three trims end there: the contacts at the first and the last pose, and
+  the crossing of the face at the one with the face at the other. Each is walked to the point by
+  halves. Where two pieces of one trim end near it, the one that comes from further is the trim.
+* **Once round** no trim comes there. The contact at the cut (`degree/cut.rs`) ends at the point, or
+  starts from it if no trim is met at either end. A point that another part of the tool covers is no
+  end of anything.
+* **A sheet parted at a level of time** (`shell/piece.rs`) is cut from the point at that time, though
+  no trim has a station there then. A part with such a point in its ring is seen from outside, and
+  never drawn over its arguments, where one point would be a side.
+
+### An edge's crossing with itself can start where the edge does not move
+
+**Gate:** in the kernel's suite
+`swept_shell::a_crossing_starts_where_an_edge_meets_the_axis_of_an_instant`.
+
+The two visits of an edge that crosses its own sheet come together where the edge moves along
+itself. About a fixed point two visits at one place are the same point of the edge, and they come
+together where it does not move at all: on the axis of that instant. `pinch` solves the one equation
+for both, that the edge's tangent and its velocity have no cross product. It is held to the speeds the
+velocity is a sum of, as the velocity itself is nought there, and the two visits are told apart by
+their times and not by their places on the edge, which are equal.
