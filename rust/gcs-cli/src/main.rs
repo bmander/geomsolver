@@ -79,8 +79,8 @@ diagnosed, and the report says where it stands.
     --lint              also say where the document's own text drifts from the language's style
                         (W201-W206: a pun, a bare component statement, an asserting component, a
                         deep path, a presentation flag, a group threaded unread), and (W207) a
-                        part whose root its seeds choose, read at the solved pose; advisory, so
-                        never a failure
+                        part, or a figure at the document's root, whose root its seeds choose,
+                        read at the solved pose; advisory, so never a failure
     --allow-unsolved    a document that does not solve is not a failure
     --compile PATH      also write an editable compiled .svo before solving
     --compiled PATH     try a trusted .svo or .svs, falling back to source on a miss
@@ -1241,6 +1241,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             for v in &d.solid_claims {
                 println!("  {}", gcs_core::report::solid_claim_text(v));
             }
+            if let Some(line) = gcs_core::report::certified_solids_text(&d.solid_claims) {
+                println!("  {line}");
+            }
             // each curve said to lie on a face (#1394): a claim answered, a statement said where
             // it does not hold
             for v in d.on_faces.iter().filter(|v| v.on.claim || v.holds() != Some(true)) {
@@ -1254,7 +1257,7 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("  {}", gcs_core::report::meshing_text(&sk, i));
             }
             // each body traced in space, and whether it is regular over its domain (#326)
-            let owned = sk.carried_owned();
+            let owned = sk.undrawn();
             for i in (0..sk.traced.len()).filter(|&i| {
                 !owned.contains(&gcs_core::model::EntRef::new(gcs_core::model::EntKind::Traced, i))
             }) {
