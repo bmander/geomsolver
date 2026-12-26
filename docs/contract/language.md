@@ -735,6 +735,15 @@ drawing one could state it from outside.  Not in `DRIFT`, which reads text alone
 (`diagnose::rank_and_null`), so the instance that seats two hundred others is two hundred small
 blocks and `--lint` grows with the drawing, not with the cube of its largest definition
 (`a_definition_seating_many_is_ranked_part_by_part`).
+**A drawing at the document's root is asked it too** (#1596, `boundary::loose`): what is drawn
+outside every part, read as a part is, its own unknowns against its rows and what the parts made
+held, **one solve component at a time**, so a large document is many small searches and not one.  It
+is named at the first thing another pose moves, a repeated statement's once.  A pose is counted only
+where the choices stated admit it, no line in it has shrunk to a point, and, where the component
+reads what a part made, the whole document solved from it holds there.  Not searched, and not said
+to be: rows linear in their unknowns (one root), more than `SEARCHED` unknowns, and a row that is a
+solve at every reading (`Constraint::solves`: an integral over a body, a driven deflection, a free
+curve, a marched front), whose dozen probes took minutes.
 **The diagnosis is read through the parts** (#461 D1–D3, the diagnostic half of #455, from the flat
 solve): `parts::read` takes the solved sketch and its `Diagnosis`, and `solventc` prints
 `parts::text` after the diagnosis's own lines (and `--json` writes `"parts"` where the document
@@ -876,7 +885,14 @@ before the drawing is solved, its place as well as its turn, and a part seated i
 at a time** (#61, `views::solve_apart`), a part what the free numbers tie together, and what is left
 free is read of each alone: in one search a part whose statements disagree at the seeds stalled the
 rest, or sent another plane to its second answer
-(`a_plane_its_seeds_contradict_moves_no_other`).
+(`a_plane_its_seeds_contradict_moves_no_other`). An axis nothing seeds, stated to run as another
+does, starts that way and not by its place among the axes (`entities::stated_directions`,
+`an_axis_starts_the_way_it_is_stated_to_run`); a plane's axes are solved with a normal that is
+stated (`a_plane_whose_normal_is_stated_starts_square_to_it`); a plane on an axis is placed with
+what says where the axis runs, though its direction is placed before it
+(`a_plane_on_an_axis_starts_on_the_axis_as_stated`); and each round starts what is not placed yet
+from its seed, not from where the round before stopped, so what nothing places keeps its seed
+(benchy, in any order).
 A statement between two planes not placed
 yet, one of which the drawing places (a loft's end, its origin on a point the solve finds), waits
 until that one is placed, and where nothing places it both keep their seeds: solved there, each
@@ -937,8 +953,16 @@ written against its file's numbers by name (`flatten::file_number_names`, `fault
 `a_traced_body_reads_the_constants_of_its_file`, `a_traced_body_reads_no_unknown_of_its_file`,
 `a_definition_reads_no_unknown_no_instance_number_and_no_preview_value`) and `tests/modules.rs`
 (`a_definition_reads_the_constants_of_the_modules_its_file_uses`,
-`a_definition_reads_no_number_of_its_caller`). A component scope holds only its formals and
-declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
+`a_definition_reads_no_number_of_its_caller`). **What a body says does not turn on what its caller
+calls things** (#1580). The rows of a face's set, which no file wrote, stand beside none of the
+document's names (`Scope::edges`), so the `n` they are stated along is the word; a direction a use
+gives a relation word (`dir: right`) is the use's, whatever the word's body calls `right`; and a
+unit after a number's digits is no name to put a text for (`values::SUBSTITUTED`), so a number
+called `deg` leaves `360deg` alone. **A question asked of a bare name is asked in the flattener,
+where the scope is**: after it, the document's names are the only bare ones. The gate is
+`tests/callers_names.rs`, whose law declares every name the library writes as each kind of thing a
+document can (`no_name_of_a_library_body_is_its_callers`). A component scope holds only its formals
+and declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
 geometry aliases; `dims: group` is a required formal. Groups nest, by name or in place
 (`{bar: {at: o}}`, `InstVal::Group`, flattened to dotted members by `members_of`, each nested
 group registered so `Bar(design.bar)` binds); an instance may pass as a layout group. A **`set`
@@ -1251,7 +1275,8 @@ before ports 0.9 s to 0.4 s.
   (`std`: `std.StandardDatums`, `std.FrameDatums`, `std.Turned`), in the Makefile's `RUST_SRC`,
   and **the rest of it is modules under `std`** ([0.195]), `rust/lib/std/*.sv`, each linked by its
   own `use` and nothing more: `std.place` (the placement words), `std.shapes`, `std.sets`,
-  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids` and ([0.283]) `std.gears`.  No name
+  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids`,
+  ([0.283]) `std.gears` and ([0.355]) `std.curves`.  No name
   is defined in two of them, and `library::home(under, name)` says which module under a path
   defines a name, by what a `use` may import (`program::defines`), over the library linked once
   and kept — read only to word a refusal: `std.Sphere` (`resolve_named`), `use std (horizontal)`
@@ -1539,11 +1564,6 @@ document joins by being there.
   open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
   drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
   follows their order, and with it where along the motion the search stops.
-  *An open defect* (`PLACED_UNSETTLED`): where benchy's house, name plate and hawse pipes start still
-  follows the order of its statements, by up to 61 mm over 24 orders.  The axes a `raised` mints are
-  seeded by their place in the drawing, and a frame whose normal is stated is placed without the rows
-  that hold its axes to it, so it tilts to what they were seeded at.  Only its starts are not
-  compared: the 24 orders, each solved from its own start, come to one drawing.
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path

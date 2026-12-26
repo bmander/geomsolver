@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An edge whose ball touches past the end of a seam the edge crosses (a wall
+  and its corner's round, cut flat just short of the round of their rim) is
+  rounded, the ball rolled along the whole smooth edge on the faces it
+  touches: it was refused as larger than the wall can hold.
+
+## [0.44.0] - 2026-12-26
+
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
@@ -43,6 +50,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool swept in its own plane cuts the same region wherever it stands: a
   gear with slight undercut, 40 mm from the world's origin, was refused as
   folding back on itself, where at the origin it was built.
+- `swept::shell::sweep` (hidden) builds a general solid's tumble whichever
+  way the last digits of its source fall: a library's sine was enough to
+  leave trims open, or a trim of no length standing as a face. A search
+  that starts a rounding past the end of its range starts on the end, one
+  at the rounding of what it reads is done, and a sheet that creases on
+  the edge of its face is swept as the face has it.
 - Exact faces tangent beside an edge that lies off one of them by the
   tolerance are ordered round it by where they stand: a ball-end mill's
   pass crossing the last one beside a joint of its moves was refused.
@@ -109,10 +122,6 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   should close a face's boundary with, is refused: half a ball was read as
   the whole ball so, a frustum as its whole cone and a torus as a solid of
   no volume.
-- An edge whose ball touches past the end of a seam the edge crosses (a wall
-  and its corner's round, cut flat just short of the round of their rim) is
-  rounded, the ball rolled along the whole smooth edge on the faces it
-  touches: it was refused as larger than the wall can hold.
 
 ## [0.43.0] - 2026-12-25
 
