@@ -41,12 +41,13 @@
 use crate::envelope::held::{cross, dot, unit};
 use crate::envelope::{held, screw};
 use crate::kernels::{Dual, Kernel, KernelFn, Num, KERNELS};
+use crate::fmath::Det;
 use crate::taylor::{self, Jet};
 
 /// Bounds on what a document may ask for: a document is untrusted input, and the encoding is
 /// range-checked as it is read.
-pub const MAX_Q: usize = 48;
-pub const MAX_ROWS: usize = 64;
+pub const MAX_Q: usize = 96;
+pub const MAX_ROWS: usize = 96;
 pub const MAX_W: usize = 16;
 /// A traced body runs over one formal (a curve) or two (a surface).
 pub const MAX_FORMALS: usize = 2;
@@ -86,6 +87,10 @@ pub enum RowKind {
     /// `[X, t, s, θ…]` (`s` held at none), its constants the curve's (`consts_of`).  Cauchy data
     /// alone, as `Curve` is.
     Traced,
+    /// A line along a spline's tangent at a place, both drawn in one plane (#1576): `C′(u) × (B −
+    /// A)/‖B − A‖`, its columns `[u, P₀ … Pₙ₋₁, A, B]`, two coordinates a point, its constants the
+    /// knot vector and the weights, all one (`spline_rate_shape`).
+    SplineRate,
 }
 
 impl RowKind {
@@ -109,6 +114,8 @@ impl RowKind {
             RowKind::Curve => Kernel { name: "point_on_drawn", n_res: 3, n_par, n_const,
                 degree: 1, res: curve_res, jac: curve_jac, const_jac: None, form: None },
             RowKind::Traced => kernel(Contact::Point, n_par, n_const),
+            RowKind::SplineRate => Kernel { name: "spline_tangent", n_res: 1, n_par, n_const,
+                degree: 1, res: spline_rate_res, jac: spline_rate_jac, const_jac: None, form: None },
         }
     }
 
@@ -121,6 +128,7 @@ impl RowKind {
             RowKind::Kernel(id) => taylor::residual(id, v, k, r, jrow),
             RowKind::Carried => screw::rows(screw::Reading::Carried, v, k, r).is_some(),
             RowKind::Spline => spline_jets(v, k, r).is_some(),
+            RowKind::SplineRate => spline_rate_jets(v, k, r).is_some(),
             RowKind::Number => number_jets(v, k, r).is_some(),
             RowKind::Curve | RowKind::Traced => {
                 first_order(&self.at_widths(v.len(), k.len()), v, k, r)
@@ -139,13 +147,13 @@ impl RowKind {
         match self {
             RowKind::Kernel(k) => Some(k),
             RowKind::Carried | RowKind::Spline | RowKind::Number | RowKind::Curve
-            | RowKind::Traced => None,
+            | RowKind::Traced | RowKind::SplineRate => None,
         }
     }
 
     /// How it is written in the encoding: a kernel's id, `-1` a carried point, `-2` a point on a
     /// spline, `-3` a placed number, `-4` a point on a curve drawn in a plane, `-5` on a curve
-    /// traced in space.
+    /// traced in space, `-6` a line along a spline's tangent.
     pub(crate) fn code(self) -> f64 {
         match self {
             RowKind::Kernel(k) => k as f64,
@@ -154,6 +162,7 @@ impl RowKind {
             RowKind::Number => -3.0,
             RowKind::Curve => -4.0,
             RowKind::Traced => -5.0,
+            RowKind::SplineRate => -6.0,
         }
     }
 }
@@ -176,7 +185,7 @@ impl Row {
             RowKind::Kernel(k) => KERNELS.get(k).map_or(0, |kn| kn.n_res),
             RowKind::Spline => spline_dim(self.cols.len(), self.consts.len()),
             RowKind::Carried | RowKind::Curve | RowKind::Traced => 3,
-            RowKind::Number => 1,
+            RowKind::Number | RowKind::SplineRate => 1,
         }
     }
 }
@@ -274,6 +283,86 @@ fn spline_jets(v: &[Jet], k: &[f64], r: &mut [Jet]) -> Option<()> {
         }
         *out = acc;
     }
+    Some(())
+}
+
+/// A spline tangent's control points' count, or `None` where its columns and constants describe
+/// none.  Its weights are one: the basis is read to its third derivative, which is the whole of a
+/// polynomial span's and not of a rational one's.
+pub(crate) fn spline_rate_shape(n_par: usize, n_const: usize, k: &[f64]) -> Option<usize> {
+    let (n, d) = spline_shape(n_par.checked_sub(2)?, n_const, k)?;
+    (d == 2 && k[n + crate::curve::DEGREE + 1..].iter().all(|&w| w == 1.0)).then_some(n)
+}
+
+fn spline_rate_res(n: usize, v: &[f64], k: &[f64], r: &mut [f64]) {
+    let (n_par, n_const) = crate::kernels::curve_widths(n, v, k);
+    for i in 0..n {
+        let (v, k) = (&v[i * n_par..(i + 1) * n_par], &k[i * n_const..(i + 1) * n_const]);
+        r[i] = spline_rate(v, k, None).unwrap_or(f64::NAN);
+    }
+}
+
+fn spline_rate_jac(n: usize, v: &[f64], k: &[f64], j: &mut [f64]) {
+    let (n_par, n_const) = crate::kernels::curve_widths(n, v, k);
+    for i in 0..n {
+        let (v, k) = (&v[i * n_par..(i + 1) * n_par], &k[i * n_const..(i + 1) * n_const]);
+        let j = &mut j[n_par * i..n_par * (i + 1)];
+        j.fill(0.0);
+        if spline_rate(v, k, Some(&mut *j)).is_none() {
+            j.fill(f64::NAN);
+        }
+    }
+}
+
+/// The rate across the line, and its gradient into `j` where asked (zero as it is given).
+fn spline_rate(v: &[f64], k: &[f64], j: Option<&mut [f64]>) -> Option<f64> {
+    let m = spline_rate_shape(v.len(), k.len(), k)?;
+    let (first, rb) = spline_basis(m, k, v[0]);
+    // the curve's derivative of an order in its parameter there
+    let rate = |order: usize| -> [f64; 2] {
+        std::array::from_fn(|t| rb.iter().enumerate()
+            .map(|(a, w)| w[order] * v[1 + 2 * (first + a) + t]).sum())
+    };
+    let ends = 1 + 2 * m;
+    let l = [v[ends + 2] - v[ends], v[ends + 3] - v[ends + 1]];
+    let len = l[0].dhypot(l[1]);
+    let d = rate(1);
+    let r = (d[0] * l[1] - d[1] * l[0]) / len;
+    if let Some(j) = j {
+        let dd = rate(2);
+        j[0] = (dd[0] * l[1] - dd[1] * l[0]) / len;
+        for (a, w) in rb.iter().enumerate() {
+            let at = 1 + 2 * (first + a);
+            j[at] = w[1] * l[1] / len;
+            j[at + 1] = -w[1] * l[0] / len;
+        }
+        let by = [-d[1] / len - r * l[0] / (len * len), d[0] / len - r * l[1] / (len * len)];
+        for t in 0..2 {
+            j[ends + t] = -by[t];
+            j[ends + 2 + t] = by[t];
+        }
+    }
+    Some(r)
+}
+
+/// The same over jets: the derivative of the basis `spline_jets` reads, exact to the second order
+/// of a polynomial span, which is all the orders it has.
+fn spline_rate_jets(v: &[Jet], k: &[f64], r: &mut [Jet]) -> Option<()> {
+    let m = spline_rate_shape(v.len(), k.len(), k)?;
+    let u0 = v[0].0[0];
+    let (first, rb) = spline_basis(m, k, u0);
+    let du = v[0] - Jet::constant(u0);
+    let mut d = [Jet::constant(0.0); 2];
+    for (a, w) in rb.iter().enumerate() {
+        let basis = (Jet::constant(w[3] / 2.0) * du + Jet::constant(w[2])) * du
+            + Jet::constant(w[1]);
+        for (t, d) in d.iter_mut().enumerate() {
+            *d = *d + basis * v[1 + 2 * (first + a) + t];
+        }
+    }
+    let ends = 1 + 2 * m;
+    let l = [v[ends + 2] - v[ends], v[ends + 3] - v[ends + 1]];
+    r[0] = (d[0] * l[1] - d[1] * l[0]) / (l[0] * l[0] + l[1] * l[1]).sqrt();
     Some(())
 }
 
@@ -376,6 +465,13 @@ fn first_order(kn: &Kernel, v: &[Jet], k: &[f64], out: &mut [Jet]) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Body {
     pub flat: Vec<f64>,
+}
+
+impl Body {
+    /// Whether it is a surface marched out from its start, a line of samples at a time (`lines`).
+    pub fn marched(&self) -> bool {
+        self.flat.first() != Some(&HUNG) && self.flat.get(PIECES_AT).is_some_and(|n| *n != 0.0)
+    }
 }
 
 const HEADER: usize = 17;
@@ -653,6 +749,7 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
             -3.0 => RowKind::Number,
             -4.0 => RowKind::Curve,
             -5.0 => RowKind::Traced,
+            -6.0 => RowKind::SplineRate,
             _ => RowKind::Kernel(g(at)?),
         };
         let (n_cols, n_consts) = (g(at + 1)?, g(at + 2)?);
@@ -676,8 +773,11 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
                 }
             }
             RowKind::Spline => {
-                // over points in space, where the body is traced
-                spline_shape(n_cols, n_consts, consts).filter(|&(_, d)| d == 3)?;
+                // over points in space, or in a view the drawing's own rows are read in (#1576)
+                spline_shape(n_cols, n_consts, consts)?;
+            }
+            RowKind::SplineRate => {
+                spline_rate_shape(n_cols, n_consts, consts)?;
             }
             RowKind::Number => {
                 if !number_shape(n_cols, consts) {
@@ -861,7 +961,7 @@ impl View<'_> {
     /// the rest of the outer variables as asked) in steps, each from the last.
     fn solve(&self, outer: &[f64], home: &[f64]) -> Option<Solved> {
         if let Some(pose) = self.pose {
-            return self.carried(outer, home[0], pose);
+            return self.carried(outer, &home[..self.nf], pose);
         }
         if let Some(s) = self.seeded(outer).and_then(|q| self.newton(outer, &q)) {
             return Some(s);
@@ -880,25 +980,31 @@ impl View<'_> {
         Some(s)
     }
 
-    /// A posed body over one formal at `outer`, carried there from `pose` at `home`: a step along
+    /// A posed body at `outer`, carried there from `pose` at `home`: a step along
     /// the tangent and corrected, taken where the correction is one of the same branch's
     /// (`newton::continues`) and halved where it is not.  `None` where the branch does not reach.
-    fn carried(&self, outer: &[f64], home: f64, pose: &[f64]) -> Option<Solved> {
-        let (q0, to) = (self.n_outer, outer[0]);
+    fn carried(&self, outer: &[f64], home: &[f64], pose: &[f64]) -> Option<Solved> {
+        let q0 = self.n_outer;
         let mut at = outer.to_vec();
-        at[0] = home;
+        at[..self.nf].copy_from_slice(home);
         let mut s = self.newton(&at, pose)?;
-        let mut u_dir = vec![0.0; q0];
-        u_dir[0] = 1.0;
+        // straight from the home to the place: over one formal along it, over two across both
+        let mut whole_way = vec![0.0; q0];
+        for (d, (to, from)) in whole_way.iter_mut().zip(outer.iter().zip(home)) {
+            *d = to - from;
+        }
         let whole = 1.0 / MARCH as f64;
         let (mut done, mut step) = (0.0, whole);
-        while done < 1.0 && to != home {
+        while done < 1.0 && outer[..self.nf] != *home {
             let next = if done + step > 1.0 - 1e-9 { 1.0 } else { done + step };
-            let du = (next - done) * (to - home);
-            let ahead: Vec<f64> = self.path(&s, &u_dir, 1)?.iter().map(|j| j.0[1] * du).collect();
+            let far = next - done;
+            let ahead: Vec<f64> =
+                self.path(&s, &whole_way, 1)?.iter().map(|j| j.0[1] * far).collect();
             let guess: Vec<f64> =
                 s.z[q0..q0 + self.n_q].iter().zip(&ahead).map(|(q, d)| q + d).collect();
-            at[0] = if next == 1.0 { to } else { home + next * (to - home) };
+            for a in 0..self.nf {
+                at[a] = if next == 1.0 { outer[a] } else { home[a] + next * whole_way[a] };
+            }
             let length = |d: &mut dyn Iterator<Item = f64>| d.map(|x| x * x).sum::<f64>().sqrt();
             let scale = guess.iter().fold(1.0f64, |a, x| a.max(x.abs()));
             let found = self.newton(&at, &guess).filter(|r| {
@@ -1053,7 +1159,7 @@ const CARRIED: usize = 8;
 thread_local! {
     /// The last places posed bodies were carried to, each against all it read: its encoding (the
     /// pose in it), its outer variables and its home.
-    static LAST: std::cell::RefCell<std::collections::VecDeque<([Vec<f64>; 2], f64, Option<Solved>)>> =
+    static LAST: std::cell::RefCell<std::collections::VecDeque<([Vec<f64>; 3], Option<Solved>)>> =
         const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
 
@@ -1062,7 +1168,7 @@ thread_local! {
 /// keyed by, so what is remembered is what it would come to.
 fn carried_once(v: &View, flat: &[f64], outer: &[f64], home: &[f64]) -> Option<Solved> {
     let was = LAST.with(|c| c.borrow().iter()
-        .find(|([f, o], h, _)| *h == home[0] && o == outer && f == flat).map(|e| e.2.clone()));
+        .find(|([f, o, h], _)| h == home && o == outer && f == flat).map(|e| e.1.clone()));
     if let Some(s) = was {
         return s;
     }
@@ -1070,7 +1176,7 @@ fn carried_once(v: &View, flat: &[f64], outer: &[f64], home: &[f64]) -> Option<S
     LAST.with(|c| {
         let mut c = c.borrow_mut();
         c.truncate(CARRIED - 1);
-        c.push_front(([flat.to_vec(), outer.to_vec()], home[0], s.clone()));
+        c.push_front(([flat.to_vec(), outer.to_vec(), home.to_vec()], s.clone()));
     });
     s
 }
@@ -1544,9 +1650,11 @@ fn nearest_of(k: &[f64], theta: &[f64], p: [f64; 3], domain: [[f64; 2]; 2]) -> O
         let [a, b] = domain[i];
         (0..=n).map(|j| a + (b - a) * j as f64 / n as f64).collect()
     };
+    // (a posed surface is carried to every place from its home, so its grid is the coarser)
+    let (n, m) = if nf == 2 && view(flat)?.pose.is_some() { (8, 8) } else { (24, 12) };
     let mut best: Option<([f64; 2], f64)> = None;
-    for &u in &grid(0, 24) {
-        for &s in &grid(1, 12) {
+    for &u in &grid(0, n) {
+        for &s in &grid(1, m) {
             let Some(r) = at(k, theta, [u, s], Need::Point) else { continue };
             let d = crate::space::distance(r.position, p);
             if best.is_none_or(|(_, b)| d < b) {
@@ -1678,7 +1786,7 @@ pub fn theta(sk: &Sketch, t: &TracedE) -> Vec<f64> {
 /// anchored where the drawing stands: the instant its parameter is held at, and its pose there.
 pub fn consts_of(sk: &Sketch, t: &TracedE) -> Vec<f64> {
     let Some(curve) = t.followed() else { return consts(&t.values, t.home, &t.body) };
-    let mut k = consts(&t.values, [sk.curve_home(curve), 0.0], &t.body);
+    let mut k = consts(&t.values, sk.followed_home(curve), &t.body);
     let at = k.len() - t.pose.len();
     for (x, &p) in k[at..].iter_mut().zip(&t.pose) {
         *x = sk.params[p as usize].value;

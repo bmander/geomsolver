@@ -435,7 +435,8 @@ impl System {
             }
         }
         if opts.document() && !res.success {
-            res = self.at_own_sizes(sk, opts, res);
+            let began = sk.extent();
+            res = self.at_own_sizes(sk, opts, res, began);
         }
         // a filled body's driving row solved coarse first is meshed finer where it holds, and
         // solved on from there, to a reading's own size (#567)
@@ -632,7 +633,9 @@ impl System {
     /// drawing reads — one that ends nearer to holding is kept as well.  Whether it was kept.
     /// One the extent's measure stopped is solved on at its rows' own sizes first
     /// (`at_own_sizes`), as the first solve is: a point set 2 mm off another in a drawing ten
-    /// metres long, started apart from it (`parted`), stops at once by the extent's measure.
+    /// metres long, started apart from it (`parted`), stops at once by the extent's measure.  How
+    /// wide that may end is measured from the recovery's start: from where the solve stopped, one
+    /// running off is let run as far again at each, until what it misses by is small beside it.
     fn recompiled(
         &mut self,
         sk: &mut Sketch,
@@ -645,11 +648,12 @@ impl System {
         if let Some(from) = &again.from {
             sk.set_x(from);
         }
+        let began = sk.extent();
         let solved = self.solve_unsteered(sk, opts);
         let mut solved = unless_collapsed(sk, solved);
         // stopped by the extent's measure, as a first solve is: put back, it would be lost
         if !solved.settled() {
-            solved = self.at_own_sizes(sk, opts, solved);
+            solved = self.at_own_sizes(sk, opts, solved, began);
         }
         // a reading is nearer than none
         let closer = solved.max_residual < res.max_residual
@@ -675,20 +679,21 @@ impl System {
     /// its contacts on a 20 mm circle a micrometre off, or on its residual at once, `1e-14` of
     /// a squared extent.  It is solved on from where it stands with every row over its own size
     /// for the iteration as well (`System::scale_rows`), and kept where that settles nearer to
-    /// holding than it was, no more than `RESIZE` times as wide as it began: a solve that runs a
-    /// point off to infinity reads as holding there at any measure — two parallel tangents meet
+    /// holding than it was, no more than `RESIZE` times as wide as `began`, its
+    /// extent there or at a recovery's start (`recompiled`): a solve that runs a point off to infinity reads as holding there at any measure — two parallel tangents meet
     /// within 1e-14 of a 20 mm circle some 1e16 out.  Its rows are put back over the extent
     /// either way, which a rank is judged at.  A solve the extent's measure calls failed too,
     /// and every solve that succeeds, never sees it; one that ends collapsed is not kept
     /// (`unless_collapsed`).
-    fn at_own_sizes(&mut self, sk: &mut Sketch, opts: SolveOpts, res: SolveResult) -> SolveResult {
+    fn at_own_sizes(&mut self, sk: &mut Sketch, opts: SolveOpts, res: SolveResult, began: f64)
+                    -> SolveResult {
         let z = self.z0(sk);
         let r = self.residuals(&z);
         let rows = self.hard_rows();
         if !rows.iter().all(|&i| r[i].abs() < opts.acceptance_tol) {
             return res;
         }
-        let (x, wide, compiled) = (sk.get_x(), RESIZE * sk.extent(), self.compiled_size.clone());
+        let (x, wide, compiled) = (sk.get_x(), RESIZE * began, self.compiled_size.clone());
         // its rows' sizes where it stopped, which is where it is solved on from
         self.take_sizes();
         let own = rows.iter().map(|&i| self.judged(i, r[i])).fold(0.0, f64::max);

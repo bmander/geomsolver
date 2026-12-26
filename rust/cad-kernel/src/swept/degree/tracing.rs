@@ -85,12 +85,14 @@ pub fn trims(tool: &Brep, path: &Trajectory, intervals: usize, allowance: f64) -
 
 // The cap coordinates are shared even if the returning face has a
 // different inverse time. Keep separate periodic lifts and real visits.
+// Both were solved for at one point, each to a tolerance in space, so they
+// agree to that and not to a rounding.
 pub fn same_lift(a: Hit, b: Hit) -> bool {
     a.generator == b.generator
         && a.args
             .into_iter()
             .zip(b.args)
-            .all(|(x, y)| (x - y).abs() <= 4096. * f64::EPSILON * x.abs().max(y.abs()).max(1.))
+            .all(|(x, y)| (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1.))
         && dot(a.normal, b.normal) > 1. - 1e-12
 }
 

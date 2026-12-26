@@ -358,6 +358,8 @@ const QUANTITIES: &[(&str, Dim, Option<&str>)] = &[
     // read in the document's own unit, as a length is
     ("Area", Dim::of(2, 0, 0, 0, 0), None),
     ("Volume", Dim::of(3, 0, 0, 0, 0), None),
+    // one over a length, how much a curve turns along it
+    ("Curvature", Dim::of(-1, 0, 0, 0, 0), None),
 ];
 
 impl Quantity {
