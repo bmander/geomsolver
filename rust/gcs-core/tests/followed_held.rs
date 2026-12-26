@@ -234,3 +234,54 @@ fn a_place_pinned_at_the_parameter_runs_with_it() {
         assert!(f.singular.is_none() && f.over.to == 1.0);
     }
 }
+
+/// **A relation held to a trace holds on the assembly drawn** (#1636).  Peaucellier's cell with its
+/// kite's side named by an orientation, which with 90 mm arms names the *folded* cell at 60°: the
+/// pin is past the kite's flat place already.  The pen is then drawn on the crank pin and traces the
+/// pin's circle, so that is where the two points held on the trace come to, and the straight line
+/// is refuted.  They came to the open cell's line, which the hints lead to and nothing drawn traces;
+/// and with the trace read from the drawing alone, to a line the solve called *solved* and the
+/// diagnosis did not, the drawing having folded after the trace was read.
+#[test]
+fn a_trace_is_held_to_on_the_assembly_drawn() {
+    let src = include_str!("../../examples/peaucellier.sv");
+    let open = "  across := line(c, d)               // and pen where it is a rhombus\n  \
+                spine := line(b, pen)\n  mid midpoint across\n  mid midpoint spine\n";
+    assert!(src.contains(open));
+    let src = src.replace(open, "  pen distance(side) c\n  pen distance(side) d\n  ccw(c, d, pen)\n")
+        .replace("  mid := point hint((65.2, 50.0))\n", "")
+        .replace("arm := 100", "arm := 90");
+    let mut e = solved(&src);
+    let at = |e: &Elaborated, n: &str| e.sketch.point_xy(e.map.ent_named(n).unwrap().i());
+    let (b, pen) = (at(&e, "cell.b"), at(&e, "cell.pen"));
+    assert!((pen.0 - b.0).hypot(pen.1 - b.1) < 1e-6, "folded: {pen:?} on {b:?}");
+    for (g, t) in [("g1", 65f64), ("g2", 110.0)] {
+        let (s, c) = t.to_radians().sin_cos();
+        let (x, y) = at(&e, g);
+        assert!((x - 40.0 * (1.0 + c)).hypot(y - 40.0 * s) < 1e-6, "{g} at ({x}, {y})");
+    }
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    assert!(d.violated.is_empty(), "solved, and every row holds: {:?}", d.violated);
+    assert_eq!((d.claims_violated.len(), d.claims_theorem.len()), (1, 0), "the rail leans");
+}
+
+/// **What is held to a trace stands still while its parameter runs** (#1636): the trace is one curve
+/// from whichever instant it is read, so the point held on it and the rod that solves through it are
+/// set aside at every station of the march, to the bit, and the linkage is not marched anew for them.
+#[test]
+fn what_a_trace_holds_is_set_aside_as_its_parameter_runs() {
+    let e = solved(&passing());
+    let sk = &e.sketch;
+    let f = followed(sk, "t");
+    let f = f.as_ref().as_ref().unwrap_or_else(|m| panic!("{m}"));
+    assert!(f.singular.is_none() && f.stations.len() > 20);
+    let q = sk.point_params(e.map.ent_named("q").unwrap().i());
+    let own = sk.constraints.iter().filter(|c| c.kind == gcs_core::constraints::CKind::PointOnCurve)
+        .flat_map(|c| c.params(sk));
+    for p in own.chain(q).chain([sk.free_vars["k"]]) {
+        for s in &f.stations {
+            assert_eq!(s.x[p as usize].to_bits(), sk.params[p as usize].value.to_bits(),
+                       "`{}` at {}", sk.params[p as usize].name, s.at);
+        }
+    }
+}

@@ -385,13 +385,16 @@ where a rule came from.
     stands, at the instant `t` is held (`Sketch::curve_home`), its pose the drawing's own, so a
     solve holding a relation to the trace solves the drawing there and the trace from there
     together; the trace at `τ` is the locus's march from the pose, remembered per contact and
-    resumed (`locus::eval_at`), and no row reads `Caches::followed`.  A march of the drawing
-    (`follow::follow`) solves the held relation at every station as a row like any other,
-    anchored at that station.  `Sketch::curve_point` of a lowered curve reads the locus too, so a
-    solve asking where the curve closes (`clamp_contacts`) marches nothing.  A trace in a body
-    without predicates tries the seeds at `τ` before the pose, and may read another assembly than
-    the one drawn there; a bound along the curve ([0.350]) reads it off the pose alone
-    (`locus::eval_beside`; `tests/ranged_bounds.rs`'s `a_traced_stance_is_kept_level`).  Its polyline is still
+    resumed (`locus::eval_at`), and no row reads `Caches::followed`. In a march of the drawing
+    (`follow::follow`) what is held to a trace over that very parameter is set aside as a point
+    carried is (`Still::carried`, #1636): the trace is one curve from whichever station it is read,
+    so only where the reading starts moves. Solved at every station it marched the linkage anew at
+    each (0.6 s for `osculating_stride.sv`, 0.04 s set aside). `tests/followed_held.rs`'s
+    `what_a_trace_holds_is_set_aside_as_its_parameter_runs`. `Sketch::curve_point` of a lowered
+    curve reads the locus too, so a solve asking where the curve closes (`clamp_contacts`) marches
+    nothing. Every reading marches from the pose, a bound's along the curve ([0.350]) from the
+    place beside it (`locus::eval_beside`; `tests/ranged_bounds.rs`'s
+    `a_traced_stance_is_kept_level`). Its polyline is still
     the march's, which agrees with it on the branch carried and ends at a singular instant.
     `follow::followed` answers no march from inside its own (`MARCHING`).
   - **Stated late** (`program::elaborate`'s `held_to_followed`): a relation naming a followed
