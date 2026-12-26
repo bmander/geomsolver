@@ -29,7 +29,7 @@ impl Envelope<'_> {
         let mut t1 = t + dt;
         for _ in 0..12 {
             let at = |u, t| {
-                if !(self.span[0]..=self.span[1]).contains(&t) {
+                if !self.during(t) {
                     return None;
                 }
                 let m = self.path.at(t).ok()?;

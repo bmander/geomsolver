@@ -71,7 +71,7 @@ impl Envelope<'_> {
         if q.distance <= tol
             || dot(q.normal, s.sides[0].normal) < 0.99
             || self.contact_theta(q)? <= 0.
-            || (q.args[2] - other.args[2]).abs() > 0.002 * (self.span[1] - self.span[0])
+            || lag(q.args[2], other.args[2]).abs() > 0.002 * (self.span[1] - self.span[0])
         {
             return None;
         }
@@ -110,7 +110,7 @@ impl Envelope<'_> {
                 let [b, a] = q.sides;
                 let m = self.pose(t)?;
                 let speed = dot(m.velocity(m.inverse().point(a.point)), a.normal);
-                let gap = t - b.args[2];
+                let gap = lag(t, b.args[2]);
                 if !(0.0..1.).contains(&(gap / (t - prev[0]))) || gap * speed <= 0. {
                     return None;
                 }
@@ -230,12 +230,12 @@ impl Envelope<'_> {
             return None;
         };
         let span = self.span[1] - self.span[0];
-        let lag = t - o.args[2];
+        let late = lag(t, o.args[2]);
         if self.contact_theta(m)? <= 0.
             || self.contact_theta(o)? <= 0.
-            || !(1e-8 * span..0.002 * span).contains(&lag.abs())
-            || !(0.0..1.).contains(&(lag / (t - g.args[2])))
-            || (t - g.args[2]).abs() > 0.002 * span
+            || !(1e-8 * span..0.002 * span).contains(&late.abs())
+            || !(0.0..1.).contains(&(late / lag(t, g.args[2])))
+            || lag(t, g.args[2]).abs() > 0.002 * span
         {
             return None;
         }

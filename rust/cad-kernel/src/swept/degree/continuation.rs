@@ -91,12 +91,12 @@ impl Envelope<'_> {
                     ..x
                 };
                 let j = self.junction(&[x, b, more], reach)?;
-                if (j.sectors[0].args[2] - j.sectors[2].args[2]).abs()
+                if lag(j.sectors[0].args[2], j.sectors[2].args[2]).abs()
                     < 1e-7 * (self.span[1] - self.span[0])
                     || [x, b].into_iter().enumerate().any(|(k, s)| {
                         let target = [j.sectors[k], j.sectors[k + 1]];
                         s.sides.iter().zip(target).any(|(p, h)| {
-                            (p.args[2] - h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
+                            lag(p.args[2], h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
                         }) || (s
                             .sides
                             .iter()
@@ -263,12 +263,12 @@ impl Envelope<'_> {
                 let q = j.sectors[(i + 1) % 3];
                 (i == 0 || kinds[i - 1] == Crossing)
                     && h.generator == q.generator
-                    && (h.args[2] - q.args[2]).abs() < 1e-9 * (self.span[1] - self.span[0])
+                    && lag(h.args[2], q.args[2]).abs() < 1e-9 * (self.span[1] - self.span[0])
             }) || norm(delta) > 8. * floor
                 || sign * dot(delta, a.tangent) < 0.98 * norm(delta) - 2. * floor
                 || a.sides.iter().zip(&j.sectors).any(|(x, y)| {
                     dot(x.normal, y.normal) < 0.95
-                        || (x.args[2] - y.args[2]).abs() > 1e-4 * (self.span[1] - self.span[0])
+                        || lag(x.args[2], y.args[2]).abs() > 1e-4 * (self.span[1] - self.span[0])
                 })
             {
                 return;
@@ -276,7 +276,7 @@ impl Envelope<'_> {
             if !choices.iter().any(|(v, k): &(Junction, _)| {
                 *k == kinds
                     && v.sectors[2].generator == h.generator
-                    && (v.sectors[2].args[2] - j.sectors[2].args[2]).abs()
+                    && lag(v.sectors[2].args[2], j.sectors[2].args[2]).abs()
                         < 1e-8 * (self.span[1] - self.span[0])
                     && norm(sub(v.point, j.point)) < self.source_threshold()
             }) {
@@ -307,7 +307,7 @@ impl Envelope<'_> {
                     if h.distance > self.tol * 10.
                         && h.distance < reach
                         && b.sides.iter().all(|r| {
-                            (r.args[2] - h.args[2]).abs() > 1e-6 * (self.span[1] - self.span[0])
+                            lag(r.args[2], h.args[2]).abs() > 1e-6 * (self.span[1] - self.span[0])
                         })
                     {
                         propose(h, [Crossing; 2])
@@ -455,7 +455,7 @@ impl Envelope<'_> {
                     for link in [s, s.reverse()] {
                         let q = link.seam.sides[0];
                         if q.generator != h.generator
-                            || (q.args[2] - h.args[2]).abs() > 0.02 * (self.span[1] - self.span[0])
+                            || lag(q.args[2], h.args[2]).abs() > 0.02 * (self.span[1] - self.span[0])
                         {
                             continue;
                         }
@@ -667,7 +667,7 @@ impl Envelope<'_> {
             let len = norm(delta);
             if len > self.size * 0.03
                 || s.sides.iter().zip([a, z]).any(|(p, q)| {
-                    (p.args[2] - q.args[2]).abs()
+                    lag(p.args[2], q.args[2]).abs()
                         > 0.01 * (self.span[1] - self.span[0])
                             + f64::EPSILON * q.args[2].abs().max(p.args[2].abs())
                 })

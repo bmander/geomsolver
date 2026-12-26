@@ -295,7 +295,7 @@ pub fn pieces(src: &Source, traced: &[Vec<Seam>], generator: Generator, rings: V
     let m = Material::new(src, generator);
     let arcs = Arcs { traced, cuts: vec![] };
     if m.plane().is_some() {
-        return Some(nested(&m, &arcs, rings));
+        return Some(nested(&m, &arcs, rings).0);
     }
     let holes: Vec<bool> = rings.iter().map(|r| winding(&m, &m.flatten(&arcs, r)) < 0.).collect();
     group(&m, &arcs, rings, &holes)
@@ -813,7 +813,12 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             continue;
         }
         let parts = if m.plane().is_some() {
-            nested(m, arcs, rings)
+            let (parts, clear) = nested(m, arcs, rings);
+            if !clear {
+                why[3] += 1;
+                continue;
+            }
+            parts
         } else {
             let holes: Vec<bool> = rings.iter().map(|r| winding(m, &m.flatten(arcs, r)) < 0.).collect();
             let Some(parts) = group(m, arcs, rings, &holes) else { why[6] += 1; continue };

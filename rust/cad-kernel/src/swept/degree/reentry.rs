@@ -126,7 +126,7 @@ impl Envelope<'_> {
             ..x
         };
         let span = self.span[1] - self.span[0];
-        if (sides[0].args[2] - sides[1].args[2]).abs() < 1e-6 * span {
+        if lag(sides[0].args[2], sides[1].args[2]).abs() < 1e-6 * span {
             return None;
         }
         let follow = |sign: f64| {
@@ -135,8 +135,8 @@ impl Envelope<'_> {
             let mut current = start;
             for _ in 0..256 {
                 if let Ok(Some(next)) = self.advance(current, step * sign) {
-                    if (next.sides[0].args[2] - next.sides[1].args[2])
-                        * (sides[0].args[2] - sides[1].args[2])
+                    if lag(next.sides[0].args[2], next.sides[1].args[2])
+                        * lag(sides[0].args[2], sides[1].args[2])
                         <= 0.
                     {
                         return None;

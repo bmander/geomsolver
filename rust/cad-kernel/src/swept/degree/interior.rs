@@ -145,11 +145,11 @@ impl Envelope<'_> {
         let axis = normalised(delta)?;
         let faces = a.sides.iter().all(|h| matches!(h.generator, Face(_)));
         let span = self.span[1] - self.span[0];
-        let diff = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
+        let diff = |s: Seam| lag(s.sides[0].args[2], s.sides[1].args[2]);
         if a.kind == Crossing && diff(a) * diff(b) <= 0. {
             return None;
         }
-        let times = [0, 1].map(|i| b.sides[i].args[2] - a.sides[i].args[2]);
+        let times = [0, 1].map(|i| lag(b.sides[i].args[2], a.sides[i].args[2]));
         let pivot = usize::from(times[1].abs() > times[0].abs());
         let try_time_section =
             faces && a.kind == Crossing && times[pivot].abs() * self.size > 0.1 * len * span;
@@ -211,7 +211,7 @@ impl Envelope<'_> {
                     let h = q.sides[i];
                     if h.generator != a.sides[i].generator
                         || dot(h.normal, prev.sides[i].normal) < 0.95
-                        || (h.args[2] - a.sides[i].args[2] - f * times[i]).abs()
+                        || (lag(h.args[2], a.sides[i].args[2]) - f * times[i]).abs()
                             > 0.1 * times[i].abs() + 1e-5 * span
                     {
                         return None;
@@ -238,7 +238,7 @@ impl Envelope<'_> {
                 || dot(x.tangent, y.tangent) < 0.999
                 || (0..2).any(|i| {
                     let (u, v) = (x.sides[i], y.sides[i]);
-                    (u.args[2] - v.args[2]).abs() > 1e-7 * span
+                    lag(u.args[2], v.args[2]).abs() > 1e-7 * span
                         || dot(u.normal, v.normal) < 0.999999
                         || norm(sub(u.point, v.point)) > self.source_threshold()
                 })
@@ -313,7 +313,7 @@ impl Envelope<'_> {
             if dot(q.tangent, axis).abs() < 0.9
                 || norm(sub(q.point, p)) > 0.1 * norm(chord)
                 || dot(sub(q.point, path.last()?.point), axis) <= 0.
-                || (q.sides[0].args[2] - t).abs() > 0.001 * (self.span[1] - self.span[0])
+                || lag(q.sides[0].args[2], t).abs() > 0.001 * (self.span[1] - self.span[0])
             {
                 return None;
             }
@@ -388,8 +388,8 @@ impl Envelope<'_> {
                     }
                     if a.kind != b.kind
                         || a.kind == Crossing
-                            && (a.sides[0].args[2] - a.sides[1].args[2])
-                                * (b.sides[0].args[2] - b.sides[1].args[2])
+                            && lag(a.sides[0].args[2], a.sides[1].args[2])
+                                * lag(b.sides[0].args[2], b.sides[1].args[2])
                                 < 0.
                     {
                         if let Some(strip) = self.fold_strip(a, b, reach) {
@@ -496,7 +496,7 @@ mod tests {
                 let q = env
                     .interior_station(seam, point, axis, Some((pivot, t)))
                     .unwrap();
-                assert!((q.sides[pivot].args[2] - t).abs() < 1e-10);
+                assert!(lag(q.sides[pivot].args[2], t).abs() < 1e-10);
                 assert!((q.sides[1 - pivot].args[2] - 0.75).abs() < 1e-4);
                 assert!(norm(sub(q.point, point)) < 1e-4);
                 assert!(norm(sub(q.sides[0].point, q.sides[1].point)) < 1e-9);
@@ -623,7 +623,7 @@ mod tests {
         let (l, p, r) = env.fold_strip(first, last, 0.01).unwrap();
         assert!(p
             .iter()
-            .all(|s| s.kind == Smooth && (s.sides[0].args[2] - s.sides[1].args[2]).abs() < 1e-8));
+            .all(|s| s.kind == Smooth && lag(s.sides[0].args[2], s.sides[1].args[2]).abs() < 1e-8));
         assert!(norm(sub(l.point, r.point)) > 0.35);
         for end in [l, r] {
             let h = end.sectors[0];

@@ -59,10 +59,39 @@ pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, Ker
         tool = degree::align_insets(tool, allowance)?;
     }
     let tool = &degree::divide(degree::end_at_creases(tool))?;
-    let path = &degree::measured(degree::steady(path, center(tool), 0.5 * tool.size())?)?;
+    let path = degree::steady(path, center(tool), 0.5 * tool.size())?;
+    if let Some(cuts) = degree::closes(&path, center(tool), 0.5 * tool.size())? {
+        let path = degree::measured(path)?;
+        let mut last = Err(KernelError::failed("no instant to cut a closed motion at"));
+        // Where its sheets are cut is of no account, but what lies next to a
+        // cut can be too fine for it.
+        for from in cuts {
+            let path = &degree::round_from(&path, from);
+            last = rounds(tool, path, |missed| {
+                degree::tracing::trims_round(tool, path, INTERVALS, allowance, missed)
+            });
+            match &last {
+                Ok(_) => break,
+                Err(why) if crate::timing() => eprintln!("cut at {from}: {why}"),
+                _ => {}
+            }
+        }
+        return last;
+    }
+    let path = &degree::measured(path)?;
+    rounds(tool, path, |missed| degree::tracing::trims(tool, path, INTERVALS, allowance, missed))
+}
+
+/// The solid of the trims that `trace` finds, given the places beside those
+/// it missed before.
+fn rounds(
+    tool: &Brep,
+    path: &Trajectory,
+    trace: impl Fn(&[degree::Missed]) -> Result<degree::Tracing, KernelError>,
+) -> Result<Brep, KernelError> {
     let mut missed = vec![];
     for _ in 0..ROUNDS {
-        let (arcs, net) = timed("trims", || degree::tracing::trims(tool, path, INTERVALS, allowance, &missed))?;
+        let (arcs, net) = timed("trims", || trace(&missed))?;
         match attempt(tool, path, arcs, &net)? {
             Built::Whole(b) => return Ok(b),
             Built::Covered(more) => missed.extend(more),

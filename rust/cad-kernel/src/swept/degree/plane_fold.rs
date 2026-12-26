@@ -207,7 +207,7 @@ impl Envelope<'_> {
         };
         let fold = self.junction(&[b, c], 2. * reach)?;
         let tip = x.sides[1];
-        let sep = x.sides[0].args[2] - tip.args[2];
+        let sep = lag(x.sides[0].args[2], tip.args[2]);
         let span = self.span[1] - self.span[0];
         if !(1e-6 * span..1e-2 * span).contains(&sep.abs()) {
             return None;
@@ -438,7 +438,7 @@ impl Return {
                     return None;
                 }
                 let make = |index: usize, uv: Uv, t: f64| {
-                    if !(env.span[0]..=env.span[1]).contains(&t) {
+                    if !env.during(t) {
                         return None;
                     }
                     let f = &env.tool.faces()[index];

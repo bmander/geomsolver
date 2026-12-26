@@ -154,7 +154,7 @@ impl FanSearch<'_, '_> {
                     // of a returning branch on the same generator.
                     for (q, h) in s.sides.iter().zip([a, b]) {
                         let dt =
-                            (h.args[2] - q.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
+                            lag(h.args[2], q.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
                         if dt > 0.01
                             || (dot(q.normal, h.normal) < 0.8
                                 && !self.env.approaches(*s, [a, b], j.point)
@@ -179,7 +179,7 @@ impl FanSearch<'_, '_> {
                 let u = EndUse::at(e, side);
                 let other = end_seam(self.paths, u).sides[0];
                 if last.generator != other.generator
-                    || (last.args[2] - other.args[2]).abs()
+                    || lag(last.args[2], other.args[2]).abs()
                         > (self.env.span[1] - self.env.span[0]) * 0.02
                 {
                     continue;
@@ -208,7 +208,7 @@ impl Envelope<'_> {
         let agrees = |a: [Hit; 2], b: [Hit; 2]| {
             a.iter().zip(b).all(|(q, h)| {
                 dot(q.normal, h.normal) >= 0.8
-                    && (q.args[2] - h.args[2]).abs() <= 0.01 * (self.span[1] - self.span[0])
+                    && lag(q.args[2], h.args[2]).abs() <= 0.01 * (self.span[1] - self.span[0])
             })
         };
         for _ in 0..10 {
@@ -355,7 +355,7 @@ impl Envelope<'_> {
                     if cut_back && !opposed
                         || (0..2).any(|k| {
                             s.sides[k].generator != q.sides[1 - k].generator
-                                || (s.sides[k].args[2] - q.sides[1 - k].args[2]).abs()
+                                || lag(s.sides[k].args[2], q.sides[1 - k].args[2]).abs()
                                     > (self.span[1] - self.span[0]) * 0.01
                         })
                     {
@@ -510,8 +510,9 @@ impl Network {
 
     fn assemble(
         paths: &[Vec<Seam>],
-        vertices: Vec<(Junction, Vec<EndUse>)>,
+        mut vertices: Vec<(Junction, Vec<EndUse>)>,
     ) -> Result<Self, KernelError> {
+        vertices.iter_mut().flat_map(|v| &mut v.0.sectors).for_each(on_turn);
         let mut next = vec![[None; 2]; paths.len() * 2];
         let mut ends = vec![[None; 2]; paths.len()];
         for (id, (_, fan)) in vertices.iter().enumerate() {
@@ -600,7 +601,7 @@ impl Envelope<'_> {
                         let next = EndUse::at(j, s);
                         let h = end_seam(paths, next).sides[0];
                         if last.generator != h.generator
-                            || (last.args[2] - h.args[2]).abs()
+                            || lag(last.args[2], h.args[2]).abs()
                                 > 0.02 * (self.span[1] - self.span[0])
                         {
                             continue;
@@ -690,7 +691,7 @@ impl Envelope<'_> {
             let (Generator::Edge(i), Generator::Face(j)) = (edge.generator, face.generator) else {
                 return None;
             };
-            let t = 0.5 * (edge.args[2] + face.args[2]);
+            let t = mean(edge.args[2], face.args[2]);
             let q = self
                 .coedge_contact(i, edge.args[0], t, j, None, Some(p))
                 .ok()??;
@@ -779,7 +780,7 @@ impl Envelope<'_> {
         let mut candidates = Vec::<Hit>::new();
         let same = |a: Hit, b: Hit| {
             a.generator == b.generator
-                && (a.args[2] - b.args[2]).abs() <= 0.00025 * (self.span[1] - self.span[0])
+                && lag(a.args[2], b.args[2]).abs() <= 0.00025 * (self.span[1] - self.span[0])
         };
         for (k, dir) in [d, a.normal, b.normal].into_iter().enumerate() {
             let side = cross(dir, s.tangent);
@@ -846,7 +847,7 @@ impl Envelope<'_> {
                         continue;
                     }
                     if [a, b, c].iter().zip(&q.sectors).any(|(u, v)| {
-                        (u.args[2] - v.args[2]).abs() > 0.01 * (self.span[1] - self.span[0])
+                        lag(u.args[2], v.args[2]).abs() > 0.01 * (self.span[1] - self.span[0])
                             || dot(u.normal, v.normal) < 0.5
                     }) {
                         continue;
@@ -958,7 +959,7 @@ impl Envelope<'_> {
                 };
                 push(a);
                 for (g, time) in [(Start(i), self.span[0]), (End(i), self.span[1])] {
-                    if (t - time).abs() < 0.001 * (self.span[1] - self.span[0]) {
+                    if !self.turns() && (t - time).abs() < 0.001 * (self.span[1] - self.span[0]) {
                         push(Hit {
                             generator: g,
                             args: [uv[0], uv[1], time],
@@ -1082,8 +1083,8 @@ impl Network {
                     if matches!(local.generator, Generator::Face(_))
                         && norm(sub(local.point, v.point)) <= v.gap
                         && dot(local.normal, v.sectors[0].normal) > 0.999999
-                        && (local.args[2] - v.sectors[0].args[2]).abs()
-                            <= 1e-8 * (local.args[2] - v.sectors[1].args[2]).abs()
+                        && lag(local.args[2], v.sectors[0].args[2]).abs()
+                            <= 1e-8 * lag(local.args[2], v.sectors[1].args[2]).abs()
                     {
                         sides[1 - u.side] = local;
                     }
@@ -1098,6 +1099,7 @@ impl Network {
                 }
             }
         }
+        out.iter_mut().flatten().flat_map(|s| &mut s.sides).for_each(on_turn);
         Ok(out)
     }
 }
@@ -1381,7 +1383,7 @@ impl Envelope<'_> {
         let [da, db] = pc.derivative(u, e, &f.surface, self.tool.vertices());
         let (k, mut guess) = closest_visit(path, u, t, period)?;
         for _ in 0..10 {
-            if !(self.span[0]..=self.span[1]).contains(&guess) {
+            if !self.during(guess) {
                 return None;
             }
             let m = self.path.at(guess).ok()?;
@@ -1430,7 +1432,7 @@ impl Envelope<'_> {
                 time -= delta;
                 x = u + rate * (time - t);
                 if !(e.t[0]..=e.t[1]).contains(&x)
-                    || !(self.span[0]..=self.span[1]).contains(&time)
+                    || !self.during(time)
                     || (time - t).abs() > 1e-5 * span
                 {
                     return None;
@@ -1564,6 +1566,8 @@ fn between(
     (out.len() >= 3).then_some(out)
 }
 
+#[path = "cut.rs"]
+mod cut;
 #[path = "cap_switch.rs"]
 mod cap_switch;
 #[path = "circle.rs"]

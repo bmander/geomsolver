@@ -95,7 +95,7 @@ impl Envelope<'_> {
         if b.sides
             .iter()
             .chain(&a.sides)
-            .any(|h| (time - h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0]))
+            .any(|h| lag(time, h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0]))
         {
             return None;
         }
@@ -150,8 +150,8 @@ impl Envelope<'_> {
                     || !(band[0]..=band[1]).contains(&q.sides[1].args[2])
                     || !(self.contact_theta(q.sides[1])? > 0.
                         && dot(sub(q.point, prev.point), axis) > 0.
-                        && (q.sides[1].args[2] - prev.sides[1].args[2])
-                            * (time - a.sides[1].args[2])
+                        && lag(q.sides[1].args[2], prev.sides[1].args[2])
+                            * lag(time, a.sides[1].args[2])
                             > 0.)
                 {
                     return None;
@@ -173,7 +173,7 @@ impl Envelope<'_> {
         // along-edge normal error dominates the shrinking time gap.
         // Taper just that measured discrepancy to zero, requiring
         // convergence on the original trimmed surfaces in either case.
-        let gap = |q: Seam| q.sides[0].args[2] - q.sides[1].args[2];
+        let gap = |q: Seam| lag(q.sides[0].args[2], q.sides[1].args[2]);
         if gap(b).abs() <= 1e-10 * (self.span[1] - self.span[0]) {
             return None;
         }

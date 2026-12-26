@@ -23,7 +23,8 @@ struct Arc<'a> {
     cut: bool,
     /// A cap and the contact of the same face share their arguments, and
     /// their common tangent leaves the joint system one rank short. This
-    /// is the contact's side.
+    /// is the contact's side. So do the end and the beginning of a sheet that
+    /// goes round, but for their times.
     rim: Option<usize>,
     /// The distance that counts as met.
     close: f64,
@@ -212,7 +213,7 @@ impl Arc<'_> {
                 x = [x[0] - step[0], x[1] - step[1], x[2]];
                 z.point = point;
                 for s in 0..2 {
-                    z.sides[s].args = x;
+                    z.sides[s].args = [x[0], x[1], z.sides[s].args[2]];
                     z.sides[s].point = point;
                 }
                 if norm(add(scale(d[0], step[0]), scale(d[1], step[1]))) < 1e-9 {
@@ -292,7 +293,7 @@ impl Arc<'_> {
                     }
                     let args = at(far);
                     z.point = self.sides[s].jet(args)?.0;
-                    z.sides.iter_mut().for_each(|h| h.args = args);
+                    z.sides.iter_mut().for_each(|h| h.args = [args[0], args[1], h.args[2]]);
                     return Some(());
                 }
             }
@@ -410,9 +411,12 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
     let rim = match [line[0].sides[0].generator, line[0].sides[1].generator] {
         [Start(i) | End(i), Face(j)] if i == j => Some(1),
         [Face(j), Start(i) | End(i)] if i == j => Some(0),
+        // A sheet of a closed motion, where its end meets its beginning.
+        [a, b] if a == b && line.iter().all(|z| z.sides[0].args[2] == 0. && z.sides[1].args[2] == 1.) => Some(1),
         _ => None,
     };
-    let rim = rim.filter(|_| line.iter().all(|z| distance(z.sides[0].args, z.sides[1].args) < 1e-6));
+    let apart = |z: &Seam| (0..2).fold(0f64, |m, k| m.max((z.sides[0].args[k] - z.sides[1].args[k]).abs()));
+    let rim = rim.filter(|_| line.iter().all(|z| apart(z) < 1e-6));
     let close = if soft { 5e-5 } else { 2e-8 };
     let end = soft
         .then(|| {

@@ -27,7 +27,7 @@ impl Envelope<'_> {
         let Some(s) = self.restrict_contact(
             i,
             edge.args[0],
-            0.5 * (edge.args[2] + face.args[2]),
+            mean(edge.args[2], face.args[2]),
             j,
             None,
             through,
@@ -73,7 +73,7 @@ impl Envelope<'_> {
         if j == k {
             return Ok(None);
         }
-        let t = 0.5 * (a.args[2] + b.args[2]);
+        let t = mean(a.args[2], b.args[2]);
         let mut best = None;
         let mut distance = f64::INFINITY;
         for c in f.loops.iter().flatten() {
@@ -157,7 +157,7 @@ impl Envelope<'_> {
 
         let mut axis = section;
         for _ in 0..16 {
-            if !(e.t[0]..=e.t[1]).contains(&u) || !(self.span[0]..=self.span[1]).contains(&t) {
+            if !(e.t[0]..=e.t[1]).contains(&u) || !self.during(t) {
                 return Ok(None);
             }
             let m = self.path.at(t)?;
@@ -404,7 +404,7 @@ impl Envelope<'_> {
             && norm(sub(back.point, first.point)) <= self.tol * 20.
             && dot(back.tangent, first.tangent) >= 0.999999
             && back.sides.iter().zip(first.sides).all(|(h, q)| {
-                (h.args[2] - q.args[2]).abs() <= 1e-9 * (self.span[1] - self.span[0])
+                lag(h.args[2], q.args[2]).abs() <= 1e-9 * (self.span[1] - self.span[0])
                     && norm(sub(h.point, q.point)) <= self.tol * 20.
             })
     }
@@ -635,7 +635,7 @@ impl Envelope<'_> {
         }
         let derivative = dot(n, self.path.body_velocity_rate(t, p)?);
         let r = t - 2. * g / derivative;
-        if !(self.span[0]..=self.span[1]).contains(&r) || !(value(r)? * g <= 0.) {
+        if !self.during(r) || !(value(r)? * g <= 0.) {
             return None;
         }
         let dt = (t - r).abs();

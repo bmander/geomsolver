@@ -81,7 +81,7 @@ impl Envelope<'_> {
                         pair[0].distance < -eps
                             && h.distance > eps
                             && h.generator == face.generator
-                            && (h.args[2] - face.args[2]).abs()
+                            && lag(h.args[2], face.args[2]).abs()
                                 > 1e-6 * (self.span[1] - self.span[0])
                     })
                 })
@@ -179,7 +179,7 @@ impl Envelope<'_> {
         if [a, b].iter().any(|s| {
             norm(sub(s.point, pt)) > reach
                 || s.sides.iter().any(|h| {
-                    (h.args[2] - cap.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
+                    lag(h.args[2], cap.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
                 })
         }) {
             return None;
@@ -228,7 +228,7 @@ impl Envelope<'_> {
             || dot(dx, dy) > -0.98
             || dot(dy, delta) < 0.98 * distance
             || (0..2).any(|k| {
-                (x.sides[k].args[2] - y.sides[1 - k].args[2]).abs()
+                lag(x.sides[k].args[2], y.sides[1 - k].args[2]).abs()
                     > 0.01 * (self.span[1] - self.span[0])
             })
         {

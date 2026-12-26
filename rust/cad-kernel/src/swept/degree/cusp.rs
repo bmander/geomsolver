@@ -370,7 +370,7 @@ impl Envelope<'_> {
         let matches = |g: Hit, h: Hit, r: f64| {
             g.generator == h.generator
                 && dot(g.normal, h.normal) > 0.995
-                && (g.args[2] - h.args[2]).abs() < 1e-4 * (self.span[1] - self.span[0])
+                && lag(g.args[2], h.args[2]).abs() < 1e-4 * (self.span[1] - self.span[0])
                 && g.distance.abs() < r
         };
         [1e6, 1e7, 1e5].into_iter().any(|k| {

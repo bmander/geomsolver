@@ -402,7 +402,7 @@ impl Envelope<'_> {
     /// The ends `solve` holds a cell's unknowns at.
     fn bounds(&self, seed: &Seed) -> Ends {
         const NONE: [f64; 2] = [f64::NEG_INFINITY, f64::INFINITY];
-        let time = if seed.lo[2] < seed.hi[2] { self.span } else { NONE };
+        let time = if seed.lo[2] < seed.hi[2] && !self.turns() { self.span } else { NONE };
         match seed.g {
             Edge(i) => [self.tool.edge(self.edges[i]).t, NONE, time],
             Start(i) | End(i) | Face(i) => match &self.tool.faces()[i].surface {
@@ -589,7 +589,10 @@ impl Envelope<'_> {
                     return None;
                 }
             }
-            x[2] = x[2].clamp(self.span[0], self.span[1]);
+            x[2] = self.held(x[2]);
+            if !self.during(x[2]) {
+                return None;
+            }
             if let Edge(i) = seed.g {
                 let [lo, hi] = self.tool.edge(self.edges[i]).t;
                 if size[0] == hi - lo {

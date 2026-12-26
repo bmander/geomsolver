@@ -90,7 +90,7 @@ impl Envelope<'_> {
             }
             let [ed, other] = x.sides;
             let Edge(i) = ed.generator else { continue };
-            if (ed.args[2] - other.args[2]).abs() > 1e-7 * (self.span[1] - self.span[0]) {
+            if lag(ed.args[2], other.args[2]).abs() > 1e-7 * (self.span[1] - self.span[0]) {
                 continue;
             }
             let change = match (y.kind, other.generator) {
@@ -155,7 +155,7 @@ impl Envelope<'_> {
             return None;
         }
         let prev = inward(paths, visit);
-        let d = |x: Seam| x.sides[0].args[2] - x.sides[1].args[2];
+        let d = |x: Seam| lag(x.sides[0].args[2], x.sides[1].args[2]);
         if !between(d(s), 0., d(prev)) {
             return None;
         }
@@ -226,7 +226,7 @@ impl Envelope<'_> {
     // and trace the rest of the way to it.
     fn face_limit(&self, i: usize, s: Seam, prev: Seam) -> Option<Vec<Seam>> {
         let delta = sub(s.point, prev.point);
-        let d = |x: Seam| x.sides[0].args[2] - x.sides[1].args[2];
+        let d = |x: Seam| lag(x.sides[0].args[2], x.sides[1].args[2]);
         let (end, other, knot) = self
             .pinch(s, norm(delta))
             .zip(self.pinch(prev, 2. * norm(delta)))
@@ -333,8 +333,8 @@ impl Envelope<'_> {
         let mut u = edge.args[0];
         let [mut a, mut b, mut t] = face.args;
         for _ in 0..18 {
-            if !(self.span[0]..=self.span[1]).contains(&t)
-                || !(self.span[0]..=self.span[1]).contains(&(t - d))
+            if !self.during(t)
+                || !self.during(t - d)
                 || !(e.t[0]..=e.t[1]).contains(&u)
             {
                 return None;
@@ -411,7 +411,7 @@ impl Envelope<'_> {
         j: usize,
     ) -> Option<(Vec<Vec<Seam>>, Network)> {
         let seed = inward(paths, a);
-        let d = seed.sides[1].args[2] - seed.sides[0].args[2];
+        let d = lag(seed.sides[1].args[2], seed.sides[0].args[2]);
         let span = self.span[1] - self.span[0];
         if !(1e-7..0.02).contains(&(d.abs() / span)) {
             return None;
@@ -419,7 +419,7 @@ impl Envelope<'_> {
         let order = |s: Seam| {
             let [u, _, t] = s.sides[0].args;
             let q = self.coedge_contact(i, u, t, j, None, None).ok()??;
-            Some((t - q.sides[0].args[2], q))
+            Some((lag(t, q.sides[0].args[2]), q))
         };
         let sign = order(seed)?.0;
         let mut high = seed;
@@ -537,7 +537,7 @@ impl Envelope<'_> {
     ) -> Option<Vec<Seam>> {
         let mut path = vec![seed];
         let [mut a, mut b] = seed.sides;
-        let dt = a.args[2] - b.args[2];
+        let dt = lag(a.args[2], b.args[2]);
         let axis = sub(end.point, seed.point);
         if norm(axis) < 64. * self.source_threshold() {
             return None;
@@ -556,7 +556,7 @@ impl Envelope<'_> {
             for _ in 0..48 {
                 if [a, b]
                     .iter()
-                    .any(|q| !(self.span[0]..=self.span[1]).contains(&q.args[2]))
+                    .any(|q| !self.during(q.args[2]))
                 {
                     return None;
                 }
@@ -700,7 +700,7 @@ impl Envelope<'_> {
             return None;
         };
         let eval = |u: f64, t: f64| {
-            if !(edge.t[0]..=edge.t[1]).contains(&u) || !(self.span[0]..=self.span[1]).contains(&t)
+            if !(edge.t[0]..=edge.t[1]).contains(&u) || !self.during(t)
             {
                 return None;
             }
@@ -738,7 +738,7 @@ impl Envelope<'_> {
             return None;
         }
         let rate = dot(xu, yv) / dot(xu, xu);
-        let mut dt = 2. * (cap.args[2] - tc);
+        let mut dt = 2. * lag(cap.args[2], tc);
         if !between(tc, cap.args[2], y.sides[0].args[2]) {
             return None;
         }
@@ -787,7 +787,7 @@ impl Envelope<'_> {
                 t -= dot(along, cross(v, delta)) / det;
             }
             if step == 8 {
-                dt = cap.args[2] - t;
+                dt = lag(cap.args[2], t);
             }
             let s = station?;
             if !between(tc, time, t)

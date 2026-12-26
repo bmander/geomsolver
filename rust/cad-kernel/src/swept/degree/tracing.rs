@@ -7,7 +7,7 @@
 //! solves the original equations, whichever search proposed it. Lengths of
 //! steps and reaches are millimetres, for models measured in them.
 use super::{
-    Envelope,
+    closed, lag, on_turn, Envelope,
     Generator::{self, Edge, End, Face, Start},
     Hit, Network, Seam, SeamKind,
 };
@@ -44,8 +44,30 @@ pub fn trims(
     allowance: f64,
     missed: &[Missed],
 ) -> Result<Tracing, KernelError> {
+    trims_over(tool, path, [0., 1.], intervals, allowance, missed)
+}
+
+/// The same of a path that goes round, each sheet cut where it begins.
+pub fn trims_round(
+    tool: &Brep,
+    path: &Trajectory,
+    intervals: usize,
+    allowance: f64,
+    missed: &[Missed],
+) -> Result<Tracing, KernelError> {
+    trims_over(tool, path, closed::TURN, intervals, allowance, missed)
+}
+
+fn trims_over(
+    tool: &Brep,
+    path: &Trajectory,
+    span: [f64; 2],
+    intervals: usize,
+    allowance: f64,
+    missed: &[Missed],
+) -> Result<Tracing, KernelError> {
     let now = Instant::now();
-    let envelope = |n: usize| Envelope::new(tool, path, [0., 1.], n)?.with_source_uncertainty(allowance);
+    let envelope = |n: usize| Envelope::new(tool, path, span, n)?.with_source_uncertainty(allowance);
     let env = timed("index", || envelope(intervals))?;
     let mut best = finish_tracing(&env, discover(&env, PRIMARY, None, missed)?)?;
     report_closure("Primary", &best, now);
@@ -86,7 +108,11 @@ pub fn trims(
         return Err(KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open")));
     }
     let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
-    canonicalize(best)
+    let best = canonicalize(best)?;
+    if env.turns() {
+        return timed("cut", || env.cut(best));
+    }
+    Ok(best)
 }
 
 // The cap coordinates are shared even if the returning face has a
@@ -98,7 +124,9 @@ pub fn same_lift(a: Hit, b: Hit) -> bool {
         && a.args
             .into_iter()
             .zip(b.args)
-            .all(|(x, y)| (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1.))
+            .enumerate()
+            .map(|(k, (x, y))| (if k == 2 { lag(x, y) } else { x - y }, x, y))
+            .all(|(d, x, y)| d.abs() <= 1e-9 * x.abs().max(y.abs()).max(1.))
         && dot(a.normal, b.normal) > 1. - 1e-12
 }
 
@@ -434,7 +462,7 @@ fn beside(env: &Envelope, under: V, clear: V, normal: V) -> Option<[Hit; 2]> {
         let h = top(x)?;
         // The sheet it is on is the one it is like, by its generator and
         // then by when.
-        let far = |o: &Hit| (o.generator != h.generator, (o.args[2] - h.args[2]).abs());
+        let far = |o: &Hit| (o.generator != h.generator, lag(o.args[2], h.args[2]).abs());
         if far(&a) < far(&b) {
             (p, a) = (x, h);
         } else {
@@ -504,7 +532,7 @@ fn discover(
                         // sheet, unless its contacts turn back between them.
                         let same = a.generator == b.generator
                             && (dot(a.normal, b.normal) > 0.998
-                                || (a.args[2] - b.args[2]).abs() < 0.002);
+                                || lag(a.args[2], b.args[2]).abs() < 0.002);
                         if same && !env.turns_back(a, b) {
                             continue;
                         }
@@ -555,7 +583,7 @@ fn same_visit(a: &Seam, b: &Seam) -> bool {
             (0..2).all(|k| {
                 let (l, r) = (a.sides[k], b.sides[k ^ swap]);
                 l.generator == r.generator
-                    && (l.args[2] - r.args[2]).abs() < 0.004
+                    && lag(l.args[2], r.args[2]).abs() < 0.004
                     && dot(l.normal, r.normal) > 0.94
             })
         })
@@ -577,12 +605,12 @@ fn follow(
         let candidate = match (a.generator, b.generator) {
             (Start(i) | End(i), Face(j)) if i == j => env.cap_contact(a, p),
             (Face(i), Start(j) | End(j)) if i == j => env.cap_contact(b, p),
-            (Face(i), Face(j)) if i != j && (a.args[2] - b.args[2]).abs() < 0.04 => {
+            (Face(i), Face(j)) if i != j && lag(a.args[2], b.args[2]).abs() < 0.04 => {
                 env.smooth([a, b], p)
             }
             (Edge(_), Face(_)) => env.join(a, b, p),
             (Face(_), Edge(_)) => env.join(b, a, p),
-            _ if (a.args[2] - b.args[2]).abs() < 0.05 => env.boundary([a, b], p),
+            _ if lag(a.args[2], b.args[2]).abs() < 0.05 => env.boundary([a, b], p),
             _ => Ok(None),
         };
         let candidate = match candidate {
@@ -645,6 +673,7 @@ fn follow(
             }
         }
 
+        points.iter_mut().flat_map(|s| &mut s.sides).for_each(on_turn);
         near.extend_from_slice(&points);
         paths.push(points);
     }
@@ -724,7 +753,7 @@ fn trace(
                         if h.distance.abs() < 0.17
                             && dot(d, h.normal) > 0.
                             && !ring.iter().any(|q| {
-                                q.generator == h.generator && (q.args[2] - h.args[2]).abs() < 0.002
+                                q.generator == h.generator && lag(q.args[2], h.args[2]).abs() < 0.002
                             })
                         {
                             ring.push(h)
@@ -792,7 +821,7 @@ fn repeats(p: &[Seam], v: &[Seam]) -> bool {
                 (0..2).all(|k| {
                     let l = a.sides[k];
                     let r = b.sides[k ^ swap];
-                    l.generator == r.generator && (l.args[2] - r.args[2]).abs() < 0.0005
+                    l.generator == r.generator && lag(l.args[2], r.args[2]).abs() < 0.0005
                 })
             }) {
                 return true;
@@ -1092,7 +1121,7 @@ fn recover(
         batch.sort_by_key(|b| b.0);
         let mut added = 0;
         for (i, strand) in batch {
-            let Some((v, errors)) = strand else {
+            let Some((mut v, errors)) = strand else {
                 alternatives.push(Alternative::Start(starts[i]));
                 continue;
             };
@@ -1100,6 +1129,7 @@ fn recover(
             if v.len() <= 1 {
                 continue;
             }
+            v.iter_mut().flat_map(|s| &mut s.sides).for_each(on_turn);
 
             if let Some(&i) = between(&index, &v[0]).iter().find(|&&i| repeats(&paths[i], &v)) {
                 alternatives.push(Alternative::Path(i, v));

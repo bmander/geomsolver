@@ -49,7 +49,7 @@ impl Envelope<'_> {
         for _ in 0..12 {
             let t = a.args[2];
             let d = &self.domains[i];
-            if !(self.span[0] < t && t < self.span[1])
+            if !(self.during(t) && t != self.span[0] && t != self.span[1])
                 || !(0..2).all(|j| (d.lo[j]..=d.hi[j]).contains(&a.args[j]))
             {
                 return None;
@@ -77,7 +77,7 @@ impl Envelope<'_> {
                 a.distance = 0.;
                 let tangent = cross(a.normal, b.normal);
                 if norm(tangent) < 1e-6
-                    || (t - b.args[2]).abs() < 1e-10 * (self.span[1] - self.span[0])
+                    || lag(t, b.args[2]).abs() < 1e-10 * (self.span[1] - self.span[0])
                 {
                     return None;
                 }
@@ -109,7 +109,7 @@ impl Envelope<'_> {
         let mut arm = vec![tip];
         let mut prev = tip;
         let out = outward(tip, z);
-        let visit = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
+        let visit = |s: Seam| lag(s.sides[0].args[2], s.sides[1].args[2]);
         for j in 1..=8 {
             let value = cut.value + (start - cut.value) * ((8 - j) as f64 / 8.);
             let q = self.chart_station(prev, cut.fixed, value)?;
@@ -185,7 +185,7 @@ impl Envelope<'_> {
             || gap > tol
             || x.sides.iter().zip(y.sides).any(|(a, b)| {
                 norm(sub(a.normal, b.normal)) > 1e-6
-                    || (a.args[2] - b.args[2]).abs() > 1e-10 * (self.span[1] - self.span[0])
+                    || lag(a.args[2], b.args[2]).abs() > 1e-10 * (self.span[1] - self.span[0])
             })
         {
             return None;

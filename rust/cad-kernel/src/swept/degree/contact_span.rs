@@ -61,7 +61,7 @@ impl Envelope<'_> {
         if u <= e.t[0]
             || u >= e.t[1]
             || u == u0
-            || (other.args[2] - t).abs() <= 1e-10 * (self.span[1] - self.span[0])
+            || lag(other.args[2], t).abs() <= 1e-10 * (self.span[1] - self.span[0])
         {
             return None;
         }
@@ -204,7 +204,7 @@ impl Envelope<'_> {
         for h in &joint.sectors {
             let m = self.pose(h.args[2])?;
             let v = m.inverse().point(h.point);
-            if (h.args[2] - wall.args[2]).abs() * norm(m.velocity(v)) > tol
+            if lag(h.args[2], wall.args[2]).abs() * norm(m.velocity(v)) > tol
                 || norm(sub(self.pose(wall.args[2])?.point(v), contact.point)) > tol
             {
                 return None;

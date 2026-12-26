@@ -170,7 +170,7 @@ impl Envelope<'_> {
                 if !(dot(d, axis) > 0.
                     && dot(d, q.tangent) > 0.
                     && dot(d, prev.tangent) > 0.
-                    && (q.sides[0].args[2] - prev.sides[0].args[2]) * (tb - ta) > 0.)
+                    && lag(q.sides[0].args[2], prev.sides[0].args[2]) * (tb - ta) > 0.)
                 {
                     return None;
                 }

@@ -21,7 +21,7 @@ impl Envelope<'_> {
             return None;
         }
         let cut = normalised(cross(a.sides[0].normal, a.sides[1].normal))?;
-        let separation = |q: Seam| q.sides[0].args[2] - q.sides[1].args[2];
+        let separation = |q: Seam| lag(q.sides[0].args[2], q.sides[1].args[2]);
         if !(dot(cut, axis).abs() > 0.99 && separation(a) * separation(b) > 0.) {
             return None;
         }
@@ -207,7 +207,7 @@ impl Envelope<'_> {
                     && dot(outward(a, u), d) > 0.99 * norm(d)
                     && (0..2).all(|k| {
                         offset(sides[k]) * offset(a.sides[k]) > 0.
-                            && (sides[k].args[2] - a.sides[k].args[2]).abs()
+                            && lag(sides[k].args[2], a.sides[k].args[2]).abs()
                                 < 0.001 * (self.span[1] - self.span[0])
                     }))
                 {
@@ -251,8 +251,8 @@ impl Envelope<'_> {
                         && self.contact_theta(h).is_some_and(|v| v > 0.)
                 }) && norm(sub(q.point, p)) < 0.01 * norm(d)
                     && dot(axis, q.tangent) > 0.99
-                    && (q.sides[0].args[2] - q.sides[1].args[2])
-                        * (b.sides[0].args[2] - b.sides[1].args[2])
+                    && lag(q.sides[0].args[2], q.sides[1].args[2])
+                        * lag(b.sides[0].args[2], b.sides[1].args[2])
                         > 0.
                     && self.transition_clear(q))
                 .then_some(q)
@@ -270,7 +270,7 @@ impl Envelope<'_> {
     // rank loss from opposite sides. Sections equally spaced in
     // sqrt(distance) retain separation until the last regular lift.
     fn edge_tip(&self, a: Seam, prev: Seam, dir: V) -> Option<(Vec<Seam>, Junction)> {
-        let dt = |q: Seam| q.sides[0].args[2] - q.sides[1].args[2];
+        let dt = |q: Seam| lag(q.sides[0].args[2], q.sides[1].args[2]);
         if !between(dt(a), 0., dt(prev)) {
             return None;
         }
@@ -358,7 +358,7 @@ impl Envelope<'_> {
                 && pair[0].sides.iter().zip(pair[1].sides).all(|(h, k)| {
                     dot(h.normal, k.normal) > 0.99
                         && self.contact_theta(k).is_some_and(|t| t > 0.)
-                        && (h.args[2] - k.args[2]).abs() < 0.001 * (self.span[1] - self.span[0])
+                        && lag(h.args[2], k.args[2]).abs() < 0.001 * (self.span[1] - self.span[0])
                 }))
             {
                 return None;
@@ -423,7 +423,7 @@ impl Envelope<'_> {
             && dot(d, dir) > 0.99 * norm(d)
             && dot(z.normal, dir) < 0.
             && dot(x.normal, y.normal) < 0.9999
-            && (x.args[2] - y.args[2]) * (a.sides[0].args[2] - a.sides[1].args[2]) > 0.
+            && lag(x.args[2], y.args[2]) * lag(a.sides[0].args[2], a.sides[1].args[2]) > 0.
             && [x, y, z]
                 .iter()
                 .all(|&h| self.contact_theta(h).is_some_and(|v| v > 0.)))
@@ -584,7 +584,7 @@ mod tests {
                 let r = at(q.point[0]);
                 assert!(norm(sub(q.point, r.point)) < 1e-9);
                 for (x, y) in q.sides.into_iter().zip(r.sides) {
-                    assert!((x.args[2] - y.args[2]).abs() < 1e-9);
+                    assert!(lag(x.args[2], y.args[2]).abs() < 1e-9);
                 }
             }
             assert!(env.wedge(a, b, dir, dir).is_none());

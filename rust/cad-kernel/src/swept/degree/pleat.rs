@@ -16,18 +16,20 @@ impl Envelope<'_> {
         if b.generator != a.generator {
             return false;
         }
+        let way = sub(b.args, a.args);
+        let way = [way[0], way[1], lag(b.args[2], a.args[2])];
         if let Edge(i) = a.generator {
             let EdgeCurve::Curve(c) = &self.tool.edge(self.edges[i]).curve else { return false };
             return (1..SAMPLES).any(|k| {
                 let f = k as f64 / SAMPLES as f64;
-                let [u, _, t] = add(a.args, scale(sub(b.args, a.args), f));
+                let [u, _, t] = add(a.args, scale(way, f));
                 self.pose(t).is_some_and(|m| self.rim_witness(i, u, t, m, c.d1(u).0).is_none())
             });
         }
         let Face(i) = a.generator else { return false };
         (1..SAMPLES).any(|k| {
             let f = k as f64 / SAMPLES as f64;
-            let x = add(a.args, scale(sub(b.args, a.args), f));
+            let x = add(a.args, scale(way, f));
             self.nearest_contact(i, x)
                 .and_then(|args| self.contact_theta(Hit { args, ..a }))
                 .is_some_and(|t| t < 0.)
@@ -45,7 +47,7 @@ impl Envelope<'_> {
             for k in 0..3 {
                 x[k] -= step * d[k] * weight[k];
             }
-            if !(self.span[0]..=self.span[1]).contains(&x[2]) {
+            if !self.during(x[2]) {
                 return None;
             }
             if step * step * rate < self.tol * self.tol {

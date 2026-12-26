@@ -24,7 +24,8 @@
 //! `-- one SEED` runs one and says more; `-- tools` holds the tools' distances to their B-reps,
 //! `-- paths` the rates of the motions to their poses, and `-- mesh FILE` meshes a STEP file. `JOBS` (2) cases at once, `LIMIT` (60) seconds each,
 //! `SIZE` (10) the tool's, `ROAD=door` asks the public sweep, `Solid::swept`, in its place, and
-//! `EVEN=1` takes every motion at an even pace, which sweeps the same but for `back`, and
+//! `EVEN=1` takes every motion at an even pace, which sweeps the same but for `back`,
+//! `STRETCH=a,b` takes only that much of every motion, from `a` to `b` of [0, 1], and
 //! `DUMP=file` writes the solid as STEP.
 #[path = "../tests/swept_shell/drawn.rs"]
 mod drawn;

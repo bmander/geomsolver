@@ -30,7 +30,7 @@ impl Envelope<'_> {
         let [l, r] = sides else { return None };
         let mut settling = solve::Settling::default();
         for _ in 0..10 {
-            if !(self.span[0]..=self.span[1]).contains(&t) {
+            if !self.during(t) {
                 return None;
             }
             let m = self.path.at(t).ok()?;
@@ -56,7 +56,7 @@ impl Envelope<'_> {
                 rate += d[2] * factor / fold.sqrt();
                 let s = g / fold;
                 let args = [x - alpha * s, y - beta * s, t + s];
-                if !(self.span[0]..=self.span[1]).contains(&(t + s)) {
+                if !self.during(t + s) {
                     return None;
                 }
                 let b = self.path.at(t + s).ok()?;
@@ -177,7 +177,7 @@ impl Envelope<'_> {
             self.junction(&[join, crossing(r, l), crossing(l, seed)], reach)
         })?;
         if norm(sub(z.point, inner.point)) > reach
-            || (z.sides[0].args[2] - inner.sectors[0].args[2]).abs()
+            || lag(z.sides[0].args[2], inner.sectors[0].args[2]).abs()
                 > 0.01 * (self.span[1] - self.span[0])
             || dot(z.sides[0].normal, inner.sectors[0].normal) < 0.99
         {
@@ -218,7 +218,7 @@ impl Envelope<'_> {
         let order = tip(a).sides.map(|h| h.generator);
         let mut path = vec![tip(a)];
         let t0 = a.outer.sectors[0].args[2];
-        let dt = b.outer.sectors[0].args[2] - t0;
+        let dt = lag(b.outer.sectors[0].args[2], t0);
         let count = ((dt.abs() / (self.span[1] - self.span[0]) * 1024.).ceil() as usize).max(16);
         for i in 1..count {
             let s = i as f64 / count as f64;
@@ -403,7 +403,7 @@ fn two_sides_of_a_shallow_valley() {
             .unwrap();
         let u = (e.t[0] + e.t[1]) * 0.5;
         let hits = env.opposed_contacts(i, u, 0.51).unwrap();
-        assert!((hits[0].args[2] - hits[1].args[2]).abs() > m);
+        assert!(lag(hits[0].args[2], hits[1].args[2]).abs() > m);
         let q = env.intersect(hits, hits[0].point).unwrap().unwrap();
         for h in q.sides {
             assert!(((h.args[2] - 0.5).abs() - m).abs() < 1e-12);

@@ -210,7 +210,7 @@ impl Envelope<'_> {
         let (id, u) = self.transition_edge(c)?;
         let span = self.span[1] - self.span[0];
         let t = a.sides[0].args[2];
-        if (t - j.args[2]).abs() > 0.01 * span
+        if lag(t, j.args[2]).abs() > 0.01 * span
             || self.contact_theta(i)? <= 0.
             || self.contact_theta(j)? <= 0.
             || dot(outward(c, uses[2]), normalised(sub(a.point, c.point))?) < 0.98
@@ -229,7 +229,7 @@ impl Envelope<'_> {
         let tol = crate::geom::tolerance(self.size);
         if dist > self.source_threshold()
             || self.contact_theta(h)? <= 0.
-            || (t - j.args[2]) * dot(l.normal, m.velocity(m.inverse().point(l.point))) <= 0.
+            || lag(t, j.args[2]) * dot(l.normal, m.velocity(m.inverse().point(l.point))) <= 0.
         {
             return None;
         }
@@ -241,7 +241,7 @@ impl Envelope<'_> {
         if !(8. * tol..reach.min(64. * tol)).contains(&width)
             || self.contact_theta(x)? <= 0.
             || self.contact_theta(z)? <= 0.
-            || (t - z.args[2]) * (t - j.args[2]) <= 0.
+            || lag(t, z.args[2]) * lag(t, j.args[2]) <= 0.
         {
             return None;
         }
@@ -295,7 +295,7 @@ impl Envelope<'_> {
             }
             let q = self.cap_section(seed, add(y.point, scale(delta, f)), normalised(delta)?)?;
             let [moving, fixed] = q.sides;
-            let gap = t - moving.args[2];
+            let gap = lag(t, moving.args[2]);
             if !(0.0..1.).contains(&(gap / (t - cap.last()?.sides[0].args[2])))
                 || gap * dot(fixed.normal, m.velocity(m.inverse().point(fixed.point))) <= 0.
             {
@@ -315,7 +315,7 @@ impl Envelope<'_> {
             let base = self
                 .section_contact(
                     id.index(),
-                    [u + (v - u) * f, j.args[2] + (t - j.args[2]) * f],
+                    [u + (v - u) * f, j.args[2] + lag(t, j.args[2]) * f],
                     k,
                     None,
                     Some(add(c.point, scale(delta, f))),
@@ -324,9 +324,9 @@ impl Envelope<'_> {
                 .ok()??;
             let q = self.overlap_station(base, i, width, axis)?;
             let times = q.sides.map(|h| h.args[2]);
-            if (times[1] - times[0]) * (t - j.args[2]) <= 0.
+            if (times[1] - times[0]) * lag(t, j.args[2]) <= 0.
                 || (times[0] - base.sides[0].args[2]).abs() > 1e-5 * span
-                || (n > 0 && (0..2).any(|idx| (times[idx] - prev[idx]) * (t - j.args[2]) <= 0.))
+                || (n > 0 && (0..2).any(|idx| (times[idx] - prev[idx]) * lag(t, j.args[2]) <= 0.))
             {
                 return None;
             }
@@ -340,8 +340,8 @@ impl Envelope<'_> {
         let before = old[if uses[2].last { old.len() - 2 } else { 1 }];
         let shift = norm(sub(first.point, c.point));
         if norm(sub(z.point, x.point)) > self.tol
-            || (t - j.args[2]) * (z.args[2] - prev[0]) <= 0.
-            || (t - j.args[2]) * (x.args[2] - prev[1]) <= 0.
+            || lag(t, j.args[2]) * (z.args[2] - prev[0]) <= 0.
+            || lag(t, j.args[2]) * (x.args[2] - prev[1]) <= 0.
             || shift > 2. * width
             || shift > 0.01 * norm(sub(c.point, before.point))
         {
@@ -460,7 +460,7 @@ mod tests {
                 let q = q.unwrap();
                 assert!(norm(sub(q.point, [0.25, 0.5 + bend / 4., 0.5])) < 1e-9);
                 assert!(
-                    ((q.sides[0].args[2] - q.sides[1].args[2]).abs() - bend.abs() * 0.5).abs()
+                    (lag(q.sides[0].args[2], q.sides[1].args[2]).abs() - bend.abs() * 0.5).abs()
                         < 1e-10
                 );
             }

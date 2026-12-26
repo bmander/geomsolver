@@ -6248,3 +6248,23 @@ The tube road traces its two sheets side by side once the collar is traced (`fac
 sheet's runs leave seeds on the pinch's rim of its own side alone, so neither seeds the other, and
 what each leaves is read after in order, as before — the crossed reverse member 15.4 s to 10.0 s,
 its file the same.
+
+### A motion that ends where it began is swept with time as a circle, and has no caps
+
+**Gate:** in the kernel's suite `swept_shell::a_block_goes_a_whole_turn_about_an_axis`,
+`swept_shell::a_ball_that_never_leaves_the_middle_leaves_no_hole_there` and
+`swept_shell::a_motion_that_closes_with_a_corner_is_refused_by_name`.
+
+`swept::shell::sweep` takes a motion as closed where its poses at 0 and 1 are one to the kernel's
+tolerance for the tool's size (`degree::closes`). The number of stretches of time a point is covered
+in then changes at contacts alone, and the first pose is no more a boundary than any other: there is
+no `Start` and no `End`. Its trims are traced on a circle of times, and two instants of it are never
+subtracted but compared by `closed::lag`, the short way round; the times of an open motion are
+compared as they always were, to the bit. A point the tool never leaves has no stretch of time, as
+one it never reaches has none, and a pose tells the two apart (`never_left`): it is no hole.
+
+Every sheet is parted once afterwards, at one instant, along the contacts there (`cut.rs`), so that
+the shell is built of sheets over [0, 1], each side of the cut stating its own end of it. Which
+instant is of no account to the solid; a second is tried where the first lies too near an event. A
+motion that closes in direction but not in pace is cut first where its pace changes. One that comes
+back to its first pose another way than it left has a corner there, and is refused by that name.

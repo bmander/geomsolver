@@ -63,7 +63,7 @@ impl Patch<'_, '_> {
         if !self.env.section(p, d)?.iter().any(|q| {
             q.generator == hit.generator
                 && norm(sub(q.point, hit.point)) < self.env.tol * 1000.
-                && (q.args[2] - hit.args[2]).abs() < 1e-7
+                && lag(q.args[2], hit.args[2]).abs() < 1e-7
         }) {
             return Ok(None);
         }
@@ -142,7 +142,7 @@ impl<'a> Envelope<'a> {
             return None;
         };
         let t = cap.args[2];
-        let h = edge.args[2] - t;
+        let h = lag(edge.args[2], t);
         if !(1e-11..1e-4).contains(&(h.abs() / (self.span[1] - self.span[0]))) {
             return None;
         }
@@ -196,7 +196,7 @@ impl<'a> Envelope<'a> {
                     && dot(q.normal, dir) > 0.
                     && sides
                         .iter()
-                        .any(|s| q.generator == s.generator && (q.args[2] - s.args[2]).abs() < 1e-7)
+                        .any(|s| q.generator == s.generator && lag(q.args[2], s.args[2]).abs() < 1e-7)
             })
             .then_some(Seam {
                 kind: SeamKind::Crossing,
@@ -210,7 +210,7 @@ impl<'a> Envelope<'a> {
         s.sides.iter().position(|q| {
             q.generator == h.generator
                 && dot(q.normal, h.normal) > 0.999
-                && (q.args[2] - h.args[2]).abs() < relative * (self.span[1] - self.span[0])
+                && lag(q.args[2], h.args[2]).abs() < relative * (self.span[1] - self.span[0])
         })
     }
 
@@ -222,10 +222,11 @@ impl<'a> Envelope<'a> {
         let [a, b] = s.sides;
         let window = 0.001 * (self.span[1] - self.span[0]);
         if dot(a.normal, b.normal).abs() > 0.995
-            || (a.args[2] - b.args[2]).abs() <= window
-            || s.sides
-                .iter()
-                .any(|q| q.args[2] - self.span[0] <= window || self.span[1] - q.args[2] <= window)
+            || lag(a.args[2], b.args[2]).abs() <= window
+            || !self.turns()
+                && s.sides
+                    .iter()
+                    .any(|q| q.args[2] - self.span[0] <= window || self.span[1] - q.args[2] <= window)
         {
             return false;
         }
@@ -281,6 +282,9 @@ impl<'a> Envelope<'a> {
         axis: V,
         width: Option<f64>,
     ) -> Result<Option<Seam>, KernelError> {
+        if self.held_within(seam.point) {
+            return Ok(None);
+        }
         let d = add(seam.sides[0].normal, seam.sides[1].normal);
         match self.crossing_exposed(&seam, d, axis) {
             Ok(false) => Ok(None),
@@ -386,11 +390,15 @@ impl<'a> Envelope<'a> {
                 *side = q;
             }
             if sides.iter().all(|s| norm(sub(s.point, x)) < self.tol * 8.) {
+                // Visits that come together are told apart by their times.
+                if lag(sides[0].args[2], sides[1].args[2]).abs() < 0.25 {
+                    sides[1].args[2] = beside(sides[1].args[2], sides[0].args[2]);
+                }
                 // At equal time the inverse motion is injective. A
                 // coedge on its own cap, or the vertex common to two
                 // edge charts, already has an inherited boundary.
                 // Keep independent returns of the same pair.
-                if (sides[0].args[2] - sides[1].args[2]).abs()
+                if lag(sides[0].args[2], sides[1].args[2]).abs()
                     <= 1e-11 * (self.span[1] - self.span[0])
                 {
                     match pair {

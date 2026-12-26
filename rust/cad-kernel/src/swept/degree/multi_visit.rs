@@ -41,14 +41,14 @@ pub(super) fn restore(mut p: Vec<Seam>, u: EndUse) -> Option<Vec<Seam>> {
 }
 
 fn gap(q: Seam) -> f64 {
-    q.sides[0].args[2] - q.sides[1].args[2]
+    lag(q.sides[0].args[2], q.sides[1].args[2])
 }
 
 fn same_visits(q: Seam, end: Seam, limit: f64) -> bool {
     q.sides.into_iter().zip(end.sides).all(|(a, b)| {
         a.generator == b.generator
             && dot(a.normal, b.normal) > 0.99
-            && (a.args[2] - b.args[2]).abs() < limit
+            && lag(a.args[2], b.args[2]).abs() < limit
     })
 }
 
@@ -58,7 +58,7 @@ impl Envelope<'_> {
     // the sign of h' against the actual tangent at each station.
     fn relative_height(&self, q: Seam, h: Hit, limit: f64) -> Option<f64> {
         let lift = self.lift(h, q.point, h.normal)?;
-        if (lift.args[2] - h.args[2]).abs() >= limit
+        if lag(lift.args[2], h.args[2]).abs() >= limit
             || self.contact_theta(lift)? <= 0.
             || dot(q.tangent, lift.normal) >= -1e-6
         {
@@ -123,7 +123,7 @@ impl Envelope<'_> {
         let [a, b, c] = ends.map(|u| end_seam(paths, u));
         let [x, y] = a.sides;
         let [v, z] = b.sides;
-        if (y.args[2] - v.args[2]).abs() > gap(b).abs() * 0.25 {
+        if lag(y.args[2], v.args[2]).abs() > gap(b).abs() * 0.25 {
             return None;
         }
         let j = self.junction(&[a, b, pair(z, x)?], reach)?;
@@ -293,7 +293,7 @@ impl Envelope<'_> {
                         if dot(dir, d) <= 0.99 * norm(d)
                             || end.gap > self.source_threshold()
                             || !same_visits(root, q, gap(q).abs() * 0.5)
-                            || (a.args[2] - b.args[2]).abs() > 1e-9
+                            || lag(a.args[2], b.args[2]).abs() > 1e-9
                         {
                             return None;
                         }
@@ -386,8 +386,8 @@ impl Envelope<'_> {
             let tangent = scale(q.tangent, dot(q.tangent, root.tangent).signum());
             if self.contact_theta(z)? <= 0.
                 || dot(tangent, z.normal) >= -1e-6
-                || (z.args[2] - seed.args[2]).abs() > (seed.args[2] - time).abs() * 0.5
-                || (z.args[2] - q.sides[0].args[2]) * (k.args[2] - a.args[2]) <= 0.
+                || lag(z.args[2], seed.args[2]).abs() > lag(seed.args[2], time).abs() * 0.5
+                || lag(z.args[2], q.sides[0].args[2]) * lag(k.args[2], a.args[2]) <= 0.
             {
                 return None;
             }

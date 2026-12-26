@@ -653,7 +653,9 @@ impl Builder<'_, '_> {
         let first = s.d1(mid);
         let center = self.part.start(first);
         let size = [h[0] - l[0], h[1] - l[1]];
-        for end in [false, true] {
+        // A motion that closes has no first pose and no last.
+        let ends: &[bool] = if self.env.turns() { &[] } else { &[false, true] };
+        for &end in ends {
             let (t, m, _) = self.poses[if end { self.poses.len() - 1 } else { 0 }];
             let mut bounds = Bounds::new();
             for (p, _) in samples {
@@ -886,6 +888,7 @@ impl Seed {
     pub(super) fn local(env: &Envelope, g: Generator) -> Option<Self> {
         use Generator::*;
         let [mut a, mut b] = env.span;
+        let turns = env.turns();
         let (l, h) = match g {
             Edge(i) => {
                 let [l, h] = env.tool.edge(*env.edges.get(i)?).t;
@@ -907,6 +910,9 @@ impl Seed {
             }
             _ => return None,
         };
+        if turns && a < b {
+            [a, b] = closed::REACH;
+        }
         Some(Self {
             g,
             center: usize::MAX,

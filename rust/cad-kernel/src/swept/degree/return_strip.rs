@@ -30,7 +30,7 @@ impl Envelope<'_> {
         for _ in 0..24 {
             if [a, b]
                 .iter()
-                .any(|h| !(self.span[0]..=self.span[1]).contains(&h.args[2]))
+                .any(|h| !self.during(h.args[2]))
             {
                 return None;
             }
@@ -44,7 +44,7 @@ impl Envelope<'_> {
             let (f, e) = (dot(w, cross(x, y)), dot(v, cross(l, z)));
             let speed = self.size / (self.span[1] - self.span[0]);
             let distance = match time {
-                Some((i, t)) => speed * ([a, b][i].args[2] - t),
+                Some((i, t)) => speed * lag([a, b][i].args[2], t),
                 None => dot(sub(a.point, p), axis),
             };
             let cols = [
@@ -192,7 +192,7 @@ impl Envelope<'_> {
         let contact = |f: f64| {
             station(
                 lo + (hi - lo) * f,
-                a.sides[0].args[2] + (b.sides[0].args[2] - a.sides[0].args[2]) * f,
+                a.sides[0].args[2] + lag(b.sides[0].args[2], a.sides[0].args[2]) * f,
             )
         };
         // Allow the visible trace to have run past the first change.
@@ -265,7 +265,7 @@ impl Envelope<'_> {
             let s = station(
                 m + (n - m) * f,
                 middle.sectors[0].args[2]
-                    + (corner.sectors[0].args[2] - middle.sectors[0].args[2]) * f,
+                    + lag(corner.sectors[0].args[2], middle.sectors[0].args[2]) * f,
             )?;
             if k != 0
                 && k != 32
@@ -295,8 +295,8 @@ impl Envelope<'_> {
             let Some(st) = self.contact_cut(seed, p, axis) else {
                 return None;
             };
-            if (st.sides[0].args[2] - st.sides[1].args[2])
-                * (middle.sectors[2].args[2] - middle.sectors[0].args[2])
+            if lag(st.sides[0].args[2], st.sides[1].args[2])
+                * lag(middle.sectors[2].args[2], middle.sectors[0].args[2])
                 <= 0.
                 || dot(st.tangent, axis).abs() < 0.98
                 || norm(sub(st.point, p)) > len * 0.02

@@ -639,7 +639,7 @@ mod tests {
                 let arc = env.cap_crossing(&cut, 0, cap, 0.5 + b, 0, 3. * b).unwrap();
                 for q in &arc {
                     let [cap, face] = q.sides;
-                    let d = sign * (cap.args[2] - face.args[2]);
+                    let d = sign * lag(cap.args[2], face.args[2]);
                     assert!((cap.args[0] - 0.5 - d * d / (4. * b)).abs() < 1e-10);
                     assert!((cap.args[1] - 0.5 - b + d).abs() < 1e-10);
                     assert!((face.args[0] - cap.args[0] + d).abs() < 1e-10);

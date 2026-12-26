@@ -26,6 +26,10 @@ mod arrive;
 mod boundary;
 #[path = "degree/chart.rs"]
 mod chart;
+#[path = "degree/closed.rs"]
+mod closed;
+use closed::{beside, lag, mean, on_turn};
+pub use closed::{closes, round_from};
 #[path = "degree/cover.rs"]
 mod cover;
 pub use cover::{SourceCover, SourceMap, SourcePatch};
@@ -300,21 +304,23 @@ impl<'a> Envelope<'a> {
             q.generator == h.generator
                 && (q.distance - h.distance).abs() < self.tol * 10000.
                 && dot(q.normal, h.normal) > 0.
-                && (q.args[2] - h.args[2]).abs() < 1e-7
+                && lag(q.args[2], h.args[2]).abs() < 1e-7
         }) {
             hits.push(h)
         }
     }
     fn trim(&self, hits: &[Hit], dir: V) -> Option<Vec<Hit>> {
         let mut depth = 0i32;
-        let mut out = Vec::new();
+        let mut out: Vec<Hit> = Vec::new();
         for &h in hits {
             let before = depth;
             depth += if dot(dir, h.normal) < 0. { 1 } else { -1 };
             if depth < 0 {
                 return None;
             }
-            if before == 0 || depth == 0 {
+            if before == 0 && out.last().is_some_and(|q| self.never_left(scale(add(q.point, h.point), 0.5))) {
+                out.pop();
+            } else if before == 0 || depth == 0 {
                 out.push(h)
             }
         }

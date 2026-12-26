@@ -74,7 +74,7 @@ impl Envelope<'_> {
             .min(0.001 * (self.span[1] - self.span[0]));
         let source = self.located();
         [t + h, t - h].into_iter().any(|at| {
-            if at == t || !(self.span[0]..=self.span[1]).contains(&at) {
+            if at == t || !self.during(at) {
                 return false;
             }
             let Some(m) = self.pose(at) else { return false };

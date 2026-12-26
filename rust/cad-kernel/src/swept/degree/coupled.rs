@@ -57,7 +57,7 @@ impl Envelope<'_> {
             ))
         };
         let lo = h.args[2].min(k.args[2]);
-        let dt = (k.args[2] - h.args[2]).abs();
+        let dt = lag(k.args[2], h.args[2]).abs();
         let span = self.span[1] - self.span[0];
         if !(1e-9 * span..=fraction * span).contains(&dt) {
             return None;
@@ -140,7 +140,7 @@ impl Envelope<'_> {
         let Face(i) = seed.sides[0].generator else {
             return None;
         };
-        let gap = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
+        let gap = |s: Seam| lag(s.sides[0].args[2], s.sides[1].args[2]);
         let sign = dot(dir, seed.tangent).signum();
         let mut path = vec![seed];
         // Limit continuation work separately from the local search
@@ -191,16 +191,16 @@ impl Envelope<'_> {
         let [p, q, r] = triple.sectors[..] else {
             return None;
         };
-        let dt = (x.args[2] - y.args[2]).abs();
+        let dt = lag(x.args[2], y.args[2]).abs();
         for (h, k) in [(x, p), (y, q), (m, r)] {
-            if (h.args[2] - k.args[2]).abs() > dt * 0.25
+            if lag(h.args[2], k.args[2]).abs() > dt * 0.25
                 || self.contact_theta(k)? <= 0.
                 || dot(h.normal, k.normal) < 0.999
             {
                 return None;
             }
         }
-        let frac = (r.args[2] - p.args[2]) / (q.args[2] - p.args[2]);
+        let frac = lag(r.args[2], p.args[2]) / lag(q.args[2], p.args[2]);
         if !(0.01..0.99).contains(&frac) || dot(exterior(pair(p, q)?, r)?, db) > -0.99 {
             return None;
         }
@@ -211,7 +211,7 @@ impl Envelope<'_> {
         let mut fold = *smooth.last()?;
         fold.sides.swap(0, 1);
         if link.sides.iter().any(|h| {
-            (fold.sides[0].args[2] - h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
+            lag(fold.sides[0].args[2], h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
         }) {
             return None;
         }

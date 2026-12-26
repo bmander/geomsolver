@@ -237,6 +237,8 @@ pub enum Pace {
     Eased,
     /// Out, and most of the way back.
     Back,
+    /// A stretch of the motion, from here to there.
+    Part(f64, f64),
 }
 impl Pace {
     pub fn at(self, t: J) -> J {
@@ -244,6 +246,7 @@ impl Pace {
             Pace::Even => t,
             Pace::Eased => t * t * (J::of(3.) + t * -2.),
             Pace::Back => t * (J::of(1.) + t * -0.8) * 3.2,
+            Pace::Part(a, b) => J::of(a) + t * (b - a),
         }
     }
 }
@@ -442,6 +445,10 @@ pub fn drawn(c: &Case) -> (Tool, Carry, f64) {
     let mut way = motion(c.motion, &mut rng, s);
     if std::env::var_os("EVEN").is_some() {
         way.pace = Pace::Even;
+    }
+    if let Ok(part) = std::env::var("STRETCH") {
+        let (a, b) = part.split_once(',').expect("STRETCH=a,b");
+        way.pace = Pace::Part(a.parse().expect("from"), b.parse().expect("to"));
     }
     (scaled(t, s), way, s)
 }

@@ -24,7 +24,7 @@ impl Envelope<'_> {
         };
         let n = self.pose(k.args[2])?;
         for _ in 0..24 {
-            if !(self.span[0]..=self.span[1]).contains(&h.args[2]) {
+            if !self.during(h.args[2]) {
                 return None;
             }
             let m = self.pose(h.args[2])?;
@@ -70,7 +70,7 @@ impl Envelope<'_> {
             }
             // Near the fold the same-patch equations also have a trivial
             // root at cap time. Resolve the gap before accepting a station.
-            if converged && b[2].abs() < 0.01 * (k.args[2] - h.args[2]).abs() {
+            if converged && b[2].abs() < 0.01 * lag(k.args[2], h.args[2]).abs() {
                 h.normal = scale(
                     normalised(m.vector(nh))?,
                     if self.tool.faces()[i].reversed {
@@ -161,7 +161,7 @@ impl Envelope<'_> {
         };
         let [moving, fixed] = c.sides;
         let span = self.span[1] - self.span[0];
-        let gap = fixed.args[2] - moving.args[2];
+        let gap = lag(fixed.args[2], moving.args[2]);
         if !(1e-8 * span..0.002 * span).contains(&gap.abs()) || self.contact_theta(moving)? <= 0. {
             return None;
         }
@@ -208,7 +208,7 @@ impl Envelope<'_> {
         let [f, g, h] = cut.sectors[..] else {
             return None;
         };
-        let separation = t - h.args[2];
+        let separation = lag(t, h.args[2]);
         if !(0.8..1.2).contains(&(separation / gap))
             || self.contact_theta(f)? <= 0.
             || self.contact_theta(h)? <= 0.
@@ -226,7 +226,7 @@ impl Envelope<'_> {
             return None;
         };
         if self.contact_theta(y)?.abs() > self.contact_theta(h)? * 1e-5
-            || (y.args[2] - t).abs() > span * 1e-10
+            || lag(y.args[2], t).abs() > span * 1e-10
         {
             return None;
         }
@@ -293,8 +293,8 @@ impl Envelope<'_> {
             let q = self.cap_section(prev, p, axis)?;
             let [a, b] = q.sides;
             let velocity = m.velocity(m.inverse().point(b.point));
-            if !(0.0..1.).contains(&((t - a.args[2]) / (t - prev.sides[0].args[2])))
-                || (t - a.args[2]) * dot(velocity, b.normal) <= 0.
+            if !(0.0..1.).contains(&(lag(t, a.args[2]) / lag(t, prev.sides[0].args[2])))
+                || lag(t, a.args[2]) * dot(velocity, b.normal) <= 0.
             {
                 return None;
             }

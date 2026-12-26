@@ -368,7 +368,7 @@ impl Envelope<'_> {
         let h = b.sides.iter().find(|s| s.generator == edge.generator)?;
         let (point, _) = self.speed_zero(cap, *h, 0.001)?;
         if norm(sub(point, b.point)) > len * 0.02
-            || (h.args[2] - cap.args[2]).abs() > 1e-5 * (self.span[1] - self.span[0])
+            || lag(h.args[2], cap.args[2]).abs() > 1e-5 * (self.span[1] - self.span[0])
         {
             return None;
         }
@@ -619,8 +619,8 @@ impl Envelope<'_> {
                         return None;
                     }
                     let t = h.args[2];
-                    let da = a.sides[0].args[2] - t;
-                    let db = b.sides[0].args[2] - t;
+                    let da = lag(a.sides[0].args[2], t);
+                    let db = lag(b.sides[0].args[2], t);
                     if da * db >= 0. {
                         return None;
                     }
@@ -628,7 +628,7 @@ impl Envelope<'_> {
                     if x.side == 1 {
                         near.sides.swap(0, 1);
                     }
-                    let [dl, dr] = near.sides.map(|h| h.args[2] - t);
+                    let [dl, dr] = near.sides.map(|h| lag(h.args[2], t));
                     if dl * dr >= 0. {
                         return None;
                     }

@@ -117,3 +117,143 @@ fn what_a_sheet_does_past_its_face_changes_no_sweep() {
     let (got, want) = (props::volume(&b), props::volume(&plain));
     assert!((got - want).abs() < 1e-6 * want, "{got} against {want}");
 }
+
+/// A closed way about z: how far round and where, each with two derivatives.
+struct Round {
+    turn: fn(f64) -> [f64; 3],
+    way: fn(f64) -> [V; 3],
+}
+
+impl std::fmt::Debug for Round {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str("a way round")
+    }
+}
+
+impl Round {
+    /// The turn about z and its two derivatives.
+    fn turns(&self, t: f64) -> [[V; 3]; 3] {
+        let [a, da, dda] = (self.turn)(t);
+        let (s, c) = a.sin_cos();
+        let one = |c: f64, s: f64, z: f64| [[c, -s, 0.], [s, c, 0.], [0., 0., z]];
+        [one(c, s, 1.), one(-s * da, c * da, 0.), one(-c * da * da - s * dda, -s * da * da + c * dda, 0.)]
+    }
+    fn sweep(self, tool: &Brep) -> Result<Brep, cad_kernel::KernelError> {
+        sweep(tool, &Trajectory::General(std::sync::Arc::new(self)), 0.)
+    }
+}
+
+impl cad_kernel::trajectory::Path for Round {
+    fn at(&self, t: f64) -> Result<cad_kernel::trajectory::Motion, cad_kernel::KernelError> {
+        let ([r, dr, _], [c, dc, _]) = (self.turns(t), (self.way)(t));
+        Ok(cad_kernel::trajectory::Motion::of_parts(r, dr, c, dc))
+    }
+    fn body_velocity_rate(&self, t: f64, p: V) -> Option<V> {
+        use cad_kernel::util::space::{add, dot};
+        let ([r, dr, ddr], [_, dc, ddc]) = (self.turns(t), (self.way)(t));
+        let of = |m: &[V; 3], c: V| add([0, 1, 2].map(|i| dot(m[i], p)), c);
+        let (v, a) = (of(&dr, dc), of(&ddr, ddc));
+        Some([0, 1, 2].map(|j| (0..3).map(|i| dr[i][j] * v[i] + r[i][j] * a[i]).sum()))
+    }
+}
+
+const TAU: f64 = std::f64::consts::TAU;
+
+/// A closed way with no symmetry, and its derivatives by its angle.
+fn bent(a: f64) -> [V; 3] {
+    let (s, c) = a.sin_cos();
+    let (s2, c2) = (2. * a).sin_cos();
+    [[c, 0.8 * s, 0.3 * s2 + 0.2 * c], [-s, 0.8 * c, 0.6 * c2 - 0.2 * s], [-c, -0.8 * s, -1.2 * s2 - 0.2 * c]]
+}
+
+/// The volume within `r` of the way `bent` takes, over lines along z.
+fn about_bent(r: f64) -> f64 {
+    let ways: Vec<V> = (0..720).map(|k| bent(TAU * k as f64 / 720.)[0]).collect();
+    let (pitch, reach) = (0.05, 1.2 + r);
+    let n = (2. * reach / pitch) as usize;
+    let mut sum = 0.;
+    for i in 0..n * n {
+        let [x, y] = [i / n, i % n].map(|k| (k as f64 + 0.5) * pitch - reach);
+        let mut spans: Vec<[f64; 2]> = ways
+            .iter()
+            .filter_map(|c| {
+                let h = r * r - (x - c[0]).powi(2) - (y - c[1]).powi(2);
+                (h > 0.).then(|| [c[2] - h.sqrt(), c[2] + h.sqrt()])
+            })
+            .collect();
+        spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let mut top = f64::MIN;
+        for [a, b] in spans {
+            sum += (b - a.max(top)).max(0.);
+            top = top.max(b);
+        }
+    }
+    sum * pitch * pitch
+}
+
+/// A block turned once about an axis it is askew to: what it fills is what
+/// its points turn through, and there is no first pose to see on it.
+#[test]
+fn a_block_goes_a_whole_turn_about_an_axis() {
+    let tool = build::block([-5., -3.5, -2.5], [5., 3.5, 2.5]).unwrap();
+    let axes = cad_kernel::trajectory::Trajectory::bezier_tumble([0.; 3], [[0.; 3], [10., 0., 0.], [15., 0., 0.], [20., 0., 0.]], [0.4, 0.3, 0.2]).unwrap();
+    let set = axes.at(1.).unwrap();
+    let r = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|e| set.vector(e));
+    let r = [0, 1, 2].map(|i| [r[0][i], r[1][i], r[2][i]]);
+    let tool = tool.moved(&cad_kernel::geom::Rigid { r, t: set.point([0.; 3]) });
+    let b = Round { turn: |t| [TAU * t, TAU, 0.], way: |_| [[0.; 3]; 3] }.sweep(&tool).unwrap();
+    assert_eq!(b.check(1e-3), Ok(()));
+    let pitch = 0.1;
+    let mut volume = 0.;
+    for i in 0..350 {
+        for j in 0..200 {
+            let (rho, z) = ((i as f64 + 0.5) * pitch, (j as f64 + 0.5) * pitch - 10.);
+            let covered = (0..720).any(|k| {
+                // The block spans less than this about its axis.
+                let (s, c) = (0.35 * (k as f64 / 360. - 1.)).sin_cos();
+                let q = set.inverse().point([rho * c, rho * s, z]);
+                q[0].abs() < 5. && q[1].abs() < 3.5 && q[2].abs() < 2.5
+            });
+            volume += if covered { TAU * rho * pitch * pitch } else { 0. };
+        }
+    }
+    let got = props::volume(&b);
+    assert!((got - volume).abs() < 2e-3 * volume, "{got} against {volume}");
+}
+
+/// A ball wider than the way it goes round never leaves the middle. A point
+/// there has no stretch of time it is covered in, no more than one outside,
+/// and it is no hole in the solid. The pace it closes at is of no account.
+#[test]
+fn a_ball_that_never_leaves_the_middle_leaves_no_hole_there() {
+    use cad_kernel::util::space::{add, scale};
+    let tool = build::sphere([0.; 3], [0.3, 0.2, 0.93], 2.).unwrap();
+    let want = about_bent(2.);
+    let even: fn(f64) -> [V; 3] = |t| {
+        let [p, d, e] = bent(TAU * t);
+        [p, scale(d, TAU), scale(e, TAU * TAU)]
+    };
+    let uneven: fn(f64) -> [V; 3] = |t| {
+        let (a, da, dda) = (TAU * (t + 0.1 * t * (1. - t)), TAU * (1.1 - 0.2 * t), -0.2 * TAU);
+        let [p, d, e] = bent(a);
+        [p, scale(d, da), add(scale(e, da * da), scale(d, dda))]
+    };
+    for way in [even, uneven] {
+        let b = Round { turn: |_| [0.; 3], way }.sweep(&tool).unwrap();
+        assert_eq!(b.check(1e-3), Ok(()));
+        let got = props::volume(&b);
+        assert!((got - want).abs() < 3e-3 * want, "{got} against {want}");
+    }
+}
+
+#[test]
+fn a_motion_that_closes_with_a_corner_is_refused_by_name() {
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    let way = |t: f64| {
+        let (a, da, dda) = (8. * t * (1. - t), 8. - 16. * t, -16.);
+        let (b, db, ddb) = (5. * t * t * (1. - t), 10. * t - 15. * t * t, 10. - 30. * t);
+        [[a, b, 0.2 * b], [da, db, 0.2 * db], [dda, ddb, 0.2 * ddb]]
+    };
+    let why = Round { turn: |_| [0.; 3], way }.sweep(&tool).unwrap_err();
+    assert!(why.to_string().contains("closes with a corner"), "{why}");
+}
