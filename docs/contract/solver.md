@@ -409,6 +409,31 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   tints and **never changes the face** (background/box-shadow/outline, not border/padding).  Run
   `npm run overlay` (headless Chrome, the real `CodeEditor`) when you touch `editor.ts`;
   `make test` cannot.
+- **The least of a number** (`least L`, §9.13, 0.370, #74; `least.rs`, `CKind::Least`,
+  `StmtKind::Least`, `program/least.rs`): no freedom of the drawing makes the declared unknown `L`
+  smaller.  **It is met last, and then is rows.**  A document solve clears `Sketch::leasts`, solves the
+  other rows, and `least::settle` lowers `L` from there by Newton steps along their freedoms, the rows
+  solved again after each; what it comes to is kept as `Settled`: the rate of `L`'s gradient along
+  each freedom it takes, a row linear in the drawing and exact where it stands, and a row for each
+  bound it stands on.  `KernelKey::Least(cid)` compiles those, so rank, freedoms, blocks, claims and
+  a drag read a least as any statement and nothing else knows of it.
+  **They hold at that pose alone**: a drag's frame takes them again where it ends (`least::follow`,
+  `PullPolish`, `TurnDrag`; a frame with no least there goes back), a diagnosis of a drawing no solve
+  has just left reads them there or not at all (`least::read`), and no plan's step carries them
+  (`PlanSolver`, `PlanDrag` go numeric).
+  **The second order is differences of the rows' own Jacobian** along the freedoms (`Local::read`).  It
+  is trusted only where it reads the same in either order (`AGREE`): else the statement that does not
+  is named and the least refused (`Verdict::Unread`), never answered loosely.  Gate that every kernel
+  does: `jacobians::every_kernels_second_order_reads_the_same_either_way`.
+  **A bound it runs into is held as the equation at its edge** (`pressed`), and let go where `L` falls
+  inside it (`lets_go`); held, it is not steered and moves nothing.  A bound alone may read `L`
+  (`expr::bind_least`), which then starts where they hold (`raise`); and a part of a drawing with a
+  least is welded by its bounds too (`graft::Part`).  A place with no fall to first order is a least
+  only if every freedom `L` curves along curves up; one that curves down is left along it, and one
+  that does not curve is tried a finite way.  Two leasts are each settled with the others' rows held
+  and asked again without them: one that moves shares a freedom (`Verdict::Shared`).
+  The verdicts are `least::Verdict`, said by `report::least_text`; W125 where nothing moves `L`.
+  `tests/least.rs` is the gate.
 - A **bound** (Solvent §9.6, 0.60, #109) *chooses the root*: `distance(>= d)`, `distance(<= d)`,
   `distance(in: (a, b))` and `p inside P` / `p outside P` (point, plane: the ordinate along `n`
   from `P.origin`, `<=`/`>=` 0, lowered by `relations::side_of_plane`; `Written::side`).
@@ -434,7 +459,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   broken`). `PlanSolver::solve` falls back to it where the plan's root breaks a bound. A drag
   (`retry` off) and a drawing whose seeds keep their bounds solve to the same bits. `Diagnosis::bounds_violated`/`bounds_active`, report `boundsViolated`/
   `boundsActive`; JSON `"bound": {cmp, hi}`; `graft`, `lift`, `describe` (`syntax::bounded`).
-  A free name in one is E040 (`expr::Fault::ClaimFree`) unless a row of the drawing reads it too:
+  A free name in one is E040 (`expr::Fault::ClaimFree`) unless a row of the drawing reads it too, or a
+  `least` settles it:
   `expr::evaluate` asks the bounds last, binding `Constraint::free` without minting (0.64). A
   `ccw` the document states is steered alike (#157: *a stated root choice is enforced*, above).
   `tests/bounds.rs` is the gate.

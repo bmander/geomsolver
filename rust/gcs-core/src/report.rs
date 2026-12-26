@@ -207,6 +207,14 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
                     .collect(),
             ),
         ),
+        // each `least`'s verdict (§9.13, #74): its constraint, whether it is met, and what is said
+        (
+            "leasts",
+            Json::Arr(d.leasts.iter().map(|s| {
+                let said = least_text(sk, s, &|r| Some(crate::model::entity_name(r)));
+                Json::Arr(vec![Json::Int(s.cid as i64), s.verdict.met().into(), Json::Str(said)])
+            }).collect()),
+        ),
         // the claims about solids, each with what was measured and how far the faceting could be
         // wrong — there is no `consuming` here, since a solid claim compiles no row to consume
         // rank with (§9.8)
@@ -257,6 +265,54 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
             ("dof", p.dof.map(|n| n as i64).into()),
         ])).collect())),
     ])
+}
+
+/// **What a `least` came to** (§9.13, #74), in a reader's words: the number and where it is, what
+/// it stands on, or why there is none.
+pub fn least_text(
+    sk: &Sketch,
+    s: &crate::least::Settled,
+    name: &dyn Fn(EntRef) -> Option<String>,
+) -> String {
+    use crate::least::Verdict;
+    let of = crate::least::name_of(sk, s.cid);
+    let said = |id: u32| {
+        sk.constraint(id).map_or(String::new(), |c| crate::io::describe_with(c, None, name))
+    };
+    let at = crate::least::value(sk, s.cid)
+        .map_or(String::new(), |(v, d)| {
+            let v = crate::expr::reading(crate::constraints::SpecKind::Scalar, v);
+            d.number_text(v.parse().unwrap_or(0.0), sk.units)
+        });
+    let on = match s.held_by.iter().map(|&b| format!("`{}`", said(b))).collect::<Vec<_>>() {
+        v if v.is_empty() => String::new(),
+        v => format!(", held at {}", v.join(" and ")),
+    };
+    match &s.verdict {
+        Verdict::Least => format!("least {of}: {at}, least near where it is drawn{on}"),
+        Verdict::Degenerate => format!(
+            "least {of}: {at}{on}, but a freedom moves it by less than can be told: it may not be \
+             the least near where it is drawn"),
+        Verdict::Unmoved => format!("least {of}: {at}, which nothing moves"),
+        Verdict::Falls(who) => {
+            let who = who.map(|p| EntRef::point(p as usize))
+                .map(|p| name(p).unwrap_or_else(|| crate::model::entity_name(p)))
+                .map_or(String::new(), |p| format!(" as {p} runs off"));
+            format!("no least {of}: it falls without end{who}")
+        }
+        Verdict::Vanishes => format!("no least {of}: nothing holds {of} up, it shrinks to nothing"),
+        Verdict::Nothing => format!("the least {of} is exactly nothing: state it 0"),
+        Verdict::Spent(c) => format!(
+            "no least {of}: nothing holds {of} up, it falls until `{}` comes to nothing", said(*c)),
+        Verdict::Turns => format!("no least {of}: it falls until a stated orientation turns over"),
+        Verdict::Shared(other) => format!(
+            "no least {of}: `{}` moves by a freedom it takes, and two leasts must share none",
+            said(*other)),
+        Verdict::Unread(c) => format!(
+            "no least {of}: how `{}` curves is not surely known, so whether {of} is least is not \
+             told", said(*c)),
+        Verdict::Lost => format!("no least {of} is found from where it is drawn"),
+    }
 }
 
 /// **An orientation the document states, as a statement** (§9.6, #157): the record `key` of

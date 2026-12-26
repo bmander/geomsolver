@@ -119,6 +119,11 @@ pub fn to_program(sk: &Sketch) -> Program {
         && stated[i].free.is_none());
     let whole = (0..stated.len()).filter(|&i| !said(i)).map(|i| stated[i]);
     for c in whole.chain(along.iter()) {
+        // a least is a statement of its own, of a number declared above (§9.13)
+        if let (CKind::Least, Some(CArg::Str(of))) = (c.kind, c.args.first()) {
+            p.push(StmtKind::Least(Name::new(names.get(of).unwrap_or(of))));
+            continue;
+        }
         p.push(StmtKind::Relation(renamed(lift_relation(sk, c), &names)));
         if matches!(c.kind, CKind::RunsOn | CKind::RunsOn3 | CKind::TangentArcsAt) {
             // the walk runs on through a joint alone, which is how these print

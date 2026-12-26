@@ -144,6 +144,7 @@ claim every b in S.faces: CONDITION     a condition of each face of a set or a s
 fix((E, E[, E])) REF | fix(MEMBER == E, ...) REF   hold an entity's own numbers      (1.4)
 ccw(a, b, c) | cw(a, b, c)              choose a root; adds no equation              (1.5)
 K minimizes E | K maximizes E           a free curve's energy                        (1.10)
+least L                                 the declared number L as small as can be      (1.11)
 [NAME :=] Component(ARGS) [in REF]      an instance                                  (1.8)
 component NAME(FORMALS) { statement* }  a definition: a function of its inputs         (1.8)
 a WORD(PARAMS) b := RELATION | { ... }  a relation word                              (1.9)
@@ -1853,7 +1854,39 @@ It takes an ordinate, a point–point distance or a distance from a line (else E
 `in:` only. A point seeded on the wrong side is carried across before the solve, everything seeded
 from it following; off the solution the solve looks for a root where it holds, else fails with `a
 bound does not hold`. The diagnosis lists violated and *active* bounds. Not on a `claim`, and not
-the only reader of an unknown. Inside a set's body a bound makes a region (1.13).
+the only reader of an unknown, but one `least` settles. Inside a set's body a bound makes a region (1.13).
+
+**The least of a number** (0.370). `least L` states that no freedom of the drawing makes the
+declared number `L` smaller, near where it is drawn:
+
+```sv
+use std
+unit m
+param L: Length hint(6m)
+least L                                // the shortest ladder that will do: 4.994 m
+in std.front {
+  corner := fix((0, 0)) point          // where the house meets the ground
+  coping := fix((1.2, 2.4)) point      // the top of the garden wall
+  foot := point hint((3.6, 0))
+  top := point hint((0, 3.6))
+  ladder := line(foot, top)
+  corner distance(0, along: up) foot
+  top distance(0, along: right) corner
+  coping coincident ladder
+  length(L) ladder
+}
+```
+
+It stands at the top of the document, beside the `param` it is of (a number with a value is E040; in
+a component or a block, and `claim least L`, E001). It takes the freedoms `L` depends on and no
+other, so the drawing is held there: a drag keeps it, and a claim is judged at the least. `solventc`
+says `least L: 4.99433m, least near where it is drawn`; hint the drawing toward the least you mean.
+A bound still only rules out: it is `least` that moves, and the bound is where it stops (`held at
+...` names it). A bound may read `L` with no row beside it, so the least of the largest of several is
+`p distance(<= L) q` for each and `least L`. Where there is none the solve fails and says which way:
+`it falls without end as b runs off`, `nothing holds L up, it shrinks to nothing`, `the least L is
+exactly nothing: state it 0`. Where the rest settles `L` already, W125. Two in one drawing must share
+no freedom. For the greatest of a number there is no word.
 
 **An orientation is held the same way.** `ccw(a, b, x)` adds no row and chooses the root with `x`
 left of `a → b` (`cw`, right): a point of the triangle seeded on the other side is carried across
