@@ -1809,6 +1809,11 @@ curve and one face of a solid, flat or round: judged on the exact face, and wher
 place it leaves the face and the edge it crosses (*Sketching on a face*). It moves nothing and
 is written to no file; without `claim`, `score in body.far` does both.
 
+**A claim between solids that holds is certified where it can be** (0.349): `claim pin clear(2mm) rod
+— holds, certified to 0.0011mm, measured 18` says that where the drawing's equations hold exactly the
+two come nearer than was measured by no more than that, proved. It covers extrusions and whole turns,
+cut and united; of anything else the line ends `not certified:` and why, and the claim holds as it did.
+
 **A clearance below none is a press fit** (0.299): `claim bush clear(-0.03mm) eye` holds where no
 point of `bush` is more than 0.03 deep in `eye`, and so where they only touch or stand apart; a bolt
 drawn at its major diameter in its tapped hole is `claim bolt clear(-0.6mm) head`. Write the part
@@ -2453,7 +2458,8 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   sink cut strap
   ```
 - **Revolution.** Right-handed about the line's own direction; `to: 90deg` a quarter, `from:
-  -90deg, to: 0deg` the quarter the other way (what `sense: cw` said). An axis lies in the plane
+  -90deg, to: 0deg` the quarter the other way (what `sense: cw` said). `from:` is the lesser: an
+  interval written the other way round holds no roll, and is refused (E040). An axis lies in the plane
   when it is one of the plane's own (`about: std.z` on `std.front`) or the solve puts it there.
   A line off the face's plane turns it too (0.341), a face clear of the plane through the line
   square to its own, on one side of it: past it the sweep meets itself, and a face square to the line
@@ -3108,7 +3114,7 @@ Draw on `v1` (`in v1 { … }`) and extrude again; change `from: -20` and everyth
 In the workspace, right-click a face and choose Constrain to plane: it writes these statements,
 or picks a plane already lying there, and what is drawn after is drawn in it, in its `in` block.
 On a face a revolution sweeps the plane touches it where you clicked. The cut ends of a partial turn,
-a loft's ends and a drafted side are held the same way.
+a loft's ends and walls and a drafted side are held the same way.
 
 A revolution's faces are the sides its edges sweep, `boss.rim`, and a **point** is put on one the
 same way (0.266): `q in boundary(ring.section.side)` holds `q` to the torus the circle `section`
@@ -3131,7 +3137,17 @@ v1 tangent(at: v1.origin) boundary(body.end.side)
 
 `q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
 the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
-two walls is on the edge between them. Sketch on a cap: a plane does not touch a wall yet.
+two walls is on the edge between them. A plane touches a wall at a point said to be on it, by the same
+two statements, in either order (0.364):
+
+```sv
+v1.origin in boundary(body.sec.bc.side)
+v1 tangent(at: v1.origin) boundary(body.sec.bc.side)
+```
+
+This is read along a line, an arc, a spline or a helix (`std.stations.On`, `OnArc`, `OnSpline`,
+`Helix` and `OnHelix`). Along a weighted spline a point goes on a wall and a plane does not yet: it is
+refused by name.
 
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a

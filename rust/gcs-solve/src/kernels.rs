@@ -176,17 +176,17 @@ pub enum K {
     // a point's distance from an axis's line in space (#904 B1), and free
     PointAxisDistance,
     PointAxisDistanceFree,
+    // two arcs running on into one another at the end they share
+    TangentArcsAt,
+    // a line and an arc running on into one another, in space and in a plane
+    RunsOn3,
+    RunsOn,
     // how far apart two points are, a number the drawing finds: a length, never less than nothing
     DistanceFound,
     Distance3Found,
     // a line touching a circle on no side said, in a plane and in space: the start says which
     TangentLineCircleMagnitude,
     TangentLineCircle3Magnitude,
-    // two arcs running on into one another at the end they share
-    TangentArcsAt,
-    // a line and an arc running on into one another, in space and in a plane
-    RunsOn3,
-    RunsOn,
 }
 
 pub const N_KERNELS: usize = 125;
@@ -4321,13 +4321,13 @@ pub static KERNELS: [Kernel; N_KERNELS] = [
     num_kernel!("line_on_line3", line_on_line3_rows, n_res: 4, n_par: 12, degree: 1, n_const: 6),
     num_kernel!("point_axis_distance", point_axis_distance_rows, n_res: 1, n_par: 9, degree: 1, n_const: 1),
     num_kernel!("point_axis_distance_free", point_axis_distance_free_rows, n_res: 1, n_par: 10, degree: 1, n_const: 2),
+    num_kernel!("tangent_arcs_at", tangent_arcs_at_rows, n_res: 1, n_par: 6, degree: 0, n_const: 1),
+    num_kernel!("runs_on3", runs_on3_rows, n_res: 2, n_par: 18, degree: 0, n_const: 1),
+    num_kernel!("runs_on", runs_on_rows, n_res: 1, n_par: 8, degree: 1, n_const: 1),
     Kernel { name: "distance_found", n_res: 1, n_par: 5, degree: 1, n_const: 2, res: distance_found_res, jac: distance_found_jac, const_jac: None, form: Some(Form::Rows(taylor::distance_found::<Jet>, Some(taylor::distance_found::<Ranged>))) },
     Kernel { name: "distance3_found", n_res: 1, n_par: 7, degree: 1, n_const: 2, res: distance3_found_res, jac: distance3_found_jac, const_jac: None, form: num_form!(distance3_found_rows) },
     Kernel { name: "tangent_line_circle_magnitude", n_res: 1, n_par: 7, degree: 1, n_const: 0, res: tangent_line_circle_magnitude_res, jac: tangent_line_circle_magnitude_jac, const_jac: None, form: Some(Form::Rows(taylor::tangent_line_circle_magnitude::<Jet>, Some(taylor::tangent_line_circle_magnitude::<Ranged>))) },
     num_kernel!("tangent_line_circle3_magnitude", tangent_line_circle3_magnitude_rows, n_res: 3, n_par: 16, degree: 1, n_const: 0),
-    num_kernel!("tangent_arcs_at", tangent_arcs_at_rows, n_res: 1, n_par: 6, degree: 0, n_const: 1),
-    num_kernel!("runs_on3", runs_on3_rows, n_res: 2, n_par: 18, degree: 0, n_const: 1),
-    num_kernel!("runs_on", runs_on_rows, n_res: 1, n_par: 8, degree: 1, n_const: 1),
 ];
 
 /// One row of a kernel: residual and Jacobian for a single constraint's local values.  The

@@ -4,6 +4,24 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.364] A plane touches the side of a loft** (#1576). `v1 tangent(at: v1.origin)
+boundary(body.sec.bc.side)`, beside `v1.origin in boundary(body.sec.bc.side)`, holds `v1` to what the
+edge `bc` of a face family's section sweeps, a line, a circle or an arc: it was E040, a point alone
+being read there. The point the plane touches at is said to be on the side, in either order, or it is
+E040. The section runs along a line, an arc, a spline or a helix; along a weighted spline it is
+refused by name (E061) for now. In the workspace, Constrain to plane takes a loft's walls too.
+
+Two faults of a trace over a declared parameter are mended with it, each a wrong place with no word
+said:
+
+- A point placed on a spline at `t` was read on the one span the drawing stands on, whatever `t`
+  was, so what was held to the trace further along solved to the wrong place.
+- A point pinned at the parameter itself, `m coincident(t == t) g`, was read as standing still.
+
+**A drawing with no solution is no longer solved by running off.** A solve could run a point out
+until what it missed by was small beside how far out it was: 1.5 mm at 1.65 km, and *solved*. One that
+ends far wider than it began is now judged over the size it began at.
+
 **[0.361] A line touches a circle on either side, unless one is said.** `l tangent k` is
 `|gap| = r`, as a distance from a line is a magnitude: both sides are solutions, and the circle
 stays on the one it starts on. It meant `side: left`, unsaid and unwarned. **A drawing that relied
@@ -41,6 +59,12 @@ display: inline; dash: 12 3 2 3 }`. The word written before a declaration is ref
 so is a drawing's `.centerline`, whose built-in dash goes with it; `centerline` alone is a name now.
 Through 0.353 it was a second role beside `construction`, which nothing in the model read.
 
+**[0.353] A turn runs from the lesser roll to the greater.** `Revolution(f, about: ax, from: 30deg,
+to: 10deg)`, and the set it is, `some t in (30deg, 10deg): p in f at(under: ax) t`, are E040, as a
+turn with one end at the face was already. Through 0.352 one with both ends off its face was built
+between them, whichever stood first. Write the lesser first: the solid is the same. A trace still
+runs either way (`trace(P(c).p over u in (90, 10))`), since a curve has a start and an end.
+
 **[0.352] A solid runs over its path's own number.** Under a frame along a path, `param s: Scalar
 over (0, 1)` serves `solid({ p | some s: p in tool at(under: al.f) s })` as it serves a face drawn in
 the frame. Through 0.351 it was E103, "`s` is no angle", and the number had to be written `(0rad,
@@ -53,6 +77,13 @@ built exactly. Two links that meet at an angle are refused by name, with the pla
 chain given to `Along` was four errors from inside the library. **A line given to `Along` is run
 along**: a solid swept under such a frame stood still, and a face drawn in it was refused, the line
 taken for a turn's axis (#880).
+
+**[0.349] A claim about solids certified.** `solventc` says of a claim between two solids how much
+nearer than was measured they may come, proved: `claim pin clear(2mm) rod — holds, certified to
+0.0011mm, measured 18`. It bounds what the solve leaves and what meshing a round surface leaves, for
+solids of extrusions and whole turns, cut and united; what is not proved is said, `not certified: …`,
+and one line beneath says that each solid's faces are taken as the kernel built them. A claim over a
+sweep is sampled as before. No verdict changes.
 
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as

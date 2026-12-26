@@ -64,6 +64,7 @@ pub struct Component {
 pub mod analysis;
 mod parts;
 mod certified;
+mod certified_solids;
 mod claims;
 mod mobile;
 mod numeric;
@@ -75,6 +76,7 @@ pub use numeric::{parts_null_spaces, rank_and_null, removable_constraints};
 pub use parts::rank_by_parts;
 pub use surplus::{surplus, Beside};
 pub use crate::solid::on_face::FaceVerdict;
+pub use certified_solids::proved_length_text;
 pub use solid_claims::{
     at_samples, current_pose, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
@@ -456,7 +458,8 @@ pub struct DiagnoseOptions {
     /// they build and say a refusal in the export's words: validating a solid that rolls is a
     /// march along its motion, seconds an edit on the page's thread.
     pub refusals: bool,
-    /// Whether the claims judged theorems have their margins proved (`claims_certified`): the
+    /// Whether the claims judged theorems have their margins proved (`claims_certified`), and the
+    /// claims about solids at the drawing's pose theirs (`SolidVerdict::certified`): the
     /// drawing's equations read over intervals, asked for by a report and not at every edit.
     pub certify: bool,
 }
@@ -550,13 +553,22 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
     let reach = reach(sk, sys, &violated, opts.tol);
     let (bounds_violated, bounds_active) = bounds(sk);
     let claims = claims::judge(sk, sys, opts.tol, gate.numeric, opts.settled);
-    let claims_certified =
-        if opts.certify { certified::margins(sk, sys, &claims.theorem) } else { Vec::new() };
     let (conflicts, stalled) =
         conflicts(sk, &opts, structural_over.clone(), &red.over, &violated, &intrinsic, &reach);
 
     let contested = |c: &u32| {
         violated.contains(c) || conflicts.as_ref().is_some_and(|s| s.contains(c))
+    };
+    // **judged, at the very end, and never compiled.**  A solid claim reads the solved pose and the
+    // terms over it; it enters no system, so nothing above this line can see it and nothing it says
+    // can move a number.
+    let mut solid_claims = if opts.solid_claims { judge_solids(sk) } else { Vec::new() };
+    let claims_certified = if opts.certify {
+        let mut boxes = certified::Boxes::new(sk, sys);
+        certified_solids::certify_all(sk, &mut boxes, &mut solid_claims);
+        certified::margins(sk, &mut boxes, &claims.theorem)
+    } else {
+        Vec::new()
     };
     let expected = red.file(contested, |c| touches_axis(sk, c));
     // a dimension whose change locks the drawing is what makes it move, and no surplus (#67)
@@ -617,10 +629,7 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         orientations_violated: crate::solve::orientations_broken(sk),
         collapsed: crate::solve::collapsed(sk),
         extrema: crate::variational::extrema(sk),
-        // **judged, at the very end, and never compiled.**  A solid claim reads the solved pose
-        // and the terms over it; it enters no system, so nothing above this line can see it and
-        // nothing it says can move a number.
-        solid_claims: if opts.solid_claims { judge_solids(sk) } else { Vec::new() },
+        solid_claims,
         on_faces: if opts.solid_claims { crate::solid::on_face::judge(sk) } else { Vec::new() },
         under_params,
         structural_under_params: structural_under,
