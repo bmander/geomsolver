@@ -577,7 +577,8 @@ of t`), and nothing says how it moves, so it is not followed. A value reading a 
 (a value is worked out once).
 
 **Dimensions are checked.** Two base dimensions, length and angle. `*` and `/` derive, `+` and `-`
-demand agreement, and the result is checked against its slot: `a distance(45deg) b` is an error. A
+demand agreement, and the result is checked against its slot: `a distance(45deg) b` is an error, and
+so are `fix(y == 45deg) p` and `hint((45deg, 0))`, a coordinate and a radius being lengths. A
 bare number is dimensionless and a *context* may accept it — `distance(80)` is a length because
 the slot says so, `sin(30)` reads degrees — but a context does not speak for a second operand:
 `90 / N + ivp` adds a plain number to an angle and is refused; write `90deg / N + ivp`.

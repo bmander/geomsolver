@@ -4,6 +4,16 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.377] A number given to a coordinate is checked** (#61). A dimension's number was held to what its
+slot is, `a distance(15deg) b` being E103, and a coordinate's was not: `fix(y == 15deg) p`, `fix(x ==
+5mm * 2mm) p`, `hint((15deg, 0))` and `hint(r: 15deg)` were read as so many millimetres. Each is now
+E103, "`y` is Length, and this is Angle". So are the numbers of a place, `hint(at: P, x: …, y: …)`
+lengths, `by:` between two points a plain number, `turn:` and `bearing:` angles. A bare number is read as before, and a
+direction's components are as long as they like, `fix(dir == (0, 0, 2)) ax`.
+
+A seed that reads an axis's direction (`ax.z * 30mm`) reads a plain number, no longer a length. A
+document that put an angle or an area in a coordinate says what it means: `fix(x == phi / 1deg * 1mm)`.
+
 **[0.373] A line handed over is itself, whatever it is called.** A line or an axis the drawing names
 `right`, `left`, `up`, `down`, `u`, `v` or `n`, given to a component, a set or a relation word that
 measures along it (`along: l`, `level(l)`, l its formal), was read there as the direction word: a
