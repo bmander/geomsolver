@@ -519,6 +519,19 @@ unless a rule names another.
   written (**E040**): a region bounded by a spline or a curve (not moved yet), drawn in a plane the
   solve turns, under a direction the solve moves, or left free (`Row::check`).
 
+- **A held mesh is made of the drawing's parameters alone** (`Constraint::held_row`; the gate
+  `hulls::a_held_mesh_is_made_of_the_parameters_alone`): over bodies built where the drawing
+  stands (`Sketch::unremembered`), never over remembered ones, which are read wherever the drawing
+  has moved less than a solve's step ([solids.md](solids.md)). Such a body is a rounding away from
+  the one built there, and a mesher makes another mesh of that: the rod's 70072 elements against
+  69892. So a drawing meshed at another's `meshed_at` holds the same bits.
+- **A compiled drawing keeps the meshes its driving rows read** (`gcs-core::object`; the gate
+  `hulls::a_compiled_drawing_keeps_its_rows_meshes`). The file holds what each mesh was made from
+  (`Sketch::meshed_from`): the drawing's parameters there, the size asked and a digest of the
+  row. Reading meshes each once from that (`Sketch::mesh_from`), and a digest that does not come
+  again refuses the file. Read back without its meshes, a drawing would mesh its rows afresh at
+  each compile and at each reading of the constants, so one compiled system would read two meshes,
+  and a filled body's would never be refined past `bodies::COARSEST`.
 - **A region is meshed again where its mesh folds** (#510 S2; `System::stop_at`'s
   `Stop::Folded`, `System::remeshed`). A mesh moved far enough folds: the drilled plate's
   hole, meshed at 18mm, cannot be read past about 26.93mm, short of the 27.7mm a quarter of its

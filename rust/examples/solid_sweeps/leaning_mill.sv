@@ -18,7 +18,7 @@ use std.motion (turns)
 
 // the ring: radii 3 and 8, heights ±2.5, whole round the axis
 in std.front {
-  construction centerline ax := line(std.origin, hint((0, 1)))
+  construction ax := line(std.origin, hint((0, 1)))
   fix((0, 1)) ax.p2
   private q0 := point
   private q1 := point

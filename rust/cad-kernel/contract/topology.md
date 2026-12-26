@@ -69,7 +69,9 @@ boundary being edited read as it stands
 
 ## An edge's gap is measured as a reader measures it
 
-**Gate:** `swept_tube::the_crossed_members_combine`.
+**Gate:** `swept_tube::the_crossed_members_combine`,
+`measured_gaps::a_poles_edge_stands_off_its_vertex_as_measured`,
+`measured_gaps::a_poles_edge_laid_again_is_measured`.
 
 **An edge's gap is measured as a reader measures it** (`Brep::measure_tolerances`, read as
 `standing`: 64 places, the knots and the ends, and halfway between each two). The gate is
@@ -79,6 +81,13 @@ within a thousandth of its volume, and the three held to `|A ∪ B| + |A ∩ B| 
 B| = |A| − |A ∩ B|` to 1e-7 (they agree to 3e-9). At the kernel's own tolerance, a billionth of the
 size, five hundred times finer than the sheets are fitted, they are refused: the runner asks at the
 sweep's (brep-bench's `Tumble::tolerance`).
+
+A pole's edge is measured so too, its surface against its vertex: a file's sheet may collapse to its
+pole only within the file's tolerance, and `check` reads that gap. One
+`Brep::close_poles` lays or moves (a Boolean closing its pieces) is measured as it is laid, and keeps
+the larger of what it held. Read from a file, it is held to the
+uncertainty that file states (or `1e-7 (1 + size)`, what the reader takes for one place, where that is
+more or none is stated); a pole farther off is refused there (`step_read::sound`).
 
 ## A profile's loop that is one periodic spline is read round
 
@@ -587,6 +596,15 @@ edge cut across that gap starts outside: its foot is still, then moves. `props::
 use where the foot leaves the border, so a face's pieces add up to it. Uncut, every node of the rule
 fell past the still stretch, two rules agreed on the wrong value, and the loop stayed open by the gap
 times the face's width: two parts of CADGenBench 211 read 2.26 mm³ over the whole.
+
+## A face with a corner on a sheet's collapsed row is measured across that row
+
+**Gate:** `measured_past_the_border::a_face_with_a_corner_on_a_sheets_collapsed_row_is_measured_across_it`.
+
+Beside a row a spline sheet collapses to a point, the feet of an edge standing off the sheet leap
+from one end of the row to the other. The integral is gathered along that row, so a leap weighs
+nothing, whether the row is collapsed whole or nearly: read the other way, three faces of
+CADGenBench 242 were 1.6 to 1.8% off.
 
 ## Phase 2: a one-sector body is turned into the whole by the pattern, never by a union
 
