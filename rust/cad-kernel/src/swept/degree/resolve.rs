@@ -536,6 +536,9 @@ impl Envelope<'_> {
         Some((paths, [j0, j1, j2]))
     }
 
+    /// The arc from one corner to another next to it. However short it is, a
+    /// sheet of an edge can turn on the way, so it is halved until it turns
+    /// little from each station to the next.
     pub(super) fn short_arc(
         &self,
         left: [Hit; 2],
@@ -543,25 +546,23 @@ impl Envelope<'_> {
         kind: SeamKind,
         reach: f64,
     ) -> Option<Vec<Seam>> {
-        let start = scale(add(left[0].point, left[1].point), 0.5);
-        let end = scale(add(right[0].point, right[1].point), 0.5);
+        const DEPTH: usize = 7;
+        let [start, end] = [left, right].map(|s| scale(add(s[0].point, s[1].point), 0.5));
         let delta = sub(end, start);
         let length = norm(delta);
         if length > reach || length < 16. * self.source_threshold() {
             return None;
         }
-        let axis = unit(delta);
-        let mut sides = left;
-        let mut path = Vec::new();
-        for t in [0.25, 0.5, 0.75] {
-            let p = add(start, scale(delta, t));
+        let at = |a: &Seam, b: &Seam| -> Option<Seam> {
+            let p = scale(add(a.point, b.point), 0.5);
+            let step = sub(b.point, a.point);
             let mut s = match kind {
-                SeamKind::Boundary => self.boundary_in(sides, p, length / 32.),
+                SeamKind::Boundary => self.boundary_in(a.sides, p, length / 32.),
                 SeamKind::Crossing => {
-                    let mut guess = left;
-                    for (h, g) in guess.iter_mut().zip(right) {
-                        h.args = add(h.args, scale(sub(g.args, h.args), t));
-                        h.normal = normalised(add(h.normal, scale(sub(g.normal, h.normal), t)))?;
+                    let mut guess = a.sides;
+                    for (h, g) in guess.iter_mut().zip(b.sides) {
+                        h.args = scale(add(h.args, g.args), 0.5);
+                        h.normal = normalised(add(h.normal, g.normal))?;
                         h.point = p;
                     }
                     self.short_crossing(guess, p, length / 32.)
@@ -569,38 +570,43 @@ impl Envelope<'_> {
                 _ => return None,
             }
             .ok()??;
-            if dot(s.tangent, axis) < 0. {
+            if dot(s.tangent, step) < 0. {
                 s.tangent = scale(s.tangent, -1.)
             }
-            if dot(s.tangent, axis) < 0.99 || norm(sub(s.point, p)) > length * 0.05 {
-                return None;
-            }
-            if path.is_empty() {
-                path.push(Seam {
-                    point: start,
-                    sides: left,
-                    ..s
-                })
-            }
-            sides = s.sides;
-            path.push(s);
-        }
-        path.push(Seam {
-            point: end,
-            sides: right,
-            ..*path.last()?
-        });
-        for p in path.windows(2) {
-            for (a, b) in p[0].sides.iter().zip(p[1].sides) {
-                if a.generator != b.generator
-                    || dot(a.normal, b.normal) < 0.99
-                    || lag(a.args[2], b.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
-                {
-                    return None;
+            let on = dot(s.tangent, step) > 0.8 * norm(step);
+            (on && norm(sub(s.point, p)) < 0.25 * norm(step)).then_some(s)
+        };
+        let whole = self.span[1] - self.span[0];
+        let straight = |a: &Seam, b: &Seam| {
+            a.sides.iter().zip(b.sides).all(|(a, b)| dot(a.normal, b.normal) > 0.99)
+                && dot(a.tangent, b.tangent) > 0.99
+        };
+        let corner = |point, sides| Seam { kind, point, sides, tangent: unit(delta) };
+        let mut path = vec![corner(start, left), corner(end, right)];
+        for depth in 0..DEPTH {
+            let mut next = vec![path[0]];
+            for w in path.windows(2) {
+                // The corners have no tangent of their own yet.
+                if depth < 2 || !straight(&w[0], &w[1]) {
+                    next.push(at(&w[0], &w[1])?);
                 }
+                next.push(w[1]);
+            }
+            let n = next.len();
+            next[0].tangent = next[1].tangent;
+            next[n - 1].tangent = next[n - 2].tangent;
+            let done = depth > 0 && next.windows(2).all(|w| straight(&w[0], &w[1]));
+            path = next;
+            if done {
+                let same = |w: &[Seam]| {
+                    w[0].sides.iter().zip(w[1].sides).all(|(a, b)| {
+                        a.generator == b.generator && lag(a.args[2], b.args[2]).abs() < 1e-3 * whole
+                    })
+                };
+                return path.windows(2).all(same).then_some(path);
             }
         }
-        Some(path)
+        None
     }
 }
 
