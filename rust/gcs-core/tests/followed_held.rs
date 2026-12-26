@@ -234,3 +234,33 @@ fn a_place_pinned_at_the_parameter_runs_with_it() {
         assert!(f.singular.is_none() && f.over.to == 1.0);
     }
 }
+
+/// **A relation held to a trace holds on the assembly drawn** (#1636).  Peaucellier's cell with its
+/// kite's side named by an orientation, which with 90 mm arms names the *folded* cell at 60°: the
+/// pin is past the kite's flat place already.  The pen is then drawn on the crank pin and traces the
+/// pin's circle, so that is where the two points held on the trace come to, and the straight line
+/// is refuted.  They came to the open cell's line, which the hints lead to and nothing drawn traces;
+/// and with the trace read from the drawing alone, to a line the solve called *solved* and the
+/// diagnosis did not, the drawing having folded after the trace was read.
+#[test]
+fn a_trace_is_held_to_on_the_assembly_drawn() {
+    let src = include_str!("../../examples/peaucellier.sv");
+    let open = "  across := line(c, d)               // and pen where it is a rhombus\n  \
+                spine := line(b, pen)\n  mid midpoint across\n  mid midpoint spine\n";
+    assert!(src.contains(open));
+    let src = src.replace(open, "  pen distance(side) c\n  pen distance(side) d\n  ccw(c, d, pen)\n")
+        .replace("  mid := point hint((65.2, 50.0))\n", "")
+        .replace("arm := 100", "arm := 90");
+    let mut e = solved(&src);
+    let at = |e: &Elaborated, n: &str| e.sketch.point_xy(e.map.ent_named(n).unwrap().i());
+    let (b, pen) = (at(&e, "cell.b"), at(&e, "cell.pen"));
+    assert!((pen.0 - b.0).hypot(pen.1 - b.1) < 1e-6, "folded: {pen:?} on {b:?}");
+    for (g, t) in [("g1", 65f64), ("g2", 110.0)] {
+        let (s, c) = t.to_radians().sin_cos();
+        let (x, y) = at(&e, g);
+        assert!((x - 40.0 * (1.0 + c)).hypot(y - 40.0 * s) < 1e-6, "{g} at ({x}, {y})");
+    }
+    let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
+    assert!(d.violated.is_empty(), "solved, and every row holds: {:?}", d.violated);
+    assert_eq!((d.claims_violated.len(), d.claims_theorem.len()), (1, 0), "the rail leans");
+}
