@@ -15,7 +15,7 @@ const APART: f64 = 0.007;
 
 /// A block 10 by 10 by 1 whose edge along `y = 0, z = 1` is a lune of two edges bowed from one
 /// corner to the other: the top's stands `OFF` above it, and the front's half as far aside.
-fn block_with_a_lune() -> Brep {
+pub(crate) fn block_with_a_lune() -> Brep {
     let b = cad_kernel::block([0.;3],[10.,10.,1.]).unwrap();
     let at = |v: cad_kernel::VertexId| b.vertices()[v.index()].p;
     let e = (0..b.edges().len()).find(|&i| b.edges()[i].v.iter().all(|&v| at(v)[1] == 0. && at(v)[2] == 1.)).unwrap();

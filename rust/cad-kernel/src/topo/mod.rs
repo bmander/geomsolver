@@ -843,7 +843,16 @@ impl Brep {
         // (at it within its vertex's tolerance or its edges', `near_pole`: a turn's pole and a leg's
         // rim crossing the axis 2e-8 from it, merged, the rim's end read 2e-8 off the axis, its
         // loop was closed there by no pole edge)
-        let reach = vertex.tol.max(self.edges[c.edge.index()].tol).max(self.edges[next.edge.index()].tol);
+        // (an edge's tolerance no farther than this end of it stands off the vertex: a cut let a tenth out
+        // at its other end, where a file's edge stood so, passed 0.027 beside a ball's pole and was
+        // closed as though through it, #993)
+        let standing = |c: &Coedge,at_end: bool| {
+            let e = &self.edges[c.edge.index()];
+            let end = (at_end != c.reversed) as usize;
+            let EdgeCurve::Curve(curve) = &e.curve else { return e.tol };
+            e.tol.min(distance(curve.point(e.t[end]),vertex.p).max(distance(f.surface.point(self.uv_end(f,c,at_end)),vertex.p)))
+        };
+        let reach = vertex.tol.max(standing(&c,true)).max(standing(&next,false));
         // (how far half a turn of the collapsed parameter moves a point there: `near_pole`'s reach,
         // within which two ends on the pole are one place)
         let within = (1e-9*(1.+norm(vertex.p))).max(std::f64::consts::PI*reach);
@@ -1484,7 +1493,10 @@ impl Brep {
         let halves: Vec<f64> = ts.windows(2).map(|w| 0.5*(w[0]+w[1])).collect();
         ts.extend(halves);
         let feet = Feet::new(&u.pcurve,e,&f.surface,&self.vertices);
-        ts.iter().map(|&t| distance(f.surface.point(feet.at(t)),e.point(t,&self.vertices))).fold(0.,f64::max)
+        let along = ts.iter().map(|&t| distance(f.surface.point(feet.at(t)),e.point(t,&self.vertices)));
+        // (and as `check` reads it, each foot sought afresh: beside the point a sheet narrows to, the
+        // two roads' feet of a point 5.4e-3 off it read 7e-12 apart, and the edge was refused by it)
+        along.chain(self.pcurve_readings(f,u).map(|(_,on,of)| distance(on,of))).fold(0.,f64::max)
     }
 
     /// Each edge's tolerance: the largest gap between its curve and each use's pcurve image, read

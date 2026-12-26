@@ -533,9 +533,10 @@ operand laid across one face are cut where their curves cross, to the tolerance
 (`arrangement::two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex`); only given curves
 are read so, since a sound operand's edges cross nowhere but at its vertices.
 
-## Two edges bounding one face of an operand are its two sides, however loosely each lies on it
+## Two edges of one operand are two, however loosely each lies on its faces
 
-**Gate:** `loose_slivers::a_body_with_a_loose_lune_is_cut_away_from_it`.
+**Gate:** `loose_slivers::a_body_with_a_loose_lune_is_cut_away_from_it`,
+`side_by_side::two_edges_of_a_body_side_by_side_are_two`.
 
 Pieces between the same two vertices are merged as one edge as far apart as either was measured off
 its faces (`tolerant::same_edge`). Two edges of one operand that bound one of its faces are not
@@ -543,8 +544,100 @@ merged on that measure: the operand holds them apart, and they are one only with
 itself, nor is either merged into an edge the other already was. A file's face between tangent
 rounds is a lune of two edges nearer one another than either is to its faces (CADGenBench 246's, up
 to 0.0176 mm off); merged, its two sides were one edge used four times, with no order round it, and
-every cut of the body was refused, by a tool that touched nothing too. A cut across such a lune is
-refused still: the faces either side of a loose edge end in different places on the cutting face.
+every cut of the body was refused, by a tool that touched nothing too.
+
+Nor need the two bound one face: the edges of two pairs of faces may run side by side between the same
+two vertices (CADGenBench 242's, 0.0138 mm long). Merged, either four faces were left round one edge and
+the selection refused, or the cut came out short of the body by the sliver between.
+
+## A cut across a loose edge ends where the edge crosses, from as far as the edge was measured off
+
+**Gate:** `loose_edges::a_block_with_a_loose_edge_is_cut_across_it`,
+`loose_edges::a_leaning_tool_reaches_a_loose_edge_by_the_sine_it_leans_at`,
+`loose_edges::a_loose_edge_cut_nearly_along_itself_is_refused_by_name`,
+`loose_edges::a_loose_edge_of_a_sheet_is_cut_past_the_sheets_side`,
+`loose_edges::a_pcurve_running_ahead_of_its_edge_is_cut_where_the_edge_is`,
+`loose_edges::a_half_ball_with_a_loose_rim_is_cut_through_and_beside_its_pole`.
+
+A file's edge may stand off its two faces, its tolerance how far (`Edge::tol`). A tool's face meets
+the edge in one place and each of the two faces in a line ending elsewhere, and the three are one
+corner. The reach is the measured gap, so an edge on its faces is cut as it was before:
+
+- **The crossing is where the edge crosses outright** (`crossings`), where it does so as many times as
+  read at its own gap: read at the gap it stands anywhere the edge comes that near.
+- **Two faces' meeting takes it from the gap over the sine of their angle** (`loose_reach`), as
+  `Tol::on_meeting` has it for the tolerance (the lesser sine of the reach's two ends, a curved face
+  turning over the gap itself), down to a sine of `LEANING`, 0.1. Leaning less, the cut is
+  refused by name where it does not close (`leant`): the measure no longer says where the three meet.
+- **It seeds the meeting's trace from its foot on both surfaces** (`traced_meeting_with`), where no
+  curve traced passes it within that reach: a face crossed at loose edges alone had no seed. A march so
+  seeded that runs back over one that stopped at the face's side is the same meeting, and the longer of
+  the two is kept (`runs_along`): CADGenBench 211 cut at z 85 had one line twice, no small case known.
+- **Line ends at one vertex are one node of a face's pieces as far apart as their feet on the face
+  stand off it** (`pieces_of_face`). The foot, not the edge's end: a file's pcurve may run ahead of its
+  edge, and the cut's two sides then turned back at a node of their own, the face left whole.
+  Only at a vertex where some edge, the face's or another's, was measured off its faces: an exact body's
+  corner is its nodes' width alone (`swept_rings::a_rings_tubes_beside_its_whole_touched_meridians_are_arranged_with_it_at_both_ends`).
+- **An edge ending there is measured on its faces again** (`WEdge::bar`), and says what is measured, up to
+  its own gap, how far its ends stand off its vertices, and the gap of the loosest edge ending there. So a
+  new edge may say a gap though neither tool nor cut had one: a neighbour's, met at its end.
+
+**A loop is closed along a pole by how far its two edges stand off that corner**, not by their whole
+looseness (`Brep::close_pole_after`): a cut as loose as a file's rim at its other end passed 0.027 beside a
+ball's pole, was closed as though through it, and failed `Brep::check`.
+
+CADGenBench 207, 209, 211, 238, 246 and 248 were refused for want of it, "a shell of the arrangement is
+kept on one side of a plane and dropped on another", or a face's pieces ending nowhere.
+
+## The ways round a loose edge's corner are read from the corner, past the gap
+
+**Gate:** `loose_corners::a_loose_side_passing_a_vertex_of_the_faces_other_side_is_walked_round_it`,
+`loose_corners::a_side_ending_short_of_its_faces_point_is_joined_to_its_own_end_of_it`.
+
+Uses ending at one loose vertex end apart in the face's parameters by up to the gap, and are one node.
+Read each from its own end, two crossing on their way to one another tell the wrong order round it. So at a
+node taken as far as a loose edge stands off it, each way is read from the node, at no less than eight gaps
+along the use (`CLEAR_OF`), where the gap turns it by an eighth at most.
+
+A vertex at the point a face narrows to has a node at each end of that point's row, no way apart in space.
+A use ending there is joined to the node at its own parameters, and only where none is to one within reach.
+
+## A loose edge says the gap `Brep::check` reads
+
+**Gate:** `loose_corners::a_loose_edge_says_the_gap_check_reads`.
+
+`Brep::standing` measures an edge along feet each sought from the last, and as `check` reads it, each foot
+sought afresh: beside the point a sheet narrows to the two differ. The loose edges of a result are measured
+once its loops are closed along their poles, which seats their pcurves' ends anew. Either left out, a body
+built right was returned and failed `check` by 7e-12 of a gap of 5.4e-3.
+
+## The pieces of a face cut at a loose edge add up to it
+
+**Gate:** `loose_edges::a_block_with_a_loose_edge_is_cut_across_it`, whose cuts all pass it.
+
+`Brep::check` reads each piece alone, so a piece lost, laid twice or run the wrong way round a joined
+corner would pass. Where a face is cut and one of its edges is loose, its pieces are held to it twice
+(`Arrangement::adding_up`), and refused by name where they fail either:
+
+- **By count.** Every way along an edge the face was given, its boundary's once and a cut's both, is in
+  one piece once. So a piece lost or laid twice is found whatever its size. An edge in no piece either
+  way bounded nothing, and is left out.
+- **By area**, for what a count does not see: a piece read with a wrong outline. The pieces' areas sum to
+  the face's own within an allowance that is derived, not fitted. A piece's outline is closed straight from
+  each use's end to the next's start, and the piece across the cut walks the same closing back: a corner
+  two pieces share leaves nothing. Where `n` lines end within `d` of a vertex, their closings bound no
+  more than `n d²`. The rest is the measuring's: each use's budget, and the strip a loose edge may run
+  outside its sheet unseen, at worst its gap by its length, most of the allowance (30 mm² of a face of 3,417 in
+  CADGenBench 211, whose pieces came within 3e-4). An outline wrong by less than that is not caught.
+
+A face its cut leaves whole, or cut along one line twice, passes both: nothing is lost. What refuses it
+is the selection, where a shell is kept on one side of a face and dropped on the other, before a face of the
+result is laid. No gate shows it for a line laid twice: the one body
+known to lay one, 211 at z 85, was refused so before its second line was dropped.
+
+Nor need the two bound one face: the edges of two pairs of faces may run side by side between the same
+two vertices (CADGenBench 242's, 0.0138 mm long). Merged, either four faces were left round one edge and
+the selection refused, or the cut came out short of the body by the sliver between.
 
 ## A piece merged into another edge keeps its own pcurve, carried
 
