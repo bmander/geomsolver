@@ -219,3 +219,4 @@ fn every_file_is_a_module() {
     }
     assert!(missing.is_empty(), "tests/main.rs does not declare {missing:?}");
 }
+mod loose_corners;

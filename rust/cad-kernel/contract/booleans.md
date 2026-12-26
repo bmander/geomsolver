@@ -624,6 +624,10 @@ beside each other, and with those made one, two edges between the same two corne
 and 83 degrees, "a shell of the arrangement is kept on one side of a plane and dropped on another"). All three are needed; the first two alone cure none of
 the four.
 
+**An operand's own two corners are two**, however loosely a file left the edges there: a low rib's feet, nearer
+each other than an edge beside them stood off its face, were made one by a tool flush with the block's end
+(`loose_corners::a_low_rib_keeps_its_two_corners`).
+
 **The surfaces are what make this safe, not the reach.** Two corners as near each other that lie on
 different surfaces stay two, a sliver's. On the same three they are two only where a line of the plane
 crosses a round wall twice within that reach, and it is then nowhere a tolerance deep in it. A circle's

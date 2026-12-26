@@ -4925,6 +4925,8 @@ struct OnePlanes {
     shared: BTreeSet<usize>,
     /// the surfaces each working edge lies on; none kept where no plane is shared
     on: Vec<BTreeSet<usize>>,
+    /// the operand each working edge is an edge of; a meeting's, none
+    of: Vec<Option<Side>>,
 }
 
 impl OnePlanes {
@@ -4945,12 +4947,16 @@ impl OnePlanes {
 
     /// Each two vertices that are one corner: on one shared plane and the same two other surfaces, and
     /// no farther apart than `ON_CURVE` tolerances and what the edges through either were measured
-    /// off. A line of the plane may cross a round wall twice as near as that, and is then nowhere the
+    /// off; no two of one operand's own, which are its own two. A line of the plane may cross a round wall twice as near as that, and is then nowhere the
     /// tolerance deep in it.
     fn corners(&self,edges: &[WEdge],cuts: &[Vec<(f64,u32)>],pool: &Pool,gone: &BTreeSet<u32>,tol: Tol) -> Vec<(u32,u32)> {
         if self.shared.is_empty() { return Vec::new() }
         let of = self.of_vertices(edges,cuts,pool.pts.len());
         let own = measured_off(edges,Some(cuts),pool);
+        // (an operand's own two corners are two, however loosely a file left them)
+        let mut whose = vec![Vec::new();pool.pts.len()];
+        for (we,e) in edges.iter().enumerate() { if let Some(s) = self.of[we] { for v in e.v { whose[v as usize].push(s); } } }
+        let of_one = |v: usize,w: usize| whose[v].iter().any(|s| whose[w].contains(s));
         let mut corners: Vec<usize> = (0..of.len()).filter(|&v| !gone.contains(&(v as u32)) && self.common(&of[v],&of[v],3)).collect();
         // (in order along x, so each is read against those beside it alone)
         corners.sort_by(|&v,&w| pool.pts[v][0].total_cmp(&pool.pts[w][0]).then(v.cmp(&w)));
@@ -4959,7 +4965,7 @@ impl OnePlanes {
         for (k,&v) in corners.iter().enumerate() {
             for &w in corners[..k].iter().rev() {
                 if pool.pts[v][0]-pool.pts[w][0] > farthest { break }
-                if distance(pool.pts[v],pool.pts[w]) <= tol.on_curve()+own[v].max(own[w]) && self.common(&of[v],&of[w],3) { one.push((v as u32,w as u32)); }
+                if !of_one(v,w) && distance(pool.pts[v],pool.pts[w]) <= tol.on_curve()+own[v].max(own[w]) && self.common(&of[v],&of[w],3) { one.push((v as u32,w as u32)); }
             }
         }
         one
@@ -4982,15 +4988,17 @@ impl Arrangement<'_> {
         for (&(s,f),&i) in &self.surface_of {
             if matches!(self.solids[s].faces()[f].surface,Surface::Plane(_)) && *owners.entry(i).or_insert(s) != s { shared.insert(i); }
         }
-        if shared.is_empty() { return OnePlanes {shared,on:Vec::new()} }
+        if shared.is_empty() { return OnePlanes {shared,on:Vec::new(),of:Vec::new()} }
         let mut on = vec![BTreeSet::new();self.edges.len()];
+        let mut of = vec![None;self.edges.len()];
+        for s in self.solids.all() { for o in &mut of[self.first_edge[s]..][..self.solids[s].edges().len()] { *o = Some(s); } }
         for (&(s,f),&i) in &self.surface_of {
             for c in self.solids[s].faces()[f].loops.iter().flatten() { on[self.first_edge[s]+c.edge.index()].insert(i); }
         }
         for &(we,two) in &meetings.ssi_edges {
             on[we].extend((0..2).filter_map(|k| self.surface_of.get(&(two.s[k],two.f[k])).copied()));
         }
-        OnePlanes {shared,on}
+        OnePlanes {shared,on,of}
     }
 }
 
