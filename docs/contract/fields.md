@@ -39,7 +39,8 @@ with the fewest in hand, up to `AHEAD` of them: a worker goes from one job to th
 page, whose thread a solve, a drawing or a timeline's march holds for seconds, and one left idle is
 given the last job of the longest hand (`object-builds.test.ts`, "a worker has its next jobs in
 hand, …", "a worker that dies loses the job it was at, …").  The build crosses as one buffer
-(`Display::bytes`) and is supplied (`Sketch::supply_object`, `from_exact_surface`).  **An object a
+(`Display::bytes`), the volume and each face's area measured of the exact solid in it, and is supplied
+(`Sketch::supply_object`, `from_exact_surface`).  **An object a
 host builds is never validated by the sketch that awaits it** (`Sketch::awaits_supply`): the host
 validated it and says a refusal in its own words, and validating a sweep finds its roll
 (`solid::roll::interval`), a march along its motion that held the page's thread for seconds an

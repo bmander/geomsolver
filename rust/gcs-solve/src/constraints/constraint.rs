@@ -86,6 +86,20 @@ pub struct Constraint {
     /// solves the block's witnesses by the block's rows, the drawing held, and judges the block
     /// as one claim (`diagnose::witnessed`).  Travels like `claim`.
     pub witness: Option<u32>,
+    /// A bound read **along a curve** (§9.6, #74): at every point of it, or at some.  `None` for
+    /// a bound of the drawing's own points.  Travels like `bound`.
+    pub ranged: Option<Ranged>,
+}
+
+/// **The points of a curve a bound is read at** (#74), `every q in path: q distance(<= 2mm) l`:
+/// `point` an operand of the bound that is no unknown, put where the bound is read along `on`
+/// (`solve::ranged`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ranged {
+    pub point: EntRef,
+    pub on: EntRef,
+    /// whether the bound holds at every point of the curve, or at some
+    pub every: bool,
 }
 
 impl Constraint {
@@ -99,7 +113,7 @@ impl Constraint {
                     dual: &dyn Fn(usize) -> Option<usize>) -> Option<Constraint> {
         let Constraint { id: _, kind, args, soft, origin: _, claim, free: _, class, written,
                          repeated, elsewhere, along, bound, initially, carried: _,
-                         witness } = self;
+                         witness, ranged } = self;
         // an intrinsic row is its owner's, derived again where the copy lands (`derive_all`)
         debug_assert!(!self.is_intrinsic(), "an intrinsic row is derived where a copy lands");
         if self.is_intrinsic() {
@@ -132,6 +146,10 @@ impl Constraint {
             // (`solid::family::part_of` frees both on its own copy)
             carried: false,
             witness: *witness,
+            ranged: match ranged {
+                Some(r) => Some(Ranged { point: map(r.point)?, on: map(r.on)?, every: r.every }),
+                None => None,
+            },
         })
     }
 }
@@ -169,6 +187,13 @@ impl Constraint {
         !self.claim && self.bound.is_none() && !self.carried
     }
 
+    /// Whether it is a bound a solve can be steered across by carrying one point
+    /// (`CKind::steers`): one along a curve is met by moving what the curve is drawn from
+    /// (`solve::ranged`).
+    pub fn steers(&self) -> bool {
+        self.bound.is_some() && self.ranged.is_none() && self.kind.steers()
+    }
+
     /// What `reading` can come to: a magnitude's at least zero (a distance between points, a
     /// point's from a line read either side), an unsigned angle's within half a turn, a signed
     /// measure's anything.
@@ -186,9 +211,15 @@ impl Constraint {
     /// steps, exact in one for the kinds whose residual is affine in it (an ordinate, a distance
     /// from a line) and a few for a point–point distance's squared form.  `None` for a kind
     /// outside `CKind::boundable`.
+    ///
+    /// One read along a curve reads where it comes nearest to breaking, or to holding (#74).
     pub fn reading(&self, sk: &Sketch) -> Option<f64> {
         if !self.kind.boundable() {
             return None;
+        }
+        if self.ranged.is_some() {
+            // read nowhere — a trace that does not close — it is no number, and is broken
+            return Some(crate::solve::ranged::nearest(sk, self).map_or(f64::NAN, |p| p.reading));
         }
         let at = self.kind.dimension_slot()?;
         // a number reading an unknown (`distance(<= 2 * m)`, `m` free) is read at the unknown's
@@ -256,6 +287,7 @@ impl Constraint {
             initially: false,
             carried: false,
             witness: None,
+            ranged: None,
         }
     }
 
@@ -306,31 +338,50 @@ impl Constraint {
         c
     }
 
-    /// `TangentLineCircle` with the chirality flag read off the current geometry when `side` is
-    /// `None`, so the solver keeps the circle on the side it already is.
+    /// `TangentLineCircle` as a tool states it: with `side` `None`, on the side the circle is drawn
+    /// on (`on_drawn_side`), so the solver keeps it there.
     pub fn tangent_line_circle(
         sk: &Sketch,
         line: EntRef,
         circle: EntRef,
         side: Option<i64>,
     ) -> Constraint {
-        let s = side.unwrap_or_else(|| {
-            let l = &sk.lines[line.i()];
-            let (ax, ay) = sk.point_xy(l.p1 as usize);
-            let (bx, by) = sk.point_xy(l.p2 as usize);
-            let (cx, cy) = sk.point_xy(sk.round_center(circle));
-            let (dx, dy) = (bx - ax, by - ay);
-            let (wx, wy) = (cx - ax, cy - ay);
-            if dx * wy - dy * wx >= 0.0 {
-                1
-            } else {
-                -1
+        let word = side.map_or(String::new(), |s| side_word(s).to_string());
+        Constraint::new(CKind::TangentLineCircle, vec![Arg::Ent(line), Arg::Ent(circle),
+                                                       Arg::Str(word)])
+            .on_drawn_side(sk)
+    }
+
+    /// The word for the side of the line a tangency's round stands on as the drawing stands: in a
+    /// plane by the page, in space looking down the round's normal.  `None` for any other kind.
+    pub fn drawn_side(&self, sk: &Sketch) -> Option<&'static str> {
+        use crate::space::{cross, dot, sub};
+        let (line, c) = match self.kind {
+            CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
+                (self.args[0].ent().i(), sk.round_center(self.args[1].ent()))
             }
-        });
-        Constraint::new(
-            CKind::TangentLineCircle,
-            vec![Arg::Ent(line), Arg::Ent(circle), Arg::Str(side_word(s).to_string())],
-        )
+            _ => return None,
+        };
+        let gap = if self.kind == CKind::TangentLineCircle {
+            let (x, y) = sk.point_xy(c);
+            crate::model::signed_point_to_line(sk, x, y, line)
+        } else {
+            let at = |p: u32| sk.world_point(p as usize);
+            let (a, b) = (at(sk.lines[line].p1), at(sk.lines[line].p2));
+            dot(cross(sub(b, a), sub(sk.world_point(c), a)), sk.basis(sk.plane_of(c)?).normal())
+        };
+        Some(side_word(if gap < 0.0 { -1 } else { 1 }))
+    }
+
+    /// A tangency that names no side said on the one it is drawn on (`drawn_side`), as a tool
+    /// states it; a statement that names none stays a magnitude (`CKind::magnitude_kernel`).
+    pub fn on_drawn_side(mut self, sk: &Sketch) -> Constraint {
+        if self.side().is_none() {
+            if let Some(w) = self.drawn_side(sk) {
+                self.args[2] = Arg::Str(w.to_string());
+            }
+        }
+        self
     }
 
     /// `TangentCircleCircle` with the sense read off the current geometry when `external` is
@@ -1281,4 +1332,5 @@ impl InteriorRow {
 
 // Object file schema.
 crate::record!(Constraint { id, kind, args, soft, origin, claim, free, class, written, repeated, elsewhere,
-    along, bound, initially, carried, witness });
+    along, bound, initially, carried, witness, ranged });
+crate::record!(Ranged { point, on, every });
