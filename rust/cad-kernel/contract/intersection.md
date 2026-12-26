@@ -2253,6 +2253,7 @@ against one another from no seed, their shared stretch left an edge with one use
 ## How far a point stands from a solid is proved to within a slack, whatever its walls
 
 **Gate:** `distances::a_twisted_bars_distance_is_its_nearest_points`,
+`distances::a_leaning_round_towers_distance_is_its_nearest_circles`,
 `distances::a_bored_wall_is_read_only_where_it_is_left`.
 
 **How far a point stands from a solid is proved to within a slack, whatever its walls** (#243;
@@ -2261,9 +2262,13 @@ several feet, and Newton finds one of them; on a bar turned three times and a ha
 twenty near it was read at the wrong one. Its parameters are halved instead, the nearest tile first,
 and a tile is left out only by proof, in intervals: no point of it is nearer than one found; or the
 distance runs one way across it, and it holds no foot; or the squared distance is convex over it, and
-its own nearest point is walked to and read. A nearest point past the face's edges is not read, the
-way to it from any point the face has there crossing an edge nearer. Edges are sought the same way,
-lines and circles in closed form, and a point left over the slack nearer than what is given is not
-there. What is read does not depend on what was read before: the tiles kept are the same whichever
-point asks for them. A surface or a curve not enclosed with a proof, and a face without end, is
-refused by name when it is made; a point whose side of the solid no ray settles is read as nothing.
+its own nearest point is walked to and read. Only a foot is read, the way to it square to the wall: a
+tile's nearest point on its rim is the tile's beside it or the edge's, and the wall's normal there
+would say the wrong side of a corner. A foot past the face's edges is not read, the way to it from
+any point the face has there crossing an edge nearer. Edges are sought the same way,
+lines and circles in closed form, so no point of the boundary is nearer than the one given by more
+than the slack. What is read does not depend on what was read before: the tiles kept are the same whichever
+point asks for them. The slack is the one asked, or, where an edge stands farther off its faces by the
+B-rep's own measure, that (`slack()`). A surface or a curve not enclosed with a proof, a face without
+end, and an edge farther off its face than its tolerance says are refused by name when it is made; a
+point whose side of the solid no ray settles is read as nothing.

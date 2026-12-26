@@ -175,7 +175,7 @@ file gives, has no terms, so its material is the signed distance from the shell 
 a region, a grown solid or a motion's sweep over it reads that. Where every wall is a plane,
 cylinder, cone, sphere or torus — a loft between straight-sided sections, a pyramid, an elbow — the
 feet are closed forms, as above; where one is a sheet, a twisted loft's, the distance is the kernel's
-`Distances`, proved to within the boundary's tolerance over the sheets' enclosures
+`Distances`, proved to within the boundary's tolerances over the sheets' enclosures
 ([intersection.md](../../rust/cad-kernel/contract/intersection.md)), never one foot a walk found and
 never read off a faceting. A wall no distance is proved from is refused by its surface's kind. A
 rounded operand whose terms the field composes (the paragraph before) keeps its terms unless its
@@ -183,7 +183,8 @@ feet are closed forms
 (`tests/face_family.rs`: `a_lofts_material_is_the_distance_from_its_walls`,
 `a_loft_carried_by_a_turn_sweeps_what_its_prism_does`,
 `a_twisted_lofts_material_is_the_distance_from_its_walls`,
-`a_twisted_loft_carried_by_a_turn_sweeps_where_it_goes`).
+`a_twisted_loft_carried_by_a_turn_sweeps_where_it_goes`,
+`every_loft_drawn_is_read_as_a_field`).
 
 **A volume, for analysis** (#510 P6): `refine::volume` and `Progressive::with_cells` fill the
 surface's inside after it is done (`Stage::Filling`); the rules are
@@ -256,7 +257,8 @@ patch agree to the bit only from the same start).  Measure with instructions ret
 **A static field that searches is read as a sweep is** (#961): a region whose terms are read by a
 nearest-point search rather than in closed form (`RegionField::searched`: a `Measure::Signed` —
 a distance from a body's faces or a set of them, a hull, a carried section; a round over a body's
-faces the kernel refused, read point by point) makes every static operand holding it
+faces the kernel refused, read point by point; `BuiltField::searched`: an exact boundary with a
+fitted wall, #243) makes every static operand holding it
 (`SpatialField`'s `searched`, from its leaves) read from an adaptive distance field when the query
 is a mesher's (`Source::Cached`; `SpatialField::cached`, through `MaterialField::sign` and
 `below`): one octree per field and `Resolution`, kept with the field so clones share it, its root

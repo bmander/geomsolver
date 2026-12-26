@@ -46,20 +46,7 @@ impl Bar {
     /// them bracketed over a thousand heights and closed on from every bracket; and from the ends.
     fn distance(&self,p: V) -> f64 {
         let off = |k: usize,s: f64| segment(p,self.corner(k,s),self.corner(k+1,s));
-        const N: usize = 1000;
-        let mut best = f64::INFINITY;
-        for k in 0..4 {
-            let at: Vec<f64> = (0..=N).map(|i| off(k,i as f64/N as f64)).collect();
-            for i in 0..=N {
-                if i > 0 && at[i-1] < at[i] || i < N && at[i+1] < at[i] { continue }
-                let (mut a,mut b) = (i.saturating_sub(1) as f64/N as f64,(i+1).min(N) as f64/N as f64);
-                for _ in 0..80 {
-                    let (x,y) = (a+0.382*(b-a),a+0.618*(b-a));
-                    if off(k,x) < off(k,y) { b = y } else { a = x }
-                }
-                best = best.min(off(k,0.5*(a+b)));
-            }
-        }
+        let mut best = (0..4).map(|k| least(|s| off(k,s))).fold(f64::INFINITY,f64::min);
         for s in [0.,1.] {
             let q = [p[0],p[1],self.l*s];
             if self.within(q) { best = best.min((p[2]-q[2]).abs()) }
@@ -107,6 +94,77 @@ fn a_twisted_bars_distance_is_its_nearest_points() {
             let n = read.nearest(p).unwrap();
             assert!(n.signed.abs() < 1e-6 || (n.signed < 0.) == bar.within(p),"{p:?} at a turn of {turn}: {n:?}");
         }
+        // and a point closed on by a mesher, a hair off a wall or on it, is that hair off
+        for (i,off) in [0.,1e-12,1e-9,-1e-9,1e-8,3e-8,-1e-7,1e-6].iter().enumerate() {
+            for j in 0..40 {
+                let (s,u) = (0.02+0.024*j as f64,(0.17+0.618034*(i+8*j) as f64).fract()*0.9+0.05);
+                let (a,b) = (bar.corner(j,s),bar.corner(j+1,s));
+                let q = add(a,scale(sub(b,a),u));
+                // (its wall's normal: across the side, and leaning as it turns)
+                let across = scale(sub(b,a),1./distance(a,b));
+                let rate = [-q[1]*turn/bar.l,q[0]*turn/bar.l,1.];
+                let n = [across[1]*rate[2],-across[0]*rate[2],across[0]*rate[1]-across[1]*rate[0]];
+                let n = scale(n,1./dot(n,n).sqrt());
+                let got = read.nearest(add(q,scale(n,*off))).unwrap();
+                assert!((got.signed-off).abs() <= 2e-8,"{q:?} and {off:e} at a turn of {turn}: {got:?}");
+            }
+        }
+    }
+}
+
+/// The least of `off` over `s` in 0 to 1: bracketed over a thousand places, closed on from each.
+fn least(off: impl Fn(f64) -> f64) -> f64 {
+    const N: usize = 1000;
+    let at: Vec<f64> = (0..=N).map(|i| off(i as f64/N as f64)).collect();
+    (0..=N).filter(|&i| !(i > 0 && at[i-1] < at[i] || i < N && at[i+1] < at[i])).map(|i| {
+        let (mut a,mut b) = (i.saturating_sub(1) as f64/N as f64,(i+1).min(N) as f64/N as f64);
+        for _ in 0..80 {
+            let (x,y) = (a+0.382*(b-a),a+0.618*(b-a));
+            if off(x) < off(y) { b = y } else { a = x }
+        }
+        off(0.5*(a+b))
+    }).fold(f64::INFINITY,f64::min)
+}
+
+/// **A wall of rounds is read as one of lines is**: a tower of level circles whose centre leans two
+/// ways as it rises and whose radius swells and shrinks, its wall two arcs that turn about it and
+/// trade their lengths, read at the nearest of its circles.
+#[test]
+fn a_leaning_round_towers_distance_is_its_nearest_circles() {
+    const TALL: f64 = 30.;
+    let centre = |s: f64| [6.*(2.2*s).sin(),4.*s*s,TALL*s];
+    let radius = |s: f64| 8.-3.*s+2.*(3.*s).sin();
+    let pieces = 20;
+    let spans: Vec<[f64;2]> = (0..pieces).map(|i| [i as f64/pieces as f64,(i+1) as f64/pieces as f64]).collect();
+    let at: Vec<[f64;6]> = spans.iter().map(|[a,b]| NODES.map(|t| a+(b-a)*(t+1.)/2.)).collect();
+    let stations = Arc::new(Stations::new(spans,at.clone()).unwrap());
+    let walls = (0..2).map(|k| {
+        let nodes = at.iter().flatten().map(|&s| {
+            let (start,first) = (0.8*s,2.4+1.3*s);
+            let (from,sweep) = if k == 0 { (start,first) } else { (start+first,std::f64::consts::TAU-first) };
+            let (sin,cos) = from.sin_cos();
+            let (c,r) = (centre(s),radius(s));
+            vec![c[0],c[1],c[2],r*cos,r*sin,0.,-r*sin,r*cos,0.,sweep]
+        }).collect();
+        Wall {sheet:Arc::new(Sheet::new(Run::Round,stations.clone(),nodes,false).unwrap()),name:format!("arc {k}")}
+    }).collect();
+    let b = cad_kernel::family(&[walls],0.,None).unwrap();
+    let read = Distances::new(b,1e-8,1e-8).unwrap();
+    let across = |p: V,s: f64| { let c = centre(s); (p[0]-c[0]).hypot(p[1]-c[1]) };
+    let within = |p: V| { let s = p[2]/TALL; (0. ..=1.).contains(&s) && across(p,s) <= radius(s) };
+    let mut inside = 0;
+    for p in points(400,18.,[-6.,36.]) {
+        let mut want = least(|s| (across(p,s)-radius(s)).hypot(p[2]-TALL*s));
+        for s in [0.,1.] { if across(p,s) <= radius(s) { want = want.min((p[2]-TALL*s).abs()) } }
+        let want = if within(p) { -want } else { want };
+        let n = read.nearest(p).unwrap();
+        assert!((n.signed-want).abs() <= 2e-7,"{p:?}: {n:?} for {want}");
+        inside += usize::from(want < 0.);
+    }
+    assert!(inside > 30,"{inside} inside");
+    for p in points(4000,16.,[-2.,32.]) {
+        let n = read.nearest(p).unwrap();
+        assert!(n.signed.abs() < 1e-6 || (n.signed < 0.) == within(p),"{p:?}: {n:?}");
     }
 }
 

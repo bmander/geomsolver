@@ -782,3 +782,37 @@ fn a_twisted_loft_carried_by_a_turn_sweeps_where_it_goes() {
     }
     assert!(within > 40 && read > 150, "{within} of {read} within");
 }
+
+/// **Every loft drawn has its material**: each solid of `docs/lofts/l0` — a square run into a circle, a
+/// bottle, a spring, a thread, a blade — is read as a field, and which side of it a point stands is what
+/// a ray through its exact boundary says.
+#[test]
+fn every_loft_drawn_is_read_as_a_field() {
+    use gcs_core::brep::{Located, Place};
+    let mut read = 0;
+    let mut files: Vec<_> = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/lofts/l0")).unwrap()
+        .map(|f| f.unwrap().path()).filter(|f| f.extension().is_some_and(|x| x == "sv")).collect();
+    files.sort();
+    for f in files {
+        let e = family(&std::fs::read_to_string(&f).unwrap());
+        for i in 0..e.sketch.solids.len() {
+            let name = format!("{} of {}", e.sketch.solid_name(i), f.display());
+            let field = gcs_core::solid::MaterialField::read(&e.sketch, i, 1e-10).unwrap_or_else(|m| panic!("{name}: {m}"));
+            let x = e.sketch.exact_solid(i).unwrap_or_else(|m| panic!("{name}: {m}"));
+            let at = Located::new(&x.brep, 1e-7);
+            let (lo, hi) = x.brep.bounds();
+            let mut within = 0;
+            for k in 0..120 {
+                let g = [0.8191725134, 0.6710436067, 0.5497004779].map(|g: f64| (0.5 + g * k as f64).fract());
+                let p: [f64; 3] = std::array::from_fn(|j| lo[j] + (hi[j] - lo[j]) * (1.1 * g[j] - 0.05));
+                let v = field.value(p);
+                let side = at.solid_place(p);
+                assert!(v.abs() < 1e-6 || side == Place::On || (v < 0.0) == (side == Place::In), "{name} at {p:?}: {v}, {side:?}");
+                within += usize::from(v < 0.0);
+            }
+            assert!(within > 0, "{name}: no point within");
+            read += 1;
+        }
+    }
+    assert!(read >= 11, "{read} read");
+}

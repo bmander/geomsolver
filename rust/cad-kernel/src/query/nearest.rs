@@ -13,17 +13,18 @@
 //!   distance as the square of the tile's size, where a box closes as the size;
 //! * a tile over which `(p − S) · D_k` has one sign, for either `k`, holds no foot: the distance
 //!   runs one way across it, to the next tile, or to an edge, which is read as an edge;
-//! * where the squared distance is convex over a tile, by the sheet's second partials enclosed over it
-//!   (`bent`: a net's, a swept section's, and a face family's over a line or a round), a foot found in it is its only
-//!   one, and nothing on it is nearer: done, without closing in on it;
+//! * where the squared distance is convex over a tile, by the sheet's second partials enclosed over
+//!   it (`bent`: a net's, a swept section's, and a face family's over a line or a round), its nearest
+//!   point is walked to: a foot of it, its only one, or a point of its rim, whose nearest is what
+//!   lies across it. Done either way, without closing in on it;
 //! * the rest are halved, until no tile left can be nearer than the nearest point found by more
 //!   than the slack.
 //!
 //! Each tile is read a hair past its sides, so that a crease a side lies along is read from both
 //! sides of it. An edge's nearest point is sought the same way along its curve.
 //!
-//! What is returned is always the distance of a point of the boundary, found by Newton from a
-//! tile's middle; the tiles prove that none is nearer by more than the slack.
+//! What is returned is always the distance of a point of the boundary: a foot walked to from a tile's
+//! middle, or a point of an edge. The tiles prove that none is nearer by more than the slack.
 use super::{Feature,Located,Nearest,Outline,Place};
 use crate::enclose::{dot3,Enclosed,Patch,I3};
 use crate::geom::{Curve,Surface,Uv,V};
@@ -35,9 +36,11 @@ use std::collections::BinaryHeap;
 
 /// How far past its sides a tile is read, as a part of its width.
 const PAST: f64 = 1e-6;
-/// How many times over a face's or an edge's stretch is halved into tiles that are kept: a tile is
-/// what it is whatever point is read, and the next point read near reads it again.
-const KEPT: usize = 13;
+/// How many tiles are kept, over all the solid's faces and edges: a tile is what it is whatever point
+/// is read, and the next point read near reads it again. A tile halved more than `COMMON` times is
+/// kept only in the first half of them: a point that wants many small ones leaves room for the rest.
+const KEPT: usize = 1 << 16;
+const COMMON: usize = 13;
 /// How many times it is halved before its surface or curve is trusted to enclose it.
 const ASKED: usize = 5;
 /// How many times it is halved before a foot is walked to from a tile left, and how many more before
@@ -197,9 +200,6 @@ impl<const P: usize> Tile<P> {
     }
 }
 
-/// A tile's nearest point is walked to within this part of the slack: past the face's edges, it is
-/// then its tile's only foot.
-const SETTLED_TO: f64 = 1e-3;
 
 /// The rounding of a distance read in plain floating point, as a part of the coordinates' size.
 const ROUNDED: f64 = 1e-14;
@@ -252,7 +252,9 @@ enum Run { Closed,Tiled(Kept<1>) }
 
 /// **A solid's boundary as its distance is read** (the module's).
 #[derive(Clone,Debug)]
-pub struct Distances { at: Located<'static>,faces: Vec<Side>,edges: Vec<Run>,slack: f64 }
+pub struct Distances { at: Located<'static>,faces: Vec<Side>,edges: Vec<Run>,slack: f64,
+    /// How many tiles are kept so far (`KEPT`).
+    kept: std::sync::Arc<std::sync::atomic::AtomicUsize> }
 
 /// A tile being read: one kept, or one smaller.
 enum Held<'a,const P: usize> { Kept(&'a Node<P>),Own(Box<Tile<P>>) }
@@ -292,8 +294,8 @@ impl Tile<2> {
                 let [lo,hi] = self.over[k];
                 (g[k]*(lo-uv[k])).max(g[k]*(hi-uv[k])).max(0.)+ROUNDED*d*norm([su,sv][k])*(hi-lo)
             }).sum();
-            // (`d² − (d − slack)²`, halved)
-            if fall <= slack*(d-0.5*slack) && (0..2).all(|k| still[k] || square[k]) {
+            // (`d² − (d − slack)²`, halved; nothing is nearer than nought)
+            if (d <= slack || fall <= slack*(d-0.5*slack)) && (0..2).all(|k| still[k] || square[k]) {
                 return if square[0] && square[1] { Bottom::Foot(uv) } else { Bottom::Rim }
             }
             let b = if still[0] || still[1] { 0. } else { b };
@@ -324,11 +326,13 @@ fn square_to(d: f64,p: V) -> f64 { SQUARE_TO*d+ROUNDED*(1.+norm(p)) }
 type Best = (f64,Feature,V);
 
 impl Distances {
-    /// The boundary `b`, read to the tolerance `tol`, its distances proved to within `slack`; refused
+    /// The boundary `b`, read to the tolerance `tol`, its distances proved to within `slack` or, where
+    /// an edge stands farther off its faces by the B-rep's own measure, within that (`slack()`); refused
     /// by the kind of a face or an edge whose surface or curve no proved enclosure bounds.
     pub fn new(b: Brep,tol: f64,slack: f64) -> Result<Distances,KernelError> {
         let at = Located::owned(b,tol);
         let mut faces = Vec::with_capacity(at.b.faces().len());
+        let mut proved = slack;
         for (fi,f) in at.b.faces().iter().enumerate() {
             if f.surface.nearest_foot() { faces.push(Side::Closed); continue }
             let refused = |what: &str| KernelError::failed(format!("a face on a {} surface {what}: how far a point \
@@ -339,7 +343,11 @@ impl Distances {
             let kept = Kept::new(over,within,&f.surface)
                 .ok_or_else(|| refused("not enclosed"))?;
             let outline = at.outline(fi,slack/4.);
-            if outline.sag() > slack { return Err(refused("whose edges are not drawn that finely in it")) }
+            // (an edge stands off the face as far as the B-rep says of it: where it does, that is as
+            // near as the face's end is known)
+            let known = f.loops.iter().flatten().map(|c| at.b.edges()[c.edge.index()].tol()).fold(slack,|m,t| m.max(tol+2.*t));
+            if outline.sag() > known { return Err(refused(&format!("whose edges are drawn {:e} off it",outline.sag()))) }
+            proved = proved.max(outline.sag());
             faces.push(Side::Tiled(kept,outline));
         }
         let mut edges = Vec::with_capacity(at.b.edges().len());
@@ -351,13 +359,14 @@ impl Distances {
                         is not proved",c.kind())))?),
             });
         }
-        Ok(Distances {at,faces,edges,slack})
+        Ok(Distances {at,faces,edges,slack:proved,kept:Default::default()})
     }
 
     /// The boundary, located.
     pub fn located(&self) -> &Located<'static> { &self.at }
 
-    /// How far over the distance one read may be, at most.
+    /// How far over the distance one read may be, at most: the slack asked, or what the edges' tolerances
+    /// leave it.
     pub fn slack(&self) -> f64 { self.slack }
 
     /// **The point of the boundary nearest `p` to within the slack, and the distance there, signed**
@@ -446,7 +455,7 @@ impl Distances {
                         }
                         held
                     };
-                    match t.bottom(&f.surface,p,SETTLED_TO*self.slack,&curving) {
+                    match t.bottom(&f.surface,p,self.slack,&curving) {
                         // (past the face's edges, what the face has nearest here is its edges')
                         Bottom::Foot(uv) => { read(uv,&mut best); continue }
                         Bottom::Rim => continue,
@@ -484,12 +493,21 @@ impl Distances {
         best
     }
 
+    /// Whether there is room to keep the halves of a tile halved `depth` times: counted, if there is.
+    /// (What is read is the same either way; a clone counts with what it was cloned from.)
+    fn keeps(&self,depth: usize) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        let room = self.kept.load(Relaxed) < if depth < COMMON { KEPT } else { KEPT/2 };
+        if room { self.kept.fetch_add(2,Relaxed); }
+        room
+    }
+
     /// `t`'s halves that may be nearer than the nearest found, each with its gap: the kept ones, or
     /// read afresh.
     fn halved<'a,const P: usize>(&self,kept: &Kept<P>,t: Held<'a,P>,on: &dyn Asked<P>,p: V,best: &Option<Best>,
         mut push: impl FnMut(f64,Held<'a,P>)) {
         let halves = match t {
-            Held::Kept(n) if n.tile.depth < KEPT => n.halves(&kept.within,on).each_ref().map(Held::Kept),
+            Held::Kept(n) if n.two.get().is_some() || self.keeps(n.tile.depth) => n.halves(&kept.within,on).each_ref().map(Held::Kept),
             t => t.halves(&kept.within,on).map(|t| Held::Own(Box::new(t))),
         };
         for h in halves {

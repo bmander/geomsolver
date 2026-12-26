@@ -9,7 +9,7 @@
 //! faces, each carried by its whole surface's signed distance (`BodyFaces::side`), so a crease —
 //! the plate's foot — is found as a region's terms' are.  Where every face is a plane, a cylinder,
 //! a cone, a sphere or a torus, its feet are exact; where one is a sheet (a twisted loft's wall),
-//! the distance is the kernel's, proved to within the boundary's tolerance over the sheets'
+//! the distance is the kernel's, proved to within the boundary's tolerances over the sheets'
 //! enclosures (`cad_kernel::Distances`, #243).  A box's enclosure is the value at its centre
 //! widened by its half-diagonal, the distance being one-Lipschitz.
 use super::{Error, I, V};
@@ -40,6 +40,9 @@ impl BuiltField {
         exact.brep.faces().iter().all(|f| f.surface.nearest_foot())
     }
 
+    /// Whether it is read by a search (`Distances`), and so cached for a mesher.
+    pub fn searched(&self) -> bool { self.proved.is_some() }
+
     /// An exact boundary as a field, or why it is none: it has no face, or one on a surface no
     /// distance is proved from.
     pub fn new(exact: &crate::solid::Exact) -> Result<Self, String> {
@@ -56,7 +59,8 @@ impl BuiltField {
         };
         let support = std::array::from_fn(|k| [lo[k] - tol, hi[k] + tol]);
         let size = support.iter().fold(1.0f64, |m, [a, z]| m.max(a.abs()).max(z.abs()));
-        Ok(Self { faces: Arc::new(faces), proved, support, slack: 4.0 * tol + 1e-12 * size })
+        let read = proved.as_ref().map_or(0.0, |d: &Arc<crate::brep::Distances>| d.slack() / exact.mm);
+        Ok(Self { faces: Arc::new(faces), proved, support, slack: 4.0 * tol.max(read) + 1e-12 * size })
     }
 
     pub fn value(&self, p: P3) -> f64 { self.read(p).0 }
