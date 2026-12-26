@@ -8,7 +8,7 @@
 use gcs_core::diagnose::{diagnose, Diagnosis};
 use gcs_core::limits::Limited;
 use gcs_core::program::{elaborate, Elaborated};
-use gcs_core::solve::{solve, SolveResult, LIMIT_BROKEN};
+use gcs_core::solve::{solve, SolveOpts, SolveResult, LIMIT_BROKEN};
 
 use crate::common::{build, parse};
 
@@ -123,6 +123,26 @@ fn a_drawing_solved_again_stands_still() {
     for (a, b) in x.iter().zip(e.sketch.get_x()) {
         close(*a, b, 1e-9);
     }
+}
+
+/// **A drag's frame is no search for one**: it solves the drawing as if no limit were stated, met or
+/// out of reach, and the document's solve that ends the drag meets it from there.
+#[test]
+fn a_drags_frame_moves_nothing_to_a_limit() {
+    let frame = SolveOpts { retry: false, writeback: false, ..SolveOpts::default() };
+    let framed = |extra: &str| {
+        let mut e = build(&free_slider(10.0, 30.0, extra));
+        assert!(solve(&mut e.sketch, frame).success);
+        e
+    };
+    let plain = framed("").sketch.get_x();
+    for extra in ["over t { s distance(>= 25mm) a }\n",
+                  "over t { s distance(>= 25mm) a\n s distance(<= 20mm) a }\n"] {
+        assert_eq!(framed(extra).sketch.get_x(), plain, "{extra}");
+    }
+    let mut e = framed("over t { s distance(>= 25mm) a }\n");
+    assert!(solve(&mut e.sketch, Default::default()).success);
+    close(number(&e, "l") - number(&e, "r"), 25.0, 1e-6);
 }
 
 /// **As many places met as numbers free is one answer from any start**: both ends of an interval
