@@ -11,7 +11,9 @@ use crate::{
 use Generator::Face;
 
 // A clamped outer row with the same parameter, knots and homogeneous
-// coefficients as the edge. No inference from samples or face names.
+// coefficients as the edge, over the stretch the sheet has: one ended at
+// its creases (`insets::end_at_creases`) is shorter than its edge's curve.
+// No inference from samples or face names.
 fn boundary_row(n: &Net, edge: &BSpline, k: usize, fixed: f64) -> Option<()> {
     let axes = [
         (n.du, &n.uknots, n.poles.len()),
@@ -26,7 +28,17 @@ fn boundary_row(n: &Net, edge: &BSpline, k: usize, fixed: f64) -> Option<()> {
     } else {
         return None;
     };
-    if edge.periodic || edge.degree != p || edge.knots != *knots || edge.poles.len() != count {
+    if edge.periodic || edge.degree != p {
+        return None;
+    }
+    let part;
+    let edge = if edge.knots == *knots {
+        edge
+    } else {
+        part = edge.segment([knots[p], knots[count]]);
+        &part
+    };
+    if edge.knots != *knots || edge.poles.len() != count {
         return None;
     }
     for i in 0..count {
@@ -303,6 +315,16 @@ mod tests {
         assert!(boundary_row(&net, &c, 1, 1.).is_some());
         assert!(boundary_row(&net, &c, 1, 0.).is_none());
         assert!(boundary_row(&net, &c, 0, 1.).is_none());
+        // of a longer curve, creased where the sheet ends
+        let long = BSpline::of(
+            1,
+            vec![0., 0., 1., 2., 2.],
+            vec![[1., 0., 0.], [1., 1., 0.], [3., 1., 0.]],
+            None,
+            false,
+        );
+        assert!(boundary_row(&net, &long, 1, 1.).is_some());
+        assert!(boundary_row(&net, &long, 1, 0.).is_none());
         c.weights = Some(vec![1., 1. + 1e-10]);
         assert!(boundary_row(&net, &c, 1, 1.).is_none());
     }

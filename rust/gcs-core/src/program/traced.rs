@@ -56,6 +56,10 @@ pub(super) fn homeless(sk: &Sketch, map: &SourceMap, place: &Placing) -> Vec<Dia
 pub(super) fn in_space_traced(sk: &Sketch, res: &Resolver, d: &Decl,
                               insts: &[crate::flatten::InstanceInfo]) -> bool {
     let Some(c) = d.curve.as_ref() else { return false };
+    // (a face family's side runs over two, and is the drawing's own point followed, #1576)
+    if c.of.as_ref().is_some_and(|of| of.instance.is_empty()) {
+        return false;
+    }
     if c.second.is_some() {
         return true;
     }
