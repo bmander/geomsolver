@@ -298,6 +298,42 @@ ring := solid(std.solids.Revolution(\
     assert!(got.iter().any(|(c, m)| c == "E080" && m.contains("turned nowhere")), "{got:?}");
 }
 
+/// **A turn off its face runs forward too** ([0.353]): neither of its ends nothing, it is the region
+/// it is and no sweep of the evaluator's, and it was built between its ends whichever stood first.
+/// One written from the greater roll to the lesser is refused where one from its face is, in the
+/// same words, as the word of `std.solids` or as the set it says, its ends numbers or a `param`'s;
+/// and an end that reads an unknown of the drawing is refused before, so no solve turns one round.
+#[test]
+fn a_turn_off_its_face_written_backwards_is_refused() {
+    let turn = |ends: &str| format!("{DRAWN}ring := solid(std.solids.Revolution(face(ab, bc, cd, \
+        da), about: std.z, {ends}))\n");
+    let set = |ends: &str| format!("{DRAWN}sec := face(ab, bc, cd, da)\n\
+        ring := solid({{ p | some t in ({ends}): p in sec at(under: std.z) t }})\n");
+    for (src, ends) in [
+        (turn("from: 30deg, to: 10deg"), "at least `30deg` and at most `10deg`"),
+        (turn("from: -10deg, to: -30deg"), "at least `-10deg` and at most `-30deg`"),
+        (turn("from: 10deg, to: -30deg"), "at least `10deg` and at most `-30deg`"),
+        (set("30deg, 10deg"), "at least `30deg` and at most `10deg`"),
+        (set("30deg, 10deg").replace("ring :=", "lean := frame\nlean turns \
+            std.z\nring :=").replace("under: std.z", "under: lean")
+            .replace("use std\n", "use std\nuse std.motion (turns)\n"), "at most `10deg`"),
+        (turn("from: e, to: 10deg").replace("ring :=", "param e: Angle := 30deg\nring :="),
+         "at most `10deg`"),
+    ] {
+        let got = refusals(&src);
+        let [(code, m)] = &got[..] else { panic!("{src}: {got:?}") };
+        assert!(code == "E040" && m.contains(ends) && m.contains("`from:` the lesser roll"),
+            "{code} {m}");
+    }
+    // forward, each is the turn it says
+    for src in [turn("from: 10deg, to: 30deg"), set("10deg, 30deg"), turn("from: -30deg, to: -10deg")] {
+        assert!(near(volume(&build(&src), "ring"), pappus(12.0, PI / 9.0), 2e-3), "{src}");
+    }
+    let got = refusals(&turn("from: 10deg, to: e")
+        .replace("ring :=", "param e: Angle hint(30deg)\nring :="));
+    assert!(got.iter().any(|(c, _)| c == "E103"), "{got:?}");
+}
+
 /// **A turn that starts off its face is sized one end at a time** (#162 F6): no one number says
 /// `from: 30deg, to: 90deg`, so its handle gives both ends and the arc between them, a press
 /// chooses the nearer, the preview turns that end alone and the edit writes its text alone.

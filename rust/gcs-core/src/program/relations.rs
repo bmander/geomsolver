@@ -1004,6 +1004,10 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept, st: &Stmt)
         return Err((None, format!("`({}, {})` is no interval of angles stated: a roll's ends are \
                                    numbers no unknown reads", lo.0, hi.0)));
     };
+    // one that turns from its face is a sweep of the evaluator's, held to the same (`revolve`)
+    if a > b {
+        return Err((None, super::solids::runs_back(&lo.0, &hi.0)));
+    }
     // over the declared parameter where the interval's roll is that one, and not where it is the
     // set's own (`some r in (a, b)`), which moves nothing of the drawing
     let sole = super::motions::sole(&cx.sk, &cx.map, st)
@@ -1055,6 +1059,10 @@ fn face_or_ends(cx: &mut Elab<'_>, r: &Relation, st: &Stmt, shape: &Shape) -> bo
         }
         Shape::PlaneSide | Shape::Other => return false,
     };
+    // a solid its sweep is refused for says nothing of its own (`solids::build::region`)
+    if let (Shape::Swept(s), Err(_)) = (shape, &term) {
+        cx.probes.refused.extend(cx.res.entity(&cx.sk, &s.point).map(|p| p.i()));
+    }
     match term {
         Ok((probe, t)) => cx.probes.terms.get_mut(&probe).expect("a probe's terms").push(t),
         Err((None, message)) => cx.diags.push(Diag::on(Code::E040, st, message)),

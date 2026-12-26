@@ -2452,7 +2452,8 @@ words of `std.solids` (`rust/lib/std/solids.sv`) are sets written in the languag
   sink cut strap
   ```
 - **Revolution.** Right-handed about the line's own direction; `to: 90deg` a quarter, `from:
-  -90deg, to: 0deg` the quarter the other way (what `sense: cw` said). An axis lies in the plane
+  -90deg, to: 0deg` the quarter the other way (what `sense: cw` said). `from:` is the lesser: an
+  interval written the other way round holds no roll, and is refused (E040). An axis lies in the plane
   when it is one of the plane's own (`about: std.z` on `std.front`) or the solve puts it there.
   A line off the face's plane turns it too (0.341), a face clear of the plane through the line
   square to its own, on one side of it: past it the sweep meets itself, and a face square to the line
