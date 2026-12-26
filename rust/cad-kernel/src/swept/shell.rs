@@ -8,7 +8,9 @@
 //! equations, and joined to its neighbours along shared trims. No shell is
 //! fitted and mended afterwards, so no face is ever cut by another.
 //!
-//! Lengths of fits are in the units of the model.
+//! The steps and reaches of the search are lengths for a tool of ordinary
+//! size. One of another size is read in a unit in which it is of that size
+//! (`unit`), and its solid is given back in the units of the model.
 use super::degree::{self, Generator, Network, Seam};
 use crate::{
     step_read::context::Context,
@@ -25,6 +27,8 @@ mod audit;
 mod bow;
 #[path = "shell/chart.rs"]
 mod chart;
+#[path = "shell/kept.rs"]
+mod kept;
 #[path = "shell/piece.rs"]
 mod piece;
 #[path = "shell/refine.rs"]
@@ -43,12 +47,14 @@ mod spline;
 mod spur;
 #[path = "shell/tensor.rs"]
 mod tensor;
+#[path = "shell/unit.rs"]
+mod unit;
 #[path = "shell/widen.rs"]
 mod widen;
 use piece::{side, Arcs, Material, Piece, Ring, Use};
 use std::collections::BTreeMap;
 
-/// How near a sheet is held to the exact boundary.
+/// How near a sheet is held to the exact boundary, in model units.
 const NEAR: f64 = 3e-4;
 
 /// Cells of time the search for trims starts from.
@@ -62,7 +68,12 @@ pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, Ker
 
 /// `sweep`, and how many ways of dividing the tool were given up first.
 pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(Brep, usize), KernelError> {
-    let mut tool = tool.clone();
+    // A power of two, so that nothing is rounded on the way in or out.
+    let k = unit::of(tool, path)?;
+    let mut tool = if k == 1. { tool.clone() } else { tool.mapped(&unit::by(k)?) };
+    let (path, allowance) = (&path.scaled(k), k * allowance);
+    let near = NEAR * k.min(1.);
+    let out = |b: Brep| Ok(if k == 1. { b } else { b.mapped(&unit::by(1. / k)?) });
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
@@ -71,7 +82,7 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
     // Where a ball or a ring is cut into patches is of no account either.
     for turn in 0..TURNS {
         let tool = &degree::divide(whole.clone(), turn)?;
-        last = swept(tool, path, allowance).and_then(sound).map(|b| (b, turn));
+        last = swept(tool, path, allowance, near).and_then(out).and_then(sound).map(|b| (b, turn));
         match &last {
             Err(why) if tool.faces().len() > whole.faces().len() => {
                 crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
@@ -99,7 +110,7 @@ fn sound(b: Brep) -> Result<Brep, KernelError> {
 /// The uncertainty a file states of such a solid, in model units.
 const STATED: f64 = 1e-3;
 
-fn swept(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
+fn swept(tool: &Brep, path: &Trajectory, allowance: f64, near: f64) -> Result<Brep, KernelError> {
     let path = degree::steady(path, center(tool), 0.5 * tool.size())?;
     if let Some(cuts) = degree::closes(&path, center(tool), 0.5 * tool.size())? {
         let path = degree::measured(path)?;
@@ -108,7 +119,7 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelE
         // cut can be too fine for it.
         for from in cuts {
             let path = &degree::round_from(&path, from);
-            last = rounds(tool, path, |missed| {
+            last = rounds(tool, path, near, |missed| {
                 degree::tracing::trims_round(tool, path, INTERVALS, allowance, missed)
             });
             match &last {
@@ -120,7 +131,7 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelE
         return last;
     }
     let path = &degree::measured(path)?;
-    rounds(tool, path, |missed| degree::tracing::trims(tool, path, INTERVALS, allowance, missed))
+    rounds(tool, path, near, |missed| degree::tracing::trims(tool, path, INTERVALS, allowance, missed))
 }
 
 /// The solid of the trims that `trace` finds, given the places beside those
@@ -128,12 +139,13 @@ fn swept(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelE
 fn rounds(
     tool: &Brep,
     path: &Trajectory,
+    near: f64,
     trace: impl Fn(&[degree::Missed]) -> Result<degree::Tracing, KernelError>,
 ) -> Result<Brep, KernelError> {
     let mut missed = vec![];
     for _ in 0..ROUNDS {
         let (arcs, net) = timed("trims", || trace(&missed))?;
-        match attempt(tool, path, arcs, &net)? {
+        match attempt(tool, path, arcs, &net, near)? {
             Built::Whole(b) => return Ok(b),
             Built::Covered(more) => missed.extend(more),
         }
@@ -165,13 +177,13 @@ fn center(tool: &Brep) -> crate::V {
 /// trims `degree` traced: the stations of each arc and the closed wires
 /// that use them.
 pub fn build(tool: &Brep, path: &Trajectory, arcs: Vec<Vec<Seam>>, net: &Network) -> Result<Brep, KernelError> {
-    match attempt(tool, path, arcs, net)? {
+    match attempt(tool, path, arcs, net, NEAR)? {
         Built::Whole(b) => Ok(b),
         Built::Covered(missed) => Err(covered(&missed)),
     }
 }
 
-fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Network) -> Result<Built, KernelError> {
+fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Network, near: f64) -> Result<Built, KernelError> {
     if net.wires.iter().any(|w| !w.closed) {
         return Err(KernelError::failed("the trims of the sweep leave a wire open"));
     }
@@ -182,7 +194,7 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
     timed("trims refined", || {
         part_at_folds(&src, &mut arcs, &mut wires);
         bow::part(&src, &mut arcs, &mut wires);
-        refined(&src, &mut arcs, &wires);
+        refined(&src, &mut arcs, &wires, near);
     });
     let pieces = timed("regions", || regions(&src, &arcs, &wires))?;
     let solved = timed("sheets", || {
@@ -191,7 +203,7 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
             let mut m = Material::new(&src, piece.generator);
             let mut own = Arcs { traced: &arcs, cuts: vec![] };
             m.side = side(&m, &own, &piece);
-            solve::solve(&m, &mut own, piece, NEAR, solve::DEPTH).map(|leaves| (leaves, own.cuts, m.side))
+            solve::solve(&m, &mut own, piece, near, solve::DEPTH).map(|leaves| (leaves, own.cuts, m.side))
         })
     });
     let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
@@ -201,7 +213,7 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
         par::indices(all.len(), |i| {
             let (leaf, cuts) = all[i];
             let m = Material::new(&src, leaf.piece.generator);
-            audit::covered(&m, &Arcs { traced: &arcs, cuts: cuts.clone() }, leaf, &source, 3. * NEAR)
+            audit::covered(&m, &Arcs { traced: &arcs, cuts: cuts.clone() }, leaf, &source, 3. * near)
         })
     });
     let mut missed: Vec<_> = missed.into_iter().flatten().collect();
@@ -210,12 +222,12 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
             .iter()
             .flat_map(|s| s.0.iter().map(|l| (l, Arcs { traced: &arcs, cuts: s.1.clone() })))
             .collect();
-        audit::bare(&src, &all, &source, 3. * NEAR)
+        audit::bare(&src, &all, &source, 3. * near)
     }));
     if !missed.is_empty() {
         return Ok(Built::Covered(missed));
     }
-    timed("shell", || assemble::brep(&src, &arcs, solved, 0.5 * NEAR)).map(Built::Whole)
+    timed("shell", || assemble::brep(&src, &arcs, solved, 0.5 * near)).map(Built::Whole)
 }
 
 /// A trace that stepped across a narrow fold is parted there, and the ring
@@ -273,7 +285,7 @@ fn without_points(src: &source::Source, arcs: &[Vec<Seam>], wires: &mut Vec<(Gen
 }
 
 /// Stations close enough that what is drawn between them is the trim.
-fn refined(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &[(Generator, Vec<(usize, usize, bool)>)]) {
+fn refined(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &[(Generator, Vec<(usize, usize, bool)>)], near: f64) {
     // A ring that takes a stretch twice is cut from its pinch, which
     // may lie closer to the far side than the tracer's stations.
     let mut least = vec![0; arcs.len()];
@@ -284,7 +296,7 @@ fn refined(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &[(Generator,
             seen.iter().for_each(|&i| least[i] = 100);
         }
     }
-    *arcs = par::indices(arcs.len(), |i| refine::arc(src, &arcs[i], NEAR / 3., least[i]));
+    *arcs = par::indices(arcs.len(), |i| refine::arc(src, &arcs[i], near / 3., least[i]));
 }
 
 /// The rings of every generator, each with its holes.

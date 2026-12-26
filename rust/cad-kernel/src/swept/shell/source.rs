@@ -17,6 +17,8 @@ pub struct Source<'a> {
     domains: Vec<Domain<'a>>,
     /// A path that is only a rule for evaluating it, read once.
     rolled: Option<Rolled>,
+    /// The surfaces the motion keeps, each a sheet of its own.
+    pub kept: Vec<Surface>,
 }
 
 impl<'a> Source<'a> {
@@ -31,7 +33,7 @@ impl<'a> Source<'a> {
             .collect();
         let domains = crate::util::par::indices(tool.faces().len(), |i| Domain::new(tool, i));
         let rolled = matches!(path, Trajectory::General(_)).then(|| Rolled::new(path, tool.size()));
-        Self { tool, path, periods, domains, rolled }
+        Self { tool, path, periods, domains, rolled, kept: crate::swept::degree::kept_surfaces(tool, path) }
     }
     /// Where the tool is at `t` and how it moves there.
     pub fn beat(&self, t: f64) -> Option<(Pose, Twist)> {

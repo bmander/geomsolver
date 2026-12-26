@@ -110,7 +110,7 @@ impl Frame<'_, '_, '_> {
         let p = source(env, g, args)?;
         let z = zero();
         let dd = match g {
-            Face(_) => return None,
+            Face(_) | Slid(_) => return None,
             Start(i) | End(i) => second(&env.tool.faces()[i].surface, args, &p)?,
             Edge(i) => {
                 if let Some(c) = cut(env, g) {

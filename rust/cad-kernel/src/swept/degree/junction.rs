@@ -124,6 +124,26 @@ fn offset(i: usize) -> usize {
     3 + 3 * i
 }
 
+/// A corner on a kept surface. Its outline is solved for in the surface, to
+/// its corners, so that what else comes there ends where that says.
+fn kept_corner(fan: &[Seam], reach: f64) -> Option<Junction> {
+    let on = |s: &Seam| s.sides.iter().any(|h| matches!(h.generator, Slid(_)));
+    let point = fan.iter().find(|s| on(s))?.point;
+    let near = |s: &Seam| norm(sub(s.point, point)) <= if on(s) { 1e-6 * reach.max(1.) } else { reach };
+    if fan.len() < 3 || !fan.iter().all(near) {
+        return None;
+    }
+    let n = fan.len();
+    let sectors: Vec<Hit> = (0..n)
+        .map(|i| {
+            let (own, before) = (&fan[i], &fan[(i + n - 1) % n]);
+            if on(own) || !on(before) { own.sides[0] } else { before.sides[1] }
+        })
+        .collect();
+    let gap = sectors.iter().map(|h| norm(sub(h.point, point))).fold(0., f64::max);
+    Some(Junction { point, sectors, gap })
+}
+
 impl Envelope<'_> {
     // Evaluate the actual disagreement before applying the motion.
     // A poor fit of the swept sheets alone cannot enlarge this bound.
@@ -313,6 +333,9 @@ impl Envelope<'_> {
         if !(2..=32).contains(&count) || !(reach > 0. && reach.is_finite()) {
             return None;
         }
+        if let Some(j) = kept_corner(fan, reach) {
+            return Some(j);
+        }
         let whole;
         let fan = if self.turns() {
             whole = self.on_one_turn(fan);
@@ -482,6 +505,7 @@ impl Envelope<'_> {
                 let m = self.path.at(t).ok()?;
                 s.args = [u, v, t];
                 let (p, a, b, w) = match s.generator {
+                    Slid(_) => return None,
                     Edge(j) => {
                         let e = self.tool.edge(*self.edges.get(j)?);
                         let EdgeCurve::Curve(c) = &e.curve else {

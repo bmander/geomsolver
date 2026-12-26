@@ -135,6 +135,10 @@ impl Envelope<'_> {
         other: Option<usize>,
         through: Option<V>,
     ) -> Result<Option<Seam>, KernelError> {
+        // An edge in a surface the motion keeps has no sheet to end one at.
+        if self.lying[0][i] {
+            return Ok(None);
+        }
         self.section_contact(i, [u, t], j, other, through, None)
     }
 

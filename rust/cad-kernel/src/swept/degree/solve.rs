@@ -235,6 +235,7 @@ impl Envelope<'_> {
     }
     fn source(&self, g: Generator, uv: Uv) -> Option<Source> {
         Some(match g {
+            Slid(_) => return None,
             Face(i) => Source::Patch(derivatives(&self.tool.faces()[i].surface, uv)?),
             Edge(i) => match &self.tool.edge(self.edges[i]).curve {
                 EdgeCurve::Curve(c) => {
@@ -346,6 +347,7 @@ impl Envelope<'_> {
         let point = m.point(p);
         let n = cross(a, b);
         let normal = match g {
+            Slid(_) => return Err(false),
             Edge(i) => {
                 let [l, r] = self.edge_flow(i, u, Twist::body(m), p).ok_or(false)?;
                 if (l > 0.) == (r > 0.) {
@@ -424,7 +426,7 @@ impl Envelope<'_> {
                 }
                 _ => [NONE, NONE, time],
             },
-            Knot(..) => [NONE, NONE, time],
+            Knot(..) | Slid(_) => [NONE, NONE, time],
         }
     }
 
@@ -481,6 +483,7 @@ impl Envelope<'_> {
                     (p, a, Twist::body(m).velocity(p), [0.; 3], [0.; 3])
                 }
                 _ => match seed.g {
+                    Slid(_) => return None,
                     Face(i) => match self.index.contacts.get(center) {
                         Some(&(spatial, vel, grad)) => {
                             let (p, a, b) = self.index.first[spatial];

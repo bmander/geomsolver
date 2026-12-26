@@ -1,0 +1,946 @@
+//! Surfaces a motion maps to themselves, and what the tool covers of them.
+//!
+//! A tool that turns about z and moves in x and y keeps every plane across
+//! z, and one that turns about an axis while it moves along it keeps every
+//! cylinder about that. A face in such a surface slides in it: each of its
+//! points is a contact at every instant, and the contact equation is nought
+//! all over it. No contact curve bounds what it sweeps, and the sheets of the
+//! edges that lie in the surface all lie in it too, one over another.
+//!
+//! So the surface itself is one sheet, `Generator::Slid`, and none of those.
+//! The tool is known beside it by two flat figures, its sections just under
+//! and just over, whose outlines are edges of the tool. How often each figure
+//! comes over a point is counted along the point's way through the tool.
+use super::*;
+use crate::geom::{Curve, Frame, Rigid};
+
+/// Instants a point's way through the tool is stepped by.
+const STEPS: usize = 768;
+
+/// The two sides of the surface: against its normal, and along it.
+pub(super) const UNDER: usize = 0;
+pub(super) const OVER: usize = 1;
+
+pub(super) type P2 = [f64; 2];
+
+pub(super) fn sub2(a: P2, b: P2) -> P2 {
+    [a[0] - b[0], a[1] - b[1]]
+}
+pub(super) fn dot2(a: P2, b: P2) -> f64 {
+    a[0] * b[0] + a[1] * b[1]
+}
+/// How far `b` is to the left of `a`, times both.
+pub(super) fn left(a: P2, b: P2) -> f64 {
+    a[0] * b[1] - a[1] * b[0]
+}
+
+/// A kept surface with lengths for coordinates: a plane's own, and on a
+/// cylinder the way round and the height.
+#[derive(Clone, Debug)]
+pub(super) struct Flat {
+    pub surface: Surface,
+    /// The way once round.
+    pub round: Option<f64>,
+}
+
+impl Flat {
+    fn new(surface: Surface) -> Self {
+        let round = match surface {
+            Surface::Cylinder(_, r) => Some(r * std::f64::consts::TAU),
+            _ => None,
+        };
+        Self { surface, round }
+    }
+    pub fn at(&self, p: V) -> P2 {
+        let [u, v] = self.surface.inverse(p);
+        match self.surface {
+            Surface::Cylinder(_, r) => [u * r, v],
+            _ => [u, v],
+        }
+    }
+    /// The image of a vector at `p`, and what is left of it off the surface.
+    pub fn vector(&self, p: V, d: V) -> P2 {
+        let f = self.surface.frame();
+        match self.surface {
+            Surface::Cylinder(..) => {
+                let [x, y, _] = f.local(p);
+                let [a, b, c] = f.dir_local(d);
+                [(x * b - y * a) / x.hypot(y), c]
+            }
+            _ => [dot(d, f.x), dot(d, f.y)],
+        }
+    }
+    pub fn uv(&self, p: P2) -> Uv {
+        match self.surface {
+            Surface::Cylinder(_, r) => [p[0] / r, p[1]],
+            _ => p,
+        }
+    }
+    pub fn point(&self, p: P2) -> V {
+        self.surface.point(self.uv(p))
+    }
+    pub fn normal(&self, p: V) -> V {
+        let f = self.surface.frame();
+        match self.surface {
+            Surface::Cylinder(..) => {
+                let [x, y, _] = f.local(p);
+                unit(f.dir([x, y, 0.]))
+            }
+            _ => f.z,
+        }
+    }
+    /// How far `p` is off the surface, along its normal.
+    fn height(&self, p: V) -> f64 {
+        let [x, y, z] = self.surface.frame().local(p);
+        match self.surface {
+            Surface::Cylinder(_, r) => x.hypot(y) - r,
+            _ => z,
+        }
+    }
+    /// `d` by the shortest way round.
+    pub fn short(&self, d: P2) -> P2 {
+        match self.round {
+            Some(l) => [d[0] - l * (d[0] / l).round(), d[1]],
+            None => d,
+        }
+    }
+}
+
+/// An edge's image, with its parameter as it runs along it.
+#[derive(Clone, Debug)]
+enum Shape {
+    /// `a + (u - from) d`.
+    Line { a: P2, d: P2, from: f64 },
+    /// Its middle, its radius, and whether it goes round to the left.
+    Arc { c: P2, r: f64, left: bool, axes: [P2; 2] },
+    /// Points along it with their parameters.
+    Free(Vec<(f64, P2)>),
+}
+
+/// An edge of the tool that lies in the surface, or a circle one of its faces
+/// crosses the surface in.
+#[derive(Clone, Debug)]
+pub(super) struct Rim {
+    pub edge: Option<usize>,
+    curve: Curve,
+    pub t: [f64; 2],
+    pub v: [usize; 2],
+    shape: Shape,
+    /// The tool beside it, `[left, right]`, under the surface and over it.
+    beside: [[bool; 2]; 2],
+    /// How often the tool comes over a point just under and just over the
+    /// surface that crosses the edge, from its left and from its right.
+    enters: [[i32; 2]; 2],
+    /// Its faces off the surface.
+    pub walls: Vec<Wall>,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Wall {
+    pub face: usize,
+    /// The side of the surface it is on, and how far to the rim's left it
+    /// goes for each step off that.
+    pub side: usize,
+    pub lean: f64,
+    /// Which use of the edge is its.
+    pub of: usize,
+}
+
+impl Rim {
+    /// Whether it goes round with no corner.
+    pub fn round(&self) -> bool {
+        self.v[0] == self.v[1]
+            && self.curve.period().is_some_and(|p| (p - (self.t[1] - self.t[0])).abs() < 1e-9 * p)
+    }
+    pub fn straight(&self) -> bool {
+        matches!(self.shape, Shape::Line { .. })
+    }
+    /// How far to the left of the edge `q` is, or of what runs on from it,
+    /// where along it that is, and the way it runs there.
+    fn off(&self, flat: &Flat, q: P2) -> (f64, f64, P2) {
+        match &self.shape {
+            Shape::Line { a, d, from } => {
+                let w = flat.short(sub2(q, *a));
+                let l = d[0].hypot(d[1]);
+                // Its nearest turn along it, for a line that goes round.
+                let mut u = from + dot2(w, *d) / (l * l);
+                if let Some(p) = self.curve.period() {
+                    u = self.t[0] + (u - self.t[0]).rem_euclid(p);
+                }
+                (left(*d, w) / l, u, [d[0] / l, d[1] / l])
+            }
+            Shape::Arc { c, r, left, axes } => {
+                let w = sub2(q, *c);
+                let l = w[0].hypot(w[1]);
+                let u = dot2(w, axes[1]).atan2(dot2(w, axes[0]));
+                let u = self.t[0] + (u - self.t[0]).rem_euclid(std::f64::consts::TAU);
+                let hand = if *left { 1. } else { -1. };
+                let run = if l > 0. { [-w[1] / l * hand, w[0] / l * hand] } else { [1., 0.] };
+                (hand * (r - l), u, run)
+            }
+            Shape::Free(points) => {
+                let far = |i: usize| {
+                    let w = flat.short(sub2(q, points[i].1));
+                    dot2(w, w)
+                };
+                let i = (0..points.len()).min_by(|&i, &j| far(i).total_cmp(&far(j))).unwrap();
+                let mut u = points[i].0;
+                let read = |u: f64| {
+                    let (p, d) = self.curve.d1(u);
+                    (flat.short(sub2(q, flat.at(p))), flat.vector(p, d))
+                };
+                let most = (self.t[1] - self.t[0]) / points.len() as f64;
+                for _ in 0..12 {
+                    let (w, d) = read(u);
+                    let (w1, d1) = read(u + 1e-6 * most);
+                    let g = dot2(w, d);
+                    let slope = (dot2(w1, d1) - g) / (1e-6 * most);
+                    let step = if slope < 0. { -g / slope } else { g.signum() * most };
+                    let next = (u + step.clamp(-most, most)).clamp(self.t[0], self.t[1]);
+                    let still = (next - u).abs() < 1e-14 * (self.t[1] - self.t[0]);
+                    u = next;
+                    if still {
+                        break;
+                    }
+                }
+                let (w, d) = read(u);
+                let l = d[0].hypot(d[1]);
+                // Past an end it runs straight on.
+                let along = dot2(w, d) / (l * l);
+                let past = (u == self.t[1] && along > 0.) || (u == self.t[0] && along < 0.);
+                (left(d, w) / l, if past { u + along } else { u }, [d[0] / l, d[1] / l])
+            }
+        }
+    }
+    fn on(&self, u: f64) -> bool {
+        u >= self.t[0] && u <= self.t[1]
+    }
+    /// How far `q` is from the edge.
+    fn far(&self, flat: &Flat, q: P2) -> f64 {
+        let (f, u, _) = self.off(flat, q);
+        if self.on(u) {
+            return f.abs();
+        }
+        let ends = self.t.map(|u| {
+            let w = flat.short(sub2(q, flat.at(self.curve.point(u))));
+            w[0].hypot(w[1])
+        });
+        ends[0].min(ends[1])
+    }
+    /// Its point in the tool, how it runs, and both in the surface.
+    pub fn d1(&self, flat: &Flat, u: f64) -> (V, V, P2) {
+        let (p, d) = self.curve.d1(u);
+        (p, d, flat.vector(p, d))
+    }
+}
+
+/// A surface kept by the motion, with what the tool has in it.
+#[derive(Clone, Debug)]
+pub(super) struct Slid {
+    /// In the tool and in space.
+    pub body: Flat,
+    pub space: Flat,
+    pub faces: Vec<usize>,
+    pub rims: Vec<Rim>,
+    /// A disc about all the edges, in the tool.
+    middle: P2,
+    reach: f64,
+    /// Poses the span is stepped by, and how far the middle has gone and the
+    /// tool has turned up to each.
+    steps: Vec<(f64, Motion, [f64; 2])>,
+}
+
+/// Which surfaces a motion keeps: planes across a way, or cylinders about a
+/// line, given by a point and the way.
+enum Kept {
+    Planes(V),
+    Cylinders(V, V),
+}
+
+/// Read at every step to the rounding of a pose: a motion is known by its
+/// poses alone. One that turns about one fixed line, or goes straight, keeps
+/// more than one family, and none is taken for it.
+fn kept(steps: &[(f64, Motion, [f64; 2])], size: f64) -> Option<Kept> {
+    const ROUNDING: f64 = 1e-10;
+    let twists: Vec<Twist> = steps.iter().map(|s| Twist::body(s.1)).collect();
+    let most = |f: &dyn Fn(&Twist) -> f64| twists.iter().map(f).fold(0., f64::max);
+    let (spin, speed) = (most(&|w| norm(w.omega)), most(&|w| norm(w.v0)));
+    let whole = spin * size + speed;
+    if !(whole > 0.) {
+        return None;
+    }
+    if spin * size <= ROUNDING * whole {
+        // All ways it goes in one plane, and not all in one line.
+        let a = twists.iter().max_by(|a, b| norm(a.v0).total_cmp(&norm(b.v0)))?.v0;
+        let n = twists.iter().map(|w| cross(a, w.v0)).max_by(|a, b| norm(*a).total_cmp(&norm(*b)))?;
+        if norm(n) <= 1e-6 * speed * speed {
+            return None;
+        }
+        let n = unit(n);
+        return (most(&|w| dot(w.v0, n).abs()) <= ROUNDING * whole).then_some(Kept::Planes(n));
+    }
+    let fast = twists.iter().max_by(|a, b| norm(a.omega).total_cmp(&norm(b.omega)))?;
+    let a = unit(fast.omega);
+    if most(&|w| norm(cross(w.omega, a))) > ROUNDING * spin {
+        return None;
+    }
+    let along = most(&|w| dot(w.v0, a).abs());
+    let o = scale(cross(a, fast.v0), 1. / dot(fast.omega, a));
+    let off = most(&|w| norm(cross(w.velocity(o), a)));
+    match (along <= ROUNDING * whole, off <= ROUNDING * (whole + spin * norm(o))) {
+        (true, false) => Some(Kept::Planes(a)),
+        (false, true) => Some(Kept::Cylinders(o, a)),
+        _ => None,
+    }
+}
+
+/// The surfaces a motion keeps that have a sheet of their own, where they
+/// stand in space, in the order `Generator::Slid` counts them in.
+pub fn kept_surfaces(tool: &Brep, path: &Trajectory) -> Vec<Surface> {
+    slid(tool, path, [0., 1.]).into_iter().map(|s| s.space.surface).collect()
+}
+
+/// The surfaces a motion keeps that have an edge of the tool in them, and so
+/// what that sweeps.
+pub(super) fn slid(tool: &Brep, path: &Trajectory, [a, b]: [f64; 2]) -> Vec<Slid> {
+    let mut steps = vec![];
+    for i in 0..=STEPS {
+        let t = a + (b - a) * i as f64 / STEPS as f64;
+        let Ok(m) = path.at(t) else { return vec![] };
+        steps.push((t, m, [0.; 2]));
+    }
+    let size = tool.size();
+    let Some(kept) = kept(&steps, size) else { return vec![] };
+    let near = 1e-9 * size;
+    let edges = tool.edges();
+    let points = |i: usize| -> Option<Vec<V>> {
+        let EdgeCurve::Curve(c) = &edges[i].curve else { return None };
+        let [a, b] = edges[i].t;
+        Some((0..=16).map(|k| c.point(a + (b - a) * k as f64 / 16.)).collect())
+    };
+    // The level of each edge that keeps to one.
+    let level = |p: V| match kept {
+        Kept::Planes(n) => dot(n, p),
+        Kept::Cylinders(o, a) => norm(cross(sub(p, o), a)),
+    };
+    let mut levels: Vec<(f64, usize)> = vec![];
+    for i in 0..edges.len() {
+        let Some(p) = points(i) else { continue };
+        let l = level(p[0]);
+        if p.iter().all(|&p| (level(p) - l).abs() <= near)
+            && (matches!(kept, Kept::Planes(_)) || l > 1e-6 * size) {
+            levels.push((l, i));
+        }
+    }
+    levels.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+    let mut out = vec![];
+    for group in levels.chunk_by(|a, b| b.0 - a.0 <= 2. * near) {
+        let frame = match kept {
+            Kept::Planes(n) => Frame::about(scale(n, group[0].0), n),
+            Kept::Cylinders(o, a) => Frame::about(o, a),
+        };
+        let surface = match kept {
+            Kept::Planes(_) => Surface::Plane(frame),
+            Kept::Cylinders(..) => Surface::Cylinder(frame, group[0].0),
+        };
+        let edges: Vec<usize> = group.iter().map(|g| g.1).collect();
+        match read(tool, Flat::new(surface), &edges, &steps, size) {
+            Ok(s) => out.push(s),
+            Err(why) => {
+                if crate::timing() {
+                    eprintln!(
+                        "a kept surface at {:.4} is not a sheet of its own: {why}",
+                        group[0].0,
+                    )
+                }
+            }
+        }
+    }
+    out
+}
+
+fn read(
+    tool: &Brep,
+    body: Flat,
+    edges: &[usize],
+    steps: &[(f64, Motion, [f64; 2])],
+    size: f64,
+) -> Result<Slid, &'static str> {
+    let near = 1e-9 * size;
+    // A face lies in it if it is on such a surface and has an edge there.
+    let inside = |f: usize| {
+        let s = &tool.faces()[f].surface;
+        match (s, &body.surface) {
+            (Surface::Plane(g), Surface::Plane(f)) => norm(cross(g.z, f.z)) < 1e-9
+                && body.height(g.o).abs() <= near,
+            (Surface::Cylinder(g, r), Surface::Cylinder(f, q)) => {
+                (r - q).abs() <= near && norm(cross(g.z, f.z)) < 1e-9
+                    && norm(cross(sub(g.o, f.o), f.z)) <= near
+            }
+            _ => false,
+        }
+    };
+    let faces: Vec<usize> = (0..tool.faces().len()).filter(|&f| inside(f)).collect();
+    let mut rims = vec![];
+    for &i in edges {
+        rims.push(rim(tool, &body, i, &faces, size)?);
+    }
+    // Every other face is on one side of it, or crosses it in a circle.
+    for (i, f) in tool.faces().iter().enumerate().filter(|(i, _)| !faces.contains(i)) {
+        let d = trim::Domain::new(tool, i);
+        const EVERY: usize = 24;
+        let at =
+            |j: usize, k: usize| d.lo[j] + (d.hi[j] - d.lo[j]) * (k as f64 + 0.5) / EVERY as f64;
+        let inner = (0..EVERY * EVERY)
+            .map(|k| [at(0, k % EVERY), at(1, k / EVERY)])
+            .filter(|&uv| d.contains(tool, i, uv));
+        let h: Vec<f64> = inner.map(|uv| body.height(f.surface.point(uv))).collect();
+        let crosses = h.iter().any(|h| *h > 1e-6 * size) && h.iter().any(|h| *h < -1e-6 * size);
+        let before = rims.len();
+        for (g, r) in circles(&f.surface, &body, near) {
+            let circle = Curve::Circle(g, r);
+            let on = |&k: &usize| {
+                let p = circle.point(std::f64::consts::TAU * k as f64 / 64.);
+                d.contains(tool, i, f.surface.inverse(p))
+            };
+            let on = (0..64).filter(on).count();
+            // One that is an edge is known.
+            let edge = rims.iter().any(|q: &Rim| q.round() && same_circle(&q.curve, g, r, near));
+            match on {
+                _ if edge => {}
+                0 => {}
+                64 => rims.push(crossing(&body, i, f, circle)?),
+                _ => return Err("a face of the tool goes through it"),
+            }
+        }
+        if crosses && rims.len() == before {
+            return Err("a face of the tool goes through it");
+        }
+    }
+    let first = &steps[0].1;
+    let [x, y, z] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|e| first.vector(e));
+    let r = [0, 1, 2].map(|i| [x[i], y[i], z[i]]);
+    let space = Flat::new(body.surface.moved(&Rigid { r, t: first.point([0.; 3]) }));
+    let mut lo = [f64::MAX; 2];
+    let mut hi = [f64::MIN; 2];
+    for rim in &rims {
+        for k in 0..=64 {
+            let p = body.at(rim.curve.point(rim.t[0] + (rim.t[1] - rim.t[0]) * k as f64 / 64.));
+            for j in 0..2 {
+                lo[j] = lo[j].min(p[j]);
+                hi[j] = hi[j].max(p[j]);
+            }
+        }
+    }
+    let middle = [0, 1].map(|j| 0.5 * (lo[j] + hi[j]));
+    let reach = 0.6 * (hi[0] - lo[0]).hypot(hi[1] - lo[1]) + 1e-6 * size;
+    let mut steps = steps.to_vec();
+    let at = body.point(middle);
+    let rate = |m: Motion| {
+        let w = Twist::body(m);
+        let v = body.vector(at, w.velocity(at));
+        // On a cylinder every point goes as far.
+        let turn = if body.round.is_some() { 0. } else { norm(w.omega) };
+        [v[0].hypot(v[1]), turn]
+    };
+    let mut last = rate(steps[0].1);
+    for i in 1..steps.len() {
+        let next = rate(steps[i].1);
+        let h = steps[i].0 - steps[i - 1].0;
+        let before = steps[i - 1].2;
+        steps[i].2 = [0, 1].map(|k| before[k] + h * (1.1 * last[k].max(next[k])));
+        last = next;
+    }
+    Ok(Slid { body, space, faces, rims, middle, reach, steps })
+}
+
+/// An edge in the surface, with what of the tool is beside it.
+fn rim(
+    tool: &Brep,
+    body: &Flat,
+    i: usize,
+    faces: &[usize],
+    size: f64,
+) -> Result<Rim, &'static str> {
+    let e = &tool.edges()[i];
+    let EdgeCurve::Curve(curve) = &e.curve else { return Err("an edge without a curve") };
+    let mid = 0.5 * (e.t[0] + e.t[1]);
+    let (_, d) = curve.d1(mid);
+    let mut ways = vec![];
+    for (k, side) in tool.edge_uses(crate::topo::EdgeId::new(i)).iter().enumerate() {
+        let f = tool.face(side.face);
+        let c = &f.loops[side.lp][side.at];
+        let uv = c.pcurve.at(mid, e, &f.surface, tool.vertices());
+        let n = f.surface.normal(uv).ok_or("a face without a normal at its edge")?;
+        let n = scale(n, if f.reversed { -1. } else { 1. });
+        let into = unit(scale(cross(n, d), if c.reversed { -1. } else { 1. }));
+        ways.push((side.face.index(), k, n, into));
+    }
+    let mut rim = beside(body, curve, e.t, &ways, faces, size)?;
+    rim.edge = Some(i);
+    rim.v = e.v.map(|v| v.index());
+    Ok(rim)
+}
+
+/// A circle the face `i` crosses the surface in.
+fn crossing(
+    body: &Flat,
+    i: usize,
+    f: &crate::topo::Face,
+    circle: Curve,
+) -> Result<Rim, &'static str> {
+    let t = [0., std::f64::consts::TAU];
+    let (p, d) = circle.d1(0.5 * t[1]);
+    let n = f.surface.normal(f.surface.inverse(p)).ok_or("a face without a normal")?;
+    let n = scale(n, if f.reversed { -1. } else { 1. });
+    let into = unit(cross(n, d));
+    beside(body, &circle, t, &[(i, 0, n, into), (i, 0, n, scale(into, -1.))], &[], 1.)
+}
+
+fn same_circle(c: &Curve, g: Frame, r: f64, near: f64) -> bool {
+    matches!(c, Curve::Circle(f, q) if (q - r).abs() <= near && norm(sub(f.o, g.o)) <= near)
+}
+
+/// Where a surface of revolution about the kept surface's own normal or axis,
+/// or a plane across that, meets it.
+fn circles(s: &Surface, body: &Flat, near: f64) -> Vec<(Frame, f64)> {
+    let f = *body.surface.frame();
+    let g = *s.frame();
+    if norm(cross(f.z, g.z)) > 1e-9 {
+        return vec![];
+    }
+    let hand = dot(f.z, g.z).signum();
+    // Its middle, on its own axis, and the radius there.
+    let at = |h: f64, r: f64| (Frame::new(add(g.o, scale(g.z, h)), f.z, f.x), r);
+    match (&body.surface, s) {
+        (Surface::Cylinder(_, r), Surface::Plane(_)) => {
+            let o = add(f.o, scale(f.z, dot(sub(g.o, f.o), f.z)));
+            vec![(Frame::new(o, f.z, f.x), *r)]
+        }
+        (Surface::Plane(_), _) => {
+            // The level of the plane up the surface's own axis.
+            let h = -body.height(g.o) * hand;
+            match s {
+                Surface::Cylinder(_, r) => vec![at(h, *r)],
+                Surface::Sphere(_, r) if h.abs() < r - near => vec![at(h, (r * r - h * h).sqrt())],
+                Surface::Torus(_, a, r) if h.abs() < r - near => {
+                    let w = (r * r - h * h).sqrt();
+                    [a + w, a - w].into_iter().filter(|r| *r > near).map(|r| at(h, r)).collect()
+                }
+                Surface::Cone(..) => {
+                    // From any point of it, by its own slope.
+                    let (p, _, d) = s.d1([0., 0.]);
+                    let up = dot(d, g.z);
+                    if up.abs() < 1e-12 {
+                        return vec![];
+                    }
+                    let q = add(p, scale(d, (h - dot(sub(p, g.o), g.z)) / up));
+                    let r = norm(cross(sub(q, g.o), g.z));
+                    if r > near { vec![at(h, r)] } else { vec![] }
+                }
+                _ => vec![],
+            }
+        }
+        _ => vec![],
+    }
+}
+
+/// A curve in the surface, with what of the tool is beside it between two
+/// faces, each by its number, the use of the edge, its outward normal at the
+/// middle, and the way into it from there.
+fn beside(
+    body: &Flat,
+    curve: &Curve,
+    t: [f64; 2],
+    sides: &[(usize, usize, V, V)],
+    faces: &[usize],
+    size: f64,
+) -> Result<Rim, &'static str> {
+    let [a, b] = t;
+    let mid = 0.5 * (a + b);
+    let at = |u: f64| {
+        let (p, d) = curve.d1(u);
+        (body.at(p), body.vector(p, d))
+    };
+    let same = |a: P2, b: P2| body.short(sub2(a, b)).iter().all(|x| x.abs() < 1e-9 * size);
+    let shape = {
+        let (p, d) = at(a);
+        let line = (0..=8).all(|k| {
+            let u = (b - a) * k as f64 / 8.;
+            same(at(a + u).0, [p[0] + u * d[0], p[1] + u * d[1]])
+        });
+        match (curve, &body.surface) {
+            _ if line => Shape::Line { a: p, d, from: a },
+            (Curve::Circle(f, r), Surface::Plane(_)) => {
+                let axes = [f.x, f.y].map(|x| body.vector(f.o, x));
+                Shape::Arc { c: body.at(f.o), r: *r, left: left(axes[0], axes[1]) > 0., axes }
+            }
+            _ => {
+                let n = 96;
+                Shape::Free(
+                    (0..=n)
+                        .map(|k| a + (b - a) * k as f64 / n as f64)
+                        .map(|u| (u, at(u).0))
+                        .collect()
+                )
+            }
+        }
+    };
+    // A little way into each face, across the edge at its middle.
+    let (p, d) = curve.d1(mid);
+    let run = body.vector(p, d);
+    let run = [run[0] / run[0].hypot(run[1]), run[1] / run[0].hypot(run[1])];
+    let up = body.normal(p);
+    let mut ways = vec![];
+    let mut walls = vec![];
+    for &(index, k, n, into) in sides {
+        let across = left(run, body.vector(p, into));
+        // The angle from the edge's right, through under the surface, and
+        // which way the material is of the face as the angle grows.
+        let (rise, lean) = if faces.contains(&index) {
+            (0., across.signum())
+        } else {
+            let rise = dot(into, up);
+            // One that leaves along the surface touches it all along the
+            // edge, and its contacts are not simple there.
+            if rise.abs() < 1e-3 || dot(n, up).abs() > 1. - 1e-6 {
+                return Err("a face of the tool touches it along an edge");
+            }
+            walls.push(
+                Wall { face: index, side: usize::from(rise > 0.), lean: across / rise.abs(), of: k }
+            );
+            (rise, across)
+        };
+        ways.push((rise, lean, n));
+    }
+    if ways.len() != 2 {
+        return Err("an edge without two faces");
+    }
+    // Ways out from the edge by angle: 0 to its right, a quarter turn along
+    // the normal, a half to its left. The material lies between the faces.
+    let angle = |w: &(f64, f64, V)| w.0.atan2(-w.1).rem_euclid(std::f64::consts::TAU);
+    let right = unit(cross(d, up));
+    let of = |w: &(f64, f64, V)| (
+        angle(w),
+        dot(w.2, sub(scale(up, angle(w).cos()), scale(right, angle(w).sin()))) < 0.,
+    );
+    // `true` where the material begins as the angle grows.
+    let mut turns = [of(&ways[0]), of(&ways[1])];
+    turns.sort_by(|a, b| a.0.total_cmp(&b.0));
+    if turns[0].1 == turns[1].1 {
+        return Err("an edge whose faces do not hold the tool between them");
+    }
+    let solid = |x: f64| {
+        let x = x.rem_euclid(std::f64::consts::TAU);
+        // Of the last face passed.
+        if x > turns[1].0 { turns[1].1 } else if x > turns[0].0 { turns[0].1 } else { turns[1].1 }
+    };
+    let flat = 1e-6;
+    let pi = std::f64::consts::PI;
+    let beside = [
+        [solid(pi + flat), solid(2. * pi - flat)],
+        [solid(pi - flat), solid(flat)],
+    ];
+    // A point under the surface that crosses from the left to the right goes
+    // by the half turn below, from pi to 2 pi, and one over it from pi to 0.
+    let within = |lo: f64, hi: f64, begins: bool| {
+        turns.iter().filter(|t| t.0 > lo + flat && t.0 < hi - flat && t.1 == begins).count() as i32
+    };
+    let enters = [
+        [within(pi, 2. * pi, true), within(pi, 2. * pi, false)],
+        [within(0., pi, false), within(0., pi, true)],
+    ];
+    Ok(Rim {
+        edge: None,
+        curve: curve.clone(),
+        t,
+        v: [usize::MAX; 2],
+        shape,
+        beside,
+        enters,
+        walls,
+    })
+}
+
+/// One crossing of a rim on a way through the tool.
+struct Pass {
+    /// Where on the way.
+    at: f64,
+    rim: usize,
+    /// Whether it comes from the edge's left.
+    left: bool,
+}
+
+/// A way of a point through the figures: where it is, and how it goes.
+trait Way {
+    fn at(&self, i: usize) -> (f64, P2, P2);
+    fn between(&self, x: f64) -> Option<(P2, P2)>;
+}
+
+struct Carried<'a, 'b> {
+    slid: &'a Slid,
+    path: &'b Trajectory,
+    p: V,
+}
+impl Carried<'_, '_> {
+    fn read(&self, m: Motion) -> (P2, P2) {
+        let q = m.inverse().point(self.p);
+        let v = Twist::body(m).velocity(q);
+        let b = &self.slid.body;
+        (b.at(q), b.vector(q, scale(v, -1.)))
+    }
+}
+impl Way for Carried<'_, '_> {
+    fn at(&self, i: usize) -> (f64, P2, P2) {
+        let (t, m, _) = self.slid.steps[i];
+        let (q, v) = self.read(m);
+        (t, q, v)
+    }
+    fn between(&self, x: f64) -> Option<(P2, P2)> {
+        self.path.at(x).ok().map(|m| self.read(m))
+    }
+}
+
+/// A straight way out of the figures.
+struct Straight {
+    from: P2,
+    way: P2,
+    step: f64,
+}
+impl Way for Straight {
+    fn at(&self, i: usize) -> (f64, P2, P2) {
+        let x = i as f64 * self.step;
+        (x, [self.from[0] + x * self.way[0], self.from[1] + x * self.way[1]], self.way)
+    }
+    fn between(&self, x: f64) -> Option<(P2, P2)> {
+        Some(([self.from[0] + x * self.way[0], self.from[1] + x * self.way[1]], self.way))
+    }
+}
+
+impl Slid {
+    /// The crossings of one rim over a step of a way, found by its signed
+    /// distance and the rate of that: one where the sign changes, and two or
+    /// none where it comes nearer and goes away again.
+    fn passes(
+        &self,
+        way: &dyn Way,
+        r: usize,
+        a: (f64, P2, P2),
+        b: (f64, P2, P2),
+        out: &mut Vec<Pass>,
+    ) {
+        let (rim, flat) = (&self.rims[r], &self.body);
+        let read = |q: P2, v: P2| {
+            let (f, u, run) = rim.off(flat, q);
+            (f, left(run, v), u)
+        };
+        let far = flat.round.map_or(f64::MAX, |l| 0.25 * l);
+        let (fa, fb) = (read(a.1, a.2), read(b.1, b.2));
+        if fa.0.abs() > far || fb.0.abs() > far {
+            return;
+        }
+        let mut found = |mut lo: (f64, f64), mut hi: (f64, f64)| {
+            // The sign changes from one to the other.
+            let from = lo.1 > 0.;
+            let mut x = lo.0 + (hi.0 - lo.0) * lo.1 / (lo.1 - hi.1);
+            let mut u = f64::NAN;
+            for _ in 0..60 {
+                let Some((q, v)) = way.between(x) else { return };
+                let (f, d, at) = read(q, v);
+                u = at;
+                if (f > 0.) == from { lo = (x, f) } else { hi = (x, f) }
+                if f.abs() < 1e-13 * self.reach
+                    || hi.0 - lo.0 <= 4. * f64::EPSILON * hi.0.abs().max(lo.0.abs()) {
+                    break;
+                }
+                let next = x - f / d;
+                x = if next > lo.0 && next < hi.0 { next } else { 0.5 * (lo.0 + hi.0) };
+            }
+            if rim.on(u) {
+                out.push(Pass { at: x, rim: r, left: from });
+            }
+        };
+        let (l, h) = ((a.0, fa.0), (b.0, fb.0));
+        if (fa.0 > 0.) != (fb.0 > 0.) {
+            found(l, h);
+            return;
+        }
+        let side = if fa.0 > 0. { 1. } else { -1. };
+        if side * fa.1 >= 0. || side * fb.1 <= 0. {
+            return;
+        }
+        // The nearest it comes, where the rate changes sign.
+        let (mut x0, mut x1) = (a.0, b.0);
+        let (mut d0, mut d1) = (side * fa.1, side * fb.1);
+        for _ in 0..60 {
+            let x = (x0 - (x1 - x0) * d0 / (d1 - d0)).clamp(
+                x0 + 0.05 * (x1 - x0),
+                x1 - 0.05 * (x1 - x0),
+            );
+            let Some((q, v)) = way.between(x) else { return };
+            let (f, d, _) = read(q, v);
+            if side * f <= 0. {
+                found(l, (x, f));
+                found((x, f), h);
+                return;
+            }
+            // Too far to come down to it any more.
+            if side * f > (-d0).max(d1) * (x1 - x0) || x1 - x0 < 1e-12 * (b.0 - a.0) {
+                return;
+            }
+            if side * d < 0. { (x0, d0) = (x, side * d) } else { (x1, d1) = (x, side * d) }
+        }
+    }
+
+    fn far(&self, q: P2) -> f64 {
+        // Nothing is nearer than the disc about them all.
+        let w = self.body.short(sub2(q, self.middle));
+        let out = w[0].hypot(w[1]) - self.reach;
+        if out > 0.1 * self.reach {
+            return out;
+        }
+        self.rims.iter().map(|r| r.far(&self.body, q)).fold(f64::MAX, f64::min)
+    }
+
+    /// Whether the tool is just under and just over a point of the surface.
+    fn within(&self, q: P2) -> [bool; 2] {
+        // Along a cylinder, and any way at all on a plane.
+        let way = if self.body.round.is_some() { [0., 1.] } else { [0.836_147_9, 0.548_498_3] };
+        let line = Straight { from: q, way, step: self.reach / 48. };
+        let w = self.body.short(sub2(q, self.middle));
+        let last = ((w[0].hypot(w[1]) + self.reach) / line.step).ceil() as usize + 1;
+        let mut i = 0;
+        while i < last {
+            let a = line.at(i);
+            let n = (self.far(a.1) / line.step).floor() as usize;
+            if n > 0 {
+                i += n;
+                continue;
+            }
+            let b = line.at(i + 1);
+            let mut found = vec![];
+            (0..self.rims.len()).for_each(|r| self.passes(&line, r, a, b, &mut found));
+            if let Some(p) = found.iter().min_by(|a, b| a.at.total_cmp(&b.at)) {
+                let rim = &self.rims[p.rim];
+                return rim.beside.map(|b| b[usize::from(!p.left)]);
+            }
+            i += 1;
+        }
+        [false; 2]
+    }
+
+    /// How often the tool has come over a point of the surface, just under it
+    /// and just over it. One it stands over from the first counts once.
+    pub fn count(&self, path: &Trajectory, p: V) -> [i32; 2] {
+        let way = Carried { slid: self, path, p };
+        let mut a = way.at(0);
+        let mut n = self.within(a.1).map(i32::from);
+        let mut i = 0;
+        let last = self.steps.len() - 1;
+        let mut found = vec![];
+        while i < last {
+            let d = self.far(a.1);
+            let w = self.body.short(sub2(a.1, self.middle));
+            let arm = w[0].hypot(w[1]) + d;
+            let gone = |j: usize| {
+                let (x, y) = (self.steps[i].2, self.steps[j].2);
+                y[0] - x[0] + arm * (y[1] - x[1])
+            };
+            // As far on as it can go and not come to an edge.
+            let (mut lo, mut hi) = (i, last + 1);
+            let mut step = 1;
+            while lo + step <= last && gone(lo + step) < d {
+                lo += step;
+                step *= 2;
+            }
+            hi = hi.min(lo + step);
+            while hi - lo > 1 {
+                let mid = (lo + hi) / 2;
+                if gone(mid) < d { lo = mid } else { hi = mid }
+            }
+            if lo > i {
+                i = lo;
+                a = way.at(i);
+                continue;
+            }
+            let b = way.at(i + 1);
+            found.clear();
+            (0..self.rims.len()).for_each(|r| self.passes(&way, r, a, b, &mut found));
+            for p in &found {
+                let e = self.rims[p.rim].enters;
+                (0..2).for_each(|k| n[k] += e[k][usize::from(!p.left)]);
+            }
+            (a, i) = (b, i + 1);
+        }
+        n
+    }
+}
+
+/// Which way the solid's boundary faces where the tool has come over a point
+/// as often as `n` says: along the normal, against it, or not there.
+pub(super) fn faces([under, over]: [i32; 2]) -> i32 {
+    match (under > 0, over > 0) {
+        (true, false) => 1,
+        (false, true) => -1,
+        _ => 0,
+    }
+}
+
+impl Envelope<'_> {
+    /// Whether a source lies in a kept surface, and has no sheet itself.
+    pub(super) fn lies(&self, g: Generator) -> bool {
+        match g {
+            Generator::Edge(i) => self.lying[0][i],
+            Generator::Face(i) | Generator::Start(i) | Generator::End(i) => self.lying[1][i],
+            _ => false,
+        }
+    }
+
+    /// The crossings of a line with the kept surfaces, each as often as the
+    /// degree changes there.
+    pub(super) fn slid_events(&self, line: Line, hits: &mut Vec<Hit>) {
+        for (k, s) in self.slid.iter().enumerate() {
+            for x in s.space.met(line.origin, line.dir) {
+                let p = add(line.origin, scale(line.dir, x));
+                let [under, over] = s.count(self.path, p);
+                let n = s.space.normal(p);
+                let [u, v] = s.space.surface.inverse(p);
+                let normal = if under > over { n } else { scale(n, -1.) };
+                for _ in 0..(under - over).abs() {
+                    hits.push(
+                        Hit {
+                            generator: Generator::Slid(k),
+                            args: [u, v, 0.],
+                            normal,
+                            point: p,
+                            distance: x,
+                        }
+                    );
+                }
+            }
+        }
+    }
+}
+
+impl Flat {
+    /// Where a line crosses the surface.
+    fn met(&self, p: V, d: V) -> Vec<f64> {
+        let f = self.surface.frame();
+        let ([x, y, z], [a, b, c]) = (f.local(p), f.dir_local(d));
+        match self.surface {
+            Surface::Cylinder(_, r) => {
+                let (e, g, h) = (a * a + b * b, x * a + y * b, x * x + y * y - r * r);
+                let root = g * g - e * h;
+                if e < 1e-24 || root <= 0. {
+                    return vec![];
+                }
+                let q = -(g + g.signum() * root.sqrt());
+                let mut both = [q / e, h / q];
+                both.sort_by(f64::total_cmp);
+                both.to_vec()
+            }
+            _ if c.abs() > 1e-12 => vec![-z / c],
+            _ => vec![],
+        }
+    }
+}
