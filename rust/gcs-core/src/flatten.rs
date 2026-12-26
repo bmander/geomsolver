@@ -68,7 +68,7 @@ pub use reflected::Reflected;
 
 pub(crate) use words::{among, faults as word_faults, file_number_names, texts_mut as written_texts};
 pub(crate) use interfaces::check as interface_faults;
-pub(crate) use keys::{control_of, is_of_a_set, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
+pub(crate) use keys::{swept_edge, control_of, is_of_a_set, frame_datum, frame_datums, frame_instance, image, image_datum, instance_frame,
                       is_probe};
 use crate::lowering::Lowered;
 
@@ -259,6 +259,13 @@ impl Scope {
             apply::Pass::Along(a) => Some(a),
             apply::Pass::Itself | apply::Pass::Made => None,
         }
+    }
+
+    /// Whether what is read here is read as an edge a face is swept from (`faces::reading`): the
+    /// rows of a face's set, which no file wrote, name the document's by absolute name and stand
+    /// beside none of it — so a word in one is a word whatever the document declares (#1580).
+    fn edges(&self) -> bool {
+        !self.owner.is_empty() && self.prefixes.iter().any(|p| p.is_empty())
     }
 
     /// The scope of a reference the walk makes to a name it has found, by its absolute name: one
@@ -954,6 +961,9 @@ pub struct InstanceInfo {
     /// The numeric formals, by name: a number, or the drawing's unknown a formal left unbound
     /// became (a free `Aff`, `bind`).
     pub values: BTreeMap<String, Aff>,
+    /// The numeric formals its call gives as the caller's of the same name (`s: s`): what the
+    /// caller's runs over, this one's runs over with it (`Walk::owner_of`).
+    pub handed: Vec<String>,
     /// Whether its body was expanded onto the sheet.  An instance written in place inside a
     /// curve is bound and never drawn: the curve is the only thing made of it.
     pub drawn: bool,
