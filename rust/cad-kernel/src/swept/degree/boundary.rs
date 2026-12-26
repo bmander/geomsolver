@@ -60,7 +60,7 @@ impl Envelope<'_> {
         p: V,
     ) -> Result<Option<Seam>, KernelError> {
         let [a, b] = sides.map(|s| s.generator);
-        if a == b {
+        if a == b || self.lies(a) || self.lies(b) {
             return Ok(None);
         }
         let mut axis = None;

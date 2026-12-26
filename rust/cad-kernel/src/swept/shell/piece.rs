@@ -72,6 +72,7 @@ impl<'a> Material<'a> {
     pub fn new(src: &'a Source<'a>, generator: Generator) -> Self {
         let period = match generator {
             Generator::Knot(..) => unreachable!("a knot line bounds no region"),
+            Generator::Slid(i) => src.kept[i].periods(),
             Generator::Edge(i) => [edge_curve(src.tool, i).period(), None],
             Generator::Face(i) | Generator::Start(i) | Generator::End(i) => src.periods[i],
         };
@@ -82,6 +83,10 @@ impl<'a> Material<'a> {
     pub fn jet(&self, x: V) -> Option<(V, [V; 3], f64, V)> {
         match self.generator {
             Generator::Knot(..) => None,
+            Generator::Slid(i) => {
+                let (p, a, b) = self.src.kept[i].d1([x[0], x[1]]);
+                Some((p, [a, b, [0.; 3]], x[2], [0., 0., 1.]))
+            }
             Generator::Face(i) => self.src.jet(i, x).map(|j| (j.world, j.tangents, j.g, j.grad)),
             Generator::Edge(i) => {
                 let (m, w) = self.src.beat(x[2])?;
@@ -145,7 +150,7 @@ impl<'a> Material<'a> {
     pub fn plane(&self) -> Option<[usize; 2]> {
         match self.generator {
             Generator::Edge(_) => Some([0, 2]),
-            Generator::Start(_) | Generator::End(_) => Some([0, 1]),
+            Generator::Start(_) | Generator::End(_) | Generator::Slid(_) => Some([0, 1]),
             _ => None,
         }
     }
@@ -758,6 +763,12 @@ pub fn nested(m: &Material, arcs: &Arcs, rings: Vec<Ring>) -> (Vec<Piece>, bool)
 /// The outward side of a plane chart, from the direction of its rings.
 pub fn side(m: &Material, arcs: &Arcs, piece: &Piece) -> f64 {
     let Some(axes) = m.plane() else { return 1. };
+    if let Generator::Slid(_) = m.generator {
+        // What bounds a kept surface knows which way the solid is of it.
+        let u = &piece.rings[0][0];
+        let h = &arcs.get(u.arc)[u.lo].sides[u.side];
+        return m.jet(h.args).map_or(1., |j| dot(cross(j.1[0], j.1[1]), h.normal).signum());
+    }
     let x: Vec<[f64; 2]> = m.flatten(arcs, &piece.rings[0]).iter().map(|x| axes.map(|k| x.args[k])).collect();
     -area(&x).signum()
 }

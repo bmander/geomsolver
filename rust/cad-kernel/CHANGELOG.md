@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A sweep built from its trims (`swept::shell`) whose motion keeps a plane or a
+  cylinder that a face or an edge of the tool lies in (a turn about z with
+  moves in x and y, or a turn about an axis with a move along it) gives that
+  surface a sheet of its own, with its outline found in it. Every point of such
+  a face is a contact at every instant, and the sweep ran on without end or was
+  refused with its trims open.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
