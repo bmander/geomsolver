@@ -3472,6 +3472,30 @@ point of seven lost at an instant between two stations). Gates:
 `…::a_piece_is_followed_through_the_instant_its_root_is_on_a_vertex`,
 `…::a_piece_with_any_point_within_the_reach_is_read_as_reaching_it`, and whole, against the
 definition, `…::spiroids_off_the_nominal_are_hobbed_as_they_are_defined` (slow tier).
+**Where a contact curve touches an edge of its faces, its wall and the edge's are carried whole
+past the instant** (`smooth::tangency`, #1104): on one side of it a curve and a stretch along the
+edge (*whole*), on the other the curve parted in two and the stretch with it, a gap opened between
+their two new roots (*split*). The two roots are one curve along the chain against the roll,
+turning at the instant, so no wall ended on one of them has a corner there. On the group's surface,
+which goes on past its edge, the contact is one curve all along, and the edge carried along the
+motion is one sheet: both whole pieces are followed on past the instant (`Smooth::over`), and handed
+over to the split ones where the gap is open (`Event`), a station or two on — the whole ones' walls
+cut in three there, so each split piece's first row is the last of its part. The two middle parts
+touch along the roots' curve, their whole meeting there (`Smooth::touch`): read from the roots,
+evenly in the square root of the roll from the tip, the tip itself where the middle of the two
+roots runs to, for the nearer the tip a root is read the more of its place is rounding's. It must
+stand within both middle parts all along, or the cut is refused. The walls are read so only where
+the plain reading loses a piece within the reach (`candidates`' `over`), so every other tool is cut
+as before. **A contact closed on itself** — a curve and the stretch between its ends, carried round
+no path and in no window of one — is a run of its own (`tangency::apart_from`). **Over a tangency a
+branch born at a corner is followed past the faces that share it**: the two walls part so slowly
+that the crossing runs through a band of either into the next, where they share no corner; it is
+given there too (`apart`), and marched on to its corner from up to an eighth of its length
+(`tangency::SHORT`), the march proving itself on both walls or not taken. What is not so read — a
+curve folded more than once, a stretch's free end passed from one root to another — is refused as
+before. Gates: `swept_smooth::a_contact_curve_touching_an_edge_is_an_event_with_its_walls_touch`,
+`swept_trim::two_walls_touching_along_a_curve_through_its_tip_are_trimmed_to_their_sweep`, and whole
+`swept_smooth::spiroids_whose_contact_touches_an_edge_are_hobbed_as_they_are_defined` (slow tier).
 **A stretch is walked by its length along its chain**
 (`Smooth::arc`), smooth across the chain's vertices where the speed of the edges' own fractions
 jumps. Gates: `swept_smooth::a_life_runs_on_through_a_periods_end_walked_back_where_it_comes_back_turned`,

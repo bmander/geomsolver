@@ -85,3 +85,24 @@ fn a_curve_from_a_sheet_keeps_each_crossing_however_they_are_spaced() {
     assert!(found.len() == want.len() && found.iter().zip(&want).all(|(&(t,touch),&w)| !touch && (t-w).abs() <= 1e-6),
         "{found:?}, not {want:?}");
 }
+
+/// **A line is read against a sheet two of whose knots are a rounding apart** (#1104: a worm's
+/// wall, two bands of it joined over knots averaged apart): the span between them has no number
+/// between its ends, and halved toward the line it was halved for ever. Crossed on that span and
+/// clear of it, each met once where the sheet stands (on a knot, this one or any other, a net's
+/// crossing may be read as a touch).
+#[test]
+fn a_line_is_read_against_a_sheet_with_two_knots_a_rounding_apart() {
+    let below = 0.75f64.next_down();
+    let xs: Vec<f64> = (0..=12).map(|i| i as f64/12.).collect();
+    let knots = vec![0.,0.,0.,0.,0.125,0.25,0.375,0.5,0.625,below,0.75,0.875,1.,1.,1.,1.];
+    let poles = xs[..12].iter().map(|&x| vec![[12.*x,(3.*x).sin(),0.],[12.*x,(3.*x).sin(),1.]]).collect();
+    let net = Net::of(3,1,knots,vec![0.,0.,1.,1.],poles,None);
+    let sheet = Surface::BSpline(Frame::new([0.;3],[0.,0.,1.],[1.,0.,0.]),Arc::new(net));
+    for u in [0.3,0.375,0.75,0.8] {
+        let p = sheet.point([u,0.4]);
+        let line = Curve::Line {p:[p[0],p[1]-5.,p[2]],d:[0.,1.,0.]};
+        let found = match curve_surface(&line,[0.,10.],&sheet,1e-7) { Meets::At(found) => found,m => panic!("at {u}: {m:?}") };
+        assert!(found.len() == 1 && (!found[0].1 || u == 0.375 || u == 0.75) && (found[0].0-5.).abs() <= 1e-7,"at {u}: {found:?}");
+    }
+}

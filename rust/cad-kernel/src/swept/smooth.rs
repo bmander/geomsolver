@@ -22,6 +22,10 @@
 //! its **stretches**, where the two groups' `g` differ in sign (L2's rule: the sharp edge bounds the
 //! sweep there), each from a root or an end of the chain to another. A curve's end on a chain is
 //! the root of its group's `g` there, so a curve and a stretch meeting at a root share that end.
+mod tangency;
+pub use tangency::Event;
+use tangency::{Plan,Strip};
+
 use crate::geom::{Surface,Uv};
 use crate::query::Located;
 use crate::topo::{Brep,EdgeCurve,FaceId,VertexId};
@@ -98,6 +102,9 @@ pub struct Smooth<'a> {
     /// Per chain, its length from its start to each of its vertices (`Smooth::arc`).
     pub lengths: Vec<Vec<f64>>,
     pub tol: f64,
+    /// **Whether a contact curve is held whole where it passes over an edge** (`tangency`), on its
+    /// group's surface past its faces: a root of the group's `g` it passes over then no root lost.
+    pub over: bool,
 }
 
 /// How near a point a foot on a group's surface stands to be the point's, as a part of the tool's
@@ -239,7 +246,7 @@ impl<'a> Smooth<'a> {
             for (k,&(x,_)) in edges.iter().enumerate() { of_edge[x] = Some((c,k)) }
             chains.push(Chain {groups:pair(e0).unwrap(),edges});
         }
-        let mut read = Smooth {brep,located,groups,of_face,chains,of_edge,sides,places:Vec::new(),lengths:Vec::new(),tol};
+        let mut read = Smooth {brep,located,groups,of_face,chains,of_edge,sides,places:Vec::new(),lengths:Vec::new(),tol,over:false};
         read.lengths = (0..read.chains.len()).map(|c| {
             let mut out = vec![0.];
             for i in 0..read.chains[c].edges.len() { out.push(out[i]+read.edge_length(c,i,1.)) }
@@ -669,6 +676,9 @@ impl<'a> Smooth<'a> {
             steps.sort_by(f64::total_cmp);
             // (a point farther from an end than the ends are apart read against the group's faces)
             let ab = distance(a,b);
+            // (a curve held whole over an edge stands off its faces past it: one met on the curve run
+            // on past an end comes back to that end the way it went)
+            if self.over { return most <= SPREAD_STEP*steps[steps.len()/2] && pts.windows(3).all(|x| dot(sub(x[1],x[0]),sub(x[2],x[1])) > 0.) }
             most <= SPREAD_STEP*steps[steps.len()/2]
                 && pts[1..pts.len()-1].iter().all(|&x| distance(x,a).max(distance(x,b)) <= ab || self.on_group(group,x))
         };
@@ -1035,6 +1045,16 @@ impl<'a> Smooth<'a> {
                     let held = (0..state.roots.len()).filter(|&k| next.roots[k].chain == c && next.roots[k].group == group
                         && !lost_roots[k] && next.roots[k].x > x0 && next.roots[k].x <= x).count();
                     if ((u < 0.) != (v < 0.)) == (held%2 == 1) { continue }
+                    if self.over {
+                        let on: Vec<f64> = (0..state.roots.len()).filter(|&k| next.roots[k].chain == c && next.roots[k].group == group && !lost_roots[k])
+                            .map(|k| next.roots[k].x).collect();
+                        let curves: Vec<([V;2],&[Uv])> = tied.iter().zip(&alive).filter(|x| *x.1).filter_map(|(piece,_)| match piece {
+                            Held::Curve {group:g,ends,uv} if *g == group && !lost_roots[ends[0]] && !lost_roots[ends[1]] =>
+                                Some((ends.map(|k| self.chain_at(next.roots[k].chain,next.roots[k].x)),uv.as_slice())),
+                            _ => None,
+                        }).collect();
+                        if self.passed_over(c,side,i,&on,&curves,w) { continue }
+                    }
                     // a root none holds: every piece with a root of this group on this stretch of
                     // the chain lost (the other group's roots are its own `g`'s, read apart)
                     for k in 0..state.roots.len() {
@@ -1096,6 +1116,7 @@ pub const STATIONS: usize = 64;
 
 /// **The contact tracked over one period** (`Smooth::period`): the instants, and the contact held
 /// at each, its pieces the first's by their places.
+#[derive(Clone,Debug)]
 pub struct Period { pub at: Vec<f64>,pub states: Vec<State> }
 
 impl<'a> Smooth<'a> {
@@ -1202,7 +1223,12 @@ pub fn periodic(path: &Trajectory,roll: [f64;2]) -> Result<Option<Periodic>,Unbu
 /// (`Lives::place`).
 /// A piece `next` carries onto one held from the other end (`turned`: a stretch whose roots
 /// passed through each other on the way) is that one walked back (`Lives::walked`).
-pub struct Lives { pub s0: f64,pub t: f64,pub ahead: Period,pub behind: Period,pub next: Vec<Option<usize>>,pub before: Vec<Option<usize>>,pub turned: Vec<bool> }
+pub struct Lives { pub s0: f64,pub t: f64,pub ahead: Period,pub behind: Period,pub next: Vec<Option<usize>>,pub before: Vec<Option<usize>>,pub turned: Vec<bool>,
+    /// The lives named: each piece's own by its number, and those named by a piece whole periods on
+    /// or back (`Lives::life`): the piece at `s0`, and by how many periods its stations are later.
+    pub lives: Vec<(usize,i64)>,
+    /// The tangencies met in a period (`tangency`), where read over them.
+    pub events: Vec<tangency::Event> }
 
 impl Lives {
     /// The contact of `read` under `path` tracked about `s0`, a period `t` each way.
@@ -1224,7 +1250,36 @@ impl Lives {
         }
         let mut before = vec![None;next.len()];
         for (p,q) in next.iter().enumerate() { if let Some(q) = q { before[*q] = Some(p) } }
-        Ok(Lives {s0,t,ahead,behind,next,before,turned})
+        let lives = (0..next.len()).map(|p| (p,0)).collect();
+        Ok(Lives {s0,t,ahead,behind,next,before,turned,lives,events:Vec::new()})
+    }
+
+    /// The life of the piece `p` its stations `lag` periods later (`Lives::lives`), named.
+    fn life(&mut self,p: usize,lag: i64) -> usize {
+        self.lives.iter().position(|&x| x == (p,lag)).unwrap_or_else(|| { self.lives.push((p,lag)); self.lives.len()-1 })
+    }
+
+    /// The pieces that share a root with the life `l` at the station `m`, each a piece at `s0` and the
+    /// periods its stations are later (`life`): of the tracking ahead and the one behind, which each
+    /// lose pieces the other holds, the roots of the two one where they stand at one place.
+    fn beside(&self,l: usize,m: i64) -> Vec<(usize,i64)> {
+        let n = STATIONS as i64;
+        let Some((data,q,j)) = self.member(l,m) else { return Vec::new() };
+        let ends = |state: &State,p: usize| -> Vec<Root> { match &state.pieces[p] {
+            Held::Curve {ends,..} => ends.iter().map(|&k| state.roots[k]).collect(),
+            Held::Stretch {ends,..} => ends.iter().filter_map(|t| match t { Tie::Root(k) => Some(state.roots[*k]),_ => None }).collect(),
+        } };
+        let here = ends(&data.states[j],q);
+        let k = m.rem_euclid(n);
+        let mut out: Vec<(usize,i64)> = Vec::new();
+        for (state,at) in [(&self.ahead.states[k as usize],k),(&self.behind.states[(n-k) as usize],k-n)] {
+            for p in 0..state.pieces.len() {
+                if !state.alive[p] || !ends(state,p).iter().any(|r| here.iter().any(|x| x.chain == r.chain && x.group == r.group && (x.x-r.x).abs() <= 1e-9)) { continue }
+                let next = (p,(m-at).div_euclid(n));
+                if next != self.lives[l] && !out.contains(&next) { out.push(next) }
+            }
+        }
+        out
     }
 
     /// **The piece `p` (of the contact at `s0`) followed at the station `m`** under the twist `w`,
@@ -1250,6 +1305,41 @@ impl Lives {
     /// tracking behind of the piece it becomes a period on (the history of `p`'s own where nothing
     /// became it).
     fn place(&self,p: usize,m: i64) -> Option<(&Period,usize,usize,bool)> {
+        let (p,lag) = self.lives[p];
+        let m = m-lag*STATIONS as i64;
+        self.placed(p,m).or_else(|| self.over(p,m))
+    }
+
+    /// A whole piece of a tangency past the instant it ends or begins at (`tangency::Event::over`),
+    /// or one a period carries onto it.
+    fn over(&self,p: usize,m: i64) -> Option<(&Period,usize,usize,bool)> {
+        if self.events.is_empty() { return None }
+        let n = STATIONS as i64;
+        let at = |q: usize,m: i64| self.events.iter().find_map(|e| {
+            let j = (m-e.last).abs();
+            (e.whole.contains(&q) && (m-e.last)*(e.handed[1]-e.last) >= 0 && j < e.over.states.len() as i64).then_some((&e.over,q,j as usize))
+        });
+        let back = |q: usize,m: i64,back: bool| at(q,m).map(|(d,q,j)| (d,q,j,back));
+        let (mut q,mut k,mut turn) = (p,m,false);
+        loop {
+            if let Some(x) = back(q,k,turn) { return Some(x) }
+            let Some(next) = self.next[q] else { break };
+            if next == p { break }
+            turn ^= self.turned[q];
+            (q,k) = (next,k-n);
+        }
+        let (mut q,mut k,mut turn) = (p,m,false);
+        while let Some(r) = self.before[q] {
+            if r == p { break }
+            turn ^= self.turned[r];
+            (q,k) = (r,k+n);
+            if let Some(x) = back(q,k,turn) { return Some(x) }
+        }
+        None
+    }
+
+    /// `place`, of a piece at `s0` and its own stations, where the tracking holds it.
+    fn placed(&self,p: usize,m: i64) -> Option<(&Period,usize,usize,bool)> {
         let n = STATIONS as i64;
         let (k,j) = (m.div_euclid(n),m.rem_euclid(n) as usize);
         let (mut q,mut back) = (p,false);
@@ -1377,6 +1467,14 @@ impl<'a> Smooth<'a> {
                 let s = self.group_surface(*group).0;
                 let x = s.point(at);
                 let ab = distance(ends[0],ends[1]);
+                if self.over {
+                    // (between the held points either side of it, or the ends)
+                    let k = ((w*(n+1) as f64).floor() as usize).min(n);
+                    let held = |k: usize| if k == 0 { ends[0] } else if k > n { ends[1] } else { s.point(uv[k-1]) };
+                    let (p,q) = (held(k),held(k+1));
+                    if distance(x,p).max(distance(x,q)) > SPREAD_STEP*distance(p,q) { return Err(missing()) }
+                    return Ok(x)
+                }
                 if distance(x,ends[0]).max(distance(x,ends[1])) > ab && !self.on_group(*group,x) { return Err(missing()) }
                 Ok(x)
             }
@@ -1502,7 +1600,7 @@ impl Followed {
 /// **A run's walls charted over the roll** (`fit::Chart`): a row the run's pieces followed on to the
 /// instant, each walked from the end it shares with the piece before it, and the motion's pose
 /// there; a point the piece's at `w` of the way along it, posed.
-struct Walls<'a,'b> { read: &'b Smooth<'a>,lives: &'b Lives,path: &'b Trajectory,run: Vec<(usize,bool)>,fold: Vec<Option<usize>>,span: [f64;2] }
+struct Walls<'a,'b> { read: &'b Smooth<'a>,lives: &'b Lives,path: &'b Trajectory,run: Vec<Strip>,fold: Vec<Option<usize>>,span: [f64;2] }
 
 impl super::fit::Chart for Walls<'_,'_> {
     type Row = (Twist,crate::trajectory::Pose,Vec<Followed>);
@@ -1511,8 +1609,8 @@ impl super::fit::Chart for Walls<'_,'_> {
         let (w,pose) = (Twist::body(self.path.at(s)?),self.path.pose(s)?);
         let m = ((s-self.lives.s0)/self.lives.t*STATIONS as f64).round() as i64;
         let dw = if self.fold.iter().any(|f| f.is_some()) { super::general::rate(self.path,s)? } else { Twist {omega:[0.;3],v0:[0.;3]} };
-        let pieces = self.run.iter().zip(&self.fold).map(|(&(p,turn),&fold)| {
-            let f = self.lives.followed(self.read,p,m,&w)?;
+        let pieces = self.run.iter().zip(&self.fold).map(|(&Strip {life:p,back:turn,part,..},&fold)| {
+            let f = self.read.part_of(self.lives.followed(self.read,p,m,&w)?,part,&w)?;
             // (a curve folded at an end clipped there, `Smooth::clipped`)
             let f = match fold { Some(e) => self.read.clipped(f,e,&w,&dw)?,None => f };
             Ok(if turn { f.turned() } else { f })
@@ -1528,7 +1626,7 @@ impl super::fit::Chart for Walls<'_,'_> {
 /// at the end its fold buries (`fold`, `Smooth::clipped`) and tagged with its place in the whole run
 /// (`tags`), over one band of the roll (`span`) of one shape; the whole run's number, and its band.
 #[derive(Clone,Debug)]
-struct Part { run: Vec<(usize,bool)>,fold: Vec<Option<usize>>,tags: Vec<usize>,span: [f64;2],whole: usize,band: usize }
+struct Part { run: Vec<Strip>,fold: Vec<Option<usize>>,tags: Vec<usize>,span: [f64;2],whole: usize,band: usize }
 
 /// How finely one copy's walls are read for the turns they take about the observer's axis
 /// (`candidates`): along the roll, and across each piece.
@@ -1544,54 +1642,92 @@ const SPREAD: [usize;2] = [256,16];
 /// sector (`Reach::Sector`); else every copy. None where the motion is not periodic or the reach
 /// no cylinder about the observer's axis.
 pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol: f64) -> Result<Option<super::generated::Generated>,Unbuilt> {
+    let mut lost = false;
+    let plain = walled(tool,path,roll,reach,tol,false,&mut lost);
+    if !lost { return plain }
+    // (a piece lost within the reach: read over the contact's tangencies with its edges, `tangency`,
+    // and where that is refused too, what was said first)
+    walled(tool,path,roll,reach,tol,true,&mut false).or_else(|e| {
+        if crate::debug() { eprintln!("smooth: read over its tangencies, {e:?}") }
+        plain
+    })
+}
+
+/// `candidates`' walls, the contact's tangencies with the tool's edges read `over` (`tangency`) or
+/// not; `lost` set where a piece within the reach is not followed over its life, or is on no path a
+/// period carries along itself.
+fn walled(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol: f64,over: bool,lost: &mut bool) -> Result<Option<super::generated::Generated>,Unbuilt> {
     let Reach::Turned {o,z,r,..} = *reach else { return Ok(None) };
     let Some(per) = periodic(path,roll)? else { return Ok(None) };
     if crate::geom::off_axis(per.o,o,z) > 1e-9*(1.+r) || (dot(per.z,z).abs()-1.).abs() > 1e-12 { return Ok(None) }
-    let read = Smooth::read(tool,tol)?;
-    let lives = Lives::read(&read,path,roll[0],per.t,24)?;
-    let first = &lives.ahead.states[0];
+    let mut read = Smooth::read(tool,tol)?;
+    let mut lives = Lives::read(&read,path,roll[0],per.t,24)?;
+    if over {
+        read.over = true;
+        lives.events = read.events(&lives,path)?;
+    }
+    let first = lives.ahead.states[0].clone();
     // each piece's stations within the reach, over its life within the roll either way of its
     // start (a piece the motion carries onto itself, a stretch of an end's edge, lives all of it)
     let bound = (((roll[1]-roll[0]).abs()/per.t).ceil() as i64)*STATIONS as i64;
-    let reaches: Vec<Vec<(i64,bool)>> = crate::util::par::indices(first.pieces.len(),|p| {
+    let stood = |lives: &Lives,p: usize| {
         let mut out = Vec::new();
+        let from = lives.lives[p].1*STATIONS as i64;
         for steps in [(0..=bound).collect::<Vec<i64>>(),(1..=bound).map(|m| -m).collect()] {
             for m in steps {
+                let m = m+from;
                 let Some((data,q,j)) = lives.member(p,m) else { break };
                 if let Some(within) = read.reaching(&data.states[j],q,&path.pose(lives.instant(m)).unwrap(),reach) { out.push((m,within)) }
             }
         }
         out
-    });
+    };
+    let reaches: Vec<Vec<(i64,bool)>> = crate::util::par::indices(first.pieces.len(),|p| stood(&lives,p));
     // each piece's orbit: the pieces it becomes period after period, and those that became it —
     // one piece of the motion's contact, met once a period along the tool
     let mut orbits = crate::util::union_find::UnionFind::new(first.pieces.len());
     for (p,q) in lives.next.iter().enumerate() { if let Some(q) = *q { orbits.union(p,q) } }
+    for e in &lives.events { for &q in e.split.iter().chain(&e.whole) { orbits.union(e.split[0],q) } }
     let orbit = orbits.labels().0;
     // the contact's paths: its pieces end to end through the roots they share
-    let paths = contact_paths(first)?;
+    let paths = contact_paths(&first)?;
     let mut candidates: Vec<Brep> = Vec::new();
     let mut given: Vec<crate::topo::Given> = Vec::new();
     let mut runs_read: Vec<Part> = Vec::new();
     let near = |p: usize| !reaches[p].is_empty();
     let within = |p: usize| reaches[p].iter().any(|x| x.1);
-    let runs = chosen(&paths,&lives.next,&orbit,&near,&within);
-    let taken: std::collections::BTreeSet<usize> = runs.iter().flatten().map(|&(p,_)| orbit[p]).collect();
+    let mut taken: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
+    // (about each tangency its own run, `tangency::plans`, and of the rest the windows of one period)
+    let mut plans = if over { tangency::plans(&read,&mut lives,path,&orbit,&stood,&mut taken,tol)? } else { Vec::new() };
+    let runs = chosen(&paths,&lives.next,&orbit,&|p| near(p) && !taken.contains(&orbit[p]),&within);
+    taken.extend(runs.iter().flatten().map(|&(p,_)| orbit[p]));
     for run in runs {
-        {
+        let stations: Vec<(i64,bool)> = run.iter().flat_map(|&(p,_)| reaches[p].iter().copied()).collect();
+        // (a run only ever near the reach, never within it at a station, read as none: the
+        // margin is for what passes within it between stations)
+        if !stations.iter().any(|x| x.1) { continue }
+        let (a,b) = (stations.iter().map(|x| x.0).min().unwrap()-1,stations.iter().map(|x| x.0).max().unwrap()+1);
+        // (a piece's life ends where its contact does, or where it is lost: past the reach
+        // its wall is not asked, and within it it is not known whole)
+        for &(p,_) in &run {
+            if let Some(&(m,_)) = reaches[p].iter().find(|&&(m,on)| on && m.abs() < bound && (lives.member(p,m-1).is_none() || lives.member(p,m+1).is_none())) {
+                *lost = true;
+                return Err(tangency::lost_at(lives.instant(m)))
+            }
+        }
+        plans.push(Plan::whole(&run,[a,b]));
+    }
+    // (and what is on none: a contact closed on itself, its pieces carried round no path)
+    if over { plans.extend(tangency::apart_from(&read,&mut lives,path,&orbit,&stood,&reaches,&mut taken)?) }
+    let lives = lives;
+    // (the walls that touch along a known curve, by their run)
+    let mut touching: Vec<Vec<([usize;2],crate::geom::Curve)>> = Vec::new();
+    for plan in plans {
+        let whole = touching.len();
+        touching.push(plan.touches);
+        let mut banded = 0;
+        for ([a,b],run) in plan.over {
             {
-                let stations: Vec<(i64,bool)> = run.iter().flat_map(|&(p,_)| reaches[p].iter().copied()).collect();
-                // (a run only ever near the reach, never within it at a station, read as none: the
-                // margin is for what passes within it between stations)
-                if !stations.iter().any(|x| x.1) { continue }
-                let (a,b) = (stations.iter().map(|x| x.0).min().unwrap()-1,stations.iter().map(|x| x.0).max().unwrap()+1);
-                // (a piece's life ends where its contact does, or where it is lost: past the reach
-                // its wall is not asked, and within it it is not known whole)
-                for &(p,_) in &run {
-                    if let Some(&(m,_)) = reaches[p].iter().find(|&&(m,on)| on && m.abs() < bound && (lives.member(p,m-1).is_none() || lives.member(p,m+1).is_none())) {
-                        return Err(Unbuilt::failed(format!("a piece of the contact within the blank's reach is not followed over its life, at {}",lives.instant(m))))
-                    }
-                }
                 // **each curve clipped at its sweep's fold** (`Smooth::folding`, `general`'s chords
                 // clipped to theirs): read at every station of the span, one way all along it — a
                 // curve folded at an end a run's end there, its neighbour beyond it another run's,
@@ -1608,7 +1744,8 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                     let mut fold = Vec::with_capacity(run.len());
                     let mut ends: Vec<[V;2]> = Vec::with_capacity(run.len());
                     let mut stood = Vec::with_capacity(run.len());
-                    for &(p,turn) in &run {
+                    for &strip in &run {
+                        let (p,turn) = (strip.life,strip.back);
                         // (a piece whose life has not begun, or is over: past the reach, no wall — from
                         // the station it was last read at)
                         let x = (at-lives.s0)/lives.t*STATIONS as f64;
@@ -1619,7 +1756,7 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                             stood.push([(usize::MAX,true);2]);
                             continue
                         }
-                        let f = lives.followed(&read,p,m,&w)?;
+                        let f = read.part_of(lives.followed(&read,p,m,&w)?,strip.part,&w)?;
                         fold.push(if matches!(f,Followed::Curve {..}) { read.folding(&f,&w,&dw)? } else { Folding::Real });
                         let f = if turn { f.turned() } else { f };
                         ends.push([read.along(&f,0.,&w)?,read.along(&f,1.,&w)?]);
@@ -1672,19 +1809,22 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                 }
                 if crate::debug() && bands.len() > 1 {
                     for (span,shape) in &bands {
-                        let folded: Vec<(usize,Folding)> = shape.fold.iter().enumerate().filter(|x| *x.1 != Folding::Real).map(|(k,&f)| (run[k].0,f)).collect();
-                        let apart: Vec<usize> = shape.joined.iter().enumerate().filter(|x| !*x.1).map(|x| run[x.0].0).collect();
+                        let folded: Vec<(usize,Folding)> = shape.fold.iter().enumerate().filter(|x| *x.1 != Folding::Real).map(|(k,&f)| (run[k].life,f)).collect();
+                        let apart: Vec<usize> = shape.joined.iter().enumerate().filter(|x| !*x.1).map(|x| run[x.0].life).collect();
                         eprintln!("smooth: a band of a run's span [{a}, {b}] over [{}, {}]: {folded:?}, apart after {apart:?}",span[0],span[1])
                     }
                 }
-                let whole = runs_read.iter().map(|x| x.whole+1).max().unwrap_or(0);
+                let first_band = banded;
                 for (band,(span,shape)) in bands.into_iter().enumerate() {
+                    let band = first_band+band;
+                    banded = band+1;
                     let mut part = Part {run:Vec::new(),fold:Vec::new(),tags:Vec::new(),span,whole,band};
                     let mut parts: Vec<Part> = Vec::new();
                     let close = |part: &mut Part,parts: &mut Vec<Part>| if !part.run.is_empty() {
                         parts.push(Part {run:std::mem::take(&mut part.run),fold:std::mem::take(&mut part.fold),tags:std::mem::take(&mut part.tags),..*part})
                     };
-                    for (k,&(p,turn)) in run.iter().enumerate() {
+                    for (k,&strip) in run.iter().enumerate() {
+                        let (p,turn) = (strip.life,strip.back);
                         // (a piece no longer joined to the one before: a run of its own from it)
                         if k > 0 && !shape.joined[k-1] { close(&mut part,&mut parts) }
                         let fold = match shape.fold[k] {
@@ -1703,9 +1843,9 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
                         let first_end = if turn { 1 } else { 0 };
                         if fold == Some(first_end) { close(&mut part,&mut parts) }
                         if crate::debug() && fold.is_some() { eprintln!("smooth: piece {p} clipped at its fold, end {fold:?}, over [{}, {}]",span[0],span[1]) }
-                        part.run.push((p,turn));
+                        part.run.push(strip);
                         part.fold.push(fold);
-                        part.tags.push(k);
+                        part.tags.push(strip.tag);
                         if fold == Some(1-first_end) { close(&mut part,&mut parts) }
                     }
                     close(&mut part,&mut parts);
@@ -1721,13 +1861,14 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
         if lives.next[p].is_some() || lives.before[p].is_some() {
             let within: Vec<i64> = reaches[p].iter().filter(|x| x.1).map(|x| x.0).collect();
             if within.is_empty() { continue }
+            *lost = true;
             return Err(Unbuilt::failed(format!("a piece of the contact within the blank's reach in no window of one period of its path: \
                 piece {p}, {:?}, within at stations {}..{}",first.pieces[p],within[0],within[within.len()-1])))
         }
         if crate::debug() { eprintln!("smooth: piece {p}, reaching the blank at stations {:?} and carried onto none, in no window",reaches[p]) }
     }
     if runs_read.is_empty() { return Ok(None) }
-    let names = |run: &[(usize,bool)]| -> Vec<String> { run.iter().map(|&(p,_)| match &first.pieces[p] {
+    let names = |run: &[Strip]| -> Vec<String> { run.iter().map(|x| match &first.pieces[lives.lives[x.life].0] {
         Held::Curve {group,..} => format!("contact curve on group {group}"),Held::Stretch {chain,..} => format!("contact stretch of chain {chain}") }).collect() };
     let mut turns: Vec<f64> = Vec::new();
     let x_axis = {
@@ -1749,8 +1890,8 @@ pub fn candidates(tool: &Brep,path: &Trajectory,roll: [f64;2],reach: &Reach,tol:
         bands[part.band].push(nets.into_iter().zip(names(&part.run)).zip(part.tags.iter().copied()).map(|((n,s),t)| (n,s,t)).collect());
         if runs_read.get(i+1).is_none_or(|next| next.whole != part.whole) {
             let tags: Vec<usize> = bands.iter().flatten().flatten().map(|x| x.2).collect();
-            let whole = crate::build::banded(std::mem::take(&mut bands)).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the smooth tool's walls: {e}"))))?;
-            let (sheets,met) = apart(&whole,&tags,reach,tol);
+            let whole = crate::build::banded(std::mem::take(&mut bands),if touching[part.whole].is_empty() { 0. } else { JOINED*tool.size() }).map_err(|e| Unbuilt::Failed(e.saying(|e| format!("the smooth tool's walls: {e}"))))?;
+            let (sheets,met) = apart(&whole,&tags,&touching[part.whole],reach,tol);
             candidates.extend(sheets);
             given.extend(met);
         }
@@ -1825,7 +1966,7 @@ fn reaches_ring(face: &Brep,reach: &Reach,tol: f64) -> bool {
 /// branch ended on the rail where the walls touch, `general::ended_on_rails`), the edges of the
 /// two pieces' whole sheets the rails each is read off; two faces meeting at a corner and nowhere
 /// else given that corner, touching.
-fn apart(whole: &Brep,tags: &[usize],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<crate::topo::Given>) {
+fn apart(whole: &Brep,tags: &[usize],touching: &[([usize;2],crate::geom::Curve)],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<crate::topo::Given>) {
     use std::collections::{BTreeMap,BTreeSet};
     use crate::geom::Curve;
     let nf = whole.faces().len();
@@ -1858,16 +1999,30 @@ fn apart(whole: &Brep,tags: &[usize],reach: &Reach,tol: f64) -> (Vec<Brep>,Vec<c
             if tags[a] == tags[b] { continue }
             let at: Vec<VertexId> = corners[a].intersection(&corners[b]).copied().collect();
             let along = shared.get(&(a,b)).cloned().unwrap_or_default();
-            if at.is_empty() && along.is_empty() { continue }
+            // (two walls known to touch along a curve, and nowhere else)
+            if let Some((_,c)) = touching.iter().find(|x| x.0 == [tags[a],tags[b]] || x.0 == [tags[b],tags[a]]) {
+                if !at.is_empty() { out.push(crate::topo::Given {surfaces:[whole.faces()[a].surface.clone(),whole.faces()[b].surface.clone()],curves:vec![c.clone()],touches:Vec::new()}) }
+                continue
+            }
             let (sa,sb) = (&whole.faces()[a].surface,&whole.faces()[b].surface);
             let (fa,fb) = (&alone[a],&alone[b]);
             let near: &[Curve] = rails.get(&(tags[a].min(tags[b]),tags[a].max(tags[b]))).map_or(&[],|r| r.as_slice());
+            if at.is_empty() && along.is_empty() {
+                // (**a branch born at a corner runs on past the faces that share it**: over a tangency
+                // the two walls part so slowly that it is not through a band of either before the
+                // next, where they share no corner)
+                if touching.is_empty() || near.is_empty() || !(reaches[a] && reaches[b]) { continue }
+                let curves = super::general::beside_rails_either_way(fa,sa,fb,sb,near,tol);
+                if !curves.is_empty() { out.push(crate::topo::Given {surfaces:[sa.clone(),sb.clone()],curves,touches:Vec::new()}) }
+                continue
+            }
             let mut curves = along;
             let shared: Vec<V> = at.iter().map(|&v| whole[v].point()).collect();
             if reaches[a] && reaches[b] {
-                curves.extend(super::general::beside_rails(fa,sa,fb,sb,near,&[],tol).into_iter()
+                let beside = if touching.is_empty() { super::general::beside_rails(fa,sa,fb,sb,near,&[],tol) } else { super::general::beside_rails_either_way(fa,sa,fb,sb,near,tol) };
+                curves.extend(beside.into_iter()
                     .map(|c| super::general::ended_on_rails(c,fa,sa,fb,sb,near,tol))
-                    .flat_map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,tol)));
+                    .flat_map(|c| super::general::ended_at_corners(c,fa,sa,fb,sb,&shared,if touching.is_empty() { super::general::SHORT } else { tangency::SHORT },tol)));
             }
             let touches = if curves.is_empty() { at.iter().map(|&v| whole[v].point()).collect() } else { Vec::new() };
             if crate::debug() { eprintln!("smooth: faces {a} and {b} of pieces {} and {} given {} curves, {} touches",tags[a],tags[b],curves.len(),touches.len()) }

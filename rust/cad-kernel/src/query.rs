@@ -1801,7 +1801,10 @@ fn bezier_reach(net: &crate::nurbs::Net,[su,sv]: [[f64;2];2],p: V,d: V,tol: Tol)
     let mut stack = vec![(patch,su,sv)];
     while let Some((pts,bu,bv)) = stack.pop() {
         if !straddles(&pts) { continue }
-        let (wu,wv) = ((bu[1]-bu[0])/(su[1]-su[0]),(bv[1]-bv[0])/(sv[1]-sv[0]));
+        // (a side with no number between its ends is as fine as it goes: a span between two knots a
+        // rounding apart, halved for ever otherwise)
+        let part = |[a,b]: [f64;2],[s,e]: [f64;2]| { let m = 0.5*(a+b); if a < m && m < b { (b-a)/(e-s) } else { 0. } };
+        let (wu,wv) = (part(bu,su),part(bv,sv));
         if wu <= BEZIER_FINEST && wv <= BEZIER_FINEST {
             let (gu,gv) = (bu[1]-bu[0],bv[1]-bv[0]);
             let grown = [[(bu[0]-gu).max(su[0]),(bu[1]+gu).min(su[1])],[(bv[0]-gv).max(sv[0]),(bv[1]+gv).min(sv[1])]];

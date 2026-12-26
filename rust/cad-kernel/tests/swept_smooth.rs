@@ -572,19 +572,87 @@ impl Spiroid {
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, minutes: six spiroids hobbed whole")]
 fn spiroids_off_the_nominal_are_hobbed_as_they_are_defined() {
-    let nominal = Spiroid {taper:5.,alpha:20.,off:30.,h:6.,ring:[40.,52.],phase:0.,teeth:30.};
-    for (case,volume) in [
-        (Spiroid {taper:2.5,..nominal},22891.1766872731),
-        (Spiroid {taper:6.5,..nominal},16427.5300124808),
-        (Spiroid {ring:[42.,50.],..nominal},12771.6070615062),
-        (Spiroid {teeth:27.,..nominal},17278.0543205161),
-        (Spiroid {off:32.,..nominal},18312.4719959750),
-        (Spiroid {taper:4.387,alpha:20.133,off:31.968,h:6.785,phase:2.311,..nominal},21665.8249743665),
-    ] {
+    hobbed_as_defined(&[
+        (Spiroid {taper:2.5,..NOMINAL},22891.1766872731),
+        (Spiroid {taper:6.5,..NOMINAL},16427.5300124808),
+        (Spiroid {ring:[42.,50.],..NOMINAL},12771.6070615062),
+        (Spiroid {teeth:27.,..NOMINAL},17278.0543205161),
+        (Spiroid {off:32.,..NOMINAL},18312.4719959750),
+        (Spiroid {taper:4.387,alpha:20.133,off:31.968,h:6.785,phase:2.311,..NOMINAL},21665.8249743665),
+    ])
+}
+
+/// **Spiroids whose contact touches the worm's crest edge are hobbed as they are defined** (#1104,
+/// `smooth::tangency`): once a turn a contact curve of the flank touches the edge from the flank's
+/// side, parted there in two and the stretch along the edge with it, each refused before ("a piece
+/// of the contact within the blank's reach is not followed over its life") — 33 teeth, and two
+/// worms of their own numbers; and a fourth with no such touch within its ring, a contact closed on
+/// itself there, carried round no path and in no window of one.
+#[test]
+#[cfg_attr(not(feature = "slow"),ignore = "slow tier, minutes: four spiroids hobbed whole")]
+fn spiroids_whose_contact_touches_an_edge_are_hobbed_as_they_are_defined() {
+    hobbed_as_defined(&[
+        (Spiroid {teeth:33.,..NOMINAL},20057.2350251365),
+        (Spiroid {taper:5.768,alpha:21.019,off:29.897,h:5.861,phase:0.51,teeth:33.,..NOMINAL},18319.6638360659),
+        (Spiroid {taper:6.158,alpha:22.105,off:31.271,h:5.872,phase:1.573,teeth:27.,..NOMINAL},14262.0427624119),
+        (Spiroid {taper:4.814,alpha:16.674,off:30.641,h:6.21,phase:3.494,teeth:36.,..NOMINAL},19961.5911141928),
+    ])
+}
+
+/// **A contact curve touching an edge of its faces is one event** (#1104, `Smooth::events`): on the
+/// spiroid of 33 teeth one is met in a period, two curves of a flank and two stretches of its edge
+/// on one side of it and a curve and a stretch on the other. The two walls touch along the two
+/// roots' curve (`Smooth::touch`): from the first root at the instant handed over, back to the one
+/// place both are born at and out to the second, every point read on it a root of the flank's `g`,
+/// and the flank in contact between them.
+#[test]
+fn a_contact_curve_touching_an_edge_is_an_event_with_its_walls_touch() {
+    let case = Spiroid {teeth:33.,..NOMINAL};
+    let ([_,worm],path) = (case.solids(),case.path());
+    let mut read = Smooth::read(&worm,TOL).unwrap();
+    read.over = true;
+    let lives = Lives::read(&read,&path,1.,TAU,24).unwrap();
+    let events = read.events(&lives,&path).unwrap();
+    assert_eq!(events.len(),1,"the contact curves found touching an edge");
+    for e in &events {
+        let at = |m: i64| lives.s0+lives.t*m as f64/STATIONS as f64;
+        let ([r1,r2],far) = (e.roots(&lives).unwrap(),at(e.handed[0]));
+        let none = at(e.handed[0]+if e.ends_split { 2 } else { -2 });
+        let (curve,places) = read.touch(&path,(e.chain,e.group),[r1,r2],[none,far],TOL).unwrap();
+        let g = |s: f64,x: f64| read.chain_g(e.chain,e.group,x,&Twist::body(path.at(s).unwrap())).unwrap();
+        let most = (r2-r1)*0.5;
+        let between = g(far,r1+most);
+        for (i,&(s,x)) in places.iter().enumerate() {
+            assert!(g(s,x).abs() <= 1e-6*between.abs(),"point {i} of the touch no root: {:e} of {between:e}",g(s,x));
+            let there = path.pose(s).unwrap().point(read.chain_at(e.chain,x));
+            let psi = 2.*i as f64/(places.len()-1) as f64-1.;
+            let cad_kernel::geom::Curve::BSpline(b) = &curve else { panic!("the touch no spline") };
+            assert!(distance(b.point(psi),there) <= TOL,"point {i} of the touch {:e} off its curve",distance(b.point(psi),there));
+        }
+        let gaps: Vec<f64> = (0..=places.len()/2).map(|i| places[places.len()-1-i].1-places[i].1).collect();
+        assert!(gaps.windows(2).all(|w| w[1] < w[0]) && gaps[gaps.len()-1] == 0.,"the two roots do not come together: {gaps:?}");
+        assert!((0..places.len()/2).all(|i| { let (s,x) = places[i]; let y = places[places.len()-1-i].1; g(s,0.5*(x+y))*between > 0. }),"the flank not in contact between the roots");
+    }
+}
+
+/// The spiroid of `path` and `thread`, by its numbers.
+const NOMINAL: Spiroid = Spiroid {taper:5.,alpha:20.,off:30.,h:6.,ring:[40.,52.],phase:0.,teeth:30.};
+
+/// Each spiroid hobbed whole: a sound solid of the volume beside it, and as `Spiroid::removes`
+/// defines it at 4000 points.
+fn hobbed_as_defined(cases: &[(Spiroid,f64)]) {
+    for &(case,volume) in cases {
         let [ring,worm] = case.solids();
         let tol = cad_kernel::geom::tolerance(ring.size());
         let cut = cad_kernel::sweeps::cut_from(&ring,&worm,&case.path(),[0.,case.teeth*TAU],0.01,tol).unwrap_or_else(|e| panic!("{case:?}: {e:?}"));
         cut.check(tol).unwrap_or_else(|e| panic!("{case:?}: {e}"));
+        // no wall of two bands joined carries a span of no length, their knots a rounding apart
+        for f in cut.faces() {
+            let cad_kernel::geom::Surface::BSpline(_,n) = &f.surface else { continue };
+            for k in [&n.uknots,&n.vknots] {
+                assert!(k.windows(2).all(|w| w[0] == w[1] || w[1]-w[0] > 1e-12),"{case:?}: {} has knots a rounding apart",f.name);
+            }
+        }
         let built = cad_kernel::props::volume(&cut);
         assert!((built/volume-1.).abs() <= 1e-8,"{case:?}: {built}");
         let located = cad_kernel::query::Located::new(&cut,tol);

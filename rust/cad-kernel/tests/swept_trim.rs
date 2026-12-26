@@ -344,3 +344,83 @@ fn a_ring_past_its_fold_is_trimmed_up_to_its_cusps() {
         out
     }
 }
+
+/// **Two walls that touch along a curve through a tip are trimmed to the sweep they bound** (#1104,
+/// what `smooth::tangency` asks of the trim): a ball of radius 1 cut flat half way up, carried
+/// along a circle of 4 from 10° to 70° without turning. Its contact with the way is a half circle
+/// that passes over the flat's rim from 30° on, held whole here: the ball's wall a torus, the
+/// rim's its circle carried along the way, both run past where they bound the sweep and touching
+/// along `cos φ = −½ cot t / √¾`, one curve through its tip at 30°. The trim keeps what bounds the
+/// sweep of each, whether it is given the curve they touch along or finds it, and the volume is the
+/// tool's and what its outline square to the way sweeps, by Pappus.
+#[test]
+fn two_walls_touching_along_a_curve_through_its_tip_are_trimmed_to_their_sweep() {
+    use cad_kernel::build::{kept,revolve,sheet,sphere};
+    use cad_kernel::geom::Surface;
+    use cad_kernel::nurbs::{arc,interpolate,Net};
+    use cad_kernel::topo::{FaceId,Given};
+    use cad_kernel::util::space::{add,sub};
+    use std::sync::Arc;
+    type V = [f64;3];
+    const R: f64 = 4.;
+    const H: f64 = 0.5;
+    let rho = (1.-H*H).sqrt();
+    let (t0,t1) = (10f64.to_radians(),70f64.to_radians());
+    let way = |t: f64| -> V { [-R*t.cos(),0.,R*t.sin()] };
+    let along = |t: f64| -> V { [t.sin(),0.,t.cos()] };
+    let start = way(0.);
+    let tool = kept(&sphere(start,[0.,1.,0.],1.).unwrap(),add(start,[0.,0.,H]),[0.,0.,-1.],0.).unwrap();
+    // carried round the circle and turned back about itself as much: along it without turning
+    let turn = |origin: V| Box::new(Trajectory::Twist(Screw {origin,axis:[0.,-1.,0.],ratio:1.,advance:0.}));
+    let path = Trajectory::Relative {source:turn([0.;3]),observer:turn([R,0.,0.])};
+    for t in [t0,t1] {
+        let (p,q) = (path.pose(t).unwrap().point([1.,2.,3.]),add([1.,2.,3.],sub(way(t),start)));
+        assert!(sub(p,q).iter().all(|x| x.abs() < 1e-9),"the way at {t}: {p:?}, not {q:?}");
+    }
+    let posed: Vec<Brep> = [t0,t1].iter().map(|&t| tool.moved(&Rigid {t:sub(way(t),start),..Rigid::identity()})).collect();
+    // the ball's wall whole, and the rim's, exact
+    let pipe = revolve(&disc(way(t0),along(t0),1.),[0.;3],[0.,1.,0.],t1-t0).unwrap();
+    let wall = pipe.sub(&(0..pipe.faces().len()).filter(|&f| matches!(pipe.faces()[f].surface,Surface::Torus(..))).map(FaceId::new).collect::<Vec<_>>());
+    let rim = arc(&Frame {o:[0.,0.,H],x:[1.,0.,0.],y:[0.,1.,0.],z:[0.,0.,1.]},rho,[80f64.to_radians(),280f64.to_radians()]);
+    let round = arc(&Frame {o:[0.;3],x:[-1.,0.,0.],y:[0.,0.,1.],z:[0.,1.,0.]},R,[t0,t1]);
+    let (wr,ww) = (rim.weights.clone().unwrap(),round.weights.clone().unwrap());
+    let rimmed = sheet(Net::of(rim.degree,round.degree,rim.knots.clone(),round.knots.clone(),
+        rim.poles.iter().map(|&p| round.poles.iter().map(|&q| add(p,q)).collect()).collect(),
+        Some(wr.iter().map(|&a| ww.iter().map(|&b| a*b).collect()).collect()))).unwrap();
+    let (torus,lip) = (wall.faces()[0].surface.clone(),rimmed.faces()[0].surface.clone());
+    // where the two touch, from the rim's one side of it to its other
+    let far = (H/(t1.tan()*rho)).acos();
+    let (at,points): (Vec<f64>,Vec<V>) = (0..=400).map(|k| {
+        let psi = far*(k as f64/200.-1.);
+        let c = way(H.atan2(rho*psi.cos()));
+        (psi,add(c,[-rho*psi.cos(),-rho*psi.sin(),H]))
+    }).unzip();
+    for &p in &points { assert!(lip.implicit(p).abs() < 1e-8 && torus.implicit(p).abs() < 1e-8,"{p:?} is on both walls") }
+    let touch = Curve::BSpline(Arc::new(interpolate(&points,&at,3).unwrap()));
+    let circle = |t: f64| Curve::Circle(Frame {o:way(t),x:[0.,1.,0.],y:cad_kernel::util::space::cross(along(t),[0.,1.,0.]),z:along(t)},1.);
+    let ball = |b: &Brep| b.faces().iter().map(|f| f.surface.clone()).find(|s| matches!(s,Surface::Sphere(..))).unwrap();
+    // the area of the tool's outline square to the way at `t`: a disc, and past 30° cut by the
+    // chord its flat's rim stands above and that rim's half ellipse beyond it
+    let outline = |t: f64| {
+        if t.sin() <= H { return PI }
+        let w = H/t.sin();
+        let u = (w-H*t.sin())/(rho*t.cos());
+        PI-(w.acos()-w*(1.-w*w).sqrt())+rho*rho*t.cos()*(u.acos()-u*(1.-u*u).sqrt())
+    };
+    let simpson = |a: f64,b: f64| {
+        let n = 20000;
+        let h = (b-a)/n as f64;
+        (0..=n).map(|k| (if k == 0 || k == n { 1. } else if k%2 == 1 { 4. } else { 2. })*outline(a+h*k as f64)).sum::<f64>()*h/3.
+    };
+    let tip = H.asin();
+    let want = 4./3.*PI-PI*(1.-H).powi(2)*(3.-(1.-H))/3.+R*(simpson(t0,tip)+simpson(tip,t1));
+    for told in [true,false] {
+        let mut given: Vec<Given> = [t0,t1].iter().zip(&posed).map(|(&t,b)| Given {surfaces:[ball(b),torus.clone()],curves:vec![circle(t)],touches:Vec::new()}).collect();
+        if told { given.push(Given {surfaces:[torus.clone(),lip.clone()],curves:vec![touch.clone()],touches:Vec::new()}) }
+        let candidates = vec![posed[0].clone(),posed[1].clone(),wall.clone(),rimmed.clone()];
+        let (solid,_) = trim::trimmed(&tool,&path,[t0,t1],&candidates,&given,0.005,1e-6,
+            Trim {resolution:tool.size()/32.,hair:1e-3,reach:None,plug:false,by_burial:false}).unwrap_or_else(|e| panic!("the touch given {told}: {e:?}"));
+        solid.check(1e-6).unwrap();
+        near(volume(&solid),want,1e-9,&format!("the volume, the touch given {told}"));
+    }
+}
