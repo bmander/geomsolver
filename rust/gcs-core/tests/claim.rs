@@ -620,7 +620,7 @@ fn a_swept_measurement_is_solved_at_each_sample_of_an_unknown() {
         "claim over rod.reach: distance(rod.far, rod.tip) <= 30mm — refuted at rod.reach = 40 mm, \
          read at 37 places and refined: distance(rod.far, rod.tip) = 40 mm",
         "claim over rod.reach: distance(rod.far, rod.tip) <= 90mm — no answer at rod.reach = 47.5 \
-         mm, read at 37 places and refined: solve failed: step size below xtol",
+         mm, read at 37 places and refined: solve failed: max iterations reached",
     ]);
 }
 

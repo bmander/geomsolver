@@ -217,7 +217,7 @@ pub(super) fn trace(cx: &mut Elab<'_>, c: &Carry) -> usize {
     let name = format!("{}#held{}", sk.point_label(c.point.i()), sk.curves.len());
     let p = sk.draw_held(at, c.frame as usize, &name);
     let running = sk.parameters[&c.over].clone();
-    let def = super::curves::followed_def(sk, &running, &c.over);
+    let def = super::curves::followed_def(sk, &running, &c.over, None);
     let over = crate::model::Running::new(&c.over, running.dim, running.from, running.to);
     sk.curves.push(super::curves::followed_curve(def, EntRef::point(p), over, Default::default()));
     sk.curves.len() - 1

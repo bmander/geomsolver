@@ -680,10 +680,15 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
                   still: Some(still.clone()) })
 }
 
-/// The ids of the constraints whose numbers read the declared parameter `name` (#391 S4): the
-/// relations that say how the drawing moves as it runs.
+/// The ids of the constraints that read the declared parameter `name` (#391 S4), the relations that
+/// say how the drawing moves as it runs: in a number's text, or as the place a contact is pinned
+/// at, `m coincident(t == t) g`, whose slot is the parameter's own column.
 pub fn readers(sk: &Sketch, name: &str) -> Vec<u32> {
-    sk.constraints.iter().filter(|c| reading_slot(sk, c, name).is_some()).map(|c| c.id).collect()
+    let held = sk.held.get(name).map(|h| h.param);
+    let pinned = |c: &crate::constraints::Constraint| c.args.iter()
+        .any(|a| matches!(a, crate::constraints::Arg::Param(p) if Some(*p) == held));
+    sk.constraints.iter().filter(|c| pinned(c) || reading_slot(sk, c, name).is_some())
+        .map(|c| c.id).collect()
 }
 
 /// How many solids are placed at a value whose text reads the declared parameter `name` (#697):

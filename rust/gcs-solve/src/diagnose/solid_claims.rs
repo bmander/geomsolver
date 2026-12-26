@@ -58,6 +58,8 @@ pub struct SolidVerdict {
     text: String,
     sweep: Option<Sweep>,
     poses: Vec<SolidPose>,
+    certified: Option<Result<f64, String>>,
+    unit: &'static str,
 }
 impl SolidVerdict {
     pub fn stmt(&self) -> u32 {
@@ -71,6 +73,19 @@ impl SolidVerdict {
     }
     pub fn poses(&self) -> &[SolidPose] {
         &self.poses
+    }
+    /// **How much nearer than was measured the two solids may come, proved** (#61,
+    /// `diagnose::certified_solids`), or what keeps it from being: asked of a claim that holds at
+    /// the drawing's own pose, where margins are (`DiagnoseOptions::certify`).
+    pub fn certified(&self) -> Option<Result<f64, &str>> {
+        self.certified.as_ref().map(|r| r.as_ref().map(|x| *x).map_err(String::as_str))
+    }
+    /// The name of the unit its lengths are in.
+    pub fn unit(&self) -> &'static str {
+        self.unit
+    }
+    pub(super) fn certify(&mut self, read: Result<f64, String>) {
+        self.certified = Some(read);
     }
     pub fn samples(&self) -> usize {
         if self.sweep.is_some() {
@@ -411,6 +426,8 @@ impl ClaimJudge {
                 text: describe_solid_claim(sk, c),
                 sweep: c.over.clone(),
                 poses: std::mem::take(&mut self.poses),
+                certified: None,
+                unit: sk.units.name(),
             });
             self.reading = None;
             self.claim += 1;
