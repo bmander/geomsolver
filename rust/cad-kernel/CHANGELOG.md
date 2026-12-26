@@ -11,6 +11,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A point's foot on a face family's wall ruled by a line, or over a whole
   spline, is proved the nearest as a B-spline sheet's is: one in 1,000 was not,
   by up to a thousandth of the wall's size.
+- How deep a sweep buries a point (`swept::member::Swept::deepest`, `buried`)
+  is read at the tool's nearest point throughout. It was read on from the part
+  of a curved tool the point was last beside: a point a coil passes over was
+  read 0.30 deep in a wire 0.2 through.
+- The nearest point of a swept section's surface (`blend::Blend::inverse`,
+  `Surface::inverse` of one) is the nearest there is, to 1e-10 of its size:
+  a third of the points off such a surface were given another, by up to four
+  fifths of its size. Such a point takes longer to read; one on the surface
+  takes what it did.
+- The nearest point of a cone, torus, revolution, extrusion or blend under
+  an affine map that is no similarity, and of such a map's image of an edge
+  with no closed form, is the nearest there is, to 1e-10 of its size: one
+  point in seven was given another, up to three times the solid's size
+  farther. A point off such a surface takes longer to read, tenths of a
+  millisecond where it took hundredths; one on it takes what it did.
 - A STEP file's curve in a spline face's parameters stays on the sheet beside
   a corner the sheet is collapsed at. Where an edge stood a little off the
   sheet there, the curve ran up to thousands of the sheet's widths off it:

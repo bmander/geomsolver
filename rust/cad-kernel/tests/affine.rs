@@ -49,7 +49,7 @@ pub(crate) fn solids() -> Vec<(&'static str,Brep)> {
 }
 
 /// A map of each sort: a shear, a stretch along skew axes, one reversing space, a similarity.
-fn maps() -> Vec<(&'static str,Affine)> {
+pub(crate) fn maps() -> Vec<(&'static str,Affine)> {
     let turn = Rigid::turn([0.3,0.,0.],[1.,2.,0.5],0.8);
     vec![
         ("shear",Affine::new([[1.,0.4,0.2],[0.,1.,-0.3],[0.1,0.,1.]],[1.,-2.,0.5]).unwrap()),

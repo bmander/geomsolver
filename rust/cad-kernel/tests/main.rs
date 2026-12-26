@@ -14,10 +14,12 @@ mod common;
 
 mod across_axis;
 mod affine;
+mod affine_feet;
 mod analytical;
 mod any_cores;
 mod apex_touches;
 mod arrangement;
+mod blend_feet;
 mod blend_sides;
 mod bored_block_grown;
 mod brep;

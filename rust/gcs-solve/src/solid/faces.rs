@@ -254,6 +254,9 @@ impl ListedFaces {
     /// own.  `None` where it is no face listed, an error where a round of the body made it; a face
     /// a Boolean ate holds nothing.
     pub fn through(&self, face: &str, p: [f64; 3]) -> Option<Result<bool, String>> {
+        if !super::EVALUATES {
+            return Some(Err(super::UNEVALUATED.to_string()));
+        }
         let (brep, mm, _) = self.read.brep();
         let near = ON_FACE * brep.size() / mm;
         Some(self.off(face, p)?.map(|d| d <= near))

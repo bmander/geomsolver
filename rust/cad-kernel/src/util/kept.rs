@@ -19,6 +19,22 @@ impl<T> Kept<T> {
     pub const fn new() -> Kept<T> { Kept(OnceLock::new()) }
     /// What is kept, `read` of it the first time.
     pub fn get(&self,read: impl FnOnce() -> T) -> &T { self.0.get_or_init(read) }
+    /// What is kept, where it has been read.
+    pub fn held(&self) -> Option<&T> { self.0.get() }
+}
+
+/// **How much more a thing may keep**: what it keeps past that is read again each time, the same.
+#[derive(Debug)]
+pub struct Room(std::sync::atomic::AtomicUsize);
+
+impl Room {
+    /// Room for `n`.
+    pub const fn new(n: usize) -> Room { Room(std::sync::atomic::AtomicUsize::new(n)) }
+    /// `n` of it taken, where there are so many.
+    pub fn take(&self,n: usize) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.0.try_update(Relaxed,Relaxed,|x| x.checked_sub(n)).is_ok()
+    }
 }
 
 impl<T> Default for Kept<T> {
