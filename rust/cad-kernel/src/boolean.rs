@@ -5586,14 +5586,14 @@ fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
     result.measure_merged(&emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].bar(pool,&at)?))).collect(),pool.tol.length());
     // what an edge stands off its faces by, stated from the least a fit aims at on (`Tol::fit`) of the
     // result's own tolerance, which may be a hundredth of its operands': an operand's edge as it was
-    // stated there, and a meeting laid here measured, up to what its fit is allowed (`ssi::fitted`):
-    // the tolerance, and beside a vertex it is carried through, as far as one is met from
+    // stated there, and a meeting laid here measured, up to the tolerance its fit was held to
+    // (`ssi::fitted`). One farther off is left to `check`
     let least = Tol::new(super::geom::tolerance(result.size())).fit();
     for (old,&new) in &emap {
         if let Some(src) = &out[old.index()].source { if src.tol() > least { result.carry_edge_tol(new,src); } }
     }
     let fitted: BTreeMap<EdgeId,f64> = emap.iter().filter(|(old,_)| { let w = &out[old.index()];
-        w.met && matches!(&w.curve,EdgeCurve::Curve(Curve::BSpline(_))) }).map(|(_,&new)| (new,pool.tol.on_curve())).collect();
+        w.met && matches!(&w.curve,EdgeCurve::Curve(Curve::BSpline(_))) }).map(|(_,&new)| (new,pool.tol.length())).collect();
     result.measure_merged(&fitted,least);
     result
 }
