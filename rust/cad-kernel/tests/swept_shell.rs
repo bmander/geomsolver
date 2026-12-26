@@ -416,6 +416,21 @@ fn a_cut_keeps_off_a_pleat_too_shallow_to_have_a_trim() {
     holds(558);
 }
 
+/// A trim grazes a fold of its own sheet, and what is about the graze is cut
+/// off the rest at once. Its other ends at folds held the parts together, and
+/// each division took a sliver more.
+#[test]
+fn a_sheet_whose_trim_grazes_its_fold_is_divided_about_the_graze() {
+    holds(592);
+}
+
+/// A hole of a sheet is written a whole turn of the face away from the ring
+/// it is in, and a cut stops at it all the same.
+#[test]
+fn a_cut_stops_at_a_hole_written_a_turn_away() {
+    holds(483);
+}
+
 /// One step of a trim runs past two corners, where three faces' contacts
 /// leave a vertex within it.
 #[test]
@@ -680,6 +695,37 @@ fn a_rim_no_two_lines_come_to_both_sides_of_is_found() {
 #[test]
 fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
     holds(30064);
+}
+
+/// It moves by less than a millimetre, so that every visit of a sheet is within
+/// a hair of the others: its trims bend within microns, and end where the
+/// search had looked no closer than it does for a tool that goes its own length.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin() {
+    holds(20039);
+}
+
+/// Two sheets that all but touch at a fold cross where their heights say to
+/// rounding, which is a hundred times less than where they cross.
+#[test]
+fn a_crossing_is_joined_to_its_fold_by_the_heights_of_its_sheets() {
+    holds(20129);
+}
+
+/// A visit that lasts a hundredth of the motion is over a crossing by two
+/// microns, and no line found it among the others.
+#[test]
+fn a_crossing_under_a_brief_visit_ends_where_it_goes_under() {
+    holds(20219);
+}
+
+/// A contact passes itself at another time, a hundredth of a millimetre off,
+/// and a step along the one came down on the other.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
+fn a_step_does_not_leap_from_one_visit_to_another() {
+    holds(20037);
 }
 
 /// The ring touches a cylinder all along its equator, where the circle its
