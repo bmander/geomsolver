@@ -111,6 +111,18 @@ are each found once (`topo::Feet`, a cubic's end read both as a point and for it
 the line between the edge's ends as `Pcurve::at` finds it — sought from a foot found beside it, a
 face read on its sheet's rows had a pcurve written 3.4e-3 off its edge.
 
+## An arc's pcurves start where a reader starts the arc
+
+**Gate:** `step_parameters::an_arc_from_its_circles_start_has_its_pcurves_there`.
+
+**The pcurves of an arc are over the parameters a reader gives the arc** (`step::turns_read`;
+#993). The file states none: a reader finds the first vertex's on the circle or the ellipse, within
+its first turn, and OCCT takes one no more than 1e-7 mm short of the whole turn to stand at the
+curve's own start, 0. So the whole turns taken off an edge's parameter are read from its first
+vertex, snapped as a reader snaps it, and not from the parameter: an arc starting 6e-14 before 0 had
+its pcurves written over `[2π, 2π + a]`, OCCT gave the edge `[0, a]`, and two of a benchmark
+fixture's ball faces read invalid in a file whose given one was valid.
+
 ## A pcurve is written only where the curve in space does not say it
 
 **Gate:** `step_roundtrip::the_curve_in_space_is_the_master_where_it_is_exact`,

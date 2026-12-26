@@ -740,6 +740,25 @@ enum PcurvePlan {
     Polyline { points: Vec<[f64;2]>,knots: Vec<f64>,within: f64 },
 }
 
+/// **The whole turns between an edge's parameter and the one a reader gives it**, which the
+/// edge's pcurves are written over. A file states no parameter of an edge's ends: a reader finds
+/// the first vertex's own on the curve, a circle's and an ellipse's within the first turn, and one
+/// no more than `SNAPPED` short of the whole turn is the curve's own start to it, 0. Taken from
+/// the parameter alone, an arc starting 6e-14 of a turn before 0 had its pcurves written over
+/// `[2π, 2π + a]` where a reader gave the edge `[0, a]`, and the face trimmed by them read
+/// invalid (#993). None for any other curve: a traced one's parameter is its own.
+fn turns_read(c: &Curve,t0: f64,start: V) -> f64 {
+    use std::f64::consts::TAU;
+    if !matches!(c,Curve::Circle(..) | Curve::Ellipse(..)) { return 0. }
+    let s = c.inverse(start);
+    let s = if (TAU-s)*norm(c.tangent(0.)) <= SNAPPED { 0. } else { s };
+    ((t0-s)/TAU).round()*TAU
+}
+
+/// How near a closed curve's start, in millimetres, a reader takes a vertex to stand at it: OCCT's
+/// confusion of two points.
+const SNAPPED: f64 = 1e-7;
+
 /// A use's pcurve, as a STEP `PCURVE` on the face's surface: a line where it is one, a circle
 /// where a plane's edge is one turning the plane's way, otherwise the cubic within `fit`'s bar
 /// of the edge (`bezier_pcurve`), over the edge's parameter; and where that does not close in, the degree-one B-spline through its parameters at points
@@ -762,9 +781,7 @@ fn pcurve_plan(b: &Brep,fi: usize,u: &super::topo::Coedge,tol: f64,fit: Fit,net:
         match net { Some(n) => n.uv(uv).0,None => step_uv(&f.surface,uv) }
     };
     let (a,z) = (at(e.t[0]),at(e.t[1]));
-    // a reader places a closed curve's vertices within its first period: the pcurve's parameter is
-    // the edge's moved there too (a traced curve's is unmoved)
-    let shift = match c { Curve::Circle(..) | Curve::Ellipse(..) => (e.t[0]/std::f64::consts::TAU).floor()*std::f64::consts::TAU,_ => 0. };
+    let shift = turns_read(c,e.t[0],b.vertices()[e.v[0].index()].p);
     // affine in the edge's parameter (a coaxial circle on a cylinder, a line along its axis),
     // read at sixteen fractions spread unevenly: at the eighths of a turn a net's arc parameter
     // equals the angle by symmetry, and a line read only there was written for a sheared torus's
