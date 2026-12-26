@@ -327,6 +327,25 @@ impl OnNet {
     pub(crate) fn plain(&self) -> bool { self.arcs == [None,None] }
 }
 
+/// **`net` run over the period face `fi` lies on** (`beside`): a wall closed round, or a ring, has a
+/// face on it on any of its periods, `[1, 2]` as well as `[0, 1]` — a loft's wall whose seam's foot
+/// was found a rounding short of the seam is walked on from there — where its net is fitted over the
+/// first and a reader holds a net to its own knots. Its knots are moved by whole periods to the one
+/// nearest the face's middle, its parameters the face's still; its points are unmoved.
+fn beside(b: &Brep,fi: usize,mut net: super::nurbs::Net) -> super::nurbs::Net {
+    let f = &b.faces()[fi];
+    let (at,over) = (b.parameters(f,super::topo::Margin::None),net.domain());
+    for (k,p) in f.surface.periods().into_iter().enumerate() {
+        let Some(p) = p else { continue };
+        let by = p*((at[k][0]+at[k][1]-over[k][0]-over[k][1])/(2.*p)).round();
+        // (a face of no loop reaches nowhere)
+        if by == 0. || !by.is_finite() { continue }
+        for x in if k == 0 { &mut net.uknots } else { &mut net.vknots } { *x += by; }
+        net.forget();
+    }
+    net
+}
+
 /// Face `fi`'s net where STEP writes it as one (`OnNet`), else none (an analytic surface or a swept
 /// curve, written as itself); refused where a loft's or a family's net cannot be fitted, or an
 /// affine image's preimage has no net (a revolution or an extrusion of anything but a spline).
@@ -358,8 +377,8 @@ pub fn face_net(b: &Brep,fi: usize) -> Option<Result<OnNet,KernelError>> {
         // their surfaces tell a reader which is whose
         Surface::BSpline(g,n) => return Some(Ok(stretch(*g,n,stretch_box(b,fi)))),
         Surface::Defined(g,d) if let Some(n) = d.spline_net(EXACT) => return Some(net(n,[None,None],*g)),
-        Surface::Defined(g,d) if let Some(bl) = d.of::<super::blend::Blend>() => return Some(net(blend_net(bl),[None,None],*g)),
-        Surface::Defined(g,d) if let Some(w) = d.of::<super::family::Sheet>() => return Some(net(family_net(w),[None,None],*g)),
+        Surface::Defined(g,d) if let Some(bl) = d.of::<super::blend::Blend>() => return Some(net(blend_net(bl).map(|(n,e)| (beside(b,fi,n),e)),[None,None],*g)),
+        Surface::Defined(g,d) if let Some(w) = d.of::<super::family::Sheet>() => return Some(net(family_net(w).map(|(n,e)| (beside(b,fi,n),e)),[None,None],*g)),
         Surface::Tube(g,..) => return Some(net(tube_net(&f.surface,stretch_box(b,fi)),[None,None],*g)),
         Surface::Affine(m) => m,
         _ => return None,

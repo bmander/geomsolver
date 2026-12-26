@@ -102,6 +102,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   ten-thousandths of a radian, where a held side meets a contact all but
   straight, and where the motion stops turning for an instant: a bar along
   a spline was refused.
+- A wall closed round, a loft's or a face family's, is written to STEP over
+  the period its face lies on: a spring's wire had its seam's far side
+  written a whole width off its sheet, and `step_check::verify` refuses
+  such a file.
 
 ## [0.44.0] - 2026-12-26
 
