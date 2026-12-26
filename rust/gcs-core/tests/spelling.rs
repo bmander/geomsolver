@@ -56,7 +56,7 @@ const LANGUAGE: &[&str] = &[
     "a", "axes", "axis", "b", "bottom", "center", "d", "dir", "down", "end", "faces", "left", "n",
     "normal", "o", "origin", "p1", "p2", "r", "right", "side", "start", "t", "top", "u", "up", "v",
     "x", "y", "z", "A", "Iy", "Iz", "J", "Sy", "Sz", "E", "nu", "rho", "yield", "floor", "over",
-    "radius", "profile", "lengthwise",
+    "radius", "profile", "lengthwise", "lag",
 ];
 
 /// The words of a text, its comments left out.
@@ -65,7 +65,7 @@ fn words(text: &str) -> impl Iterator<Item = String> + '_ {
         .flat_map(|l| l.split(|c: char| !(c.is_alphanumeric() || c == '_'))).map(str::to_string)
 }
 
-/// **A name means what it names, and nothing else** (#61, #1580): every name a document gives,
+/// **A name means what it names, and nothing else** (#1580): every name a document gives,
 /// written as another nobody uses and sorting the other way about, draws the same drawing.  A name
 /// that a module the document reads writes too is left, since it may be the module's.
 fn renamed(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
@@ -132,7 +132,7 @@ fn printed(prog: &Program) -> Vec<(Span, String)> {
     out
 }
 
-/// **A statement printed is the statement** (P2): each the printer writes, written over the text it was
+/// **A statement printed is the statement**: each the printer writes, written over the text it was
 /// read from, says and draws the same.
 fn printed_over(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
     match read_as(name, &edited(prog.text(), printed(prog))) {
