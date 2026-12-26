@@ -76,9 +76,24 @@ impl<'b> Envelope<'b> {
             } else {
                 line.drain(..back);
             }
-            let halves = resolve::split_at(&mut trial, &mut parted, arc, k, s);
+            // The half that is under is kept only where it leads to a corner
+            // or comes out again.
+            let rest = if ahead { &paths[arc][k + 1..] } else { &paths[arc][..=k] };
+            let ends = net.ends[arc][usize::from(ahead)].is_none() && rest.iter().all(|s| self.fold_rate(s).is_some_and(|r| r < 0.));
+            let half = if ends {
+                let line = &mut trial[arc];
+                if ahead {
+                    line.truncate(k + 1);
+                    line.push(s);
+                } else {
+                    line.splice(..=k, [s]);
+                }
+                EndUse::at(2 * arc + usize::from(ahead), 0)
+            } else {
+                resolve::split_at(&mut trial, &mut parted, arc, k, s)[usize::from(!ahead)]
+            };
             let Ok(mut parted) = Network::assemble(&trial, parted.vertices) else { continue };
-            let end = contact_first(&trial, halves[usize::from(!ahead)]);
+            let end = contact_first(&trial, half);
             let mut at = s;
             at.sides = end_seam(&trial, end).sides;
             if parted.graft(&mut trial, [(Junction::at(at), vec![end, u.other()])], [], [(u, tail)]) {
@@ -90,7 +105,8 @@ impl<'b> Envelope<'b> {
     }
 
     /// The contact with a fold that the crossing comes to from its station
-    /// `back` from the end `u`, the station of the contact it is after, the contact there and the way of the crossing to it.
+    /// `back` from the end `u`, the station of the contact it is after, the
+    /// contact there and the way of the crossing to it.
     fn stepped_over(&self, paths: &[Vec<Seam>], u: EndUse, back: usize) -> Option<(usize, usize, Seam, Vec<Seam>)> {
         let mut from = station(paths, u, back);
         if u.side == 1 {

@@ -24,7 +24,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   whole turns of a period off too. A sheet that goes round is opened across
   its period before a trim it takes twice is parted, a face's crossing with
   itself gets the crossing it steps over at a fold, and a bent sliver faces
-  the way its trims turn, not the way their poles do. A general motion is read once, to rounding, and not at each point of each sheet: one
+  the way its trims turn, not the way their poles do. A crossing with the
+  sheet of an edge that moves nearly along itself is followed to its end, a
+  contact that steps over the stretch it is under for is parted there, and
+  four trims about one point are joined at it. A general motion is read once, to rounding, and not at each point of each sheet: one
   that took 50 s to build takes under 20 s.
 - The same sweep follows the crossing over a contact that goes under its own
   face from the fold it starts at, parts two trims that run under each
