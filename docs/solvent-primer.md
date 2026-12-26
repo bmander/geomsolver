@@ -1794,7 +1794,7 @@ frame's roll, which turns solids and no geometry.
 
 **Limits the drawing is moved to meet** (0.369). The same block without `claim` drives:
 
-```sv
+```sv part
 param t: Angle over (0deg, 360deg)
 param r: Length hint(10mm)          // free: the crank
 param l: Length hint(30mm)          // free: the rod
