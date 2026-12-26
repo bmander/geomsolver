@@ -819,7 +819,7 @@ pub fn judged(c: &Case, loud: bool) -> (String, String) {
     let slack = SLACK * s / 10.;
     let held = HELD * s / 10.;
     let mut rng = Rng::new(c.seed ^ 0x5eed);
-    // Points of the faces: the mesh's own stand on them, not its triangles'.
+    // Points of the faces: the mesh's own stand on them, but for one kind, not its triangles'.
     let mut order: Vec<usize> = (0..m.tris.len()).collect();
     for i in (1..order.len()).rev() {
         order.swap(i, rng.int(i + 1));
@@ -834,8 +834,18 @@ pub fn judged(c: &Case, loud: bool) -> (String, String) {
         }
         each[f] += 1;
         read += 1;
-        let p = m.pts[m.tris[i][rng.int(3)] as usize];
-        let (phi, t) = oracle.phi(p, slack);
+        let mut p = m.pts[m.tris[i][rng.int(3)] as usize];
+        let (mut phi, mut t) = oracle.phi(p, slack);
+        // A side that two faces draw is parted at its middle, which is on its chord
+        // (`mesh::split_shared_diagonals`). What the face answers for is under that.
+        if phi.abs() > held {
+            let own = &b.faces()[f].surface;
+            let under = own.point(own.inverse(p));
+            if length(sub(under, p)) <= m.sag {
+                p = under;
+                (phi, t) = oracle.phi(p, slack);
+            }
+        }
         if phi.abs() > held && past_its_trims(&b, f, p, m.sag) {
             continue;
         }
