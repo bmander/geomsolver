@@ -123,7 +123,9 @@ fn solid_claim(
                 // entity is `coincident` with it
                 let m = if w.lowered.any() {
                     format!("`{}` relates a point to a set, a face or a solid, and `{}` is {}: a \
-                             point on it is `coincident`", w.spelled(), o.root.text, e.kind.a())
+                             point on it is `coincident`", w.spelled(),
+                            crate::syntax::bound_name(&o.root.text).unwrap_or(&o.root.text),
+                            e.kind.a())
                 } else {
                     format!("`{}` relates solids, and `{}` is {}", word.as_str(), o.root.text,
                             e.kind.a())
@@ -400,14 +402,23 @@ fn sweep_of_claim(
         }
     };
     let (from, to) = (num(&c.from, "from")?, num(&c.to, "to")?);
-    // a stretch of the parameter's own interval: the drawing is followed nowhere else
-    if let Some(p) = declared.as_ref().filter(|p| from < p.from || to > p.to || from >= to) {
+    // a stretch of the parameter's own interval, the drawing followed nowhere else — or of a
+    // parameter that runs a whole turn, a window of one turn at most, which may pass its start (#74)
+    let within = |p: &crate::model::Running| if crate::follow::whole_turn(p) {
+        from < p.to && to > p.from && to - from <= 360.0 + 1e-9
+    } else {
+        from >= p.from && to <= p.to
+    };
+    if let Some(p) = declared.as_ref().filter(|p| from >= to || !within(p)) {
         let end = |v: f64| p.dim.number_text(v, sk.units);
+        let turn = if crate::follow::whole_turn(p) { ", a turn at most where it passes an end" }
+            else { "" };
         say(
             Code::E103,
             st.span,
             format!(
-                "a claim over `{name}` runs over an increasing stretch of its interval, ({}, {})",
+                "a claim over `{name}` runs over an increasing stretch of its interval, ({}, {})\
+                 {turn}",
                 end(p.from),
                 end(p.to)
             ),
