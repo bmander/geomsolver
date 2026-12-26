@@ -17,7 +17,7 @@
 //!
 //! A part none of them discards is halved. `SLACK` of the shape's size ends the halving, so a tie
 //! (a point on an axis, every place as near) ends too.
-use super::enclose::{c3,dot3,sub3,Patch,I3};
+use super::enclose::{c3,dot3,hull3,sub3,Patch,I3};
 use super::geom::V;
 use crate::util::interval::Iv;
 use crate::util::space::{distance,dot,norm,sub};
@@ -168,6 +168,8 @@ fn across(at: &I3) -> f64 { at.iter().map(|x| (x.hi()-x.lo()).powi(2)).sum::<f64
 impl<const P: usize> Tiles<P> {
     /// The pieces alone, of a shape that finds its parts itself (`Shape::near`).
     pub(crate) fn alone(pieces: Vec<[[f64;2];P]>) -> Tiles<P> { Tiles {pieces,parts:Vec::new()} }
+    /// Its pieces.
+    pub(crate) fn pieces(&self) -> &[[[f64;2];P]] { &self.pieces }
     pub(crate) fn of(s: &dyn Shape<P>,pieces: Vec<[[f64;2];P]>,size: f64) -> Tiles<P> {
         let mut left: std::collections::VecDeque<(usize,[[f64;2];P])> = pieces.iter().copied().enumerate().collect();
         let mut parts = Vec::new();
@@ -307,6 +309,167 @@ pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64)
     }
     Foot {at:best,d,proved}.noted()
 }
+
+/// How far off a patch a point is read by the one foot there is beside it, where that is proved
+/// (`one_foot`), as a part of the patch's size.
+pub(crate) const BESIDE: f64 = 1e-5;
+
+/// The most pairs of parts `one_foot` reads: those left are left out.
+const PAIRS: usize = 1 << 13;
+
+/// A patch as `one_foot` reads it: its `u` cut at its breaks, whether every shift of `v` carries it
+/// rigidly along itself, whether its `u` runs round onto its own start, and its size.
+pub(crate) struct Whole<'a> { pub of: &'a dyn Shape<2>,pub pieces: &'a [[[f64;2];2]],pub slides: bool,pub closed: bool,pub size: f64 }
+
+/// What `Whole::one_foot` proves: a foot nearer than `r` is the only one, but over the stretches `but`
+/// of `u`.
+#[derive(Clone,Debug)]
+pub(crate) struct Alone { r: f64,but: Vec<[f64;2]> }
+
+impl Alone {
+    /// Whether a foot at `u`, `d` off, is proved the only one.
+    pub(crate) fn holds(&self,u: f64,d: f64) -> bool { d <= self.r && !self.but.iter().any(|b| b[0] <= u && u <= b[1]) }
+}
+
+impl Whole<'_> {
+    /// **How far off the patch a settled foot is the only one**, proved once of the patch: a radius
+    /// `r` such that every two of its places within `2r` of each other lie in one box of parameters
+    /// over which the squared distance from any point within `r` of either is convex. Two feet of a
+    /// point, each within `r` of it, are two such places, and over their box there is one least. The
+    /// pairs of parts are gone down through from the whole patch with itself: a pair is done with
+    /// where its boxes stand `2r` apart, or its hull is such a box (`one_foot`'s `bowl`), and else
+    /// the longer is halved. A patch that slides along itself is told by its first section alone
+    /// against the rest. The widest pairs are read first, and one that will not close before its
+    /// parts are `2r` across or `PAIRS` are read — a fold, two parts that touch — leaves out the
+    /// stretches of `u` it is of: a foot there is sought over the whole patch. None, and every foot so
+    /// sought, where the patch has a crease.
+    pub(crate) fn one_foot(&self) -> Option<Alone> {
+        let r = BESIDE*self.size;
+        if !self.smooth() { return None }
+        let whole = [[0.,1.];2];
+        let mut left = std::collections::VecDeque::from([(if self.slides { [[0.,1.],[0.,0.]] } else { whole },whole)]);
+        let mut read = 0;
+        let mut out: Vec<[f64;2]> = Vec::new();
+        while let Some((a,b)) = left.pop_front() {
+            read += 1;
+            // (left out already, both: nothing more is told by it)
+            let known = |u: [f64;2]| out.iter().any(|o| o[0] <= u[0] && u[1] <= o[1]);
+            if known(a[0]) && known(b[0]) { continue }
+            let (pa,pb) = (self.over(a),self.over(b));
+            if apart(&pa.at,&pb.at) > 2.*r && pa.proved && pb.proved || self.bowl(a,b,r) { continue }
+            if read > PAIRS || across(&pa.at).max(across(&pb.at)) <= 2.*r {
+                for u in [a[0],b[0]] { if !out.iter().any(|o| o[0] <= u[0] && u[1] <= o[1]) { out.push(u) } }
+                continue
+            }
+            // the longer halved; a part with itself, into its halves with themselves and each other
+            let long = |x: [[f64;2];2],p: &Patch<2>| (0..2).map(|k| run(x,p,k)).fold(0.,f64::max);
+            if a == b {
+                let [x,y] = halves(a,&pa)?;
+                left.extend([(x,x),(x,y),(y,y)]);
+            } else if long(a,&pa) > long(b,&pb) { left.extend(halves(a,&pa)?.map(|x| (x,b))) } else { left.extend(halves(b,&pb)?.map(|x| (a,x))) }
+        }
+        out.sort_by(|a,b| a[0].total_cmp(&b[0]));
+        let mut but: Vec<[f64;2]> = Vec::new();
+        for u in out {
+            match but.last_mut() { Some(l) if u[0] <= l[1] => l[1] = l[1].max(u[1]),_ => but.push(u) }
+        }
+        Some(Alone {r,but})
+    }
+    /// Whether its rates run on through every break of `u`, and round its closing.
+    fn smooth(&self) -> bool {
+        let step = 1e-12;
+        let mut at: Vec<[f64;2]> = self.pieces.windows(2).map(|w| [w[0][0][1]-step,w[1][0][0]+step]).collect();
+        if self.closed { at.push([1.,0.]) }
+        at.into_iter().all(|[a,b]| [0.,1.].into_iter().all(|v| {
+            let ((x,[p,_]),(y,[q,_])) = (self.of.at([a,v]),self.of.at([b,v]));
+            distance(x,y) <= 1e-9*self.size && distance(p,q) <= 1e-9*(norm(p)+norm(q))
+        }))
+    }
+    /// What it encloses over a box, piece by piece.
+    fn over(&self,[u,v]: [[f64;2];2]) -> Patch<2> {
+        self.parts(u).into_iter().map(|u| self.of.over([u,v])).reduce(|a,b| Patch {
+            at:hull3(a.at,b.at),d:[hull3(a.d[0],b.d[0]),hull3(a.d[1],b.d[1])],proved:a.proved && b.proved
+        }).unwrap_or(Patch::ANY)
+    }
+    /// `u` cut at the breaks it runs through.
+    fn parts(&self,u: [f64;2]) -> Vec<[f64;2]> {
+        self.pieces.iter().filter(|p| p[0][0] <= u[1] && p[0][1] >= u[0])
+            .map(|p| [u[0].max(p[0][0]),u[1].min(p[0][1])])
+            .filter(|x| x[1] > x[0] || u[0] == u[1]).collect()
+    }
+    /// **Whether the squared distance is a bowl over the box about `a` and `b`** from every point
+    /// within `r` of the patch there: with `M` the products of its two rates at the box's middle, its
+    /// Hessian at least `M/2` and its rates' products at most `2M` all over it. So from a foot `y` of
+    /// slope `g` there is nothing in the box lower than `f(y) − 2 gᵀG⁻¹g`, `G` the rates' products
+    /// at `y` (`settled`). Read along one rate and across it, as `valley`.
+    fn bowl(&self,a: [[f64;2];2],b: [[f64;2];2],r: f64) -> bool {
+        let v = [a[1][0].min(b[1][0]),a[1][1].max(b[1][1])];
+        let u = [a[0][0].min(b[0][0]),a[0][1].max(b[0][1])];
+        // (round a closed section's seam, where that is the shorter way)
+        let between = [a[0][1].min(b[0][1]),a[0][0].max(b[0][0])];
+        let (mut us,mid) = if self.closed && between[1]-between[0] > 0.5 {
+            let mut us = self.parts([0.,between[0]]);
+            us.extend(self.parts([between[1],1.]));
+            (us,0.)
+        } else { (self.parts(u),0.5*(u[0]+u[1])) };
+        us.dedup();
+        let patches: Vec<([[f64;2];2],Patch<2>)> = us.into_iter().map(|u| ([u,v],self.of.over([u,v]))).collect();
+        let Some(all) = patches.iter().map(|p| p.1.at).reduce(hull3) else { return false };
+        let wide = across(&all)+r;
+        // (no box a quarter as wide as the patch is a bowl worth reading for)
+        if !(wide <= 0.5*self.size) || !patches.iter().all(|p| p.1.bounded() && p.1.proved) { return false }
+        let (_,[p,q]) = self.of.at([mid,0.5*(v[0]+v[1])]);
+        let k = dot(p,q)/dot(p,p);
+        if !k.is_finite() { return false }
+        let t = [0,1,2].map(|i| q[i]-k*p[i]);
+        let (pp,tt,k) = (Iv::point(dot(p,p)),Iv::point(dot(t,t)),Iv::point(k));
+        let less = |x: I3,y: I3| -> I3 { std::array::from_fn(|i| x[i]-y[i]*k) };
+        // from a point within `r` of the box's to any of the box's: along its rates, over the box, and
+        // `r` — nearly square to the way they turn, so read against them and not as a ball
+        let ways = patches.iter().map(|p| p.1.d).reduce(|a,b| [hull3(a[0],b[0]),hull3(a[1],b[1])]).unwrap_or(Patch::<2>::ANY.d);
+        let long = [patches.iter().map(|p| p.0[0][1]-p.0[0][0]).sum::<f64>(),v[1]-v[0]];
+        let along = |x: I3| -> Iv {
+            let far = norm([0,1,2].map(|i| x[i].mag()));
+            let m = (long[0]*dot3(ways[0],x).mag()+long[1]*dot3(ways[1],x).mag()+r*far).min(wide*far)*(1.+8.*f64::EPSILON);
+            Iv::new(-m,m)
+        };
+        let positive = |a: Iv,b: Iv,c: Iv| a.lo() > 0. && c.lo() > 0. && a.lo()*c.lo() > b.mag()*b.mag()*(1.+8.*f64::EPSILON);
+        patches.into_iter().all(|(bx,patch)| {
+            let Some(b) = self.of.bent(bx) else { return false };
+            let [p,q] = patch.d;
+            let t = less(q,p);
+            let (pt,ts) = (less(b[0][1],b[0][0]),less(less(b[1][1],b[0][1]),less(b[0][1],b[0][0])));
+            let (gpp,gpt,gtt) = (dot3(p,p),dot3(p,t),dot3(t,t));
+            positive(pp.times(2.)-gpp,gpt,tt.times(2.)-gtt)
+                && positive(gpp+along(b[0][0])-pp.times(0.5),gpt+along(pt),gtt+along(ts)-tt.times(0.5))
+        })
+    }
+    /// **Whether the foot `x`, within `one_foot` of `p`, is the nearest**, to `nearest`'s own slack:
+    /// the slope left there takes off no more (`bowl`).
+    pub(crate) fn settled(&self,p: V,x: [f64;2]) -> bool {
+        let (at,d) = self.of.at(x);
+        let e = sub(at,p);
+        let far = norm(e);
+        let slack = SLACK*self.size;
+        if far <= slack { return true }
+        let g: [f64;2] = std::array::from_fn(|k| {
+            let g = dot(e,d[k]);
+            let held = !(k == 0 && self.closed) && (x[k] <= 0. && g >= 0. || x[k] >= 1. && g <= 0.);
+            if held { 0. } else { g }
+        });
+        let gram: [[f64;2];2] = std::array::from_fn(|i| std::array::from_fn(|j| dot(d[i],d[j])));
+        step(gram,g,[true;2]).is_some_and(|s| -2.*(s[0]*g[0]+s[1]*g[1]) <= (far-0.5*slack)*slack)
+    }
+}
+
+/// How far a box's point runs along its parameter `k`, at the most.
+fn run<const P: usize>(bx: [[f64;2];P],patch: &Patch<P>,k: usize) -> f64 {
+    let m = patch.d[k].iter().fold(0f64,|m,x| m.max(x.mag()));
+    (bx[k][1]-bx[k][0])*m.min(1e300)
+}
+
+/// How near two boxes stand.
+fn apart(a: &I3,b: &I3) -> f64 { gap(&sub3(*a,*b),[0.;3]) }
 
 /// `over` cut at each of `breaks` strictly inside it.
 pub(crate) fn cut(over: [f64;2],breaks: Vec<f64>) -> Vec<[f64;2]> {

@@ -91,3 +91,32 @@ fn a_swept_sections_foot_is_its_nearest_point() {
         }
     }
 }
+
+/// **A point between two parts of a patch a thousandth to a millionth of its size apart is read on the
+/// nearer**, from a hint on the other: a section doubled back beside itself, carried straight and
+/// screwed. A settled foot near its point taken for the nearest, unproved, gives the other arm.
+#[test]
+fn a_point_between_two_near_arms_is_read_on_the_nearer() {
+    for gap in [1e-3,1e-4,1e-5,2e-6] {
+        // out along `y = 0`, round a bend, and back along `y = gap`
+        let n = 24;
+        let t: Vec<f64> = (0..=n).map(|i| i as f64/n as f64).collect();
+        let pts: Vec<V> = t.iter().map(|&t| {
+            let a = std::f64::consts::PI*t;
+            [2.+a.sin(),0.5*gap*(1.-a.cos()),0.]
+        }).collect();
+        let c = Curve::BSpline(Arc::new(interpolate(&pts,&t,3).expect("a spline")));
+        for carry in [Carry::Line {delta:[0.,0.,1.]},Carry::Screw {center:[0.;3],axis:[0.,0.,1.],angle:0.7,advance:1.}] {
+            let b = Blend::of(c.clone(),[0.,1.],c.clone(),[0.,1.],carry,false);
+            let s = Surface::Defined(Frame::about([0.;3],[0.,0.,1.]),DefinedSurface::new(b.clone()));
+            for (u,other) in [(0.2,0.8),(0.8,0.2),(0.3,0.7),(0.1,0.9)] {
+                let (x,y) = (b.d1([u,0.4]).0,b.d1([other,0.4]).0);
+                // a quarter of the way to the other arm
+                let p: V = std::array::from_fn(|k| x[k]+0.25*(y[k]-x[k]));
+                let foot = s.inverse_near(p,[other,0.4]);
+                assert!((foot[0] < 0.5) == (u < 0.5),"{gap}: a point by {u} read at {foot:?}");
+                assert!(distance(b.d1(foot).0,p) <= distance(x,p)+1e-10,"{gap}: {foot:?}");
+            }
+        }
+    }
+}

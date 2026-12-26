@@ -10,7 +10,7 @@ use crate::enclose::{Enclosed,Patch};
 use crate::geom::*;
 use crate::geom::{hull,newton,screwed_over};
 use crate::enclose::Carried;
-use crate::nearest::{cut,gap,nearest,Shape,Tiles};
+use crate::nearest::{cut,gap,nearest,Whole,BESIDE,Shape,Tiles};
 
 /// A swept section's face between one of its edges and that edge's image in the section it is
 /// carried to (`build::ruled`): `S(u, v) = carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))`, each
@@ -35,6 +35,8 @@ pub(crate) struct BlendKept {
     /// (`Blend::inverse`).
     cells: crate::util::kept::Kept<(crate::enclose::I3,Vec<crate::enclose::Cell>)>,
     tiles: crate::util::kept::Kept<Tiles<2>>,
+    /// How far off it a settled foot is proved the only one (`nearest::Whole::one_foot`).
+    beside: crate::util::kept::Kept<Option<crate::nearest::Alone>>,
     /// The number a thread's last feet on it are kept by (`util::warm`).
     own: crate::util::warm::Own,
 }
@@ -348,11 +350,22 @@ impl Blend {
         let d = crate::util::space::distance(self.d1(uv).0,p);
         // (a build past its budget searches no further, as `inverse_from`)
         if !d.is_finite() || crate::util::meter::stopped() { return uv }
+        let size = self.reach_kept();
+        // (a point of the patch, to the slack its search ends at)
+        if d <= 1e-10*size { return uv }
         // (a ball's pipe is read off its spine, exactly, and a point of the spine is as near a whole
         // circle, which a search halves all along)
         if self.pipe_uv(p).is_some() { return uv }
-        let size = self.reach_kept();
         let tiles = self.kept.tiles.get(|| Tiles::alone(cut([0.,1.],SurfaceDefinition::breaks(self,0,[0.,1.])).into_iter().map(|u| [u,[0.,1.]]).collect()));
+        // beside the patch, where a settled foot is proved the only one
+        if d <= BESIDE*size {
+            let whole = Whole {of:self,pieces:tiles.pieces(),slides:self.a == self.b && self.ta == self.tb,closed:self.closed,size};
+            if let Some(alone) = self.kept.beside.get(|| whole.one_foot()) {
+                if alone.holds(uv[0],d) && whole.settled(p,uv) { return uv }
+                let (to,far) = crate::nearest::newton(self,p,uv,[[0.,1.];2]);
+                if alone.holds(to[0],far) && whole.settled(p,to) { return to }
+            }
+        }
         nearest(self,p,(uv,d),tiles,size).at
     }
     /// `reach`, read once.

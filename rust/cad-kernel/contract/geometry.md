@@ -103,6 +103,7 @@ answers from its hint alone.
 ## A swept section's foot is the nearest there is, to a ten-billionth of its size
 
 **Gate:** `blend_feet::a_swept_sections_foot_is_its_nearest_point`,
+`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`,
 `swept_closed::a_balls_pipe_is_inverted_off_its_spine`.
 
 **A swept section's foot is the nearest there is** (`blend::Blend::inverse`, #699). Its searches settle
@@ -121,11 +122,18 @@ ball's pipe is read off its spine instead, exactly.
 * **A stretch that begins on a break is held to its side of it** (`Blend::stretches`): rounded outward
   past a knot it encloses both sides' rates however short it is.
 
-**Two readings keep the foot the searches settle on.** The side of a patch is of the patch carried on
-past its edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`). And
-`inverse_near`, asked by the hundred thousand for points of an edge traced on the patch, takes it
-within a thousandth of the patch's size (`JUST_OFF`): an eighth of the least distance a point has been
-seen at with that foot not the nearest. The whole patch is searched for a point farther off.
+**Beside a patch the settled foot is proved the only one, once of the patch** (`nearest::Whole::one_foot`):
+within `r`, a hundred-thousandth of its size, any two places `2r` apart lie in one box of parameters over
+which the squared distance is a bowl, from every point within `r`. So a point's foot nearer than `r`, its
+slope settled, is its nearest, and the points of an edge traced on the patch, asked by the hundred
+thousand (`Surface::inverse_near`), cost no search. A patch of one section carried along itself is proved
+of that section against the rest, the carry a rigid motion. Where it folds, or two parts of it stand nearer
+than that, the stretches of `u` they lie on are left out, and a foot there is searched for over the whole
+patch (`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`). No distance seen to be safe
+stands in for the proof.
+
+**The side of a patch keeps the foot the searches settle on**: it is of the patch carried on past its
+edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`).
 
 ## A clamped cubic with four poles is evaluated in its Bernstein basis
 
