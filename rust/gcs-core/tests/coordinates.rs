@@ -292,6 +292,29 @@ fn vtwin_parts_follow_a_complete_crank_turn() {
 }
 
 // Edit the design or hardware module as the file pane does; callers keep passing the same group.
+/// **The plenum's ends stand on their ports' own lines**: `ci0` and `co0` out along bank L's
+/// intake port from the crank axis, `ci1` and `co1` along bank R's, at the channel's two radii, as
+/// they did while its formals were called `left` and `right` and `along:` read the view's words.
+#[test]
+fn vtwin_plenum_ends_stand_along_their_ports() {
+    let e = build(gcs_core::examples::source("vtwin_plate").unwrap());
+    let sk = crate::common::solved(&e);
+    let at = |n: &str| sk.world_point(crate::common::ent(&e, n).i());
+    let o = [0.0; 3];
+    // the ports' radius, 30 to the pivot and 27 on at 16°, less half a port and the wall
+    let c = 16f64.to_radians().cos();
+    let ports = (30f64.powi(2) + 27f64.powi(2) + 2.0 * 30.0 * 27.0 * c).sqrt();
+    let outer = ports - 3.5 / 2.0 - 4.0;
+    for (end, port, r) in [("ci0", "l", outer - 4.0), ("co0", "l", outer),
+                           ("ci1", "r", outer - 4.0), ("co1", "r", outer)] {
+        let (p, q) = (at(&format!("plate.air.{end}")), at(&format!("plate.{port}.ip.p")));
+        let (a, b) = (gcs_core::space::sub(p, o), gcs_core::space::sub(q, o));
+        let (la, lb) = (gcs_core::space::norm(a), gcs_core::space::norm(b));
+        assert!((la - r).abs() < 1e-9, "{end}: {la}");
+        assert!((0..3).all(|k| (a[k] / la - b[k] / lb).abs() < 1e-9), "{end}: {a:?} {b:?}");
+    }
+}
+
 fn vtwin_variant(src: &str, edits: &[(&str, &str, &str)]) -> program::Elaborated {
     // parsed and linked here, not by `common::parse`, which links the library unedited
     let (mut p, errors) = syntax::parse(src);
