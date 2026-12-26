@@ -1370,3 +1370,21 @@ R := point hint((0, 48, 0))
 //// as in rust/examples/shaft_drive/drive.sv
 //// pinion_flank regular(>= 0.3, by: gear_tooth.crown) pinion_blank.material
 //// in the Formate pair
+//// over t { s distance(>= 25mm) a }    // the slider never nearer than 25mm, all the way round
+unit mm
+use std
+//// here
+//// …
+in std.front {
+a := fix((0, 0)) point
+e := fix((60, 0)) point
+b := point hint((10, 0))
+s := point hint((40, 0))
+rail := line(a, e)
+crank := line(a, b)
+rod := line(b, s)
+length(r) crank
+length(l) rod
+s coincident rail
+rail angle(t) crank
+}
