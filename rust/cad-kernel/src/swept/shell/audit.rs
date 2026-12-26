@@ -51,6 +51,25 @@ impl Outline {
     fn holds(&self, ab: [f64; 2]) -> bool {
         self.rings.iter().filter(|r| within(ab, r)).count() % 2 == 1
     }
+
+    /// Whether a point lies between a trim and the chord of two stations of
+    /// it, so that the ring does not tell its side.
+    fn by_a_trim(&self, p: V) -> bool {
+        self.flat.iter().any(|r| {
+            let n = r.len();
+            let at = |i: usize| r[i % n].world;
+            let way = |i: usize| normalised(sub(at(i + 1), at(i)));
+            (0..n).any(|i| {
+                let along = sub(at(i + 1), at(i));
+                let f = (dot(sub(p, at(i)), along) / dot(along, along).max(1e-300)).clamp(0., 1.);
+                let off = distance(add(at(i), scale(along, f)), p);
+                // An arc is off its chord by an eighth of its turn. At a
+                // corner the turn is none of the arc's.
+                let turn = [i + n - 1, i + 1].iter().filter_map(|&k| Some(norm(sub(way(k)?, way(i)?)))).fold(0., f64::max);
+                off < norm(along) * (0.25 * turn).min(0.05)
+            })
+        })
+    }
 }
 
 /// Where a leaf is covered by more than `deep`, each with a place beside it
@@ -77,7 +96,7 @@ pub fn covered(m: &Material, arcs: &Arcs, leaf: &Leaf, source: &Located, deep: f
         let p = leaf.point(ab);
         let near = flat.iter().flatten().min_by(|a, b| distance(a.world, p).total_cmp(&distance(b.world, p)))?;
         let found = depth.cover(source, m.src.path, [0., 1.], p, deep, near.args[2].clamp(0., 1.));
-        Some((p, matches!(found, Ok(Some(_)))))
+        Some((p, matches!(found, Ok(Some(_))) && !outline.by_a_trim(p)))
     };
     let mut seen = vec![None; n[0] * n[1]];
     for i in 0..n[0] {
