@@ -4,13 +4,41 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
-**[0.372] A line handed over is itself, whatever it is called.** A line or an axis the drawing names
+**[0.373] A line handed over is itself, whatever it is called.** A line or an axis the drawing names
 `right`, `left`, `up`, `down`, `u`, `v` or `n`, given to a component, a set or a relation word that
 measures along it (`along: l`, `level(l)`, l its formal), was read there as the direction word: a
 distance along a leaning line `up` was held upright, and the drawing reported solved, and
 `std.sets.HalfSpace(p, up, d: 0mm)` was refused (E062). It is the line. A component's own line or
 axis so named may also be slid along, `x at(along: up) d`, where it was E040. No spelling changes;
 a drawing that handed over a line so named may move, to where it says.
+
+**[0.371] A loft's side is read along any path in one plane, and over a chain** (#1576). A point
+goes on the side of a face family, and a plane touches it, in three cases that were refused:
+
+- along a weighted spline, where a plane was E061;
+- where the section's frame is carried along its path by a rate, `std.stations.On` and `Minimal`
+  round a bend, where both were E040. The path lies in one plane and `up` is square to it: the
+  frame then keeps level, and is known at each station;
+- on a family run over a named chain, `boundary(pipe.bc.side)`, where every face was E040. A point
+  is on the link it starts nearest, and a plane on its point's. `start` and `end` are the chain's
+  two ends.
+
+Along a path that twists out of one plane, or with an `up` that leans in it, how far the frame has
+turned is integrated from where the family stands, and the side stays refused (E040), saying so.
+
+**A side is the one it is named.** The station drawn for a point on a side could settle facing the
+other way, and the point was then on the side across the section, `da` for `bc`, with no word said.
+It now faces as the family's own does. It starts at the place on the path nearest the point, so the
+point moves out to the side and no longer along it.
+
+**[0.367] A swept claim over a measurement finds its worst place, and a window passes the start of a
+turn** (#74). `claim over t { distance(toe, ground) <= 2mm }` was read at 37 places and said the worst
+of those; a hump between two of them was missed, and the claim said to hold. It is now read at those
+and wherever the drawing was followed to, and then closed in on about each low point: `refuted at t =
+90 deg, read at 206 places and refined`. That is still a reading and no proof. A claim about solids is
+judged at 37 poses as before. And where the parameter runs one whole turn a claim's window may pass
+its start, `claim over t in (290deg, 410deg)` or `(-70deg, 50deg)`, which was E103; a drawing that
+does not come round (a wheel geared two to one) has no answer past the end, and says so.
 
 **[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
 of a set is a cone, or a distance from one (`q not in { r | r distance(<= 2mm) { s | s not in cone } }`).
@@ -38,15 +66,33 @@ said:
   was, so what was held to the trace further along solved to the wrong place.
 - A point pinned at the parameter itself, `m coincident(t == t) g`, was read as standing still.
 
-**A drawing with no solution is no longer solved by running off.** Tried again after it failed, a
-solve could run a point out until what it missed by was small beside how far out it was: 1.5 mm at
-1.65 km, and *solved*. How far it may run is now measured from where that try began.
+**A drawing with no solution is no longer solved by running off.** A solve could run a point out
+until what it missed by was small beside how far out it was: 1.5 mm at 1.65 km, and *solved*. One that
+ends far wider than it began is now judged over the size it began at.
 
 **[0.362] Features level with one another certified.** A claim between solids is certified also where
 two features of one run on into one another: a rib level with the plate it is united to, an arm as
 wide as the boss it leaves, a block standing out over another's edge. A turned face that reaches its
 axis is proved square to what stands on it. An axis is proved where it stands also where it meets
 another line (`a distance(0mm) b`) or runs between points of a frame. No verdict changes (#61).
+
+**[0.361] A line touches a circle on either side, unless one is said.** `l tangent k` is
+`|gap| = r`, as a distance from a line is a magnitude: both sides are solutions, and the circle
+stays on the one it starts on. It meant `side: left`, unsaid and unwarned. **A drawing that relied
+on that**: with the circle started on the left of `l`, nothing changes. Started on the right, it was
+drawn across to the left, or came to a negative radius where its centre could not cross; it is now
+solved on the right, where it was drawn. To have the left whatever the start, write
+`l tangent(side: left) k`, which means what it did. In space the side was read off the drawing once
+and kept; it is the start's there too.
+
+**[0.360] A radius the drawing finds is never negative.** A circle through a point, or two that
+touch, hold as well at a radius of −r, and a solve could end there and say *solved*: with `k` through
+a fixed point and `k tangent j`, 13 of 60 starting radii did, and in 12 one circle stood inside the
+other where they were to touch from outside. A radius that comes out negative now has its sign
+turned; where the drawing holds so, that is all that changes, and else it is solved on from there.
+**A drawing met only by a negative radius no longer solves**: `l tangent(side: left) k` with `k`
+about a fixed point on the right of `l` gave a radius of −9mm, and is a conflict that names the
+tangency, "the solve meets it only with a radius of -9mm, and no radius is negative".
 
 **[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
 its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
@@ -102,6 +148,15 @@ built exactly. Two links that meet at an angle are refused by name, with the pla
 chain given to `Along` was four errors from inside the library. **A line given to `Along` is run
 along**: a solid swept under such a frame stood still, and a face drawn in it was refused, the line
 taken for a turn's axis (#880).
+
+**[0.350] A bound at every point of a curve, or at some** (#74, part). `every q in path: q
+distance(<= 4mm) g` keeps the whole of a drawn curve, or of a trace, within 4 mm of `g`, and `some q
+in path: …` one point of it: `q` stands for the curve's points and is no unknown, and the bound is any
+that takes a point. It is a bound, so it adds no equation and takes no freedom, and it drives: a
+drawing that breaks it is moved, along the freedom its equations leave, to the nearest one found
+that keeps it, and the solve fails where none is found. A curve is read at 240 places and closed on
+between them, and the report says so. Through 0.349 `every` outside a claim was E001, and `some`
+outside a set. `minimizes` over a path is not in this.
 
 **[0.349] A claim about solids certified.** `solventc` says of a claim between two solids how much
 nearer than was measured they may come, proved: `claim pin clear(2mm) rod — holds, certified to

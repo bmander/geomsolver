@@ -959,7 +959,7 @@ document's names (`Scope::edges`), so the `n` they are stated along is the word;
 gives a relation word (`dir: right`) is the use's, whatever the word's body calls `right`; a line
 or an axis called `up`, handed to a body, is that line in its `along: l` and `level(l)`: whether a
 direction is the word or a thing is settled once, by what the body says and before its names are
-the document's (`resolve::directed`, [0.372]); and a
+the document's (`resolve::directed`, [0.373]); and a
 unit after a number's digits is no name to put a text for (`values::SUBSTITUTED`), so a number
 called `deg` leaves `360deg` alone. **A question asked of a bare name is asked in the flattener,
 where the scope is**: after it, the document's names are the only bare ones. The gate is

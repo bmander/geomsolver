@@ -738,6 +738,14 @@ pub fn eval_flat(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch) -
     eval_at(flat, outer, anchor, None, false, 1, s)
 }
 
+/// `eval_flat` on the assembly the curve is drawn in: from where the last evaluation of the same curve
+/// on `s` left off, if that carries the branch there (`eval_at`), else marched from the home and
+/// never solved from the seeds at the place, which `sweep` does not do either.  For one curve read
+/// at many places, each beside the last.
+pub fn eval_beside(flat: &[f64], outer: &[f64], anchor: Anchor, s: &mut Scratch) -> Val {
+    eval_at(flat, outer, anchor, Some((0, 0)), true, 1, s)
+}
+
 /// `eval_flat`, with the orders in `u` worked out to `need` (`Val::orders`).
 pub fn eval_flat_to(flat: &[f64], outer: &[f64], anchor: Anchor, need: u8, s: &mut Scratch) -> Val {
     eval_at(flat, outer, anchor, None, false, need, s)
