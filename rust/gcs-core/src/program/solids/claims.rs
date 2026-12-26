@@ -300,6 +300,27 @@ fn on_face(sk: &mut Sketch, res: &Resolver, st: &Stmt, r: &crate::ir::Relation,
     true
 }
 
+/// **The stretch a limit holds along** (#74): a declared parameter's, and its ends as numbers.
+pub(in crate::program) fn stretch(
+    cx: &mut crate::program::elaborate::Elab<'_>,
+    over: &crate::syntax::Stretch,
+    st: &Stmt,
+) -> Option<crate::constraints::Stretch> {
+    let name = crate::syntax::ref_text(&over.formal);
+    if !cx.sk.parameters.contains_key(&name) {
+        cx.diags.push(Diag::within(Code::E040, over.formal.span, st.id, format!(
+            "limits hold over a parameter the drawing declares, `param {name}: Angle over (a, \
+             b)`, and `{name}` is none")));
+        return None;
+    }
+    let c = crate::ir::ClaimOver {
+        formal: over.formal.clone(), seen_from: None, from: over.from.clone(),
+        to: over.to.clone(), body: Vec::new(), measured: Vec::new(), span: over.span,
+    };
+    let s = sweep_of_claim(&mut cx.sk, &cx.res, &c, st, &mut cx.diags)?;
+    Some(crate::constraints::Stretch { name, from: s.from(), to: s.to() })
+}
+
 /// The interval a swept claim runs over: a free variable of the drawing, a declared parameter or
 /// a frame's roll, and where it goes.
 fn sweep_of_claim(

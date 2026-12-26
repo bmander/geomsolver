@@ -38,6 +38,10 @@ pub const COLLAPSED: i32 = 6;
 /// does not (§9.6, #157).
 pub const ORIENTATION_BROKEN: i32 = 7;
 
+/// A `SolveResult::status` of its own: every row holds, and a limit along a parameter does not, or
+/// has no answer (§9.6, #74).
+pub const LIMIT_BROKEN: i32 = 8;
+
 /// How short, over the drawing's extent, a line a row reads by its direction may be and still be
 /// a line (`collapsed`): the solve's own relative tolerance, as a bound's.
 const COLLAPSE_TOL: f64 = 1e-6;
@@ -382,6 +386,7 @@ impl System {
     /// plan solver's fallback and a front end that compiled a system for itself alike.
     pub fn solve(&mut self, sk: &mut Sketch, opts: SolveOpts) -> SolveResult {
         let res = self.solve_steered(sk, opts);
+        let res = self.limited(sk, opts, res);
         // a filled body's last row read is let go: its mesh, its factors, its stiffness
         if opts.document() {
             crate::interior::forget();
@@ -390,6 +395,25 @@ impl System {
         // reads but the gauge's own, which still holds (`Sketch::retake_round_gauges`)
         if sk.retake_round_gauges() {
             self.resync(sk);
+        }
+        res
+    }
+
+    /// **The drawing's limits along a parameter met** (#74, `limits::drive`), its free numbers moved
+    /// to: a document solve's last step, none of a station's of the march that reads them.
+    fn limited(&mut self, sk: &mut Sketch, opts: SolveOpts, mut res: SolveResult) -> SolveResult {
+        if !(opts.document() && res.success && crate::limits::any(sk) && crate::follow::limited()) {
+            return res;
+        }
+        let (moved, holds) = crate::limits::drive(sk);
+        if moved {
+            *self = System::new(sk);
+            res = crate::follow::unlimited(|| self.solve_steered(sk, opts));
+        }
+        if res.success && !holds {
+            res.success = false;
+            res.status = LIMIT_BROKEN;
+            res.message = newton::status_message(LIMIT_BROKEN).to_string();
         }
         res
     }

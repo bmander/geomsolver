@@ -410,6 +410,34 @@ where a rule came from.
     the march holding it at every station; the point, tangent and curvature contacts' Jacobians
     against differences of their residuals; printing; the refusals.  The drag that stepped
     Jansen's leg went with its free crank (#398 L).
+- **Limits along a parameter drive** (#74, [0.369]): `over t { m distance(>= 3mm) g }`.
+  - **Written**: `syntax::ClaimOver` with `claimed` false (`P::opens_over`), walked away by the
+    flattener (`Walk::walk_limits`): each statement of the body is walked where the block stands,
+    and what it makes carries the stretch (`Relation::over`).  All it makes MUST be bounds
+    (`Written::states_bound`), and something must be made, or it is E040: nothing in the body is
+    dropped.  `solids::stretch` reads the ends as a swept claim's are.
+  - **Held**: `Constraint::over` beside `bound`.  It compiles no row, as a bound, and **is no root
+    choice**: `bound_reading` is none of one, so nothing steers it and `bounds_hold` leaves it
+    out.  No reader of `t` (`follow::readers`), whatever its number reads.
+  - **What moves is a free value** (`limits::free_numbers`), a declared unknown with a freedom left:
+    the rule of #398 A, that a free value does not run with `t`.  One the drawing works out is a
+    measurement and runs.  A march over a parameter a limit runs over holds every one of them
+    (`Followed::outer`), so the timeline, a trace and a claim over it are had with freedoms left.
+    `follow::settle` lets them go before the texts are worked out: a fixed unknown is a retired one
+    to `expr::free_param`, which starts it at its hint again.
+  - **Met by exchange** (`limits::drive`): the least places of each limit along the march
+    (`limits::read`), the slope there with the instant held (`slopes`, the envelope theorem), the
+    least move for all of them to first order from where the numbers started (`nearest`, the dual by
+    Lawson and Hanson), the drawing solved with that many of its numbers held, and the places
+    looked for afresh.  A step is kept where the least squares and the shortfall, at more than its
+    worth, come to less (an exact penalty).
+  - **Where**: the last step of a document's solve (`System::limited`), so every caller has it, and
+    none of a solve inside it (`follow::unlimited`).  Not met is `LIMIT_BROKEN`.  A drawing with no
+    limit, or whose limits hold, solves to the same bits.
+  - **Said** by `report::limits_text`, off `Diagnosis::limits`: read at the solved pose, not kept
+    from the drive.
+  - **Gate**: `tests/limits.rs`, against closed forms: the least move, a hump come up past the one
+    brought down, one out of reach, two against each other, nothing free, several starts, a stretch.
 - **General drives** (#391 S5, [0.143]): a joint's value that reads a declared parameter
   *drives* the frame by it — the value is a law, any expression of the parameter, and the frame
   stands at its joint moved by `law(θ)` at the roll `θ` (a screw risen `advance · law(θ) / 360°`).

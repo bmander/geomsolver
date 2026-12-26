@@ -1217,6 +1217,13 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             report_set(&sk, &e.map, "claim refuted", &d.claims_violated);
             report_set(&sk, &e.map, "claim independent", &d.claims_consuming);
             report_set(&sk, &e.map, "bound broken", &d.bounds_violated);
+            // each limit along a parameter, and where it is only just met (#74)
+            let said = |id: u32| sk.constraint(id).map_or(String::new(), |c| {
+                io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r))
+            });
+            for line in gcs_core::report::limits_text(&sk, d, &said) {
+                println!("  {line}");
+            }
             // each orientation the document states that the solution breaks (#157)
             for k in &d.orientations_violated {
                 let name = |r| e.map.said(r);

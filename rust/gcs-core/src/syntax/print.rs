@@ -1085,6 +1085,15 @@ fn write_relation(out: &mut String, r: &Relation) {
         out.push_str(" }");
         return;
     }
+    // a limit along a parameter is written in the block that makes it one (#74): bare, it is a
+    // bound, which chooses a root and moves nothing
+    if let Some(s) = &r.over {
+        out.push_str(&format!("over {} in ({}, {}) {{ ", super::ref_text(&s.formal), dim(&s.from),
+                              dim(&s.to)));
+        write_relation(out, &Relation { over: None, ..r.clone() });
+        out.push_str(" }");
+        return;
+    }
     // in its block (#460) a claim's relation is the block's, and says no `claim` of its own
     if r.claim && r.witness.is_none() {
         out.push_str("claim ");

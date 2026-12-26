@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.369] Limits along a parameter move the drawing's numbers** (#74). `over t { m distance(>= 3mm,
+along: std.z) guard }` requires the bound at every instant of `param t: Angle over (…)`, and the
+numbers the document leaves free (`param h: Length hint(40mm)`) move, the least that does it, until
+it holds. The report says where along `t` it is only just met; one that cannot be met fails the
+solve and names the worst place, how far short it is, and what stands against it. It adds no
+equation, so the freedoms it leaves are counted as before. A bound outside such a block still only
+chooses a root, and `claim over t { … }` still only judges.
+
 **[0.367] A swept claim over a measurement finds its worst place, and a window passes the start of a
 turn** (#74). `claim over t { distance(toe, ground) <= 2mm }` was read at 37 places and said the worst
 of those; a hump between two of them was missed, and the claim said to hold. It is now read at those

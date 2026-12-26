@@ -67,6 +67,7 @@ pub fn status_message(status: i32) -> &'static str {
         5 => "a bound does not hold",
         6 => "a line a relation reads only by its direction has no length",
         7 => "a stated orientation does not hold",
+        8 => "a limit along a parameter does not hold",
         -1 => "failed",
         _ => "unknown",
     }

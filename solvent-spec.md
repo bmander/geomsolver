@@ -1,6 +1,6 @@
 # Solvent: A Declarative Language for Constrained Geometry
 
-**Specification, Draft 0.367 — December 2026**
+**Specification, Draft 0.369 — December 2026**
 
 What changed in each draft, newest first, is the
 [language changelog](docs/solvent-changelog.md); a **[0.n]** mark in the text below points at
@@ -3297,6 +3297,12 @@ p not in P                       // in front of it
 - **Meaning:** outside a set body, a bound **chooses the root**. It adds no row and no freedom, and is drawn as no callout. It does the work a seed did when the seed only picked a side, so it is read on the seeds first: a point whose seed breaks a bound is carried across its edge, to the mirror of its reading, as if it had been seeded there, and everything seeded from it or placed through it follows. The solver then checks it on the solution. Where it still does not hold, the solver looks for the root where it does, from the seeds and from the solution, and fails the solve where none is found (`a bound does not hold`). **[0.78]** A solver that constructs the drawing a block at a time (§15) holds each block to the bounds it decides — every quantity they read is the block's or placed before it — and looks for a block's root there, so the words choose the roots of a drawing with no seed at all. The diagnosis tells which bounds are violated, and which hold with the solution on their edge (*active*).
 - **A region's land** **[0.76]**. A region draws no tip line for `length(>= d) tip` to stand on: its rounds and faces are worked out, not solved. A tooth whose flanks are drawn through the ends of its tip — a face mill's blade, given by its point width — says its land on those ends, `eb distance(>= d, along: left) ea` in the tooth's section: on the seeds and on the solution it is the same root choice as the drawn section's, so a start on the root where the flanks cross above the tip (the tooth an edge, its tip no face) is carried to the tooth with its land.
 - **Inside a set body** a bound makes the set a region, and `inside`/`outside` put a point in one (§6.21) **[0.61]**. `solid(R)` is a region's solid (§6.9) **[0.62]**. `distance(<= d, side: outside|inside)` grows a side by `d` (§6.21) **[0.64]**, its one spelling **[0.86]**.
+- **[0.369] All along a parameter** a bound is a **limit**, and moves the drawing's numbers. `over t { m distance(>= 3mm, along: std.z) guard }`, over a declared parameter (`param t: Angle over (a, b)`, §6.3) or an increasing stretch of it, `over t in (a, b) { … }`, requires each bound of its body at every instant of the stretch. It is `claim over t { … }` (§9.8) without the `claim`: that judges what the drawing comes to, and this changes it.
+  - **What moves:** the drawing's free numbers, `param h: Length` with no value. Each is one number however the parameter runs, and everything else follows the parameter, a number the drawing works out (`a distance(h) b` between two points otherwise placed) among it. A drawing left with a freedom that is no such number, or that does not move with its free numbers held, is not followed, and the limit has no answer. A limit that holds MUST move nothing. Otherwise the numbers move, the relations of the drawing holding, to the nearest to where they stood that meet every limit, near by least squares over how far a unit of each moves the drawing.
+  - **It states no row:** the freedoms left are the drawing's still, and are counted. Where fewer places are met than there are freedoms the answer rests on the hints, and an implementation MUST say so.
+  - **Reported:** where each is only just met, by the parameter's value; where it is met with room, the least it comes to. One that is not met fails the solve (`a limit along a parameter does not hold`), and an implementation MUST say the worst place and how far short it is, and which it is: that no number is free to move, or which other limits stand at their edges or past them with it. The numbers are then left where the limits are least short, as far as was found.
+  - **It is read, not proved:** at the instants the drawing is followed to, and closed in on between them about each low place, as a swept claim is (§9.8); a place that comes up past another as the numbers move is met too. The nearest found is a local one.
+  - **What it holds** is a bound, as above, or a relation word that comes to one. An equation, a claim, a measurement and a declaration in the body are **E040**, and so is a parameter the drawing does not declare. A bound outside such a block still only chooses.
 - `inside` between two solids remains the claim of §9.8; which one a statement is follows from its operands. **[0.206]** It is written `claim every q in a: q in b`, what holds of every point of `a`; `claim a inside b` is refused naming that.
 
 ### 9.7 Claims **[0.5]**
@@ -4414,7 +4420,7 @@ type           = num_type | "Side"                                   (* §4.1 [0
                | IDENT { "." IDENT } ;  (* an interface, a group of its shape: §8.1 [0.84] *)
 
 statement      = definition | input | relation | gauge | branch | block | in_block
-               | unit_decl | body_rel | claim_over | claim_faces | energy | measured | equation | hint ;
+               | unit_decl | body_rel | claim_over | limits | claim_faces | energy | measured | equation | hint ;
 measured       = expr ( "<=" | ">=" ) expr ;   (* in a set's body, §6.21 [0.69]: each side a sum of
                                                   numbers and measurements, each times a number *)
 equation       = [ "claim" ] expr ( "==" | "<=" | ">=" ) expr ;  (* §9.12 [0.222]: an `integral`
@@ -4526,6 +4532,7 @@ solid_claim    = [ "claim" ] ref ( "clear" "(" expr ")" | "fits" "(" expr ")" | 
 claim_faces    = "claim" "every" IDENT "in" name "." "faces" ":" truth ;    (* §9.7 [0.320] *)
 claim_over     = "claim" "over" ref [ "seen_from" ref ] "in" "(" expr "," expr ")"
                  "{" { solid_claim } "}" ;                                  (* seen_from [0.135] *)
+limits         = "over" ref [ "in" "(" expr "," expr ")" ] "{" { relation } "}" ;  (* §9.6 [0.369] *)
 
 (* [0.20]: solid views, sections, and annotation requests belong to .svd. *)
 

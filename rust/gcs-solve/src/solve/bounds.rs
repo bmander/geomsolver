@@ -34,13 +34,13 @@ pub struct BoundReading {
 }
 
 /// How bound `c` reads on the drawing, `tol` the solve's own (`bound_tol`); `None` for a
-/// constraint that is no bound.
+/// constraint that is no bound, and for a limit along a parameter (`limits`).
 pub fn bound_reading(
     sk: &Sketch,
     c: &crate::constraints::Constraint,
     tol: f64,
 ) -> Option<BoundReading> {
-    let b = c.bound?;
+    let b = c.bound.filter(|_| c.over.is_none())?;
     let m = c.reading(sk)?;
     let lo = c.args[c.kind.dimension_slot()?].num();
     // `tol` is a length, the solve's relative tolerance over the drawing's extent; an angle is
