@@ -534,3 +534,30 @@ fn a_drum_turned_about_the_way_it_moves_is_swept() {
 fn a_bored_block_turned_about_the_way_it_moves_is_swept() {
     holds(20047);
 }
+
+/// Two circles go round the cone and two round the cylinder its rim sweeps, and
+/// both of a pair were turned the same way.
+#[test]
+fn a_cone_turned_about_the_way_it_moves_is_swept() {
+    holds(20043);
+}
+
+/// The shaft slides in its cylinder, which the underside of the head ends at.
+#[test]
+fn a_hammer_turned_about_the_way_it_moves_is_swept() {
+    holds(20049);
+}
+
+/// The cone is so steep that neighbouring lines meet it nine millimetres apart,
+/// and its upper rim was not found.
+#[test]
+fn a_rim_no_two_lines_come_to_both_sides_of_is_found() {
+    holds(20223);
+}
+
+/// The one edge of a flat face is a closed spline, and a point that crossed it
+/// beside its seam was not counted.
+#[test]
+fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
+    holds(30064);
+}

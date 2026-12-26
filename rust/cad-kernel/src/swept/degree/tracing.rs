@@ -537,6 +537,9 @@ fn discover(
     for [a, b] in &seeds {
         say!("beside {:?} {:?}", [a, b].map(|h| (h.generator, h.args[2])), a.point);
     }
+    let rims = env.closed_rims();
+    let on = |s: &[Hit; 2]| region.is_none_or(|r| r.contains(s[0].point, *s));
+    seeds.extend(rims.into_iter().filter(on));
     // Lines a unit apart over all the tool can reach.
     let (low, high) = env.reach();
     let lo = low.map(|x| x.floor() - 1.);

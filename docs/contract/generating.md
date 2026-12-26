@@ -6345,8 +6345,12 @@ A loose trim every station of which lies on one that is sewn is a second copy of
 `swept_shell::a_cone_turned_and_moved_in_a_plane_is_swept`,
 `swept_shell::a_hammer_turned_and_moved_in_a_plane_is_swept`,
 `swept_shell::a_block_turned_about_the_way_it_moves_is_swept`,
-`swept_shell::a_drum_turned_about_the_way_it_moves_is_swept` and
-`swept_shell::a_bored_block_turned_about_the_way_it_moves_is_swept`.
+`swept_shell::a_drum_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_bored_block_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_cone_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_hammer_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_rim_no_two_lines_come_to_both_sides_of_is_found` and
+`swept_shell::a_flat_face_with_one_free_edge_is_swept_in_its_plane`.
 
 A motion that turns about a direction and moves only across it keeps every plane square to that
 direction. One that turns about an axis and moves only along it keeps every cylinder about the axis.
@@ -6366,8 +6370,12 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
   they cross or turn back, and a part is taken where the boundary is on one side of it only. Each
   trim keeps the sheet across it, and at a corner of the outline the crossing of the two sheets
   across is a seed for the rest of the tracing.
-* **A face that crosses the surface square in a circle** bounds the two figures as an edge there
-  does.
+* **A face that crosses the surface in a circle** bounds the two figures as an edge there does.
+* **Rings that go round a sheet bound it by turns** (`shell/solve.rs`, `begins`): the lowest begins a
+  region and the next ends it. That says which way each is taken, and the area of a line that does
+  not close says nothing.
+* **A closed edge at the first or the last pose is a start of its own** (`closed_rims`), whether or
+  not two lines come to both sides of it: a whole circle that is missed leaves no end loose.
 
 A motion given by its poses alone is held to keep a surface where the whole of its twist does, to
 rounding, at every one of the instants it is read at. A motion that keeps one for a part of its span
