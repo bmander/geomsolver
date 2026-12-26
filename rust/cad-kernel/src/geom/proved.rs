@@ -181,7 +181,7 @@ fn span(n: &Net,index: &NetIndex,p: V,i: usize) -> Part {
 /// place on it and how far it stands, where the spans prove it so, else the nearest foot Newton's
 /// method comes to from where they come nearer. The spans are read nearest first by their boxes,
 /// and none whose box is no nearer.
-pub(super) fn nearest(net: &Arc<Net>,p: V,found: (f64,Uv),slack: f64) -> Uv {
+pub(crate) fn nearest(net: &Arc<Net>,p: V,found: (f64,Uv),slack: f64) -> Uv {
     if !(found.0.is_finite() && norm(p).is_finite()) { return found.1 }
     let n: &Net = net;
     let rounding = 1e-12*(1.+norm(p)+found.0);

@@ -190,3 +190,59 @@ fn a_foot_near_the_walls_centre_of_curvature_is_reached() {
     } } }
     eprintln!("the farthest off its foot: {worst:?}");
 }
+
+/// A wall of a line or a cubic edge over three pieces, its numbers cubics of the station thrown at
+/// random: twisted, and folded back near itself.
+fn thrown(rng: &mut dyn FnMut() -> f64,spline: bool) -> Sheet {
+    let spans = [[0.,0.3],[0.3,0.6],[0.6,1.]];
+    let at: Vec<[f64;6]> = spans.iter().map(|sp| NODES.map(|t| sp[0]+(sp[1]-sp[0])*(t+1.)/2.)).collect();
+    let rails: Vec<[[f64;3];4]> = (0..if spline { 5 } else { 2 }).map(|i| std::array::from_fn(|j|
+        [4.*i as f64+6.*rng()-3.,3.*j as f64+8.*rng()-4.,8.*rng()-4.])).collect();
+    let nodes = at.iter().flatten().map(|&s| {
+        let t = 1.-s;
+        let b = [t*t*t,3.*t*t*s,3.*t*s*s,s*s*s];
+        let mut n: Vec<f64> = rails.iter().flat_map(|r| -> [f64;3] {
+            std::array::from_fn(|k| (0..4).map(|j| b[j]*r[j][k]).sum())
+        }).collect();
+        if spline { n.extend([0.,1.]) }
+        n
+    }).collect();
+    let run = if spline { Run::Spline {degree:3,knots:UKNOTS.to_vec(),weights:None} } else { Run::Line };
+    Sheet::new(run,Arc::new(Stations::new(spans.to_vec(),at).unwrap()),nodes,false).unwrap()
+}
+
+/// **A wall's foot is the nearest of its feet** (#1104): of points about walls that come back near
+/// themselves, asked one after another so the last foot is a start for the next, and cold, none has a
+/// place of the wall nearer by a billionth of its size than the one given, by every least point of a
+/// grid of 61 × 91 walked to its foot.
+#[test]
+fn a_walls_foot_is_the_nearest_of_its_feet() {
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    let mut rng = move || { x ^= x<<13; x ^= x>>7; x ^= x<<17; (x>>11) as f64/(1u64<<53) as f64 };
+    let mut off = Vec::new();
+    for k in 0..24 {
+        let w = thrown(&mut rng,k%2 == 1);
+        const M: usize = 60; const N: usize = 90;
+        let place = |i: usize,j: usize| [i as f64/M as f64,j as f64/N as f64];
+        let grid: Vec<Vec<[f64;3]>> = (0..=M).map(|i| (0..=N).map(|j| w.d1(place(i,j)).0).collect()).collect();
+        let size = grid.iter().flatten().map(|&p| distance(p,grid[0][0])).fold(0.,f64::max);
+        let mut uv = [rng(),rng()];
+        for _ in 0..150 {
+            uv = uv.map(|x| (x+0.1*(rng()-0.5)).clamp(0.,1.));
+            let near = w.d1(uv).0;
+            let p: [f64;3] = std::array::from_fn(|c| near[c]+0.02*size*(rng()-0.5));
+            let far: Vec<Vec<f64>> = grid.iter().map(|r| r.iter().map(|&q| distance(p,q)).collect()).collect();
+            let mut best = f64::INFINITY;
+            for i in 0..=M { for j in 0..=N {
+                let beside = |a: usize| far[a][j.saturating_sub(1)..=(j+1).min(N)].iter().all(|&d| d >= far[i][j]);
+                if !(i.saturating_sub(1)..=(i+1).min(M)).all(beside) { continue }
+                best = best.min(distance(p,w.d1(w.newton(p,place(i,j))).0));
+            } }
+            for (how,foot) in [("after another",w.inverse(p)),("cold",SurfaceDefinition::inverse_cold(&w,p))] {
+                let d = distance(p,w.d1(foot).0);
+                if d > best+1e-9*size { off.push(format!("wall {k}, {how}: {p:?} at {d}, not {best}")) }
+            }
+        }
+    }
+    assert!(off.is_empty(),"{} feet of 7,200: {:#?}",off.len(),&off[..off.len().min(6)]);
+}

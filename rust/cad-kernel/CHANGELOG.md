@@ -79,6 +79,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   shut to a point, a foot on another part of it was given, up to a fifth of
   the sheet's size too far off, and a point lying on its sheet up to a
   thousandth.
+- A point's foot on a face family's wall ruled by a line, or over a whole
+  spline, is proved the nearest as a B-spline sheet's is: one in 1,000 was not,
+  by up to a thousandth of the wall's size.
 
 ## [0.43.0] - 2026-12-25
 
