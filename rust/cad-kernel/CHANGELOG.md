@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A prism or an upright turned tool standing in the blank at both ends of a
+  frame's path is admitted to the closed builder: a pin along a spline was
+  refused for lying in the blank where it starts.
+- A prism's swept region is read where its corners' paths cross at a few
+  ten-thousandths of a radian, where a held side meets a contact all but
+  straight, and where the motion stops turning for an instant: a bar along
+  a spline was refused.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
