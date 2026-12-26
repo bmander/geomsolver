@@ -328,6 +328,14 @@ impl Envelope<'_> {
         seam: Seam,
         width: f64,
     ) -> Result<Option<Seam>, KernelError> {
+        Ok(self.shown_join(seam, width)?.filter(|s| !self.covers(s)))
+    }
+
+    pub(super) fn shown_join(
+        &self,
+        seam: Seam,
+        width: f64,
+    ) -> Result<Option<Seam>, KernelError> {
         if seam.kind == SeamKind::Boundary && self.inactive_boundary(&seam) {
             return Ok(None);
         }
