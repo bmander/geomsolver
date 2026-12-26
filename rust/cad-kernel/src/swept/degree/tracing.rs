@@ -452,7 +452,11 @@ pub struct Missed {
 /// The two sheets on either side of a trim that was missed, and near it.
 /// Where they face one another over a slit the one is not seen along the
 /// normal from under the other, but it is from where the slit is open.
-fn beside(env: &Envelope, under: V, clear: V, normal: V) -> Option<[Hit; 2]> {
+///
+/// A sheet is told to be clear while it is still under the other by less than
+/// a mesh is read to. Where the two places are on one sheet the trim is
+/// further out, on the way there from `from`.
+fn beside(env: &Envelope, from: V, [under, clear]: [V; 2], normal: V) -> Option<[Hit; 2]> {
     const NEAR: f64 = 0.02;
     let seen = |p: V| {
         let mut hits = env.section(p, normal).ok()?;
@@ -462,6 +466,29 @@ fn beside(env: &Envelope, under: V, clear: V, normal: V) -> Option<[Hit; 2]> {
     let top = |p: V| seen(p)?.into_iter().next();
     let (mut p, mut q) = (under, clear);
     let (mut a, mut b) = (top(p)?, top(q)?);
+    // A sheet's instant goes on with the way along it, and another's is off
+    // from the start.
+    const APART: f64 = 0.005;
+    const ON: f64 = 0.1;
+    let span = env.span[1] - env.span[0];
+    let other = |a: &Hit, b: &Hit, step: f64| {
+        a.generator != b.generator || lag(a.args[2], b.args[2]).abs() > (APART + ON * step.min(1.)) * span
+    };
+    if !other(&a, &b, norm(sub(q, p))) {
+        const STEPS: usize = 12;
+        let way = scale(sub(clear, from), 0.25);
+        let step = norm(way);
+        let (mut p1, mut a1) = (q, b);
+        for k in 1..=STEPS {
+            let q1 = add(clear, scale(way, k as f64));
+            let Some(b1) = top(q1) else { break };
+            if other(&a1, &b1, step) {
+                (p, a, q, b) = (p1, a1, q1, b1);
+                break;
+            }
+            (p1, a1) = (q1, b1);
+        }
+    }
     while norm(sub(p, q)) > NEAR {
         let x = scale(add(p, q), 0.5);
         let h = top(x)?;
@@ -490,7 +517,7 @@ fn discover(
     let mut found = BTreeSet::new();
     let near = par::indices(missed.len(), |i| {
         let m = &missed[i];
-        m.clear.iter().filter_map(|&[p, q]| beside(env, p, q, m.normal)).collect::<Vec<_>>()
+        m.clear.iter().filter_map(|&c| beside(env, m.under, c, m.normal)).collect::<Vec<_>>()
     });
     let mut seeds = near.into_iter().flatten().collect::<Vec<_>>();
     say!("{} starts beside {} places gone under", seeds.len(), missed.len());

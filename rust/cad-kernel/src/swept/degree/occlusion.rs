@@ -522,7 +522,8 @@ impl Envelope<'_> {
         let root = self.material_root(cut, kind, dir, !last, step)?;
         let tangent = root.tangent;
         let mut prev = root;
-        for i in 0..if last { path.len() - k - 1 } else { k + 1 } {
+        let steps = if last { path.len() - k - 1 } else { k + 1 };
+        for i in 0..steps {
             let s = path[if last { k + 1 + i } else { k - i }];
             let v = sub(s.point, prev.point);
             if dot(v, tangent) * (if last { 1. } else { -1. }) < 0.98 * norm(v) {
@@ -530,7 +531,9 @@ impl Envelope<'_> {
             }
             let other = cut.joint.sectors[1];
             self.hidden_interval(prev, s, (source, other))?;
-            self.buried_visit(source, &mut Depth::default(), s.point, other)?;
+            // What covers it may start from nothing at the loose end.
+            let fold = || (i + 1 == steps).then(|| self.beside_a_fold(prev, s)).flatten();
+            self.buried_visit(source, &mut Depth::default(), s.point, other).or_else(fold)?;
             prev = s;
         }
         let mut keep = if last {
@@ -544,6 +547,21 @@ impl Envelope<'_> {
             keep.insert(0, root)
         }
         Some((last, keep))
+    }
+
+    /// A contact is under its own face where that comes over it a moment
+    /// before or after, however little.
+    fn under_its_face(&self, s: &Seam) -> Option<()> {
+        (self.fold_rate(s)? < 0.).then_some(())
+    }
+
+    /// Whether the contact from `a` is under its face right up to its end `b`.
+    fn beside_a_fold(&self, a: Seam, b: Seam) -> Option<()> {
+        if !matches!(b.kind, Cap | Tangent) {
+            return None;
+        }
+        let near = add(b.point, scale(sub(a.point, b.point), 1. / 64.));
+        self.under_its_face(&self.material_station(b.kind, b.sides, near)?)
     }
 
     // Independently reconstruct the two witnesses at interior
@@ -572,7 +590,8 @@ impl Envelope<'_> {
             // One pose over it is enough, whatever else a line there meets.
             let buried = self.buried_visit(source, &mut Depth::default(), s.point, other);
             let crossing = matches!(l.kind, Boundary | SeamKind::Crossing);
-            buried.or_else(|| crossing.then(|| self.hidden_station(s)).flatten())
+            let under = || if crossing { self.hidden_station(s) } else { self.under_its_face(&s) };
+            buried.or_else(under)
         };
         crate::util::par::indices(7, |i| hidden(i + 1))
             .into_iter()

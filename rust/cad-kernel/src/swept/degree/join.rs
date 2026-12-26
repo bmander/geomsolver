@@ -394,7 +394,7 @@ impl Envelope<'_> {
 
     /// Whether the contact through `seed`, solved in the section through
     /// `first`, is `first` itself, taken the same way and at its time.
-    fn comes_back(&self, seed: Seam, first: Seam) -> bool {
+    pub(super) fn comes_back(&self, seed: Seam, first: Seam) -> bool {
         use SeamKind::{Boundary, Cap, Crossing, Smooth, Tangent};
         let solved = match first.kind {
             Tangent => self.join(seed.sides[0], seed.sides[1], first.point),

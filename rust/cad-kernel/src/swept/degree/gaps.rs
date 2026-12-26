@@ -444,7 +444,7 @@ impl Envelope<'_> {
         let mut remove = Vec::new();
         for (i, p) in paths.iter().enumerate() {
             if net.ends[i] == [None, None]
-                && (self.covered_cap(p) || self.sewn_retrace(p, paths, net))
+                && (self.covered_cap(p) || self.sewn_retrace(p, paths, net) || self.stray(p, paths, net))
             {
                 remove.push(i);
                 continue;
@@ -478,6 +478,35 @@ impl Envelope<'_> {
 }
 
 impl Envelope<'_> {
+    /// Whether a loose arc is a stretch of a trim that is sewn: each station
+    /// of it is where that trim goes through the same section.
+    fn stray(&self, branch: &[Seam], paths: &[Vec<Seam>], net: &Network) -> bool {
+        let first = branch[0];
+        let on = |s: &Seam, q: &[Seam]| {
+            q.windows(2).any(|w| {
+                let d = sub(w[1].point, w[0].point);
+                let f = dot(sub(s.point, w[0].point), d) / dot(d, d);
+                let off = norm(sub(s.point, add(w[0].point, scale(d, f))));
+                if !(0. ..=1.).contains(&f) || off > 0.1 * norm(d) {
+                    return false;
+                }
+                let mut seed = w[usize::from(f > 0.5)];
+                for (k, h) in seed.sides.iter_mut().enumerate() {
+                    let [a, b] = [0, 1].map(|i| w[i].sides[k].args);
+                    h.args = [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1]), self.held(a[2] + f * lag(b[2], a[2]))];
+                }
+                let way = if dot(s.tangent, d) < 0. { -1. } else { 1. };
+                self.comes_back(seed, Seam { tangent: scale(s.tangent, way), ..*s })
+            })
+        };
+        first.sides[0].generator != first.sides[1].generator
+            && paths.iter().zip(&net.ends).any(|(q, ends)| {
+                let same = q[0].kind == first.kind
+                    && first.sides.iter().all(|h| q[0].sides.iter().any(|g| g.generator == h.generator));
+                same && !ends.contains(&None) && branch.iter().all(|s| on(s, q))
+            })
+    }
+
     // A graph match is usable only if the original smooth trim owns
     // both sectors at both ends. Never redirect a fan to the duplicate.
     fn sewn_retrace(&self, branch: &[Seam], paths: &[Vec<Seam>], net: &Network) -> bool {
