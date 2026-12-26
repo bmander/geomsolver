@@ -280,6 +280,7 @@ mod plane_tangent;
 mod points_in_space;
 mod ports;
 mod predicates;
+mod primer;
 mod prism_caps;
 mod prism_twists;
 mod prisms;
