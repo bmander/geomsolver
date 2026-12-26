@@ -423,6 +423,47 @@ fn a_probe_through_another_face_is_withdrawn_nearer_the_mesh() {
     assert!(!shifted.agrees());
 }
 
+/// **A wall far thinner than the probes' offset is read either way about** (#880): a plate a little
+/// over the mesh tolerance thick (a twentieth of the offset here), and two of them that far apart, so
+/// every probe passes through a face or two. Meshed as it is, each disagreement is withdrawn; turned inside
+/// out, it stands, the sides nearer the place being wrong.
+#[test]
+fn a_wall_as_thin_as_the_mesh_tolerance_agrees_and_turned_inside_out_does_not() {
+    use gcs_core::solid::{agreement,MaterialField};
+    let options = agreement::Options {offset:0.1,confirm:0.025,mesh:0.005,triangles:400,..Default::default()};
+    let thick = 1.05*options.mesh;
+    // the plates' heights: one alone; two, the gap between them as thin
+    for plates in [&[0.][..],&[0.,2.*thick][..]] {
+        let mut src = String::from("unit mm\nuse std\nuse std.solids\nuse std.solids (union)\nin std.top {\n");
+        for (i,(x,y)) in [(0,0),(20,0),(20,20),(0,20)].into_iter().enumerate() {
+            src += &format!("  p{i} := point\n  fix(({x}, {y})) p{i}\n");
+        }
+        src += "  f := face(p0, p1, p2, p3, -> close)\n}\n";
+        for (i,z) in plates.iter().enumerate() {
+            src += &format!("w{i} := solid(std.solids.Prism(f, from: {z}mm, to: {}mm))\n",z+thick);
+        }
+        src += "part := solid(w0)\n";
+        if plates.len() > 1 { src += "w1 union part\n"; }
+        let e = fixtures::read(&src);
+        let mut material = MaterialField::read(&e.sketch,fixtures::solid(&e,"part"),1e-10).unwrap().evaluator(4096);
+        let (mut v,mut t): (Vec<[f64;3]>,Vec<[u32;3]>) = (Vec::new(),Vec::new());
+        for &z in plates {
+            let n = v.len() as u32;
+            for z in [z,z+thick] { v.extend([[0.,0.,z],[20.,0.,z],[20.,20.,z],[0.,20.,z]]); }
+            t.extend([[0,2,1],[0,3,2],[4,5,6],[4,6,7]].map(|c: [u32;3]| c.map(|i| n+i)));
+            for k in 0..4u32 {
+                let q = (k+1)%4;
+                t.extend([[n+k,n+q,n+q+4],[n+k,n+q+4,n+k+4]]);
+            }
+        }
+        let right = agreement::of_triangles(&v,&t,&mut material,&options).unwrap();
+        assert!(right.agrees() && right.withdrawn > 300,"{plates:?}: {} withdrawn, {:?}",right.withdrawn,right.disagreements.first());
+        for t in &mut t { t.swap(1,2); }
+        let turned = agreement::of_triangles(&v,&t,&mut material,&options).unwrap();
+        assert!(!turned.agrees() && turned.disagreements.len() >= turned.places,"{plates:?}: {} withdrawn of {}",turned.withdrawn,turned.places);
+    }
+}
+
 /// The plain floating-point side of a swept material agrees with the certified
 /// enclosure wherever that enclosure decides one, over a grid through the cut post.
 #[test]

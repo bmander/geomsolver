@@ -1164,7 +1164,7 @@ fn agrees_with_field(e: &Elaborated, name: &str, offset: f64) -> f64 {
     let field = MaterialField::read(&e.sketch, body, 1e-10).unwrap();
     let offset = offset / exact.mm;
     let options = gcs_core::solid::agreement::Options {
-        offset, confirm: offset / 4.0, value_tolerance: offset / 5.0, triangles: 2000, ..Default::default()
+        offset, confirm: offset / 4.0, mesh: offset / 20.0, value_tolerance: offset / 5.0, triangles: 2000, ..Default::default()
     };
     let report = gcs_core::solid::agreement::of_triangles_parallel(&pts, &m.tris, &field, 1, &options).unwrap();
     assert!(report.agrees(), "{name}: {} of {} probes disagree: {:?}", report.disagreements.len(), report.probes,

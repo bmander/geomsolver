@@ -265,7 +265,7 @@ fn an_exported_member_agrees_with_its_field() {
     let (vertices,triangles) = agreement::stl_triangles(&std::fs::read(&path).unwrap(),scale).unwrap();
     let mut material = MaterialField::read(&e.sketch,body,1e-10).unwrap().evaluator(4096);
     let triangles_probed = std::env::var("SOLVENT_AGREE_TRIANGLES").ok().map_or(1000,|v| v.parse().unwrap());
-    let options = agreement::Options {offset:0.1/scale,confirm:0.025/scale,value_tolerance:0.02/scale,
+    let options = agreement::Options {offset:0.1/scale,confirm:0.025/scale,mesh:0.01/scale,value_tolerance:0.02/scale,
         triangles:triangles_probed,..Default::default()};
     let started = std::time::Instant::now();
     let r = agreement::of_triangles(&vertices,&triangles,&mut material,&options).unwrap();

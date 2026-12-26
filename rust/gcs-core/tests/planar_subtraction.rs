@@ -657,6 +657,63 @@ fn a_wheel_a_frame_stands_is_the_wheel_moved() {
     }
 }
 
+/// **The field check reads a wall all the way up** (#880): the wheel cut by a hub of radius 12
+/// chamfered to 11 at its top is a cylinder of 38, a frustum and one of 39. The 38 cylinder all the
+/// way up, 362 mm³ short, is what the class once cut, and its wall's triangles run its whole height,
+/// so their centroids stand at two heights only, where it is right. Probed beside those, it was
+/// written; probed over the wall, it disagrees, and the right wheel meshed as coarsely agrees.
+#[test]
+fn a_wall_wrong_between_its_triangles_centroids_is_refused() {
+    use gcs_core::solid::{agreement, MaterialField};
+    let corners = [[0., -10.], [12., -10.], [12., -4.], [11., -3.], [11., 0.], [0., 0.]];
+    let n = corners.len();
+    let mut star = String::from("in std.front {\n");
+    for (i, [r, z]) in corners.iter().enumerate() {
+        star += &format!("  h{i} := point hint(({r}, {z}))\n  h{i} coords(du: {r}mm, dv: {z}mm) std.front\n");
+    }
+    for i in 0..n { star += &format!("  j{i} := line(h{i}, h{})\n", (i + 1) % n); }
+    let sides: Vec<String> = (0..n).map(|i| format!("j{i}")).collect();
+    star += &format!("}}\nstar := solid(std.solids.Revolution(face({}), about: j{}))", sides.join(", "), n - 1);
+    let (e, w) = solved(&wheel(&star, PERIOD));
+    let field = MaterialField::read(&e.sketch, w, 1e-10).unwrap();
+    // a solid of revolution about the spindle from its outline (radius, height), foot to top, a band
+    // to each side of the outline and `AROUND` pairs of triangles to a band, wound outward
+    const AROUND: u32 = 180;
+    let turned = |outline: &[[f64; 2]]| {
+        let (mut v, mut t): (Vec<[f64; 3]>, Vec<[u32; 3]>) = (Vec::new(), Vec::new());
+        for &[r, z] in outline {
+            for k in 0..AROUND {
+                let a = 2. * PI * k as f64 / AROUND as f64;
+                v.push([-50. + r * a.cos(), r * a.sin(), z]);
+            }
+        }
+        let bands = outline.len() as u32 - 1;
+        for b in 0..bands {
+            for k in 0..AROUND {
+                let (p, q) = (b * AROUND + k, b * AROUND + (k + 1) % AROUND);
+                t.extend([[p, q, q + AROUND], [p, q + AROUND, p + AROUND]]);
+            }
+        }
+        let foot = v.len() as u32;
+        v.extend([[-50., 0., outline[0][1]], [-50., 0., outline[bands as usize][1]]]);
+        for k in 0..AROUND {
+            let q = (k + 1) % AROUND;
+            t.extend([[foot, q, k], [foot + 1, bands * AROUND + k, bands * AROUND + q]]);
+        }
+        (v, t)
+    };
+    let read = |outline: &[[f64; 2]]| {
+        let (v, t) = turned(outline);
+        agreement::of_triangles_parallel(&v, &t, &field, 1, &agreement::Options::default()).unwrap()
+    };
+    let right = read(&[[38., -8.], [38., -4.], [39., -3.], [39., -2.]]);
+    assert!(right.agrees() && right.places == 1000, "{:?}", right.disagreements.first());
+    let wrong = read(&[[38., -8.], [38., -2.]]);
+    assert!(!wrong.agrees(), "{} probes", wrong.probes);
+    // wrong only above the chamfer's foot, and found there
+    assert!(wrong.disagreements.iter().all(|d| d.point[2] > -4.2 && !d.inside_mesh));
+}
+
 /// **A wheel placed is supplied as the wheel moved** (#619): asked for the placement alone, the
 /// wheel is built as itself and its placement given that B-rep moved, never a build of its own —
 /// a claim along a roll places the wheel at each pose, and the radiator bot's thirteen poses were
