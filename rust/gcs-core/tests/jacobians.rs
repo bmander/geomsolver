@@ -237,6 +237,9 @@ fn all_constraints(seed: u32) -> Sketch {
         Constraint::new(CKind::EqualRadius, vec![e(ce1), e(ae)]),
         Constraint::tangent_line_circle(&sk, le1, ce1, None),
         Constraint::tangent_line_circle(&sk, le1, ce1, Some(-1)),
+        // no side named: a circle on either side
+        Constraint::new(CKind::TangentLineCircle, vec![e(le1), e(ce1), Arg::Str(String::new())]),
+        Constraint::new(CKind::TangentLineCircle, vec![e(le2), e(ce1), Arg::Str(String::new())]),
         Constraint::new(CKind::TangentCircleCircle, vec![e(ce1), e(ce2), Arg::Bool(true)]),
         Constraint::new(CKind::TangentCircleCircle, vec![e(ce1), e(ce2), Arg::Bool(false)]),
         Constraint::new(CKind::TangentArcLine, vec![e(ae), e(le1), Arg::Str("start".into())]),
@@ -300,6 +303,7 @@ fn all_constraints(seed: u32) -> Sketch {
         // and touching one at no point named, its ends anywhere: in the round's plane, a radius
         // off its centre, either side
         Constraint::new(CKind::TangentLineCircle3, vec![e(me1), e(ka), Arg::Str("left".into())]),
+        Constraint::new(CKind::TangentLineCircle3, vec![e(me1), e(ka), Arg::Str(String::new())]),
         Constraint::new(
             CKind::TangentLineCircle3,
             vec![e(me2), e(EntRef::circle(kb)), Arg::Str("right".into())],
