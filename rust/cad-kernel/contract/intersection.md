@@ -492,7 +492,10 @@ the seam, the winding of the loops, which run along both, decides.
 ## A face is held on every branch of its surface's periods its loops reach
 
 **Gate:** `many_turns::a_wall_of_more_than_a_turn_is_read_all_the_way_round`,
-`many_turns::a_boolean_on_a_wall_of_more_than_a_turn_is_its_closed_form`
+`many_turns::a_boolean_on_a_wall_of_more_than_a_turn_is_its_closed_form`;
+`seams_aslant::a_wall_with_a_leaned_seam_holds_every_point_of_itself` and
+`seams_aslant::a_rod_wholly_in_a_wall_with_a_leaned_seam_is_in_it` hold a wall a turn wide at each
+height whose seam leans (a helical gear's bore, patterned from its sector).
 
 A wall may run more than a turn about its axis in its parameters: what a bar screwed four turns past a
 rod leaves of its side runs three and a half. A point's parameters are known up to the period, so one
