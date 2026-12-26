@@ -819,7 +819,7 @@ pub fn stl(sk: &Sketch,body: usize,exact: &Exact,tolerance: Option<Tolerance>,sa
     (say.mark)(Stage::Stl);
     if exact.swept {
         field_agreement(sk,body,&bytes,tolerance,exact.indexed,say)?;
-        nothing_missing(sk,body,exact,tolerance,say)?;
+        nothing_missing(sk,body,exact,&m,tolerance,say)?;
     }
     Ok(bytes)
 }
@@ -1016,10 +1016,11 @@ pub fn field_agreement(sk: &Sketch,body: usize,stl: &[u8],tolerance: Option<Tole
 
 /// **No piece the drawing leaves is missing from a swept body** (#699): `field_agreement` probes off
 /// the faces the body has, so a piece left out whole, with its faces, was seen by no probe of it. Its
-/// blanks are probed for one instead (`agreement::missing`). A backstop, sampled: what is smaller
-/// than the spacing it says may still be missed. A swept body that brings no blank is not probed,
-/// which is said.
-pub fn nothing_missing(sk: &Sketch,body: usize,exact: &Exact,tolerance: Option<Tolerance>,say: &Say) -> Result<(),ExportRefusal> {
+/// blanks are probed for one instead (`agreement::missing`), read against its `mesh`, as it is
+/// written. A backstop, sampled: what is smaller than the spacing it says may still be missed. A
+/// swept body that brings no blank is not probed, which is said.
+pub fn nothing_missing(sk: &Sketch,body: usize,exact: &Exact,mesh: &super::mesh::Mesh,tolerance: Option<Tolerance>,say: &Say)
+    -> Result<(),ExportRefusal> {
     let refused = |message: String| ExportRefusal::at(Stage::Agreement,message);
     let name = sk.solid_name(body);
     if exact.blanks.is_empty() {
@@ -1033,7 +1034,7 @@ pub fn nothing_missing(sk: &Sketch,body: usize,exact: &Exact,tolerance: Option<T
     let options = agreement::Options {offset,confirm,value_tolerance,..Default::default()};
     let located = super::query::Located::owned(exact.solid.clone(),1e-7);
     let blanks: Vec<&Brep> = exact.blanks.iter().map(|b| &**b).collect();
-    let found = agreement::missing(&blanks,&located,&field,scale,&options).map_err(refused)?;
+    let found = agreement::missing(&blanks,&located,mesh,&field,scale,&options).map_err(refused)?;
     (say.stage)(&format!("missing pieces: {} probes in the blank, {offset:.4} mm in from its faces no more than {:.3} mm apart and \
         through its box {:.3} mm apart; {} in material the solid has not, {} undecided ({:?})",found.probes,found.spacing[0],
         found.spacing[1],found.absent.len(),found.unresolved,started.elapsed()));

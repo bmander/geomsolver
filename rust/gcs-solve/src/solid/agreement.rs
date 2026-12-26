@@ -8,7 +8,7 @@
 use crate::fmath::Det;
 use super::MaterialEvaluator;
 use crate::interval::{Interval,minimum::{self,Stop}};
-use crate::space::{sub,cross,norm};
+use crate::space::{sub,cross,dot,norm};
 use std::collections::BTreeMap;
 
 type V = [f64;3];
@@ -498,14 +498,16 @@ pub struct Missing {
 /// not hold and `field` (`scale` mm a unit) says are material, deeper than `options.confirm`. The
 /// probes stand `options.offset` in from the blanks' faces, for what a cut leaves standing keeps some
 /// of the blank's own faces, and on a lattice through each blank's box, for a piece that keeps none.
-/// The field is read as it draws first, which reads nothing removed that is material, then each point
-/// so found by its enclosure, which alone finds one missing.
+/// Whether the solid holds a point is asked of its `mesh` first, a crossing count a point against its
+/// B-rep's many; then the field is read as it draws, which reads nothing removed that is material;
+/// and of a point both leave, the solid itself and the field's enclosure, which alone finds it
+/// missing. A point the mesh holds and the solid does not is within the mesh's sag of its boundary.
 ///
 /// Sampled: a piece is sure to be found where it holds, at the offset under a face of the blank and
 /// deeper than `confirm`, every point of that face within the first spacing of one of them, or a ball
 /// within it of nine tenths the second spacing.
-pub fn missing(blanks: &[&crate::brep::topo::Brep],solid: &crate::brep::query::Located,field: &super::MaterialField,scale: f64,
-    options: &Options) -> Result<Missing,String> {
+pub fn missing(blanks: &[&crate::brep::topo::Brep],solid: &crate::brep::query::Located,mesh: &crate::brep::mesh::Mesh,
+    field: &super::MaterialField,scale: f64,options: &Options) -> Result<Missing,String> {
     let mut out = Missing::default();
     let mut points: Vec<V> = Vec::new();
     for b in blanks {
@@ -517,11 +519,12 @@ pub fn missing(blanks: &[&crate::brep::topo::Brep],solid: &crate::brep::query::L
         out.spacing = [out.spacing[0].max(within),out.spacing[1].max(step)];
     }
     out.probes = points.len();
+    let within = Within::of(&mesh.pts,&mesh.tris);
     let mut found: Vec<(V,f64)> = crate::par::indices(points.len(),|i| {
         let p = points[i];
-        if solid.solid_place(p) != crate::brep::query::Place::Out { return None }
+        if within.holds(p) == Some(true) { return None }
         let deep = -field.value(p.map(|x| x/scale))*scale;
-        (deep > options.confirm).then_some((p,deep))
+        (deep > options.confirm && solid.solid_place(p) == crate::brep::query::Place::Out).then_some((p,deep))
     }).into_iter().flatten().collect();
     found.sort_by(|a,b| b.1.total_cmp(&a.1));
     let band = Interval::point(-options.confirm/scale).map_err(|e| format!("{e:?}"))?;
@@ -538,6 +541,44 @@ pub fn missing(blanks: &[&crate::brep::topo::Brep],solid: &crate::brep::query::L
         if !out.absent.is_empty() { break }
     }
     Ok(out)
+}
+
+/// **Whether a closed mesh holds a point**: how many times its triangles are crossed by a ray from it,
+/// out of them less into them.
+pub struct Within<'a> { pts: &'a [V],tris: &'a [[u32;3]],tree: crate::bvh::Bvh<3> }
+
+/// How near a triangle's edge, as a part of it, a ray crosses it and is taken for another: at the edge
+/// itself both triangles beside it, or neither, may count the crossing.
+const ON_EDGE: f64 = 1e-9;
+
+impl<'a> Within<'a> {
+    pub fn of(pts: &'a [V],tris: &'a [[u32;3]]) -> Within<'a> {
+        let tree = crate::bvh::Bvh::new(tris.iter().map(|t| {
+            let v = t.map(|i| pts[i as usize]);
+            crate::bvh::Bounds {lo:std::array::from_fn(|k| v[0][k].min(v[1][k]).min(v[2][k])),hi:std::array::from_fn(|k| v[0][k].max(v[1][k]).max(v[2][k]))}
+        }));
+        Within {pts,tris,tree}
+    }
+    /// Whether it holds `p`, and none where every ray tried passes along a triangle or by its edge.
+    pub fn holds(&self,p: V) -> Option<bool> {
+        const WAYS: [V;4] = [[0.5773,0.6124,0.5402],[-0.3172,0.8123,-0.4893],[0.7071,-0.3162,0.6325],[0.1234,-0.4321,-0.8934]];
+        WAYS.iter().find_map(|&d| {
+            let (mut wound,mut read) = (0_i64,true);
+            self.tree.query_ray(p,d,0.,f64::INFINITY,|i| {
+                if !read { return }
+                let [a,b,c] = self.tris[i].map(|i| sub(self.pts[i as usize],p));
+                // the ray's sides of the three edges, twice the areas the triangle shows it
+                let across = [dot(d,cross(b,c)),dot(d,cross(c,a)),dot(d,cross(a,b))];
+                let shown: f64 = across.iter().sum();
+                let bar = ON_EDGE*across.iter().map(|x| x.abs()).sum::<f64>();
+                if across.iter().any(|x| *x > bar) && across.iter().any(|x| *x < -bar) { return }
+                if across.iter().any(|x| x.abs() <= bar) { read = false; return }
+                // (its plane met ahead, not behind)
+                if dot(a,cross(sub(b,a),sub(c,a)))*shown > 0. { wound += shown.signum() as i64 }
+            });
+            read.then_some(wound > 0)
+        })
+    }
 }
 
 /// About `BLANK_PROBES` points on a lattice through a box, and how far apart its layers stand: along

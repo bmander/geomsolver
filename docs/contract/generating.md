@@ -5320,9 +5320,10 @@ the faces the solid has, so a piece left out with its faces was seen by none of 
 every blank the body's sweeps were cut from (`export::Exact::blanks`, each cut operand's for a body
 built from swept material, placed as the body is) is probed for material the solid does not hold
 (`agreement::missing`): the probe's offset in from the blank's faces, whose pieces a cut leaves
-standing, and on a lattice through its box, for a piece that keeps none of them. The plain field reads
-first, which may call material what a brief pass removed but never the other way, and only its
-enclosure (`MaterialEvaluator::query`) refuses. Sampled: a piece is sure to be found where it holds,
+standing, and on a lattice through its box, for a piece that keeps none of them. The mesh in hand
+says first which points the solid holds (`agreement::Within`), then the plain field which the drawing
+leaves, which may call material what a brief pass removed but never the other way; only the solid's
+own boundary and the field's enclosure (`MaterialEvaluator::query`) refuse. Sampled: a piece is sure to be found where it holds,
 at the probe's offset under the blank's skin and deeper than its `confirm`, all of that skin within
 the first spacing the export says of some point, or a ball of nine tenths the second. Held to 10 µm
 the two depths are 20 and 10 µm, so a piece 30 µm deep or less may pass, however wide: of 36 posts
@@ -5332,7 +5333,8 @@ tolerance allows. A swept body that brings no blank (one whose every sweep is a 
 exactly as static material) is not probed, which the export says. It is no substitute for the first
 row above.
 (`export_contracts::a_piece_left_out_whole_is_refused_by_the_blank_it_was_cut_from`,
-`export_contracts::a_blanks_lattice_is_as_many_points_thin_or_not`.)
+`export_contracts::a_blanks_lattice_is_as_many_points_thin_or_not`,
+`export_contracts::a_mesh_holds_the_points_its_solid_does`.)
 
 **A traced sheet does not depend on where its cut stands (#904 A4):** a cutter of revolutions'
 reach (`Cutter::reach`) reads its `STATIONS` stations a step apart from the half-plane

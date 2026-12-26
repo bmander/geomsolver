@@ -136,3 +136,31 @@ fn a_blanks_lattice_is_as_many_points_thin_or_not() {
         }
     }
 }
+
+/// **A mesh says which points it holds as its solid does**: a ring with a rod through its hole, and
+/// a ball's cavity in a block, at points drawn at random, and at the corners' own lines of sight.
+#[test]
+fn a_mesh_holds_the_points_its_solid_does() {
+    use gcs_core::brep::{boolean::{combined, Op}, build::{block, disc, prism, sphere, torus}, mesh::mesh, query::{Located, Place}};
+    let ring = torus([0., 0., 0.], [0., 0., 1.], 5., 1.5).unwrap();
+    let rod = prism(&disc([0., 0., -4.], [0., 0., 1.], 2.), 0., 8.).unwrap();
+    let hollow = combined(&block([-3.; 3], [3.; 3]).unwrap(), &sphere([0.; 3], [0., 0., 1.], 2.).unwrap(), Op::Cut, 0.).unwrap();
+    for b in [combined(&ring, &rod, Op::Union, 0.).unwrap(), hollow] {
+        let m = mesh(&b, 1e-3, 0.35).unwrap();
+        let (solid, within) = (Located::new(&b, 1e-7), gcs_core::solid::agreement::Within::of(&m.pts, &m.tris));
+        let (lo, hi) = b.bounds();
+        let mut rng = gcs_core::rng::Rng::new(699);
+        let mut clear = 0;
+        for i in 0..20_000 {
+            // (and toward a corner, whose edges a ray from here may meet)
+            let p: [f64; 3] = if i % 4 == 0 { m.pts[i % m.pts.len()].map(|x| x - (i % 7) as f64 * 0.31) }
+                else { std::array::from_fn(|k| rng.uniform(lo[k] - 0.5, hi[k] + 0.5)) };
+            if solid.signed_near(p, 0.01).is_some() { continue }
+            clear += 1;
+            let place = solid.solid_place(p);
+            if place == Place::On { continue }
+            assert_eq!(within.holds(p), Some(place == Place::In), "{p:?}");
+        }
+        assert!(clear > 15_000, "{clear}");
+    }
+}
