@@ -28,7 +28,7 @@ fn match_star(
                 if x.kind != y.kind
                     || x.sides.iter().zip(y.sides).any(|(h, q)| {
                         h.generator != q.generator
-                            || (h.args[2] - q.args[2]).abs() > 1e-6
+                            || lag(h.args[2], q.args[2]).abs() > 1e-6
                             || dot(h.normal, q.normal) < 0.95
                     })
                 {

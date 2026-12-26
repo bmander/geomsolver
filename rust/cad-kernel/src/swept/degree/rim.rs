@@ -92,7 +92,7 @@ impl Envelope<'_> {
         let t = cap.args[2];
 
         if norm(sub(point, s.point)) > reach * 0.01
-            || (h.args[2] - t).abs() > 1e-6 * (self.span[1] - self.span[0])
+            || lag(h.args[2], t).abs() > 1e-6 * (self.span[1] - self.span[0])
             || [border, other]
                 .iter()
                 .any(|q| norm(sub(q.point, point)) > reach)

@@ -239,8 +239,8 @@ impl Envelope<'_> {
             lo[r] -= h;
             hi[r] += h;
             if r == 2 {
-                lo[r] = lo[r].max(self.span[0]);
-                hi[r] = hi[r].min(self.span[1]);
+                lo[r] = self.held(lo[r]);
+                hi[r] = self.held(hi[r]);
             }
             grad[r] = (eval(hi)?.0 - eval(lo)?.0) / (hi[r] - lo[r]);
         }
@@ -307,6 +307,13 @@ impl Envelope<'_> {
         if !(2..=32).contains(&count) || !(reach > 0. && reach.is_finite()) {
             return None;
         }
+        let whole;
+        let fan = if self.turns() {
+            whole = self.on_one_turn(fan);
+            &whole[..]
+        } else {
+            fan
+        };
         // Two independent contact sheets can meet the common source
         // edge at the same time. Opposite signs of the time difference
         // bracket that event. The edge constraint selects the point on
@@ -315,7 +322,7 @@ impl Envelope<'_> {
             && fan.iter().all(|s| s.kind == SeamKind::Crossing)
             && matches!(fan[0].sides.map(|h|h.generator),[Face(i),Face(j)] if i!=j)
             && {
-                let delta = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
+                let delta = |s: Seam| lag(s.sides[0].args[2], s.sides[1].args[2]);
                 // The second seam is in reverse sector order.
                 delta(fan[0]) * delta(fan[1]) > 0.
             };
@@ -691,7 +698,7 @@ impl Envelope<'_> {
                     (norm(sub(q.point, point)) <= tol
                         && q.sides.iter().zip(pair).all(|(h, s)| {
                             norm(sub(h.point, s.point)) <= tol
-                                && (h.args[2] - s.args[2]).abs() * unit_time <= tol
+                                && lag(h.args[2], s.args[2]).abs() * unit_time <= tol
                         }))
                     .then_some(())
                 };
@@ -716,7 +723,7 @@ impl Envelope<'_> {
                     if norm(sub(s.point, fan[i].point)) > reach {
                         return None;
                     }
-                    if !(self.span[0]..=self.span[1]).contains(&s.args[2]) {
+                    if !self.during(s.args[2]) {
                         return None;
                     }
                     if let Some(fi) = face(s.generator) {
@@ -791,7 +798,7 @@ impl Envelope<'_> {
             }
             for (i, s) in sectors.iter().enumerate() {
                 let k = offset(i);
-                x[k + 2] = x[k + 2].clamp(self.span[0], self.span[1]);
+                x[k + 2] = self.held(x[k + 2]);
                 if let Edge(j) = s.generator {
                     let e = self.tool.edge(self.edges[j]);
                     x[k] = x[k].clamp(e.t[0], e.t[1]);
@@ -859,12 +866,12 @@ impl Envelope<'_> {
             l -= period * ((l - r) / period).round()
         }
         let t0 = a.args[2];
-        let t1 = b.args[2];
+        let t1 = beside(b.args[2], t0);
         let mut u = (l + r) * 0.5;
         let mut t = (t0 + t1) * 0.5;
         for _ in 0..16 {
             let v = solve::unwrap_edge(e, u);
-            if !(e.t[0]..=e.t[1]).contains(&v) || !(self.span[0]..=self.span[1]).contains(&t) {
+            if !(e.t[0]..=e.t[1]).contains(&v) || !self.during(t) {
                 return None;
             }
             let (p, tan, second) = c.d2(v);
@@ -955,7 +962,7 @@ impl Envelope<'_> {
             };
             let free = 1 - axis;
             for _ in 0..12 {
-                if !(self.span[0]..=self.span[1]).contains(&q[2]) {
+                if !self.during(q[2]) {
                     return None;
                 }
                 let m = self.path.at(q[2]).ok()?;
@@ -968,7 +975,7 @@ impl Envelope<'_> {
                     let mut hi = q;
                     lo[k] -= step;
                     hi[k] += step;
-                    if k == 2 && (lo[k] < self.span[0] || hi[k] > self.span[1]) {
+                    if k == 2 && !(self.during(lo[k]) && self.during(hi[k])) {
                         return None;
                     }
                     Some((self.fold_factor(i, hi)?.0 - self.fold_factor(i, lo)?.0) / (2. * step))
@@ -1026,7 +1033,7 @@ impl Envelope<'_> {
         if continuity == 2 {
             let other = opts.next()?;
             if norm(sub(root.point, other.point)) > tol
-                || (root.sectors[0].args[2] - other.sectors[0].args[2]).abs() * self.size
+                || lag(root.sectors[0].args[2], other.sectors[0].args[2]).abs() * self.size
                     > tol * span
             {
                 return None;
@@ -1053,13 +1060,13 @@ impl Envelope<'_> {
             return None;
         }
         let span = self.span[1] - self.span[0];
-        let dt = (a.args[2] - b.args[2]).abs();
+        let dt = lag(a.args[2], b.args[2]).abs();
         if dt == 0. || dt > 0.01 * span {
             return None;
         }
         let mid = scale(add(a.args, b.args), 0.5);
         let eval = |q: V| {
-            if !(self.span[0]..=self.span[1]).contains(&q[2]) {
+            if !self.during(q[2]) {
                 return None;
             }
             let (p, u, v, w, d) = self.contact(i, q, self.path.at(q[2]).ok()?)?;

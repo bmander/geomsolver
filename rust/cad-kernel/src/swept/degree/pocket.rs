@@ -47,7 +47,7 @@ impl Envelope<'_> {
                 || w[0].sides.iter().zip(w[1].sides).any(|(a, b)| {
                     a.generator != b.generator
                         || dot(a.normal, b.normal) < 0.8
-                        || (a.args[2] - b.args[2]).abs() > 0.002 * (self.span[1] - self.span[0])
+                        || lag(a.args[2], b.args[2]).abs() > 0.002 * (self.span[1] - self.span[0])
                 })
             {
                 return None;

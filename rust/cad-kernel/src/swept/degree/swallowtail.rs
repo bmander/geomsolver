@@ -151,13 +151,13 @@ impl Envelope<'_> {
             drop(choices);
             // The third arc may be traced already, when it is long enough.
             let own = [2, 0].map(|k| tail.corner.sectors[k]);
-            let gap = (own[0].args[2] - own[1].args[2]).abs();
+            let gap = lag(own[0].args[2], own[1].args[2]).abs();
             let traced = crossings.iter().copied().find(|&w| {
                 let s = end_seam(paths, w);
                 norm(sub(s.point, tail.corner.point)) < self.source_threshold()
                     && s.sides.iter().zip(own).all(|(h, k)| {
                         h.generator == k.generator
-                            && (h.args[2] - k.args[2]).abs() < 0.1 * gap
+                            && lag(h.args[2], k.args[2]).abs() < 0.1 * gap
                     })
             });
             let count = paths.len();
@@ -193,7 +193,7 @@ impl Envelope<'_> {
         };
         let own = a.sides[0];
         let span = self.span[1] - self.span[0];
-        let apart = |h: &Hit| (h.args[2] - own.args[2]).abs() > 1e-7 * span;
+        let apart = |h: &Hit| lag(h.args[2], own.args[2]).abs() > 1e-7 * span;
         // The visits of the edge the vertex passes under, nearest first.
         let dir = normalised(add(a.sides[0].normal, a.sides[1].normal))?;
         let mut covers = self.events(a.point, dir).ok()?;
@@ -201,7 +201,7 @@ impl Envelope<'_> {
             h.generator == own.generator
                 && dot(h.normal, own.normal) > 0.9
                 && h.distance.abs() < reach
-                && (h.args[2] - own.args[2]).abs() < 0.01 * span
+                && lag(h.args[2], own.args[2]).abs() < 0.01 * span
                 && apart(h)
         });
         covers.sort_by(|a, b| a.distance.abs().total_cmp(&b.distance.abs()));

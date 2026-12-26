@@ -123,7 +123,7 @@ impl Envelope<'_> {
                         let y = end_seam(paths, b);
                         if y.kind != SeamKind::Crossing
                             || x.sides[1].generator != y.sides[0].generator
-                            || (x.sides[1].args[2] - y.sides[0].args[2]).abs()
+                            || lag(x.sides[1].args[2], y.sides[0].args[2]).abs()
                                 > 0.01 * (self.span[1] - self.span[0])
                         {
                             continue;
@@ -351,7 +351,7 @@ impl Envelope<'_> {
             }
             for (s, h) in [joint.sectors[2], joint.sectors[0]].iter().enumerate() {
                 let interp = w[0].sides[s].args[2] * (1. - t) + w[1].sides[s].args[2] * t;
-                if (h.args[2] - interp).abs() > 0.001 * (self.span[1] - self.span[0])
+                if lag(h.args[2], interp).abs() > 0.001 * (self.span[1] - self.span[0])
                     || w.iter().any(|p| dot(h.normal, p.sides[s].normal) < 0.95)
                 {
                     return None;

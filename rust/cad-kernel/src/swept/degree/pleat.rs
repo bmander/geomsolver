@@ -36,7 +36,7 @@ impl Envelope<'_> {
             for k in 0..3 {
                 x[k] -= step * d[k] * weight[k];
             }
-            if !(self.span[0]..=self.span[1]).contains(&x[2]) {
+            if !self.during(x[2]) {
                 return None;
             }
             if step * step * rate < self.tol * self.tol {

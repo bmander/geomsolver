@@ -18,7 +18,7 @@ impl Envelope<'_> {
             if found.is_some()
                 || q.distance.abs() > self.source_threshold()
                 || dot(q.normal, h.normal) <= 0.999
-                || (q.args[2] - h.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
+                || lag(q.args[2], h.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
                 || !(self.contact_theta(q)? > 0.)
             {
                 return None;

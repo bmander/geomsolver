@@ -269,7 +269,7 @@ impl Envelope<'_> {
         for _ in 0..12 {
             let t = a.args[2];
             if !(range[0]..=range[1]).contains(&a.args[j])
-                || !(self.span[0]..=self.span[1]).contains(&t)
+                || !self.during(t)
             {
                 return None;
             }
@@ -291,7 +291,7 @@ impl Envelope<'_> {
                 return None;
             }
             let (h, hu, ht) = if s.kind == Cap {
-                let dt = t - b.args[2];
+                let dt = lag(t, b.args[2]);
                 b = Hit {
                     generator: b.generator,
                     ..a
@@ -324,12 +324,12 @@ impl Envelope<'_> {
             {
                 if s.sides.iter().zip([a, b]).any(|(l, r)| {
                     dot(l.normal, r.normal) < 0.98
-                        || (l.args[2] - r.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
+                        || lag(l.args[2], r.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
                 }) {
                     return None;
                 }
                 if s.kind == Crossing
-                    && (a.args[2] - b.args[2]) * (s.sides[0].args[2] - s.sides[1].args[2]) <= 0.
+                    && lag(a.args[2], b.args[2]) * lag(s.sides[0].args[2], s.sides[1].args[2]) <= 0.
                 {
                     return None;
                 }
@@ -355,7 +355,7 @@ impl Envelope<'_> {
             return None;
         }
         if s.kind == Crossing
-            && (a.args[2] - b.args[2]).abs() < 1e-6 * (self.span[1] - self.span[0])
+            && lag(a.args[2], b.args[2]).abs() < 1e-6 * (self.span[1] - self.span[0])
         {
             return None;
         }
@@ -439,7 +439,7 @@ impl Envelope<'_> {
                     && norm(sub(a.point, b.point)) <= tol
                     && a.sides.iter().zip(b.sides).all(|(x, y)| {
                         x.generator == y.generator
-                            && (x.args[2] - y.args[2]).abs() <= 1e-8 * (self.span[1] - self.span[0])
+                            && lag(x.args[2], y.args[2]).abs() <= 1e-8 * (self.span[1] - self.span[0])
                             && norm(sub(x.normal, y.normal)) <= 1e-6
                             && norm(sub(x.point, y.point)) <= tol
                     })

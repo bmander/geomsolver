@@ -57,7 +57,25 @@ pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, Ker
         tool = degree::align_insets(tool, allowance)?;
     }
     let tool = &degree::divide(degree::end_at_creases(tool))?;
-    let path = &degree::measured(degree::steady(path, center(tool), 0.5 * tool.size())?)?;
+    let path = degree::steady(path, center(tool), 0.5 * tool.size())?;
+    if let Some(cuts) = degree::closes(&path, center(tool), 0.5 * tool.size())? {
+        let path = degree::measured(path)?;
+        let mut last = Err(KernelError::failed("no instant to cut a closed motion at"));
+        // Where its sheets are cut is of no account, but what lies next to a
+        // cut can be too fine for it.
+        for from in cuts {
+            let path = &degree::round_from(&path, from);
+            let trims = timed("trims", || degree::tracing::trims_round(tool, path, INTERVALS, allowance));
+            last = trims.and_then(|(arcs, net)| build(tool, path, arcs, &net));
+            match &last {
+                Ok(_) => break,
+                Err(why) if crate::timing() => eprintln!("cut at {from}: {why}"),
+                _ => {}
+            }
+        }
+        return last;
+    }
+    let path = &degree::measured(path)?;
     let (arcs, net) = timed("trims", || degree::tracing::trims(tool, path, INTERVALS, allowance))?;
     build(tool, path, arcs, &net)
 }

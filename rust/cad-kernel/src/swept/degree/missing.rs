@@ -41,7 +41,7 @@ impl Envelope<'_> {
             }
             for (h, target) in s.sides.iter().zip(&joint.sectors[i..]) {
                 if dot(h.normal, target.normal) < 0.98
-                    || (h.args[2] - target.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
+                    || lag(h.args[2], target.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
                 {
                     return None;
                 }
@@ -98,7 +98,7 @@ impl Envelope<'_> {
                             || a.sides[1].generator != b.sides[0].generator
                             || pair.contains(&a.sides[1].generator)
                             || (a.kind != Crossing && b.kind != Crossing)
-                            || (a.sides[1].args[2] - b.sides[0].args[2]).abs()
+                            || lag(a.sides[1].args[2], b.sides[0].args[2]).abs()
                                 > 0.001 * (self.span[1] - self.span[0])
                             || known.contains(&pair)
                         {
@@ -171,7 +171,7 @@ impl Envelope<'_> {
         let right = b.sides();
         let span = self.span[1] - self.span[0];
         let pair = left.map(|h| h.generator);
-        let separate = |s: [Hit; 2]| s[0].args[2] - s[1].args[2];
+        let separate = |s: [Hit; 2]| lag(s[0].args[2], s[1].args[2]);
         if kind == Crossing
             && (separate(left) * separate(right) <= 0.
                 || separate(left).abs().min(separate(right).abs()) < 1e-10 * span)
@@ -249,7 +249,7 @@ impl Envelope<'_> {
                 return None;
             }
             for (a, b) in w[0].sides.iter().zip(w[1].sides) {
-                if dot(a.normal, b.normal) < 0.98 || (a.args[2] - b.args[2]).abs() > 0.01 * span {
+                if dot(a.normal, b.normal) < 0.98 || lag(a.args[2], b.args[2]).abs() > 0.01 * span {
                     return None;
                 }
             }
@@ -386,7 +386,7 @@ mod tests {
         for q in arc {
             assert_eq!(q.sides.map(|h| h.generator), [Face(0), Face(1)]);
             assert!(q.point[1].abs() < 1e-8 && (q.point[2] - 0.6).abs() < 1e-8);
-            assert!((q.sides[0].args[2] - q.sides[1].args[2] - 0.25).abs() < 1e-9);
+            assert!((lag(q.sides[0].args[2], q.sides[1].args[2]) - 0.25).abs() < 1e-9);
         }
         let n = paths.len();
         let _ = env.missing_branches(&mut paths, net, 0.001);

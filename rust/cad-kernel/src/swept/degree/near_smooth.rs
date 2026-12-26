@@ -356,7 +356,7 @@ pub(super) mod tests {
             assert!(norm(sub(x.point, y.point)) < 1e-11);
             let [l, r] = x.sides;
             assert!(
-                ((l.args[2] - r.args[2]).abs() - (bend * speed / (2. * k)).abs()).abs() < 1e-12
+                (lag(l.args[2], r.args[2]).abs() - (bend * speed / (2. * k)).abs()).abs() < 1e-12
             );
             assert!((l.point[2] - r.point[2]).abs() < 1e-11);
         }

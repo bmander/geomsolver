@@ -74,7 +74,7 @@ impl Envelope<'_> {
                 };
                 let l = self.tool.edge(l);
                 let r = self.tool.edge(r);
-                let mut t = 0.5 * (sides[0].args[2] + sides[1].args[2]);
+                let mut t = mean(sides[0].args[2], sides[1].args[2]);
                 let Some(&v) = l.v.iter().filter(|v| r.v.contains(v)).min_by(|&&u, &&v| {
                     let m = self.path.at(t).ok();
                     let distance = |v| {
@@ -89,7 +89,7 @@ impl Envelope<'_> {
                 let q = self.tool.vertex(v).p;
                 let mut solution = None;
                 for _ in 0..12 {
-                    if !(self.span[0]..=self.span[1]).contains(&t) {
+                    if !self.during(t) {
                         return Ok(None);
                     }
                     let m = self.path.at(t)?;
@@ -285,7 +285,7 @@ impl Envelope<'_> {
         if seam.kind == SeamKind::Boundary && self.inactive_boundary(&seam) {
             return Ok(None);
         }
-        if self.locally_buried(&seam) {
+        if self.locally_buried(&seam) || self.held_within(seam.point) {
             return Ok(None);
         }
         let Seam {
@@ -358,7 +358,7 @@ impl Envelope<'_> {
                             continue;
                         }
                         if dot(hit.normal, side.normal) > 0.999
-                            && (hit.args[2] - side.args[2]).abs()
+                            && lag(hit.args[2], side.args[2]).abs()
                                 < (self.span[1] - self.span[0]) * 1e-3
                         {
                             masks[k] |= 1 << i;
@@ -376,7 +376,7 @@ impl Envelope<'_> {
                             || cut.iter().any(|q| {
                                 q.generator == side.generator
                                     && q.distance.abs() < self.tol * 1e9
-                                    && (q.args[2] - side.args[2]).abs()
+                                    && lag(q.args[2], side.args[2]).abs()
                                         > 1e-3 * (self.span[1] - self.span[0])
                             }))
                             && self.exterior_visit_in(x, d, tangent, *side, eps, inside)?
@@ -442,7 +442,7 @@ impl Envelope<'_> {
             h.generator == sides[i].generator
                 && h.distance.abs() < 10. * eps
                 && dot(h.normal, sides[i].normal) > 0.999
-                && (h.args[2] - sides[i].args[2]).abs() < 1e-3 * (self.span[1] - self.span[0])
+                && lag(h.args[2], sides[i].args[2]).abs() < 1e-3 * (self.span[1] - self.span[0])
         };
         let shown = |hits: &[Hit]| hits.iter().any(|h| near(h, 0) || near(h, 1));
         if shown(&self.midpoints(p, d, Some(forward))?.hits) {
@@ -540,7 +540,7 @@ impl Envelope<'_> {
             if q.distance.abs() >= 10. * eps
                 || dot(q.normal, side.normal) <= 0.999
                 || dot(q.normal, dir) <= 0.
-                || (q.args[2] - side.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
+                || lag(q.args[2], side.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
             {
                 continue;
             }
@@ -604,7 +604,7 @@ impl Envelope<'_> {
             if q.distance.abs() >= 10. * eps
                 || dot(q.normal, side.normal) <= 0.999
                 || dot(q.normal, dir) <= 0.
-                || (q.args[2] - side.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
+                || lag(q.args[2], side.args[2]).abs() >= 1e-3 * (self.span[1] - self.span[0])
             {
                 return Ok(false);
             }
@@ -713,6 +713,9 @@ impl Envelope<'_> {
     /// recover each witness from its own material coedge. These are
     /// starts only. A trim still needs continuation and solved ends.
     fn cusp_caps(&self) -> Vec<Seam> {
+        if self.turns() {
+            return vec![];
+        }
         crate::util::par::indices(self.edges.len(), |i| {
             let mut seeds = Vec::new();
             let id = self.edges[i];
@@ -842,6 +845,9 @@ impl Envelope<'_> {
     /// sections. Try its material boundaries directly. Only emit starts
     /// for missing pairs of faces with two exposed sides.
     pub fn cap_seeds(&self, paths: &[Vec<Seam>]) -> Vec<Seam> {
+        if self.turns() {
+            return vec![];
+        }
         use std::collections::{BTreeMap, BTreeSet};
         let pair = |mut p: [Generator; 2]| {
             p.sort();
@@ -952,7 +958,7 @@ fn suffix(hits: &[Hit], q: Hit, dir: V, tolerance: f64) -> Option<i32> {
         }
         if delta.abs() <= tolerance {
             if h.generator == q.generator
-                && (q.args[2] - h.args[2]).abs() < 1e-7
+                && lag(q.args[2], h.args[2]).abs() < 1e-7
                 && dot(q.normal, h.normal) > 0.
             {
                 continue;

@@ -96,7 +96,7 @@ impl Envelope<'_> {
         for s in &sectors {
             gap = gap.max(norm(sub(s.point, p)));
             if dot(s.normal, h.sides[1].normal) < 0.999999
-                || (s.args[2] - h.sides[1].args[2]).abs() > 1e-9 * (self.span[1] - self.span[0])
+                || lag(s.args[2], h.sides[1].args[2]).abs() > 1e-9 * (self.span[1] - self.span[0])
             {
                 return None;
             }
@@ -193,7 +193,7 @@ impl Envelope<'_> {
                 if h.generator != y.generator
                     || h.distance.abs() > limit / 32.
                     || dot(n, h.normal) < 0.1
-                    || (h.args[2] - a.args[2]) * (b.args[2] - a.args[2]) >= 0.
+                    || lag(h.args[2], a.args[2]) * lag(b.args[2], a.args[2]) >= 0.
                 {
                     continue;
                 }
@@ -291,7 +291,7 @@ impl Envelope<'_> {
             let guess = add(x, sub(x, prev));
             let q = self.edge_section([j, j], v, guess)?;
             let [l, r] = q.sides;
-            if (l.args[2] - r.args[2]) * (x[0] - x[2]) <= 0.
+            if lag(l.args[2], r.args[2]) * (x[0] - x[2]) <= 0.
                 || (r.args[0] - u) * (b.args[0] - u) <= 0.
                 || (r.args[0] - x[1]) * (u - b.args[0]) <= 0.
             {
@@ -339,7 +339,7 @@ impl Envelope<'_> {
         for w in arc.windows(2) {
             let [l, r] = w[1].sides;
             if norm(sub(w[1].point, w[0].point)) > 1.1 * norm(delta) / n as f64
-                || (l.args[2] - r.args[2]) * (a.args[2] - b.args[2]) <= 0.
+                || lag(l.args[2], r.args[2]) * lag(a.args[2], b.args[2]) <= 0.
                 || dot(cross(l.normal, r.normal), axis) < 1e-6
             {
                 return None;
@@ -359,7 +359,7 @@ impl Envelope<'_> {
             let [u, _, t] = start[0].args;
             let du = end[0].args[0] - u;
             let r = k as f64 / 32.;
-            let q = self.fixed_contact(i, f, u + r * du, t + r * (end[0].args[2] - t))?;
+            let q = self.fixed_contact(i, f, u + r * du, t + r * lag(end[0].args[2], t))?;
             if self.contact_theta(q.sides[1])? <= 0. {
                 return None;
             }
@@ -669,8 +669,8 @@ impl Envelope<'_> {
             }) {
                 continue;
             }
-            if (q.sides[0].args[2] - s.sides[1].args[2]).abs()
-                >= (q.sides[1].args[2] - s.sides[0].args[2]).abs()
+            if lag(q.sides[0].args[2], s.sides[1].args[2]).abs()
+                >= lag(q.sides[1].args[2], s.sides[0].args[2]).abs()
             {
                 continue;
             }

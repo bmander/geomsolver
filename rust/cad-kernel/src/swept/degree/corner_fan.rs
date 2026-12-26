@@ -50,12 +50,12 @@ impl Envelope<'_> {
             };
             let [a, b] = q.sides;
             if dot(cross(a.normal, b.normal), axis) * sign < 1e-6
-                || (a.args[2] - b.args[2]) * (from[0].args[2] - from[1].args[2]) <= 0.
+                || lag(a.args[2], b.args[2]) * lag(from[0].args[2], from[1].args[2]) <= 0.
                 || norm(sub(q.point, last.point)) > 1.1 * step
                 || last.sides.into_iter().zip(q.sides).any(|(x, y)| {
                     x.generator != y.generator
                         || dot(x.normal, y.normal) < 0.97
-                        || (x.args[2] - y.args[2]).abs() > 0.002 * (self.span[1] - self.span[0])
+                        || lag(x.args[2], y.args[2]).abs() > 0.002 * (self.span[1] - self.span[0])
                 })
             {
                 return None;
@@ -87,7 +87,7 @@ impl Envelope<'_> {
             let h = self.lift(cut, q.point, cut.normal)?;
             if self.contact_theta(h)? <= 0.
                 || dot(h.normal, q.tangent) >= -1e-6
-                || (q.sides[0].args[2] - h.args[2]) * (x.args[2] - cut.args[2]) <= 0.
+                || lag(q.sides[0].args[2], h.args[2]) * lag(x.args[2], cut.args[2]) <= 0.
                 || h.distance >= last
             {
                 return None;
@@ -313,7 +313,7 @@ impl Envelope<'_> {
             })?;
             if norm(sub(next.point, q.point)) > step * 1.12
                 || norm(sub(next.point, first.point)) > limit
-                || (next.sides[0].args[2] - next.sides[1].args[2]) * (t - b.args[2]) <= 0.
+                || lag(next.sides[0].args[2], next.sides[1].args[2]) * lag(t, b.args[2]) <= 0.
             {
                 return None;
             }
@@ -952,7 +952,7 @@ impl Envelope<'_> {
         let jy = prop.add(self.pinch_wall([jd, yd], [jb, yb])?);
         let mut orbit = vec![Seam::between(yb, wb, Boundary)];
         for k in 1..=48 {
-            let t = yb.args[2] + (yh.args[2] - yb.args[2]) * k as f64 / 48.;
+            let t = yb.args[2] + lag(yh.args[2], yb.args[2]) * k as f64 / 48.;
             let station = Seam::between(wall(y, t)?, wall(w, t)?, Boundary);
             orbit.push(station);
         }
@@ -1025,7 +1025,7 @@ impl Envelope<'_> {
     }
     pub(super) fn pinch_wall(&self, start: [Hit; 2], end: [Hit; 2]) -> Option<Vec<Seam>> {
         let axis = normalised(sub(end[0].point, start[0].point))?;
-        let gap = |[a, b]: [Hit; 2]| a.args[2] - b.args[2];
+        let gap = |[a, b]: [Hit; 2]| lag(a.args[2], b.args[2]);
         let mut arc = vec![Seam::between(start[0], start[1], Crossing)];
         for k in 1..32 {
             let s = arc.last()?.sides;

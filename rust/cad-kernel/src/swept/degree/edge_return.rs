@@ -127,7 +127,7 @@ impl Envelope<'_> {
             return None;
         }
         let [x, y] = c.sides;
-        let dt = x.args[2] - y.args[2];
+        let dt = lag(x.args[2], y.args[2]);
         if dt.abs() < 1e-10 * (self.span[1] - self.span[0]) {
             return None;
         }
@@ -137,8 +137,8 @@ impl Envelope<'_> {
         };
         if triple.gap > self.source_threshold()
             || reg.args[2] != common.args[2]
-            || (x.args[2] - common.args[2]).abs() > 0.25 * dt.abs()
-            || (y.args[2] - remote.args[2]).abs() > 0.25 * dt.abs()
+            || lag(x.args[2], common.args[2]).abs() > 0.25 * dt.abs()
+            || lag(y.args[2], remote.args[2]).abs() > 0.25 * dt.abs()
             || norm(sub(triple.point, a.point)) > reach
             || norm(sub(triple.point, c.point)) > reach
         {
@@ -203,7 +203,7 @@ impl Envelope<'_> {
                 add(c.point, scale(delta, m as f64 / 8.)),
                 axis,
             )?;
-            if (q.sides[0].args[2] - q.sides[1].args[2]) * dt <= 0. {
+            if lag(q.sides[0].args[2], q.sides[1].args[2]) * dt <= 0. {
                 return None;
             }
             for h in q.sides {
@@ -231,7 +231,7 @@ impl Envelope<'_> {
         let dir = normalised(span)?;
         // Reserve the final quarter for the gap chart. Require
         // progress in both charts, including the change of section.
-        let gap = |s: Seam| s.sides[1].args[2] - s.sides[0].args[2];
+        let gap = |s: Seam| lag(s.sides[1].args[2], s.sides[0].args[2]);
         for m in 1..=24 {
             let p = add(triple.point, scale(span, m as f64 / 32.));
             let q = self.contact_cut(*link.last()?, p, dir)?;
@@ -341,7 +341,7 @@ impl Envelope<'_> {
                 continue;
             }
             let ta = s.sides[0].args[2];
-            let [tx, ty] = z.sides.map(|h| (h.args[2] - ta).abs());
+            let [tx, ty] = z.sides.map(|h| lag(h.args[2], ta).abs());
             let c = if tx < ty { c } else { c.other() };
             triples.push([a, b, c]);
         }

@@ -55,8 +55,8 @@ fn returning_chain(
     )?;
     let wall = end_seam(paths, u).sides[1];
     let time = wall.args[2];
-    if (e.args[2] - time).abs() >= (far.sides[0].args[2] - time).abs()
-        || (e.args[2] - time).abs() > 0.1 * (f.args[2] - time).abs()
+    if lag(e.args[2], time).abs() >= lag(far.sides[0].args[2], time).abs()
+        || lag(e.args[2], time).abs() > 0.1 * lag(f.args[2], time).abs()
     {
         return None;
     }
@@ -128,7 +128,7 @@ impl Envelope<'_> {
         for _ in 0..20 {
             if ![t, t + delta]
                 .into_iter()
-                .all(|s| (self.span[0]..=self.span[1]).contains(&s))
+                .all(|s| self.during(s))
                 || ![u, v].into_iter().all(|s| (e.t[0]..=e.t[1]).contains(&s))
             {
                 return None;
@@ -179,7 +179,7 @@ impl Envelope<'_> {
             let q = h as f64 / n as f64;
             let seed = out.last()?.sides;
             if pinch {
-                let delta = (from[0].args[2] - from[1].args[2]) * (1. - q);
+                let delta = lag(from[0].args[2], from[1].args[2]) * (1. - q);
                 out.push(self.edge_pair(seed, delta)?);
                 continue;
             }
@@ -218,7 +218,7 @@ impl Envelope<'_> {
         // section chart is monotone along the chord. At a pinch the two
         // times, instead, must stay ordered right up to the last point.
         let time = self.span[1] - self.span[0];
-        let separation = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
+        let separation = |s: Seam| lag(s.sides[0].args[2], s.sides[1].args[2]);
         for pair in out.windows(2) {
             let (a, b) = (pair[0], pair[1]);
             let step = sub(b.point, a.point);
@@ -227,7 +227,7 @@ impl Envelope<'_> {
                 || (pinch && separation(a) * separation(out[0]) <= 0.)
                 || (0..2).any(|j| {
                     let (u, v) = (a.sides[j], b.sides[j]);
-                    u.generator != v.generator || (u.args[2] - v.args[2]).abs() > time * 0.002
+                    u.generator != v.generator || lag(u.args[2], v.args[2]).abs() > time * 0.002
                 })
             {
                 return None;
@@ -453,7 +453,7 @@ impl Envelope<'_> {
         let on_source = |station: &Seam| {
             station.sides.iter().all(|hit| {
                 let [u, v, t] = hit.args;
-                if !(self.span[0]..=self.span[1]).contains(&t) {
+                if !self.during(t) {
                     return false;
                 }
                 let Ok(pose) = self.path.pose(t) else {

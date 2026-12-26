@@ -121,7 +121,7 @@ impl Envelope<'_> {
             if self.contact_theta(z.sides[usize::from(!opposite)])? <= 0.
                 || (k < 8 && self.contact_theta(z.sides[usize::from(opposite)])? <= 0.)
                 || norm(sub(z.point, a.point)) > reach
-                || (z.sides[0].args[2] - t).abs() > 0.001 * (self.span[1] - self.span[0])
+                || lag(z.sides[0].args[2], t).abs() > 0.001 * (self.span[1] - self.span[0])
             {
                 return None;
             }
@@ -183,7 +183,7 @@ impl Envelope<'_> {
         for _ in 0..20 {
             if [a, b]
                 .iter()
-                .any(|h| !(self.span[0]..=self.span[1]).contains(&h.args[2]))
+                .any(|h| !self.during(h.args[2]))
             {
                 return None;
             }
@@ -232,7 +232,7 @@ impl Envelope<'_> {
                 }
                 for (f, x, normal) in [(i, &mut a, m.vector(na)), (j, &mut b, n.vector(nb))] {
                     let [u, v, t] = x.args;
-                    if !(self.span[0]..=self.span[1]).contains(&t)
+                    if !self.during(t)
                         || ((f == i || boundary.is_none())
                             && !self.domains[f].contains(self.tool, f, [u, v]))
                     {
@@ -359,7 +359,7 @@ impl Envelope<'_> {
                 .point(b.sides[1].point),
         )?
         .0;
-        let gap = b.sides[0].args[2] - b.sides[1].args[2];
+        let gap = lag(b.sides[0].args[2], b.sides[1].args[2]);
         if !(gap.abs() > 1e-10 * (self.span[1] - self.span[0])) {
             return None;
         }
@@ -375,7 +375,7 @@ impl Envelope<'_> {
             let q = self.split_station(sides, along, None).or_else(|| {
                 self.split_station(sides, along, Some((id, start + (u - start) * r)))
             })?;
-            if ((q.sides[0].args[2] - q.sides[1].args[2]) - gap * (1. - r)).abs() > gap.abs() * 1e-4
+            if (lag(q.sides[0].args[2], q.sides[1].args[2]) - gap * (1. - r)).abs() > gap.abs() * 1e-4
             {
                 return None;
             }
@@ -438,7 +438,7 @@ impl Envelope<'_> {
         let smooth = self.fold_limit(id, start, a, da, reach, false)?;
         let event = *smooth.last()?;
         if b.sides.iter().any(|h| {
-            (event.sides[0].args[2] - h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
+            lag(event.sides[0].args[2], h.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
         }) {
             return None;
         }
@@ -761,7 +761,7 @@ mod tests {
                 let q = env.split_station(sides, [0., 1., 0.], None).unwrap();
                 assert!(norm(sub(q.point, p)) < 1e-9);
                 let [a, b] = q.sides;
-                assert!(((a.args[2] - b.args[2]).abs() - 0.5).abs() < 1e-14);
+                assert!((lag(a.args[2], b.args[2]).abs() - 0.5).abs() < 1e-14);
                 sides.swap(0, 1);
             }
         });

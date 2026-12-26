@@ -72,7 +72,7 @@ impl Envelope<'_> {
         }
         // Only the order of the two visits is invariant. Either time
         // may have an interior extremum along a regular spatial cut.
-        let delta = end[0].args[2] - end[1].args[2];
+        let delta = lag(end[0].args[2], end[1].args[2]);
         let mut arc = vec![Seam::between(start[0], start[1], Crossing)];
         let n = 32;
         for i in 1..n {
@@ -81,7 +81,7 @@ impl Envelope<'_> {
             let p = add(start[0].point, scale(chord, f));
             let q = self.wall_section(pair, p, axis)?;
             let [a, b] = q.sides;
-            if (a.args[2] - b.args[2]) * delta <= 0. || dot(axis, q.tangent).abs() < 0.25 {
+            if lag(a.args[2], b.args[2]) * delta <= 0. || dot(axis, q.tangent).abs() < 0.25 {
                 return None;
             }
             arc.push(q);
@@ -226,7 +226,7 @@ impl Envelope<'_> {
         for q in [solve(0.25)?, solve(0.75)?] {
             if norm(sub(q.point, center.point)) > crate::geom::tolerance(self.size)
                 || q.sectors.iter().zip(&center.sectors).any(|(h, g)| {
-                    (h.args[2] - g.args[2]).abs() > 1e-8 * (self.span[1] - self.span[0])
+                    lag(h.args[2], g.args[2]).abs() > 1e-8 * (self.span[1] - self.span[0])
                 })
             {
                 return None;

@@ -19,7 +19,7 @@ impl Envelope<'_> {
                     (0..2).all(|k| {
                         let (a, b) = (x.sides[k], y.sides[k ^ i]);
                         a.generator == b.generator
-                            && (a.args[2] - b.args[2]).abs() < 1e-6 * (self.span[1] - self.span[0])
+                            && lag(a.args[2], b.args[2]).abs() < 1e-6 * (self.span[1] - self.span[0])
                     })
                 })
         };

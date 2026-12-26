@@ -20,7 +20,7 @@ struct Bridge {
 }
 
 fn visit_order(q: Seam) -> f64 {
-    q.sides[1].args[2] - q.sides[0].args[2]
+    lag(q.sides[1].args[2], q.sides[0].args[2])
 }
 
 impl Envelope<'_> {
@@ -61,7 +61,7 @@ impl Envelope<'_> {
         for _ in 0..14 {
             if ![s, t]
                 .iter()
-                .all(|t| (self.span[0]..=self.span[1]).contains(t))
+                .all(|t| self.during(*t))
                 || (s - t) * sign <= 1e-11 * (self.span[1] - self.span[0])
             {
                 return None;
@@ -127,7 +127,7 @@ impl Envelope<'_> {
         let point = m.point(p);
         let tol = crate::geom::tolerance(self.size);
         if norm(sub(r.point, point)) > tol
-            || (t - r.sides[0].args[2]).abs() * norm(m.velocity(p)) > tol
+            || lag(t, r.sides[0].args[2]).abs() * norm(m.velocity(p)) > tol
             || dot(l.sides[0].normal, r.sides[0].normal) < 0.999999
             || self.contact_theta(l.sides[1])? >= 0.
             || self.contact_theta(r.sides[1])? >= 0.
@@ -224,7 +224,7 @@ impl Envelope<'_> {
         let orbit = self.orbit_joint(
             [x, z, y],
             face,
-            (a.sides[0].args[2] + b.sides[0].args[2]) * 0.5,
+            mean(a.sides[0].args[2], b.sides[0].args[2]),
         )?;
         let end = Seam::between(orbit.sectors[0], orbit.sectors[2], Crossing);
         let u1 = end.sides[0].args[0];

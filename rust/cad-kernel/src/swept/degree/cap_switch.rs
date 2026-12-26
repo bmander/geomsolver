@@ -73,7 +73,7 @@ impl Envelope<'_> {
             }
             for fraction in [0.45, 0.08] {
                 let dt = sign * fraction * reach / speed;
-                if !(self.span[0]..=self.span[1]).contains(&(t + dt)) {
+                if !self.during(t + dt) {
                     continue;
                 }
                 let point = add(corner.point, scale(velocity, dt));

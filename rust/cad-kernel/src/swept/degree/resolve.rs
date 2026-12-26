@@ -284,7 +284,7 @@ impl Envelope<'_> {
         let mut path = vec![s];
         // The separation of the two times is first order in the
         // square root of distance to an ordinary pinch.
-        let time = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
+        let time = |s: Seam| lag(s.sides[0].args[2], s.sides[1].args[2]);
         for k in 1..steps {
             let t = 1. - (1. - k as f64 / steps as f64).powi(2);
             let p = add(point, scale(delta, t));
@@ -329,7 +329,7 @@ impl Envelope<'_> {
             for (i, t) in [x, y].iter().enumerate() {
                 for (p, q) in t.sides.iter().zip(&j.sectors[i..]) {
                     if dot(p.normal, q.normal) < 0.8
-                        || (p.args[2] - q.args[2]).abs() > 0.01 * (self.span[1] - self.span[0])
+                        || lag(p.args[2], q.args[2]).abs() > 0.01 * (self.span[1] - self.span[0])
                     {
                         return None;
                     }
@@ -490,7 +490,7 @@ impl Envelope<'_> {
             for (a, b) in p[0].sides.iter().zip(p[1].sides) {
                 if a.generator != b.generator
                     || dot(a.normal, b.normal) < 0.99
-                    || (a.args[2] - b.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
+                    || lag(a.args[2], b.args[2]).abs() > 0.001 * (self.span[1] - self.span[0])
                 {
                     return None;
                 }
@@ -562,7 +562,7 @@ impl Envelope<'_> {
                 let q = [x[0] + s * dx[0], x[1] + s * dx[1]];
                 let correct = |[u, t]: Uv| {
                     if !(e.t[0]..=e.t[1]).contains(&u)
-                        || !(self.span[0]..=self.span[1]).contains(&t)
+                        || !self.during(t)
                     {
                         return None;
                     }
@@ -737,7 +737,7 @@ impl Envelope<'_> {
                 let r = end_seam(paths, b);
                 if l.sides.map(|h| h.generator) != r.sides.map(|h| h.generator)
                     || norm(sub(l.point, r.point)) > self.size * 0.005
-                    || (l.sides[0].args[2] - r.sides[0].args[2]).abs()
+                    || lag(l.sides[0].args[2], r.sides[0].args[2]).abs()
                         > 0.005 * (self.span[1] - self.span[0])
                 {
                     continue;
@@ -999,7 +999,7 @@ impl Envelope<'_> {
                 continue;
             }
             let t = pinch.args[2];
-            if (t - root.sides[0].args[2]) * (t - s.sides[0].args[2]) >= 0. {
+            if lag(t, root.sides[0].args[2]) * lag(t, s.sides[0].args[2]) >= 0. {
                 continue;
             }
             let Some((_, mut mid)) = self.cut_contact(&[s, root], *pinch, period) else {
