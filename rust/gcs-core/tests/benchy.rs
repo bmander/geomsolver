@@ -310,3 +310,37 @@ fn what_stands_on_the_deck_goes_with_it() {
         }
     }
 }
+
+/// How far a solid's volume (of itself) and its middle move, its document's free numbers each
+/// changed by `by` of itself at most and the solid built afresh each time.
+fn shaken(doc: &str, name: &str, by: f64, times: u32) -> f64 {
+    let (e, sk) = drawn(doc, &[]);
+    let built = |seed: u32| {
+        let mut sk = sk.clone();
+        let mut rng = gcs_core::rng::Rng::new(seed);
+        for p in sk.params.iter_mut().filter(|p| !p.fixed && seed > 0) {
+            p.value *= 1.0 + by * (rng.uniform(-1.0, 1.0));
+        }
+        // (the memo calls numbers this near the same, and would hand back the first body)
+        sk.caches = Default::default();
+        measured(&solid(&e, &sk, name, &seed))
+    };
+    let (v, c) = built(0);
+    (1..=times).map(built).map(|(w, d)| {
+        ((v - w) / w).abs().max((0..3).map(|k| (c[k] - d[k]).abs()).fold(0.0, f64::max))
+    }).fold(0.0, f64::max)
+}
+
+/// **A solid moves no further than what it is drawn from**: the boat's form, and the form drawn in
+/// by its shell, each free number of the document changed by two parts in 10¹⁵.  (An edge two
+/// offset sheets meet in was fitted through points taken from wherever its march began, so it was
+/// another curve within the tolerance each time, and the body 5.6e-9 another.)
+#[test]
+fn a_solid_moves_no_further_than_its_numbers() {
+    let doc = "unit mm\nuse std\nuse std.rounds\nuse hull\nform := hull.Form()\n\
+        inner := std.rounds.Grown(form.body, d: -2mm)\n";
+    for name in ["form.body", "inner.body"] {
+        let moved = shaken(doc, name, 2e-15, 3);
+        assert!(moved < 1e-9, "`{name}` moved by {moved:.1e}");
+    }
+}
