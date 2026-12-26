@@ -219,6 +219,8 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
                     .collect(),
             ),
         ),
+        // what the ones certified rest on, where one is
+        ("solidClaimsRest", certified_solids_text(&d.solid_claims).map_or(Json::Null, Json::from)),
         // each curve said to lie on a face, stated and claimed, read off the exact face (#1394)
         ("onFaces", Json::Arr(d.on_faces.iter().map(|v| on_face_json(sk.units, v)).collect())),
         ("underParams", ids(&d.under_params)),
@@ -942,6 +944,14 @@ pub fn certified_text(margin: f64) -> String {
         s = shown(s.parse::<f64>().unwrap_or(margin) + unit);
     }
     format!("certified to {s}")
+}
+
+/// **What a claim certified over solids rests on** (§9.8, #61), said once beneath the claims where
+/// one is: what is proved, and what is taken as the kernel built it.
+pub fn certified_solids_text(claims: &[crate::diagnose::SolidVerdict]) -> Option<&'static str> {
+    claims.iter().any(|v| matches!(v.certified(), Some(Ok(_)))).then_some(
+        "certified to X: the two solids are at most X nearer than measured, where the drawing's \
+         equations hold exactly. This assumes the kernel found the right faces of each.")
 }
 
 /// **`value_claim_text` as JSON** (#596): per claim over values, in the order walked, its
@@ -2239,6 +2249,10 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
         SolidOutcome::Indeterminate => "undecided",
     };
     let mut text = format!("{} — {outcome}", v.text());
+    // how much nearer than was measured the two may come, where it is proved (#61)
+    if let Some(Ok(by)) = v.certified() {
+        text += &format!(", certified to {}{}", crate::diagnose::proved_length_text(by), v.unit());
+    }
     // a claim at the drawing's pose that could not be measured says why, which names the solid
     // (#615); poses that did not solve are a sweep's
     let failed_here = match v.poses() {
@@ -2260,6 +2274,9 @@ pub fn solid_claim_text(v: &crate::diagnose::SolidVerdict) -> String {
             crate::syntax::num(i.lower()),
             crate::syntax::num(i.upper())
         );
+    }
+    if let Some(Err(why)) = v.certified() {
+        text += &format!(", not certified: {why}");
     }
     if let Some(sw) = v.sweep() {
         let unit = if sw.dimension() == crate::units::Dim::ANGLE {
@@ -2821,6 +2838,11 @@ pub fn solid_claim_json(v: &crate::diagnose::SolidVerdict) -> Json {
                 .unwrap_or(Json::Null),
         ),
     ]);
+    match v.certified() {
+        Some(Ok(by)) => o.set("certifiedTo", by.into()),
+        Some(Err(why)) => o.set("notCertified", why.into()),
+        None => {}
+    }
     if let Some(sw) = v.sweep() {
         o.set("samples", Json::Int(v.samples() as i64));
         o.set(
