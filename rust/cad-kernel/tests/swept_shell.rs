@@ -539,3 +539,46 @@ fn a_crossing_starts_where_an_edge_meets_the_axis_of_an_instant() {
 fn a_sheet_that_touches_itself_is_crossed_along_four_arms() {
     holds(20052);
 }
+
+/// Its top and bottom slide in their planes, and every point of them is a contact
+/// at every instant.
+#[test]
+fn a_block_turned_and_moved_in_a_plane_is_swept() {
+    holds(20071);
+}
+
+/// The outline of a flat face with a round rim, which has no corner.
+#[test]
+fn a_drum_turned_and_moved_in_a_plane_is_swept() {
+    holds(20072);
+}
+
+/// Two flat faces of different sizes, each with what leans on it.
+#[test]
+fn a_cone_turned_and_moved_in_a_plane_is_swept() {
+    holds(20073);
+}
+
+/// A drum and a block in one, with flat faces at three heights.
+#[test]
+fn a_hammer_turned_and_moved_in_a_plane_is_swept() {
+    holds(20079);
+}
+
+/// No face of it slides in itself, but its upright edges do, in a cylinder.
+#[test]
+fn a_block_turned_about_the_way_it_moves_is_swept() {
+    holds(20041);
+}
+
+/// Its side slides in itself all along.
+#[test]
+fn a_drum_turned_about_the_way_it_moves_is_swept() {
+    holds(20042);
+}
+
+/// The upright edges of a block with a hole in it slide in a cylinder.
+#[test]
+fn a_bored_block_turned_about_the_way_it_moves_is_swept() {
+    holds(20047);
+}

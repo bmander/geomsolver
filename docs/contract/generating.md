@@ -6398,3 +6398,39 @@ crossing has no one direction. `degree/touching.rs` solves for the point from th
 height of the one visit over the other has no slope there, and is a saddle. The tracing starts again
 on each arm that no known station is on, and the four ends are joined at the point in their order
 round the normal.
+
+### What slides in its own surface is one sheet, that surface, and its outline is found in it
+
+**Gate:** in the kernel's suite `swept_shell::a_block_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_drum_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_cone_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_hammer_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_block_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_drum_turned_about_the_way_it_moves_is_swept` and
+`swept_shell::a_bored_block_turned_about_the_way_it_moves_is_swept`.
+
+A motion that turns about a direction and moves only across it keeps every plane square to that
+direction. One that turns about an axis and moves only along it keeps every cylinder about the axis.
+A face of the tool in such a surface slides in it: every point of it is a contact at every instant,
+the contact equation is nought all over it, and no contact curve bounds what it sweeps. The sheets
+of the edges in that surface, and the caps of the faces in it, lie in it too and over one another,
+and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/slid_outline.rs`):
+
+* **The surface is a sheet of its own**, `Generator::Slid`, and nothing of the tool in it is asked
+  for a contact, a crossing or a cap. The sheet that `sweep` builds of it (`shell/kept.rs`) is the
+  plane or the cylinder itself, not a fit.
+* **What covers it is counted in it.** Just under and just over the surface the tool is a flat
+  figure each, carried about in the surface. A point is of the boundary where one of the two came
+  over it and the other never did, and the boundary faces the side that did not.
+* **Its outline is solved in two dimensions.** It runs on contacts of the figures' edges, on the
+  paths of their corners, and on the edges at the first and the last pose. Those are parted where
+  they cross or turn back, and a part is taken where the boundary is on one side of it only. Each
+  trim keeps the sheet across it, and at a corner of the outline the crossing of the two sheets
+  across is a seed for the rest of the tracing.
+* **A face that crosses the surface square in a circle** bounds the two figures as an edge there
+  does.
+
+A motion given by its poses alone is held to keep a surface where the whole of its twist does, to
+rounding, at every one of the instants it is read at. A motion that keeps one for a part of its span
+only is not parted there. A surface that a face touches along an edge, or goes through in anything
+but a circle, is not given a sheet, and the sweep is then traced as before.

@@ -25,6 +25,8 @@ mod audit;
 mod bow;
 #[path = "shell/chart.rs"]
 mod chart;
+#[path = "shell/kept.rs"]
+mod kept;
 #[path = "shell/piece.rs"]
 mod piece;
 #[path = "shell/refine.rs"]

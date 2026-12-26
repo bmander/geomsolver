@@ -259,7 +259,8 @@ impl Envelope<'_> {
         // Both uses return to that station in their own source domain.
         for (i, p) in paths.iter().enumerate() {
             let s = p[0];
-            if s.point == p.last().unwrap().point && self.circuit_end(p) == Some(p.len() - 1) {
+            let kept = s.sides.iter().any(|h| matches!(h.generator, Generator::Slid(_)));
+            if s.point == p.last().unwrap().point && (kept || self.circuit_end(p) == Some(p.len() - 1)) {
                 let gap = norm(sub(s.sides[0].point, s.sides[1].point));
                 let j = Junction {
                     point: s.point,
@@ -930,6 +931,11 @@ impl Envelope<'_> {
         let Ok(m) = self.path.at(t) else { return };
         let p = m.inverse().point(h.point);
         let w = Twist::body(m);
+        let mut push = |h: Hit| {
+            if !self.lies(h.generator) {
+                push(h)
+            }
+        };
         let mut visit = |id: crate::topo::EdgeId, u: f64| {
             let e = self.tool.edge(id);
             let EdgeCurve::Curve(c) = &e.curve else {

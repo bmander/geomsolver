@@ -741,7 +741,13 @@ fn trace(
     region: Option<&Region>,
 ) -> Result<Tracing, KernelError> {
     let mut groups = BTreeMap::new();
-    for &[a, b] in seeds {
+    // What a kept surface has of trims is known whole, and is no start.
+    let kept = |h: &Hit| matches!(h.generator, Generator::Slid(_));
+    let outlines = timed("outlines", || {
+        (0..env.slid.len()).map(|k| env.outline(k)).collect::<Result<Vec<_>, _>>()
+    })?;
+    let rising = outlines.iter().flat_map(|o| &o.corners);
+    for &[a, b] in seeds.iter().filter(|s| !s.iter().any(kept)).chain(rising) {
         let mut key = [a.generator, b.generator];
         key.sort();
         groups.entry(key).or_insert_with(Vec::new).push([a, b]);
@@ -844,6 +850,9 @@ fn trace(
             junction_errors += errors;
             for (i, &a) in ring.iter().enumerate() {
                 for &b in &ring[..i] {
+                    if kept(&a) || kept(&b) {
+                        continue;
+                    }
                     let mut key = [a.generator, b.generator];
                     key.sort();
                     if region.is_none_or(|r| r.contains(scale(add(a.point, b.point), 0.5), [a, b]))
@@ -866,6 +875,7 @@ fn trace(
             p.push(p[0]);
         }
     }
+    paths.extend(outlines.into_iter().flat_map(|o| o.paths));
     let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region))?;
     let net = timed("split_circuits", || env.split_circuits(&mut paths, net))?;
     let net = timed("bridge_short_trims", || {

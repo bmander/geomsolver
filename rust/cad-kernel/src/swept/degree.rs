@@ -78,6 +78,11 @@ mod pleat;
 #[path = "degree/reuse.rs"]
 mod reuse;
 use reuse::{Forward, Midpoints};
+#[path = "degree/slid.rs"]
+mod slid;
+pub use slid::kept_surfaces;
+#[path = "degree/slid_outline.rs"]
+mod slid_outline;
 #[path = "degree/solve.rs"]
 mod solve;
 #[path = "degree/steady.rs"]
@@ -105,6 +110,8 @@ pub enum Generator {
     Edge(usize),
     Face(usize),
     Knot(usize, usize, u64),
+    /// A surface the motion keeps, by its place among `kept_surfaces`.
+    Slid(usize),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -129,6 +136,9 @@ pub struct Envelope<'a> {
     index: index::Index,
     poses: Vec<(f64, Motion)>,
     slabs: Vec<solve::Slab>,
+    /// The surfaces the motion keeps, and the edges and faces in them.
+    slid: Vec<slid::Slid>,
+    lying: [Vec<bool>; 2],
     retries: reuse::Retries,
     theta_source: std::sync::OnceLock<crate::query::Located<'a>>,
     /// The source meshed, for what only has to be deep inside it.
@@ -227,6 +237,8 @@ impl<'a> Envelope<'a> {
             index: index::Index::default(),
             poses: Vec::new(),
             slabs: Vec::new(),
+            slid: Vec::new(),
+            lying: [vec![false; tool.edges().len()], vec![false; tool.faces().len()]],
             retries: Default::default(),
             theta_source: Default::default(),
             meshed: Default::default(),
@@ -249,6 +261,13 @@ impl<'a> Envelope<'a> {
             env.slabs.push(solve::Slab::new(path, slab)?);
         }
         env.poses.extend([(a, path.at(a)?), (b, path.at(b)?)]);
+        if !env.turns() {
+            env.slid = slid::slid(tool, path, env.span);
+        }
+        for s in &env.slid {
+            s.rims.iter().filter_map(|r| r.edge).for_each(|e| env.lying[0][e] = true);
+            s.faces.iter().for_each(|&f| env.lying[1][f] = true);
+        }
         env.index = index::Index::build(&env, intervals)?;
         Ok(env)
     }
