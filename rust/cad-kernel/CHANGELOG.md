@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An edge on a plane two solids share crosses a face ending on that plane at
+  the face's rim, however far off the plane the edge was itself measured: a
+  groove's floor passed a pocket's upright edge by where that stood a
+  micrometre off the wall both were drawn on, and the cut was refused.
 - A corner of one solid on a plane it shares with the other is one corner
   with the other's there, and the edge between two such is one edge, however
   far within the plane's own reach they were measured apart: a groove's wall

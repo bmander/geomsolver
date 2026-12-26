@@ -150,7 +150,7 @@ fn a_wall_grazed_as_a_drawing_to_four_decimals_leaves_it_is_cut() { every_turn(4
 /// as far as a vertex reaches): the turns still refused, by name.
 #[test]
 fn a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut() {
-    turned(1..90,5,false,&[("coax",&[9,38,52]),("side",&[5,19,22,68,71,85]),("tan2",&[5,57,61,71,77])]);
+    turned(1..90,5,false,&[("coax",&[9,38,52]),("tan2",&[5,57,61,71,77])]);
     turned(1..90,5,true,&[("coax",&[31,38,52]),("side",&[31,59]),("tan2",&[19,32,58])]);
 }
 #[test]
@@ -219,6 +219,18 @@ fn a_corner_on_a_plane_two_solids_share_is_one_corner() {
     let want = 120000.-10.*(360.+18.*PI)-4.*720.;
     for turn in [7,32,58,83] {
         let v = plate("side",&Drawn {turn:(turn as f64).to_radians(),decimals:5,solved:true},0.,[[24.,80.],[24.,-20.]]).unwrap_or_else(|e| panic!("{e}"));
+        assert!((v-want).abs() < 0.03,"{turn} degrees: {v}, not {want}");
+    }
+}
+
+/// **The pocket's other corner, whose upright edge the groove's floor crosses just past its own rim**: the
+/// edge lies on the plane the floor ends on, measured farther off it than a vertex reaches, so the two
+/// meet on the rim. Passed by, the floor's rim ran on uncut and two walls lay on one plane beside it.
+#[test]
+fn an_edge_on_a_shared_plane_crosses_a_face_ending_there_on_its_rim() {
+    let want = 120000.-10.*(360.+18.*PI)-4.*720.;
+    for turn in [5,19,22,68,71,85] {
+        let v = plate("side",&Drawn {turn:(turn as f64).to_radians(),decimals:5,solved:false},0.,[[24.,80.],[24.,-20.]]).unwrap_or_else(|e| panic!("{e}"));
         assert!((v-want).abs() < 0.03,"{turn} degrees: {v}, not {want}");
     }
 }

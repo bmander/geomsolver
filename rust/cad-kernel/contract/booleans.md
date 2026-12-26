@@ -611,6 +611,22 @@ halves lie on the same two surfaces between the same two corners, and neither st
 stretch. It is of planes alone, and says nothing of two walls that are *not* read as one (`side` at 31
 and 59 degrees, still refused).
 
+## An edge on a plane two operands share crosses a face ending on it at the face's rim
+
+**Gate:** `grazed_walls::an_edge_on_a_shared_plane_crosses_a_face_ending_there_on_its_rim`,
+`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`.
+
+**Where an edge lying on a plane two operands share crosses the other's face just past its rim, and that
+rim lies on the plane too, the crossing is on the rim** (`Arrangement::on_shared_rim`, #976), from `ON_CURVE`
+tolerances past what the edge was measured off, and its vertex is the rim's point there. It is the section
+before this one's rule, asked where an edge is first met with a face: that a point is past a rim is read by
+distance alone, and an edge measured 1.08 µm off its plane was past the rim at a reach of 1.02.
+
+A pocket's upright edge stood so off the plane a groove's wall was drawn on, and the groove's floor ends on
+that plane. At one of the pocket's two corners the crossing was dropped, the floor's rim ran on uncut, and two
+walls lay on one plane beside it (`side` at 5, 19, 22, 68, 71 and 85 degrees as written, "faces 14 and 20 (a
+plane and a plane) coincide along it"). A crossing past a rim on any other surface is past it still.
+
 ## A closed meeting lying within a vertex's reach all round is that vertex
 
 **Gate:** `bored_block_grown::a_bore_grown_past_its_radius_is_measured_by_its_dimple`.
