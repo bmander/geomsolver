@@ -241,7 +241,7 @@ impl Envelope<'_> {
 
     // A material boundary can only separate two active charts. At
     // contact the sign test is inconclusive, so keep the full probe.
-    fn inactive_boundary(&self, seam: &Seam) -> bool {
+    pub(super) fn inactive_boundary(&self, seam: &Seam) -> bool {
         seam.sides.iter().any(|h| {
             let Some(m) = self.pose(h.args[2]) else {
                 return false;

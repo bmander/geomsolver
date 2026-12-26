@@ -6268,3 +6268,50 @@ the shell is built of sheets over [0, 1], each side of the cut stating its own e
 instant is of no account to the solid; a second is tried where the first lies too near an event. A
 motion that closes in direction but not in pace is cut first where its pace changes. One that comes
 back to its first pose another way than it left has a corner there, and is refused by that name.
+
+### A trim that ends is run on to why it ends, and one that another sheet covers is parted there
+
+**Gate:** in the kernel's suite `swept_shell::a_crossing_over_a_contact_is_followed_from_its_fold`,
+`swept_shell::a_crossing_ends_at_the_fold_its_contact_goes_under_at`,
+`swept_shell::a_crossing_that_runs_far_as_its_instants_part_is_followed`,
+`swept_shell::a_point_beside_a_bent_trim_is_not_a_covered_sheet`, and in the slow tier
+`swept_shell::a_hollow_that_closes_between_two_stations_is_parted`,
+`swept_shell::the_rim_of_a_slit_that_closes_is_found` and
+`swept_shell::an_arc_of_less_than_a_micron_can_bend`.
+
+The trims of `swept::shell::sweep` are traced from seeds, and nothing in a closed network says that
+one is missing or that one runs where another sheet covers it. Three places are therefore looked at
+by what holds there, and no trim is moved to hide them:
+
+* **A contact that goes under its own face** (`degree/dip.rs`). Its height over the face, held to
+  the point, has a root at its own instant, which is divided out; the double root of what is left is
+  the crossing, walked from the fold it starts at to the one it closes at.
+* **A strip between two trims that closes between two of their stations** (`degree/overlap.rs`). How
+  far each trim is under the other's sheet is solved for, both trims are parted where that is
+  nought, and the crossing of the two other sheets joins the corners.
+* **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
+  on the sheet from the covered point to where it comes clear, and the tracing is run again from
+  there, `ROUNDS` times at the most. What it still finds then is refused by its place.
+
+### Trims that end about one corner of the tool may end at two of the solid
+
+**Gate:** in the kernel's suite `swept_shell::five_ends_about_two_corners_are_told_apart`,
+`swept_shell::a_trim_that_steps_over_two_corners_is_parted_at_both`,
+`swept_shell::two_edges_that_cross_between_near_corners_are_joined`,
+`swept_shell::a_crossing_that_turns_back_within_a_step_is_followed_round` and
+`swept_shell::a_contact_that_goes_round_its_edge_at_another_time_is_not_closed`.
+
+The contacts of two faces can pass a vertex of the tool a hair apart in time, and leave two corners
+nearer to one another than any step of a trim. The ends there are never welded:
+
+* **Free ends that close one fan** (`bridge_short_trims`) are parted in every way that leaves two or
+  more at each corner, and the one way is taken whose corners solve and have an arc between them.
+  That arc is a boundary or a crossing. Where nothing stands far enough over it for its visibility to
+  be measured, it is taken if neither side is inactive and no pose covers it.
+* **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each.
+* **Two corners with the crossing of two edges' sheets between them** (`degree/corner_strip.rs`) are
+  joined by it, started from the faces' speeds at the vertex.
+
+A crossing that turns back within a step is walked round to the loose end it comes to
+(`degree/hairpin.rs`). A trim is closed on its own start only from a station within a chord of it: a
+solve can find the start from any distance, and a contact may go round its edge at another time.

@@ -6,9 +6,14 @@
 //! of the trace is stepped over. The arc then runs on from the one visit to
 //! the other with nothing between them, and the sheet's crossing with itself
 //! ends on the third sheet at a corner no other arc comes to.
+//!
+//! The path of a vertex between the sheets of two of its edges steps over two
+//! corners the same way. Where its velocity comes by a face's normal cone for
+//! a moment, that face's contact goes over the vertex from one of the edges to
+//! another and back again. The path is between two other edges there.
 use super::*;
 use resolve::split_at;
-use SeamKind::Crossing;
+use SeamKind::{Boundary, Crossing};
 
 struct Skipped {
     /// The loose end, turned so that the arc comes in on its second visit.
@@ -21,7 +26,97 @@ struct Skipped {
     joint: Junction,
 }
 
+/// A corner on the path of a vertex, short of one arc about it.
+struct Passed {
+    fan: Vec<EndUse>,
+    arc: usize,
+    /// The corner lies after this station.
+    after: usize,
+    /// The arc there.
+    seam: Seam,
+    joint: Junction,
+}
+
 impl Envelope<'_> {
+    /// Part every path of a vertex that steps over two corners, and leave out
+    /// what it has between them.
+    pub(in crate::swept::degree) fn skipped_turns(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network, reach: f64) -> Network {
+        let mut steps = std::collections::BTreeMap::<_, Vec<Passed>>::new();
+        for p in self.loose_fans(paths, &net, reach, |fan| self.passes(paths, fan, reach)) {
+            // The last steps of an arc first: parting it moves what is after.
+            steps.entry(std::cmp::Reverse((p.arc, p.after))).or_default().push(p);
+        }
+        for mut two in steps.into_values() {
+            two.sort_by(|p, q| p.seam.sides[0].args[2].total_cmp(&q.seam.sides[0].args[2]));
+            let [p, q] = &two[..] else { continue };
+            if p.fan.iter().any(|u| q.fan.iter().any(|v| u.end() == v.end())) {
+                continue;
+            }
+            // The two in the order the arc comes by them.
+            let w = [0, 1].map(|k| paths[p.arc][p.after + k].sides[0].args[2]);
+            let [p, q] = if w[0] < w[1] { [p, q] } else { [q, p] };
+            let (old, before) = (paths[p.arc].clone(), net.clone());
+            let [first, second] = split_at(paths, &mut net, p.arc, p.after, p.seam);
+            paths[second.arc][0] = q.seam;
+            let mut vertices = net.vertices.clone();
+            for (x, end) in [(p, first), (q, second)] {
+                let wanted = x.joint.sectors[0].generator;
+                let end = if end_seam(paths, end).sides[1].generator == wanted { end } else { end.other() };
+                vertices.push((x.joint.clone(), x.fan.iter().copied().chain([end]).collect()));
+            }
+            match Network::assemble(paths, vertices) {
+                Ok(next) => net = next,
+                Err(_) => {
+                    paths.pop();
+                    paths[p.arc] = old;
+                    net = before;
+                }
+            }
+        }
+        net
+    }
+
+    /// The paths of a vertex that the one arc `fan` is short of lies on, and
+    /// that go by the corner in one step.
+    fn passes(&self, paths: &[Vec<Seam>], fan: &[EndUse], reach: f64) -> Vec<Passed> {
+        let mut seams = fan.iter().map(|&u| end_seam(paths, u)).collect::<Vec<_>>();
+        let (a, b) = (seams[0], seams[seams.len() - 1]);
+        let sides = [b.sides[1], a.sides[0]];
+        let pair = sides.map(|h| h.generator);
+        let [Generator::Edge(i), Generator::Edge(j)] = pair else { return vec![] };
+        if i == j {
+            return vec![];
+        }
+        let t = mean(sides[0].args[2], sides[1].args[2]);
+        let steps = paths.iter().enumerate().filter(|(_, p)| {
+            let own = p[0].sides.map(|h| h.generator);
+            p[0].kind == Boundary && (own == pair || own == [pair[1], pair[0]])
+        });
+        // The vertex is at the corner, and not another the two edges share.
+        let there = |w: &[Seam]| {
+            let own = self.pose(w[0].sides[0].args[2])?.inverse().point(w[0].point);
+            Some(norm(sub(self.pose(t)?.point(own), a.point)) < reach)
+        };
+        let steps = steps.flat_map(|(arc, p)| p.windows(2).enumerate().map(move |(after, w)| (arc, after, w)));
+        let steps = steps.filter(|(_, _, w)| {
+            let [from, to] = [0, 1].map(|k| lag(t, w[k].sides[0].args[2]));
+            from * to < 0. && there(w) == Some(true)
+        });
+        let steps = steps.collect::<Vec<_>>();
+        if steps.is_empty() {
+            return vec![];
+        }
+        seams.push(Seam { kind: Boundary, sides, point: scale(add(a.point, b.point), 0.5), tangent: [0.; 3] });
+        let Some(joint) = self.junction(&seams, reach) else { return vec![] };
+        let met = [joint.sectors[fan.len()], joint.sectors[0]];
+        let passed = |(arc, after, w): (usize, usize, &[Seam])| {
+            let sides = if w[0].sides[0].generator == pair[0] { met } else { [met[1], met[0]] };
+            let seam = Seam { sides, point: joint.point, ..w[0] };
+            Passed { fan: fan.to_vec(), arc, after, seam, joint: joint.clone() }
+        };
+        steps.into_iter().map(passed).collect()
+    }
+
     /// Part every arc that steps over a corner some loose crossing of a face
     /// with itself ends at.
     pub(in crate::swept::degree) fn skipped_corners(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network, reach: f64) -> Network {

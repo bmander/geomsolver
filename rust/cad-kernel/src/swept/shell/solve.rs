@@ -744,18 +744,6 @@ const FOLDS: usize = 4;
 /// The same for one that all but closes up.
 const DEEP: usize = 5;
 
-fn say_rings(m: &Material, arcs: &Arcs, piece: &Piece) {
-    for r in &piece.rings {
-        eprintln!(" ring");
-        for (k, u) in r.iter().enumerate() {
-            let f: Vec<At> = m.flatten(arcs, r).into_iter().filter(|a| a.used == k).collect();
-            let l = arcs.get(u.arc);
-            let sheet = l[u.lo].sides[1 - u.side].generator;
-            eprintln!("  arc {} {:?} {sheet:?} {} stations from {:.6?} to {:.6?} at {:.4?}", u.arc, l[u.lo].kind, f.len(), f[0].args, f[f.len() - 1].args, f[0].world);
-        }
-    }
-}
-
 fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, folds: Option<bool>) -> Result<Vec<Leaf>, String> {
     let folded = folds.is_some();
     let name = format!("{:?}", piece.generator);
@@ -934,19 +922,15 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     let pleat = folded
         && matches!(piece.generator, Generator::Face(_))
         && over.windows(2).any(|w| w[1] > w[0] + 1 && distance(flat[w[0]].world, flat[w[1]].world) < 0.01);
-    let mut why = [0; 8];
-    let mut chosen = ([0.; 3], 0., 0.);
     let mut clear: Option<(f64, _, _)> = None;
     let most = if pleat { 200 } else { 40 };
     let ranks = |k: usize| if k < 4 { 0..most.min(order.len()) } else { most.min(order.len())..order.len() };
     for (&(_, n, c), least) in widths.iter().enumerate().flat_map(|(k, w)| order[ranks(k)].iter().map(move |o| (o, *w))) {
         arcs.cuts.truncate(base);
-        why[0] += 1;
-        let Some(rings) = piece.divide(m, arcs, size, n, c) else { why[1] += 1; continue };
+        let Some(rings) = piece.divide(m, arcs, size, n, c) else { continue };
         // A level that also clips a notch of a trim leaves a sliver there.
         let length = |c: &Vec<Seam>| c.windows(2).map(|w| distance(w[0].point, w[1].point)).sum::<f64>();
         if arcs.cuts[base..].iter().any(|c| length(c) < 2. * least) {
-            why[2] += 1;
             continue;
         }
         let left = |r: &Ring| doubled(std::slice::from_ref(r)).len();
@@ -956,32 +940,27 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             && rings.iter().map(left).sum::<usize>() >= pairs.len()
             && rings.iter().any(|r| tied(arcs, r) >= worst)
         {
-            why[5] += 1;
             continue;
         }
         let parts = if m.plane().is_some() {
             let (parts, clear) = nested(m, arcs, rings);
             if !clear {
-                why[3] += 1;
                 continue;
             }
             parts
         } else {
             let holes = holes(m, arcs, &rings);
-            let Some(parts) = group(m, arcs, rings, &holes) else { why[6] += 1; continue };
+            let Some(parts) = group(m, arcs, rings, &holes) else { continue };
             parts
         };
         if parts.len() < 2 || parts.iter().any(|p| thin(m, arcs, size, p, least)) {
-            why[3] += 1;
             continue;
         }
         let new = arcs.traced.len() + base;
         if parts.iter().any(|p| crowds(m, arcs, size, p, new, least)) {
-            why[4] += 1;
             continue;
         }
         if least > 1e-4 && parts.iter().any(|p| grazes(m, arcs, p, new)) {
-            why[7] += 1;
             continue;
         }
         if pleat {
@@ -997,7 +976,6 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             continue;
         }
         found = Some(parts);
-        chosen = (n, c, least);
         break;
     }
     if let Some((_, x, cuts)) = clear {
@@ -1005,16 +983,8 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
         arcs.cuts.extend(cuts);
         found = Some(x);
     }
-    if std::env::var_os("RINGS").is_some_and(|x| x == "all") && found.is_some() {
-        eprintln!("{name} divided: folded {folded} depth {depth} tried/none/short/thin/crowd/doubled/ungrouped/grazing {why:?} {chosen:?}, size {size:.3?}");
-        say_rings(m, arcs, piece);
-    }
     let Some(parts) = found else {
         arcs.cuts.truncate(base);
-        if std::env::var_os("RINGS").is_some() {
-            eprintln!("{name} fails: folded {folded} depth {depth} tried/none/short/thin/crowd/doubled/ungrouped/grazing {why:?} of {} levels, size {size:.3?}", order.len());
-            say_rings(m, arcs, piece);
-        }
         return Err(format!("{name}: no level divides the region"));
     };
     let mut out = vec![];

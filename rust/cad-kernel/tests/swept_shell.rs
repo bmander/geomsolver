@@ -401,3 +401,38 @@ fn a_bent_sliver_faces_the_way_its_trims_turn() {
 fn a_crossing_of_one_face_can_step_over_its_fold() {
     holds(389);
 }
+
+/// One step of a trim runs past two corners, where three faces' contacts
+/// leave a vertex within it.
+#[test]
+fn a_trim_that_steps_over_two_corners_is_parted_at_both() {
+    holds(306);
+}
+
+/// Two edges' sheets cross for less than visibility resolves, between two
+/// corners that the trims about them end at.
+#[test]
+fn two_edges_that_cross_between_near_corners_are_joined() {
+    holds(329);
+}
+
+/// A crossing turns back within a hundredth of its step, and was left with
+/// both its ends loose.
+#[test]
+fn a_crossing_that_turns_back_within_a_step_is_followed_round() {
+    holds(315);
+}
+
+/// Two faces' contacts pass a corner of the block 5e-5 apart in time, so that
+/// five trims end about two corners a third of a micron from one another.
+#[test]
+fn five_ends_about_two_corners_are_told_apart() {
+    holds(401);
+}
+
+/// A contact goes once round the drum's rim at another time, and was closed
+/// by a chord of 38 mm to where it started.
+#[test]
+fn a_contact_that_goes_round_its_edge_at_another_time_is_not_closed() {
+    holds(432);
+}
