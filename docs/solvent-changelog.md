@@ -4,6 +4,13 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.372] A face is carried along a path** (#243). `bar := solid({ p | some s: p in f0 at(under:
+along.f) s })`, `f0` a face of the drawing, `along := std.stations.Along(route, up: std.z)` and `param
+s` the path's own number, is what `f0` sweeps carried from where it is drawn, as `p in SOLID at(under:
+along.f) s` has been of a solid: it was E040. The section stays where it was drawn, on the path or off
+it, with its holes, and may itself read `s`. Under a turn or a slide the interval is written in place,
+`some t in (a, b)`, as before.
+
 **[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
 of a set is a cone, or a distance from one (`q not in { r | r distance(<= 2mm) { s | s not in cone } }`).
 No verdict changes (#61).

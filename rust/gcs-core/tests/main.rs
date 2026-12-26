@@ -54,6 +54,7 @@ mod callout;
 mod cams;
 mod canal;
 mod carried;
+mod carried_along;
 mod carried_family;
 mod carried_frame;
 mod catenary;

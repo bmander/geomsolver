@@ -623,6 +623,16 @@ where a rule came from.
     (`solid::family`, `Along`): at each station its samples and plane, and the exact walls' node
     numbers, carried by `M(s) · C_home · C(s)⁻¹` — the frame's chart as the drawing has it and as
     the part stands there — so a frame the station moves and one it does not are read alike.
+  - **A face of the drawing is carried from where it is drawn** ([0.372], #243): `solid({ p | some s:
+    p in F at(under: m) s })`, `s` a declared parameter, is the face family `sweep(F over s)` with
+    `SolidDef::Family::under` the motion `m` (`build::carried_family`), a frame along a path, that
+    undone, or one seen from another (`along_paths`, as a solid's: any other is E040).  Its station
+    is the drawing, which reads `s` where the section does, and `M(s)` alone carries it
+    (`Along::drawn_in` none).  Gate: `tests/carried_along.rs`, a ring's area times its centroid's way
+    along a line, an arc, a chain and a spline, on the path and off it; part of a path; a section that
+    changes; drawn in a mirrored instance (built, its image is refused as any family's is: the kernel
+    reflects no swept section's edge); after a dimension changes; and the refusals, a section past the
+    path's centre of curvature among them.
     Refused: a relation the solve holds reading it (`envelope::held::motion`, E080), a profile in
     the plane generated under it.  A graft carries one with its path and its frame
     (`MotionDef::remapped`, #684 D: `solid_sweeps/path.sv`'s rebuild keeps it whole,
