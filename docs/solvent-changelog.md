@@ -4,6 +4,11 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.375] A point of anything is read at an instant.** `std.origin at(along: std.z) 5mm` is the point
+5 mm up from the origin, and so are a plane's origin, a line's end and a point reached through an
+instance (`std.top.origin`, `l.p1`, `post.spine.p1`) slid, or read `at(under: m) t`. Each was E040,
+"`in` names a plane": only a point declared by name was read as one.
+
 **[0.371] A loft's side is read along any path in one plane, and over a chain** (#1576). A point
 goes on the side of a face family, and a plane touches it, in three cases that were refused:
 

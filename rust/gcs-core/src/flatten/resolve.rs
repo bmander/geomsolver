@@ -2203,11 +2203,17 @@ impl<'a> Walk<'a> {
         if rest.is_empty() && self.sets.made.contains_key(&abs) {
             return Some("a set".into());
         }
+        self.part_kind(&abs, &rest).map(|k| k.a())
+    }
+
+    /// The kind of what `rest` reaches from what is declared as `abs`: a point or an axis of it
+    /// (`l.p1`, `f.u`), or itself — `None` where it is a number, or nothing is declared so.
+    pub(super) fn part_kind(&self, abs: &str, rest: &[String]) -> Option<EntKind> {
         let mut kind = self.out.iter().find_map(|(st, ..)| match &st.kind {
             StmtKind::Decl(d) if d.name.key().text == abs => Some(d.kind),
             _ => None,
-        }).or_else(|| self.datum_kind(&abs))?;
-        for field in &rest {
+        }).or_else(|| self.datum_kind(abs))?;
+        for field in rest {
             kind = match (kind, field.as_str()) {
                 (EntKind::Frame, "u" | "v" | NORMAL) => EntKind::Axis,
                 (k, f) if k.fields().iter().any(|(n, t)| {
@@ -2216,7 +2222,7 @@ impl<'a> Walk<'a> {
                 _ => return None,
             };
         }
-        Some(kind.a())
+        Some(kind)
     }
 
     /// The names a line or an axis goes by that no statement of the walk declares: each formal
@@ -2237,10 +2243,12 @@ impl<'a> Walk<'a> {
         formals.chain(datums).collect()
     }
 
-    /// The kind of a standard datum (`std.origin`), which is declared after the document is walked.
+    /// The kind of a standard datum (`std.origin`), which is declared after the document is walked,
+    /// a frame's own by the world's of its name.
     fn datum_kind(&self, abs: &str) -> Option<EntKind> {
         let (comp, _) = self.datums()?;
-        let name = abs.strip_prefix("std.")?;
+        let own = super::keys::frame_datum(abs).map(|(_, name)| name);
+        let name = own.or_else(|| abs.strip_prefix("std."))?;
         comp.body.iter().find_map(|st| match &st.kind {
             StmtKind::Decl(d) if d.name.key().text == name => Some(d.kind),
             _ => None,

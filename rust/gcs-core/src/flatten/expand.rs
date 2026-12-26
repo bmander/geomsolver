@@ -343,10 +343,12 @@ impl<'a> Walk<'a> {
                     Some((abs, rest)) if rest.is_empty() => self.read_of(&abs, &read, &alias),
                     // a member of an instance's image not made yet, what its original is
                     Some((abs, rest)) => {
-                        let full = std::iter::once(abs).chain(rest).collect::<Vec<_>>().join(".");
+                        let full = std::iter::once(abs.clone()).chain(rest.iter().cloned())
+                            .collect::<Vec<_>>().join(".");
                         match self.imaged_by(&full, &alias) {
                             Some(of) => self.read_of(&of, &read, &alias),
-                            None => Some(Read::Frame),
+                            // a point of a line, an arc or a plane is one like another
+                            None => Some(self.part_kind(&abs, &rest).map_or(Read::Frame, Read::of)),
                         }
                     }
                     _ => Some(Read::Frame),
@@ -428,7 +430,9 @@ impl<'a> Walk<'a> {
         if let Some(of) = self.imaged_by(abs, alias) {
             return self.read_of(&of, read, alias);
         }
-        Some(super::carried::Read::Frame)
+        // `std.origin`, a point, and the standard planes
+        Some(self.part_kind(abs, &[]).map_or(super::carried::Read::Frame,
+                                             super::carried::Read::of))
     }
 
     /// A named chain: its name made absolute under the scope, and stamped as its instances say.
