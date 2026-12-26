@@ -335,3 +335,49 @@ fn a_side_shorter_than_its_fillets_is_met_by_loops() {
     let turns: Vec<f64> = (0..4).map(|i| { let (a,b) = sk.arc_angles(i); (b-a).to_degrees() }).collect();
     assert!(turns.iter().all(|t| (t-270.).abs() < 1e-6),"{turns:?}");
 }
+
+/// What is said of a looping outline (W123) where the drawing of `e` stands, and where.
+fn looped(e: &program::Elaborated,source: &str) -> Vec<(String,String)> {
+    program::solid_diagnostics(&e.sketch,&e.map,&e.program).into_iter()
+        .filter(|d| d.code == program::Code::W123)
+        .map(|d| (source[d.span.lo as usize..d.span.hi as usize].to_string(),d.message)).collect()
+}
+
+/// **An outline that loops at a round is said** (W123), at the arc's statement: the rectangle
+/// whose sides are shorter than their fillets, once for each.  A teardrop's nose, turning more
+/// than half round between two lines that meet at its point, says nothing, nor does a belt about
+/// two pulleys, nor any walk the library ships.
+#[test]
+fn an_outline_that_loops_at_a_round_is_said() {
+    let source = include_str!("../../examples/rect_fillets.sv");
+    assert!(source.contains("param w := 100\n"));
+    let short = source.replace("param w := 100\n","param w := 3 1/8\n");
+    let e = solved(&short);
+    let said = looped(&e,&short);
+    let turns: Vec<f64> = (0..4).map(|i| { let (a,b) = e.sketch.arc_angles(i); (b-a).to_degrees() }).collect();
+    assert!(turns.iter().all(|t| (t-270.).abs() < 1e-6),"{turns:?}");
+    assert_eq!(said.len(),4,"{said:?}");
+    // and to the page, which asks the warnings alone, where one could be said
+    let alone = program::solved_warnings(&e.sketch,&e.map,&e.program);
+    assert_eq!(alone.iter().filter(|d| d.code == program::Code::W123).count(),4,"{alone:?}");
+    assert!(program::may_warn(&e.sketch));
+    assert!(said[0].0.starts_with("(a_br := arc") || said[0].0.starts_with("a_br := arc"),"{said:?}");
+    assert_eq!(said[0].1,"the outline crosses itself at `a_br`, which turns 270°: `bottom` and `right`, which it runs \
+        between, cross each other.  A side shorter than the rounds at its ends is met this way — give the side more \
+        length or the round a smaller radius");
+
+    let teardrop = front("  tip := point\n  o := point\n  fix((0, 0)) o\n  fix((0, 30)) tip\n  \
+        (up := line(hint((9, 5)), tip)) -> (down := line(tip, hint((-9, 5)))) -> tangent \
+        radius(10) (nose := arc(center: o)) -> tangent close\n");
+    let e = solved(&teardrop);
+    let (a,b) = e.sketch.arc_angles(0);
+    assert!(b-a > 1.1*std::f64::consts::PI,"the nose turns {}",b-a);
+    assert_eq!(looped(&e,&teardrop),[]);
+
+    for (name,source,_,solves) in SHIPPED {
+        let mut e = elaborated(source,name);
+        let r = solve::solve(&mut e.sketch,Default::default());
+        assert_eq!(r.success,solves,"{name}");
+        assert_eq!(looped(&e,source),[],"{name}");
+    }
+}

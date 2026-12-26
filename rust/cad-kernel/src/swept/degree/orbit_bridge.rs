@@ -57,6 +57,7 @@ impl Envelope<'_> {
     fn rail_crossing(&self, [l, r]: [Rail; 2], u: f64, [mut t, mut v, mut s]: V) -> Option<Seam> {
         let (p, du) = self.rail_point(l, u)?;
         let sign = (s - t).signum();
+        let mut settling = solve::Settling::default();
         for _ in 0..14 {
             if ![s, t]
                 .iter()
@@ -78,7 +79,7 @@ impl Envelope<'_> {
             if det.abs() <= 1e-7 * norm(delta) * norm(normal) {
                 return None;
             }
-            if norm(gap) < self.tol * 0.001 {
+            if settling.done(norm(gap), [self.tol * 0.001, self.tol]) {
                 let hit = |r: Rail, u, t, point, d: V| {
                     let m = self.pose(t)?;
                     let e = self.tool.edge(self.edges[r.edge]);
