@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A chamfered or drafted tool whose leaning side runs into a straight one
+  with no cap between them, swung or rolled in a plane, cuts as it leans:
+  its section was read once for both, so the chamfer was cut straight, a
+  wrong solid. A tool ending in a point inside its blank is no longer said
+  to reach the blank nowhere.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
