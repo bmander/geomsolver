@@ -48,7 +48,7 @@
 #[allow(unused_imports)]
 use crate::fmath::Det;
 use crate::kernels::{Kernel, KERNELS};
-use crate::traced::{spline_shape, RowKind};
+use crate::traced::{spline_rate_shape, spline_shape, RowKind};
 use crate::newton::SquareTol;
 use crate::tape::{self, Tape};
 use crate::taylor::{self, Jet};
@@ -102,6 +102,7 @@ fn fits(kind: RowKind, n_par: usize, consts: &[f64]) -> bool {
         RowKind::Kernel(k) => KERNELS.get(k)
             .is_some_and(|kn| kn.n_par == n_par && kn.n_const == consts.len()),
         RowKind::Spline => spline_shape(n_par, consts.len(), consts).is_some_and(|(_, d)| d == 2),
+        RowKind::SplineRate => spline_rate_shape(n_par, consts.len(), consts).is_some(),
         _ => false,
     }
 }
@@ -490,6 +491,7 @@ fn view(flat: &[f64]) -> Option<View<'_>> {
         for _ in 0..n {
             let kind = match flat.get(*at).copied()? {
                 c if c == RowKind::Spline.code() => RowKind::Spline,
+                c if c == RowKind::SplineRate.code() => RowKind::SplineRate,
                 _ => RowKind::Kernel(g(*at)? as usize),
             };
             let n_par = g(*at + 1)? as usize;

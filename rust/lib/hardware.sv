@@ -92,47 +92,35 @@ component Nut(c: point, ref: line, af: Length, bore: Length, phase: Angle) {
 // writing twice: a moving seal wants 10–20% squeeze on the ring's section, so the groove's
 // bottom is the bore less twice the squeezed section, and the groove is a third wider than the
 // section so the ring can roll rather than drag.  `hardware` states both numbers
-// (`oring_squeeze`, `oring_groove_w`) in `seal_dims`, which the caller supplies.  A design then says *a groove for a
-// #014* and the arithmetic is the library's.
+// (`oring_squeeze`, `oring_groove_w`) in `seal_dims`, which the caller supplies.  A design then says
+// *a groove for a #014* and the arithmetic is the library's.
 //
-//   use std
-//   use std.shapes
-//   use hardware
-//   g: Groove(body: pis, f: axis_datum, r: D / 2,
-//             z: -groove, cs: oring014_cs, seal: seal_dims) in swing
+//   groove := hardware.Groove(piston, middle, crown, r: bore, z: 8mm,
+//                             cs: hardware.oring014_cs, seal: hardware.seal_dims)
 //
-// `body` is the solid the groove is cut out of, and the statement inside is what does it: a
-// component may contribute a `through` to a body it was handed, because the body rule is a set
-// and not a sequence.  The groove is turned about the bore's own axis, so what is written here
-// is its section: `w` wide at `z` down the axis, from the bore out to the squeezed diameter.
-component Groove(body: solid, f: plane,
-                 r: Length, z: Length, cs: Length, seal: group) {
-  ax := line(f.origin, f.toward)
-  rb := r - (1 - seal.squeeze) * cs   // the groove's bottom, off the axis
+// `body` is what the groove is cut out of, a piston or a rod about the line `about`, and the
+// statement inside is what does it: a component may cut a body it was handed, because the body rule
+// is a set and not a sequence.  It seals a bore of radius `r`, its two sides at `z` and `z - w`
+// along the axis from `at`, the way `about` runs.
+//
+// It has a floor and two walls: a lining round it, a tenth of the ring's section thick, is claimed to
+// be the body's, so a `z` off the end of the body, or so near it that a wall is missing, is refuted.
+interface Seal {
+  squeeze: Scalar        // how much of the ring's section the seal takes up
+  width_factor: Scalar   // how wide the groove is, in ring sections
+}
+
+component Groove(body: solid, about: line, at: point, r: Length, z: Length, cs: Length, seal: Seal) {
+  rb := r - (1 - seal.squeeze) * cs       // the groove's bottom, off the axis
   w := seal.width_factor * cs             // and how wide it is along the axis
-  g0 := point hint(x: f.origin.x + (z) * f.c - (rb) * f.s,
-                    y: f.origin.y + (z) * f.s + (rb) * f.c)
-  g1 := point hint(x: f.origin.x + (z) * f.c - (r) * f.s,
-                    y: f.origin.y + (z) * f.s + (r) * f.c)
-  g2 := point hint(x: f.origin.x + (z - w) * f.c - (r) * f.s,
-                    y: f.origin.y + (z - w) * f.s + (r) * f.c)
-  g3 := point hint(x: f.origin.x + (z - w) * f.c - (rb) * f.s,
-                    y: f.origin.y + (z - w) * f.s + (rb) * f.c)
-  (e0 := line(g0, g1))  -> (e1 := line(g1, g2))  ->
-    (e2 := line(g2, g3))  -> (e3 := line(g3, g0))  -> close
-  gf := face(e0, e1, e2, e3)
-  e0 perpendicular ax
-  e1 parallel ax
-  e2 perpendicular ax
-  e3 parallel ax
-  length(r - rb) e0
-  length(w) e1
-  g0 distance(rb, side: left) ax
-  g0 distance(z, along: u) f
-  claim g0 distance(w) g3
-  claim g0 distance(rb) ax
-  groove := solid(std.solids.Revolution(gf, about: ax))
-  groove cut body
+  e := cs / 10
+  construction cavity := solid(std.solids.Tube(about, at: at, r: r, bore: rb, from: z - w, to: z))
+  construction lining := solid(std.solids.Tube(about, at: at, r: rb + e, bore: rb - e,
+                                               from: z - w - e, to: z + e))
+  cavity cut lining
+  body cut lining
+  claim integral(1 over p in lining) <= 0.001 * 1mm^3
+  cavity cut body
 }
 
 // Caller-selected seal proportions, passed explicitly to Groove.

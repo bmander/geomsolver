@@ -85,6 +85,27 @@ fn parallel_tangents_held_to_meet_do_not_solve_and_judge_no_claim() {
     );
 }
 
+/// **A recovery runs no farther for having run off already.**  `c` is `d` from `a` and `d` along `u`
+/// past `b`: no length does both, and the miss falls no lower than 1.5 mm however far `c` runs out,
+/// which a pose 1.65 km across read as holding.  The solve at the rows' own sizes may end four
+/// times as wide as it began (`System::at_own_sizes`), after a recovery as wide as *that* began
+/// (`System::recompiled`), and not as the runaway had come to.
+#[test]
+fn a_recovery_that_runs_off_is_not_let_run_on() {
+    for hint in [-20.0, -8.0, -3.0, -1.0, 1.0, 8.0] {
+        for by in [1.0, 100.0] {
+            let (e, r) = solved(&format!(
+                "unit mm\nuse std\nin std.front {{\na := fix((0mm, 0mm)) point\n\
+                 b := fix(({}mm, {}mm)) point\nc := point hint(({}mm, {}mm))\n}}\n\
+                 param d: Length hint({}mm)\na distance(d) c\nb distance(d, along: u) c\n\
+                 c distance({}mm, along: v) b\n",
+                3.0 * by, 4.0 * by, 2.0 * by, by, hint * by, by));
+            let c = at(&e, "c");
+            assert!(!r.settled(), "from {hint} at {by}: {} with c at {c:?}", r.outcome());
+        }
+    }
+}
+
 /// Unequal radii: the external tangents meet on the line of centres at the external centre of
 /// similitude, `−r_a·|ab|/(r_b − r_a)` = −96 from `a`, and the claim is a theorem.
 #[test]

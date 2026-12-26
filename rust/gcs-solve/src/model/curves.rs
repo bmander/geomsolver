@@ -643,6 +643,22 @@ impl Sketch {
         }
     }
 
+    /// Where the body followed curve `i` is held through in space is anchored: its parameter where
+    /// the drawing stands (`curve_home`), and the second number it runs over, where it is a face
+    /// family's side (`CurveDef::vars` of one not lowered), as it is held.
+    pub fn followed_home(&self, i: usize) -> [f64; 2] {
+        let across = self.followed_across(i).and_then(|n| self.held.get(n));
+        [self.curve_home(i), across.map_or(0.0, |h| self.params[h.param as usize].value)]
+    }
+
+    /// The second number followed curve `i` runs over, where it is a surface: the place along its
+    /// station's edge of a face family's side (#1576).
+    pub fn followed_across(&self, i: usize) -> Option<&str> {
+        let def = &self.curve_defs[self.curves[i].def as usize];
+        matches!(def.body, CurveBody::Followed(None)).then(|| def.vars.first())?
+            .map(String::as_str)
+    }
+
     /// The parameter at which a curve's polyline comes nearest by some measure — where a fresh
     /// contact starts: nearest a point for a contact, nearest a line for a tangency.  Over the
     /// drawn polyline, which is what a person points at, and to its resolution; the solve does

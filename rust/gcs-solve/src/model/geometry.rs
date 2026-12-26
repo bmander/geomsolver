@@ -382,6 +382,26 @@ impl Sketch {
         // with its twins, where the bound reads it in another plane
         out.extend(self.constraints.iter().filter_map(|c| c.ranged)
             .flat_map(|r| self.twin_group(r.point.i())).map(EntRef::point));
+        out.extend(self.swept_owned());
+        out
+    }
+
+    /// **The surface a face family's side is read as** (#1576), and the point it is traced by with
+    /// the radius that places it on a circle (`#swept#`, a name no source spells): the solid's face
+    /// is what is drawn there.
+    pub fn swept_owned(&self) -> std::collections::BTreeSet<EntRef> {
+        let mut out = std::collections::BTreeSet::new();
+        for i in (0..self.curves.len()).filter(|&i| self.followed_across(i).is_some()) {
+            out.insert(EntRef::new(EntKind::Curve, i));
+            out.extend(self.curves[i].args.iter().copied());
+            out.extend(self.followed_body(i).map(|t| EntRef::new(EntKind::Traced, t)));
+        }
+        if out.is_empty() {
+            return out;
+        }
+        let ours = |p: u32| self.point_label(p as usize).contains("#swept#");
+        out.extend((0..self.points.len()).filter(|&p| ours(p as u32)).map(EntRef::point));
+        out.extend((0..self.lines.len()).filter(|&l| ours(self.lines[l].p2)).map(EntRef::line));
         out
     }
 
