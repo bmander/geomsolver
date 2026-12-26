@@ -21,7 +21,7 @@ pub use swept::{SweptField,SweepEvaluator,SweepError,SIDE_EVALUATIONS};
 mod material;
 pub use material::{MaterialField,MaterialEvaluator,MaterialBounds,MaterialSweepQuery,Symmetry};
 mod reading;
-pub use reading::{OperandId,Query,Reading,Source,Want};
+pub use reading::{SWEEPS,OperandId,Query,Reading,Source,Want};
 pub use adf::Resolution;
 pub mod crease;
 mod adf;

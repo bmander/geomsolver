@@ -3989,11 +3989,46 @@ additions, and those of every other body it is cut from (never their cuts, so it
 found after the solve and clear of them at both ends — a generating cut states no roll limit (`spiral_bevel/hypoid.sv`'s `Generated`). Cut from
 nothing it is E080 at its declaration, and a tool always in mesh is E080 asking for a whole period,
 `some t in (0deg, 360deg)`. Through 0.198 these were `sweep(tool over t in (a, b), under: m)` and
-`sweep(tool, through: body, under: m)`, now E001 naming the set. A sweep of a sweep is refused, and
-for an exact export a swept solid may only be `cut`. Exact exports cover the generating classes
+`sweep(tool, through: body, under: m)`, now E001 naming the set. For an
+exact export a swept solid may only be `cut`. Exact exports cover the generating classes
 ([generating-sweeps](generating-sweeps.md)): revolved tools cutting gears (`lantern_generation.sv`,
 `spiral_bevel/`), a wheel carried along a screw (`twist_drill/`), a pocketed prism under a planar
 motion (`wankel/`).
+
+**A sweep may be swept (0.378).** What the tool of one motion occupies is a solid, and may be the
+tool of another: a pin along one way and that along the other is the pocket it clears, and a forearm
+turned about its elbow, and that about the shoulder, is all the space the arm reaches:
+
+```sv
+unit mm
+use std
+use std.solids
+
+shoulder := axis hint(dir: (0, 0, 1))
+shoulder parallel(sense: same) std.z
+elbow := axis hint(dir: (0, 0, 1))
+elbow parallel(sense: same) std.z
+
+in std.top {
+  s := fix((0, 0)) point
+  e := fix((60, 0)) point
+  s coincident shoulder
+  e coincident elbow
+  a := fix((55, -5)) point
+  b := fix((105, -5)) point
+  c := fix((105, 5)) point
+  d := fix((55, 5)) point
+}
+fore := solid(std.solids.Prism(face(a, b, c, d, -> close), from: 0mm, to: 4mm))
+turned := solid({ p | some t in (-60deg, 60deg): p in fore at(under: elbow) t })
+reach := solid({ p | some t in (0deg, 90deg): p in turned at(under: shoulder) t })
+```
+
+`solventc --where reach` reads its volume and size off a mesh of its field, and says so, and that a
+pass of the tool too brief for the outer roll's search to meet is not ruled out; a guard is
+held clear of it with `claim guard clear(5mm) reach`. Three sweeps deep at most. It is slow, a minute
+or two for this one where `turned` alone is a second. No exact build is made of it, so the workspace
+draws neither it nor a body it cuts, and a STEP file of either is refused by name.
 
 **Envelopes in the plane are curves the solve sees.** Over a tool of the sheet (a point, line,
 circle, arc, spline, formula or traced curve) and a planar motion, `flank := envelope(rack_flank over t in (-25deg,
