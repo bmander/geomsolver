@@ -173,6 +173,7 @@ mod generated_envelopes;
 mod generation;
 mod generation_examples;
 mod given_bodies;
+mod given_parts;
 mod given_solids;
 mod guided_frames;
 mod geometry_semantics;

@@ -1297,7 +1297,7 @@ before ports 0.9 s to 0.4 s.
   text, so no later module's spans move past a file of megabytes), no `root`, no `uses`, and
   what its file gave beside it in `Module::given` (`modules::Given`: the text's
   `modules::digest` — a fixed-key hash over the bytes, the same on every target — and length,
-  and the one solid the kernel read, a `model::Given`, or why none), shared by every program
+  and the solid the kernel read, a `model::Given`, or why none, and each part of a file of several), shared by every program
   linked from it.  `relink` hands the reading on (`link_from`'s `like`), so **an edit never
   reads the file again**, and a fresh link of a text read before on the thread finds it in a memo
   of the last four, by digest — the host's where it took one (`Found::digest`) — and length,
@@ -1351,7 +1351,7 @@ before ports 0.9 s to 0.4 s.
   `a_given_body_rides_its_frame_and_is_judged_there`, `a_placed_given_body_is_the_files_moved`,
   `a_given_body_under_a_drawn_plane_is_refused`).  Its lengths are the file's, carried to the document's unit by the model.  **A file
   the kernel refuses** is one E072 at the `use`, `` `bracket`: `` and the kernel's words
-  (`Refusal`'s, `#n: …` where it names an entity), or how many solids a file of several gives;
+  (`Refusal`'s, `#n: …` where it names an entity);
   its name is still known to the flattener and still resolves, and nothing is declared for it.
   **What it leaves unmade** (`Walk::unmade_by_refusal`) is found by what the statements'
   references resolve to, never by how they are spelled: the refused path, every declaration a
@@ -1365,9 +1365,7 @@ before ports 0.9 s to 0.4 s.
   (`given_bodies::a_refused_file_leaves_unmade_only_what_is_made_of_it`).  Statements no text
   holds are numbered apart (`modules::GIVEN_STMTS`, `FOOT_STMTS`): a given body's declaration
   `GIVEN_STMTS` plus its place among those read, past every module's, a distance's foot's counting down
-  from the top.  A file
-  of several solids is that E072, `` `two`: the file gives 2 solids, and a given body is one solid
-  `` (`a_file_of_several_solids_is_refused_saying_how_many`, over a fixture written by hand).
+  from the top.
   A body over a body made of it, written under a
   posed frame, stands where a body over any root solid does, `part at(under: std.z) 90deg` is it
   turned, and the solid it sweeps about a line is swept.  **Edits**: it has no statement of its own, so a gesture
@@ -1385,6 +1383,25 @@ before ports 0.9 s to 0.4 s.
   (`a_given_body_is_changed_by_the_piece_that_changes`); a piece is every place on those sides, two
   opposite holes alike (`a_piece_said_by_sides_is_every_place_on_them`).  `tests/given_bodies.rs` is the
   gate, the stage's own (`a_document_naming_a_file_exports_the_same_solid`) among it.
+- **A file of several solids gives each by name** (#1610, `modules/assembly.rs`): an assembly, or
+  loose solids.  `modules::Given::parts` lists every name within the module's in the file's order, a
+  set before what is in it, and `flatten::given` holds each beside the module under its whole path as
+  a document writes it (`gearbox.input.gear`, `gearbox.bolt[0]`), so the longest that is one is read,
+  stands where it is read and is declared by the one rule a given body is.  **A name is the file's**:
+  its occurrence's, or its product's where that is empty or Open CASCADE's label; made one the
+  language can write (`modules::spelt`); already a path of the language's (`path_of`), that path, so
+  what `--step-assembly` wrote reads back by the names it had; and of several alike, a copy each.  Two
+  uses are told apart by their entities (`Component::uses`), never by their names.  **An index is
+  read as part of its name before it is read as a block's copy** (`Lookup::given_part`), worked out in
+  the scope it is written in, a nearer name hiding the file's.  **What is made waits for its read**:
+  a part's B-rep is moved, and a set's united (`boolean::combined_known`, each part in the file's
+  order), at the first `Given::body` and kept with the reading, so a file costs what is read of it;
+  nothing else may ask for a set's (`Given::known` answers what is known), an E101 least of all
+  (`Given::lacks`, `Given::beside`, which lists the names there are).  A set that makes no one body is
+  E072 where it is read, naming the part that would not join.  Each has a digest of its own, the
+  file's and its path's (`assembly::named`), since bodies are kept by it.  `report::given_parts` is the
+  list a reader is given (`--where gearbox`, `givenParts`), of the file and not of the drawing.
+  `tests/given_parts.rs` is the gate.
 - **`port` is retired** (issue #47, item 1).  Everything an instance makes is reached by its dotted
   name (`five.s[0].p1`).  The **computed point** is `p := point(x: xexpr, y: yexpr)`
   (`Decl::computed`), refused on the sheet by the flattener and compiled to two tapes when traced.

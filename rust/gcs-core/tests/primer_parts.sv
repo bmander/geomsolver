@@ -1370,3 +1370,5 @@ R := point hint((0, 48, 0))
 //// as in rust/examples/shaft_drive/drive.sv
 //// pinion_flank regular(>= 0.3, by: gear_tooth.crown) pinion_blank.material
 //// in the Formate pair
+//// use gearbox                          // gearbox.step: a housing, two bolts, an input shaft of a gear and a key
+//// here

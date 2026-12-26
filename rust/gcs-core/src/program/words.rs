@@ -130,9 +130,9 @@ pub(super) fn check(p: &Program, diags: &mut Vec<Diag>) {
 }
 
 /// **The given modules, asked of the text** (#993 stage 2): a file the kernel refuses said once,
-/// at the `use` that brought it in (E072), the module's name in front of the kernel's words — or
-/// of how many solids it gives, a given body being one; and a file using one whose path it
-/// defines itself at its top level (E071), which would read two things by one name.
+/// at the `use` that brought it in (E072), the module's name in front of the kernel's words; and a
+/// file using one whose path it defines itself at its top level (E071), which would read two things
+/// by one name.
 fn given(p: &Program, say: &mut impl FnMut(Code, Span, String)) {
     // a program that uses no given module asks nothing more: no file's `use`s walked, no file's
     // own names read
@@ -141,7 +141,8 @@ fn given(p: &Program, say: &mut impl FnMut(Code, Span, String)) {
     }
     for m in &p.modules {
         let Some(g) = &m.given else { continue };
-        if let Err(why) = &g.body {
+        // (a set of its parts that would not unite is said where it is read, `flatten::given`)
+        if let Some(Err(why)) = g.known().filter(|_| g.parts.is_empty()) {
             say(Code::E072, m.via, format!("`{}`: {why}", m.name));
         }
     }

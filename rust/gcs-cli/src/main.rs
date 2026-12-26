@@ -1293,7 +1293,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let values = values_wanted(&e, std::slice::from_ref(q));
             let unanswered = rows.is_empty() && values.is_empty();
             let refused = refused_where(&sk, &e, q, unanswered);
-            if unanswered && refused.is_empty() {
+            let parts = report::given_parts(&e.program, sk.units, &|n| under(n, q));
+            if unanswered && refused.is_empty() && parts.is_empty() {
                 println!("  where {q}: {}", report::nothing_named(&e.map, q));
             }
             unmeasured |= !refused.is_empty();
@@ -1314,6 +1315,8 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 println!("  {n}: {} face{} the file gives", faces.len(), if faces.len() == 1 { "" } else { "s" });
                 for f in &faces { println!("    {}", report::face_text(f)); }
             }
+            // each part of a file of several solids, by the name it is read by (#1610)
+            for p in &parts { println!("  {}", report::part_text(p)); }
             // and a number the document names, in the unit it reads in (#596)
             for (n, v) in values {
                 println!("  {}", report::value_text(sk.units, n, v));
@@ -1590,6 +1593,12 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             let faces = faces_wanted(&sk, &e.map, &opts.wanted);
             if !faces.is_empty() {
                 doc.set("givenFaces", report::given_faces_json(&faces));
+            }
+            // and each part of a file of several solids (#1610)
+            let parts = report::given_parts(&e.program, sk.units,
+                                            &|n| opts.wanted.iter().any(|q| under(n, q)));
+            if !parts.is_empty() {
+                doc.set("givenParts", report::given_parts_json(&parts));
             }
             if let Some(Ok(parts)) = &cut {
                 doc.set("cutList", gcs_core::stock::json(&sk, parts));

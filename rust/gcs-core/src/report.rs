@@ -22,7 +22,9 @@ use crate::solve::SolveResult;
 use crate::witness::WitnessReport;
 
 mod faces;
+mod parts;
 pub use faces::{face_text, given_faces, given_faces_json, FaceRead};
+pub use parts::{given_parts, given_parts_json, part_text, PartRead};
 
 fn ids(v: &[u32]) -> Json {
     Json::Arr(v.iter().map(|&x| Json::Int(x as i64)).collect())

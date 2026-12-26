@@ -302,9 +302,13 @@ impl Lookup<'_> {
         if r.root.text.contains('.') && given.known(&r.root.text) {
             return Some((r.root.text.clone(), read_segments(r).split_off(1)));
         }
-        let (abs, rest) = match self.named(r, sc) {
+        let named = self.named(r, sc);
+        if named.as_ref().is_some_and(|(abs, rest)| given.lacks(abs, rest)) {
+            return None;
+        }
+        let (abs, rest) = match named {
             // by its own name, in a file that `use`s it — never what a formal was given
-            Some((abs, rest)) if !sc.found && given.written(&abs, r, sc) => {
+            Some((abs, rest)) if !sc.found && given.written(&abs, &self.indexed(r, sc), sc) => {
                 (self.stands(abs, r, sc), rest)
             }
             // (one a formal was given at the root is read there)
@@ -313,7 +317,8 @@ impl Lookup<'_> {
                 found
             }
             None => {
-                let (path, rest) = given.used(&read_segments(r), sc)?;
+                let (path, rest) = given.used(&self.indexed(r, sc), sc)
+                    .filter(|(path, rest)| !given.lacks(path, rest))?;
                 (self.stands(path, r, sc), rest)
             }
         };
@@ -345,6 +350,51 @@ impl Lookup<'_> {
         }
     }
 
+    /// `r`'s segments, each index part of the one it stands on, as the whole number it comes to in
+    /// `sc` where it comes to one: how a file's parts are named, `gearbox`, `bolt[0]`.
+    fn indexed(&self, r: &Ref, sc: &Scope) -> Vec<String> {
+        let mut segs = vec![r.root.text.clone()];
+        for s in &r.path {
+            match s {
+                Seg::Field(f) => segs.push(f.text.clone()),
+                Seg::Index(t) => {
+                    let k = index(t, sc, self.units).map_or_else(|| t.clone(), |k| k.to_string());
+                    segs.last_mut().expect("a reference has a root").push_str(&format!("[{k}]"));
+                }
+                Seg::Member(_) | Seg::Faces(..) => {}
+            }
+        }
+        segs
+    }
+
+    /// What `r`, an index in it, reads of a file of several solids it is written by the name of
+    /// (#1610, `gearbox.bolt[0]`), or `Some(None)` where that file has no such part; `None` where
+    /// it is written of something else, a name nearer the read hiding the file's.
+    fn given_part(&self, r: &Ref, sc: &Scope) -> Option<Option<(String, Vec<String>)>> {
+        if !self.standard.given.any() {
+            return None;
+        }
+        let hidden = sc.prefixes.iter().filter(|p| !p.is_empty()).any(|p| {
+            let near = format!("{p}{}", r.root.text);
+            self.names.range(near.clone()..).next().is_some_and(|n| under_member(n, &near))
+                || self.alias.alias(&near).is_some()
+        });
+        if hidden {
+            return None;
+        }
+        let given = &self.standard.given;
+        let Some((path, rest)) = given.used(&self.indexed(r, sc), sc) else {
+            // (loose solids are `box[0]` on, so `box[9]` is no `box` and its rest)
+            let root = [r.root.text.clone()];
+            return (given.several(&root[0]) && given.used(&root, sc).is_some()).then_some(None);
+        };
+        if !given.several(&path) {
+            return None;
+        }
+        // an index past the part it names picks nothing: a file's faces have no names
+        Some((!rest.iter().any(|s| s.ends_with(']'))).then_some((path, rest)))
+    }
+
     /// `raw`'s reading of the name as written, before an instance's datums are read as its
     /// frame's.
     fn named(&self, r: &Ref, sc: &Scope) -> Option<(String, Vec<String>)> {
@@ -359,7 +409,11 @@ impl Lookup<'_> {
         // is picked by an index of each, `p[0][1]` ([0.322]); an instance a copy holds is a
         // container as any is, of what its own body repeats, `row[0].p[1]` (#1394).
         if r.path.iter().any(|s| matches!(s, Seg::Index(_))) {
-            return self.copy(r, sc).or_else(|| self.face_of_copy(r, sc));
+            // one of several parts of one name in a file (#1610), which is no copy of a block
+            return match self.given_part(r, sc) {
+                Some(part) => part,
+                None => self.copy(r, sc).or_else(|| self.face_of_copy(r, sc)),
+            };
         }
 
         let mut segs = read_segments(r);
@@ -687,7 +741,8 @@ impl Lookup<'_> {
             None => String::new(),
         };
         let short = self.misindexed(r, sc).map_or(String::new(), |m| format!(": {m}"));
-        (Code::E101, format!("no such entity: `{}`{made}{short}", ref_text(r)))
+        let parts = self.standard.given.beside(&self.indexed(r, sc), sc).map_or(String::new(), |m| format!(": {m}"));
+        (Code::E101, format!("no such entity: `{}`{made}{short}{parts}", ref_text(r)))
     }
 }
 
@@ -2150,7 +2205,8 @@ impl<'a> Walk<'a> {
         // nor is a set of faces not made, its solid's faces not named (#993)
         let faces = super::queries::Read::of(&self.faces);
         unmade.extend(faces.unmade());
-        if unmade.is_empty() && failed.is_empty() && !faces.waits_on(out.iter().map(|o| &o.0.kind)) {
+        if unmade.is_empty() && failed.is_empty() && !self.standard.given.any_several()
+            && !faces.waits_on(out.iter().map(|o| &o.0.kind)) {
             return unmade;
         }
         // each statement read again until nothing more is found unmade, against copies of what a
@@ -2200,6 +2256,8 @@ impl<'a> Walk<'a> {
                 }
             }
             let before = unmade.len();
+            // (a set of a file's parts is found to make no one body by being read, #1610)
+            unmade.extend(self.standard.given.refused_paths());
             unmade.extend(more.into_iter().filter(|n| !twice.contains(n)));
             if unmade.len() == before {
                 return unmade;

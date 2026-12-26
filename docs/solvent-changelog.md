@@ -31,6 +31,15 @@ other way, and the point was then on the side across the section, `da` for `bc`,
 It now faces as the family's own does. It starts at the place on the path nearest the point, so the
 point moves out to the side and no longer along it.
 
+**[0.368] A STEP file of several parts gives each by name** (#1610). `use gearbox` where `gearbox.step`
+holds an assembly names the set of all its parts, `gearbox`, each where the file stands it, and each
+part within it: `gearbox.housing`, through an assembly in the assembly `gearbox.input.gear`, and of
+several alike `gearbox.bolt[0]` on, in the file's order, `gearbox.bolt` being the set of those. Loose
+solids are parts too, `gearbox[0]` on where the file names none apart. A name is the file's made one
+the language can write (`M6 x 20` is `M6_x_20`, `side` is `side_`). `--where gearbox` lists every part
+with the file's own name for it, its volume and its centre. Through 0.367 such a file was E072. A file of
+one solid is as it was; there is no new notation, and a part's own axes are not yet a frame.
+
 **[0.367] A swept claim over a measurement finds its worst place, and a window passes the start of a
 turn** (#74). `claim over t { distance(toe, ground) <= 2mm }` was read at 37 places and said the worst
 of those; a hump between two of them was missed, and the claim said to hold. It is now read at those

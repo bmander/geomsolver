@@ -42,6 +42,8 @@ pub(super) struct Given {
     read: Rc<RefCell<BTreeSet<String>>>,
     /// Each read refused (where it is written): the path, and the plane it is under.
     misplaced: Rc<RefCell<BTreeMap<Span, (String, String)>>>,
+    /// Each read (where it is written) of a set of a file's parts that make no one body: its path.
+    ununited: Rc<RefCell<BTreeMap<Span, String>>>,
 }
 
 /// A given body where it is read: its module's path, and the frame it stands in (absolute; `None`
@@ -55,14 +57,22 @@ struct Stood {
 #[derive(Clone)]
 struct Module {
     k: usize,
-    files: BTreeSet<Option<usize>>,
+    files: Rc<BTreeSet<Option<usize>>>,
+    /// Whether it is of a file of several solids (#1610): the file's own name, or a part's.
+    several: bool,
     file: std::sync::Arc<crate::modules::Given>,
 }
 
 impl Module {
-    /// Whether the kernel refused its file.
+    /// Whether the kernel gives no body for it: its file refused, or, asked of a set of a file's
+    /// parts, which is made one here, their union.
     fn refused(&self) -> bool {
-        self.file.body.is_err()
+        self.file.body().is_err()
+    }
+
+    /// Whether it is known to give none, nothing made for the asking.
+    fn known_refused(&self) -> bool {
+        self.file.known().is_some_and(|b| b.is_err())
     }
 }
 
@@ -72,10 +82,16 @@ impl Given {
         let mut modules = BTreeMap::new();
         for (k, m) in prog.modules.iter().enumerate() {
             let Some(g) = &m.given else { continue };
-            let files = std::iter::once(None).chain((0..prog.modules.len()).map(Some))
+            let files: BTreeSet<_> = std::iter::once(None).chain((0..prog.modules.len()).map(Some))
                 .filter(|&f| prog.uses_of(f).contains(&m.name.as_str()))
                 .collect();
-            modules.insert(m.name.clone(), Module { k, files, file: g.clone() });
+            let (files, several) = (Rc::new(files), !g.parts.is_empty());
+            // each part of a file of several solids is a name of its own (#1610)
+            for p in &g.parts {
+                modules.insert(p.under(&m.name),
+                               Module { k, files: files.clone(), several, file: p.given.clone() });
+            }
+            modules.insert(m.name.clone(), Module { k, files, several, file: g.clone() });
         }
         if modules.is_empty() {
             return Given::default();
@@ -100,12 +116,61 @@ impl Given {
         })
     }
 
-    /// Whether `r`, read in `sc`, found to name `abs`, is a given module's own path as written: a
+    /// Whether any file used is of several solids.
+    pub(super) fn any_several(&self) -> bool {
+        self.modules.values().any(|m| m.several)
+    }
+
+    /// Whether `path` is a name of a file of several solids.
+    pub(super) fn several(&self, path: &str) -> bool {
+        self.modules.get(path).is_some_and(|m| m.several)
+    }
+
+    /// Whether `rest` past `path` is a part its file does not have, `gearbox.hosing`, and so no
+    /// name at all: not read as a member of the set `path` is, whose parts would be united for it.
+    pub(super) fn lacks(&self, path: &str, rest: &[String]) -> bool {
+        self.several(path)
+            && rest.first().is_some_and(|s| !crate::modules::MEMBERS.contains(&s.as_str()))
+    }
+
+    /// Where `segs`, read in `sc`, is no part of a file of several solids it is written within: the
+    /// names there are where it goes wrong.
+    pub(super) fn beside(&self, segs: &[String], sc: &Scope) -> Option<String> {
+        const SAID: usize = 8;
+        let (mut at, _) = self.used(segs, sc).or_else(|| {
+            let (first, _) = segs[0].split_once('[')?;
+            self.used(&[first.to_string()], sc)
+        }).filter(|(path, _)| self.several(path))?;
+        // (past an index too many, `peg[4]` of two, the copies there are)
+        let next = segs.get(at.split('.').count()).and_then(|s| s.split_once('['));
+        if let Some(of) = next.map(|(s, _)| format!("{at}.{s}"))
+            .filter(|p| self.several(&format!("{p}[0]"))) {
+            at = of;
+        }
+        let mut names: Vec<&str> = Vec::new();
+        for path in self.modules.keys().filter_map(|p| p.strip_prefix(&at)) {
+            let step = match path.strip_prefix('.') {
+                Some(p) => &p[..p.find(['.', '[']).unwrap_or(p.len())],
+                None if path.starts_with('[') => &path[..path.find(']').map_or(0, |i| i + 1)],
+                None => continue,
+            };
+            if !names.contains(&step) { names.push(step) }
+        }
+        let more = names.len().saturating_sub(SAID);
+        let said: Vec<String> = names.iter().take(SAID).map(|n| match n.starts_with('[') {
+            true => format!("`{at}{n}`"),
+            false => format!("`{n}`"),
+        }).collect();
+        let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+        Some(format!("`{at}` is of {}{more}", said.join(", ")))
+    }
+
+    /// Whether a reference of these segments, read in `sc`, found to name `abs`, is a given module's own path as written: a
     /// formal given a body, or a word's operand, is written otherwise and names the one it was
     /// given.
-    pub(super) fn written(&self, abs: &str, r: &Ref, sc: &Scope) -> bool {
+    pub(super) fn written(&self, abs: &str, segs: &[String], sc: &Scope) -> bool {
         self.modules.get(abs).is_some_and(|m| m.files.contains(&sc.module))
-            && super::resolve::under_member(&super::resolve::read_segments(r).join("."), abs)
+            && super::resolve::under_member(&segs.join("."), abs)
     }
 
     /// Whether `name` is a given body's where it has been read, which is then read again.
@@ -131,6 +196,7 @@ impl Given {
     pub(super) fn settled(&self) {
         self.read.borrow_mut().clear();
         self.misplaced.borrow_mut().clear();
+        self.ununited.borrow_mut().clear();
     }
 
     /// Whether the document uses a file's body at all.
@@ -145,7 +211,7 @@ impl Given {
     /// The paths of the given modules the walk reads whose file the kernel refused: names a
     /// read of finds, and nothing is declared for (`Walk::unmade_by_refusal`).
     pub(super) fn refused_paths(&self) -> BTreeSet<String> {
-        self.modules.iter().filter(|(_, m)| m.refused()).map(|(p, _)| p.clone()).collect()
+        self.modules.iter().filter(|(_, m)| m.known_refused()).map(|(p, _)| p.clone()).collect()
     }
 
     /// Whether `path` is a given module whose file the kernel refused: a name known, read
@@ -173,6 +239,9 @@ impl Lookup<'_> {
     pub(super) fn stands(&self, path: String, r: &Ref, sc: &Scope) -> String {
         let given = &self.standard.given;
         if given.refused(&path) {
+            if given.several(&path) {
+                given.ununited.borrow_mut().entry(r.span).or_insert_with(|| path.clone());
+            }
             return path;
         }
         // the `in`s around the read, innermost first: its own text's, then its instance's
@@ -264,6 +333,13 @@ impl Walk<'_> {
                  frame (`in (f := frame) {{ … }}`), or outside `{plane}`"));
             // declared all the same, so nothing reading it says more than this
             refused.insert(span, path);
+        }
+        // a set of a file's parts that make no one body: said where the set is read, its parts read
+        // by their own names all the same
+        for (span, path) in std::mem::take(&mut *given.ununited.borrow_mut()) {
+            if let Some(Err(why)) = given.modules.get(&path).and_then(|m| m.file.known()) {
+                self.once(Code::E072, span, format!("`{}`: {why}", path));
+            }
         }
         // each ring's turn of the copy a name is under, outermost first: but of one its frame is
         // declared in, whose own turn the frame has

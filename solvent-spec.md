@@ -3993,7 +3993,8 @@ its module is a **given module**, never parsed as Solvent: told by its content, 
 called — and a text a host found as `NAME.step` or `NAME.stp` is one whatever it holds, so a file
 found so that is empty or holds other text is **E072**, never a Solvent module. It contributes
 exactly one name, its **given body** — the solid the file gives, named by the module's whole path:
-`use bracket` names `bracket`, `use vendor.bracket` names `vendor.bracket`. It defines nothing else:
+`use bracket` names `bracket`, `use vendor.bracket` names `vendor.bracket` — **[0.368]** and, of a file
+of several solids, a name within it for each. It defines nothing else:
 a `use` listing a name of it is **E101**, and a file whose own top-level definition is named as the
 path's first segment is **E071** at the `use`.
 
@@ -4001,6 +4002,28 @@ path's first segment is **E071** at the `use`.
 unit mm
 use bracket                 // bracket.step beside the document, or an ancestor
 part := solid(bracket)      // the points of the body the file gives
+```
+
+- **A file of several solids gives each by name** **[0.368]**. Where the file holds an assembly, or
+  loose solids it relates by none, the module's path names the **set of all of them**, each where the
+  file stands it, and each part is a name within it: `gearbox.housing`, and through an assembly within
+  the assembly `gearbox.input.gear`, `gearbox.input` being the set of the parts in that one. Parts of
+  one name in one assembly are indexed in the file's order, `gearbox.bolt[0]` on, and `gearbox.bolt` is
+  the set of them; so are the solids of a product that has more than one, and loose solids no name
+  tells apart, `gearbox[0]` on. A name is the file's, each character no name holds written `_`, `_`
+  before it where it would open with a digit and `_` after it where it is a word of the language's or a
+  solid's member (`side_`); names that so come out alike are of one name; and one that is a path as this
+  language writes it, `bolt[0]` or `row[0].pin`, is that path. A path the file has no part by is
+  **E101**. Every rule here of a given body is each name's: what is not read is not there, a set is one
+  body as `solid({ p | p in a or p in b })` is, and one whose parts make no one body is **E072** where
+  it is read, the others read all the same. A file of one solid and no assembly is its one body, as
+  before. *From 0.230 through 0.367 a file of several solids, or of an assembly, was E072.*
+
+```
+use gearbox                          // gearbox.step: a housing, bolts, and an input shaft
+all   := solid(gearbox)              // every part, as one body
+gear  := solid(gearbox.input.gear)   // one, where the file stands it
+first := solid(gearbox.bolt[0])
 ```
 
 - **It is a solid and a set.** The name is read anywhere in a file that `use`s the module,
@@ -4029,16 +4052,18 @@ part := solid(bracket)      // the points of the body the file gives
   the one the call names, and a set or a body made of it stands where it was made, as every solid
   does. A read under `in` of a drawn plane, which has no origin and axes to stand it by, is **E106** at
   the read. *From 0.230 through 0.338 any read but one at the world was E106.*
-- **A file that gives no one solid** — one the implementation cannot read, or one giving several
-  solids — is **E072** at the `use`, once: the reader's reason with the module's name in front, or
-  how many solids the file gives. Nothing is said of what is made of it — a statement whose
+- **A file that gives no solid** — one the implementation cannot read, or one holding none — is
+  **E072** at the `use`, once: the reader's reason with the module's name in front. Nothing is said of what is made of it — a statement whose
   references resolve to the given body, or to what is made of it — while a statement's own faults
   are said as with a readable file.
 
 *Non-normative:* the reference implementation reads a manifold solid of AP203, AP214 or AP242
 advanced B-rep through its kernel's reader and hands the B-rep through untouched, so a document that
-only names a file exports the same solid; an assembly, a shell-based surface model, a file of
-several solids, and a face whose loops turn against its sense are refused. Every STEP file it writes
+only names a file exports the same solid; a shell-based surface model, an assembly that does not say
+where each of its parts stands, and a face whose loops turn against its sense are refused. Its report
+lists a file's parts, each with the file's own name for it, its volume and the centre of that, by which
+one of several alike is told from the next: the order they are indexed in is the file's, which another
+program may write otherwise. A part's own axes, as a frame to place by, are not specified in this draft. Every STEP file it writes
 is read back by the same reader, and one the reader refuses is not written. Deleting or moving a
 given body's faces, and placing it (or part of it) in a frame, are not specified in this draft.
 
@@ -4206,7 +4231,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | E067 | a plane that cannot stand on its held axes: two wholly held axes that do not meet or run alike, or a plane held where its held axes are not — a plane's axes pass through its origin (§6.7) **[0.43]** |
 | E070 | a `use` nothing resolves (§14.4) **[0.12]** |
 | E071 | a component or a relation word defined twice in one file (§14.4, §9.9) **[0.12]** **[0.30]**; **[0.48]** a relation word defined over a word of the language's own, and an import of a name twice, from two modules, over the file's own definition, or over a built-in word (§14.4); **[0.84]** an interface defined twice in one file, or over a component of the file (§8.1); **[0.230]** a `use` of a given module whose path's first segment the file defines at its top level (§14.4) |
-| E072 | **[0.230]** a `use` of a given module whose file gives no one solid: the reader's refusal (a file found as `NAME.step` that is empty or no exchange text, a face whose loops turn against its sense, among them), or how many solids it gives (§14.4) |
+| E072 | **[0.230]** a `use` of a given module whose file gives no solid: the reader's refusal (a file found as `NAME.step` that is empty or no exchange text, a face whose loops turn against its sense, among them); **[0.368]** a read of a set of a file's parts that make no one body (§14.4) |
 | E080 | a face or a solid the model cannot build (§6.8, §6.9) **[0.18]**: a loop that does not close, an edge that is not a line, an arc, a circle or a point, a circle standing *in* a loop rather than being one, **[0.19]** an edge that meets neither neighbour and so is walked two ways, a straight loop with fewer than three corners, edges in two planes, a swept solid written over anything but one face, a body made of what is not a solid, a prism swept nowhere, a feature written into a solid that is a face swept rather than a body; **[0.42]** a face over a point standing in space, and a prism's side generating in a plane the solve places (§6.15.2) |
 | E081 | invalid revolution axis (§6.9) **[0.18]** |
 | E082 | a face of a body that the body no longer has (§6.9) **[0.18]** |

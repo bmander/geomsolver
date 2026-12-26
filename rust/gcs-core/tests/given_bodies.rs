@@ -29,7 +29,9 @@ fn shelf() -> BTreeMap<&'static str, String> {
     m.insert("vendor.bracket", DRILLED.to_string());
     m.insert("inch", INCH.to_string());
     m.insert("void", VOID.to_string());
-    m.insert("assembly", ASSEMBLY.to_string());
+    // an assembly one of whose parts is stated by its quantity, and so not placed: refused
+    m.insert("assembly", ASSEMBLY.replace("NEXT_ASSEMBLY_USAGE_OCCURRENCE('2'",
+                                          "QUANTIFIED_ASSEMBLY_COMPONENT_USAGE('2'"));
     m.insert("shell", SHELL.to_string());
     m.insert("named", NAMED.to_string());
     m.insert("bom", format!("\u{feff}  \n{DRILLED}"));
@@ -89,7 +91,7 @@ fn a_given_module_holds_its_file_beside_it() {
     let g = m.given.as_ref().expect("a given module");
     assert!(m.text.is_empty() && m.root.body.is_empty() && m.uses.is_empty());
     assert_eq!((g.digest, g.len), (modules::digest(DRILLED), DRILLED.len()));
-    assert!(g.body.is_ok(), "{:?}", g.body);
+    assert!(g.body().is_ok(), "{:?}", g.body());
     // the file's text is the host's: the program keeps none of it
     assert_eq!(p.module_text("bracket"), None);
     let s = p.module_named("std").unwrap();
@@ -349,25 +351,6 @@ fn read_with(src: &str, more: &[(&str, &str)]) -> (Elaborated, Vec<Diag>) {
     let e = elaborate(&prog);
     diags.extend(e.diags.iter().cloned());
     (e, diags)
-}
-
-/// Two solids in one product's shape: the drilled block, and the void file's cube beside it
-/// (its outer shell renumbered into the block's file), written by hand.
-const TWO: &str = include_str!("../../cad-kernel/tests/step_file/two_solids_ap214.step");
-
-/// **A file that gives several solids is refused at the `use`, saying how many** (E072): the
-/// reader does give two, and the document reading the name hears one diagnostic, at the `use`.
-#[test]
-fn a_file_of_several_solids_is_refused_saying_how_many() {
-    let solids = gcs_core::brep::step_read::read(TWO).unwrap_or_else(|r| panic!("{r}"));
-    assert_eq!(solids.len(), 2);
-    let src = "unit mm\nuse two\npart := solid(two)\nset := solid({ p | p in two })\n";
-    let (e, diags) = read_with(src, &[("two", TWO)]);
-    assert_eq!(diags.len(), 1, "{diags:?}");
-    let d = &diags[0];
-    assert_eq!((d.code, d.span.lo), (Code::E072, src.find("use two").unwrap() as u32), "{d:?}");
-    assert_eq!(d.message, "`two`: the file gives 2 solids, and a given body is one solid");
-    assert!(!e.ok());
 }
 
 /// The volume and world box of the solid the document calls `name`, in the document's unit.

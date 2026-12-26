@@ -1407,8 +1407,8 @@ A module is a Solvent document read for its components, relation words and top-l
 groups; its own drawing is not drawn, and neither is a parameter that runs (`param spin: Angle over
 (…)`, 1.6): it is the drawing's, so a part file that declares one to scrub its own joint is used as
 it stands, and nothing outside it names the parameter. **A module may be a STEP file instead**
-(0.230): where `bracket.step` (or `.stp`) is found for `use bracket`, the module is the one body
-the file gives, named `bracket` (*A given body*, 1.14). Hosts look for `NAME.sv`, then
+(0.230): where `bracket.step` (or `.stp`) is found for `use bracket`, the module is the body the file
+gives, named `bracket`, and each part of an assembly, `bracket.pin` (*A given body*, 1.14). Hosts look for `NAME.sv`, then
 `NAME.step`, then `NAME.stp` in each directory, the document's own first, then its ancestors, then
 the library. **Nothing is imported bare unless the `use` names it**: a
 module's names are written by full path — `engine.parts.Rod(…)`, `engine.dims.D` — or bare where
@@ -1416,7 +1416,7 @@ listed in brackets. Imports are per file, not transitive, with no prelude; a rel
 ever bare, so a file using one imports it, and `std.front` needs the file's own `use std`.
 Errors: a missing module E070; an import the module lacks E101; a name imported twice, from two
 modules, over the file's own, or over a built-in word E071; two components or words of one name in
-a file E071; a STEP file that gives no one solid E072, at the `use`. A module's own error is
+a file E071; a STEP file that gives no solid E072, at the `use`. A module's own error is
 reported at the `use` that brought it in. `engine.sv` is the
 worked case: a dimension module, a parts module and one module per part.
 
@@ -2944,14 +2944,38 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
 - **Units are the file's, carried to the document's.** A `unit in` document reading a millimetre
   file gets the same body in inches (`part.volume = 1.32654`, for 21738.05 mm³); a file written in
   inches, metres or feet reads to its size.
-- **A file that is not one solid is said once, at the `use`**, E072 in the reader's words:
+- **A file of several parts gives each by name** (0.368). `use gearbox` over an assembly:
+
+  ```sv part
+  unit mm
+  use gearbox                          // gearbox.step: a housing, two bolts, an input shaft of a gear and a key
+  use std.solids (cut)
+
+  case  := solid(gearbox.housing)      // one part, where the file stands it
+  gear  := solid(gearbox.input.gear)   // through an assembly within the assembly
+  first := solid(gearbox.bolt[0])      // parts of one name, indexed in the file's order
+  bolts := solid(gearbox.bolt)         // the set of them
+  all   := solid(gearbox)              // the set of everything, as one body
+
+  room  := solid({ p | p distance(<= 2mm) gearbox.input })     // 2 mm round the shaft
+  room cut case
+  ```
+
+  Loose solids in one file are its parts as well, `box[0]` on. **Ask what there is with `--where
+  gearbox`**: a line a part, `gearbox.bolt[1], "M6 x 20" in the file; volume 565.487 about (20, 15,
+  10)`, the name to write and the file's own. A character no name holds is `_` (`M6_x_20`), a name
+  opening with a digit has `_` before it, and one that is a word or a solid's member `_` after
+  (`side_`). The index is the file's order, which another program may write otherwise: check it by the
+  place. A name the file has no part by is E101, listing those there are; a set whose parts the
+  kernel cannot unite is E072 where it is read, its parts read all the same.
+  Read in a frame, the assembly moves whole.
+- **A file that gives no solid is said once, at the `use`**, E072 in the reader's words:
   `` `shell`: #15: the file holds a shell-based surface model (SHELL_BASED_SURFACE_MODEL) and no
-  solid ``, `` `pair`: #376: an assembly's component (NEXT_ASSEMBLY_USAGE_OCCURRENCE): assemblies
-  are not read yet ``, `` `twice`: the file gives 2 solids, and a given body is one solid ``, and
-  for an empty `empty.step` `` `empty`: line 1, byte 0: the file does not start `ISO-10303-21;` at
-  the end ``; a face the file turned against its own loops is `` …: its outer loop turns against
-  the face's sense (…): the face's normal points into the material its edges bound it on ``,
-  refused, not healed. Nothing is said of what is made of it; a statement's own faults still are.
+  solid ``, and for an empty `empty.step` `` `empty`: line 1, byte 0: the file does not start
+  `ISO-10303-21;` at the end ``; a face the file turned against its own loops is `` …: its outer loop
+  turns against the face's sense (…): the face's normal points into the material its edges bound it
+  on ``, refused, not healed. Nothing is said of what is made of it; a statement's own faults still
+  are.
 - **What you export is read back.** `--step` writes nothing the kernel's reader would refuse at
   your next `use` of it: `the STEP file does not read back: the kernel's reader refuses it: …`.
 - **Its faces have no names you can write.** `--where bracket` says each by what it is — its

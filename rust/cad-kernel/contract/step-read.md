@@ -117,19 +117,35 @@ products' shapes, a transformation that is not two axis placements (one that cou
 
 **Gate:** `step_structure::a_written_assembly_reads_back_where_it_stands`,
 `step_structure::another_kernels_assembly_reads_where_it_is_placed`,
-`step_structure::a_structure_that_does_not_say_where_a_solid_stands_is_refused`.
+`step_structure::a_structure_that_does_not_say_where_a_solid_stands_is_refused`,
+`step_structure::an_axis_is_read_in_the_shape_that_holds_it`,
+`step_structure::a_component_in_its_assemblys_space_stands_once`,
+`step_structure::a_component_is_told_by_its_uses`,
+`step_structure::no_component_is_dropped_unsaid`,
+`step_structure::a_shape_mapped_twice_stands_twice`; in the solver's suite
+`step_assembly::an_assembly_written_reads_back_whole`.
 
 **An assembly is read as each part once and every place its product structure stands one**
 (`step_read::assembly`, `context::structure`, #1056). Each `NEXT_ASSEMBLY_USAGE_OCCURRENCE` is a use
 of one product in another, placed by the relationship its `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
-names, from the used product's shape (its `rep_1`) into the using one's; the uses are followed down
+names, between the used product's shape (as a rule its `rep_1`) and the using one's, whichever way
+it is written; each of the two axes is read in the shape that holds it as an item, for taken in the
+other order they stand the part at the inverse place; and a relationship of no transformation
+stands the part where its assembly is, once; the uses are followed down
 from the one root, and a solid stands wherever they carry it, so a part used a hundred times is read
 once and stands a hundred times. A component is called by its occurrence's name after those it is
-within, or its product's where that is empty. A file of no usage is its one product's solids, where
-`read` stands them. Within a product a solid is placed as `read` places it (the one walk,
+within, or its product's where that is empty or only a place in its writer's tree (Open CASCADE's
+`=>[0:1:1:2]` of one nobody named); those uses are given one by one too (`Component::uses`), each by its
+entity, which is what tells two of one name apart. A file of no usage is its one product's solids, where
+`read` stands them, and as often as its shape does (a representation mapped twice, which `read`
+refuses). **No component is dropped unsaid** (#1610): one whose product's shape holds something and
+no solid (a sheet, a wireframe) is said beside the solids by its usage (`Beside`), and one whose
+product has no shape in the file is refused. Within a product a solid is placed as `read` places it (the one walk,
 `context::Walk`). Refused naming the entity: a usage nothing places, or two things place apart; a
-placement the other way about, or between shapes that are not those two products'; a usage of
-another kind (a specified higher one moves a component within one use of its assembly); solids of
+placement between shapes that are not those two products', or by axes the two do not hold one
+each; a usage of
+another kind (a specified higher one moves a component within one use of its assembly; a quantity says no
+places); solids of
 two products nothing uses together; a solid that stands nowhere. `read` refuses an assembly still: a
 body a document uses is one product's.
 
