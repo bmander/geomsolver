@@ -245,9 +245,10 @@ fn ring(b: &Brep,uses: &[Vec<(usize,usize,usize)>],side: &[usize],other: &[usize
     (faces.len() > side.len()).then(|| (faces,Surface::BSpline(*frame,Arc::new(sheet))))
 }
 
-/// **Where the run a ball or a flat makes along a fitted sheet ends**, of which the edges `run` are a
+/// **Where the run a ball or a flat makes along a side in pieces ends**, of which the edges `run` are a
 /// stretch: `sides` the faces either side a statement names. A ball or a flat runs along a sheet cut
-/// into faces as along one face (`ring`), so where a face the sheet goes on into, no face of `sides`,
+/// into faces as along one face (`ring`), and along the pieces of one surface (a drum of two flush
+/// lengths, `one_surface`), so where a face the side goes on into, no face of `sides`,
 /// meets the other side too, what is built reaches past what was asked, to these vertices (none, round
 /// a loop): `run` is cut from it at its own ends that are none of them (`recipe::Whole`). `None`
 /// where the run stays on the faces asked.
@@ -265,8 +266,15 @@ pub fn sheet_run(b: &Brep,run: &[usize],sides: [&[usize];2],tol: f64) -> Option<
         let meets = |f: usize| b.faces()[f].loops.iter().flatten().any(|c| uses[c.edge.index()].iter().any(|u| sides[1-k].contains(&u.0)));
         faces.into_iter().any(|f| !sides[k].contains(&f) && meets(f))
     });
-    let e = &b.edges()[*run.first().filter(|_| past)?];
-    Some(meeting(b,e.point(0.5*(e.t[0]+e.t[1]),b.vertices()),tol).ok()?.stops)
+    // (or a piece of a side's own surface at the run's end)
+    let ends: std::collections::BTreeSet<u32> = run.iter().flat_map(|&e| b.edges()[e].v.map(VertexId::raw)).collect();
+    let pieces = || b.edges().iter().enumerate().filter(|(_,e)| e.v.iter().any(|v| ends.contains(&v.raw())))
+        .flat_map(|(e,_)| uses[e].iter().map(|u| u.0)).filter(|f| !sides.iter().any(|s| s.contains(f)))
+        .any(|f| sides.iter().any(|s| s.iter().any(|&g| one_surface(b,g,f,tol))));
+    if !(past || pieces()) { return None }
+    let e = &b.edges()[*run.first()?];
+    let m = meeting(b,e.point(0.5*(e.t[0]+e.t[1]),b.vertices()),tol).ok()?;
+    (past || m.chain.iter().any(|e| !run.contains(e))).then_some(m.stops)
 }
 
 /// **Whether faces meeting nearly flat are creased enough for a ball of radius `r`**: the ball's

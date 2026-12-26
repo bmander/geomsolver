@@ -567,8 +567,9 @@ fn over_no_edge(b: &Brep,m: &Meeting,chain: &[usize],ends: &[u32],x: Rolled,tol:
 pub(super) fn roll_on(b: &Brep,m: &Meeting,crease: Crease,r: f64,tol: f64) -> Result<Rolled,KernelError> {
     let chain: Vec<usize> = crease.links.iter().map(|l| l.edge).collect();
     rolled_or_apart(b,m,crease,r,tol).map_err(|e| match thin::wall(b,m,&chain,r,tol) {
-        Some(thin::Thin {at,face,thick}) => e.saying(|_| format!("the ball of {}, of radius {r}, is larger than the wall at {at:.4?} can \
-            hold: behind `{}` it is {} thick at the most, and the ball is {} across",m.names,b.faces()[face].name.joined(),
+        // (its own error, with its own place: where the walks stopped is no place of what it says)
+        Some(thin::Thin {at,face,thick}) => KernelError::failed(format!("the ball of {}, of radius {r}, is larger than the wall at \
+            {at:.4?} can hold: behind `{}` it is {} thick at the most, and the ball is {} across",m.names,b.faces()[face].name.joined(),
             (1e3*thick).round()/1e3,2.*r)).at(Witness::Point(at)).of(About::Face(face)),
         None => e,
     })

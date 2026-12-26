@@ -319,7 +319,8 @@ the deleted face had shortened runs on, and is no edge to round for that.
 
 ## Faces cut from one sheet are one side to the ball, which rolls on the offset of their nets joined
 
-**Gate:** `sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_round_it`.
+**Gate:** `sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_round_it`,
+`seams_apart::a_run_on_one_length_of_a_drum_goes_on_round_the_other`.
 
 **A side of faces cut from one sheet** (`fillet::ring`, brep-bench's fillet/nurbs-cylinder-rim): a
 face on a B-spline sheet, and every face across an edge from it whose net goes on where its own ends
@@ -336,6 +337,8 @@ rounded rim to 5e-11 (`sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_ro
 A caller that names one of those faces alone asks whether the run goes on past it, and where it ends
 (`fillet::sheet_run`), since what is built is along all of them, and has its stretch cut from the whole
 (`recipe::Whole`, a flat's as a ball's: of the parts left in its box, the one its own edge runs along).
+So too of a side in pieces of one surface (`one_surface`: a drum of two flush lengths, a post's foot
+over the line between them), which is one side to the ball as well.
 
 ## A flat along a fitted sheet is fitted between the lines the sheet's curvature jumps along
 

@@ -109,6 +109,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   should close a face's boundary with, is refused: half a ball was read as
   the whole ball so, a frustum as its whole cone and a torus as a solid of
   no volume.
+- `fillet::sheet_run` answers of a side in pieces of one surface too (a drum of
+  two flush lengths), not only of a sheet cut into faces: a caller that names
+  one piece is told the run built goes on along the others.
 
 ## [0.43.0] - 2026-12-25
 

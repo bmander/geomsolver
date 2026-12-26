@@ -1553,6 +1553,71 @@ fn a_round_on_a_side_in_pieces_of_one_surface_is_the_round_on_it_whole() {
     }
 }
 
+/// **A round or a chamfer on a curved side in pieces is the one on the side whole** (#948): a post out
+/// of a drum of one length or of two flush, the line between them through the post's middle and off it,
+/// its foot and its hole's mouth; and a leaning post on a plate of two flush blocks, its foot no circle.
+/// Each piece's run was built as the whole of the foot and refused, "its exact construction disagrees
+/// with the field". Held to the side of one piece.
+#[test]
+fn a_round_on_a_curved_side_in_pieces_is_the_round_on_it_whole() {
+    let circle = |n: &str, r: f64| format!("  {n}c := point\n  fix((0, 0)) {n}c\n  {n}k := circle(center: {n}c) hint(r: {r})\n  \
+        radius({r}mm) {n}k\n  {n}f := face({n}k)\n");
+    let head = "unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\n";
+    // the post square out of the drum's side, 20 up it
+    let drum = |part: Option<f64>, word: &str, rest: &str| {
+        let lengths = match part {
+            None => "a := solid(std.solids.Prism(df, from: 0mm, to: 40mm))\ndrum := solid(a)\n".to_string(),
+            Some(z) => format!("a := solid(std.solids.Prism(df, from: 0mm, to: {z}mm))\nb := solid(std.solids.Prism(df, from: {z}mm, to: 40mm))\n\
+                drum := solid(a)\nb union drum\n"),
+        };
+        format!("{head}in std.top {{\n{}}}\nout := plane\nfix(origin == (0mm, 0mm, 20mm)) out\nfix(dir == (0, 1, 0)) out.u\n\
+            fix(dir == (0, 0, 1)) out.v\nin out {{\n{}}}\n{lengths}post := solid(std.solids.Prism(pf, from: 5mm, to: 35mm))\n\
+            part := solid(drum)\npost {word} part\n{rest}", circle("d", 20.0), circle("p", 5.0))
+    };
+    // the post leaning 30° over a plate, the line between its blocks at `x = part`
+    let leaning = |part: Option<f64>, word: &str, from: f64, rest: &str| {
+        let block = |n: &str, x0: f64, x1: f64| {
+            let c = [(x0, -30.0), (x1, -30.0), (x1, 30.0), (x0, 30.0)];
+            let points: String = (0..4).map(|i| format!("  {n}{i} := point\n  fix(({}, {})) {n}{i}\n", c[i].0, c[i].1)).collect();
+            let sides: String = (0..4).map(|i| format!("  {n}s{i} := line({n}{i}, {n}{})\n", (i + 1) % 4)).collect();
+            format!("in std.top {{\n{points}{sides}  {n}f := face({n}s0, {n}s1, {n}s2, {n}s3)\n}}\n\
+                {n} := solid(std.solids.Prism({n}f, from: -10mm, to: 0mm))\n")
+        };
+        let blocks = match part {
+            None => block("a", -30.0, 30.0) + "drum := solid(a)\n",
+            Some(x) => block("a", -30.0, x) + &block("b", x, 30.0) + "drum := solid(a)\nb union drum\n",
+        };
+        let (s, c) = (0.5, 0.75f64.sqrt());
+        format!("{head}{blocks}out := plane\nfix(origin == (0mm, 0mm, 0mm)) out\nfix(dir == ({c}, 0, {})) out.u\n\
+            fix(dir == (0, 1, 0)) out.v\nin out {{\n{}}}\npost := solid(std.solids.Prism(pf, from: {}mm, to: 25mm))\n\
+            part := solid(drum)\npost {word} part\n{rest}", -s, circle("p", 5.0), from)
+    };
+    let plate = |part: Option<f64>, word: &str, rest: &str| leaning(part, word, if word == "cut" { -20.0 } else { -5.0 }, rest);
+    let took = |doc: &dyn Fn(&str) -> String, rest: &str| {
+        let v = |rest: &str| props::volume(&exported(&solved(&doc(rest)), "part"));
+        (v(rest) - v("")).abs()
+    };
+    for word in ["union", "cut"] {
+        for said in ["part.post round(r: 2mm) part.drum\n", "part.post chamfer(d: 1.5mm) part.drum\n"] {
+            let want = took(&|rest| drum(None, word, rest), said);
+            for part in [20.0, 22.0] {
+                let got = took(&|rest| drum(Some(part), word, rest), said);
+                assert!(want > 1.0 && (got - want).abs() < 1e-5 * want, "{word}, the drum parted at {part}, {said}: {got}, the whole's {want}");
+            }
+            let want = took(&|rest| plate(None, word, rest), said);
+            for part in [0.0, 2.0] {
+                let got = took(&|rest| plate(Some(part), word, rest), said);
+                assert!(want > 1.0 && (got - want).abs() < 1e-5 * want, "{word}, the plate parted at {part}, {said}: {got}, the whole's {want}");
+            }
+        }
+    }
+    agrees_with_field(&solved(&drum(Some(22.0), "union", "part.post round(r: 2mm) part.drum\n")), "part", 0.02);
+    agrees_with_field(&solved(&plate(Some(2.0), "union", "part.post round(r: 2mm) part.drum\n")), "part", 0.02);
+    // a hole shallower on one side than the ball is refused, at its mouth's place in the drawing
+    let why = refused(&solved(&leaning(Some(2.0), "cut", -5.0, "part.post round(r: 2mm) part.drum\n")), "part");
+    assert!(why.contains("larger than the wall at [-5.77"), "{why}");
+}
+
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's
 /// root, rolled along its traced run, touches the boss's own wall along a curve, and the convex
 /// rounds read after it meet that fitted canal there tangent. The meeting, once too ill-conditioned
