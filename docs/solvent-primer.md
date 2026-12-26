@@ -3017,7 +3017,7 @@ drilled.sv: solved
   part.bounds.y1 = 30
   part.bounds.z0 = 0
   part.bounds.z1 = 20
-  part.drill.hole.area = 376.974
+  part.drill.hole.area = 376.991
   part.volume = 21172.6
 ```
 
@@ -3452,7 +3452,7 @@ $ build/solventc plate.sv --where body
 plate.sv: solved
   9 params, 9 equations, structural rank 9; DOF 0; 3 components: DOF 0, 0, 0; 2 rigid cluster(s) in the distance graph
   body.area = 11585.4
-  body.bore.hole.area = 942.467
+  body.bore.hole.area = 942.478
   body.bounds.x0 = 0
   body.bounds.x1 = 60
   body.bounds.y0 = 0
@@ -3467,6 +3467,11 @@ plate.sv: solved
   body.stock.near.area = 2321.46
   body.volume = 69643.8
 ```
+
+Each number is the exact solid's, a face's as the whole's, so the faces add to the body. A body that
+could not be built exactly, or that is read point by point, is measured by a mesh of it, near and not
+exact, and the report ends by saying so: ``note: the volume and the areas of `body` are read off a
+mesh of it, near and not exact``. The box is always the mesh's.
 
 A face a Boolean consumed keeps its name with no area. `--stl PATH` writes binary STL, `--step
 PATH` an exact B-rep; `--solid NAME` picks which. Views and dimensions of solids are asked for in a

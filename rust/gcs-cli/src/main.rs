@@ -1302,6 +1302,9 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                 // shown, and converted by nothing: it is already in the units of the drawing
                 println!("  {n} = {}", expr::reading(SpecKind::Scalar, v));
             }
+            for note in off_a_mesh(&sk, &e.map, std::slice::from_ref(q)) {
+                println!("  note: {note}");
+            }
             // a body a file gives has no face a path names: each by what it is (#993 stage 3)
             for (n, faces) in faces_wanted(&sk, &e.map, std::slice::from_ref(q)) {
                 println!("  {n}: {} face{} the file gives", faces.len(), if faces.len() == 1 { "" } else { "s" });
@@ -1596,8 +1599,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             if let Some(found) = interference.take() {
                 doc.set("interference", found);
             }
-            if let Some(note) = &none_built {
-                doc.set("notes", Json::Arr(vec![Json::Str(note.clone())]));
+            let notes: Vec<Json> = none_built.iter().cloned()
+                .chain(off_a_mesh(&sk, &e.map, &opts.wanted)).map(Json::Str).collect();
+            if !notes.is_empty() {
+                doc.set("notes", Json::Arr(notes));
             }
             // the claims `solidClaims` leaves out, so an empty list is not read as none stated
             if opts.no_check && d.is_some() && unjudged > 0 {
@@ -1874,6 +1879,16 @@ fn wanted(
     let own = all.iter().filter(|(n, _)| names.iter().any(|q| under(n, q))).cloned();
     let rows: std::collections::BTreeMap<String, f64> = named.chain(own).collect();
     rows.into_iter().collect()
+}
+
+/// Each solid `names` measures, by the rule `wanted` reads it by, whose measures are a mesh's and
+/// not an exact build's, said so (`report::off_a_mesh_text`): asked after they are read.
+fn off_a_mesh(sk: &Sketch, map: &gcs_core::program::SourceMap, names: &[String]) -> Vec<String> {
+    let through: Vec<String> = names.iter().flat_map(|q| map.read_through(q)).map(|(_, to)| to).collect();
+    (0..sk.solids.len())
+        .filter(|&i| names.iter().chain(&through)
+            .any(|q| solid_under(sk, i, q) || under(q, &sk.solids[i].name) || under(q, &sk.solid_name(i))))
+        .filter_map(|i| report::off_a_mesh_text(sk, i)).collect()
 }
 
 /// The faces a file gave of each solid `names` asks for whole (`report::given_faces`): by its name
