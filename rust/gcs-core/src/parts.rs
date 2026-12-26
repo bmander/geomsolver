@@ -658,7 +658,8 @@ pub fn roots(e: &Elaborated, solved: &Sketch) -> Vec<Diag> {
         out.push(Diag::new(Code::W207, site.span, None, format!(
             "the document leaves which root {} takes to its seeds: from {} scattered starts it came \
              to {} poses its stated choices admit — state the one it means, with `ccw`/`cw`, a \
-             `sense:`, a bound or a distance `along:` a direction", list(&names, NAMED), l.roots.starts, l.roots.admitted)));
+             `sense:`, a bound or a distance `along:` a direction",
+            list(&names, NAMED), l.roots.starts, l.roots.admitted)));
     }
     crate::modules::localize(prog, &mut out);
     out

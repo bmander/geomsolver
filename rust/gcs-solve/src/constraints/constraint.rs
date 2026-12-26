@@ -430,9 +430,8 @@ impl Constraint {
         use kernels::KernelKey as Key;
         matches!(self.kernel_key(sk), Key::Interior { .. } | Key::Stationary(_))
             || self.entities().iter().any(|e| match e.kind {
-                EntKind::Curve => sk.curves.get(e.i()).is_some_and(|c| {
-                    matches!(sk.curve_defs[c.def as usize].body, crate::model::CurveBody::Extremal(_))
-                }),
+                EntKind::Curve => matches!(sk.curve_defs[sk.curves[e.i()].def as usize].body,
+                    crate::model::CurveBody::Extremal(_)),
                 EntKind::Traced => sk.traced[e.i()].body.marched(),
                 _ => false,
             })
