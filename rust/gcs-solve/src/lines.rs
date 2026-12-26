@@ -30,7 +30,9 @@
 //!
 //! **The surface's regularity** `rank [x_d, x_u] = 2` is checked at every node at every
 //! evaluation: where the area `|x_d × x_u|` falls below `FOLD` of the node's at the home the
-//! characteristics are crossing, a **fold** — an undercut, for a flank — refused there.
+//! characteristics are crossing, a **fold** — an undercut, for a flank — refused there.  A step
+//! may come down past one, every evaluation on good area to one side or the other: the surface is
+//! then the other way round, and is refused at the fold all the same (`Body::stepped_over`).
 //!
 //! **A march is held to the march on twice the pieces** (D0's decision 4): the spurious modes of
 //! a discretisation in `u` grow faster than the front does, so a representation error is
@@ -1055,6 +1057,25 @@ impl ode::Rate for Flow<'_, '_> {
 
 /* -- marches ---------------------------------------------------------------------------------- */
 
+/// How many places a normal is carried through along one of a march's steps, and how many times a
+/// fold found in one is halved in on (`Body::stepped_over`).
+const TURNS: usize = 16;
+const NEARER: usize = 16;
+
+/// The cubic through two states `a`, `b`, each `[y, y′]`, a step `h` apart, at the part `x` of the
+/// step: the state and its rate.
+fn cubic(x: f64, h: f64, a: [&[f64]; 2], b: [&[f64]; 2]) -> (Vec<f64>, Vec<f64>) {
+    let of = |[y0, f0, y1, f1]: [f64; 4]| {
+        let d = y1 - y0;
+        let y = y0 + x * x * (3.0 - 2.0 * x) * d
+            + h * x * (1.0 - x) * ((1.0 - x) * f0 - x * f1);
+        let f = 6.0 * x * (1.0 - x) * d / h
+            + (1.0 - x) * (1.0 - 3.0 * x) * f0 + x * (3.0 * x - 2.0) * f1;
+        (y, f)
+    };
+    (0..a[0].len()).map(|i| of([a[0][i], a[1][i], b[0][i], b[1][i]])).unzip()
+}
+
 /// One march of the body from its home on a grid: the columns it was made at, the path, each
 /// node's area at the home, and — where it was refused short of where it was asked to run — the
 /// refusal and why, the path then reaching the place it was refused at.
@@ -1111,8 +1132,84 @@ impl<'a> Body<'a> {
             };
             (r, why)
         });
-        Some(March { outer: outer[..self.n_outer].to_vec(), home: outer[0], grid: st.grid, sens,
-                     path, area: st.area, refused, states: RefCell::new(Vec::new()) })
+        let mut m = March { outer: outer[..self.n_outer].to_vec(), home: outer[0], grid: st.grid,
+                            sens, path, area: st.area, refused,
+                            states: RefCell::new(Vec::new()) };
+        // a fold a step came down past: refused there, the road kept to just short of it
+        if let Some((k, at, sigma)) = self.stepped_over(plan, &m) {
+            let mut flow = self.flow(plan, &m, Vec::new(), false);
+            let last = m.path.at_within(&mut flow, at, sens).ok();
+            m.path.nodes.truncate(k + 1);
+            m.path.nodes.extend(last.filter(|nd| nd.u != m.path.nodes[k].u));
+            m.refused = Some((ode::Refusal::Undefined { at }, Why::Fold { sigma }));
+        }
+        Some(m)
+    }
+
+    /// **The first fold the path's steps came down past**: the step it is in (its first node), the
+    /// last place found short of it and the node of the grid that folds there.  At a fold the area
+    /// `x_d × x_u` goes through nothing and comes out the other way round, and a step whose
+    /// evaluations all stood to one side of it or the other saw nothing amiss.  So each node's
+    /// normal is carried along the step, over the cubic through the step's ends and their rates, a
+    /// little at a time (`TURNS`), and where it comes to the far end against the normal there the
+    /// fold is between, and is halved in on by the states themselves.
+    fn stepped_over(&self, plan: &Plan<'a>, m: &March) -> Option<(usize, f64, f64)> {
+        type V = [f64; 3];
+        let (grid, path) = (&m.grid, &m.path);
+        let (ni, t, nn) = (plan.i.len(), plan.t, grid.n());
+        let width = nn * ni + self.n_theta;
+        let mut flow = self.flow(plan, m, Vec::new(), false);
+        let of = |v: &[f64], j: usize| -> V { std::array::from_fn(|c| v[j * ni + t + c]) };
+        let areas = |y: &[f64], f: &[f64]| -> Vec<V> {
+            let su = grid.derive(&y[..nn * ni], ni);
+            (0..nn).map(|j| crate::space::cross(of(f, j), of(&su, j))).collect()
+        };
+        // the normals `from`, those of `(y0, f0)`, carried to `(y1, f1)` a step `h` on: the first
+        // that comes there against its own
+        let against = |from: &[V], h: f64, a: [&[f64]; 2], b: [&[f64]; 2]| -> Option<usize> {
+            let mut way = from.to_vec();
+            for i in 1..=TURNS {
+                let (y, f) = cubic(i as f64 / TURNS as f64, h, a, b);
+                for (w, now) in way.iter_mut().zip(areas(&y, &f)) {
+                    let s = if crate::space::dot(*w, now) < 0.0 { -1.0 } else { 1.0 };
+                    *w = now.map(|x| s * x);
+                }
+            }
+            let to = areas(b[0], b[1]);
+            (0..nn).find(|&j| crate::space::dot(way[j], to[j]) < 0.0)
+        };
+        let rate = |flow: &mut Flow, nd: &ode::Node<Vec<f64>>| -> Option<Vec<f64>> {
+            let mut f = vec![0.0; width];
+            flow.branch = nd.branch.clone();
+            flow.eval(nd.u, &nd.y[..width], &mut f).map(|_| f)
+        };
+        let mut f0 = rate(&mut flow, path.nodes.first()?)?;
+        for (k, ends) in path.nodes.windows(2).enumerate() {
+            let f1 = rate(&mut flow, &ends[1])?;
+            let (y0, y1) = (&ends[0].y[..width], &ends[1].y[..width]);
+            let from = areas(y0, &f0);
+            if let Some(j) = against(&from, ends[1].u - ends[0].u, [y0, &f0], [y1, &f1]) {
+                let (mut lo, mut hi, mut at) = (ends[0].u, ends[1].u, j);
+                for _ in 0..NEARER {
+                    let mid = 0.5 * (lo + hi);
+                    let found = path.at_within(&mut flow, mid, false).ok();
+                    let f = found.as_ref().and_then(|nd| rate(&mut flow, nd));
+                    let past = match (&found, &f) {
+                        (Some(nd), Some(f)) => {
+                            against(&from, mid - ends[0].u, [y0, &f0], [&nd.y[..width], f])
+                        }
+                        _ => Some(at),
+                    };
+                    match past {
+                        Some(j) => (hi, at) = (mid, j),
+                        None => lo = mid,
+                    }
+                }
+                return Some((k, lo, grid.nodes[at]));
+            }
+            f0 = f1;
+        }
+        None
     }
 
     /// The flow over a march's grid, at its columns, from a branch.
