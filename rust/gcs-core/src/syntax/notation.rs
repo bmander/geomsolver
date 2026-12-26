@@ -441,6 +441,18 @@ impl Lowering<'_> {
             || self.encl[start].is_some_and(|o| punct(t, o, '{') && self.claimed(o))
     }
 
+    /// Whether token `i` stands in a set's body, `{ p | … }`, however deep.
+    fn in_set(&self, i: usize) -> bool {
+        let mut o = self.encl[i];
+        while let Some(b) = o {
+            if super::words::set_at(self.t, b).is_some() {
+                return true;
+            }
+            o = self.encl[b];
+        }
+        false
+    }
+
     /// Lower the tokens `[lo, hi)` into `out`.
     fn range(&mut self, lo: usize, hi: usize, out: &mut Vec<T>) {
         let t = self.t;
@@ -573,11 +585,16 @@ impl Lowering<'_> {
             every q in a: q in b`, or asks a condition of each of a set's faces, `claim every b in \
             S.faces: area(b) >= 1mm^2`, where `S` alone is points";
         if !self.claimed(i) {
-            self.fail(t[i].1, "`every` states what holds of every point of a solid or a curve in a \
-                claim, `claim every q in a: q in b`, and of every face of a set in a set of faces, \
-                `{ a | a in part.faces; every b in S.faces: … }`: a set of points asks neither. A \
-                curve is stated to lie on a face by naming the two, `score in body.far`");
-            return end;
+            let faces = past_ref(t, i + 3).is_some_and(|a1| suffix(t, i + 3, a1, "faces"));
+            if self.in_set(i) || faces {
+                self.fail(t[i].1, "`every` states what holds of every point of a curve, `every q in \
+                    path: q distance(<= 2mm) l`, of a solid or a curve in a claim, `claim every q in \
+                    a: q in b`, and of every face of a set in a set of faces, `{ a | a in \
+                    part.faces; every b in S.faces: … }`: a set of points asks none of them. A \
+                    curve is stated to lie on a face by naming the two, `score in body.far`");
+                return end;
+            }
+            return self.points(i, out);
         }
         // of a set of faces (#993): a condition, read by the expressions' parser as a set's is
         let faces = word(t, i + 1).filter(|_| word(t, i + 2) == Some("in"))
@@ -820,11 +837,21 @@ impl Lowering<'_> {
     /// — each binder's membership lowered as a membership is (`inside`, or `coincident` with a
     /// face or a boundary), the body lowered as a statement is; the parser reads the quantifier
     /// (`P::points`).  One quantifier binds every point: a body that is another is refused.
+    ///
+    /// **A statement of the drawing's** (#74), `every q in path: q distance(<= 2mm) l` or `some q in
+    /// path: …`, is of the points of a curve: its membership lowered to `along`, which no source
+    /// writes between two operands, so the parser tells the two apart.
     fn points(&mut self, i: usize, out: &mut Vec<T>) -> usize {
         let t = self.t;
         let mut end = statement_end(t, i);
-        let shape = "`some` binds points of sets before the membership it reads them in: `some q \
-            in A, r in B: p in Segment(q, r)`";
+        let every = word(t, i) == Some("every");
+        let drawn = every || !self.in_set(i);
+        let shape = match drawn {
+            true => "`every q in path: …` and `some q in path: …` say what holds of the points of a \
+                curve: a bound of `q`, `every q in path: q distance(<= 2mm) l`",
+            false => "`some` binds points of sets before the membership it reads them in: `some q \
+                in A, r in B: p in Segment(q, r)`",
+        };
         out.push(t[i].clone());
         let mut k = i + 1;
         loop {
@@ -841,6 +868,7 @@ impl Lowering<'_> {
             let reads = self.operand(k + 2, x1, &mut x);
             let at = t[k + 1].1;
             let lowered = match reads {
+                _ if drawn => "along",
                 Reads::Boundary | Reads::Face => "coincident",
                 _ => "inside",
             };
@@ -867,6 +895,10 @@ impl Lowering<'_> {
             if !more {
                 break;
             }
+        }
+        if drawn && !(k..end).any(|j| word(t, j) == word(t, i + 1)) {
+            self.fail(t[k].1, shape);
+            return end;
         }
         if word(t, k) == Some("some") {
             self.fail(t[k].1, "one `some` binds every point its membership reads: `some q in A, \

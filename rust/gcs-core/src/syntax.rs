@@ -33,7 +33,8 @@ pub use scenario::{Item, ItemKind, LoadText, RequirementText, Scenario};
 pub use symbols::{symbols, Occurrence, Symbol, SymbolKind, Symbols};
 pub use source::{line_col, Module, Name, Program, StmtId, SynErr, Use, MAX_STMTS, MAX_TEXT};
 pub use words::{equal_kind, is_name, is_word, reserved_word};
-pub use written::{Lowered, OpArg, RateOf, Written, ARG_RATES, WITHIN};
+pub use written::{Binds, Lowered, OpArg, RateOf, Written, ARG_RATES, WITHIN};
+pub(crate) use written::{bind, bound_key, bound_name, unbound};
 pub use crate::vocab::{camel, num, one_of, snake, BodyWord, Cmp, Span};
 
 use crate::constraints::{CKind, Fixity};

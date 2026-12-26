@@ -201,7 +201,10 @@ impl SourceMap {
     /// The hidden points sets are read at (`flatten::is_probe`): a region solid's, an envelope's,
     /// held where the elaboration put them and named by keys no document writes.
     pub(crate) fn probes(&self) -> BTreeSet<EntRef> {
-        self.by_name.iter().filter(|(k, _)| crate::flatten::is_probe(k)).map(|(_, &e)| e).collect()
+        // and the points bound along curves (#74), put where their bounds are read
+        let hidden = |k: &str| crate::flatten::is_probe(k)
+            || crate::syntax::bound_name(k).is_some();
+        self.by_name.iter().filter(|(k, _)| hidden(k)).map(|(_, &e)| e).collect()
     }
 
     /// Every pair of faces read apart where the drawing is seeded, `apart`'s and `pruned`'s
@@ -304,7 +307,11 @@ impl SourceMap {
     /// `name_of` as a reader is told it (`vocab::said_path`): what every report and message says,
     /// never a key.
     pub fn said(&self, e: EntRef) -> Option<String> {
-        self.name_of(e).and_then(|n| crate::vocab::said_path(n))
+        // a point bound along a curve (#74) goes by the name its statement binds
+        self.name_of(e).and_then(|n| match crate::syntax::bound_name(n) {
+            Some(q) => Some(q.rsplit('.').next().unwrap_or(q).to_string()),
+            None => crate::vocab::said_path(n),
+        })
     }
 
     /// `said` of every entity a statement made, no two alike: where two blocks of one scope make

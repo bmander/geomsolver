@@ -44,7 +44,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use crate::constraints::Constraint;
+use crate::constraints::{Arg, Constraint};
 use crate::model::{EntKind, EntRef, Running, Sketch};
 use crate::units::Units;
 use crate::vocab::num;
@@ -220,6 +220,82 @@ pub fn stand(sk: &mut Sketch, name: &str, t: f64) -> Result<(), String> {
     put
 }
 
+/// Whether the angle `over` runs one whole turn, so that a window of it may pass its start (#74).
+pub fn whole_turn(over: &Running) -> bool {
+    over.turns() && (over.to - over.from - 360.0).abs() < 1e-9
+}
+
+/// **The instant `t` is a turn on from, or before** (#74): `t` itself within the interval of the
+/// declared parameter `name`, and otherwise, of one that runs a whole turn, the same angle within
+/// it — where the drawing comes round (`comes_round`), or why it does not stand there.
+pub fn turned(sk: &Sketch, name: &str, t: f64) -> Result<f64, String> {
+    let Some(over) = sk.parameters.get(name) else { return Ok(t) };
+    if !whole_turn(over) || (over.from..=over.to).contains(&t) {
+        return Ok(t);
+    }
+    let march = followed(sk, name);
+    comes_round(sk, march.as_ref().as_ref().map_err(|e| e.clone())?)?;
+    Ok(over.from + (t - over.from).rem_euclid(360.0))
+}
+
+/// Whether a drawing followed over a whole turn stands at its end where it stood at its start:
+/// every number of it, an angle by whole turns, and what is placed in a frame whose value reads
+/// the parameter (a wheel geared down stands part of a turn on).
+fn comes_round(sk: &Sketch, f: &Followed) -> Result<(), String> {
+    use crate::model::SolidDef;
+    if let Some(s) = &f.singular {
+        return Err(s.text(&f.over, sk.units));
+    }
+    let (Some(a), Some(b)) = (f.stations.first(), f.stations.last()) else {
+        return Err("it is followed nowhere".into());
+    };
+    let angles: BTreeSet<u32> = sk.free_vars.iter()
+        .filter(|(n, _)| sk.free_dimensions.get(*n) == Some(&crate::units::Dim::ANGLE))
+        .map(|(_, &p)| p).collect();
+    let part = |d: f64| d - 360.0 * (d / 360.0).round();
+    let same = a.x.iter().zip(&b.x).enumerate().all(|(i, (&p, &q))| {
+        let i = i as u32;
+        let d = if angles.contains(&i) { part(q - p) } else { q - p };
+        i == f.held || d.abs() <= 1e-6 * (1.0 + p.abs().max(q.abs()))
+    });
+    // each placement the parameter reaches, where its motion has it at either end
+    let placed = || -> Result<Vec<crate::envelope::Motion>, String> {
+        let mut at = Vec::new();
+        let mut copy = sk.clone();
+        home(&mut copy);
+        for s in [a, b] {
+            f.put(&mut copy, s.at)?;
+            for solid in &copy.solids {
+                if let SolidDef::Placed { motion, at: v, .. } = &solid.def {
+                    if reads(sk, &v.text, &f.over.name) {
+                        at.push(crate::motion::Family::read(&copy, *motion as usize)?.at(v.value)?);
+                    }
+                }
+            }
+        }
+        Ok(at)
+    };
+    let placed = if same { placed()? } else { Vec::new() };
+    let (first, last) = placed.split_at(placed.len() / 2);
+    let reach = 1.0 + a.x.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+    let corners = [[0.0; 3], [reach, 0.0, 0.0], [0.0, reach, 0.0], [0.0, 0.0, reach]];
+    let stands = first.iter().zip(last).all(|(p, q)| corners.iter()
+        .all(|&c| crate::space::distance(p.point(c), q.point(c)) <= 1e-6 * reach));
+    if same && stands { return Ok(()) }
+    Err(format!("the drawing does not come round: at {} it does not stand where it did at {}",
+                at_text(&f.over, f.over.to, sk.units), at_text(&f.over, f.over.from, sk.units)))
+}
+
+/// Where the march along `name` stands within `[from, to]`, a turn on or before where the
+/// parameter runs a whole one: none where it is not followed.
+pub fn stations_in(sk: &Sketch, name: &str, [from, to]: [f64; 2]) -> Vec<f64> {
+    let march = followed(sk, name);
+    let Ok(f) = march.as_ref() else { return Vec::new() };
+    let turns: &[f64] = if whole_turn(&f.over) { &[-360.0, 0.0, 360.0] } else { &[0.0] };
+    turns.iter().flat_map(|d| f.stations.iter().map(move |s| s.at + d))
+        .filter(|t| (from..=to).contains(t)).collect()
+}
+
 /// **An instant of the parameter `name` as written** (#398 L): `90deg` for an angle, `12mm` for a
 /// length, in the drawing's units and in the ones a person reads (degrees for an angle), as the
 /// interval's ends are — a number, of the parameter's dimension, finite.  What a drawing's `model m
@@ -298,8 +374,7 @@ impl Scrub {
         let shown = sk.standing.as_ref().filter(|s| s.name == name).map_or(f.over.from, |s| s.at);
         let at = track.partition_point(|s| s.0 <= shown).clamp(1, track.len() - 1) - 1;
         let (a, b) = (track[0].1, track[track.len() - 1].1);
-        let whole_turn = f.over.turns() && (f.over.to - f.over.from - 360.0).abs() < 1e-9;
-        let round = whole_turn && f.singular.is_none()
+        let round = whole_turn(&f.over) && f.singular.is_none()
             && (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-6 * (1.0 + reach);
         Ok(Scrub { name: name.to_string(), track, at, round })
     }
@@ -796,6 +871,10 @@ fn implied(sk: &Sketch) -> Vec<u32> {
 /// reading of that point is no reach, and each station judges it (`strayed`): a point that moves in
 /// its frame, as a fixed one does in a coupler's, has its contact among the readers and the march
 /// made again.  Solved with the rest, one contact marched the linkage anew at every station.
+///
+/// **So does whatever is held to a trace over the parameter** (#1636): `g coincident(t == 65) path` is
+/// held to one curve, the same from whichever instant the drawing's trace is read.  Only where that
+/// reading starts moves with the march, and it is no reach either.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Still {
     /// The statements set aside, by id, ascending.
@@ -995,8 +1074,17 @@ impl Still {
 
 /// The contacts of `sk` holding a point to where a frame carries another along the parameter held
 /// in `held` (`TracedE::held`), by id, each with the numbers of the point the frame holds and where
-/// they stand.
+/// they stand; and the relations held to a point's own trace over it, which read none.
 fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
+    let traced = |i: usize| {
+        let over = &sk.curve_defs[sk.curves[i].def as usize].param;
+        sk.curve_followed(i) && sk.held.get(over).is_some_and(|h| h.param == held)
+    };
+    let on_a_trace = sk.constraints.iter()
+        .filter(|c| c.args.iter().any(|a| {
+            matches!(a, Arg::Ent(e) if e.kind == EntKind::Curve && traced(e.i()))
+        }))
+        .map(|c| (c.id, Vec::new()));
     sk.constraints.iter().filter(|c| c.kind == crate::constraints::CKind::PointOnTraced)
         .filter_map(|c| {
             let t = &sk.traced[c.args[1].ent().i()];
@@ -1006,6 +1094,7 @@ fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
             (sk.held.get(over)?.param == held).then(|| (c.id, own.iter()
                 .map(|&p| (p, sk.params[p as usize].value)).collect()))
         })
+        .chain(on_a_trace)
         .collect()
 }
 

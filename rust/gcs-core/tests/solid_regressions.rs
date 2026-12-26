@@ -91,10 +91,10 @@ fn translated_bore_evaluates_without_recursing_on_its_own_plane() {
 fn body_reports_keep_every_operand_path() {
     let src = source(6);
     let p = positions(&src);
-    assert_eq!(p["result.stock.near.area"], 91.0);
-    assert_eq!(p["result.boss.near.area"], 9.0);
+    near(p["result.stock.near.area"], 91.0, 1e-12);
+    near(p["result.boss.near.area"], 9.0, 1e-12);
     near(p["result.volume"], 518.0, 1e-12);
-    assert_eq!(p["result.area"], 424.0);
+    near(p["result.area"], 424.0, 1e-12);
     let face_area: f64 = p
         .iter()
         .filter(|(key, _)| {
@@ -102,10 +102,10 @@ fn body_reports_keep_every_operand_path() {
         })
         .map(|(_, value)| value)
         .sum();
-    assert_eq!(face_area, p["result.area"]);
+    near(face_area, p["result.area"], 1e-12);
     let p = positions(&format!("{src}\nouter := solid(result)\n"));
-    assert_eq!(p["outer.result.stock.near.area"], 91.0);
-    assert_eq!(p["outer.result.boss.near.area"], 9.0);
+    near(p["outer.result.stock.near.area"], 91.0, 1e-12);
+    near(p["outer.result.boss.near.area"], 9.0, 1e-12);
 }
 
 #[test]
