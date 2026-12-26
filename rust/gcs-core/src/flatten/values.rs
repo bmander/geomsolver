@@ -938,9 +938,10 @@ pub(super) fn reads_geometry(text: &str, units: Units) -> bool {
 
 /// How `substitute_with` reads names (`expr::name_at`): the lexer's, but Unicode letters are a
 /// name's, a copy's key is read only at a name's head (`side.#282.0.small` is `side` and the key
-/// `#282.0.small`), and a name may begin straight after a number's digits (`deg` in `30deg`).
+/// `#282.0.small`), and none begins straight after a number's digits: the `deg` of `30deg` is its
+/// unit, whatever the scope calls `deg` (#1580).
 const SUBSTITUTED: expr::NameScan =
-    expr::NameScan { unicode: true, keys: true, inner_keys: false, glued: true };
+    expr::NameScan { unicode: true, keys: true, inner_keys: false, glued: false };
 
 
 /// `text` with every name `of` answers for written as it says — a name as the expression lexer

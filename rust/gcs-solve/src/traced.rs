@@ -492,6 +492,13 @@ pub struct Body {
     pub flat: Vec<f64>,
 }
 
+impl Body {
+    /// Whether it is a surface marched out from its start, a line of samples at a time (`lines`).
+    pub fn marched(&self) -> bool {
+        self.flat.first() != Some(&HUNG) && self.flat.get(PIECES_AT).is_some_and(|n| *n != 0.0)
+    }
+}
+
 const HEADER: usize = 17;
 /// Where the encoding holds the pieces a marched body is sampled on: negated where they do not
 /// hold its march (`lines::settle`), whose surface is then not read (#379).
