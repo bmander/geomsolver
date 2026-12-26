@@ -744,7 +744,7 @@ impl Constraint {
 
     /// **A contact with a spline over the whole of it** (#1576): the row a trace states, whose place
     /// runs past the span it starts on, with its columns and constants — a point on the spline, or
-    /// a line of its view along its tangent, the spline's weights one.  `None` for any other row.
+    /// a line of its view along its tangent.  `None` for any other row.
     pub fn whole_spline(&self, sk: &Sketch) -> Option<(crate::traced::RowKind, Vec<u32>, Vec<f64>)> {
         use crate::traced::RowKind;
         if !self.on_a_span(sk) || self.along.is_some() || self.free.is_some() {
@@ -757,8 +757,7 @@ impl Constraint {
             CKind::PointOnSpline => {
                 (RowKind::Spline, sk.point_params(self.args[0].ent().i()).to_vec())
             }
-            CKind::Rate if self.rate_word() == crate::contact_rate::Word::Parallel
-                && s.weights.as_ref().is_none_or(|w| w.iter().all(|&w| w == 1.0)) => {
+            CKind::Rate if self.rate_word() == crate::contact_rate::Word::Parallel => {
                 (RowKind::SplineRate, sk.line_params(self.args[1].ent().i()).to_vec())
             }
             _ => return None,

@@ -61,8 +61,8 @@ pub(crate) mod said;
 
 pub(crate) use faces::REACH;
 pub(crate) use faces::not_beside;
-pub use faces::{CurvePlace, CurveTouch, FaceAxis, FacePlane, RoundLean, RoundSide, StationBeside,
-                Toward as AxisToward};
+pub use faces::{CurvePlace, CurveTouch, FaceAxis, FacePlane, LinkWanted, RoundLean, RoundSide,
+                StationBeside, StationStart, Toward as AxisToward};
 pub use bound::Bound;
 pub use reflected::Reflected;
 
@@ -500,6 +500,9 @@ pub struct Expansion {
     /// Each station of a face family drawn beside it for a use of one of its sides (#243), for the
     /// elaborator to judge the rates it states (`rated::rest_beside`).
     pub stations_beside: Vec<StationBeside>,
+    /// Each point put on a side of a face family run over a chain, whose link the elaborator is to
+    /// say (#1576), in the order met.
+    pub links_wanted: Vec<LinkWanted>,
     /// The hidden place each point put on a curved side is read at, for the elaborator to seed.
     pub curve_places: Vec<CurvePlace>,
     /// Where a prism's round sides' hidden parts start out (#162), by the names they have here.
@@ -913,6 +916,8 @@ struct Held {
     /// The running number of the station being drawn beside its family, where one is: the
     /// drawing's own unknown, which the rates it states are along (`rate_over`).
     beside: Option<String>,
+    /// The number of a cap's station being drawn, which stands at that end and runs no rate.
+    stands: Option<String>,
     /// How many families have been read off their sets: the next one's station is keyed by it
     /// (`Walk::family_said`).
     families: u32,
@@ -931,6 +936,20 @@ struct FamilyCall {
     vals: Vals,
     path: Vec<PathStep>,
     depth: usize,
+    /// Over a chain, the link this leg runs and the absolute names of its links (`Held::legs`):
+    /// its interval is the leg's own, the family's number less the link's index.
+    link: Option<(f64, Vec<String>)>,
+}
+
+/// What one more station of a face family is given for its running number (`Walk::station`).
+#[derive(Clone, Copy, PartialEq)]
+enum StationAt {
+    /// The drawing's own unknown, begun at the middle of the interval.
+    Free,
+    /// This number: a cap's.
+    At(f64),
+    /// The middle of the interval, to be run from as the station the family holds is.
+    Run,
 }
 
 /// An entity a call gave where a kind (or any `path`) is asked for: the absolute name of what it
@@ -1344,6 +1363,9 @@ pub struct Named {
     /// How many copies each block whose count measures the solved drawing makes (#1056), by its
     /// `Counted::key`: read where a pass before solved.
     pub counts: BTreeMap<String, Count>,
+    /// The link of a chain each point put on a side of the family run over it starts by, by
+    /// `LinkWanted::key` (#1576).
+    pub links: BTreeMap<String, usize>,
 }
 
 impl Named {
@@ -1351,6 +1373,7 @@ impl Named {
     /// and the counts read.
     pub fn clear(&mut self) {
         self.faces.clear();
+        self.links.clear();
         self.directions.clear();
     }
 
@@ -1360,6 +1383,7 @@ impl Named {
         self.asked.extend(more.directions.keys().cloned());
         self.directions.extend(more.directions);
         self.counts.extend(more.counts);
+        self.links.extend(more.links);
     }
 }
 
@@ -1448,6 +1472,11 @@ struct FaceState {
     axes: Vec<FaceAxis>,
     /// See `Expansion::stations_beside`.
     stations: Vec<StationBeside>,
+    /// See `Expansion::links_wanted`, and the links said (`Named::links`).
+    links_wanted: Vec<LinkWanted>,
+    links: BTreeMap<String, usize>,
+    /// The point the face being read is said of (`Walk::leg_read`).
+    by: Option<String>,
     /// See `Expansion::curve_places`.
     places: Vec<CurvePlace>,
     /// See `Expansion::round_sides`.
@@ -1505,6 +1534,7 @@ fn expand_root<'a>(
     }).collect();
     w.faces.directions = named.directions.clone();
     w.counts = named.counts.clone();
+    w.faces.links = named.links.clone();
     let root = prog.root();
     // A definitions-only file has nothing to expand. In particular, imported parameters must
     // not be evaluated in a unit system that only an eventual instantiating model will supply.
@@ -1854,6 +1884,7 @@ impl<'a> Walk<'a> {
             face_planes: self.faces.planes,
             face_axes: self.faces.axes,
             stations_beside: self.faces.stations,
+            links_wanted: self.faces.links_wanted,
             curve_places: self.faces.places,
             round_sides: self.faces.rounds,
             kinds: self.checks.kinds,

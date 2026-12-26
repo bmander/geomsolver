@@ -3163,8 +3163,9 @@ v1.origin in boundary(body.end.side)         // a sketch plane on the far cap
 v1 tangent(at: v1.origin) boundary(body.end.side)
 ```
 
-`q` stands on the edge at a station of its own, its number one more unknown, begun at the middle of
-the interval: two freedoms are left. The wall runs on past the caps as a prism's side does. A point on
+`q` stands on the edge at a station of its own, its number one more unknown, begun at the place on
+the path nearest `q`: two freedoms are left. The wall runs on past the caps as a prism's side does.
+A point on
 two walls is on the edge between them. A plane touches a wall at a point said to be on it, by the same
 two statements, in either order (0.364):
 
@@ -3173,9 +3174,27 @@ v1.origin in boundary(body.sec.bc.side)
 v1 tangent(at: v1.origin) boundary(body.sec.bc.side)
 ```
 
-This is read along a line, an arc, a spline or a helix (`std.stations.On`, `OnArc`, `OnSpline`,
-`Helix` and `OnHelix`). Along a weighted spline a point goes on a wall and a plane does not yet: it is
-refused by name.
+This is read along a line, an arc, a spline, weighted or not, or a helix (`std.stations.On`,
+`OnArc`, `OnSpline`, `Minimal`, `Helix` and `OnHelix`). `On` and `Minimal` carry their frame along
+the path, so a wall of theirs is read where the path lies in one plane and `up` is square to it, or
+where the path is straight (0.367). Along any other, how far the frame has turned is integrated
+from where the family stands, and the wall is refused (E040): stand the section by `OnHelix` or
+`OnSpline` where one fits.
+
+On a family run over a chain, a wall is one name over every link, and a point is on the link it
+starts nearest (0.367), so seed it by the link you mean:
+
+```sv part
+p := point hint((10mm, 4mm, 0mm))            // beside the first link
+p in boundary(pipe.bc.side)
+q := point hint((41mm, 35mm, 0mm))           // beside the third
+q in boundary(pipe.bc.side)
+```
+
+The wall read is that link's, run on past its joints. `pipe.start` and `pipe.end` are the two ends
+of the chain. A plane drawn lying flat turns as it is brought to a wall, and may slide along it:
+say which way it starts out, `plane(u: hint(dir: (0, 0, 1)), v: hint(dir: (1, 0, 0))) hint(origin:
+…)`.
 
 A turn that stops short has two flat ends to sketch on (0.280): `boundary(part.start.side)`, the
 face as drawn, and `boundary(part.end.side)`, where it stops, whichever way it turns. So is a
@@ -3224,8 +3243,7 @@ face. Mark a drill centre by a small circle.
 Refused (E040): a point in the bare face (write `boundary(….side)`), a curve stated in one that is
 not flat (claim it), a `Through` cutter's caps (its ends are known only once the drawing is solved),
 an edge with no name, the ends of a whole turn, a side over a spline drafted or one either side of
-its
-face's plane, a wall of a family run over a chain, a tangency to a family's wall, or a claim of one,
+its face's plane, a wall of a family whose frame twists along its path, a claim of a family's wall,
 of a side over a spline or of what one sweeps about an axis; and the faces of a motion's sweep. A
 mirrored part's curved side is drawn on inside its component.
 

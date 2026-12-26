@@ -568,6 +568,37 @@ in std.top {
 param s: Scalar over (0, 1)
 body := solid({ p | some s: p in Reducer(guide, std.z).sec.profile at s })
 v1 := plane(u: hint(dir: (0, 1, 0)), v: hint(dir: (0, 0, 1))) hint(origin: (12, 20, 3))
+//// q := point hint((41mm, 35mm, 0mm))           // beside the third
+use std
+use std.place (horizontal, vertical)
+use std.stations
+use std.shapes
+component Tube(g: path, up: axis, r: Length, s: Scalar) {
+  st := std.stations.On(g, up: up, s: s)
+  k := std.shapes.CenteredRectangle(st.n.origin, w: 2 * r, h: r) in st.n
+  f := face(k.loop)
+}
+in std.top {
+  a := point
+  b := point hint((20, 0))
+  c1 := point hint((20, 25))
+  d := point hint((45, 25))
+  e := point hint((45, 45))
+  c2 := point hint((20, 45))
+  f := point hint((20, 70))
+  g := point hint((0, 70))
+  fix((0mm, 0mm)) a
+  route := horizontal (l0 := line(a, b)) -> tangent (k1 := arc(center: c1)) ->
+    tangent vertical (l2 := line(d, e)) -> tangent (k3 := arc(center: c2)) ->
+    tangent horizontal (l4 := line(f, g))
+  length(20mm) l0
+  length(20mm) l2
+  length(20mm) l4
+  radius(25mm) k1
+  radius(25mm) k3
+}
+param s: Scalar over (0, 5)
+pipe := solid({ p | some s: p in Tube(route, std.z, r: 4mm).f at s })
 //// score in plate.body.far                       // a mark on the part: it goes with it
 use std
 use std.shapes

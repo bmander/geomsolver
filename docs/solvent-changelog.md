@@ -4,6 +4,25 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.367] A loft's side is read along any path in one plane, and over a chain** (#1576). A point
+goes on the side of a face family, and a plane touches it, in three cases that were refused:
+
+- along a weighted spline, where a plane was E061;
+- where the section's frame is carried along its path by a rate, `std.stations.On` and `Minimal`
+  round a bend, where both were E040. The path lies in one plane and `up` is square to it: the
+  frame then keeps level, and is known at each station;
+- on a family run over a named chain, `boundary(pipe.bc.side)`, where every face was E040. A point
+  is on the link it starts nearest, and a plane on its point's. `start` and `end` are the chain's
+  two ends.
+
+Along a path that twists out of one plane, or with an `up` that leans in it, how far the frame has
+turned is integrated from where the family stands, and the side stays refused (E040), saying so.
+
+**A side is the one it is named.** The station drawn for a point on a side could settle facing the
+other way, and the point was then on the side across the section, `da` for `bc`, with no word said.
+It now faces as the family's own does. It starts at the place on the path nearest the point, so the
+point moves out to the side and no longer along it.
+
 **[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
 of a set is a cone, or a distance from one (`q not in { r | r distance(<= 2mm) { s | s not in cone } }`).
 No verdict changes (#61).

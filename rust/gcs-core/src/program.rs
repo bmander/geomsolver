@@ -40,6 +40,7 @@ pub use at_solve::{judge_faces, FacesJudged};
 mod laid;
 mod counted;
 mod mated;
+mod stations;
 mod beams;
 mod bends;
 mod bound;
