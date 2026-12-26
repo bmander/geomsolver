@@ -115,13 +115,13 @@ impl Envelope<'_> {
                 for l in 0..2 {
                     let a = EndUse::at(i, l);
                     let x = end_seam(paths, a);
-                    if x.kind != SeamKind::Crossing {
-                        continue;
-                    }
                     for r in 0..2 {
                         let b = EndUse::at(j, r);
                         let y = end_seam(paths, b);
-                        if y.kind != SeamKind::Crossing
+                        // The third may be the contact an edge's sheet ends at.
+                        let kinds = [x.kind, y.kind];
+                        if !kinds.contains(&Crossing)
+                            || kinds.iter().any(|k| !matches!(k, Crossing | Tangent))
                             || x.sides[1].generator != y.sides[0].generator
                             || lag(x.sides[1].args[2], y.sides[0].args[2]).abs()
                                 > 0.01 * (self.span[1] - self.span[0])
@@ -138,6 +138,7 @@ impl Envelope<'_> {
                                 || !(matches!(path[0].kind, Crossing | Boundary)
                                     || narrow && matches!(path[0].kind, Cap | Tangent))
                                 || path[0].sides.map(|h| h.generator) != sides.map(|h| h.generator)
+                                || kinds.contains(&Tangent) && path[0].kind != Crossing
                             {
                                 continue;
                             }
@@ -212,6 +213,7 @@ impl Envelope<'_> {
             {
                 continue;
             }
+            let parted = [&left, &right].iter().any(|c| c.tips.iter().any(|&u| end_seam(paths, u).kind == Tangent));
             let w = &paths[id][k..=k + 1];
             let gap = norm(sub(left.joint.point, right.joint.point));
             let probe = |cut: &Cut, j: usize| -> Option<Seam> {
@@ -250,7 +252,14 @@ impl Envelope<'_> {
                     )?;
                     return Some(root);
                 }
-                let delta = scale(chord, if j == 0 { -step } else { step });
+                // Along the arc as it is at the corner, whose stations may be
+                // far off, on the other side of a bend.
+                let along = match w[0].kind {
+                    Crossing => normalised(cross(sides[0].normal, sides[1].normal)).unwrap_or(chord),
+                    _ => chord,
+                };
+                let along = scale(along, dot(along, w[j].tangent).signum());
+                let delta = scale(along, if j == 0 { -step } else { step });
                 let x = add(p, delta);
                 let solve = |x| {
                     match w[0].kind {
@@ -261,7 +270,18 @@ impl Envelope<'_> {
                 };
                 let out = solve(x)??;
                 let y = sub(p, delta);
-                if norm(sub(out.point, x)) > step * 0.1 || solve(y)?.is_some() {
+                // Where the arc bends at once, the station is told by its
+                // visits, each on the way to the next station's.
+                let off = norm(sub(out.point, x));
+                let bent = off > step * 0.1;
+                let on_the_way = || {
+                    (0..2).all(|k| {
+                        let from = sides[k].args[2];
+                        let [at, to] = [out, w[j]].map(|s| lag(s.sides[k].args[2], from));
+                        at * to >= 0. && at.abs() <= to.abs()
+                    })
+                };
+                if bent && !(off < step && on_the_way()) || solve(y)?.is_some() {
                     return None;
                 }
                 // A failed continuation is insufficient. A pose over this
@@ -280,14 +300,17 @@ impl Envelope<'_> {
                 Some(Seam {
                     point: p,
                     sides,
-                    tangent: scale(out.tangent, dot(out.tangent, w[j].tangent).signum()),
+                    tangent: if bent { along } else { scale(out.tangent, dot(out.tangent, w[j].tangent).signum()) },
                     ..out
                 })
             };
             let (Some(l), Some(r)) = (probe(&left, 0), probe(&right, 1)) else {
                 continue;
             };
-            if self.hidden_interval(l, r, (self.located(), left.joint.sectors[1])).is_none() {
+            // An edge's sheet ends at its contact with a face, and the arc
+            // does with it. It went over to another part of the sheet, and
+            // has no interval between the two corners.
+            if !parted && self.hidden_interval(l, r, (self.located(), left.joint.sectors[1])).is_none() {
                 continue;
             }
             let mut vertices = net.vertices.clone();
@@ -347,12 +370,23 @@ impl Envelope<'_> {
             let v = sub(w[1].point, w[0].point);
             let d = sub(joint.point, w[0].point);
             let t = dot(d, v) / dot(v, v);
-            if !(0. < t && t < 1.) || norm(sub(d, scale(v, t))) > reach {
+            if !(0. < t && t < 1.) {
+                return None;
+            }
+            // Off the chord by no more than the arc bends, and else between
+            // the two stations on both sheets.
+            let off = norm(sub(d, scale(v, t)));
+            let bent = off > reach;
+            if bent && off > 0.25 * norm(v) {
                 return None;
             }
             for (s, h) in [joint.sectors[2], joint.sectors[0]].iter().enumerate() {
-                let interp = w[0].sides[s].args[2] * (1. - t) + w[1].sides[s].args[2] * t;
-                if lag(h.args[2], interp).abs() > 0.001 * (self.span[1] - self.span[0])
+                let [from, to] = [0, 1].map(|j| w[j].sides[s].args[2]);
+                let (along, at) = (lag(to, from), lag(h.args[2], from));
+                let within = 0.001 * (self.span[1] - self.span[0]);
+                let straight = (at - along * t).abs() <= within;
+                let between = at.min(at - along) <= 0. && at.max(at - along) >= 0.;
+                if !(straight && !bent || between)
                     || w.iter().any(|p| dot(h.normal, p.sides[s].normal) < 0.95)
                 {
                     return None;

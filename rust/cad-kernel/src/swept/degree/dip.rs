@@ -13,6 +13,10 @@
 //! at h = 0 whatever its instant. The crossing is the double root with that
 //! one divided out.
 //!
+//! A contact that comes out and is not seen to go under ends the same way. The
+//! crossing over the part that is under begins at the fold, and where it was
+//! traced from its other end it stops short of that.
+//!
 //! The rim of an end pose is such a contact too, held to one instant, with
 //! the other all on one side of it. What moves there is a point of the face
 //! and not of an edge.
@@ -35,7 +39,7 @@ struct Dip {
     arc: Vec<Seam>,
 }
 
-impl Envelope<'_> {
+impl<'b> Envelope<'b> {
     pub(super) fn dips(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network) -> Network {
         let contact = |u: &EndUse| matches!(paths[u.arc][0].kind, SeamKind::Tangent | SeamKind::Cap);
         let free = net.open_ends().into_iter().filter(contact).collect::<Vec<_>>();
@@ -54,7 +58,7 @@ impl Envelope<'_> {
                 let Some(dip) = self.dip(station(paths, a, p), station(paths, b, q)) else { continue };
                 let mut trial = paths.clone();
                 for ((u, keep), fold) in ends.into_iter().zip([p, q]).zip(dip.folds) {
-                    finish(&mut trial, u, keep, fold);
+                    finish(&mut trial, u, keep, &[fold]);
                 }
                 let id = trial.len();
                 let [first, last] = [0, 1].map(|e| {
@@ -70,7 +74,121 @@ impl Envelope<'_> {
                 }
             }
         }
+        for &a in &free {
+            let from = contact_first(paths, a);
+            if !net.is_open(a) {
+                continue;
+            }
+            let Some(keep) = self.shown(paths, a) else { continue };
+            let s = station(paths, from, keep);
+            let pair = end_seam(paths, from).sides.map(|h| h.generator);
+            for u in net.open_ends() {
+                // The face first, as the crossing runs back from the contact.
+                let back = |u: &EndUse| end_seam(paths, u.other()).sides.map(|h| h.generator) == pair;
+                let Some(u) = [u, u.other()].into_iter().find(back) else { continue };
+                if u.arc == a.arc || paths[u.arc][0].kind != SeamKind::Crossing {
+                    continue;
+                }
+                let Some([line, tail]) = self.fold_ahead(s, end_seam(paths, u.other())) else { continue };
+                let fold = line[line.len() - 1];
+                say!("dip: one fold of {pair:?} at {:?}", fold.point);
+                let mut trial = paths.clone();
+                finish(&mut trial, from, keep, &line);
+                if net.graft(&mut trial, [(Junction::at(fold), vec![from, u])], [], [(u.other(), tail)]) {
+                    *paths = trial;
+                    break;
+                }
+            }
+        }
         net
+    }
+
+    /// The stations from a contact clear at `s` to the fold it goes under at,
+    /// and from the end `from` of a crossing to there. The two instants of
+    /// the crossing draw together towards the fold, and how far they are
+    /// apart tells where on it a station is: beside an instant when the edge
+    /// moves along itself the contact all but stops, and its length does not.
+    fn fold_ahead(&self, s: Seam, from: Seam) -> Option<[Vec<Seam>; 2]> {
+        const STEPS: usize = 8;
+        let over = self.over(&from)?;
+        let whole = lag(from.sides[1].args[2], from.sides[0].args[2]);
+        let span = self.span[1] - self.span[0];
+        if norm(sub(from.point, s.point)) > 4. * PITCH || whole.abs() > 0.05 * span || whole.abs() < 1e-7 * span {
+            return None;
+        }
+        // The crossing, each time a step nearer to the fold.
+        let (mut x, mut before) = (over.start, over.start);
+        let mut tail = vec![];
+        for k in 0..STEPS {
+            let h = whole * (1. - k as f64 / STEPS as f64);
+            let next = [0, 1].map(|i| 2. * x[i] - before[i]);
+            let found = over.solve(next, 1e-2 * h, 0.5 * h.abs(), |[a, b]| Some(over.reduced([a, b, h])?.0))?;
+            let q = over.station([found[0], found[1], h], from.tangent)?;
+            if k == 0 {
+                // The end itself, which the reading has to agree with.
+                if norm(sub(q.point, from.point)) > 1e2 * self.source_threshold() {
+                    return None;
+                }
+                (x, before) = (found, found);
+                continue;
+            }
+            if !self.uppermost(&q) {
+                return None;
+            }
+            (before, x) = (x, found);
+            tail.push(q);
+        }
+        let end = over.fold([0, 1].map(|i| 2. * x[i] - before[i]), whole / STEPS as f64)?;
+        // The contact on from `s`, clear of its face until the fold.
+        let held = |s: &Seam| s.sides.iter().find(|h| !matches!(h.generator, Face(_))).copied();
+        let start = held(&s)?.args;
+        let start = if matches!(over.held.generator, Edge(_)) { [start[0], start[2]] } else { [start[0], start[1]] };
+        let mut line = vec![s];
+        for k in 1..=STEPS {
+            let f = k as f64 / STEPS as f64;
+            let mut y = [0, 1].map(|i| start[i] + f * (end[i] - start[i]));
+            if k < STEPS {
+                for _ in 0..6 {
+                    let e = 1e-2 * whole;
+                    let rate = |y: [f64; 2]| Some(over.read([y[0], y[1], 0.])?.1);
+                    let at = rate(y)?;
+                    let by = [
+                        (rate([y[0] + e * over.pace[0], y[1]])? - at) / e,
+                        (rate([y[0], y[1] + e * over.pace[1]])? - at) / e,
+                    ];
+                    let all = by[0] * by[0] + by[1] * by[1];
+                    y = [0, 1].map(|i| y[i] - at * by[i] / all * over.pace[i]);
+                }
+            }
+            let (body, t) = (over.point)(y[0], y[1])?;
+            let p = self.pose(t)?.point(body);
+            let args = if matches!(over.held.generator, Edge(_)) { [y[0], 0., y[1]] } else { [y[0], y[1], t] };
+            let mut q = self.contact_near(&Seam { sides: [Hit { args, ..over.held }, over.face], point: p, ..s }, p)?;
+            if k < STEPS && self.fold_rate(&q)? <= 0. || norm(sub(q.point, p)) > 8. * self.source_threshold() {
+                return None;
+            }
+            if matches!(q.sides[0].generator, Face(_)) {
+                q.sides.swap(0, 1);
+            }
+            line.push(q);
+        }
+        tail.push(Seam { kind: SeamKind::Crossing, ..line[STEPS] });
+        for (first, part) in [(s, &mut line), (from, &mut tail)] {
+            if part[0].point != first.point {
+                part.insert(0, first);
+            }
+            // Of stations that are one but for rounding the last is kept.
+            let least = 16. * self.source_threshold();
+            let last = part.pop()?;
+            part.dedup_by(|b, a| norm(sub(b.point, a.point)) < least);
+            while part.len() > 1 && norm(sub(part[part.len() - 1].point, last.point)) < least {
+                part.pop();
+            }
+            part.push(last);
+            order::direct(part)?;
+            part.remove(0);
+        }
+        Some([line, tail])
     }
 
     /// How many stations from an open end the contact is clear of its face.
@@ -232,17 +350,12 @@ impl Envelope<'_> {
         })
     }
 
-    /// Where the sheet the contact is on meets the face's at two instants, in
-    /// the plane square to the contact at `s`, and how far apart they are.
-    fn parted(&self, s: &Seam, near: Option<f64>) -> Option<(Seam, f64)> {
+    /// A contact's point held to its face at other instants.
+    fn over(&self, s: &Seam) -> Option<Over<'_, 'b>> {
         let held = *s.sides.iter().find(|h| !matches!(h.generator, Face(_)))?;
         let face = *s.sides.iter().find(|h| matches!(h.generator, Face(_)))?;
         let Face(j) = face.generator else { return None };
         let source = &self.tool.faces()[j];
-        let out = if source.reversed { -1. } else { 1. };
-        let span = self.span[1] - self.span[0];
-        // The point of the tool two numbers name, and the instant it is at.
-        type Point<'a> = Box<dyn Fn(f64, f64) -> Option<(V, f64)> + 'a>;
         let velocity = |p: V, t: f64| Some(norm(Twist::body(self.pose(t)?).velocity(p)));
         let (point, start, pace): (Point, [f64; 2], [f64; 2]) = match held.generator {
             Edge(i) => {
@@ -259,27 +372,20 @@ impl Envelope<'_> {
             }
             _ => return None,
         };
-        // The height over the face `h` after the point's instant, how fast it
-        // changes, and the foot.
-        let read = |[a, b, h]: V| {
-            let (body, t) = point(a, b)?;
-            if !self.during(t + h) {
-                return None;
-            }
-            let p = self.pose(t)?.point(body);
-            let m = self.pose(t + h)?;
-            let q = m.inverse().point(p);
-            let foot = solve::foot_beside(&source.surface, q, face.args);
-            let n = scale(normalised(source.surface.normal(foot)?)?, out);
-            let height = dot(n, sub(q, source.surface.point(foot)));
-            Some((height, -dot(n, Twist::body(m).velocity(q)), foot, p, m, n))
-        };
+        Some(Over { env: self, held, face, j, point, start, pace })
+    }
+
+    /// Where the sheet the contact is on meets the face's at two instants, in
+    /// the plane square to the contact at `s`, and how far apart they are.
+    fn parted(&self, s: &Seam, near: Option<f64>) -> Option<(Seam, f64)> {
+        let over = self.over(s)?;
+        let span = self.span[1] - self.span[0];
+        let (held, start, pace) = (over.held, over.start, over.pace);
         // Without the root at nought, and then without the double one: both
         // are nearly straight, whatever `h` starts from.
         let reduced = |x: V| {
-            let (z, d, _, p, ..) = read(x)?;
-            let h = x[2];
-            Some([z / h, (d - z / h) / h, dot(sub(p, s.point), s.tangent)])
+            let ([a, b], p) = over.reduced(x)?;
+            Some([a, b, dot(sub(p, s.point), s.tangent)])
         };
         let h = match near {
             Some(h) => h,
@@ -329,31 +435,124 @@ impl Envelope<'_> {
                 break;
             }
         }
-        let [u, v, h] = x;
-        let (z, _, [a, b], p, m, n) = read(x)?;
-        let within = |uv: [f64; 2]| self.domains[j].contains(self.tool, j, uv) || !self.domains[j].beyond(self.tool, j, uv);
-        if z.abs() > self.tol || !within([a, b]) {
+        Some((over.station(x, s.tangent)?, x[2]))
+    }
+}
+
+/// A point of an edge or of an end pose, held to the face it touches at `h`
+/// after its own instant.
+struct Over<'a, 'b> {
+    env: &'a Envelope<'b>,
+    held: Hit,
+    face: Hit,
+    j: usize,
+    point: Point<'a>,
+    /// The two numbers of the contact it is read from, and steps in each that
+    /// go as far as the motion does in one.
+    start: [f64; 2],
+    pace: [f64; 2],
+}
+
+/// The point of the tool two numbers name, and the instant it is at.
+type Point<'a> = Box<dyn Fn(f64, f64) -> Option<(V, f64)> + 'a>;
+
+impl Over<'_, '_> {
+    /// The height over the face `h` after the point's instant, how fast it
+    /// changes, and the foot.
+    fn read(&self, [a, b, h]: V) -> Option<(f64, f64, [f64; 2], V, Motion, V)> {
+        let (body, t) = (self.point)(a, b)?;
+        if !self.env.during(t + h) {
             return None;
         }
-        let (body, t) = point(u, v)?;
+        let source = &self.env.tool.faces()[self.j];
+        let out = if source.reversed { -1. } else { 1. };
+        let p = self.env.pose(t)?.point(body);
+        let m = self.env.pose(t + h)?;
+        let q = m.inverse().point(p);
+        let foot = solve::foot_beside(&source.surface, q, self.face.args);
+        let n = scale(normalised(source.surface.normal(foot)?)?, out);
+        let height = dot(n, sub(q, source.surface.point(foot)));
+        Some((height, -dot(n, Twist::body(m).velocity(q)), foot, p, m, n))
+    }
+
+    /// The double root without the root at nought, and the point.
+    fn reduced(&self, x: V) -> Option<([f64; 2], V)> {
+        let (z, d, _, p, ..) = self.read(x)?;
+        let h = x[2];
+        Some(([z / h, (d - z / h) / h], p))
+    }
+
+    /// The crossing at a root.
+    fn station(&self, x: V, tangent: V) -> Option<Seam> {
+        let [u, v, h] = x;
+        let (env, j, held) = (self.env, self.j, self.held);
+        let (z, _, [a, b], p, m, n) = self.read(x)?;
+        let within = |uv: [f64; 2]| env.domains[j].contains(env.tool, j, uv) || !env.domains[j].beyond(env.tool, j, uv);
+        if z.abs() > env.tol || !within([a, b]) {
+            return None;
+        }
+        let (body, t) = (self.point)(u, v)?;
         let witness = match held.generator {
             Edge(i) => {
-                let t = self.tool.edge(self.edges[i]).t;
+                let t = env.tool.edge(env.edges[i]).t;
                 if !(t[0]..=t[1]).contains(&u) {
                     return None;
                 }
-                self.rim_witness(i, u, v, self.pose(v)?, body)?
+                env.rim_witness(i, u, v, env.pose(v)?, body)?
             }
             _ => {
+                let source = &env.tool.faces()[j];
+                let out = if source.reversed { -1. } else { 1. };
                 let n = scale(normalised(source.surface.normal([u, v])?)?, out);
                 if !within([u, v]) {
                     return None;
                 }
-                Hit { args: [u, v, t], point: p, normal: self.pose(t)?.vector(n), ..held }
+                Hit { args: [u, v, t], point: p, normal: env.pose(t)?.vector(n), ..held }
             }
         };
-        let over = Hit { args: [a, b, t + h], point: p, normal: m.vector(n), ..face };
-        Some((Seam { kind: SeamKind::Crossing, sides: [witness, over], point: p, tangent: s.tangent }, h))
+        let over = Hit { args: [a, b, t + h], point: p, normal: m.vector(n), ..self.face };
+        Some(Seam { kind: SeamKind::Crossing, sides: [witness, over], point: p, tangent })
+    }
+
+    /// The two numbers near `x` where `both` are nought, whose rates are taken
+    /// over the time `e`.
+    fn solve(&self, mut x: [f64; 2], e: f64, most: f64, both: impl Fn([f64; 2]) -> Option<[f64; 2]>) -> Option<[f64; 2]> {
+        for _ in 0..16 {
+            let at = both(x)?;
+            let mut rates = [[0.; 2]; 2];
+            for k in 0..2 {
+                let mut y = x;
+                y[k] += e * self.pace[k];
+                let to = both(y)?;
+                rates[k] = [(to[0] - at[0]) / e, (to[1] - at[1]) / e];
+            }
+            let [a, b] = rates;
+            let det = a[0] * b[1] - a[1] * b[0];
+            let step = [(at[0] * b[1] - at[1] * b[0]) / det, (a[0] * at[1] - a[1] * at[0]) / det];
+            let far = step[0].abs().max(step[1].abs());
+            if !far.is_finite() {
+                return None;
+            }
+            let k = (most / far).min(1.);
+            for i in 0..2 {
+                x[i] -= k * step[i] * self.pace[i];
+            }
+            if far < 1e-8 * most {
+                return Some(x);
+            }
+        }
+        None
+    }
+
+    /// The contact where θ is nought, a crossing of whose visits, `h` apart
+    /// the one way, comes to it.
+    fn fold(&self, near: [f64; 2], h: f64) -> Option<[f64; 2]> {
+        let e = 1e-4 * h.signum() * (self.env.span[1] - self.env.span[0]);
+        self.solve(near, 1e-2 * h, 0.5 * h.abs(), |[a, b]| {
+            let rate = |h: f64| Some(self.read([a, b, h])?.1);
+            let at = rate(0.)?;
+            Some([at, (4. * rate(e)? - rate(2. * e)? - 3. * at) / (2. * e)])
+        })
     }
 }
 
@@ -368,20 +567,22 @@ fn station(paths: &[Vec<Seam>], u: EndUse, k: usize) -> Seam {
     p[if u.last { p.len() - 1 - k } else { k }]
 }
 
-/// End an arc on `fold`, without the last `drop` stations it had.
-fn finish(paths: &mut [Vec<Seam>], u: EndUse, drop: usize, fold: Seam) {
+/// Run an arc on through `rest`, without the last `drop` stations it had.
+fn finish(paths: &mut [Vec<Seam>], u: EndUse, drop: usize, rest: &[Seam]) {
     let p = &mut paths[u.arc];
     let k = if u.last { p.len() - 1 - drop } else { drop };
     let old = p[k];
-    let mut fold = Seam { tangent: scale(fold.tangent, dot(fold.tangent, old.tangent).signum()), ..fold };
-    if fold.sides[0].generator != old.sides[0].generator {
-        fold.sides.swap(0, 1);
-    }
+    let sign = dot(rest[0].tangent, old.tangent).signum();
+    let rest = rest.iter().map(|&s| {
+        let turned = s.sides[0].generator != old.sides[0].generator;
+        let sides = if turned { [s.sides[1], s.sides[0]] } else { s.sides };
+        Seam { tangent: scale(s.tangent, sign), sides, ..s }
+    });
     if u.last {
         p.truncate(k + 1);
-        p.push(fold);
+        p.extend(rest);
     } else {
-        p.splice(..k, [fold]);
+        p.splice(..k, rest.rev());
     }
 }
 

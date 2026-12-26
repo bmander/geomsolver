@@ -152,14 +152,13 @@ impl Envelope<'_> {
                 net = next;
                 continue;
             }
-            // A cut between two faces that join smoothly is covered the
+            // The edge's sheet crosses itself there as well as the face's,
+            // and a cut between two faces that join smoothly is covered the
             // same way, by a second visit to either.
-            let ways = match end_seam(paths, EndUse::at(i, 1)).kind {
-                SeamKind::Tangent => 1..2,
-                SeamKind::Smooth => 0..2,
-                _ => continue,
-            };
-            let pairs = ways.flat_map(|side| candidates.iter().map(move |&j| (EndUse::at(i, side), j)));
+            if !matches!(s.kind, SeamKind::Tangent | SeamKind::Smooth) {
+                continue;
+            }
+            let pairs = (0..2).flat_map(|side| candidates.iter().map(move |&j| (EndUse::at(i, side), j)));
             let mut choices = pairs.filter_map(|(u, j)| {
                 if net.ends[j / 2][j % 2].is_some() {
                     return None;
@@ -241,6 +240,22 @@ impl Envelope<'_> {
     /// drawn to that until the one is on the join. Gives the ends of the cut
     /// `a` along the join and of the crossing there.
     fn drawn_together(&self, mut a: Seam, mut b: Seam) -> Option<[Seam; 2]> {
+        if let Generator::Edge(i) = a.sides[0].generator {
+            // Both visits on the edge, whose contact is at its end already.
+            let (e, [far, near]) = (self.tool.edge(self.edges[i]), b.sides);
+            let body = self.pose(far.args[2])?.inverse().point(far.point);
+            let (u, _) = boundary::nearest(e, body)?;
+            let on = a.sides[0].args;
+            let args = [near.args[0] + u - on[0], 0., self.held(near.args[2] + lag(far.args[2], on[2]))];
+            let EdgeCurve::Curve(c) = &e.curve else { return None };
+            if !(e.t[0]..=e.t[1]).contains(&args[0]) {
+                return None;
+            }
+            let point = self.pose(args[2])?.point(c.point(args[0]));
+            b.sides = [a.sides[1], Hit { args, point, ..near }];
+            b.point = a.point;
+            return Some([a, b]);
+        }
         let (Generator::Face(j), Generator::Face(i)) = (a.sides[0].generator, a.sides[1].generator) else {
             return None;
         };
