@@ -1376,14 +1376,6 @@ impl Surface {
     /// and below `NEAR_FOLD` beside it.
     #[doc(hidden)]
     pub fn area_factor(&self,uv: Uv) -> f64 { let (_,su,sv) = self.d1(uv); norm(cross(su,sv))/(norm(su)*norm(sv)).max(1e-300) }
-    /// The parameters of the surface point nearest `p`, `u` within its period where periodic
-    /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a
-    /// point on the surface this is exact to rounding; off it, the foot of the normal through it
-    /// (on the axis, where every `u` is nearest, `u = 0`).
-    /// `inverse`, where the point's parameters are known to be near `hint`: a sheet's from there by
-    /// Newton where that lands on the surface (within a millionth of the patch's own size,
-    /// `ON_PATCH`: an edge's point on the face), and globally otherwise — off the surface a local
-    /// foot need not be the nearest. Any other surface's in closed form as ever.
     /// A B-spline sheet's, a wall's or a swept section's foot of `p` found by Newton from `hint`
     /// alone (a local search: the nearest foot where the hint is nearest it), or none where it does
     /// not settle.
@@ -1408,6 +1400,10 @@ impl Surface {
             _ => None,
         }
     }
+    /// `inverse`, where the point's parameters are known to be near `hint`: a sheet's from there by
+    /// Newton where that lands on the surface (within a millionth of the patch's own size,
+    /// `ON_PATCH`: an edge's point on the face), and globally otherwise — off the surface a local
+    /// foot need not be the nearest. Any other surface's in closed form as ever.
     pub fn inverse_near(&self,p: V,hint: Uv) -> Uv {
         match self {
             Surface::Affine(m) => m.inverse_near(p,hint),
@@ -1525,6 +1521,16 @@ impl Surface {
             _ => self.inverse(p),
         }
     }
+    /// The parameters of the surface point nearest `p`, `u` within its period where periodic
+    /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a point on a surface of closed
+    /// form this is exact to rounding; off it, the foot of the normal through it (on the axis, where
+    /// every `u` is nearest, `u = 0`), and past a domain's edge the edge's. **The nearest there is
+    /// only where `nearest_foot` says so**: the plane, the cylinder, the cone, the sphere and the
+    /// torus, and a sphere's or a cylinder's image. Of any other kind (a sheet, its offset, a swept
+    /// section, a family's wall, another's image) it is the nearest its search settles on, and a
+    /// point well off the surface may have a nearer one (#699's census of the solids the suites
+    /// make: a third of the points about a swept section, one in seventy about a sheet). Nothing in
+    /// the answer says which it is.
     pub fn inverse(&self,p: V) -> Uv {
         let f = self.frame();
         let [x,y,z] = f.local(p);
@@ -2489,6 +2495,16 @@ impl Curve {
                     if (next-t).abs() < 1e-14 { held.1 = next; break }
                     t = next;
                 }
+                // (a point standing off a bend of it draws those steps, which read no curvature, on past
+                // the foot or short of it: finished where the last leaves the point off square by more
+                // than a ten-millionth of its size — one as near as its chord left it 2e-6 farther off
+                // than a place beside it, 13 mm off a groove's trace, #699)
+                let (x,dx) = c.d1(held.1);
+                let across = dot(sub(x,p),dx).abs()/norm(dx).max(1e-300);
+                if across > 1e-7*(1.+norm(p)) {
+                    let within = if c.closed { [f64::NEG_INFINITY,f64::INFINITY] } else { [0.,c.segments() as f64] };
+                    held = (0.,self.settled(p,within,(held.1,crate::util::space::distance(x,p))).0);
+                }
                 let t = held.1;
                 if c.closed { t.rem_euclid(c.segments() as f64) } else { t }
             }
@@ -2518,6 +2534,28 @@ impl Curve {
                 wrap(t)
             }
         }
+    }
+    /// **The foot of `p` Newton's method on half the square of the distance comes to from `held`** (a
+    /// parameter and its distance), held within `[lo, hi]`, each step kept only where it comes nearer
+    /// and quartered until it does. Past the centre of curvature that square is convex the other way,
+    /// and a step by the speed alone goes down it.
+    pub(crate) fn settled(&self,p: V,[lo,hi]: [f64;2],mut held: (f64,f64)) -> (f64,f64) {
+        for _ in 0..24 {
+            let (c,d1,d2) = self.d2(held.0);
+            let r = sub(c,p);
+            let (g,l) = (dot(r,d1),dot(d1,d1));
+            let h = l+dot(r,d2);
+            let mut step = g/if h > 0.1*l { h } else { l };
+            let from = held;
+            for _ in 0..8 {
+                let x = (from.0-step).clamp(lo,hi);
+                let d = crate::util::space::distance(p,self.point(x));
+                if d < held.1 { held = (x,d); break }
+                step /= 4.;
+            }
+            if held == from { break }
+        }
+        held
     }
     /// The span of a curve defined by a feature (`CurveDefinition::span`: a turned contact's
     /// meridian, a slid torus's contact, a point's path), none for any other.
