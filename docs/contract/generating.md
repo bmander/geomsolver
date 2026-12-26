@@ -513,10 +513,36 @@ blank stands (the drawing's, its one-Lipschitz field), and the next read is that
 step a 64th of the old one (a degree of turn, or a 360th of a slide). Read at those steps alone, a
 wall thinner than one was passed, the characteristic stopped short of what only that wall reached,
 and it was left whole. What a placement's checks took to be clear a later one must be clear within
-too, to be read alike (`admission::Reads::clear`). A blank that does not say is read by steps. The
-characteristic itself is still read at its rings: a wall thinner than their spacing along the tool
-is passed by. `swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
+too, to be read alike (`admission::Reads::clear`). A blank that does not say is read by steps.
+`swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
 `solid_sweeps_examples::a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it`.
+
+**The characteristic is proven clear between its rings (#699):** a pass reads each face at rings and
+walks three past the last that reaches the blank, so a lid thinner than the rings' spacing, clear of
+the rest, was passed by and left whole. Between two rings that both miss the blank,
+`Walker::met_between` halves the stretch of curve until the whole path of its middle stands farther
+off the blank than the stretch reaches, and puts a ring where one enters, which the walk goes on
+through or refuses (`Once`, the closed class's). Every stretch is halved once before any is twice,
+to a 64th of the spacing or `MOST_READS` reads a pass. Not proven, and said nowhere: a stretch that
+long whose middle never enters but is still not clear, a curve that bows out from its chord by more
+than half its length between two reads, and a blank that gives no `clear`. Gates, the kernel's
+`swept_charts::a_lid_thinner_than_the_rings_spacing_is_met`, the core's
+`solid_sweeps_examples::a_lintel_thinner_than_the_rings_spacing_is_cut`.
+
+**A path is proven clear whole, not point by point (#699):** `dispatch::Blank::clear(p, q)` says how
+far off the blank the whole segment stands, and the drawing answers it from its field's own reading of
+a segment (`MaterialField::along`), exact for lines, arcs and planes. A slide's path is one segment, a
+turn's or a screw's stands off its chord by at most `r Δθ²/8` (`stands_off`). So a tool carried a
+hair off a wall is proven clear of it in one read however long the wall, where reading by points took
+as many as the wall is gaps long, spent the reads and refused the sweep. A stretch of the path is
+halved only where that can tell more: where its middle stands well off, or where it may enter. A
+blank that reads a segment by its ends (a region, a built body) still costs as points do, and where
+that spends the reads the walk is refused by name (`Once`), with the size a part of the blank could
+have been met unread at; the closed class then builds it where it can. Gates, the kernel's
+`swept_charts::a_tool_a_hair_off_a_wall_is_proven_clear_along_its_whole_path` and
+`swept_charts::a_tool_too_close_along_the_blank_to_be_proven_clear_is_refused`, the core's
+`solid_sweeps_examples::a_crowned_wheel_a_hair_off_a_trough_is_cut` and
+`solid_sweeps_examples::a_groove_cut_a_hair_off_a_wall_is_cut`.
 
 **The tool read from its B-rep (#721 F1, #828 F1a; `brep::swept::read`, `Tool::read(&Brep, scale)`):**
 the kernel reads a sweep's tool off the boundary it builds, by its faces' surfaces and the edges

@@ -114,9 +114,10 @@ pub struct Sweep<'a> { pub tool: Result<&'a Brep,&'a str>,pub path: &'a Trajecto
 /// corner, none where unknown), which the planar classes box it by.
 pub trait Blank: Sync {
     fn inside(&self,p: V) -> bool;
-    /// How far about `p` none of the blank's material stands: a distance proven, nought within it
-    /// or on it, and none where the blank does not say, whose paths are then read by steps.
-    fn clear(&self,_p: V) -> Option<f64> { None }
+    /// How far off the blank's material the whole segment from `p` to `q` stands, proven: no point
+    /// of it stands nearer. Nought on it, and less where a point of the segment may be within it.
+    /// None where the blank does not say, whose paths are then read by steps.
+    fn clear(&self,_p: V,_q: V) -> Option<f64> { None }
     fn extent(&self) -> Option<(V,V)>;
     fn boxed(&self) -> Option<(V,V)>;
 }
@@ -302,7 +303,7 @@ fn rowed(s: &Sweep,b: &Brep,blank: &dyn Blank,ask: &Ask,twist: Option<Screw>) ->
     let sampling = &ask.sampling;
     let check = |pose: Motion| -> Result<(Admitted,Reads),Refused> {
         let inside = move |p: V| blank.inside(pose.point(p));
-        let clear = move |p: V| blank.clear(pose.point(p));
+        let clear = move |p: V,q: V| blank.clear(pose.point(p),pose.point(q));
         match twist {
             Some(screw) => {
                 let extent = blank.extent().map(|(lo,hi)| screw.extent(lo,hi,pose.inverse()));
@@ -331,7 +332,7 @@ fn rowed(s: &Sweep,b: &Brep,blank: &dyn Blank,ask: &Ask,twist: Option<Screw>) ->
     // otherwise whether each later placement reads the blank as the first did, every point of it,
     // side by side; one that does not is read against the others asked, or asked itself
     let read_alike = |pose: Motion,reads: &Reads| reads.points.iter().zip(&reads.inside).all(|(q,&i)| blank.inside(pose.point(*q)) == i)
-        && reads.clear.iter().all(|&(q,r)| blank.clear(pose.point(q)).is_some_and(|c| c >= r));
+        && reads.clear.iter().all(|&([p,q],r)| blank.clear(pose.point(p),pose.point(q)).is_some_and(|c| c >= r));
     let alike = crate::util::par::map(&poses[1..],|&pose| read_alike(pose,&reads));
     let mut asked: Vec<(usize,Reads)> = vec![(0,reads)];
     for (j,(&pose,alike)) in poses.iter().zip(std::iter::once(true).chain(alike)).enumerate().skip(1) {
