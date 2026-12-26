@@ -91,6 +91,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   its section was read once for both, so the chamfer was cut straight, a
   wrong solid. A tool whose point ended in its blank under a cap was cut as if it had no
   point; it is refused now. In every release from 0.5.0 to 0.43.0.
+- A ball along a path of pieces (`Trajectory::Pieces` of slides, turns and
+  screws, each heading off as the last arrives) sweeps the pieces' own
+  walls, cylinders, tori and screwed sheets, sewn in the circles they
+  share (`Spine::Chain`): it was fitted with one spline sheet over them all.
 
 ## [0.44.0] - 2026-12-26
 
