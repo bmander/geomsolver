@@ -374,7 +374,8 @@ fn written(e: &Elaborated, clip: &Clip, source: &str, dx: f64, dy: f64) -> Resul
             return Err(format!("the curve `{by}` traces does not come out here as it was copied"));
         }
     }
-    Ok(Edit { text: edit.text, kind: Kind::Structural, names: edit.names, refused: None, kept: 0 })
+    let (text, names) = (edit.text, edit.names);
+    Ok(Edit { text, kind: Kind::Structural, names, refused: None, unkept: None, kept: 0 })
 }
 
 /// Every number a traced curve is given, in the unit it lands in.
