@@ -2801,12 +2801,13 @@ test('related files include transitive libraries and host overrides without dupl
   modules.provide('demo.b', b);
   try {
     const files = modules.related('use demo.a\nuse demo.b\n');
-    // `hardware` brings `std.solids` and `std.shapes` in, modules under `std` and files of their
-    // own
+    // `hardware` brings `std.solids`, `std.measures` and `std.shapes` in, modules under `std` and
+    // files of their own
     assert.deepEqual(files.map((f) => f.path),
-      ['demo/a.sv', 'demo/b.sv', 'std.sv', 'hardware.sv', 'std/solids.sv', 'std/shapes.sv']);
+      ['demo/a.sv', 'demo/b.sv', 'std.sv', 'hardware.sv', 'std/solids.sv',
+        'std/measures.sv', 'std/shapes.sv']);
     // what the host handed over is marked, and the library's own is not
-    assert.deepEqual(files.map((f) => f.provided), [true, true, false, false, false, false]);
+    assert.deepEqual(files.map((f) => f.provided), [true, true, false, false, false, false, false]);
     // installing a list replaces what was handed over with it
     modules.install([['demo.a', modules.digest('demo.a')!, '', a]]);
     assert.ok(modules.provided('demo.a') && !modules.provided('demo.b'));
