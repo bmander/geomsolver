@@ -1668,6 +1668,21 @@ fn a_rim_is_rounded_whatever_round_is_written_after_it() {
         assert!((got - want).abs() < 1e-9 * want, "{after}: {got}, the corners named {want}");
         let e = solved(&doc(each, after));
         agrees_with_field(&e, "part", 0.02);
+        // and each region of a round, of 18, of 10 or of the later one, is read as the round it is:
+        // its field as the drawing remembers it the field of a drawing that remembers nothing
+        let fresh = e.sketch.clone();
+        fresh.caches.clear();
+        let mut read = 0;
+        for i in (0..e.sketch.solids.len()).filter(|&i| matches!(e.sketch.solids[i].def, gcs_core::model::SolidDef::Region { .. })) {
+            let [was, is] = [&e.sketch, &fresh].map(|sk| MaterialField::read(sk, i, 1e-10));
+            let (Ok(was), Ok(is)) = (was, is) else { panic!("{}", e.sketch.solids[i].name) };
+            for k in 0..7 * 7 * 5 {
+                let p = [-96.0 + 32.0 * (k % 7) as f64, -58.0 + 19.5 * (k / 7 % 7) as f64, [1.0, 21.0, 27.0, 29.5, 44.5][k / 49]];
+                assert_eq!(was.side(p), is.side(p), "{after}: {} at {p:?}", e.sketch.solids[i].name);
+            }
+            read += 1;
+        }
+        assert!(read >= 18, "{read} regions");
     }
 }
 
