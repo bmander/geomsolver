@@ -787,8 +787,7 @@ direction is known to over the length the order is read in, `on_curve` over `cle
 torus 2e-11 off the cylinder it touches was ordered round their contact a tolerance's reach in, where
 the gap turns a way by more than the torus's curve does, and the rim's cut was refused.
 What that sine gives up: a contact ending where a true crossing begins tangent to it (faces whose gap
-goes as `y·(y − x²)`, the edge along `y = 0`) is read as if nothing crossed beside it. None is known;
-a wrong order there is refused, two cells joined.
+goes as `y·(y − x²)`, the edge along `y = 0`) is read as if nothing crossed beside it. None is known.
 
 ## A run of an edge along a known meeting is read there by construction
 
