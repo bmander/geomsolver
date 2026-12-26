@@ -119,9 +119,10 @@ pub fn to_program(sk: &Sketch) -> Program {
         && !stated[i].kind.places() && stated[i].entities() == b.entities()
         && stated[i].free.is_none());
     let whole = (0..stated.len()).filter(|&i| !said(i)).map(|i| stated[i]);
+    let mut along_curves = Vec::new();
     for c in whole.chain(along.iter()) {
         if let Some(r) = c.ranged {
-            ranged(&mut p, sk, r, renamed(lift_relation(sk, c), &names));
+            along_curves.push((r, renamed(lift_relation(sk, c), &names)));
             continue;
         }
         p.push(StmtKind::Relation(renamed(lift_relation(sk, c), &names)));
@@ -130,6 +131,7 @@ pub fn to_program(sk: &Sketch) -> Program {
             p.root_mut().body.last_mut().expect("just pushed").chained = crate::syntax::Chained::Joint;
         }
     }
+    ranged(&mut p, sk, along_curves);
     // every held number is said, with what it is held at; a plane's origin is not, since the
     // plane holds it at its own `(0, 0)` and no `fix` says so (`holds`)
     let twin = |e: &EntRef| e.kind == EntKind::Point && twin_of(sk, e.i()).is_some();
@@ -553,13 +555,18 @@ fn in_plane_angle(sk: &Sketch, c: &Constraint) -> Option<Constraint> {
     })
 }
 
-/// A bound read along a curve (#74) said as its statement, `every q in k: …`, `rel` the bound at its
-/// own point: what the parser makes of the text, so the statement is written in one way.
-fn ranged(p: &mut Program, sk: &Sketch, r: crate::constraints::Ranged, rel: Relation) {
-    let mut text = format!("{} {} in {}: ", if r.every { "every" } else { "some" },
-                           name(sk, r.point), name(sk, r.on));
-    if crate::syntax::write_stmt_to(&mut text, &StmtKind::Relation(rel)).is_err() {
-        return;
+/// Each bound read along a curve (#74) said as its statement, `every q in k: …`, its relation the
+/// bound at its own point: what the parser makes of the text, so the statement is written in one way,
+/// and of all of them at once, so each binds a point of its own (`syntax::bound_key`).
+fn ranged(p: &mut Program, sk: &Sketch, along: Vec<(crate::constraints::Ranged, Relation)>) {
+    let mut text = String::new();
+    for (r, rel) in along {
+        let word = if r.every { "every" } else { "some" };
+        text += &format!("{word} {} in {}: ", name(sk, r.point), name(sk, r.on));
+        if crate::syntax::write_stmt_to(&mut text, &StmtKind::Relation(rel)).is_err() {
+            return;
+        }
+        text.push('\n');
     }
     let (made, _) = crate::syntax::parse(&text);
     let body = made.root().body.clone();

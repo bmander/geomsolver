@@ -147,12 +147,13 @@ fn the_report_says_it_is_sampled() {
 /// The statement is printed as it was written, travels as JSON, and is lifted back.
 #[test]
 fn the_statement_goes_round() {
-    for line in ["every q in path: q distance(<= 4mm) g", "some q in path: peg distance(<= 2mm) q"] {
+    let (every, some) = ("every q in path: q distance(<= 9mm) g", "some q in path: peg distance(<= 35mm) q");
+    for line in [every.to_string(), some.to_string(), format!("{every}\n{some}")] {
         let src = format!("{BOW}{line}\n");
         let (mut prog, errs) = crate::common::parse(&src);
         assert!(errs.is_empty(), "{errs:?}");
         let printed = gcs_core::syntax::render_flat(&mut prog).unwrap().to_string();
-        assert!(printed.contains(line), "{printed}");
+        assert!(printed.contains(&line), "{printed}");
         assert!(!printed.contains('#'), "{printed}");
         let e = solved(&src);
         let back = gcs_core::io::from_json(&gcs_core::io::to_json(&e.sketch)).unwrap();
@@ -161,7 +162,9 @@ fn the_statement_goes_round() {
         let lifted = gcs_core::program::dumps(&e.sketch);
         assert!(!lifted.contains('#'), "{lifted}");
         let again = solved(&lifted);
-        assert_eq!(ranged(&again.sketch).len(), 1, "{lifted}");
+        assert_eq!(ranged(&again.sketch).len(), line.lines().count(), "{lifted}");
+        let direct = gcs_core::program::elaborate(&gcs_core::program::to_program(&e.sketch));
+        assert_eq!(ranged(&direct.sketch).len(), line.lines().count(), "{:?}", direct.diags);
         assert_eq!(again.sketch.points.len(), e.sketch.points.len(), "{lifted}");
     }
 }

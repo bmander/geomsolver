@@ -10,8 +10,8 @@
 // The solve comes to rods within a millimetre of them, and the report says where the path is
 // nearest to leaving the band, and that between the places it reads it is sampled, not proved.
 //
-// Try instead: a `band` of 0.15mm.  No foot near this one keeps it, and the solve says that a bound does
-// not hold.  `some q in path: ...` asks it of one point of the path instead of all.
+// Try instead: a `band` of 0.15mm.  No foot near this one keeps it, and the solve says that a bound
+// does not hold.  `some q in path: ...` asks it of one point of the path instead of all.
 
 use std
 use std.place (offset)
