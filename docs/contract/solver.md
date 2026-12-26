@@ -194,7 +194,8 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   what it left as solved (a gradient of `1e-16 / extent` after one step); it is solved on with
   `row_scale` at the rows' own sizes (`System::scale_rows`, `System::at_own_sizes`), kept where
   that settles nearer to holding, no more than `RESIZE` times as wide (a point run off to
-  infinity reads as holding at any measure), and put back over the extent either way.  The
+  infinity reads as holding at any measure) as it began, a recovery's solve from the recovery's own
+  start (`found_distance::a_length_met_only_below_nothing_is_said`), and put back over the extent either way.  The
   violated rows (`constraint_errors`), a claim's test and a witness block's read the same sizes;
   the rank keeps the extent (below).  Corpus: no solve's outcome moves (`turbine_blade`'s areas,
   in the 16th digit: a failed station's retry kept by the new measure); `maxResidual` is it.  `tests/far_seed.rs` is the gate, `tests/size_measure.rs` the measurement.
