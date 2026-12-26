@@ -55,3 +55,22 @@ fn a_side_ending_short_of_its_faces_point_is_joined_to_its_own_end_of_it() {
         cuts(&format!("{short} short"),&b,&[([5.,-3.,-1.],[12.,3.,3.]),([-1.,-3.,-1.],[1.,3.,3.]),([4.,-3.,-1.],[6.,0.,3.])]);
     }
 }
+
+#[test]
+fn a_loose_edge_says_the_gap_check_reads() {
+    // the leaf's tip a few micrometres off the point its sheet narrows to, its sides loose too: the gap
+    // was measured before the pole's closing seated the sides' ends anew, and from other seeds than
+    // `check` seeks its feet from, and read 7e-12 past it
+    let (leaf,arch) = leaf();
+    let end = Surface::Plane(Frame::about([10.,0.,0.],[1.,0.,0.]));
+    let loops: [(&str,&[(usize,usize)]);3] = [("leaf",&[(0,0),(1,1),(2,0)]),("foot",&[(0,0),(2,0),(1,0)]),("end",&[(1,0),(2,1)])];
+    let tips = [[0.00171,-0.00202,0.00361],[0.00368,-0.00112,0.00459],[0.00429,0.00214,0.00491],
+        [-0.00096,-0.00086,0.00102],[-0.00187,-0.00079,0.00096]];
+    for tip in tips {
+        let points = [tip,[10.,-1.,0.],[10.,1.,0.]];
+        let up = [0.,0.,3e-3];
+        let sides = [((0,1,0),bowed(tip,points[1],up)),((0,2,0),bowed(tip,points[2],up)),((1,2,1),arch.clone())];
+        let b = body(&points,&loops,&sides,&[("leaf",leaf.clone()),("end",end.clone())]);
+        cuts(&format!("its tip at {tip:?}"),&b,&[([5.,-3.,-1.],[12.,3.,3.]),([-1.,-3.,-1.],[1.,3.,3.])]);
+    }
+}

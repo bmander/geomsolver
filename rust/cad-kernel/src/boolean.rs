@@ -947,7 +947,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
 fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,mut history: Vec<FaceSource>,laid: &[Option<u32>],handed: &mut Known,
     given: Vec<Given>) -> Brep {
     let parted = heal(&mut faces,handed,&mut history,laid);
-    let mut result = assemble(edges,pool,faces);
+    let (mut result,loose) = assemble(edges,pool,faces);
     // (what is known of its surfaces' meetings, where a face of it still lies on the first)
     let kept_given = given_on(given,result.faces());
     result.set_given(kept_given);
@@ -955,6 +955,8 @@ fn healed(edges: &[WEdge],pool: &Pool,mut faces: Vec<Face>,mut history: Vec<Face
     outer_first(&mut result,&parted);
     // a loop through a pole of its surface, a meeting arriving there, closed along it (#797)
     result.close_poles();
+    // (the loose edges ending there measured again, their pcurves' ends seated on the pole's row)
+    result.measure_merged(&loose,pool.tol.length());
     super::query::certify_shells(result.finish())
 }
 
@@ -5417,8 +5419,9 @@ fn ends_met(curves: &[super::geom::Curve],tol: Tol) -> Vec<Vec<V>> {
 }
 
 /// The B-rep of `faces`, their edges among `out` (vertices in `pool`), with the vertices and edges
-/// they use renumbered.
-fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
+/// they use renumbered, and the bar each that may stand off its faces was measured on them to
+/// (`WEdge::bar`).
+fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> (Editor,BTreeMap<EdgeId,f64>) {
     let mut used = vec![false;out.len()];
     for f in &kept { for c in f.loops.iter().flatten() { used[c.edge.index()] = true; } }
     let mut result = Brep::editor();
@@ -5436,8 +5439,9 @@ fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
         result.face(f);
     }
     let at = loose_at(out,pool);
-    result.measure_merged(&emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].bar(pool,&at)?))).collect(),pool.tol.length());
-    result
+    let bars = emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].bar(pool,&at)?))).collect();
+    result.measure_merged(&bars,pool.tol.length());
+    (result,bars)
 }
 
 /// How near in a face's parameters two uses of one vertex are one node of its pieces' graph

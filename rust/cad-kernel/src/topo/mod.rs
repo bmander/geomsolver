@@ -1493,7 +1493,10 @@ impl Brep {
         let halves: Vec<f64> = ts.windows(2).map(|w| 0.5*(w[0]+w[1])).collect();
         ts.extend(halves);
         let feet = Feet::new(&u.pcurve,e,&f.surface,&self.vertices);
-        ts.iter().map(|&t| distance(f.surface.point(feet.at(t)),e.point(t,&self.vertices))).fold(0.,f64::max)
+        let along = ts.iter().map(|&t| distance(f.surface.point(feet.at(t)),e.point(t,&self.vertices)));
+        // (and as `check` reads it, each foot sought afresh: beside the point a sheet narrows to, the
+        // two roads' feet of a point 5.4e-3 off it read 7e-12 apart, and the edge was refused by it)
+        along.chain(self.pcurve_readings(f,u).map(|(_,on,of)| distance(on,of))).fold(0.,f64::max)
     }
 
     /// Each edge's tolerance: the largest gap between its curve and each use's pcurve image, read
