@@ -50,9 +50,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   other side, as the points asked before it fell.
 - A sweep's coverage takes hits of one height in the order of its steps, however
   many threads share them. No sweep is known to have come out otherwise.
-- The search for such a patch reads the one face of the tool it asks about
-  where it can, not the tool's whole section: a gear cut by a mill built in
-  half the time.
+- The search for a second pass of a sweep's envelope through a thin patch of
+  the blank reads the one face of the tool it asks about where it can, not
+  the tool's whole section: a gear cut by a mill built in half the time.
 - The nearest point of an edge (`Located::nearest`, `nearest_feature`) is
   sought within the edge: where its whole curve comes nearest past the edge's
   end, an end was answered even where the edge passes nearer between them.
@@ -74,7 +74,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   (`Located::nearest_feature`, and the signed distance) is sought on both
   sides of the axis: a face trimmed away from its surface's nearest point
   (a spindle torus's lemon) was read at its edges, too far.
-- That bound is found for a circular edge about a cylinder standing aslant,
+- The proved bound on how far a mesh stands from its solid is found for a
+  circular edge about a cylinder standing aslant,
   which was left with none: the box such an edge is held in is widened only
   in the parameter it does not yet hold.
 - An edge starting a hair outside the sheet it bounds is measured along the
@@ -83,9 +84,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A face with a corner on a spline sheet's row collapsed to a point is measured
   across that row, collapsed whole or nearly: its area read up to 1.8% off, the
   feet of its edges leaping along the row.
-- So is a part of the blank thinner than the spacing of the rings a tool's
-  contact is read at: a lintel 0.03 mm thick over the block a wheel grooved
-  was left whole.
+- A part of the blank thinner than the spacing of the rings a tool's contact
+  is read at is cut by a sweep too, or the sweep is refused by name: a lintel
+  0.03 mm thick over the block a wheel grooved was left whole.
 - A chamfered or drafted tool whose leaning side runs into a straight one
   with no cap between them, swung or rolled in a plane, cuts as it leans:
   its section was read once for both, so the chamfer was cut straight, a
