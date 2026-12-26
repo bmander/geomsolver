@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An edge starting a hair outside the sheet it bounds is measured along the
+  sheet's border until its foot moves: two pieces of a face cut there
+  measured more than the face, and a cut body's parts more than the body.
+- A face with a corner on a spline sheet's row collapsed to a point is measured
+  across that row, collapsed whole or nearly: its area read up to 1.8% off, the
+  feet of its edges leaping along the row.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's
