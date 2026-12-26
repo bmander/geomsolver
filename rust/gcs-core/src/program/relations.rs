@@ -561,7 +561,7 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
     };
     if ckind.word_slot().is_some() {
         if let Err((span, message)) =
-            ordinate_operands(&cx.sk, &cx.res, &r, st, &mut args, &mut left_out)
+            ordinate_operands(&cx.sk, &r, st, &mut args, &mut left_out)
         {
             cx.diags.push(Diag::within(Code::E040, span, st.id, message));
             return None;
@@ -1949,12 +1949,11 @@ fn bound_of(
 /// measured from its origin, so `q distance(d, along: u) P` is the ordinate from `P.origin` to
 /// `q` along `P.u` (`P`'s normal for `n`) and the arguments are rewritten so — between two points
 /// `u` and `v` are the view's they are both drawn in, the plane at hand (#268); a direction written
-/// as a reference is an axis or a line, never a plane; a word of the table that is also the name
-/// of a direction in scope is refused as the two readings it has.  Its number is a dimension
-/// whatever it comes to, zero written so as much as one a name or an expression comes to.
+/// as a reference is an axis or a line, never a plane (a word of the table that is also the name of
+/// a direction where it is written is refused before, `flatten::resolve::shadowed`).  Its number is
+/// a dimension whatever it comes to, zero written so as much as one a name or an expression comes to.
 fn ordinate_operands(
     sk: &Sketch,
-    res: &Resolver,
     r: &ResolvedRelation<'_>,
     st: &Stmt,
     args: &mut [CArg],
@@ -1970,19 +1969,6 @@ fn ordinate_operands(
         true => format!("level({d})"),
         false => format!("distance(…, along: {d})"),
     };
-    // the word read as a word, though the scope has a direction by that name
-    if toward.is_some() {
-        let named = res.lookup(&Ref::new(word.as_str())).is_some_and(|e| {
-            matches!(e.kind, EntKind::Axis | EntKind::Line)
-        });
-        if named {
-            return Err((at_key, format!(
-                "`{word}` is a direction word and also the name of a direction here: `{}` reads \
-                 it as the word, so name the direction otherwise",
-                spell(&word)
-            )));
-        }
-    }
     // a direction written as a reference is one a line runs along; a plane's is said in its word
     if let CArg::Ent(t) = &args[2] {
         if t.kind == EntKind::Frame {
