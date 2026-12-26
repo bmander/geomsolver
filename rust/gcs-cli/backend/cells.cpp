@@ -14,6 +14,8 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Tool.hxx>
+#include <BRepGProp.hxx>
+#include <GProp_GProps.hxx>
 #include <Bnd_Box.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -303,6 +305,21 @@ int solvent_cad_volume(Cad* cad,int id,double* output) noexcept {
     return guarded(cad,[&] {
         if (!output) throw std::runtime_error("volume needs an output buffer");
         output[0] = cad->volume_of(id);
+        return 0;
+    });
+}
+
+// The volume as `BRepGProp::VolumeProperties` gives it, what a program that opens the file calls:
+// with no tolerance (`eps` 0) a fixed rule over each face's region as its curves in the face's
+// parameters bound it, else its adaptive rule to `eps`. A curve run off its sheet leads either
+// astray where `volume`'s does not go.
+int solvent_cad_plain_volume(Cad* cad,int id,double eps,double* output) noexcept {
+    SOLVENT_PROBE("solvent_cad_plain_volume");
+    return guarded(cad,[&] {
+        if (!output) throw std::runtime_error("volume needs an output buffer");
+        GProp_GProps props;
+        if (eps > 0) BRepGProp::VolumeProperties(cad->at(id),props,eps); else BRepGProp::VolumeProperties(cad->at(id),props);
+        output[0] = props.Mass();
         return 0;
     });
 }
