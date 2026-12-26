@@ -8,6 +8,7 @@ use cad_kernel::geom::{tolerance,Curve,Frame,Surface};
 use cad_kernel::nurbs::interpolate;
 use cad_kernel::props::volume;
 use cad_kernel::topo::Brep;
+use cad_kernel::util::union_find::{joined_apart,UnionFind};
 use std::sync::Arc;
 
 /// A block with a low round rib up its side y = 0, `across` between its feet, and the edges beside it at
@@ -51,4 +52,33 @@ fn a_low_rib_keeps_its_two_corners() {
             assert!((held-volume(&b)).abs() < 10.*tol,"{across}: {held} of {}",volume(&b));
         }
     }
+}
+
+/// The groups `near`, taken after `joined`, leaves `n` things in, each named by its first.
+fn groups(near: &[(f64,usize,usize)],whose: &[(usize,char)],n: usize,mut joined: Vec<(u32,u32)>) -> Vec<usize> {
+    joined_apart(near.to_vec(),whose.iter().copied(),n,&mut joined);
+    let mut all = UnionFind::new(n);
+    for (v,w) in joined { let (a,b) = (all.find(v as usize),all.find(w as usize)); all.union(a.min(b),a.max(b)); }
+    (0..n).map(|v| all.find(v)).collect()
+}
+
+#[test]
+fn two_ribs_end_to_end_keep_both_their_feet() {
+    // the lower bar's rib stands on feet 0 and 1 and the upper's on 2 and 3, left a little inside them: all
+    // four within reach of each other, and only a bar's own two not to be paired
+    let at = [-0.5f64,0.5,-0.4,0.4];
+    let whose = [(0,'a'),(1,'a'),(2,'b'),(3,'b')];
+    let near: Vec<_> = [(0,2),(0,3),(1,2),(1,3)].map(|(v,w)| ((at[v]-at[w]).abs(),v,w)).into();
+    assert_eq!(groups(&near,&whose,4,vec![]),[0,1,0,1]);
+    // given in any order, and through a crossing between the feet, which is neither's
+    let mut back = near.clone();
+    back.reverse();
+    assert_eq!(groups(&back,&whose,4,vec![]),[0,1,0,1]);
+    let through = [(0.45,0,4),(0.55,4,1)];
+    assert_eq!(groups(&through,&whose,5,vec![]),[0,1,2,3,0]);
+    // beside pairs made one before
+    assert_eq!(groups(&[(0.1,2,1)],&whose,4,vec![(0,2)]),[0,1,0,3]);
+    // and where no group would hold two of one bar's, those of every pair
+    let apart = [(0.1,0,2),(0.1,2,4),(0.1,1,3)];
+    assert_eq!(groups(&apart,&whose,5,vec![]),[0,1,0,1,0]);
 }

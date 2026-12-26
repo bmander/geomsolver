@@ -1648,7 +1648,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     let (inside,mut at_ends) = vertices_inside(&arr.edges,&arr.cuts,&arr.pool,&gone,&one,arr.pad,tol);
     for (we,found) in inside.into_iter().enumerate() { arr.cuts[we].extend(found); }
     // (and two corners on one plane of two operands and the same two other surfaces, one corner)
-    at_ends.extend(one.corners(&arr.edges,&arr.cuts,&arr.pool,&gone,tol));
+    one.corners(&arr.edges,&arr.cuts,&arr.pool,&gone,tol,&mut at_ends);
     arr.say.lap();
     // 3. every original edge split where it was cut: its pieces, in order along it
     let (pieces_of,mut out) = split_edges(&arr.edges,&arr.cuts);
@@ -4947,28 +4947,31 @@ impl OnePlanes {
 
     /// Each two vertices that are one corner: on one shared plane and the same two other surfaces, and
     /// no farther apart than `ON_CURVE` tolerances and what the edges through either were measured
-    /// off; no two of one operand's own, which are its own two. A line of the plane may cross a round wall twice as near as that, and is then nowhere the
-    /// tolerance deep in it.
-    fn corners(&self,edges: &[WEdge],cuts: &[Vec<(f64,u32)>],pool: &Pool,gone: &BTreeSet<u32>,tol: Tol) -> Vec<(u32,u32)> {
-        if self.shared.is_empty() { return Vec::new() }
+    /// off; no two of one operand's own, which are its own two. A line of the plane may cross a round wall
+    /// twice as near as that, and is then nowhere the tolerance deep in it.
+    ///
+    /// Put after the pairs `joined` already holds, with which they are made one by whatever they share
+    /// (`collapsed`): an operand's two corners are not joined through a third vertex either (`joined_apart`).
+    fn corners(&self,edges: &[WEdge],cuts: &[Vec<(f64,u32)>],pool: &Pool,gone: &BTreeSet<u32>,tol: Tol,
+        joined: &mut Vec<(u32,u32)>) {
+        if self.shared.is_empty() { return }
         let of = self.of_vertices(edges,cuts,pool.pts.len());
         let own = measured_off(edges,Some(cuts),pool);
-        // (an operand's own two corners are two, however loosely a file left them)
-        let mut whose = vec![Vec::new();pool.pts.len()];
-        for (we,e) in edges.iter().enumerate() { if let Some(s) = self.of[we] { for v in e.v { whose[v as usize].push(s); } } }
-        let of_one = |v: usize,w: usize| whose[v].iter().any(|s| whose[w].contains(s));
         let mut corners: Vec<usize> = (0..of.len()).filter(|&v| !gone.contains(&(v as u32)) && self.common(&of[v],&of[v],3)).collect();
         // (in order along x, so each is read against those beside it alone)
         corners.sort_by(|&v,&w| pool.pts[v][0].total_cmp(&pool.pts[w][0]).then(v.cmp(&w)));
         let farthest = tol.on_curve()+corners.iter().map(|&v| own[v]).fold(0.,f64::max);
-        let mut one = Vec::new();
+        let mut near = Vec::new();
         for (k,&v) in corners.iter().enumerate() {
             for &w in corners[..k].iter().rev() {
                 if pool.pts[v][0]-pool.pts[w][0] > farthest { break }
-                if !of_one(v,w) && distance(pool.pts[v],pool.pts[w]) <= tol.on_curve()+own[v].max(own[w]) && self.common(&of[v],&of[w],3) { one.push((v as u32,w as u32)); }
+                let apart = distance(pool.pts[v],pool.pts[w]);
+                if apart <= tol.on_curve()+own[v].max(own[w]) && self.common(&of[v],&of[w],3) { near.push((apart,w.min(v),w.max(v))); }
             }
         }
-        one
+        if near.is_empty() { return }
+        let whose = edges.iter().zip(&self.of).filter_map(|(e,s)| s.map(|s| e.v.map(|v| (v as usize,s)))).flatten();
+        crate::util::union_find::joined_apart(near,whose,pool.pts.len(),joined);
     }
 
     /// The surfaces each of `n` pieces of the working edges lies on, to be asked for two pieces

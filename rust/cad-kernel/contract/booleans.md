@@ -626,7 +626,10 @@ the four.
 
 **An operand's own two corners are two**, however loosely a file left the edges there: a low rib's feet, nearer
 each other than an edge beside them stood off its face, were made one by a tool flush with the block's end
-(`loose_corners::a_low_rib_keeps_its_two_corners`).
+(`loose_corners::a_low_rib_keeps_its_two_corners`). **Nor are they joined through a third vertex**, each pair
+allowed: the nearest pair is taken first, and one that would put two of an operand's corners in one group is
+left out (`union_find::joined_apart`, `loose_corners::two_ribs_end_to_end_keep_both_their_feet`). Where none
+would, the groups are those of every pair.
 
 **The surfaces are what make this safe, not the reach.** Two corners as near each other that lie on
 different surfaces stay two, a sliver's. On the same three they are two only where a line of the plane
