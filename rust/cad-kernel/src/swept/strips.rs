@@ -942,11 +942,51 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
                 if c.ends[0] == super::cuts::End::Fold { along[..first].fill(false) }
                 if c.ends[1] == super::cuts::End::Fold { along[last+1..].fill(false) }
             }
+            // **a touch is no cut** (#1121): the path of a vertex a fan is carried from, tangent at one
+            // instant to a wall whose contact passes that vertex there, lies within the tolerance of
+            // the wall some way along, and the trace of the two is that stretch of the fan's rail. A
+            // cut every point of which lies on one side of its own face or its partner's, and no
+            // longer than such a touch reaches, parts neither: laid, its ends cut the rails that
+            // touch there at two points a hair apart, a lens no face fills
+            let touch = length(c) <= ALONG*tol && [Some(c.sheet),at.iter().flatten().next().map(|x| x.0)].into_iter().flatten().any(|f| {
+                out[..given].iter().zip(&chords).filter(|(m,_)| m.uses.iter().any(|u| u.face == f && matches!(u.image,Image::Line {..}))).any(|(m,pts)| {
+                    c.pts.iter().enumerate().all(|(i,&p)| {
+                        let uv = if f == c.sheet { Some(c.uv[i]) } else { at[i].filter(|x| x.0 == f).map(|x| x.1) };
+                        uv.zip(lies_at(m,pts,p,near)).is_some_and(|(uv,t)| m.uv_on(f,t,candidates)
+                            .is_some_and(|x| super::arranged::one_in_parameters(&candidates[f.0].faces()[f.1].surface,x,uv,near)))
+                    })
+                })
+            });
+            if touch {
+                if crate::debug() { eprintln!("strips: cut {ci} of {:?} by {:?} is a touch, {:.2e} long",c.sheet,c.partner,length(c)) }
+                dropped += c.pts.len();
+                continue
+            }
             if crate::debug() {
                 let rims = (0..c.pts.len()).filter(|&i| rim(i)).count();
                 let n = along.iter().filter(|&&x| x).count();
                 eprintln!("strips: cut {ci} of {:?} by {:?}: {} points from {:?} to {:?}, {n} along ({rims} on the rim), ends {:?}, instants {:?}..{:?}",c.sheet,c.partner,c.pts.len(),c.pts[0],c.pts[c.pts.len()-1],c.ends,c.instants[0],c.instants[c.instants.len()-1]);
             }
+            // **a cut reaches its partner's edge** (#1121): traced over its own sheet, it leaves
+            // its partner between two of its points, the one on it and the next past its rail, and
+            // the partner's image ended at the first left the cut a loose end inside the partner,
+            // up to a step short of the rail it crosses, both its sides one cell. From parameters
+            // `uv` at `on`, the last of the curve toward `off` that lies on sheet `f`, and its
+            // parameters there
+            let to_edge = |f: Face2,on: f64,off: f64,uv: Uv| -> Option<(f64,Uv)> {
+                if f.0 < 2 { return None }
+                let surface = &candidates[f.0].faces()[f.1].surface;
+                let (mut last,mut past) = ((on,uv),off);
+                for _ in 0..EDGE_HALVINGS {
+                    let x = 0.5*(last.0+past);
+                    let p = curve.point(x);
+                    match surface.foot_from(p,last.1).filter(|&uv| distance(surface.point(uv),p) <= near) {
+                        Some(uv) => last = (x,uv),
+                        None => past = x,
+                    }
+                }
+                (last.0 != on).then_some(last)
+            };
             let mut k = 0;
             while k < along.len() {
                 if along[k] { k += 1; dropped += 1; continue }
@@ -964,8 +1004,11 @@ fn laid_in(read: &Smooth,strips: &[Strip],sheets: &[Sheet],candidates: &[Brep],[
                     let mut j = i;
                     while j+1 <= i1 && at[j+1].is_some_and(|x| x.0 == f) { j += 1 }
                     if j > i {
-                        let samples: Vec<(f64,Uv)> = (i..=j).map(|x| (run[x],at[x].unwrap().1)).collect();
-                        uses.push(Use {face:f,span:[run[i],run[j]],image:Image::Samples(samples)});
+                        let mut samples: Vec<(f64,Uv)> = (i..=j).map(|x| (run[x],at[x].unwrap().1)).collect();
+                        // (as far as its partner reaches, past its last point there: `to_edge`)
+                        if j < i1 { samples.extend(to_edge(f,run[j],run[j+1],at[j].unwrap().1)) }
+                        if i > i0 { if let Some(x) = to_edge(f,run[i],run[i-1],at[i].unwrap().1) { samples.insert(0,x) } }
+                        uses.push(Use {face:f,span:[samples[0].0,samples[samples.len()-1].0],image:Image::Samples(samples)});
                     }
                     i = j+1;
                 }
@@ -1023,6 +1066,10 @@ fn lies_at(m: &Meeting,pts: &[(f64,V)],p: V,reach: f64) -> Option<f64> {
     }
     (distance(m.curve.point(t),p) <= reach).then_some(t)
 }
+
+/// How often the stretch between a cut's last point on its partner and the next is halved to find
+/// the partner's edge (`laid_in`): a step of it to the rounding.
+const EDGE_HALVINGS: usize = 48;
 
 /// Of the tolerance, how deep another instant buries a point for it to read near the boundary and not
 /// on it (`arranged::Read`): well over the rounding of a distance, which the sheets' points, the

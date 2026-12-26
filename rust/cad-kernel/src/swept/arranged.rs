@@ -57,7 +57,8 @@ pub struct Meeting { pub curve: Curve,pub span: [f64;2],pub ts: Vec<f64>,pub use
 /// outward normal where the flag says; or `Near`, buried at another instant by less than the
 /// tolerance, the boundary as nearly as the kernel says and as nearly off it — so it is counted the
 /// boundary only where another point of its cell reads on it and none off it (the sliver between a
-/// wall's fold and the cut beside it, buried ever less toward the corner they share, #1121).
+/// wall's fold and the cut beside it, buried ever less toward the corner they share, #1121), and
+/// where the shell closes with it no worse than without.
 #[derive(Clone,Copy,Debug,PartialEq)]
 pub(crate) enum Read { Off,On(bool),Near(bool) }
 
@@ -74,6 +75,10 @@ const HALVINGS: usize = 10;
 /// How far, in tolerances, a chord between two points of a fitted image read in the arrangement
 /// stands off the curve at most (each span halved, `HALVINGS` times at most, until it does not).
 const SAG: f64 = 10.;
+/// How long, in tolerances, two curves touching run as one at most (`one_crossing`).
+const TOUCHING: f64 = 1e4;
+/// Where along a cut's piece it is read against a side's of the same ends (`along_side`).
+const ALONG_SIDE: [f64;3] = [0.25,0.5,0.75];
 
 /// What went wrong, said with the point it went wrong at.
 fn refused(why: String,at: V) -> KernelError { KernelError::failed(why).at(crate::Witness::Point(at)) }
@@ -272,6 +277,48 @@ fn junction(a: &Meeting,ta: f64,b: &Meeting,tb: f64,face: Face2,candidates: &[Br
         }
     }
     None
+}
+
+/// The vertices (`roots`, of `marks`) at which two meetings cross only again: along a stretch where the
+/// two stand within the tolerance of each other, no longer than `TOUCHING` tolerances, all but those a
+/// third meeting or an end of one of the two holds, and the first where none is held.
+fn one_crossing(meetings: &[Meeting],marks: &[Mark],roots: &[usize],tol: f64) -> std::collections::BTreeSet<usize> {
+    // each vertex: a mark's parameter on each meeting it is of, and whether it is an end of one
+    let mut at: BTreeMap<usize,(BTreeMap<usize,f64>,bool)> = BTreeMap::new();
+    for (mk,&r) in marks.iter().zip(roots) {
+        let v = at.entry(r).or_default();
+        v.0.entry(mk.m).or_insert(mk.t);
+        let mt = &meetings[mk.m];
+        v.1 |= mt.span.contains(&mk.t) || mt.uses.iter().any(|u| u.span.contains(&mk.t));
+    }
+    let mut shared: BTreeMap<(usize,usize),Vec<(f64,f64,usize)>> = BTreeMap::new();
+    for (&r,(on,_)) in &at {
+        let of: Vec<(usize,f64)> = on.iter().map(|(&m,&t)| (m,t)).collect();
+        for (i,x) in of.iter().enumerate() { for y in &of[i+1..] { shared.entry((x.0,y.0)).or_default().push((x.1,y.1,r)) } }
+    }
+    let mut out = std::collections::BTreeSet::new();
+    for ((a,b),mut list) in shared {
+        if list.len() < 2 { continue }
+        list.sort_by(|x,y| x.0.total_cmp(&y.0));
+        let (ca,cb) = (&meetings[a].curve,&meetings[b].curve);
+        let as_one = |x: &(f64,f64,usize),y: &(f64,f64,usize)| distance(ca.point(x.0),ca.point(y.0)) <= TOUCHING*tol
+            && [0.25,0.5,0.75].iter().all(|&h| {
+                let p = ca.point(x.0+(y.0-x.0)*h);
+                foot(cb,[x.1.min(y.1),x.1.max(y.1)],x.1+(y.1-x.1)*h,p).1 <= tol
+            });
+        let mut i = 0;
+        while i < list.len() {
+            let mut j = i;
+            while j+1 < list.len() && as_one(&list[j],&list[j+1]) { j += 1 }
+            let run = &list[i..=j];
+            i = j+1;
+            if run.len() < 2 { continue }
+            let held = |r: usize| at[&r].0.len() > 2 || at[&r].1;
+            let any = run.iter().any(|x| held(x.2));
+            out.extend(run.iter().enumerate().filter(|(k,x)| !held(x.2) && (any || *k > 0)).map(|(_,x)| x.2));
+        }
+    }
+    out
 }
 
 /// A vertex is an incidence of charts. The local parameters distinguish
@@ -813,6 +860,15 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
         if let (Some(&a),Some(&b)) = (list.first(),list.last()) { if distance(marks[a].p,marks[b].p) <= snap { sets.join(a,b) } }
     }
     let roots: Vec<usize> = (0..marks.len()).map(|i| sets.find(i)).collect();
+    // **two curves crossing again and again where they run as one cross once** (#1121): the cuts of a
+    // face by a wall and by the fan past its rail are tangent where they pass from one to the other,
+    // each running on a step beside the other, and their images there, 1e-10 apart, cross as often as
+    // their rounding does, 2e-5 to either side of the rail. Of the vertices two curves share along
+    // such a stretch, those held by a third curve or by an end of either are kept, or the first
+    // where none is; at the rest nothing meets
+    let spurious = one_crossing(meetings,&marks,&roots,tol);
+    if crate::debug() && !spurious.is_empty() { eprintln!("arranged: {} vertices where two curves run as one, dropped",spurious.len()) }
+    for list in on.iter_mut() { list.retain(|&i| !spurious.contains(&roots[i])) }
     let mut members: BTreeMap<usize,Vec<V>> = BTreeMap::new();
     for (i,&r) in roots.iter().enumerate() { members.entry(r).or_default().push(marks[i].p) }
     // 4. the pieces: each curve cut at its marks
@@ -856,16 +912,38 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     });
     // 6. each face's halves, cycles and cells, each cell read
     struct Arranged { halves: Vec<Half>,cell_of: Vec<Option<usize>>,cells: Vec<(Vec<usize>,Option<bool>)>,uses: Vec<(usize,usize)>,
-        out: BTreeMap<usize,Vec<usize>>,parted: Vec<(Uv,Uv)> }
+        out: BTreeMap<usize,Vec<usize>>,parted: Vec<(Uv,Uv)>,either: Vec<(usize,Option<bool>)> }
     let arranged: Vec<Result<Arranged,KernelError>> = crate::util::par::indices(faces.len(),|fi| {
         let f2 = faces[fi];
         let face = face_of(f2);
         let mut halves: Vec<Half> = Vec::new();
         let mut uses: Vec<(usize,usize)> = Vec::new();
+        // **a cut's piece along the face's own side is that side's** (#1121): a wall tangent to a
+        // vertex's path at one instant is met by the vertex's fan within the tolerance some way
+        // along its rail, and that stretch of the cut, between the vertices the rail is cut at, lay
+        // 1e-11 beside it. No order at their ends told the two apart, and the face's outline was
+        // walked into its own inside. It bounds nothing here; a cell of another face it did bound
+        // is left open, and refused
+        let of_side = |pi: usize| present[pi].iter().any(|&(u,f)| f == fi && (meetings[pieces[pi].m].side
+            || !matches!(meetings[pieces[pi].m].uses[u].image,Image::Samples(_) | Image::Fitted {..})));
+        let ends = |pi: usize| { let [a,b] = pieces[pi].v; [a.min(b),a.max(b)] };
+        let mut sides: BTreeMap<[usize;2],Vec<usize>> = BTreeMap::new();
+        for pi in (0..pieces.len()).filter(|&pi| of_side(pi)) { sides.entry(ends(pi)).or_default().push(pi) }
+        let along_side = |pi: usize| sides.get(&ends(pi)).is_some_and(|l| l.iter().any(|&si| {
+            let (p,s) = (pieces[pi],pieces[si]);
+            let (mp,ms) = (&meetings[p.m],&meetings[s.m]);
+            ALONG_SIDE.iter().all(|&h| {
+                let t = p.t[0]+(p.t[1]-p.t[0])*h;
+                let g = if p.v[0] == s.v[0] { h } else { 1.-h };
+                let (r,d) = foot(&ms.curve,s.t,s.t[0]+(s.t[1]-s.t[0])*g,mp.curve.point(t));
+                d <= snap && agree(mp,t,ms,r,candidates,snap)
+            })
+        }));
         for (pi,p) in pieces.iter().enumerate() {
             let mt = &meetings[p.m];
             let holding: Vec<usize> = present[pi].iter().filter(|x| x.1 == fi).map(|x| x.0).collect();
             let Some(&u) = holding.first() else { continue };
+            if p.v[0] != p.v[1] && !of_side(pi) && along_side(pi) { continue }
             if holding.len() > 1 {
                 return Err(refused(format!("arranged: {} lies on face {f2:?} twice",mt.name),mt.curve.point(0.5*(p.t[0]+p.t[1]))))
             }
@@ -965,6 +1043,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             eprint!("{out}");
         };
         let mut parted: Vec<(Uv,Uv)> = Vec::new();
+        let mut either: Vec<(usize,Option<bool>)> = Vec::new();
         for (ci,cell) in cells.iter_mut().enumerate() {
             let polys: Vec<Vec<Uv>> = cell.0.iter().map(|&c| rings_c[c].clone()).collect();
             let points = inner_points(&polys);
@@ -973,6 +1052,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             let mut tried: Vec<(Uv,Option<Read>)> = Vec::new();
             // Audit every interior probe, including the ones after the first burial.
             let (mut ons,mut offs): (Vec<Uv>,Vec<Uv>) = (Vec::new(),Vec::new());
+            let mut near = false;
             for &uv in &points {
                 if !inside(&rings[fi],uv) { outside = true; break }
                 let p = face.surface.point(uv);
@@ -980,7 +1060,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
                 tried.push((uv,got));
                 let Some(read) = got else { continue };
                 let here = match read { Read::Off => None,Read::On(flip) | Read::Near(flip) => Some(flip) };
-                match read { Read::Off => offs.push(uv),Read::On(_) => ons.push(uv),Read::Near(_) => {} }
+                match read { Read::Off => offs.push(uv),Read::On(_) => ons.push(uv),Read::Near(_) => near = true }
                 match (said,here) {
                     (_,None) => said = Some((p,None)),
                     (None,Some(_)) => said = Some((p,here)),
@@ -1002,6 +1082,7 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             // tapered worm turned a radian three slivers past the cuts at a face's corner lay
             // 2e-9 to 9e-8 deep and were kept, the wall's corner between them off, and the shell open)
             cell.1 = if ons.is_empty() { None } else { v };
+            if near && offs.is_empty() { either.push((ci,if ons.is_empty() { v } else { None })) }
             // A single conflicting pair identifies the cell.
             if !ons.is_empty() && !offs.is_empty() {
                 if crate::debug() { narrate(cell,ci,"mixed") }
@@ -1012,9 +1093,9 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
             }
         }
         let cell_of: Vec<Option<usize>> = (0..halves.len()).map(|h| cell_of_cycle[cycle_of[h]]).collect();
-        Ok(Arranged {halves,cell_of,cells,uses,out,parted})
+        Ok(Arranged {halves,cell_of,cells,uses,out,parted,either})
     });
-    let arranged: Vec<Arranged> = arranged.into_iter().collect::<Result<_,_>>()?;
+    let mut arranged: Vec<Arranged> = arranged.into_iter().collect::<Result<_,_>>()?;
     let parted: Vec<(Face2,Uv,Uv)> = arranged.iter().enumerate().flat_map(|(fi,a)| { let f = faces[fi]; a.parted.iter().map(move |&(x,y)| (f,x,y)) }).collect();
     if !parted.is_empty() && crate::timing() { eprintln!("arranged: {} cells read both ways by {:?}",parted.len(),clock.elapsed()) }
     if crate::timing() { eprintln!("arranged: cells read by {:?}: {} cells, {} kept",clock.elapsed(),arranged.iter().map(|a| a.cells.len()).sum::<usize>(),
@@ -1023,6 +1104,38 @@ pub(crate) fn sewn(candidates: &[Brep],meetings: &[Meeting],keep: &Keep,tol: f64
     // failure. Only contradictory interior readings are contour errors.
     if !parted.is_empty() { return Ok(Sewn::Parted(parted)) }
     if check_only { return Ok(Sewn::Checked(arranged.iter().map(|a| a.cells.len()).sum())) }
+    // **a cell buried by less than the tolerance is read as the shell closes** (#1121): off it at
+    // none of its points and near it at some, a sliver is the boundary or not as nearly either way.
+    // One between a wall's fold and a fan's cut, 1e-10 deep, read on it at the three of its points
+    // nearest the corner where the two meet, was kept, and the three pieces round it were open.
+    // Where one reading leaves a piece round the cell open and the other none, the other is its
+    // reading
+    let bounds = |a: &Arranged,h: usize| {
+        let kept = |h: usize| a.cell_of[h].is_some_and(|c| a.cells[c].1.is_some());
+        kept(h) != kept(h^1)
+    };
+    let mut faces_at = vec![0usize;pieces.len()];
+    for a in &arranged { for h in (0..a.halves.len()).step_by(2) { faces_at[a.halves[h].piece] += usize::from(bounds(a,h)) } }
+    let open = |n: usize| n != 0 && n != 2;
+    loop {
+        let mut turned = 0;
+        for a in arranged.iter_mut() {
+            for k in 0..a.either.len() {
+                let (c,other) = a.either[k];
+                let round: Vec<usize> = (0..a.halves.len()).step_by(2).filter(|&h| (a.cell_of[h] == Some(c)) != (a.cell_of[h^1] == Some(c))).collect();
+                // (across each piece round it, the face bounds there where it did not, or no
+                // longer)
+                let across = |h: usize| { let n = faces_at[a.halves[h].piece]; if bounds(a,h) { n-1 } else { n+1 } };
+                if !round.iter().any(|&h| open(faces_at[a.halves[h].piece])) || round.iter().any(|&h| open(across(h))) { continue }
+                let after: Vec<(usize,usize)> = round.iter().map(|&h| (a.halves[h].piece,across(h))).collect();
+                for (p,n) in after { faces_at[p] = n }
+                a.either[k].1 = std::mem::replace(&mut a.cells[c].1,other);
+                turned += 1;
+            }
+        }
+        if turned == 0 { break }
+        if crate::debug() { eprintln!("arranged: {turned} cells buried by less than the tolerance read as the shell closes") }
+    }
     // 7. which pieces bound: on each face, a piece with one side kept (or both, turned the same way,
     // the face whole across it); each face's kept cells joined across the pieces they hold whole
     let mut bounding: Vec<Vec<(usize,bool)>> = vec![Vec::new();pieces.len()];
