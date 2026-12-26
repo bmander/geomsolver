@@ -85,9 +85,10 @@ struct Loose { edge: usize,vertex: u32,t: f64,side: Side,index: usize,against: S
 
 /// An edge of the working set: a stretch of a curve (or a pole) between two pooled vertices, and
 /// the gap it is known to stand off what it bounds (`gap`): an operand's edge's own tolerance, or
-/// how far a curve merged into it stood (`merged`), carried via `source` / `witness`.
+/// how far a curve merged into it stood (`merged`), carried via `source` / `witness`. `met` where it
+/// is of a meeting laid here, no operand's own.
 #[derive(Clone,Debug)]
-struct WEdge { curve: EdgeCurve,t: [f64;2],v: [u32;2],gap: f64,source: Option<Edge>,witness: Option<(f64,V)> }
+struct WEdge { curve: EdgeCurve,t: [f64;2],v: [u32;2],gap: f64,source: Option<Edge>,witness: Option<(f64,V)>,met: bool }
 
 impl WEdge {
     fn point(&self,t: f64,pool: &Pool) -> V {
@@ -925,7 +926,7 @@ fn boolean_known(a: &Brep,known: Option<&Known>,b: &Brep,op: Op,tol: Tol,read: &
     edges.extend(parts.twins.into_iter().map(|e| {
         let gap = e.tol();
         let source = (gap > 0.).then(|| e.clone());
-        WEdge {curve:e.curve,t:e.t,v:e.v.map(VertexId::raw),gap,source,witness:None}
+        WEdge {curve:e.curve,t:e.t,v:e.v.map(VertexId::raw),gap,source,witness:None,met:false}
     }));
     // a face given an edge of its own where the result touches itself is not the face it was: its
     // box is read again
@@ -1881,7 +1882,7 @@ impl<'a> Arrangement<'a> {
             for e in solids[s].edges() {
                 let gap = e.tol();
                 let source = (gap > 0.).then(|| e.clone());
-                edges.push(WEdge {curve:e.curve.clone(),t:e.t,v:[ids[e.v[0].index()],ids[e.v[1].index()]],gap,source,witness:None});
+                edges.push(WEdge {curve:e.curve.clone(),t:e.t,v:[ids[e.v[0].index()],ids[e.v[1].index()]],gap,source,witness:None,met:false});
             }
         }
         let cuts = vec![Vec::new();edges.len()];
@@ -2163,7 +2164,7 @@ impl<'a> Arrangement<'a> {
 
     /// A working edge added, cut nowhere yet: its index.
     fn add_edge(&mut self,curve: EdgeCurve,t: [f64;2],v: [u32;2]) -> usize {
-        self.edges.push(WEdge {curve,t,v,gap:0.,source:None,witness:None});
+        self.edges.push(WEdge {curve,t,v,gap:0.,source:None,witness:None,met:true});
         self.cuts.push(Vec::new());
         self.edges.len()-1
     }
@@ -5295,7 +5296,7 @@ fn split_edges(edges: &[WEdge],cuts: &[Vec<(f64,u32)>]) -> (Vec<Vec<(u32,[f64;2]
         for w in run.windows(2) {
             if w[0].1 == w[1].1 && w.len() == 2 && run.len() > 2 { continue }
             out.push(WEdge {curve:e.curve.clone(),t:[w[0].0,w[1].0],v:[w[0].1,w[1].1],gap:e.gap,
-                source:e.source.clone(),witness:e.witness});
+                source:e.source.clone(),witness:e.witness,met:e.met});
             ps.push(((out.len()-1) as u32,[w[0].0,w[1].0]));
         }
         pieces_of.push(ps);
@@ -5583,6 +5584,17 @@ fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
     }
     let at = loose_at(out,pool);
     result.measure_merged(&emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].bar(pool,&at)?))).collect(),pool.tol.length());
+    // what an edge stands off its faces by, stated from the least a fit aims at on (`Tol::fit`) of the
+    // result's own tolerance, which may be a hundredth of its operands': an operand's edge as it was
+    // stated there, and a meeting laid here measured, up to what its fit is allowed (`ssi::fitted`):
+    // the tolerance, and beside a vertex it is carried through, as far as one is met from
+    let least = Tol::new(super::geom::tolerance(result.size())).fit();
+    for (old,&new) in &emap {
+        if let Some(src) = &out[old.index()].source { if src.tol() > least { result.carry_edge_tol(new,src); } }
+    }
+    let fitted: BTreeMap<EdgeId,f64> = emap.iter().filter(|(old,_)| { let w = &out[old.index()];
+        w.met && matches!(&w.curve,EdgeCurve::Curve(Curve::BSpline(_))) }).map(|(_,&new)| (new,pool.tol.on_curve())).collect();
+    result.measure_merged(&fitted,least);
     result
 }
 

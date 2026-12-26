@@ -594,6 +594,9 @@ impl Editor {
     /// curve-end-to-vertex gaps).
     pub fn measure_tolerances(&mut self) { self.b.measure_tolerances_inner(); }
 
+    /// The size of the solid as it stands (`Brep::size`).
+    pub(crate) fn size(&self) -> f64 { self.b.size() }
+
     /// Measure a single edge's tolerance from its curve ends, vertices, and the faces using it.
     pub fn measure_edge(&mut self,e: EdgeId) {
         let ei = e.index();
@@ -637,6 +640,8 @@ impl Editor {
             for (li,k) in (0..self.b.faces[fi].loops.len()).flat_map(|li| (0..self.b.faces[fi].loops[li].len()).map(move |k| (li,k))).collect::<Vec<_>>() {
                 let c = &self.b.faces[fi].loops[li][k];
                 let (e,Some(&bar)) = (c.edge,known.get(&c.edge)) else { continue };
+                // (read first where `check` reads it: most edges stand on their faces there)
+                if self.b.pcurve_readings(&self.b.faces[fi],c).all(|(_,a,b)| distance(a,b) <= floor) { continue }
                 let d = self.b.standing(FaceId::new(fi),c);
                 if d > floor && d <= bar { let ed = &mut self.b.edges[e.index()]; ed.tol = ed.tol.max(d); }
             }
