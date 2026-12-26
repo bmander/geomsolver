@@ -67,7 +67,7 @@ impl Steady {
             return (self.span[(x >= 1.) as usize], whole);
         }
         let want = want - self.table[k];
-        let mut t = 0.5 * (lo + hi);
+        let mut t = self.guess(want, k);
         let mut last = f64::INFINITY;
         for _ in 0..60 {
             let off = self.over(from, t) - want;
@@ -87,6 +87,16 @@ impl Steady {
             last = step;
         }
         (t, whole)
+    }
+    /// About where the time has gone on by `y` past the start of cell `k`:
+    /// the cubic of its ends and of its rates there, where there is no rest.
+    fn guess(&self, y: f64, k: usize) -> f64 {
+        let (a, b) = (self.cell(k), self.cell(k + 1));
+        let whole = self.table[k + 1] - self.table[k];
+        let f = y / whole;
+        let [l, r] = [a, b].map(|t| whole / (self.rate(t) * (b - a)));
+        let t = f + f * (1. - f) * ((l - 1.) * (1. - f) - (r - 1.) * f);
+        if l < 3. && r < 3. { a + (b - a) * t.clamp(0., 1.) } else { 0.5 * (a + b) }
     }
     /// The rest `t` is close to.
     fn rest(&self, t: f64) -> Option<(f64, i32)> {
@@ -135,6 +145,9 @@ fn rate(path: &Trajectory, t: f64) -> Result<Twist, KernelError> {
 impl Path for Steady {
     fn at(&self, x: f64) -> Result<Motion, KernelError> {
         let (t, whole) = self.time(x);
+        if self.rest(t).is_none() {
+            return Ok(self.path.at(t)?.paced(whole / self.rate(t)));
+        }
         let Pose { r, p } = self.path.pose(t)?;
         let w = self.twist(t, whole)?;
         let turned = |v: V| [0, 1, 2].map(|i| dot(r[i], v));
@@ -143,15 +156,29 @@ impl Path for Steady {
         let dr = [0, 1, 2].map(|i| [0, 1, 2].map(|j| axes[j][i]));
         Ok(Motion::of_parts(r, dr, p, turned(w.v0)))
     }
+    fn pose(&self, x: f64) -> Result<Pose, KernelError> {
+        self.path.pose(self.time(x).0)
+    }
     fn body_velocity_rate(&self, x: f64, p: V) -> Option<V> {
-        // Of use to a search, and not to what it finds: a difference will do.
-        let h = 1e-5;
-        let (a, b) = ((x - h).max(0.), (x + h).min(1.));
-        let v = |x: f64| {
-            let (t, whole) = self.time(x);
-            self.twist(t, whole).ok().map(|w| w.velocity(p))
+        let (t, whole) = self.time(x);
+        // With k = dt/dx the velocity is k v, and dk/dt = -k sum m / (t - r).
+        let read = |t: f64| -> Option<V> {
+            let k = whole / self.rate(t);
+            let v = Twist::body(self.path.at(t).ok()?).velocity(p);
+            let slows: f64 = self.rests.iter().map(|&(r, m)| m as f64 / (t - r)).sum();
+            Some(scale(sub(self.path.body_velocity_rate(t, p)?, scale(v, slows)), k * k))
         };
-        Some(scale(sub(v(b)?, v(a)?), 1. / (b - a)))
+        // The two terms take each other away as a rest is come to. From just
+        // out of it the rate is carried in, by the new time.
+        let out = 1e-3 * (self.span[1] - self.span[0]);
+        let Some(&(r, m)) = self.rests.iter().find(|(r, _)| (t - r).abs() < out) else {
+            return read(t);
+        };
+        let away = if r <= self.span[0] || t > r && r < self.span[1] { out } else { -out };
+        let (a, b) = (read(r + away)?, read(r + 2. * away)?);
+        let gone = |f: f64| f.powi(m + 1);
+        let f = (gone((t - r).abs() / out) - 1.) / (gone(2.) - 1.);
+        Some(add(a, scale(sub(b, a), f)))
     }
 }
 
@@ -286,4 +313,19 @@ fn a_path_that_turns_back_is_the_way_out() {
     let path = steady(&back, [0.; 3], 5.).unwrap();
     let ends = [0., 1.].map(|x| path.pose(x).unwrap().p[0]);
     assert!(ends[0].abs() < 1e-9 && (ends[1] - 10.).abs() < 1e-9, "{ends:?}");
+}
+
+#[test]
+fn the_rate_of_a_velocity_is_what_its_differences_come_to() {
+    let at = [[0.; 3], [0.; 3], [20., 4., 1.], [30., 6., -9.]];
+    let eased = Trajectory::bezier_tumble([0.; 3], at, [0.; 3]).unwrap();
+    let path = steady(&eased, [0.; 3], 5.).unwrap();
+    let p = [3., -1., 2.];
+    let v = |x: f64| Twist::body(path.at(x).unwrap()).velocity(p);
+    for i in 1..40 {
+        let (x, h) = (i as f64 / 40., 1e-5);
+        let near = scale(sub(v(x + h), v(x - h)), 0.5 / h);
+        let got = path.body_velocity_rate(x, p).unwrap();
+        assert!(distance(got, near) < 1e-5 * (1. + norm(near)), "{x}: {got:?} against {near:?}");
+    }
 }

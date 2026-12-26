@@ -63,10 +63,33 @@ impl Arc<'_> {
             let (a, b) = (apart(a), apart(b));
             return a.abs() < 1e-9 || a.signum() * b > 0.02 * a.abs();
         }
-        let apart = |z: &Seam| [0, 1, 2].map(|k| (z.sides[0].args[k] - z.sides[1].args[k]) * self.size[0][k]);
-        let (a, b) = (apart(a), apart(b));
-        // At the pinch itself they are one.
-        norm(a).min(norm(b)) < 1e-9 || dot(a, b) > 0.
+        let (a, b) = (self.apart(a), self.apart(b));
+        // At the pinch itself they are one. Anywhere else a sheet meets
+        // itself in every point, and that says nothing.
+        norm(a) < 1e-9 || dot(a, b) > 0.02 * dot(a, a)
+    }
+    /// How far apart the two visits of a sheet that crosses itself are.
+    fn apart(&self, z: &Seam) -> V {
+        [0, 1, 2].map(|k| (z.sides[0].args[k] - z.sides[1].args[k]) * self.size[0][k])
+    }
+    /// Part the visits of a new station, a part `f` of the way from `a` to
+    /// `b`, where one of these is the pinch the visits run together in: they
+    /// do so as the root of what is left.
+    fn part(&self, z: &mut Seam, [a, b]: [&Seam; 2], f: f64) {
+        if self.cut || a.kind != SeamKind::Crossing || a.sides[0].generator != a.sides[1].generator {
+            return;
+        }
+        let one = [a, b].map(|q| norm(self.apart(q)) < 1e-9);
+        let (far, left) = match one {
+            [true, false] => (b, f),
+            [false, true] => (a, 1. - f),
+            _ => return,
+        };
+        let [p, q] = z.sides.map(|h| h.args);
+        let d = scale(sub(far.sides[0].args, far.sides[1].args), 0.5 * left.sqrt());
+        let mid = scale(add(p, q), 0.5);
+        z.sides[0].args = add(mid, d);
+        z.sides[1].args = sub(mid, d);
     }
     /// A contact on the edge of its own face. The edge's sheet and the
     /// face's are tangent there, so meeting in one point leaves it loose
@@ -482,6 +505,7 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
                         z.sides[k].args = mix(&|q| q.sides[k].args);
                         z.sides[k].normal = normalised(mix(&|q| q.sides[k].normal)).unwrap_or(z.sides[k].normal);
                     }
+                    arc.part(&mut z, [&out[i], &out[i + 1]], f);
                     let guess = z;
                     if far > 1. && arc.bracket(&mut z, far * gap).is_none() {
                         z = guess;

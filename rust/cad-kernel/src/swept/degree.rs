@@ -20,6 +20,8 @@ use crate::{
 type Uv = [f64; 2];
 use crate::util::clock::timed;
 use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, unit};
+#[path = "degree/arrive.rs"]
+mod arrive;
 #[path = "degree/boundary.rs"]
 mod boundary;
 #[path = "degree/chart.rs"]

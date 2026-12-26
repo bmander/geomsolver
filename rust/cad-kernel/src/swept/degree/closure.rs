@@ -8,7 +8,7 @@ impl Envelope<'_> {
         if p[0].kind == SeamKind::Boundary && known[0].kind == SeamKind::Boundary {
             return self.repeated(p, known);
         }
-        if !matches!(known[0].kind, SeamKind::Crossing | SeamKind::Tangent)
+        if !matches!(known[0].kind, SeamKind::Crossing | SeamKind::Tangent | SeamKind::Smooth)
             || p[0].kind != known[0].kind
         {
             return false;
@@ -43,6 +43,9 @@ impl Envelope<'_> {
                 }
                 w.iter().any(|q| {
                     let [a, b] = q.sides;
+                    if q.kind == SeamKind::Smooth {
+                        return self.smooth(q.sides, s.point).ok().flatten().is_some_and(|v| same(s, v));
+                    }
                     if q.kind == SeamKind::Tangent {
                         let (e, f) = if matches!(a.generator, Generator::Edge(_)) {
                             (a, b)

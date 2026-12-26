@@ -157,7 +157,8 @@ impl FanSearch<'_, '_> {
                             (h.args[2] - q.args[2]).abs() / (self.env.span[1] - self.env.span[0]);
                         if dt > 0.01
                             || (dot(q.normal, h.normal) < 0.8
-                                && !self.env.approaches(*s, [a, b], j.point))
+                                && !self.env.approaches(*s, [a, b], j.point)
+                                && !self.env.settles(*s, [a, b], j.point))
                         {
                             return;
                         }
@@ -334,6 +335,10 @@ impl Envelope<'_> {
                     let mut b = EndUse::at(j, 0);
                     let mut q = end_seam(paths, b);
                     if q.kind != SeamKind::Tangent
+                        && !(q.kind == SeamKind::Cap
+                            && matches!(s.sides.map(|h|h.generator),
+                                [Generator::Face(i),Generator::Start(j) | Generator::End(j)]
+                                | [Generator::Start(j) | Generator::End(j),Generator::Face(i)] if i==j))
                         && !(q.kind == SeamKind::Boundary
                             && matches!(s.sides.map(|h|h.generator),[Generator::Edge(i),Generator::Edge(j)] if i!=j))
                         && !(matches!(q.kind, SeamKind::Crossing | SeamKind::Smooth)
@@ -346,7 +351,8 @@ impl Envelope<'_> {
                         q = end_seam(paths, b);
                     }
                     let dir = if a.last == b.last { 1. } else { -1. };
-                    if dir * dot(s.tangent, q.tangent) > -0.98
+                    let opposed = dir * dot(s.tangent, q.tangent) <= -0.98;
+                    if cut_back && !opposed
                         || (0..2).any(|k| {
                             s.sides[k].generator != q.sides[1 - k].generator
                                 || (s.sides[k].args[2] - q.sides[1 - k].args[2]).abs()
@@ -392,7 +398,8 @@ impl Envelope<'_> {
                                     && sign * dot(sub(joint.point, q.point), tip.tangent) > 0.
                             })
                     };
-                    if !continues(a, s) || !continues(b, q) {
+                    let straight = opposed && continues(a, s) && continues(b, q);
+                    if !straight && (cut_back || !self.arrive(paths, [a, b], &joint)) {
                         continue;
                     }
                     ends[i / 2][i % 2] = Some(vertices.len());
