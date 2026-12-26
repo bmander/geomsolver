@@ -128,7 +128,9 @@ impl Pose {
 
     fn bends(&self, on: &Sketch, p: u32, held: Vec<usize>, push: &[f64], follow: bool)
         -> Option<Bends> {
-        let (z, h) = self.curvature(on, p, &held, push, follow)?;
+        // closer in where the drawing is not had so far to one side: a linkage about to lock
+        let (z, h) = [1.0, 0.1, 0.01].into_iter()
+            .find_map(|part| self.curvature(on, p, &held, push, follow, part * REACH))?;
         let (d, v) = sym_eigen(&h);
         Some(Bends { held, d, along: (0..z.cols).map(|k| z.mul_vec(&v.col(k))).collect() })
     }
@@ -180,9 +182,10 @@ impl Pose {
     }
 
     /// What is free with the touches `held` kept: a basis over the freedoms, and the second order
-    /// of `L` and those touches along it, each let `follow` its curve or read where it is.  `None` where the drawing is not solved beside itself.
-    fn curvature(&self, on: &Sketch, p: u32, held: &[usize], push: &[f64], follow: bool)
-        -> Option<(Mat, Mat)> {
+    /// of `L` and those touches along it, each let `follow` its curve or read where it is, by
+    /// differences `reach` of the extent either way.  `None` where the drawing is not solved there.
+    fn curvature(&self, on: &Sketch, p: u32, held: &[usize], push: &[f64], follow: bool,
+                 reach: f64) -> Option<(Mat, Mat)> {
         let z = if held.is_empty() {
             Mat::identity(self.n.cols)
         } else {
@@ -194,7 +197,7 @@ impl Pose {
             Some(sk.params[p as usize].value
                 + held.iter().zip(&over).map(|(&i, o)| push[i] * o).sum::<f64>())
         };
-        let by = REACH * on.extent().max(1.0);
+        let by = reach * on.extent().max(1.0);
         let here = read(on)?;
         // the second difference along `v`
         let along = |v: &[f64]| -> Option<f64> {
@@ -350,14 +353,16 @@ pub(super) fn lower(sk: &mut Sketch, cid: u32, p: u32, dim: Dim) -> Settled {
         // farther off, goes on down
         let (mut lower, mut rises) = (None, false);
         let level = LEVEL / size;
-        'tried: for (d, v) in bends.d.iter().zip(&bends.along).filter(|(d, _)| !slow && **d <= level) {
+        let ways = bends.d.iter().zip(&bends.along);
+        'tried: for (d, v) in ways.filter(|(d, _)| !slow && **d <= level) {
             let far = if *d < -level { 1e-2 } else { PROBE } * size;
             for s in [far, -far] {
                 let to: Vec<f64> = v.iter().map(|x| s * x).collect();
                 let there = pose.moved(&on, &to).and_then(|t| onto(t, p));
                 let Some(there) = there else { continue };
                 let fell = value(&there) - value(sk);
-                if fell < -1e-8 * size && (pose.floor.is_none() || value(&there) >= 0.0) && (!turned || orientations_hold(&there)) {
+                if fell < -1e-8 * size && (pose.floor.is_none() || value(&there) >= 0.0)
+                    && (!turned || orientations_hold(&there)) {
                     lower = Some(there);
                     break 'tried;
                 }

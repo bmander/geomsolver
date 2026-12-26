@@ -637,27 +637,19 @@ fn toe(rods: &[f64; 12], t: f64) -> Option<(f64, f64)> {
 }
 
 /// What the leg's path comes to over the stance, `-70deg` to `50deg`, and over a whole turn: the
-/// band, the stride, the step, and how far below the stance it dips.
-fn stride(rods: &[f64; 12]) -> Option<[f64; 4]> {
+/// band over the lowest place of the whole path, the stride and the step.
+fn stride(rods: &[f64; 12]) -> Option<[f64; 3]> {
     let at = |from: f64, to: f64, n: usize| -> Option<Vec<(f64, f64)>> {
         (0..=n).map(|k| toe(rods, from + (to - from) * k as f64 / n as f64)).collect()
     };
     let span = |p: &[(f64, f64)]| p.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.1), h.max(p.1)));
     let (stance, turn) = (at(-70.0, 50.0, 1200)?, at(0.0, 360.0, 3600)?);
     let ((lo, hi), (low, high)) = (span(&stance), span(&turn));
-    Some([hi - lo.min(low), stance[1200].0 - stance[0].0, high - low, lo - low])
+    Some([hi - lo.min(low), stance[1200].0 - stance[0].0, high - low])
 }
 
 const JANSEN: [f64; 12] =
     [38.0, 7.8, 41.5, 39.3, 40.1, 55.8, 39.4, 36.7, 65.7, 49.0, 50.0, 61.9];
-
-/// The leg `level_stride.sv` draws, `rods` its twelve proportions as they are written.
-fn leg() -> String {
-    let src = include_str!("../../examples/generation/level_stride.sv");
-    let a = src.find("component Leg").unwrap();
-    let b = src.find("in std.front {").unwrap();
-    src[a..b].to_string()
-}
 
 /// **The flattest stance three rods give** (#74): the band is the least there is, five places of the
 /// path on its edges in turn, and a drawing followed round the stance keeps it.
@@ -745,49 +737,17 @@ fn simplex(f: impl Fn(&[f64; 12]) -> f64, mut at: [f64; 12]) -> f64 {
 #[test]
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 40 s: twelve rods and a search beside")]
 fn a_leg_from_what_is_wanted_of_its_walk() {
-    let mut leg = leg();
-    for r in ["j", "k", "b", "d", "e", "c", "f"] {
-        let a = leg.find(&format!("\n  {r} := ")).unwrap();
-        let b = a + 1 + leg[a + 1..].find('\n').unwrap();
-        leg.replace_range(a..b, "");
-    }
-    let leg = leg.replace("h: Length, i: Length, g: Length", "j: Length, k: Length, b: Length, \
-        d: Length, e: Length, c: Length, f: Length, g: Length, h: Length, i: Length");
-    let (sk, d) = solved(&format!("unit mm\nuse std\nparam L: Length hint(0.5)\nleast L\n\
-        use std.place (offset)\nparam a: Length hint(38)\nparam l: Length hint(7.8)\n{leg}
-        in std.front {{
-          axle := point
-          pivot := point hint((-38, -7.8))
-          fix((0, 0)) axle
-          axle offset(dx: a, dy: l) pivot
-          leg := Leg(axle, pivot, theta: -70deg, j: hint(50), k: hint(61.9), b: hint(41.5),
-                     d: hint(40.1), e: hint(55.8), c: hint(39.3), f: hint(39.4), g: hint(36.7),
-                     h: hint(65.7), i: hint(49))
-        }}
-        stance := trace(leg.toe over theta in (-70deg, 50deg))
-        path := trace(leg.toe over theta in (0deg, 360deg))
-        in std.front {{
-          ground := point hint(y: -92)
-          fix(x == 0) ground
-          first := point hint((-63.7, -91.5))
-          last := point hint((-17.5, -91.5))
-          first coincident(t == -70deg) stance
-          last coincident(t == 50deg) stance
-          first distance(46.18mm, along: std.x) last
-        }}
-        every q in stance: ground distance(<= L, along: std.z) q
-        every q in path: ground distance(>= 0mm, along: std.z) q
-        some q in path: ground distance(>= 22mm, along: std.z) q\n"));
+    let (sk, d) = solved(include_str!("fixtures/walking_leg.sv"));
     assert!(d.leasts[0].verdict.met());
     let mut rods = [of(&sk, "a"), of(&sk, "l"), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
     for (i, n) in ["b", "c", "d", "e", "f", "g", "h", "i", "j", "k"].iter().enumerate() {
         rods[i + 2] = of(&sk, &format!("leg.{n}"));
     }
-    let [band, length, step, _] = stride(&rods).expect("it turns whole");
-    assert!((band - of(&sk, "L")).abs() < 1e-3, "{band} read here, {} solved", of(&sk, "L"));
+    let [band, length, step] = stride(&rods).expect("it turns whole");
+    assert!((band - of(&sk, "eps")).abs() < 1e-3, "{band} read here, {} solved", of(&sk, "eps"));
     assert!((length - 46.18).abs() < 1e-3 && step > 22.0 - 1e-3, "{length}, {step}");
     // what is asked, as a price
-    let priced = |x: &[f64; 12]| stride(x).map_or(1e6, |[band, length, step, _]| {
+    let priced = |x: &[f64; 12]| stride(x).map_or(1e6, |[band, length, step]| {
         band + 10.0 * (length - 46.18).abs() + 10.0 * (22.0 - step).max(0.0)
     });
     let other = simplex(priced, JANSEN);

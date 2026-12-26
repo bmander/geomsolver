@@ -1912,17 +1912,17 @@ a component or a block, and `claim least L`, E001). It takes the freedoms `L` de
 other, so the drawing is held there: a drag keeps it, and a claim is judged at the least. `solventc`
 says `least L: 4.99433m, least near where it is drawn`; hint the drawing toward the least you mean.
 A bound still only rules out: it is `least` that moves, and the bound is where it stops (`held at
-...` names it). A bound may read `L` with no row beside it, so the least of the largest of several is
-`p distance(<= L) q` for each and `least L`. A bound along a curve or a
-limit in `over t { … }` may read it too: `every q in path: ground distance(>= 0mm, along: std.z) q`,
-`every q in path: ground distance(<= L, along: std.z) q` and `least L` is the flattest foot the rods
-left unbound can give. Along one, a drawing with many free numbers may be left `as low as is told`,
-still falling by less than a bound is held to, and keeps that freedom. Say what else is wanted of the
-drawing: the least of one number gives up all that nothing states, the step a leg takes too. Where
-there is none the solve fails and says which way:
-`it falls without end as b runs off`, `nothing holds L up, it shrinks to nothing`, `the least L is
-exactly nothing: state it 0`. Where the rest settles `L` already, W125. Two in one drawing must share
-no freedom. For the greatest of a number there is no word.
+...` names it). A bound may read `L` with no row beside it, so the least of the largest of several
+is `p distance(<= L) q` for each and `least L`. A bound along a curve or a limit in `over t { … }`
+may read it too: `every q in path: ground distance(>= 0mm, along: std.z) q`, `every q in path:
+ground distance(<= L, along: std.z) q` and `least L` is the flattest foot the rods left unbound can
+give (`rust/examples/generation/flattest_stride.sv`). Along one, a drawing with
+many free numbers may be left `as low as is told`, still falling by less than a bound is held to,
+and keeps that freedom. Say what else is wanted of the drawing: the least of one number gives up all
+that nothing states, the step a leg takes too. Where there is none the solve fails and says which
+way: `it falls without end as b runs off`, `nothing holds L up, it shrinks to nothing`, `the least L
+is exactly nothing: state it 0`. Where the rest settles `L` already, W125. Two in one drawing must
+share no freedom. For the greatest of a number there is no word.
 
 **A bound at every point of a curve, or at some** (0.350):
 
