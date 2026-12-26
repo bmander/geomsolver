@@ -201,6 +201,17 @@ fn report_closure(label: &str, (paths, net): &Tracing, start: Instant) {
             for (_, tip) in tips.iter().zip([path[0], path[path.len() - 1]]).filter(|(end, _)| end.is_none()) {
                 say!("open {:?} {} stations at {:?} args {:?}", tip.kind, path.len(), tip.point, tip.sides.map(|h| (h.generator, h.args)));
                 *pairs.entry(pair).or_insert(0usize) += 1;
+                for s in path {
+                    say!("station {:?} t {:?}", s.point, s.sides.map(|h| h.args[2]));
+                }
+                for (i, q) in paths.iter().enumerate() {
+                    for (k, s) in [(0, q[0]), (1, q[q.len() - 1])] {
+                        let d = norm(sub(s.point, tip.point));
+                        if d < 0.5 {
+                            say!("  {d:.6} arc {i} end {k} at {:?} {:?} {} stations {:?} t {:.7?} u {:.6?} normals {:.4?}", net.ends[i][k], s.kind, q.len(), s.sides.map(|h| h.generator), s.sides.map(|h| h.args[2]), s.sides.map(|h| h.args[0]), s.sides.map(|h| h.normal));
+                        }
+                    }
+                }
             }
         }
         say!("Open ends by generator pair {pairs:?}");

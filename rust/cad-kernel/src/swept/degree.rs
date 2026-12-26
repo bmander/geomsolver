@@ -61,6 +61,9 @@ pub use junction::Junction;
 mod leaves;
 #[path = "degree/links.rs"]
 mod links;
+#[path = "degree/measured.rs"]
+mod measured;
+pub use measured::measured;
 #[path = "degree/network.rs"]
 mod network;
 pub use network::{EndUse, Network, Wire};

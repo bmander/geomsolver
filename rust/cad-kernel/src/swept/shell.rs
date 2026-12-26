@@ -57,7 +57,7 @@ pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, Ker
         tool = degree::align_insets(tool, allowance)?;
     }
     let tool = &degree::divide(degree::end_at_creases(tool))?;
-    let path = &degree::steady(path, center(tool), 0.5 * tool.size())?;
+    let path = &degree::measured(degree::steady(path, center(tool), 0.5 * tool.size())?)?;
     let (arcs, net) = timed("trims", || degree::tracing::trims(tool, path, INTERVALS, allowance))?;
     build(tool, path, arcs, &net)
 }

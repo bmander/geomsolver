@@ -1599,6 +1599,8 @@ mod pocket;
 #[path = "visibility.rs"]
 mod visibility;
 
+#[path = "dip.rs"]
+mod dip;
 #[path = "missing.rs"]
 mod missing;
 

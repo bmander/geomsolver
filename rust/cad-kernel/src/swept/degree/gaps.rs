@@ -278,6 +278,7 @@ impl Envelope<'_> {
         self.join_pairs(paths, &mut net, &pairs, reach);
         let remove = self.redundant(paths, &net, reach);
         net = Network::without(paths, net.vertices, &remove)?;
+        net = timed("dips", || self.dips(paths, net));
         net = timed("missing_branches", || self.missing_branches(paths, net, reach));
         net = timed("one_sided", || self.one_sided(paths, net, reach));
         net = timed("edge_transitions", || self.edge_transitions(paths, net, reach));

@@ -748,6 +748,21 @@ fn main() {
                 }
             }
         }
+        Some("at") => {
+            // The oracle's word on points given as lines of three numbers.
+            let (tool, path, _) = drawn(&case(number(1, 0)));
+            let oracle = Oracle::new(tool, path);
+            for line in std::io::stdin().lines().map_while(Result::ok) {
+                let x: Vec<f64> = line
+                    .split(|c: char| !(c.is_ascii_digit() || "+-.e".contains(c)))
+                    .filter_map(|w| w.parse().ok())
+                    .collect();
+                if let [x, y, z, ..] = x[..] {
+                    let (phi, t) = oracle.phi([x, y, z], 1e-7);
+                    println!("{phi:+.3e} t {t:.5} at {x:.5} {y:.5} {z:.5}");
+                }
+            }
+        }
         Some("paths") => paths(number(1, 10)),
         Some("tools") => tools(number(1, 20)),
         Some("one") => {
@@ -756,6 +771,6 @@ fn main() {
             let (word, said) = judged(&c, loud);
             println!("{word} {said}");
         }
-        _ => eprintln!("sweep_fuzz run [FROM] [TO] [KEEP] | one SEED | tools [EACH] | paths [EACH] | mesh STEP"),
+        _ => eprintln!("sweep_fuzz run [FROM] [TO] [KEEP] | one SEED | tools [EACH] | paths [EACH] | mesh STEP | at SEED <points"),
     }
 }

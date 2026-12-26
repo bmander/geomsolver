@@ -4,6 +4,9 @@ impl Envelope<'_> {
     // A polyline distance depends on the sampling phase. Instead use
     // the other trace's visits to solve the section through each station.
     pub(super) fn retraced(&self, p: &[Seam], known: &[Seam]) -> bool {
+        if p[0].kind == SeamKind::Boundary && known[0].kind == SeamKind::Boundary {
+            return self.repeated(p, known);
+        }
         if !matches!(known[0].kind, SeamKind::Crossing | SeamKind::Tangent)
             || p[0].kind != known[0].kind
         {
@@ -64,6 +67,25 @@ impl Envelope<'_> {
                 })
             })
         })
+    }
+    // A corner's path has no unknown but the time, so a second track of it is
+    // the first over some of its time.
+    fn repeated(&self, p: &[Seam], known: &[Seam]) -> bool {
+        let one = |s: &Seam| s.sides.map(|h| h.generator);
+        let (a, b) = (one(&p[0]), one(&known[0]));
+        let k = usize::from(a[0] != b[0]);
+        let near = 1e-9 * (self.span[1] - self.span[0]);
+        let at = |s: &Seam| s.sides[0].args[2];
+        a[0] == b[k]
+            && a[1] == b[1 - k]
+            && matches!(a, [Generator::Edge(_), Generator::Edge(_)])
+            && (0..2).all(|j| p[0].sides[j].args[0] == known[0].sides[j ^ k].args[0])
+            && p.iter().all(|s| {
+                known.windows(2).any(|w| {
+                    let [l, r] = [at(&w[0]), at(&w[1])];
+                    l.min(r) - near <= at(s) && at(s) <= l.max(r) + near
+                })
+            })
     }
     // An isolated discovery track can sit just below another surface.
     // Require the origin strictly inside a section interval at every
@@ -129,14 +151,14 @@ impl Envelope<'_> {
         timed("close_rims", || self.close_rims(paths, &mut net, reach));
         let mut remove = Vec::new();
         for (id, p) in paths.iter().enumerate() {
-            if net.ends[id] != [None, None] || p[0].kind != SeamKind::Crossing {
+            if net.ends[id] != [None, None] {
                 continue;
             }
             if paths
                 .iter()
                 .enumerate()
                 .any(|(k, q)| net.ends[k].iter().all(Option::is_some) && self.retraced(p, q))
-                || self.buried(p)
+                || p[0].kind == SeamKind::Crossing && self.buried(p)
             {
                 remove.push(id);
             }
