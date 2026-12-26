@@ -691,10 +691,12 @@ impl Reader<'_, '_> {
     fn place(&mut self, q: u32) -> Result<(V, f64), String> {
         let pt = &self.sk.points[q as usize];
         if let Some(z) = pt.z {
-            if pt.chart.is_some() {
-                return Err("it is measured from a point placed in a frame".into());
-            }
-            return self.stands3([pt.x, pt.y, z]);
+            let (c, by) = self.stands3([pt.x, pt.y, z])?;
+            // along the frame's three axes, where it is drawn in one
+            return Ok(match pt.chart {
+                None => (c, by),
+                Some(f) => (self.sk.world_point(q as usize), self.plane(Some(f))?.lifted(by, norm(c))),
+            });
         }
         let plane = self.plane(self.sk.plane_of(q as usize).map(|p| p as u32))?;
         let c = self.corner(q)?;

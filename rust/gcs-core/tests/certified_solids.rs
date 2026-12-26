@@ -540,3 +540,67 @@ fn a_rail_coped_by_two_plugs_is_certified() {
         claim pin clear(5mm) rail\n";
     proved(rail, &[11.0], 0.02);
 }
+
+/// A bar about an axis that meets another line, a distance of nothing from it.
+const MEETING: &str = "use std.sets
+in std.top {
+o := point
+fix((0, 0)) o
+e := point hint((40, 0))
+fix((40, 0)) e
+q := point hint((20, 30))
+fix((20, 30)) q
+c := radius(5) circle(center: q)
+}
+construction base := line(o, e)
+a := point hint((20, 1, 10))
+b := point hint((20, 1, -10))
+construction ax := line(a, b)
+o distance(20mm, along: std.x) a
+o distance(10mm, along: std.z) a
+o distance(20mm, along: std.x) b
+o distance(-10mm, along: std.z) b
+ax distance(0mm) base
+a distance(0mm, along: std.y) b
+bar := solid({ q | q in std.sets.Cylinder(ax, r: 4mm)
+a distance(in: (0mm, 20mm), along: ax) q })
+pin := solid(std.solids.Prism(face(c), from: -20mm, to: 20mm))
+";
+
+/// **Two lines no distance apart are read signed**: `|s| = 0` has a crease where it holds, and no
+/// box however small told its slope, so that what an axis meeting another rests on was not proved.
+#[test]
+fn an_axis_that_meets_another_line_is_certified() {
+    proved(&format!("{MEETING}claim pin clear(5mm) bar\n"), &[21.0], 0.02);
+}
+
+/// **An axis between points of a frame the solve turns** goes with the frame: its place by the
+/// frame's axes, all three.
+#[test]
+fn an_axis_drawn_in_a_frame_is_certified() {
+    let gap = (20.0 - 20.0 * 3f64.sqrt() / 2.0).hypot(20.0) - 9.0;
+    proved("use std.sets
+in std.top {
+o := point
+fix((0, 0)) o
+q := point hint((20, 30))
+fix((20, 30)) q
+c := radius(5) circle(center: q)
+}
+in (f := frame) {
+a := point
+fix((20, 10, 0)) a
+b := point
+fix((20, -10, 0)) b
+ax := line(a, b)
+}
+fix(origin == (0, 0, 0)) f
+f.u angle(30deg) std.x
+f.u perpendicular std.z
+o distance(>= 0mm, along: std.y) a
+f.v parallel(sense: same) std.z
+bar := solid({ q | q in std.sets.Cylinder(ax, r: 4mm)
+a distance(in: (0mm, 20mm), along: ax) q })
+pin := solid(std.solids.Prism(face(c), from: -20mm, to: 20mm))
+claim pin clear(5mm) bar\n", &[gap], 0.02);
+}

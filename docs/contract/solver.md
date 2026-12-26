@@ -389,7 +389,9 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   and an equation with no enclosure stops only what rests on it.  A column left without an equation
   is a freedom, held where drawn; an equation left without a column holds at the pose
   proved wherever the drawing's do at all, since it reads no freedom: one that reads any, however
-  little it moves with it, leaves what rests on that freedom not proved.  **A kernel's rows are written over `enclosure::Row`, which
+  little it moves with it, leaves what rests on that freedom not proved.  Two lines stated no distance
+  apart are read by the signed gap (`certified::instance`): `|s| = 0` and `s = 0` hold at the one
+  pose, and the magnitude's crease there leaves no box a slope.  **A kernel's rows are written over `enclosure::Row`, which
   gives no value**: a floor, a wrap, a sign or a comparison is asked of the number, and an interval
   that stands on both sides says it cannot tell, so a kernel that branches on a value does not
   compile into an enclosure.  `Row::bearing` is a bearing to whole turns, for a row that wraps it or

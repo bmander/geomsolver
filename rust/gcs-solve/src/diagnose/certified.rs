@@ -424,12 +424,13 @@ impl Order {
 /// Instance `i` of `sys`'s block `b`, asked for `row` of it.
 fn instance(sys: &System, b: usize, i: usize, row: Option<usize>) -> Instance {
     let kn = sys.kernel_of(b);
-    Instance {
-        kn,
-        par: sys.params_of(b, i).iter().map(|&p| p as usize).collect(),
-        k: sys.blocks[b].consts[i * kn.n_const..(i + 1) * kn.n_const].to_vec(),
-        row,
+    let mut k = sys.blocks[b].consts[i * kn.n_const..(i + 1) * kn.n_const].to_vec();
+    // two lines no distance apart: `|s| = 0` holds where `s = 0` does and nowhere else, and has a
+    // crease there, over which no box however small tells its slope; so it is read signed
+    if kn.name == "line_line3" && k[0] == 0.0 {
+        k[1] = 1.0;
     }
+    Instance { kn, par: sys.params_of(b, i).iter().map(|&p| p as usize).collect(), k, row }
 }
 
 impl<'a> Boxes<'a> {
