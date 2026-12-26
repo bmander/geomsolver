@@ -259,7 +259,7 @@ impl Mapped {
             let ends = [m.d1([0.,0.]).0];
             let bx = match &m.of {
                 Surface::Extrusion(_,c) => super::geom::curve_domain(c).map(|t| hull(of(t,16).map(|t| m.map.point(c.point(t))))),
-                s => crate::query::domain(s).map(|[u,v]| hull(of(u,8).flat_map(|u| of(v,8).map(move |v| [u,v])).map(|uv| m.d1(uv).0))),
+                s => super::geom::domain(s).map(|[u,v]| hull(of(u,8).flat_map(|u| of(v,8).map(move |v| [u,v])).map(|uv| m.d1(uv).0))),
             }.unwrap_or_else(|| hull(ends));
             m.size = distance(bx.0,bx.1);
         }
@@ -315,7 +315,7 @@ impl Mapped {
     }
     /// The parameters its patch runs over, its periods and a ruling's length unbounded.
     fn reach(&self) -> [[f64;2];2] {
-        let whole = crate::query::domain(&self.of).unwrap_or([[f64::NEG_INFINITY,f64::INFINITY];2]);
+        let whole = super::geom::domain(&self.of).unwrap_or([[f64::NEG_INFINITY,f64::INFINITY];2]);
         let periods = self.of.periods();
         std::array::from_fn(|k| if periods[k].is_some() { [f64::NEG_INFINITY,f64::INFINITY] } else { whole[k] })
     }
@@ -329,11 +329,12 @@ impl Mapped {
     }
     /// The nearest of the whole patch, `found` a foot in hand.
     fn searched(&self,p: V,found: (Uv,f64)) -> Uv {
+        let found = (self.wrapped(found.0),found.1);
         let pieces = |whole: [[f64;2];2]| -> Vec<[[f64;2];2]> {
             let [us,vs] = [0,1].map(|k| cut(whole[k],self.of.breaks(k,whole[k])));
             us.iter().flat_map(|&u| vs.iter().map(move |&v| [u,v])).collect()
         };
-        let foot = match crate::query::domain(&self.of) {
+        let foot = match super::geom::domain(&self.of) {
             Some(whole) => nearest(self,p,found,self.tiles.get(|| Tiles::of(self,pieces(whole),self.size)),self.size),
             // a meridian with no end is a line, whose points within the foot's reach alone are asked
             None => {
@@ -342,7 +343,7 @@ impl Mapped {
                 nearest(self,p,found,&Tiles::of(self,pieces([[0.,TAU],[v-run,v+run]]),self.size.max(found.1)),self.size)
             }
         };
-        self.wrapped(foot.0)
+        self.wrapped(foot.at)
     }
     /// **The foot on a torus's or a revolution's image that is one of revolution still** — the map
     /// stretching along its axis, and alike every way across it: its meridian's in the half-plane
@@ -354,7 +355,7 @@ impl Mapped {
             let [x,y,z] = [f.x,f.y,f.z].map(|w| self.map.vector(w));
             let (l,h) = (norm(x),norm(z));
             let off = (norm(y)-l).abs().max(dot(x,y).abs()/l).max(dot(x,z).abs()/h).max(dot(y,z).abs()/h);
-            let whole = crate::query::domain(&self.of)?[1];
+            let whole = super::geom::domain(&self.of)?[1];
             if off > 1e-14*l { return None }
             let pieces = || cut(whole,self.of.breaks(1,whole)).into_iter().map(|v| [v]).collect();
             Some((Frame {o:self.map.point(f.o),x:scale(x,1./l),y:scale(y,1./l),z:scale(z,1./h)},
@@ -362,12 +363,12 @@ impl Mapped {
         }).as_ref()?;
         let l = g.local(p);
         let (turn,q) = (l[1].datan2(l[0]),g.at([l[0].dhypot(l[1]),0.,l[2]]));
-        let within = if self.of.periods()[1].is_some() { [f64::NEG_INFINITY,f64::INFINITY] } else { crate::query::domain(&self.of)?[1] };
+        let within = if self.of.periods()[1].is_some() { [f64::NEG_INFINITY,f64::INFINITY] } else { super::geom::domain(&self.of)?[1] };
         let v = self.of.inverse(self.back.point(q))[1];
         let [a,b] = [0,1].map(|k| {
             let s = Meridian {of:self,u:[0.,PI][k]};
             let foot = nearest(&s,q,newton(&s,q,[v],[within]),&tiles[k],self.size);
-            (foot.1,[turn+s.u,foot.0[0]])
+            (foot.d,[turn+s.u,foot.at[0]])
         });
         Some(self.wrapped(if b.0 < a.0 { b.1 } else { a.1 }))
     }
@@ -410,7 +411,7 @@ impl Mapped {
         let uv = self.inverse(p);
         let at = self.d1(uv);
         // (past the patch's edge its distance runs on along the normal there, as any patch's)
-        if let (true,Some(domain)) = (self.of.bounded(),crate::query::domain(&self.of)) {
+        if let (true,Some(domain)) = (self.of.bounded(),super::geom::domain(&self.of)) {
             let periods = self.of.periods();
             let past = |uv: Uv| (0..2).any(|k| periods[k].is_none() && (uv[k] <= domain[k][0] || uv[k] >= domain[k][1]));
             if past(uv) {
@@ -497,7 +498,7 @@ fn foot_on(map: &Affine,c: &Curve,p: V,t: f64,tiles: Option<&Tiles<1>>,size: f64
     let within = if c.period().is_some() { open } else { super::geom::curve_domain(c).unwrap_or(open) };
     let found = newton(&s,p,[t],[within]);
     // (a line's one foot is its nearest point)
-    tiles.map_or(found,|tiles| nearest(&s,p,found,tiles,size)).0[0]
+    tiles.map_or(found.0,|tiles| nearest(&s,p,found,tiles,size).at)[0]
 }
 
 /// A surface's image's meridian at the turn `u`.

@@ -67,6 +67,7 @@ surfaces, read back from STEP, meshed closed),
 **Gate:** `affine_feet::an_images_foot_is_its_nearest_point`,
 `affine_feet::a_strongly_stretched_images_foot_is_its_nearest_point`,
 `affine_feet::a_foot_is_found_where_a_whole_circle_is_as_near`,
+`affine_feet::a_foot_is_found_where_one_section_is_as_near`,
 `affine_feet::an_images_edge_is_read_at_its_nearest_point`,
 `ellipsoid::an_ellipsoids_foot_is_its_nearest_point`.
 
@@ -87,7 +88,10 @@ begin from and no more.
 * **Any other's, and a curve's, is searched whole** (`nearest`): a part of the patch is passed only
   where its enclosure proves it no nearer — by its box, its slope, its mean value, or its second
   partials (`enclose::surface_second`, `curve_second`) — and halved otherwise, to 1e-10 of the
-  image's size. A trace's enclosure is measured where it is not proved, and a tube about a spline has
+  image's size. The parts a search begins from are cut once and kept with the image, each with what
+  it encloses (`nearest::Tiles`); what is kept is the image's alone, never what a point asked, so a
+  foot is the same whatever was asked before it. Where a whole curve of the image is as near, to a
+  rounding, the search still ends, proved, in some quarter of a second. A trace's enclosure is measured where it is not proved, and a tube about a spline has
   none: the first is as good as its measure, the second is read at a grid's places, and the build's
   profile counts either (`a foot not proved the nearest`).
 
@@ -95,6 +99,33 @@ A foot is held to its patch, as the preimage's is; so a cut of a canal's image i
 patch alone, as a canal's is (`boolean`, its `unseen` search). `inverse_near` keeps the foot Newton's
 method finds from its hint where that stands on the surface or no other is nearer; `foot_from`
 answers from its hint alone.
+
+## A swept section's foot is the nearest there is, to a ten-billionth of its size
+
+**Gate:** `blend_feet::a_swept_sections_foot_is_its_nearest_point`,
+`swept_closed::a_balls_pipe_is_inverted_off_its_spine`.
+
+**A swept section's foot is the nearest there is** (`blend::Blend::inverse`, #699). Its searches settle
+on a foot (`Blend::foot`) — from the last one, the turns that face the point, or a grid — that is the
+nearest for a point of the patch and was not for a third of the points about one, by up to four fifths
+of the patch's size. That foot is where the whole patch's search begins (`nearest`, as an image's); a
+ball's pipe is read off its spine instead, exactly.
+
+* **The stretches a coil passes near a point in are told for its whole section at once**
+  (`Shape::near`): a box of a coil's patch is as long as the stretch it is carried, one of its section
+  as wide as the section, so the point is carried back along the screw and held to the section's own
+  boxes, kept with the patch, before any curve is read.
+* **A part whose two rates run nearly one way is judged across its valley** (`nearest::valley`): a
+  section a few degrees off the way its screw carries it was halved a thousand times a point, its
+  distance convex by less than its rates' enclosures told.
+* **A stretch that begins on a break is held to its side of it** (`Blend::stretches`): rounded outward
+  past a knot it encloses both sides' rates however short it is.
+
+**Two readings keep the foot the searches settle on.** The side of a patch is of the patch carried on
+past its edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`). And
+`inverse_near`, asked by the hundred thousand for points of an edge traced on the patch, takes it
+within a thousandth of the patch's size (`JUST_OFF`): an eighth of the least distance a point has been
+seen at with that foot not the nearest. The whole patch is searched for a point farther off.
 
 ## A clamped cubic with four poles is evaluated in its Bernstein basis
 

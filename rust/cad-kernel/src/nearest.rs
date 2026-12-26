@@ -149,28 +149,52 @@ pub(crate) fn gap(at: &I3,p: V) -> f64 {
     norm(d)
 }
 
-/// **A shape cut into parts to begin a search from**: the pieces it is smooth within, and each
-/// halved until its box in space is an eighth of the shape's size across, or there are `TILES`.
-/// Read once of a shape and kept with it, so a point beside it reads the few it stands near.
-pub(crate) struct Tiles<const P: usize> { pieces: Vec<[[f64;2];P]>,parts: Vec<(usize,[[f64;2];P],I3)> }
+/// **A shape cut into parts to begin a search from**: the pieces it is smooth within, each halved
+/// until a point as near a part as the part is across has one foot on it at most, the squared
+/// distance convex over it — or there are `TILES`. Read once of a shape and kept with it, with what
+/// each part encloses, so a point beside the shape is settled by what is kept.
+pub(crate) struct Tiles<const P: usize> { pieces: Vec<[[f64;2];P]>,parts: Vec<Part<P>> }
+
+/// A part of the piece `of`, and what the shape encloses over it.
+#[derive(Clone,Copy)]
+struct Part<const P: usize> { of: usize,over: [[f64;2];P],patch: Patch<P>,bent: Option<[[I3;P];P]> }
 
 /// The most parts a shape is cut into before any point is asked of it, beside one a piece.
-const TILES: usize = 256;
+const TILES: usize = 1024;
+
+/// How far a box runs in space, corner to corner.
+fn across(at: &I3) -> f64 { at.iter().map(|x| (x.hi()-x.lo()).powi(2)).sum::<f64>().sqrt() }
 
 impl<const P: usize> Tiles<P> {
+    /// The pieces alone, of a shape that finds its parts itself (`Shape::near`).
+    pub(crate) fn alone(pieces: Vec<[[f64;2];P]>) -> Tiles<P> { Tiles {pieces,parts:Vec::new()} }
     pub(crate) fn of(s: &dyn Shape<P>,pieces: Vec<[[f64;2];P]>,size: f64) -> Tiles<P> {
         let mut left: std::collections::VecDeque<(usize,[[f64;2];P])> = pieces.iter().copied().enumerate().collect();
         let mut parts = Vec::new();
-        while let Some((k,bx)) = left.pop_front() {
-            let patch = s.over(bx);
-            let across = patch.at.iter().map(|x| (x.hi()-x.lo()).powi(2)).sum::<f64>().sqrt();
-            match (across > size/8. && left.len()+parts.len() < TILES).then(|| halves(bx,&patch)).flatten() {
-                Some([a,b]) => { left.push_back((k,a)); left.push_back((k,b)) }
-                None => parts.push((k,bx,patch.at)),
+        while let Some((of,over)) = left.pop_front() {
+            let patch = s.over(over);
+            let wide = across(&patch.at);
+            let bent = if wide <= size/4. && mild(over,&patch) { s.bent(over) } else { None };
+            let one = bent.is_some_and(|b| {
+                let (r,half) = (Iv::new(-wide,wide),over.map(|x| 0.5*(x[1]-x[0])));
+                let turned = |i: usize,j: usize| (dot3(patch.d[i],patch.d[j])+dot3([r;3],b[i][j])).times(half[i]*half[j]);
+                least::<P>(&std::array::from_fn(|i| std::array::from_fn(|j| turned(i,j)))) > 0.
+            });
+            match (!one && left.len()+parts.len() < TILES).then(|| halves(over,&patch)).flatten() {
+                Some([a,b]) => { left.push_back((of,a)); left.push_back((of,b)) }
+                None => parts.push(Part {of,over,patch,bent}),
             }
         }
         Tiles {pieces,parts}
     }
+}
+
+/// Whether the shape's rates turn little over the part, so its second rates may settle it.
+fn mild<const P: usize>(bx: [[f64;2];P],patch: &Patch<P>) -> bool {
+    patch.bounded() && (0..P).all(|i| bx[i][0] == bx[i][1] || {
+        let (m,w) = patch.d[i].iter().fold((0f64,0f64),|(m,w),x| (m.max(x.mid().abs()),w.max(x.hi()-x.lo())));
+        w <= m
+    })
 }
 
 /// `bx` halved along the parameter its point runs farther by; none where it is halved to the last bit.
@@ -185,30 +209,47 @@ fn halves<const P: usize>(bx: [[f64;2];P],patch: &Patch<P>) -> Option<[[[f64;2];
     Some([a,b])
 }
 
+/// A foot: where, how far off, and whether every enclosure that passed a part over is proved and no
+/// part was left unread.
+#[derive(Clone,Copy,Debug)]
+pub(crate) struct Foot<const P: usize> { pub at: [f64;P],pub d: f64,proved: bool }
+
+impl<const P: usize> Foot<P> {
+    /// It, a foot not proved the nearest said in the build's profile (`Meter::report`).
+    fn noted(self) -> Foot<P> {
+        if !self.proved { crate::util::meter::analysis("a foot not proved the nearest",1) }
+        self
+    }
+}
+
 /// **The nearest point of `s` to `p`** over its `tiles`, `found` a place on it to begin from and
 /// `size` its size: no point of it is nearer by more than `SLACK` of it, as far as its
 /// enclosures are proved. A shape that encloses nothing (a tube about a spline) is
 /// read by its parts' middles alone, each piece in `BLIND` a way, and its foot counted in the
 /// build's profile as not proved.
-pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64),tiles: &Tiles<P>,size: f64) -> ([f64;P],f64) {
+pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64),tiles: &Tiles<P>,size: f64) -> Foot<P> {
     let (mut best,mut d) = found;
     let slack = SLACK*size+16.*f64::EPSILON*(norm(p)+size);
-    if d <= slack { return (best,d) }
+    // (a point that is no number has no foot: none is sought)
+    if !d.is_finite() { return Foot {at:best,d,proved:false}.noted() }
+    if d <= slack { return Foot {at:best,d,proved:true} }
     let mut proved = true;
     // the parts that may come nearer, the nearest last, so read first
     let own = s.near(p,d-slack);
-    let mut near: Vec<(f64,usize)> = if own.is_some() { &[][..] } else { &tiles.parts[..] }.iter().enumerate().map(|(i,t)| (gap(&t.2,p),i)).filter(|g| g.0 < d-slack).collect();
-    near.sort_by(|a,b| b.0.total_cmp(&a.0));
-    let mut left: Vec<(usize,[[f64;2];P])> = own.unwrap_or_else(|| near.iter().map(|&(_,i)| (tiles.parts[i].0,tiles.parts[i].1)).collect());
+    let mut left: Vec<(usize,[[f64;2];P],Option<&Part<P>>)> = own.map_or_else(|| {
+        let mut near: Vec<(f64,&Part<P>)> = tiles.parts.iter().map(|t| (gap(&t.patch.at,p),t)).filter(|g| g.0 < d-slack).collect();
+        near.sort_by(|a,b| b.0.total_cmp(&a.0));
+        near.into_iter().map(|(_,t)| (t.of,t.over,Some(t))).collect()
+    },|own| own.into_iter().map(|(k,bx)| (k,bx,None)).collect());
     let mut read = 0;
-    while let Some((k,mut bx)) = left.pop() {
+    while let Some((k,mut bx,kept)) = left.pop() {
         if d <= slack { break }
         read += 1;
         if read > MOST { proved = false; break }
         let whole = &tiles.pieces[k];
         let need = d-slack;
         if s.clear(bx,p) >= need { continue }
-        let patch = s.over(bx);
+        let patch = kept.map_or_else(|| s.over(bx),|t| t.patch);
         if gap(&patch.at,p) >= need { proved &= patch.proved; continue }
         let e = sub3(patch.at,c3(p));
         let g: [Iv;P] = std::array::from_fn(|i| dot3(e,patch.d[i]));
@@ -220,7 +261,7 @@ pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64)
             if bx[i][side] == edge { bx[i] = [edge;2]; cut = true } else { passed = true }
         }
         if passed { proved &= patch.proved; continue }
-        if cut { left.push((k,bx)); continue }
+        if cut { left.push((k,bx,None)); continue }
         let c: [f64;P] = bx.map(|x| 0.5*(x[0]+x[1]));
         let half: [f64;P] = bx.map(|x| 0.5*(x[1]-x[0]));
         let far = distance(s.at(c).0,p);
@@ -232,12 +273,8 @@ pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64)
         let slope: f64 = (0..P).map(|i| if half[i] > 0. { g[i].mag()*half[i] } else { 0. }).sum();
         if 0.5*far*far-slope >= want { proved &= patch.proved; continue }
         // its second rates, once its rates turn little over the part
-        let mild = patch.bounded() && (0..P).all(|i| half[i] == 0. || {
-            let r = patch.d[i];
-            let (m,w) = r.iter().fold((0f64,0f64),|(m,w),x| (m.max(x.mid().abs()),w.max(x.hi()-x.lo())));
-            w <= m
-        });
-        if mild { if let Some(bent) = s.bent(bx) {
+        let bent = kept.and_then(|t| t.bent).or_else(|| if mild(bx,&patch) { s.bent(bx) } else { None });
+        if let Some(bent) = bent {
             let h: [[Iv;P];P] = std::array::from_fn(|i| std::array::from_fn(|j| (dot3(patch.d[i],patch.d[j])+dot3(e,bent[i][j])).times(half[i]*half[j])));
             // (the most the second rates take off, a parameter's most run from `y` given)
             let l = least(&h).min(0.);
@@ -248,7 +285,9 @@ pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64)
             };
             // (no foot in the part nearer than its middle, by more than which it cannot fall short)
             if 0.5*far*far-taken(half) >= want {
-                let (y,near) = newton(s,p,c,bx);
+                // (from the foot in hand, where the part holds it)
+                let from = if (0..P).all(|i| best[i] >= bx[i][0] && best[i] <= bx[i][1]) { best } else { c };
+                let (y,near) = newton(s,p,from,bx);
                 if near < d { (best,d) = (y,near); if d <= slack { break } }
                 let want = 0.5*(d-slack)*(d-slack);
                 let (x,r) = s.at(y);
@@ -260,15 +299,13 @@ pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64)
                 }
                 if low >= want { proved &= patch.proved; continue }
             }
-        } }
+        }
         if !patch.bounded() && (0..P).all(|i| (bx[i][1]-bx[i][0])*BLIND <= whole[i][1]-whole[i][0]) { proved = false; continue }
         let Some([a,b]) = halves(bx,&patch) else { proved = false; continue };
-        left.push((k,a));
-        left.push((k,b));
+        left.push((k,a,None));
+        left.push((k,b,None));
     }
-    // (said in the build's profile, `Meter::report`)
-    if !proved { crate::util::meter::analysis("a foot not proved the nearest",1) }
-    (best,d)
+    Foot {at:best,d,proved}.noted()
 }
 
 /// `over` cut at each of `breaks` strictly inside it.

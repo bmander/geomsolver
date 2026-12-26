@@ -348,12 +348,12 @@ impl Blend {
         let d = crate::util::space::distance(self.d1(uv).0,p);
         // (a build past its budget searches no further, as `inverse_from`)
         if !d.is_finite() || crate::util::meter::stopped() { return uv }
+        // (a ball's pipe is read off its spine, exactly, and a point of the spine is as near a whole
+        // circle, which a search halves all along)
+        if self.pipe_uv(p).is_some() { return uv }
         let size = self.reach_kept();
-        let tiles = self.kept.tiles.get(|| {
-            let cuts = SurfaceDefinition::breaks(self,0,[0.,1.]);
-            Tiles::of(self,cut([0.,1.],cuts).into_iter().map(|u| [u,[0.,1.]]).collect(),size)
-        });
-        nearest(self,p,(uv,d),tiles,size).0
+        let tiles = self.kept.tiles.get(|| Tiles::alone(cut([0.,1.],SurfaceDefinition::breaks(self,0,[0.,1.])).into_iter().map(|u| [u,[0.,1.]]).collect()));
+        nearest(self,p,(uv,d),tiles,size).at
     }
     /// `reach`, read once.
     fn reach_kept(&self) -> f64 { *self.kept.reach.get(|| self.reach()) }

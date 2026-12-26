@@ -144,6 +144,23 @@ fn a_foot_is_found_where_a_whole_circle_is_as_near() {
     }
 }
 
+/// **A tie the image does not turn about ends too**: a ring stretched along its spine at a point,
+/// its section there a circle still, asked at that circle's centre and a rounding off it, every
+/// place of the circle as near: its radius, and the search ended.
+#[test]
+fn a_foot_is_found_where_one_section_is_as_near() {
+    let ring = torus([0.;3],[0.,0.,1.],3.,1.).unwrap();
+    let m = ring.mapped(&Affine::stretch(&Frame::new([0.;3],[0.,1.,0.],[1.,0.,0.]),[1.,1.,1.7]).unwrap());
+    let s = &m.faces()[0].surface;
+    let from = std::time::Instant::now();
+    for off in [0.,1e-15,1e-12,1e-9,1e-6] {
+        let p = [3.+off,0.,0.];
+        let d = distance(s.point(s.inverse(p)),p);
+        assert!((d-(1.-off)).abs() <= 1e-9,"{off:e} off the centre: {d}");
+    }
+    assert!(from.elapsed().as_secs_f64() < 5.,"the ties took {:?}",from.elapsed());
+}
+
 #[test]
 fn an_images_edge_is_read_at_its_nearest_point() {
     let mut read = 0;
@@ -157,6 +174,8 @@ fn an_images_edge_is_read_at_its_nearest_point() {
             for &p in &at {
                 let (d,want) = (distance(c.point(c.inverse(p)),p),scan.nearest(p));
                 assert!(d <= want+OFF*l,"{name} under the {map}: an edge read {d} from {p:?}, {want} elsewhere");
+                // (a place on the curve, not past an end of it)
+                assert!(d >= want-OFF*l,"{name} under the {map}: an edge read {d} from {p:?}, nearer than any point of it, {want}");
             }
             read += 1;
         }

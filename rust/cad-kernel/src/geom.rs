@@ -1213,6 +1213,25 @@ fn tube_foot(f: &Frame,c: &Curve,p: V) -> (Uv,f64,V) {
     ([u,wrap(up.datan2(across))],l,if l > 0. { scale(d,1./l) } else { n })
 }
 
+/// **The parameters a surface runs over**, where they are bounded: a ball's and a torus's angles, a
+/// surface of revolution's turn and its meridian's stretch, a blend's square, a B-spline's domain, a
+/// family's run and interval, an affine image's preimage's. `None` for an unbounded surface (a
+/// plane, a cylinder, a cone, an extrusion).
+pub fn domain(surface: &Surface) -> Option<[[f64;2];2]> {
+    use std::f64::consts::{FRAC_PI_2,TAU};
+    match surface {
+        Surface::Sphere(..) => Some([[0.,TAU],[-FRAC_PI_2,FRAC_PI_2]]),
+        Surface::Torus(..) => Some([[0.,TAU],[0.,TAU]]),
+        Surface::Revolution(_,c) => Some([[0.,TAU],curve_domain(c)?]),
+        Surface::Defined(_,d) => Some(d.domain()),
+        Surface::BSpline(_,n) => Some(n.domain()),
+        Surface::Affine(m) => domain(&m.of),
+        Surface::Offset(_,n,_) => Some(n.domain()),
+        Surface::Tube(_,c,_) => Some([curve_domain(c)?,[0.,TAU]]),
+        Surface::Plane(_) | Surface::Cylinder(..) | Surface::Cone(..) | Surface::Extrusion(..) => None,
+    }
+}
+
 impl Surface {
     /// **The pipe of radius `r` about the plane curve `c`** (`Surface::Tube`), `c` in the plane of
     /// `f`: about a circle in that plane running counter-clockwise about `f.z` (its own frame's `z`
