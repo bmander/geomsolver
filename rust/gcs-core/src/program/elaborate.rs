@@ -11,7 +11,7 @@ use super::resolve::{self, Resolver};
 use super::solids::{solid_claims, solids};
 use super::{
     defined_twice, envelopes, generated, motions, planes, rings, shadowing, surfaces,
-    variational, views, words,
+    variational, views, words, stations,
 };
 use super::{Again, Code, Diag, Elaborated, Made, SourceMap};
 use crate::expr;
@@ -40,6 +40,8 @@ pub(super) struct Elab<'p> {
     pub(super) came_to: super::set_uses::CameTo,
     pub(super) gauges: Gauges,
     pub(super) probes: Probes,
+    /// The points bound along drawn curves (#74), by the point.
+    pub(super) ranging: super::ranging::Ranging,
     /// Each `claim { … }` block (#460), by its id and the path of the copy it was written in,
     /// to the index its relations carry (`Constraint::witness`): one claim per block per copy.
     pub(super) witnesses: BTreeMap<(StmtId, Vec<crate::ir::PathStep>), u32>,
@@ -118,6 +120,7 @@ pub(super) fn elaborate_in(
         came_to: Default::default(),
         gauges: Gauges::default(),
         probes: Probes::default(),
+        ranging: Default::default(),
         witnesses: BTreeMap::new(),
         placing,
         sought: BTreeSet::new(),
@@ -181,7 +184,7 @@ pub(super) fn elaborate_in(
     let extruded = prism_sides(&mut cx, &flat);
     let (generated, held_in_space) = held_envelopes(&mut cx, &flat, &planar, &extruded);
     let (after_solids, on_followed) = constraints(&mut cx, &flat, &drawn, &kept_off);
-    stations_beside(&mut cx, &expansion.stations_beside);
+    stations::beside(&mut cx, &expansion.stations_beside);
     // a plane whose axes the relations just stated hold through one point stands there (#850)
     entities::stood_on_points(&mut cx.sk);
     walked(&mut cx, &flat.body, &deferred, &held);
@@ -202,6 +205,7 @@ pub(super) fn elaborate_in(
     let Elab { sk, map, doc, sought, .. } = &mut cx;
     entities::sheet_seeds(sk, &held, sought, |c| map.site_of_constraint(c)
         .and_then(|s| doc.stmt(s.stmt)).is_some_and(crate::syntax::Stmt::reads_at));
+    stations::links_begun(&mut cx, &expansion.links_wanted, carried)?;
     let made = solids_and_surfaces(&mut cx, &flat, named, faces_settled, pose, &generated,
                                    &held_in_space);
     // the solids built to name their faces are the next pass's to start from (#994): handed over
@@ -213,6 +217,7 @@ pub(super) fn elaborate_in(
     made?;
     expressions(&mut cx, &flat, &on_followed);
     regions_read(&mut cx, &flat, &after_solids);
+    stations::begun(&mut cx, &expansion.stations_beside);
     // what nothing seeded, once every seed is in: the seeds say no side of it (#904 A13)
     cx.map.unseeded = entities::unseeded(&cx.sk, &deferred);
     Ok(finish(cx, &flat))
@@ -635,6 +640,7 @@ fn memberships(
             .collect(),
         ..Default::default()
     };
+    cx.ranging = super::ranging::bound(&cx.res, &expansion.ranging);
     // the points `some` binds ([0.212]), each with its quantifier and the set's point it reads
     let mut groups: BTreeMap<&str, usize> = BTreeMap::new();
     for (key, (group, owner)) in &expansion.binders {
@@ -840,34 +846,6 @@ fn constraints(
         state(cx, r, st, &mut arrays);
     }
     (later, on_followed)
-}
-
-/// The stations of face families drawn beside them for a use of a side (#243): one whose frame
-/// cannot turn stands by its rows, and one that states how it turns is refused at the use — what
-/// it is at a station is integrated from the family's home, which the drawing's one solve does not.
-fn stations_beside(cx: &mut Elab<'_>, stations: &[crate::flatten::StationBeside]) {
-    for s in stations {
-        let own = format!("{}.", s.station);
-        let (made, beside): (Vec<_>, Vec<_>) =
-            cx.res.of.iter().partition(|(name, _)| name.starts_with(&own));
-        let ents = |of: Vec<(&String, &EntRef)>| of.into_iter().map(|(_, &e)| e).collect();
-        let (made, beside): (BTreeSet<EntRef>, BTreeSet<EntRef>) = (ents(made), ents(beside));
-        let overs: BTreeSet<String> = cx.sk.rates.iter()
-            .filter(|r| r.over.starts_with(&own)).map(|r| r.over.clone()).collect();
-        for over in overs {
-            let rests = match s.home {
-                true => crate::solid::rated::rests_beside(&cx.sk, &over, &made, &beside),
-                false => crate::solid::rated::rest_beside(&mut cx.sk, &over, &made, &beside),
-            };
-            if let Err(rate) = rests {
-                cx.diags.push(Diag::new(Code::E040, s.span, None, crate::flatten::not_beside(
-                    &s.face, &format!("`{}`: its frame turns along its path, and how far it \
-                                       has turned is integrated from where the family stands",
-                                      rate.replace(&own, "")))));
-                break;
-            }
-        }
-    }
 }
 
 /// The points followed along a parameter (`trace(m over t)`) a relation names among its operands, and
@@ -1343,6 +1321,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         }
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
+    super::ranging::settle(&mut cx);
     super::set_uses::settle(&mut cx);
     super::set_uses::start_contacts(&mut cx);
 
