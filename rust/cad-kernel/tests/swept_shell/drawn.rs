@@ -496,11 +496,12 @@ pub fn judged(c: &Case, loud: bool) -> (String, String) {
         cad_kernel::Solid::swept(&cad_kernel::Solid::leaf(brep), &way, [0., 1.], 1e-6)
             .map_err(|e| format!("{e:?}"))
             .and_then(|s| s.built().map_err(|e| format!("{e:?}")))
+            .map(|b| (b, 0))
     } else {
-        swept::shell::sweep(&brep, &way, 0.).map_err(|e| e.to_string())
+        swept::shell::sweep_counted(&brep, &way, 0.).map_err(|e| e.to_string())
     };
     let took = start.elapsed().as_secs_f64();
-    let b = match made {
+    let (b, again) = match made {
         Ok(b) => b,
         Err(e) => return ("refused".into(), format!("{took:.1} s: {e}")),
     };
@@ -510,7 +511,10 @@ pub fn judged(c: &Case, loud: bool) -> (String, String) {
             Err(e) => println!("no STEP: {e}"),
         }
     }
-    let said = format!("{took:.1} s, {} faces", b.faces().len());
+    let mut said = format!("{took:.1} s, {} faces", b.faces().len());
+    if again > 0 {
+        said += &format!(", divided {again} ways before");
+    }
     if let Err(e) = b.check(1e-3 * s / 10.) {
         return ("check".into(), format!("{said}: {e}"));
     }

@@ -113,6 +113,7 @@ impl Envelope<'_> {
             net.graft(paths, corners, [path], []);
         }
         let net = timed("skipped_corners", || self.skipped_corners(paths, net, reach));
+        let net = timed("stopped_cuts", || self.stopped_cuts(paths, net, reach));
         let net = timed("bridge_creases", || self.bridge_creases(paths, net, reach));
         let net = timed("bridge_pinches", || self.bridge_pinches(paths, net, reach));
         let net = timed("corner_paths", || self.corner_paths(paths, net, reach));
@@ -199,7 +200,11 @@ impl Envelope<'_> {
                 }
                 let (path, corner, end) = self
                     .face_return(a, b, reach)
-                    .or_else(|| self.face_return(a, self.carried(&paths[v.arc], v, a.point), reach))?;
+                    .or_else(|| self.face_return(a, self.carried(&paths[v.arc], v, a.point), reach))
+                    .or_else(|| {
+                        let [a, b] = self.drawn_together(a, b)?;
+                        self.face_return(a, b, reach)
+                    })?;
                 for (t, s) in [(u, a), (v, b)] {
                     let d = sub(corner.point, s.point);
                     let sign = if t.last { 1. } else { -1. };
@@ -250,6 +255,52 @@ impl Envelope<'_> {
             s.sides.swap(0, 1);
         }
         s
+    }
+
+    /// Where a crossing `b` of two faces comes to their smooth join, near the
+    /// pinch it ends at. Its two visits go to the pinch as a square root
+    /// does, and what stands between them goes there straight, so both are
+    /// drawn to that until the one is on the join. Gives the ends of the cut
+    /// `a` along the join and of the crossing there.
+    fn drawn_together(&self, mut a: Seam, mut b: Seam) -> Option<[Seam; 2]> {
+        let (Generator::Face(j), Generator::Face(i)) = (a.sides[0].generator, a.sides[1].generator) else {
+            return None;
+        };
+        let [on, off] = [j, i].map(|f| &self.tool.faces()[f].surface);
+        let [far, near] = b.sides;
+        // Both visits on the face the pinch is on.
+        let body = off.point([far.args[0], far.args[1]]);
+        let uv = solve::foot_beside(on, body, near.args);
+        if norm(sub(on.point(uv), body)) > self.source_threshold() {
+            return None;
+        }
+        let half = [uv[0] - near.args[0], uv[1] - near.args[1], lag(far.args[2], near.args[2])].map(|d| 0.5 * d);
+        let at = |k: f64| -> V { std::array::from_fn(|c| near.args[c] + (1. + k) * half[c]) };
+        let holds = |k: f64| self.domains[j].contains(self.tool, j, [at(k)[0], at(k)[1]]);
+        if !holds(0.) || holds(1.) {
+            return None;
+        }
+        let (mut l, mut r) = (0., 1.);
+        for _ in 0..50 {
+            let m = 0.5 * (l + r);
+            if holds(m) { l = m } else { r = m }
+        }
+        let [x, y] = [at(l), at(-l)].map(|x| [x[0], x[1], self.held(x[2])]);
+        let body = on.point([x[0], x[1]]);
+        let uv = solve::foot_beside(off, body, far.args);
+        a.sides[0].args = x;
+        a.sides[1].args = [uv[0], uv[1], x[2]];
+        a.point = self.pose(x[2])?.point(body);
+        for h in &mut a.sides {
+            h.point = a.point;
+        }
+        b.sides[0].args = a.sides[1].args;
+        b.sides[1].args = y;
+        b.point = a.point;
+        for h in &mut b.sides {
+            h.point = b.point;
+        }
+        Some([a, b])
     }
 
     fn face_return(&self, a: Seam, b: Seam, reach: f64) -> Option<(Vec<Seam>, Junction, Junction)> {

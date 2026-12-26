@@ -313,12 +313,12 @@ fn faces(edit: &Editor, part: &Part, surface: &Surface, middle: [f64; 2], from: 
 }
 
 /// One face divided, or none where it cannot be.
-fn divided(edit: &mut Editor, i: usize) -> Option<Vec<Face>> {
+fn divided(edit: &mut Editor, i: usize, turn: usize) -> Option<Vec<Face>> {
     let b = edit.as_brep().clone();
     let from = b.faces()[i].clone();
     let (round, pole) = wraps(&b, &from);
     let rings = outline(&b, &from)?;
-    let phases = (0..12).map(|k| 0.13 * k as f64);
+    let phases = (0..12).map(|k| 0.13 * k as f64 + 0.047 * turn as f64);
     let (cuts, size): (Box<dyn Fn(f64) -> Vec<Cut>>, f64) = match &from.surface {
         Surface::Sphere(f, r) if pole || round[0] => {
             let (f, r) = (*f, *r);
@@ -393,7 +393,8 @@ fn divided(edit: &mut Editor, i: usize) -> Option<Vec<Face>> {
 
 /// `b` with every ball's and ring's face that wraps round, or holds a pole,
 /// cut into patches that do neither. One that cannot be cut is left whole.
-pub fn divide(b: Brep) -> Result<Brep, KernelError> {
+/// Every `turn` puts the cuts elsewhere.
+pub fn divide(b: Brep, turn: usize) -> Result<Brep, KernelError> {
     let closed = |i: usize| {
         let f = &b.faces()[i];
         let (round, pole) = wraps(&b, f);
@@ -407,7 +408,7 @@ pub fn divide(b: Brep) -> Result<Brep, KernelError> {
     let mut edit = b.edit();
     for i in which {
         let before = edit.clone();
-        match divided(&mut edit, i) {
+        match divided(&mut edit, i, turn) {
             Some(parts) if !parts.is_empty() => {
                 let mut parts = parts.into_iter();
                 edit.set_face(FaceId::new(i), parts.next().unwrap());
