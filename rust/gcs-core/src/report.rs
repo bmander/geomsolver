@@ -841,8 +841,8 @@ pub fn values_json<'v>(
 /// **A claim over measurements, judged after the solve** (#940): `claim length(post) <= 96" —
 /// holds: length(post) = 90 in`, what it says, whether it holds where the drawing solved to, and
 /// each measurement and value it reads; or why it has no answer there.  One judged over a sweep
-/// (#74) says at which sample, of how many: `claim over t: distance(toe, ground) <= 2mm —
-/// refuted at t = 90 deg, sampling 37 poses: …`.
+/// (#74) says where, and at how many places: `claim over t: distance(toe, ground) <= 2mm —
+/// refuted at t = 90 deg, read at 166 places and refined: …`.
 pub fn measured_claim_text(units: crate::units::Units, c: &crate::program::MeasuredJudged)
     -> String
 {
@@ -851,8 +851,8 @@ pub fn measured_claim_text(units: crate::units::Units, c: &crate::program::Measu
         let at = value_text(units, &s.over, &s.at);
         let worst = if matches!(c.holds, Ok(true)) { ", its least room" } else { "" };
         (format!("over {}: ", s.over),
-         (format!(" at {at}, sampling {} poses", s.samples),
-          format!(", sampling {} poses{worst} at {at}", s.samples)))
+         (format!(" at {at}, read at {} places and refined", s.samples),
+          format!(", read at {} places and refined{worst} at {at}", s.samples)))
     });
     match &c.holds {
         Ok(true) => format!("claim {over}{} — holds{}: {}", c.text, at.1, reads.join(", ")),

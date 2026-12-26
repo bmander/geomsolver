@@ -4,6 +4,15 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.367] A swept claim over a measurement finds its worst place, and a window passes the start of a
+turn** (#74). `claim over t { distance(toe, ground) <= 2mm }` was read at 37 places and said the worst
+of those; a hump between two of them was missed, and the claim said to hold. It is now read at those
+and wherever the drawing was followed to, and then closed in on about each low point: `refuted at t =
+90 deg, read at 206 places and refined`. That is still a reading and no proof. A claim about solids is
+judged at 37 poses as before. And where the parameter runs one whole turn a claim's window may pass
+its start, `claim over t in (290deg, 410deg)` or `(-70deg, 50deg)`, which was E103; a drawing that
+does not come round (a wheel geared two to one) has no answer past the end, and says so.
+
 **[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
 of a set is a cone, or a distance from one (`q not in { r | r distance(<= 2mm) { s | s not in cone } }`).
 No verdict changes (#61).

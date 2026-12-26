@@ -78,7 +78,7 @@ pub use surplus::{surplus, Beside};
 pub use crate::solid::on_face::FaceVerdict;
 pub use certified_solids::proved_length_text;
 pub use solid_claims::{
-    at_samples, current_pose, describe_solid_claim, judge_solids, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
+    current_pose, describe_solid_claim, judge_solids, Along, ClaimJudge, ClaimProgress, SolidOutcome, SolidPose,
     SolidVerdict, SWEEP_STEPS,
 };
 
