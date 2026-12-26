@@ -452,7 +452,8 @@ impl System {
         self.searched = 0;
         // a `least` is met last, from where the other rows leave the drawing: its own are none
         // until then (#74)
-        let least = opts.document() && !crate::least::stated(sk).is_empty();
+        let least = opts.document() && !crate::least::stated(sk).is_empty()
+            && !crate::least::kept(sk);
         if least && !sk.leasts.is_empty() {
             sk.leasts.clear();
             *self = System::new(sk);

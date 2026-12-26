@@ -585,6 +585,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
     let (coarsest, finest) = (span * COARSEST, span * FINEST);
     let mut sys = settle(&mut sk, held, over.from, &[], still)
         .map_err(|e| format!("the drawing at {}: {e}", at_text(over, over.from, sk.units)))?;
+    crate::least::keep(&mut sk);
     let jac = Jacobian::read(&mut sys, &sk);
     if let Some(n) = jac.short(&mut sys, &sk) {
         return Err(not_held(over, n, sk.units));
@@ -761,7 +762,13 @@ pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still
     }
     let aside = still.aside(sk);
     let mut sys = System::new(sk);
-    let solved = sys.solve(sk, crate::solve::SolveOpts::default()).success;
+    let was = crate::least::kept(sk);
+    let mut solved = sys.solve(sk, crate::solve::SolveOpts::default()).success;
+    if was && !(solved && crate::least::kept(sk)) {
+        sk.leasts.clear();
+        sys = System::new(sk);
+        solved = sys.solve(sk, crate::solve::SolveOpts::default()).success;
+    }
     aside.give_back(sk);
     if !solved {
         return Err("does not solve".into());

@@ -515,3 +515,244 @@ fn agrees_with_an_independent_search() {
     }
     assert!(met >= 20, "{met} drawn");
 }
+
+/* -- a bound along a curve (#74) ----------------------------------------------------------------- */
+
+/// The line nearest an arc throughout: half its sagitta from it at both ends and at the crown.
+#[test]
+fn the_line_nearest_an_arc() {
+    let (sk, d) = solved(&doc("", "
+        o := fix((0, 0)) point
+        a := fix((-30, 40)) point
+        b := fix((30, 40)) point
+        k := arc(center: o, start: b, end: a)
+        c := point hint((-30, 30))
+        e := point hint((30, 52))
+        fix(x == -30) c
+        fix(x == 30) e
+        g := line(c, e)
+        every q in k: q distance(<= L) g"));
+    assert!((of(&sk, "L") - 5.0).abs() < 1e-6, "{}", of(&sk, "L"));
+    assert_eq!((d.dof, &d.leasts[0].verdict), (0, &Verdict::Least));
+    assert_eq!(d.leasts[0].held_by.len(), 1);
+}
+
+/// A round on an arm, from a fixed place: its farthest point is nearest, or its nearest, where the
+/// arm points at the place.
+#[test]
+fn a_round_on_an_arm() {
+    for (word, least) in [("every", 15.0), ("some", 5.0)] {
+        let (sk, d) = solved(&doc("", &format!("
+            o := fix((0, 0)) point
+            c := point hint((60, 20))
+            arm := line(o, c)
+            length(60) arm
+            k := circle(center: c)
+            radius(5) k
+            p := fix((30, 40)) point
+            {word} q in k: p distance(<= L) q")));
+        assert!((of(&sk, "L") - least).abs() < 1e-6, "{word}: {}", of(&sk, "L"));
+        assert_eq!((d.dof, &d.leasts[0].verdict), (0, &Verdict::Least), "{word}");
+    }
+}
+
+/// A line that can lie on the other is no distance from it: the least is nothing, and said so.
+#[test]
+fn a_band_that_closes_is_exactly_nothing() {
+    let (v, said) = refused(&doc("", "
+        a := fix((-30, 40)) point
+        b := fix((30, 45)) point
+        k := line(a, b)
+        c := point hint((-30, 30))
+        e := point hint((30, 52))
+        fix(x == -30) c
+        fix(x == 30) e
+        g := line(c, e)
+        every q in k: q distance(<= L) g"));
+    assert_eq!(v, Verdict::Nothing);
+    assert!(said.contains("exactly nothing"), "{said}");
+}
+
+/// A Jansen leg read here, from its rods alone: the toe with the crank at `t`, by where circles
+/// meet.  `rods` are `a, l, b, c, d, e, f, g, h, i, j, k`.
+fn toe(rods: &[f64; 12], t: f64) -> Option<(f64, f64)> {
+    let [a, l, b, c, d, e, f, g, h, i, j, k] = *rods;
+    type P = (f64, f64);
+    // where the circles about `p` and `q` meet, on the left of `p → q` or the right of it
+    let meet = |p: P, r: f64, q: P, s: f64, left: f64| -> Option<P> {
+        let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+        let w = dx.hypot(dy);
+        let x = (r * r - s * s + w * w) / (2.0 * w);
+        let y = r * r - x * x;
+        (y >= 0.0).then(|| {
+            let y = left * y.sqrt();
+            (p.0 + (x * dx - y * dy) / w, p.1 + (x * dy + y * dx) / w)
+        })
+    };
+    let pivot = (-a, -l);
+    let t = t.to_radians() + l.atan2(a);
+    let pin = (15.0 * t.cos(), 15.0 * t.sin());
+    let top = meet(pivot, b, pin, j, 1.0)?;
+    let knee = meet(pivot, c, pin, k, -1.0)?;
+    let back = meet(pivot, d, top, e, 1.0)?;
+    let heel = meet(back, f, knee, g, -1.0)?;
+    meet(knee, i, heel, h, 1.0)
+}
+
+/// What the leg's path comes to over the stance, `-70deg` to `50deg`, and over a whole turn: the
+/// band, the stride, the step, and how far below the stance it dips.
+fn stride(rods: &[f64; 12]) -> Option<[f64; 4]> {
+    let at = |from: f64, to: f64, n: usize| -> Option<Vec<(f64, f64)>> {
+        (0..=n).map(|k| toe(rods, from + (to - from) * k as f64 / n as f64)).collect()
+    };
+    let span = |p: &[(f64, f64)]| p.iter().fold((f64::MAX, f64::MIN), |(l, h), p| (l.min(p.1), h.max(p.1)));
+    let (stance, turn) = (at(-70.0, 50.0, 1200)?, at(0.0, 360.0, 3600)?);
+    let ((lo, hi), (low, high)) = (span(&stance), span(&turn));
+    Some([hi - lo.min(low), stance[1200].0 - stance[0].0, high - low, lo - low])
+}
+
+const JANSEN: [f64; 12] =
+    [38.0, 7.8, 41.5, 39.3, 40.1, 55.8, 39.4, 36.7, 65.7, 49.0, 50.0, 61.9];
+
+/// The leg `level_stride.sv` draws, `rods` its twelve proportions as they are written.
+fn leg() -> String {
+    let src = include_str!("../../examples/generation/level_stride.sv");
+    let a = src.find("component Leg").unwrap();
+    let b = src.find("in std.front {").unwrap();
+    src[a..b].to_string()
+}
+
+/// **The flattest stance three rods give** (#74): the band is the least there is, five places of the
+/// path on its edges in turn, and a drawing followed round the stance keeps it.
+#[test]
+fn the_flattest_stance_of_three_rods() {
+    let src = include_str!("../../examples/generation/level_stride.sv");
+    let src = src.replace("band := 0.25mm ", "param L: Length hint(0.25)\nleast L ")
+        .replace("every q in path: ground distance(in: (0mm, band), along: std.z) q",
+                 "every q in path: ground distance(>= 0mm, along: std.z) q\n\
+                  every q in path: ground distance(<= L, along: std.z) q");
+    let (sk, d) = solved(&src);
+    assert_eq!((d.dof, &d.leasts[0].verdict), (0, &Verdict::Least));
+    assert_eq!(d.leasts[0].held_by.len(), 2);
+    let mut rods = JANSEN;
+    for (i, n) in [(7, "leg.g"), (8, "leg.h"), (9, "leg.i")] {
+        rods[i] = of(&sk, n);
+    }
+    let ys: Vec<f64> = (0..=1200).map(|k| toe(&rods, -70.0 + 0.1 * f64::from(k)).unwrap().1).collect();
+    let (lo, hi) = ys.iter().fold((f64::MAX, f64::MIN), |(l, h), y| (l.min(*y), h.max(*y)));
+    assert!((hi - lo - of(&sk, "L")).abs() < 1e-5 && (hi - lo - 0.20621).abs() < 1e-5, "{}", hi - lo);
+    // Chebyshev's: on one edge and the other in turn, once more than the numbers it is least over
+    let mut turns = Vec::new();
+    for y in &ys {
+        let edge = if hi - y < 1e-5 { 1 } else if y - lo < 1e-5 { -1 } else { continue };
+        if turns.last() != Some(&edge) {
+            turns.push(edge);
+        }
+    }
+    assert_eq!(turns.len(), 5, "{turns:?}");
+    let f = gcs_core::follow::follow(&sk, "t").expect("followed");
+    assert!(f.singular.is_none());
+    let l = sk.free_vars["L"] as usize;
+    assert!(f.stations.iter().all(|s| (s.x[l] - of(&sk, "L")).abs() < 1e-9));
+}
+
+/// The least of `f` a simplex comes to from `at` (Nelder and Mead), begun again where it stops.
+fn simplex(f: impl Fn(&[f64; 12]) -> f64, mut at: [f64; 12]) -> f64 {
+    let mut found = f(&at);
+    for _ in 0..12 {
+        let mut s: Vec<([f64; 12], f64)> = (0..=12).map(|k| {
+            let mut x = at;
+            if k > 0 {
+                x[k - 1] += 0.5;
+            }
+            (x, f(&x))
+        }).collect();
+        for _ in 0..1500 {
+            s.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mid: [f64; 12] =
+                std::array::from_fn(|i| s[..12].iter().map(|x| x.0[i]).sum::<f64>() / 12.0);
+            let worst = s[12];
+            let try_at = |t: f64| {
+                let x: [f64; 12] = std::array::from_fn(|i| mid[i] + t * (worst.0[i] - mid[i]));
+                (x, f(&x))
+            };
+            let over = try_at(-1.0);
+            let next = if over.1 < s[0].1 {
+                let far = try_at(-2.0);
+                if far.1 < over.1 { far } else { over }
+            } else if over.1 < s[11].1 {
+                over
+            } else {
+                try_at(if over.1 < worst.1 { -0.5 } else { 0.5 })
+            };
+            if next.1 < worst.1 {
+                s[12] = next;
+            } else {
+                let best = s[0].0;
+                for x in &mut s[1..] {
+                    x.0 = std::array::from_fn(|i| 0.5 * (x.0[i] + best[i]));
+                    x.1 = f(&x.0);
+                }
+            }
+        }
+        s.sort_by(|a, b| a.1.total_cmp(&b.1));
+        (at, found) = s[0];
+    }
+    found
+}
+
+/// **#74's own test.**  All twelve proportions free and only what is wanted of the walk stated: the
+/// stride Jansen's leg makes over the stance, a step of 22, and never below the ground.  The band is
+/// read here off the rods alone, and is no wider than a crude optimiser that shares nothing with the
+/// solver comes to on the same leg.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, about 40 s: twelve rods and a search beside")]
+fn a_leg_from_what_is_wanted_of_its_walk() {
+    let mut leg = leg();
+    for r in ["j", "k", "b", "d", "e", "c", "f"] {
+        let a = leg.find(&format!("\n  {r} := ")).unwrap();
+        let b = a + 1 + leg[a + 1..].find('\n').unwrap();
+        leg.replace_range(a..b, "");
+    }
+    let leg = leg.replace("h: Length, i: Length, g: Length", "j: Length, k: Length, b: Length, \
+        d: Length, e: Length, c: Length, f: Length, g: Length, h: Length, i: Length");
+    let (sk, d) = solved(&format!("unit mm\nuse std\nparam L: Length hint(0.5)\nleast L\n\
+        use std.place (offset)\nparam a: Length hint(38)\nparam l: Length hint(7.8)\n{leg}
+        in std.front {{
+          axle := point
+          pivot := point hint((-38, -7.8))
+          fix((0, 0)) axle
+          axle offset(dx: a, dy: l) pivot
+          leg := Leg(axle, pivot, theta: -70deg, j: hint(50), k: hint(61.9), b: hint(41.5),
+                     d: hint(40.1), e: hint(55.8), c: hint(39.3), f: hint(39.4), g: hint(36.7),
+                     h: hint(65.7), i: hint(49))
+        }}
+        stance := trace(leg.toe over theta in (-70deg, 50deg))
+        path := trace(leg.toe over theta in (0deg, 360deg))
+        in std.front {{
+          ground := point hint(y: -92)
+          fix(x == 0) ground
+          first := point hint((-63.7, -91.5))
+          last := point hint((-17.5, -91.5))
+          first coincident(t == -70deg) stance
+          last coincident(t == 50deg) stance
+          first distance(46.18mm, along: std.x) last
+        }}
+        every q in stance: ground distance(<= L, along: std.z) q
+        every q in path: ground distance(>= 0mm, along: std.z) q
+        some q in path: ground distance(>= 22mm, along: std.z) q\n"));
+    assert!(d.leasts[0].verdict.met());
+    let mut rods = [of(&sk, "a"), of(&sk, "l"), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+    for (i, n) in ["b", "c", "d", "e", "f", "g", "h", "i", "j", "k"].iter().enumerate() {
+        rods[i + 2] = of(&sk, &format!("leg.{n}"));
+    }
+    let [band, length, step, _] = stride(&rods).expect("it turns whole");
+    assert!((band - of(&sk, "L")).abs() < 1e-3, "{band} read here, {} solved", of(&sk, "L"));
+    assert!((length - 46.18).abs() < 1e-3 && step > 22.0 - 1e-3, "{length}, {step}");
+    // what is asked, as a price
+    let priced = |x: &[f64; 12]| stride(x).map_or(1e6, |[band, length, step, _]| {
+        band + 10.0 * (length - 46.18).abs() + 10.0 * (22.0 - step).max(0.0)
+    });
+    let other = simplex(priced, JANSEN);
+    assert!(band <= other && band < 0.17, "{band} to the search's {other}");
+}

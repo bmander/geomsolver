@@ -309,6 +309,9 @@ pub fn least_text(
         Verdict::Degenerate => format!(
             "least {of}: {at}{on}, but a freedom moves it by less than can be told: it may not be \
              the least near where it is drawn"),
+        Verdict::Slow => format!(
+            "least {of}: {at}{on}, as low as is told: it still falls, by less in ten steps than a \
+             bound is held to, and the drawing keeps the freedom it falls by"),
         Verdict::Unmoved => format!("least {of}: {at}, which nothing moves"),
         Verdict::Falls(who) => {
             let who = who.map(|p| EntRef::point(p as usize))

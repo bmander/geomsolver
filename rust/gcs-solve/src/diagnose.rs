@@ -1199,6 +1199,8 @@ pub fn minimal_conflict_set(
         sk.set_x(x_start);
         let keep: BTreeSet<u32> = ids.iter().copied().collect();
         sk.keep_rows(|c| keep.contains(&c.id));
+        // a `least` is in no conflict: it takes what the rows leave, and what it came to stands
+        sk.constraints.retain(|c| c.kind != crate::constraints::CKind::Least);
         let mut sys = System::new(sk);
         sys.solve(sk, SolveOpts { method, max_iter, ..SolveOpts::default() });
         let z = sys.z0(sk);
