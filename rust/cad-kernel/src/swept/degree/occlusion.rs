@@ -175,7 +175,7 @@ impl Envelope<'_> {
                     .tips
                     .iter()
                     .all(|u| uses[u.end()] == 1 && net.is_open(*u))
-                && matches!(paths[id][0].kind, Boundary | Cap | Tangent)
+                && paths[id][0].kind != SeamKind::Smooth
             {
                 let cut = pair.pop().unwrap();
                 if let Some((last, path)) =
@@ -391,7 +391,8 @@ impl Envelope<'_> {
                 self.restrict_contact(i, e.args[0], e.args[2], j, None, p)
                     .ok()??
             }
-            _ => return None,
+            Crossing => self.untrimmed_crossing(sides, p, normalised(cross(sides[0].normal, sides[1].normal))?)?,
+            SeamKind::Smooth => return None,
         };
         if q.sides[0].generator != sides[0].generator {
             q.sides.swap(0, 1);

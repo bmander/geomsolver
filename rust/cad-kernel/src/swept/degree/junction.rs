@@ -303,6 +303,12 @@ impl Envelope<'_> {
     /// seam must match side 0 of the next, including the closing pair.
     /// Reject rank loss, incompatible source incidence or large gaps.
     pub fn junction(&self, fan: &[Seam], reach: f64) -> Option<Junction> {
+        self.junction_on(fan, reach, None)
+    }
+
+    /// `junction`, a returning intersection's fold taken on the side `one`
+    /// of the smooth join it ends on.
+    fn junction_on(&self, fan: &[Seam], reach: f64, one: Option<usize>) -> Option<Junction> {
         let count = fan.len();
         if !(2..=32).contains(&count) || !(reach > 0. && reach.is_finite()) {
             return None;
@@ -344,8 +350,8 @@ impl Envelope<'_> {
                 }
                 let lo = self.fold_factor(j, a.args)?.0;
                 let hi = self.fold_factor(j, b.args)?.0;
-                if lo * hi <= 0. && transition.replace(i).is_some() {
-                    return None;
+                if lo * hi <= 0. && one.is_none_or(|k| k == i) && transition.replace(i).is_some() {
+                    return self.pinched_on_join(fan, reach);
                 }
             }
         }
@@ -836,6 +842,36 @@ impl Envelope<'_> {
 }
 
 impl Envelope<'_> {
+    /// An intersection of two sheets of one smooth surface that ends on a
+    /// join of its patches. Both patches fold there, at one place, and so
+    /// near the pinch the intersection's two visits come to that no arc is
+    /// left between.
+    fn pinched_on_join(&self, fan: &[Seam], reach: f64) -> Option<Junction> {
+        let [a, b] = [0, 1].map(|k| self.junction_on(fan, reach, Some(k)));
+        let (a, b) = (a?, b?);
+        let near = self.shortest_pinch(false);
+        if norm(sub(a.point, b.point)) > near {
+            return None;
+        }
+        let s = fan.iter().find(|s| s.kind == SeamKind::Crossing)?;
+        let pinch = (0..2).find_map(|k| {
+            // Both visits read on one of the patches.
+            let Face(j) = s.sides[k].generator else { return None };
+            let mut s = *s;
+            let h = s.sides[1 - k];
+            let from = s.sides[k].args;
+            let surface = &self.tool.faces()[j].surface;
+            let q = self.pose(h.args[2])?.inverse().point(h.point);
+            let uv = surface.inverse_near(q, [from[0], from[1]]);
+            if norm(sub(surface.point(uv), q)) > self.source_threshold() {
+                return None;
+            }
+            s.sides[1 - k] = Hit { generator: Face(j), args: [uv[0], uv[1], h.args[2]], ..h };
+            self.pinch(s, reach)
+        })?;
+        (norm(sub(pinch.point, a.point)) <= near).then_some(a)
+    }
+
     /// For a self-contact of a moving face use the coalescing
     /// double-root equations below.
     /// The two inverse images of a self-intersection of X(u,t) can

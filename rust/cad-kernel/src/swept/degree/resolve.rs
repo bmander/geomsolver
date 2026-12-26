@@ -112,6 +112,7 @@ impl Envelope<'_> {
             });
             net.graft(paths, corners, [path], []);
         }
+        let net = timed("skipped_corners", || self.skipped_corners(paths, net, reach));
         let net = timed("bridge_creases", || self.bridge_creases(paths, net, reach));
         let net = timed("bridge_pinches", || self.bridge_pinches(paths, net, reach));
         let net = timed("corner_paths", || self.corner_paths(paths, net, reach));
@@ -196,7 +197,9 @@ impl Envelope<'_> {
                 {
                     return None;
                 }
-                let (path, corner, end) = self.face_return(a, b, reach)?;
+                let (path, corner, end) = self
+                    .face_return(a, b, reach)
+                    .or_else(|| self.face_return(a, self.carried(&paths[v.arc], v, a.point), reach))?;
                 for (t, s) in [(u, a), (v, b)] {
                     let d = sub(corner.point, s.point);
                     let sign = if t.last { 1. } else { -1. };
@@ -226,6 +229,29 @@ impl Envelope<'_> {
         net
     }
 
+    /// The end of a crossing carried on as it goes to come beside `to`. Its
+    /// two visits draw together there, and from further off the corner's
+    /// equations go to where they are one.
+    fn carried(&self, line: &[Seam], u: EndUse, to: V) -> Seam {
+        let n = line.len();
+        let (e, f) = if u.last { (n - 1, n.saturating_sub(2)) } else { (0, 1.min(n - 1)) };
+        let (z, y) = (line[e], line[f]);
+        let step = sub(z.point, y.point);
+        let far = dot(sub(to, z.point), step) / dot(step, step).max(f64::MIN_POSITIVE);
+        let mut s = z;
+        // A few steps on the visits still go as a line does.
+        if (0. ..4.).contains(&far) {
+            for k in 0..2 {
+                let (x, y) = (z.sides[k].args, y.sides[k].args);
+                s.sides[k].args = [x[0] + far * (x[0] - y[0]), x[1] + far * (x[1] - y[1]), self.held(x[2] + far * lag(x[2], y[2]))];
+            }
+        }
+        if u.side == 1 {
+            s.sides.swap(0, 1);
+        }
+        s
+    }
+
     fn face_return(&self, a: Seam, b: Seam, reach: f64) -> Option<(Vec<Seam>, Junction, Junction)> {
         let kind = SeamKind::Crossing;
         let c = Seam {
@@ -241,7 +267,7 @@ impl Envelope<'_> {
     }
 
     /// The least distance from a corner to a pinch that is still an arc.
-    pub(super) fn shortest_pinch(&self, edge: bool) -> f64 {
+    pub(in crate::swept::degree) fn shortest_pinch(&self, edge: bool) -> f64 {
         64. * if edge { crate::geom::tolerance(self.size) } else { self.source_threshold() }
     }
 
