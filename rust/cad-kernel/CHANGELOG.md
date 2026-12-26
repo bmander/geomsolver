@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- How deep a sweep buries a point (`swept::member::Swept::deepest`, `buried`)
+  is read at the tool's nearest point throughout. It was read on from the part
+  of a curved tool the point was last beside: a point a coil passes over was
+  read 0.30 deep in a wire 0.2 through.
 - The nearest point of a swept section's surface (`blend::Blend::inverse`,
   `Surface::inverse` of one) is the nearest there is, to 1e-10 of its size:
   a third of the points off such a surface were given another, by up to four

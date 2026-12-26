@@ -104,6 +104,7 @@ answers from its hint alone.
 
 **Gate:** `blend_feet::a_swept_sections_foot_is_its_nearest_point`,
 `blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`,
+`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`,
 `swept_closed::a_balls_pipe_is_inverted_off_its_spine`.
 
 **A swept section's foot is the nearest there is** (`blend::Blend::inverse`, #699). Its searches settle
@@ -137,6 +138,12 @@ millionth of the patch's size of it is an edge's point on the face, and where th
 beside a fold it lies on both sheets, the nearer by rounding and the edge's by the hint. Given the nearer
 there, a groove cut at its sheet's double point was refused as folded
 (`swept_contacts::a_narrow_swallowtail_is_cut_at_its_double_point`). The nearest is `Surface::inverse`'s.
+So what walks along an edge or a curve on a face asks `inverse_near`, and what answers a distance or a side
+asks `inverse`: how far a file's edge stands from its face (`step_read`), and a solid's nearest point
+(`Located`). A point read along a path keeps the distances it stood from each face and edge, by which one far
+enough is passed over, and not its feet: read on from them it stayed on the part it set out beside, and was
+buried 0.30 deep in a coil's wire 0.2 through
+(`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`).
 
 **The side of a patch keeps the foot the searches settle on**: it is of the patch carried on past its
 edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`).

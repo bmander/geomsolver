@@ -537,12 +537,12 @@ there disagree. Nothing within the reach is `None`, and a point on the boundary 
 is `None` too: the reader that asked keeps its own answer. Beside a box's face a quarter in, its
 distance is −0.25; half out beside an edge, +0.5; beside a corner the corner's distance.
 
-## A face's foot read warm is held by the face as `face_place` holds it near the face's edges
+## A face's foot read along a path is held by the face as `face_place` holds it near the face's edges
 
 **Gate:** `burial::a_point_in_a_hole_a_hair_past_its_edge_is_not_held_by_the_cap_read_warm`.
 
-**A face's foot read warm is held as `face_place` holds it** (#880 N8, `Located::nearest_warm`,
-what `Swept::deepest` reads step by step, each foot read on from the last): the foot's parameters
+**A face's foot read along a path is held as `face_place` holds it** (#880 N8, `Located::nearest_warm`,
+what `Swept::deepest` reads step by step, each foot the nearest there is, #699): the foot's parameters
 are in hand, so the face's loops drawn in them hold it by their winding — but only where every
 edge of the face stands farther from the point than `face_place`'s near reading (the coarse reach,
 or twice the drawing's sag). Nearer, `face_place` itself, the edges measured, says. Beside a

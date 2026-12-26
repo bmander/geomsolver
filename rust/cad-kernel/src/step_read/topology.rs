@@ -329,10 +329,9 @@ fn file_pcurve(flat: &Flat,e: &Edge,rate: f64,s: &Surface,vs: &[Vertex],near: f6
         let at: Vec<(V,V,f64)> = [0.,0.07,0.19,0.31,0.43,0.5,0.61,0.73,0.89,1.].iter().map(|&j| {
             let t = e.t[0]+(e.t[1]-e.t[0])*j;
             let (q,p) = (pc.at(t,e,s,vs),e.point(t,vs));
-            // (the edge's point's own foot, sought from the file's curve's point and found
-            // globally where that does not settle on the surface by it: a curve run at another
-            // parameter seeds Newton off the foot, which may settle on another)
-            (s.point(q),p,distance(s.point(s.inverse_near(p,q)),p))
+            // (how far the edge's point stands from the surface, its nearest foot's: a curve run at
+            // another parameter would seed Newton off it, which may settle on another)
+            (s.point(q),p,distance(s.point(s.inverse(p)),p))
         }).collect();
         let ends = (0..2).map(|k| distance(c.point(e.t[k]),vs[e.v[k].index()].p)).fold(0.,f64::max);
         let measured = at.iter().map(|x| x.2).fold(ends,f64::max);

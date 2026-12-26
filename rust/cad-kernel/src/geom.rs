@@ -1395,14 +1395,6 @@ impl Surface {
     /// and below `NEAR_FOLD` beside it.
     #[doc(hidden)]
     pub fn area_factor(&self,uv: Uv) -> f64 { let (_,su,sv) = self.d1(uv); norm(cross(su,sv))/(norm(su)*norm(sv)).max(1e-300) }
-    /// The parameters of the surface point nearest `p`, `u` within its period where periodic
-    /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a
-    /// point on the surface this is exact to rounding; off it, the foot of the normal through it
-    /// (on the axis, where every `u` is nearest, `u = 0`).
-    /// `inverse`, where the point's parameters are known to be near `hint`: a sheet's from there by
-    /// Newton where that lands on the surface (within a millionth of the patch's own size,
-    /// `ON_PATCH`: an edge's point on the face), and globally otherwise — off the surface a local
-    /// foot need not be the nearest. Any other surface's in closed form as ever.
     /// A B-spline sheet's, a wall's or a swept section's foot of `p` found by Newton from `hint`
     /// alone (a local search: the nearest foot where the hint is nearest it), or none where it does
     /// not settle.
@@ -1427,6 +1419,13 @@ impl Surface {
             _ => None,
         }
     }
+    /// **The parameters of a point of the surface where `hint` is on it**, carried on from one place
+    /// to the next along a curve on the surface; `inverse` is the nearest point's. A sheet's, a
+    /// wall's or a swept section's is Newton's from the hint where that lands on the surface (within
+    /// a millionth of the patch's own size, `ON_PATCH`: an edge's point on the face), though another
+    /// sheet of it, passing through there, stand nearer by less than that; and `inverse`'s farther
+    /// off. Any other surface's is in closed form as ever. What asks how far a point stands from the
+    /// surface, or on which side, asks `inverse`.
     pub fn inverse_near(&self,p: V,hint: Uv) -> Uv {
         match self {
             Surface::Affine(m) => m.inverse_near(p,hint),
@@ -1547,6 +1546,10 @@ impl Surface {
             _ => self.inverse(p),
         }
     }
+    /// The parameters of the surface point nearest `p`, `u` within its period where periodic
+    /// (`[0, 2π)`, or `[0, 1)` for a loft face running round). For a
+    /// point on the surface this is exact to rounding; off it, the foot of the normal through it
+    /// (on the axis, where every `u` is nearest, `u = 0`).
     pub fn inverse(&self,p: V) -> Uv {
         let f = self.frame();
         let [x,y,z] = f.local(p);
