@@ -254,7 +254,9 @@ and where two ways agree to `1e-6` (faces tangent along it) by where each stands
 face, its curvature's difference; an edge of one or two uses is ordered by its uses' senses alone,
 no geometry read. Its shells are the classes of face sides joined round edges; a shell bounding
 positive volume is a bounded cell's outer one, any other a void of the smallest such holding a point
-of it, or the unbounded cell's (found only when asked, `cells`). A touch along an edge (four faces
+of it and a volume past its own, or the unbounded cell's (found only when asked, `cells`): a solid's
+outside, read by a point of an edge its file left off its faces, is no void in one of the solid's
+cells (`defeature::a_crown_is_given_up_and_no_more_though_an_edge_is_loose`). A touch along an edge (four faces
 round it) or at a point is a state it holds, not a check failure; `select` keeps the faces between
 kept and unkept cells, each wedge of a kept cell round an edge where the result touches itself given
 an edge of its own, and says where (`Touch`). `complex::two_blocks_meeting_along_an_edge_…`,

@@ -24,7 +24,10 @@
 //!
 //! **Refused** where nothing closes: a deleted face no gap holds — the faces round it, run on as
 //! far as the sheets reach, do not meet past it — is named, as is a face round them whose surface
-//! is not one this module runs on (a plane, a cylinder, a cone, a sphere, a torus).
+//! is not one this module runs on (a plane, a cylinder, a cone, a sphere, a torus). And where the
+//! answer would be another solid: a piece of a face of the solid without the solid on one side of it
+//! and not the other (`parted`), or a face nobody asked to delete gone whole. A gap has no piece of a
+//! face further off than those round the deleted ones, so no such face is lost in part either.
 use std::collections::{BTreeMap,BTreeSet};
 
 use super::boolean::{arrangement,face_parameters,members,selection_by};
@@ -61,6 +64,7 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
     let complex = arrangement(&operands,tol)?;
     let inside = members(&complex,&[solid],tol)?;
     let cells = complex.cells()?;
+    parted(solid,&complex,&inside)?;
     // each face of the complex: a piece of a face kept, of one round the deleted ones, of a deleted
     // one, or of a sheet alone
     #[derive(Clone,Copy,PartialEq)]
@@ -89,6 +93,17 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
             return Err(KernelError::failed(format!("{} closes no gap: the faces round it, run on, do not meet past it",named(&solid.faces()[o]))))
         }
     }
+    // nor a face nobody asked to delete given up whole: what the deleted faces and the faces round
+    // them bound may be the solid itself, where the gap past them does not close
+    let mut left: BTreeSet<usize> = BTreeSet::new();
+    for (f,o) in complex.origins.iter().enumerate() {
+        let [a,b] = complex.sides(f)?;
+        if keep[a] != keep[b] { left.extend(o.iter().filter(|o| o.operand == 0).map(|o| o.face)); }
+    }
+    if let Some(f) = (0..solid.faces().len()).find(|f| !gone.contains(f) && !left.contains(f)) {
+        return Err(KernelError::failed(format!("deleting {} takes {} with it, which was not to be deleted",
+            gone.iter().map(|&g| named(&solid.faces()[g])).collect::<Vec<_>>().join(", "),named(&solid.faces()[f]))))
+    }
     // each sheet's piece a piece of its class's first face, and each face of a class on that face's
     // own surface one with it
     let host_of = hosts(solid,&classes);
@@ -97,6 +112,23 @@ pub fn deleted(solid: &Brep,faces: &[usize],tol: f64) -> Result<Brep,KernelError
         (k,_) => (0,classes[k-1][0]),
     };
     selected(&complex,&keep,&origin,tol,"faces deleted")
+}
+
+/// **Whether the arrangement parts space as `solid` does**, its operand 0, `inside` whether each
+/// cell lies in it: every piece of a face of the solid has a cell in it on one side and one out of
+/// it on the other. Where one has not — a surface run on, tangent to a face beside it, ordered on
+/// the wrong side of it; a solid whose boundary crosses itself — a selection of its cells is a solid
+/// nobody asked for though it checks as one, so it is refused, naming the face.
+fn parted(solid: &Brep,complex: &Complex,inside: &[Vec<bool>]) -> Result<(),KernelError> {
+    for (f,o) in complex.origins.iter().enumerate() {
+        let Some(o) = o.iter().find(|o| o.operand == 0) else { continue };
+        let [behind,front] = complex.sides(f)?;
+        if (inside[behind][0],inside[front][0]) != (o.alike,!o.alike) {
+            return Err(KernelError::failed(format!("the faces round the deleted ones, run on, are not parted from {} here: \
+                the arrangement does not tell its two sides apart",named(&solid.faces()[o.face]))))
+        }
+    }
+    Ok(())
 }
 
 /// **Edges run on are one edge**: a straight edge that ended at a deleted face, or at one drafted

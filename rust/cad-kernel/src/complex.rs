@@ -587,6 +587,10 @@ impl Complex {
                 }).collect();
                 let mut host = 0;
                 'hosts: for &o in &order {
+                    // (no void is larger than the shell it is in: the outside of the whole has
+                    // points on every cell, and one at an edge its file left off its faces by more
+                    // than the tolerance reads a hair inside the cell it bounds)
+                    if volumes[o] <= -volumes[c] { continue }
                     for &p in &probes {
                         match located[&o].solid_place(p) {
                             Place::In => { host = of_shell[o]; break 'hosts }

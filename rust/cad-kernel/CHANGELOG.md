@@ -108,6 +108,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the period its face lies on: a spring's wire had its seam's far side
   written a whole width off its sheet, and `step_check::verify` refuses
   such a file.
+- `defeature::deleted` gives the solid asked for or refuses by name. Since
+  0.23.2 it could return another, valid, with no error: a small part of the
+  solid where the file left an edge off its faces (two faces of 617, 0.3 %
+  of the volume), or the solid less a lump bounded by the deleted faces and
+  their neighbours alone. A face not asked for that would go whole is now
+  refused, and so is an arrangement that does not tell a face's two sides
+  apart.
 
 ## [0.44.0] - 2026-12-26
 
