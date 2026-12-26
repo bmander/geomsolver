@@ -110,7 +110,7 @@ test('menu examples open files or directories with one V-twin choice', async (t)
   assert.equal(rates.source, 'rates/tractrix.sv');
   for (const name of ['README.md', 'tractrix.sv', 'clothoid.sv', 'chain.sv', 'pursuit.sv',
     'geodesic.sv', 'front.sv', 'geodesic_circles.sv', 'housing.sv', 'fisheye_fronts.sv', 'bore.sv',
-    'pitch.sv', 'helical_contact.sv', 'spherical_contact.sv']) {
+    'pitch.sv', 'helical_contact.sv', 'spherical_contact.sv', 'skew_contact.sv']) {
     assert.ok(rates.files[`rates/${name}`], name);
   }
   const developable = await remote.drawing('developable');

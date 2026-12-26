@@ -604,8 +604,13 @@ impl<'v> Lowering<'v> {
             |cols: &[u32], from: usize, k: usize| cols.iter().any(|&c| c as usize == from + k);
         let any =
             |cols: &[u32], from: usize, set: &[usize]| set.iter().any(|&k| reads(cols, from, k));
-        let moved: Vec<usize> =
+        let rated: Vec<usize> =
             (0..n).filter(|&k| self.rates.iter().any(|r| reads(&r.cols, at, k))).collect();
+        let rows: Vec<(Vec<usize>, usize)> = self.rows.iter().map(|r| {
+            let read = r.cols.iter().filter_map(|&c| (c as usize).checked_sub(n0));
+            (read.filter(|&k| k < n).collect(), r.n_res())
+        }).collect();
+        let moved = crate::lines::moved(n, &rated, &rows);
         let placed: Vec<usize> = (0..n).filter(|k| !moved.contains(k)).collect();
         let names = |ks: &[usize]| -> String {
             let mut v: Vec<&str> = Vec::new();

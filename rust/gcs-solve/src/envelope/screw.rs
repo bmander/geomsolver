@@ -102,7 +102,7 @@ pub(crate) fn rows<T: Num>(r: Reading, cols: &[T], k: &[f64], out: &mut [T]) -> 
         Reading::At | Reading::AtIn if free => cols[r.lead() + width] * T::cst(k[1]) + T::cst(k[2]),
         Reading::At | Reading::AtIn => T::cst(k[2]),
     };
-    let (moved, _) = held::carried(&steps, &laws, &cols[r.lead()..r.lead() + width], t, at)?;
+    let moved = held::stood(&steps, &laws, &cols[r.lead()..r.lead() + width], t, at)?;
     // `X − Pose(τ)·x`, whole in space or along the axes of the plane `X` is drawn in
     let d: [T; 3] = std::array::from_fn(|i| x[i] - moved[i]);
     match r {

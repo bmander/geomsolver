@@ -1568,7 +1568,8 @@ A point a motion carries (`X coincident(under: m, t == τ) x`, below) is a relat
 in the body or in `initially`: a starting circle may be a drawn point turned about an
 axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`). A rate as a
 turning member sees it is the rate of the point carried back by its turn, `X coincident(under: m,
-t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`).
+t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`; with the shafts skew,
+`rates/skew_contact.sv`).
 
 ```
 component Clothoid(A: Length, s: Length) {
