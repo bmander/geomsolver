@@ -36,6 +36,13 @@ chain given to `Along` was four errors from inside the library. **A line given t
 along**: a solid swept under such a frame stood still, and a face drawn in it was refused, the line
 taken for a turn's axis (#880).
 
+**[0.349] A claim about solids certified.** `solventc` says of a claim between two solids how much
+nearer than was measured they may come, proved: `claim pin clear(2mm) rod — holds, certified to
+0.0011mm, measured 18`. It bounds what the solve leaves and what meshing a round surface leaves, for
+solids of extrusions and whole turns, cut and united; what is not proved is said, `not certified: …`,
+and one line beneath says that each solid's faces are taken as the kernel built them. A claim over a
+sweep is sampled as before. No verdict changes.
+
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
 the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there
