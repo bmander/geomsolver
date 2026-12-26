@@ -11,11 +11,59 @@ fn reverse(p: &mut [Seam]) {
     }
 }
 
+// Two traces up to and on from their loose ends `a` and `b`, the second
+// with its sides as `b` says.
+fn outward(paths: &[Vec<Seam>], a: EndUse, b: EndUse) -> [Vec<Seam>; 2] {
+    let mut p = paths[a.arc].clone();
+    if !a.last {
+        reverse(&mut p);
+    }
+    let mut q = paths[b.arc].clone();
+    if b.last {
+        reverse(&mut q);
+    }
+    if b.side == 1 {
+        for s in &mut q {
+            s.sides.swap(0, 1)
+        }
+    }
+    [p, q]
+}
+
 impl Envelope<'_> {
+    fn overlap(&self, paths: &[Vec<Seam>], a: EndUse, b: EndUse) -> Option<EndUse> {
+        self.overlap_on_chord(paths, a, b).or_else(|| {
+            let [x, y] = [a, b].map(|u| end_seam(paths, u).sides.map(|s| s.generator));
+            let b = match y {
+                [u, v] if x[0] != x[1] && x == [u, v] => b,
+                [u, v] if x[0] != x[1] && x == [v, u] => b.other(),
+                _ => return None,
+            };
+            let [p, q] = outward(paths, a, b);
+            self.overlap_on_trace(&p, &q).map(|_| b)
+        })
+    }
+    // A trim that winds is a graph over no chord. `p` ends and `q` starts
+    // at a loose end. Each of the two ends has to lie on the other trace,
+    // and each has to retrace the other between them. The answer is the
+    // station of `q` that follows the end of `p`.
+    fn overlap_on_trace(&self, p: &[Seam], q: &[Seam]) -> Option<usize> {
+        if !matches!(p[0].kind, Crossing | Tangent) || p[0].kind != q[0].kind {
+            return None;
+        }
+        let holds = |path: &[Seam], s: Seam| (1..path.len()).find(|&i| self.retraced(&[s], &path[i - 1..=i]));
+        let next = holds(q, *p.last()?)?;
+        let from = holds(p, q[0])?;
+        (p.len() - from >= 3
+            && next >= 3
+            && self.retraced(&p[from..], &q[..=next])
+            && self.retraced(&q[..next], &p[from - 1..]))
+        .then_some(next)
+    }
     // Orient both traces from the first sewn star to the second.
     // Each must be a graph over the chord. Re-solve the other trace
     // through every station in the overlap, including both loose ends.
-    fn overlap(&self, paths: &[Vec<Seam>], a: EndUse, b: EndUse) -> Option<EndUse> {
+    fn overlap_on_chord(&self, paths: &[Vec<Seam>], a: EndUse, b: EndUse) -> Option<EndUse> {
         let path = |u: EndUse| &paths[u.arc];
         let x = end_seam(paths, a);
         let y = end_seam(paths, b);
@@ -87,24 +135,23 @@ impl Envelope<'_> {
             })
             .collect();
         for (a, b) in pairs {
-            let mut p = paths[a.arc].clone();
-            if !a.last {
-                reverse(&mut p);
-            }
-            let mut q = paths[b.arc].clone();
-            if b.last {
-                reverse(&mut q);
-            }
-            if b.side == 1 {
-                for s in &mut q {
-                    s.sides.swap(0, 1)
+            let [mut p, q] = outward(paths, a, b);
+            let wound = match self.overlap_on_chord(paths, a, b) {
+                Some(_) => None,
+                None => self.overlap_on_trace(&p, &q),
+            };
+            if let Some(next) = wound {
+                if norm(sub(p[p.len() - 1].point, q[next].point)) < 20. * self.tol {
+                    p.pop();
                 }
+                p.extend(&q[next..]);
+            } else {
+                let axis = sub(q.last().unwrap().point, p[0].point);
+                let mid = scale(add(p.last().unwrap().point, q[0].point), 0.5);
+                let after = |s: &Seam| dot(sub(s.point, mid), axis) > 0.;
+                p.retain(|s| !after(s));
+                p.extend(q.into_iter().filter(after));
             }
-            let axis = sub(q.last().unwrap().point, p[0].point);
-            let mid = scale(add(p.last().unwrap().point, q[0].point), 0.5);
-            let after = |s: &Seam| dot(sub(s.point, mid), axis) > 0.;
-            p.retain(|s| !after(s));
-            p.extend(q.into_iter().filter(after));
             if !a.last {
                 reverse(&mut p);
             }

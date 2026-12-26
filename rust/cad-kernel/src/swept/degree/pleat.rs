@@ -86,6 +86,16 @@ impl Envelope<'_> {
         None
     }
 
+    /// Whether a crossing's two visits are one: one place of the tool at one
+    /// time. A face and its own edge are met so all along the edge, and do not
+    /// cross there.
+    pub(super) fn one_visit(&self, s: &Seam) -> bool {
+        let [a, b] = s.sides;
+        let body = |h: Hit| Some(self.pose(h.args[2])?.inverse().point(h.point));
+        lag(a.args[2], b.args[2]).abs() < 1e-5
+            && matches!((body(a), body(b)), (Some(p), Some(q)) if norm(sub(p, q)) < 1e-5 * self.size)
+    }
+
     /// The same of two generators that share a trim, where they cross one
     /// another: about their trim the two visits come together in the tool as
     /// they do in space, about a crossing they stay apart in it.

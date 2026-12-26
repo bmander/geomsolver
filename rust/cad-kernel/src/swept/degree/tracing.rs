@@ -737,6 +737,9 @@ fn follow(
             }
         }
 
+        if points.iter().all(|s| s.kind == SeamKind::Crossing && env.one_visit(s)) {
+            continue;
+        }
         points.iter_mut().flat_map(|s| &mut s.sides).for_each(on_turn);
         near.extend_from_slice(&points);
         let within = meter::charge(meter::Stage::Trace, points.len() as u64, || (seed.point, "a sweep's trim".into()));
@@ -873,7 +876,9 @@ fn trace(
     }
     paths.extend(outlines.into_iter().flat_map(|o| o.paths));
     let net = timed("recover", || recover(env, &mut paths, &mut failed, cfg, region))?;
+    let net = timed("drop_circuits", || env.drop_circuits(&mut paths, net))?;
     let net = timed("split_circuits", || env.split_circuits(&mut paths, net))?;
+    let net = timed("drop_copies", || env.drop_copies(&mut paths, net))?;
     let net = timed("bridge_short_trims", || {
         env.bridge_short_trims(&mut paths, net, cfg.reach)
     })?;

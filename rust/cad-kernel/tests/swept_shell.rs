@@ -569,3 +569,17 @@ fn a_bored_block_turned_about_the_way_it_moves_is_swept() {
 fn a_rim_goes_over_a_faces_own_seam() {
     holds(10046);
 }
+
+/// A contact round a circle at one instant, with a notch shorter than a step
+/// of the tracing, is there once.
+#[test]
+fn a_circle_with_a_notch_is_one_trim() {
+    holds(187);
+}
+
+/// A closed contact traced twice is there once, and is parted where the edge
+/// crosses itself.
+#[test]
+fn a_closed_contact_is_there_once() {
+    holds(137);
+}

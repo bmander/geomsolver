@@ -6285,6 +6285,18 @@ pair are looked for apart from the trim it shares (`degree/tracing.rs`, `follow`
 are brought within a micrometre of one another before they are solved for (`close_on_crossing`): about
 the trim they come together in the tool as well, about a crossing they stay apart in it.
 
+### A contact is there once
+
+**Gate:** in the kernel's suite `swept_shell::a_circle_with_a_notch_is_one_trim`,
+`a_closed_contact_is_there_once`.
+
+A contact that winds is closed by its steps, which can go over a notch shorter than they are, and it is
+there again from one corner of the notch round to the other. Nothing is left open, and the sheet is taken
+twice. So two traces are one trim where each lies on the other, told along the traces themselves and not
+along a chord (`repair.rs`, `overlap_on_trace`), and a copy is dropped or gives the other its notch
+(`copies.rs`). A crossing whose two visits are one place of the tool at one instant is none at all
+(`Envelope::one_visit`): a face meets its own edge so all along it.
+
 ### A face's own seam is no edge of a sweep
 
 **Gate:** in the kernel's suite `swept_shell::a_rim_goes_over_a_faces_own_seam` (slow tier).
