@@ -2114,6 +2114,9 @@ impl Surface {
 /// them (`Traced::between`).
 const SMOOTH_RATIO: f64 = 8.;
 const SMOOTH_COS: f64 = 0.95;
+/// How far two surfaces' distances from a point may differ, as a part of the larger, for one move
+/// along their shared normal to put it on both (`Traced::projected`).
+const SHARED: f64 = 0.1;
 
 /// Two surfaces' intersection with no closed form, traced: points on both, in order, and a
 /// parameter running evenly along its length, its `m` stretches over `[0, m]` (#1034, `traced`:
@@ -2223,7 +2226,8 @@ impl Traced {
     }
     /// What it reads at its points, once (`traced::read`).
     pub(crate) fn read(&self) -> &super::traced::Read { self.read.get_or_init(|| Arc::new(super::traced::read(self))) }
-    /// The point of both surfaces nearest `q`, by minimum-norm Newton steps.
+    /// The point of both surfaces nearest `q`, by minimum-norm Newton steps, along their shared normal
+    /// where they all but touch.
     pub fn project(&self,q: V) -> V { self.projected(q,[None,None]).0 }
     /// `project`, each sheet's distance read on the layer of its foot `hint` (`Surface::side_from`),
     /// and the two surfaces' gradients at the point it settles on (read again there only where its
@@ -2243,7 +2247,19 @@ impl Traced {
             if off >= best.0 { break }
             best = (off,p,Some((ga,gb)));
             if off <= settled { break }
-            let Some(step) = crate::util::roots::least_norm_step(&[ga,gb],&[fa,fb]) else { break };
+            // (where the two all but touch their normals are one to rounding, and the way onto both
+            // is along it, by the mean of the two distances: the point was left where it was guessed,
+            // 2e-7 off at a sine of 7e-5. Only where the two ask for one move: where they do not the
+            // surfaces stand apart there, as beside a touch short by a few tolerances, and the mean is
+            // off both)
+            let shared = || {
+                let way = if dot(ga,gb) < 0. { -1. } else { 1. };
+                if (fa-way*fb).abs() > SHARED*off { return None }
+                let n = add(ga,scale(gb,way));
+                let step = scale(n,(fa+way*fb)/dot(n,n));
+                step.iter().all(|x| x.is_finite()).then_some(step)
+            };
+            let Some(step) = crate::util::roots::least_norm_step(&[ga,gb],&[fa,fb]).or_else(shared) else { break };
             p = sub(p,step);
             if crate::util::space::norm(step) <= settled { best = (best.0,p,None); break }
         }

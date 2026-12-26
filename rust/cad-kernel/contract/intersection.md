@@ -149,6 +149,7 @@ edge said nothing of it. An affine image's seams are its preimage's.
 ## A trace no cubic is fitted to is given as itself, never as its nearest miss
 
 **Gate:** `brep::a_trace_no_cubic_follows_is_given_as_itself`,
+`brep::a_point_is_carried_onto_two_surfaces_that_all_but_touch`,
 `brep::a_meeting_ending_at_a_touch_off_its_surface_says_how_far`.
 
 **A fit is offered only where it stands on both surfaces between its points** (`ssi::fitted`, #880),
@@ -158,6 +159,12 @@ in its place and nothing told its caller: a foot's was 5.4e-6 off, two walls' 2.
 17 mm away from its trace, each of an edge that said it stood on its faces. **Beside a point of the
 trace that itself stands off a surface** — a touch it was carried to, a few tolerances off (#711) — a
 fit is held to no less than that: it passes through the point, and none is nearer there.
+
+**Where its surfaces all but touch a trace is carried onto both along the normal they share**
+(`Traced::projected`): under a sine of 1e-4 the two ways onto them are one to rounding and the least
+move has no two to solve for, so the point was left where it was guessed, 2e-7 off both. Only where
+both distances ask for one move, to a tenth: where they differ the surfaces stand apart there, a
+touch short by a few tolerances, and the mean of the two is on neither.
 
 ## A near-contact the unseen search cannot resolve off either face is clear, not refused
 

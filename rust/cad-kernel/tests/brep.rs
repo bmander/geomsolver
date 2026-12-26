@@ -1332,6 +1332,29 @@ fn an_offset_sheets_trace_is_fitted_either_side_of_a_simple_knot() {
     assert!(join <= 1e-9,"no knot stands on the crossing: {join:e}");
 }
 
+/// **A trace is read on both its surfaces where they all but touch** (#880): a point a millionth off
+/// a plane and a ball they meet at five hundred-thousandths of a right angle, and off two cylinders
+/// that cross as shallowly, their normals one way there and against one another on the first pair.
+/// The two ways onto the surfaces are one to rounding there, and the point was given back as it was.
+#[test]
+fn a_point_is_carried_onto_two_surfaces_that_all_but_touch() {
+    use cad_kernel::geom::{Frame,Surface,Traced};
+    let sine = 5e-5_f64;
+    let lean = (1.-sine*sine).sqrt();
+    let plane = Surface::Plane(Frame::WORLD);
+    let ball = Surface::Sphere(Frame::new([0.,0.,lean],[0.,0.,1.],[1.,0.,0.]),1.);
+    let half = (1.-sine*sine/4.).sqrt();
+    let drum = |z: f64| Surface::Cylinder(Frame::new([sine/2.*z,0.,-half],[0.,1.,0.],[1.,0.,0.]),1.);
+    for (what,a,b,at) in [("a plane and a ball",plane,ball,[sine,0.,0.]),("two cylinders",drum(1.),drum(-1.),[0.,0.,0.])] {
+        let t = Traced::new(a.clone(),b.clone(),vec![at,[at[0],1e-6,at[2]]],false);
+        let p = t.project([at[0],at[1],at[2]+1e-6]);
+        for s in [&a,&b] {
+            let off = cad_kernel::space::distance(s.point(s.inverse(p)),p);
+            assert!(off < 1e-10,"{what}: {off:e} off the {}",s.kind());
+        }
+    }
+}
+
 /// **A trace no cubic follows is given as itself, not as its nearest miss** (`ssi::fitted`, #880):
 /// the offset 1 above a sheet `z = 4 (x − 2)³`, cut by a plane, runs into its fold a twentieth past
 /// the knot at `x = 2`, where its curvature is without bound. At a tolerance of 1e-9 the fit there was

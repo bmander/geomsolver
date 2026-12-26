@@ -1819,7 +1819,7 @@ impl Net {
         self.poles[i0..=i1].iter().flat_map(move |row| row[j0..=j1].iter().copied())
     }
     /// **The knots inside the domain across which the sheet's curvature may jump**, along `u` (`k` 0)
-    /// or `v` (1): `curvature_seams` of its knots that way.
+    /// or `v` (1).
     pub(crate) fn curvature_seams(&self,k: usize) -> Vec<f64> { self.jumps(k,2) }
     /// The knots inside the domain across which the sheet's `order`th derivative may jump, along
     /// `u` (`k` 0) or `v` (1).
@@ -1880,13 +1880,9 @@ impl Net {
     }
 }
 
-/// The distinct knots strictly inside a clamped domain across which a spline's curvature may jump:
-/// of multiplicity at least the degree less one, where it has less than two continuous derivatives
-/// (`jumps`). None below degree two.
-pub(crate) fn curvature_seams(knots: &[f64],d: usize) -> Vec<f64> { jumps(knots,d,2) }
-
 /// The distinct knots strictly inside a clamped domain of degree `d` across which the `order`th
-/// derivative may jump: of multiplicity more than the degree less `order`. None below degree two.
+/// derivative may jump: of multiplicity more than the degree less `order` (the second, a spline's
+/// curvature; the third, its offset's). None below degree two.
 pub(crate) fn jumps(knots: &[f64],d: usize,order: usize) -> Vec<f64> {
     if d < 2 { return Vec::new() }
     let (lo,hi) = (knots[d],knots[knots.len()-1-d]);

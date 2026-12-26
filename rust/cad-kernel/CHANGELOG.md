@@ -41,7 +41,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   millisecond where it took hundredths; one on it takes what it did.
 - A meeting of two surfaces no cubic follows is carried as its own trace, on
   both surfaces wherever it is read. The nearest fit was given instead, off
-  them by up to millimetres, and nothing said so.
+  them by up to millimetres, and nothing said so. Where the two all but touch
+  the trace is on both too: it was left up to 2e-7 off.
 - An edge where an offset spline sheet meets another surface stays on both
   where it crosses a knot of the sheet: it was left up to a thousand
   tolerances off (1.1e-5 mm at a tolerance of 1e-8), and said nothing of it.
