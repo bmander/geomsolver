@@ -124,7 +124,7 @@ pub(super) fn build_solid(
         // the body a file gives (#993 stage 2), as the kernel read it, and where it is read: the
         // flattener declares one only where the file gave one (`flatten::given`)
         Sweep::Given(at) => {
-            let body = at.file.body.as_ref().ok()?;
+            let body = at.file.body().as_ref().ok()?;
             let frame = match &at.frame {
                 Some(f) => Some(res.entity(sk, f).filter(|e| e.kind == EntKind::Frame)?.idx),
                 None => None,

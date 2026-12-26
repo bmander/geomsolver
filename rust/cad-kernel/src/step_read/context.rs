@@ -643,13 +643,13 @@ pub struct Structure { pub solids: Vec<Found>,pub stands: Vec<Stands>,pub beside
 
 /// A solid of an assembly where it stands: which (of `Structure::solids`), the name of the
 /// component it is, and the motion, in millimetres, taking its representation into the root's
-/// space.
+/// space.  `uses`, the occurrences it is within, from the root down to the one it is of.
 #[derive(Clone,Debug,PartialEq)]
-pub struct Stands { pub solid: usize,pub name: String,pub motion: Rigid }
+pub struct Stands { pub solid: usize,pub name: String,pub uses: Vec<super::Occurrence>,pub motion: Rigid }
 
 /// A usage of a product in another: its occurrence, the product used, the occurrence's name, and the
 /// motion taking the used product's space into the using one's.
-struct Use { child: u32,name: String,motion: Rigid }
+struct Use { id: u32,child: u32,name: String,motion: Rigid }
 
 /// Whether the file's solids are all in one product's shape, which places one more than once (a
 /// mapped item's representation used again): what `shapes` refuses as product structure, and
@@ -664,6 +664,13 @@ fn mapped_over(file: &File) -> bool {
     order.iter().all(|s| ways(s) > 0) && order.iter().any(|s| ways(s) > 1)
 }
 
+/// Whether an occurrence's name is only a place in the tree of the document it was written from
+/// (`=>[0:1:1:2]`, what Open CASCADE writes of one nobody named), and so no name.
+fn a_label(name: &str) -> bool {
+    name.strip_prefix("=>[").and_then(|n| n.strip_suffix(']'))
+        .is_some_and(|n| n.split(':').all(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit())))
+}
+
 /// How many solids an assembly may stand, its products used over and over.
 const STANDING: usize = 1_000_000;
 
@@ -671,7 +678,8 @@ const STANDING: usize = 1_000_000;
 /// use of one product in another, placed by the relationship its `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`
 /// names (the used product's representation its `rep_1`), and every solid standing where the uses
 /// from the root down to its product's shape carry it — so a part used twice stands twice.  A
-/// component is called by its occurrence's name, or the product's where that is empty, after the
+/// component is called by its occurrence's name, or the product's where that is empty or a label
+/// (`a_label`), after the
 /// names of the uses it is within (`wheel.hub`), a name that says them already as it is; the solids of
 /// the root's own shape by the root product's.  A file of no usage is its one product.  A component
 /// whose product's shape holds something and no solid is said beside them (`Beside`).  Refused,
@@ -683,7 +691,7 @@ const STANDING: usize = 1_000_000;
 pub fn structure(file: &File) -> Result<Structure,Refusal> {
     if !file.entities.iter().any(|e| USAGES.iter().any(|k| e.is(k))) && !mapped_over(file) {
         let read = shapes(file)?;
-        let stands = read.solids.iter().enumerate().map(|(solid,f)| Stands {solid,name:f.name.clone(),
+        let stands = read.solids.iter().enumerate().map(|(solid,f)| Stands {solid,name:f.name.clone(),uses:Vec::new(),
             motion:f.placed.map_or(Rigid::identity(),|p| p.motion)}).collect();
         return Ok(Structure {solids:read.solids.into_iter().map(|f| Found {placed:None,..f}).collect(),stands,beside:read.beside})
     }
@@ -770,8 +778,8 @@ pub fn structure(file: &File) -> Result<Structure,Refusal> {
             motion = Some(m);
         }
         let motion = motion.ok_or_else(|| Refusal::unsupported(id,"an assembly's component that nothing places"))?;
-        let name = if name.is_empty() { defined_name(file,child).unwrap_or_default() } else { name };
-        uses.entry(parent).or_default().push(Use {child,name,motion});
+        let name = if name.is_empty() || a_label(&name) { defined_name(file,child).unwrap_or_default() } else { name };
+        uses.entry(parent).or_default().push(Use {id,child,name,motion});
     }
     // each solid's representations, and where each product's own shape stands it
     let mut contexts: BTreeMap<u32,Context> = BTreeMap::new();
@@ -816,20 +824,22 @@ pub fn structure(file: &File) -> Result<Structure,Refusal> {
             against the other is not said")))
     }
     let mut stands = Vec::new();
-    let mut stack: Vec<(u32,Rigid,String,usize)> = roots.iter().map(|&r| (r,Rigid::identity(),String::new(),0)).collect();
+    let mut stack: Vec<(u32,Rigid,String,Vec<super::Occurrence>)> = roots.iter().map(|&r| (r,Rigid::identity(),String::new(),Vec::new())).collect();
     let mut steps = 0;
-    while let Some((pd,m,path,depth)) = stack.pop() {
+    while let Some((pd,m,path,down)) = stack.pop() {
         steps += 1;
-        if depth > 64 || steps > STANDING || stands.len() > STANDING { return Err(Refusal::malformed(pd,"products used in one another without end")) }
+        if down.len() > 64 || steps > STANDING || stands.len() > STANDING { return Err(Refusal::malformed(pd,"products used in one another without end")) }
         for &(solid,at) in shape.get(&pd).into_iter().flatten() {
             let name = if path.is_empty() { defined_name(file,pd).unwrap_or_default() } else { path.clone() };
-            stands.push(Stands {solid,name,motion:at.then(&m)});
+            stands.push(Stands {solid,name,uses:down.clone(),motion:at.then(&m)});
         }
         // the last pushed is read first, so the file's order is kept
         for u in uses.get(&pd).into_iter().flatten().rev() {
-            let within = path.is_empty() || u.name.strip_prefix(path.as_str()).is_some_and(|r| r.starts_with('.'));
-            let name = if within { u.name.clone() } else { format!("{path}.{}",u.name) };
-            stack.push((u.child,u.motion.then(&m),name,depth+1));
+            // a name that says the uses it is within already is its own past them
+            let past = u.name.strip_prefix(path.as_str()).and_then(|r| r.strip_prefix('.')).filter(|_| !path.is_empty());
+            let name = if past.is_some() || path.is_empty() { u.name.clone() } else { format!("{path}.{}",u.name) };
+            let own = super::Occurrence {entity:u.id,name:past.unwrap_or(&u.name).to_string()};
+            stack.push((u.child,u.motion.then(&m),name,down.iter().cloned().chain([own]).collect()));
         }
     }
     if let Some(k) = (0..found.len()).find(|&k| !stands.iter().any(|s| s.solid == k)) {

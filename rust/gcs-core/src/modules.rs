@@ -37,7 +37,11 @@ use crate::program::{Code, Diag};
 use crate::syntax::{parse_from, Component, Module, Program, Span, StmtKind};
 use std::cell::RefCell;
 use std::collections::{BTreeSet, VecDeque};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+mod assembly;
+pub use assembly::{spelt, Part};
+pub(crate) use assembly::MEMBERS;
 
 /// The most modules one document may link, transitively — the same kind of bound `MAX_STMTS` is.
 pub const MAX_MODULES: usize = 64;
@@ -370,16 +374,51 @@ pub fn digest(text: &str) -> u64 {
 
 pub(crate) use crate::archive::digest_bytes;
 
-/// **What a given module's file gives** (#993 stage 2): the text's digest and length, and the one
-/// solid the kernel read from it — or why there is none the language reads, in the kernel's words
-/// (`Refusal`'s, its entity `#n` in front) or saying how many solids the file gives.  Shared by
+/// **What a given module's file gives** (#993 stage 2): the text's digest and length, and the body
+/// the kernel read from it — or why there is none the language reads, in the kernel's words
+/// (`Refusal`'s, its entity `#n` in front).  A file of several solids, an assembly or loose, gives
+/// each of them by a name too (`parts`, #1610), its own body then the set of them all.  Shared by
 /// every program linked from it.  The text itself is the host's, never kept here: a file may be
 /// megabytes.
 #[derive(Debug)]
 pub struct Given {
     pub digest: u64,
     pub len: usize,
-    pub body: Result<Arc<Body>, String>,
+    body: Made,
+    /// What it holds by name, a set before what is in it: none of a file of one solid.
+    pub parts: Vec<Part>,
+}
+
+/// The body a name of a given module's is: the kernel's as it read it, or the union of several.
+#[derive(Debug)]
+enum Made {
+    Read(Result<Arc<Body>, String>),
+    /// One of several solids, where the file stands it.
+    Stood(Arc<crate::brep::topo::Brep>, crate::brep::geom::Rigid, OnceLock<Result<Arc<Body>, String>>),
+    /// Of the parts these are, each with its path.
+    Union(Vec<(String, Arc<Given>)>, OnceLock<Result<Arc<Body>, String>>),
+}
+
+impl Given {
+    /// The body it is, or why there is none: a part of several moved where it stands, and the union
+    /// of a set of them, each made on the first call and kept.
+    pub fn body(&self) -> &Result<Arc<Body>, String> {
+        match &self.body {
+            Made::Read(b) => b,
+            Made::Stood(b, by, made) => made.get_or_init(|| {
+                Ok(Arc::new(Body::new(assembly::moved(b, by), self.digest)))
+            }),
+            Made::Union(of, made) => made.get_or_init(|| assembly::united(of, self.digest)),
+        }
+    }
+
+    /// `body`, where it is known: nothing is united for the asking.
+    pub fn known(&self) -> Option<&Result<Arc<Body>, String>> {
+        match &self.body {
+            Made::Read(b) => Some(b),
+            Made::Stood(.., made) | Made::Union(_, made) => made.get(),
+        }
+    }
 }
 
 /// What a given module's file gives the model: its B-rep and the text's digest.
@@ -411,7 +450,7 @@ fn given(found: &Found) -> Arc<Given> {
     if let Some(g) = kept {
         return g;
     }
-    let g = Arc::new(Given { digest, len, body: read(&found.text, digest) });
+    let g = Arc::new(assembly::read(&found.text, digest, len));
     READ.with(|r| {
         let mut r = r.borrow_mut();
         if r.len() >= READ_KEPT {
@@ -420,17 +459,4 @@ fn given(found: &Found) -> Arc<Given> {
         r.push(g.clone());
     });
     g
-}
-
-/// The one solid a STEP text gives, or why none: the kernel's refusal as it says it, or how many
-/// solids it gives where it gives several — one given body is one solid.
-fn read(text: &str, digest: u64) -> Result<Arc<Body>, String> {
-    if !crate::solid::EVALUATES {
-        return Err(crate::solid::UNEVALUATED.into());
-    }
-    let mut reading = crate::brep::step_read::reading(text).map_err(|r| r.to_string())?;
-    match reading.solids.len() {
-        1 => Ok(Arc::new(Body::new(reading.solids.pop().expect("one solid").brep, digest))),
-        n => Err(format!("the file gives {n} solids, and a given body is one solid")),
-    }
 }

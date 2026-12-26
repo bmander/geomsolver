@@ -15,6 +15,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   A placement written from the assembly to the part, and a shape mapped
   more than once, are read; a component whose product has no shape in the
   file, or that is stated by its quantity, is refused by name.
+- An assembly's component carries the uses it is within, one by one
+  (`Component::uses`, each an `Occurrence`: its entity and its own name), and
+  one its writer named only by its place in a tree (Open CASCADE's
+  `=>[0:1:1:2]`) is called by its product.
 
 ## [0.44.0] - 2026-12-26
 
