@@ -1,7 +1,7 @@
 //! A radius is a length: no document solve ends on a negative one (`System::positive`).
 
 use crate::common::build;
-use gcs_core::diagnose::{diagnose, summary, DiagnoseOptions};
+use gcs_core::diagnose::{diagnose, summary, DiagnoseOptions, State};
 use gcs_core::model::Sketch;
 use gcs_core::newton::Method;
 use gcs_core::solve::{solve, SolveOpts};
@@ -128,4 +128,32 @@ in std.front {{
     assert!(radii(&sk).iter().all(|r| (r - 5.0).abs() < 1e-9), "{:?}", radii(&sk));
     let (x, y) = sk.point_xy(end);
     assert!(((x - 30.0).hypot(y) - 5.0).abs() < 1e-9);
+}
+
+/// `k` through the origin, its centre on the line `x = 0`, touching the line `x = 3`: the centre is
+/// always 3 mm to the line's **left**, so `r = 3` and it stands at `(0, ±3)`.  Held to the right it
+/// was *solved* at `r = −3` with nothing said: it is a conflict that names the tangency.  With no
+/// side said it is found from a start on either.
+#[test]
+fn a_circle_that_only_touches_on_the_other_side_is_said() {
+    let doc = |side: &str, x: f64| format!(
+        "unit mm\nuse std\nin std.front {{\n a := fix((0,0)) point\n b := fix((3mm,-5mm)) point\n \
+         b2 := fix((3mm,9mm)) point\n w := line(b, b2)\n q := fix((0mm,3mm)) point\n \
+         c := point hint(({x},3))\n k := circle(center: c)\n a coincident k\n \
+         w tangent{side} k\n c level(right) q\n}}\n");
+    for x in [6.0, 1.0] {
+        let mut e = crate::common::build(&doc("(side: right)", x));
+        let r = solve(&mut e.sketch, SolveOpts::default());
+        assert!(!r.settled(), "from {x}: {} at {:?}", r.outcome(), radii(&e.sketch));
+        let d = diagnose(&mut e.sketch, DiagnoseOptions { settled: false, ..Default::default() });
+        assert_eq!(d.status, State::Conflict, "from {x}: {}", summary(&d));
+        let said = format!("{:?}", d.out_of_reach);
+        assert!(said.contains("no radius is negative"), "from {x}: {said}");
+        for side in ["(side: left)", ""] {
+            let mut e = crate::common::build(&doc(side, x));
+            let r = solve(&mut e.sketch, SolveOpts::default());
+            assert!(r.settled(), "`w tangent{side} k` from {x}: {}", r.outcome());
+            assert!((radii(&e.sketch)[0] - 3.0).abs() < 1e-9, "{side} from {x}");
+        }
+    }
 }
