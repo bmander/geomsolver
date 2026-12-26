@@ -699,7 +699,17 @@ the meridians joined end to end and closed along the line; else each half-plane 
 is asked: each face's meridian carried into it (a `Chart`), or a plane's line across it, split
 where another meets it, and the pieces whose middles lie on their faces of the B-rep kept and
 joined into loops, so a crown bounded by its neighbour (the spiral bevel's and the hypoid's
-cutters) is sectioned by its faces as its recipe's Boolean was.  `SweptCut::cutter` takes the
+cutters) is sectioned by its faces as its recipe's Boolean was.  A face about a line the half-plane
+passes, a hole's wall beside the axis, is met on both sides of that line, going in and coming out
+(`planar::Chart::near`), and a section is closed along the axis wherever the cutter is solid there:
+read coming out alone and left open, a cutter holed beside its axis was sectioned wrongly at half of
+all half-planes, and one face left alone was a panic (#699).  A wall grazed no deeper than the
+tolerance is met on neither side; a face's reach past an edge no circle about its line makes is read
+finely and carried on (`SPAN_PAST`), the face beside it parting it; and a section still open, by more
+than two tangent faces' hairline, is refused by name.  The walk opens at every stretch of the axis,
+and names each meeting of a face apart, over all its walks.  (The kernel's
+`axis_sections::a_cutter_holed_beside_its_axis_is_sectioned_whole`, eleven cutters by the solid's own
+membership at 420 half-planes.)  `SweptCut::cutter` takes the
 B-rep's prism, else its cutter of revolutions, and reads no recipe: `Cutter::read` and its recipe
 prism are retired, and `Sectioned::of` a recipe stays only as the oracle the B-rep's sections
 are held to.  The gate is
