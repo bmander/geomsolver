@@ -1,0 +1,243 @@
+//! **The nearest point of a smooth piece, proved** (#699): a curve's or a patch's foot of a point
+//! as the least of the distance over its whole box of parameters, not the one a descent comes to
+//! rest at. What the shape encloses (`enclose`, and its second partials where it has them) discards
+//! every part of the box that is no nearer than the foot in hand, and Newton's method, on the whole
+//! second derivative of the squared distance, finds a nearer one wherever a part is not discarded.
+//!
+//! With `f = ½|S − p|²`, a part of a piece is discarded
+//!
+//! * by its box in space, which stands no nearer;
+//! * by its slope: where `f` rises all along a parameter its least is at that side of the part —
+//!   another part's, or, at the piece's own edge, on that edge, which is read alone in its place;
+//! * by its mean value, `f` at its middle less what its slope can take off over half its widths;
+//! * by its second rates: `y` the least Newton's method finds held to the part, `f(x) ≥ f(y) +
+//!   ∇f(y)·(x − y) − ½λ|x − y|²`, `−λ` a bound from below on its Hessian's least eigenvalue (0 where
+//!   it is convex) — which settles the part about the foot itself, where the others close on it only
+//!   as fast as its slope comes to nothing.
+//!
+//! A part none of them discards is halved. `SLACK` of the shape's size ends the halving, so a tie
+//! (a point on an axis, every place as near) ends too.
+use super::enclose::{c3,dot3,sub3,Patch,I3};
+use super::geom::V;
+use crate::util::interval::Iv;
+use crate::util::space::{distance,dot,norm,sub};
+
+/// What a foot may be farther than the nearest, as a part of the shape's size.
+const SLACK: f64 = 1e-10;
+
+/// The most parts one search reads: past any a kind with an enclosure has been seen to take, so
+/// what stops here is one whose enclosure does not close.
+const MOST: usize = 1 << 20;
+
+/// How many parts a way a piece that encloses nothing is read in.
+const BLIND: f64 = 32.;
+
+/// What a search reads of a shape of `P` parameters.
+pub(crate) trait Shape<const P: usize> {
+    /// Its point and rates at `x`.
+    fn at(&self,x: [f64;P]) -> (V,[V;P]);
+    /// Its second partials at `x`, to what a step of Newton's method asks.
+    fn second(&self,x: [f64;P]) -> [[V;P];P];
+    /// Its point and rates over a box.
+    fn over(&self,bx: [[f64;2];P]) -> Patch<P>;
+    /// Its second partials over a box within one smooth piece, where it has them enclosed.
+    fn bent(&self,_bx: [[f64;2];P]) -> Option<[[I3;P];P]> { None }
+}
+
+/// `a x = −b` over the parameters `free`, `a` symmetric and positive definite there; none where it
+/// is not.
+fn step<const P: usize>(a: [[f64;P];P],b: [f64;P],free: [bool;P]) -> Option<[f64;P]> {
+    // (Cholesky's, a parameter not free left where it is)
+    let (mut l,mut y) = ([[0.;P];P],[0.;P]);
+    for i in (0..P).filter(|&i| free[i]) {
+        for j in (0..=i).filter(|&j| free[j]) {
+            let s = a[i][j]-(0..j).map(|k| l[i][k]*l[j][k]).sum::<f64>();
+            if i == j { if !(s > 1e-14*a[i][i]) { return None } l[i][i] = s.sqrt() } else { l[i][j] = s/l[j][j] }
+        }
+        y[i] = (-b[i]-(0..i).map(|k| l[i][k]*y[k]).sum::<f64>())/l[i][i];
+    }
+    for i in (0..P).rev().filter(|&i| free[i]) { y[i] = (y[i]-(i+1..P).map(|k| if free[k] { l[k][i]*y[k] } else { 0. }).sum::<f64>())/l[i][i] }
+    y.iter().all(|x| x.is_finite()).then_some(y)
+}
+
+/// **Newton's method on `f` from `x`, held to `within`**, never moving farther off: on its whole
+/// Hessian where that is positive definite, on its Gauss–Newton part elsewhere, along its slope
+/// where that vanishes too. A parameter at an end `f` falls past stays there.
+pub(crate) fn newton<const P: usize>(s: &dyn Shape<P>,p: V,x: [f64;P],within: [[f64;2];P]) -> ([f64;P],f64) {
+    let held = |x: [f64;P]| -> [f64;P] { std::array::from_fn(|k| x[k].clamp(within[k][0],within[k][1])) };
+    let mut x = held(x);
+    let mut at = s.at(x);
+    let mut d = distance(at.0,p);
+    for _ in 0..64 {
+        let e = sub(at.0,p);
+        let g: [f64;P] = std::array::from_fn(|k| dot(at.1[k],e));
+        let free: [bool;P] = std::array::from_fn(|k| !(x[k] <= within[k][0] && g[k] >= 0. || x[k] >= within[k][1] && g[k] <= 0.));
+        if d == 0. || !free.contains(&true) { break }
+        let gauss: [[f64;P];P] = std::array::from_fn(|i| std::array::from_fn(|j| dot(at.1[i],at.1[j])));
+        let whole = { let dd = s.second(x); std::array::from_fn(|i| std::array::from_fn(|j| gauss[i][j]+dot(e,dd[i][j]))) };
+        let Some(by) = step(whole,g,free).or_else(|| step(gauss,g,free)).or_else(|| {
+            let most = gauss.iter().enumerate().fold(0.,|m: f64,(k,r)| m.max(r[k]));
+            (most > 0.).then(|| std::array::from_fn(|k| if free[k] { -g[k]/most } else { 0. }))
+        }) else { break };
+        let still = (0..P).all(|k| by[k].abs() <= 1e-15*(1.+x[k].abs()));
+        // (nearer, or as near to the rounding of where the two stand)
+        let room = 4.*f64::EPSILON*(norm(at.0)+norm(p));
+        let (mut t,mut next) = (1.,None);
+        for _ in 0..40 {
+            let to = held(std::array::from_fn(|k| x[k]+t*by[k]));
+            if to == x { break }
+            let there = s.at(to);
+            let far = distance(there.0,p);
+            if far < d || (t == 1. && far <= d+room) { next = Some((to,there,far)); break }
+            t *= 0.5;
+        }
+        let Some((to,there,far)) = next else { break };
+        let last = still || far >= d;
+        (x,at,d) = (to,there,far);
+        if last { break }
+    }
+    (x,d)
+}
+
+/// The least eigenvalue, from below, of every symmetric matrix `h` encloses.
+fn least<const P: usize>(h: &[[Iv;P];P]) -> f64 {
+    if P == 1 { return h[0][0].lo() }
+    if P != 2 || h.iter().flatten().any(|x| x.bounds().is_none()) { return f64::NEG_INFINITY }
+    let mid = |i: usize,j: usize| 0.5*(h[i][j].lo()+h[i][j].hi());
+    let off = |i: usize,j: usize| 0.5*(h[i][j].hi()-h[i][j].lo());
+    let (a,b,c) = (mid(0,0),mid(0,1),mid(1,1));
+    let l = 0.5*(a+c)-(0.5*(a-c)).hypot(b);
+    let wide = (off(0,0)+off(0,1)).max(off(1,1)+off(0,1));
+    l-wide-8.*f64::EPSILON*(a.abs()+b.abs()+c.abs())
+}
+
+/// How near a box comes to `p`.
+fn gap(at: &I3,p: V) -> f64 {
+    let d: V = std::array::from_fn(|k| (at[k].lo()-p[k]).max(p[k]-at[k].hi()).max(0.));
+    norm(d)
+}
+
+/// **A shape cut into parts to begin a search from**: the pieces it is smooth within, and each
+/// halved until its box in space is an eighth of the shape's size across, or there are `TILES`.
+/// Read once of a shape and kept with it, so a point beside it reads the few it stands near.
+pub(crate) struct Tiles<const P: usize> { pieces: Vec<[[f64;2];P]>,parts: Vec<(usize,[[f64;2];P],I3)> }
+
+/// The most parts a shape is cut into before any point is asked of it, beside one a piece.
+const TILES: usize = 256;
+
+impl<const P: usize> Tiles<P> {
+    pub(crate) fn of(s: &dyn Shape<P>,pieces: Vec<[[f64;2];P]>,size: f64) -> Tiles<P> {
+        let mut left: std::collections::VecDeque<(usize,[[f64;2];P])> = pieces.iter().copied().enumerate().collect();
+        let mut parts = Vec::new();
+        while let Some((k,bx)) = left.pop_front() {
+            let patch = s.over(bx);
+            let across = patch.at.iter().map(|x| (x.hi()-x.lo()).powi(2)).sum::<f64>().sqrt();
+            match (across > size/8. && left.len()+parts.len() < TILES).then(|| halves(bx,&patch)).flatten() {
+                Some([a,b]) => { left.push_back((k,a)); left.push_back((k,b)) }
+                None => parts.push((k,bx,patch.at)),
+            }
+        }
+        Tiles {pieces,parts}
+    }
+}
+
+/// `bx` halved along the parameter its point runs farther by; none where it is halved to the last bit.
+fn halves<const P: usize>(bx: [[f64;2];P],patch: &Patch<P>) -> Option<[[[f64;2];P];2]> {
+    let run = |i: usize| { let m = patch.d[i].iter().fold(0f64,|m,x| m.max(x.mag())); (bx[i][1]-bx[i][0])*m.min(1e300) };
+    let i = (0..P).max_by(|&i,&j| run(i).total_cmp(&run(j)))?;
+    let c = 0.5*(bx[i][0]+bx[i][1]);
+    if !(c > bx[i][0] && c < bx[i][1]) { return None }
+    let (mut a,mut b) = (bx,bx);
+    a[i][1] = c;
+    b[i][0] = c;
+    Some([a,b])
+}
+
+/// **The nearest point of `s` to `p`** over its `tiles`, `found` a place on it to begin from and
+/// `size` its size: no point of it is nearer by more than `SLACK` of it, as far as its
+/// enclosures are proved. A shape that encloses nothing (a tube about a spline) is
+/// read by its parts' middles alone, each piece in `BLIND` a way, and its foot counted in the
+/// build's profile as not proved.
+pub(crate) fn nearest<const P: usize>(s: &dyn Shape<P>,p: V,found: ([f64;P],f64),tiles: &Tiles<P>,size: f64) -> ([f64;P],f64) {
+    let (mut best,mut d) = found;
+    let slack = SLACK*size+16.*f64::EPSILON*(norm(p)+size);
+    if d <= slack { return (best,d) }
+    let mut proved = true;
+    // the parts that may come nearer, the nearest last, so read first
+    let mut near: Vec<(f64,usize)> = tiles.parts.iter().enumerate().map(|(i,t)| (gap(&t.2,p),i)).filter(|g| g.0 < d-slack).collect();
+    near.sort_by(|a,b| b.0.total_cmp(&a.0));
+    let mut left: Vec<(usize,[[f64;2];P])> = near.iter().map(|&(_,i)| (tiles.parts[i].0,tiles.parts[i].1)).collect();
+    let mut read = 0;
+    while let Some((k,mut bx)) = left.pop() {
+        if d <= slack { break }
+        read += 1;
+        if read > MOST { proved = false; break }
+        let whole = &tiles.pieces[k];
+        let patch = s.over(bx);
+        let need = d-slack;
+        if gap(&patch.at,p) >= need { proved &= patch.proved; continue }
+        let e = sub3(patch.at,c3(p));
+        let g: [Iv;P] = std::array::from_fn(|i| dot3(e,patch.d[i]));
+        // its slope: `f` rising along a parameter
+        let (mut passed,mut cut) = (false,false);
+        for i in 0..P {
+            if bx[i][0] == bx[i][1] { continue }
+            let (side,edge) = if g[i].lo() > 0. { (0,whole[i][0]) } else if g[i].hi() < 0. { (1,whole[i][1]) } else { continue };
+            if bx[i][side] == edge { bx[i] = [edge;2]; cut = true } else { passed = true }
+        }
+        if passed { proved &= patch.proved; continue }
+        if cut { left.push((k,bx)); continue }
+        let c: [f64;P] = bx.map(|x| 0.5*(x[0]+x[1]));
+        let half: [f64;P] = bx.map(|x| 0.5*(x[1]-x[0]));
+        let far = distance(s.at(c).0,p);
+        if far < d {
+            let to = newton(s,p,c,*whole);
+            if to.1 < d { (best,d) = to; if d <= slack { break } }
+        }
+        let want = 0.5*(d-slack)*(d-slack);
+        let slope: f64 = (0..P).map(|i| if half[i] > 0. { g[i].mag()*half[i] } else { 0. }).sum();
+        if 0.5*far*far-slope >= want { proved &= patch.proved; continue }
+        // its second rates, once its rates turn little over the part
+        let mild = patch.bounded() && (0..P).all(|i| half[i] == 0. || {
+            let r = patch.d[i];
+            let (m,w) = r.iter().fold((0f64,0f64),|(m,w),x| (m.max(x.mid().abs()),w.max(x.hi()-x.lo())));
+            w <= m
+        });
+        if mild { if let Some(bent) = s.bent(bx) {
+            let h: [[Iv;P];P] = std::array::from_fn(|i| std::array::from_fn(|j| (dot3(patch.d[i],patch.d[j])+dot3(e,bent[i][j])).times(half[i]*half[j])));
+            let l = least(&h);
+            // (no foot in the part nearer than its middle, by more than which it cannot fall short)
+            let spare = (0..P).filter(|&i| half[i] > 0.).count() as f64;
+            if l.is_finite() && 0.5*far*far+0.5*l.min(0.)*spare >= want {
+                let (y,near) = newton(s,p,c,bx);
+                if near < d { (best,d) = (y,near); if d <= slack { break } }
+                let want = 0.5*(d-slack)*(d-slack);
+                let (x,r) = s.at(y);
+                let e = sub(x,p);
+                let mut low = 0.5*near*near;
+                for i in 0..P {
+                    let g = dot(e,r[i]);
+                    low += (g*(bx[i][0]-y[i])).min(g*(bx[i][1]-y[i]));
+                    if l < 0. && half[i] > 0. { let far = (bx[i][1]-y[i]).max(y[i]-bx[i][0])/half[i]; low += 0.5*l*far*far }
+                }
+                if low >= want { proved &= patch.proved; continue }
+            }
+        } }
+        if !patch.bounded() && (0..P).all(|i| (bx[i][1]-bx[i][0])*BLIND <= whole[i][1]-whole[i][0]) { proved = false; continue }
+        let Some([a,b]) = halves(bx,&patch) else { proved = false; continue };
+        left.push((k,a));
+        left.push((k,b));
+    }
+    // (said in the build's profile, `Meter::report`)
+    if !proved { crate::util::meter::analysis("a foot not proved the nearest",1) }
+    (best,d)
+}
+
+/// `over` cut at each of `breaks` strictly inside it.
+pub(crate) fn cut(over: [f64;2],breaks: Vec<f64>) -> Vec<[f64;2]> {
+    let mut at = vec![over[0],over[1]];
+    at.extend(breaks.into_iter().filter(|&x| x > over[0] && x < over[1]));
+    at.sort_by(f64::total_cmp);
+    at.dedup();
+    at.windows(2).map(|w| [w[0],w[1]]).collect()
+}
