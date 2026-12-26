@@ -1446,7 +1446,8 @@ impl Surface {
                 None => net_search(n,p,false),
             },
             // from the hint where it settles on the patch near `p` (a family's wall, a swept section's
-            // patch), else the whole patch searched
+            // patch: on the sheet the hint is on where the patch passes through itself, which its
+            // nearest foot need not be), else the whole patch searched
             Surface::Defined(_,d) => {
                 let uv = d.newton(p,hint);
                 if crate::util::space::distance(d.d1(uv).0,p) <= ON_PATCH*d.reach() {

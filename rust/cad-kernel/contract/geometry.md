@@ -122,15 +122,21 @@ ball's pipe is read off its spine instead, exactly.
 * **A stretch that begins on a break is held to its side of it** (`Blend::stretches`): rounded outward
   past a knot it encloses both sides' rates however short it is.
 
-**Beside a patch the settled foot is proved the only one, once of the patch** (`nearest::Whole::one_foot`):
-within `r`, a hundred-thousandth of its size, any two places `2r` apart lie in one box of parameters over
-which the squared distance is a bowl, from every point within `r`. So a point's foot nearer than `r`, its
-slope settled, is its nearest, and the points of an edge traced on the patch, asked by the hundred
-thousand (`Surface::inverse_near`), cost no search. A patch of one section carried along itself is proved
-of that section against the rest, the carry a rigid motion. Where it folds, or two parts of it stand nearer
-than that, the stretches of `u` they lie on are left out, and a foot there is searched for over the whole
-patch (`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`). No distance seen to be safe
-stands in for the proof.
+**Beside a patch the foot is read by what is proved of the patch there** (`nearest::Whole::beside`), each
+of 256 cells of `u` by itself, when a point is first read beside it, at distances from a hundred-thousandth
+of the patch's size to a hundred-millionth. Every place of the patch within `2r` of the cell lies with it in
+one box of parameters over which the squared distance is a bowl from every point within `r`, or in another
+such box, kept with the cell and read by its own descent; so a foot nearer than `r` is the nearest, or the
+least of those is. What closes neither way — a stretch about a fold, a crease — is left out, and a foot
+there is searched for over the whole patch
+(`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`). No distance seen to be safe stands in
+for the proof.
+
+**A foot carried on from a hint is the hint's, not the nearest** (`Surface::inverse_near`): a point within a
+millionth of the patch's size of it is an edge's point on the face, and where the patch passes through itself
+beside a fold it lies on both sheets, the nearer by rounding and the edge's by the hint. Given the nearer
+there, a groove cut at its sheet's double point was refused as folded
+(`swept_contacts::a_narrow_swallowtail_is_cut_at_its_double_point`). The nearest is `Surface::inverse`'s.
 
 **The side of a patch keeps the foot the searches settle on**: it is of the patch carried on past its
 edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`).

@@ -113,7 +113,7 @@ fn a_point_between_two_near_arms_is_read_on_the_nearer() {
                 let (x,y) = (b.d1([u,0.4]).0,b.d1([other,0.4]).0);
                 // a quarter of the way to the other arm
                 let p: V = std::array::from_fn(|k| x[k]+0.25*(y[k]-x[k]));
-                let foot = s.inverse_near(p,[other,0.4]);
+                let foot = s.inverse(p);
                 assert!((foot[0] < 0.5) == (u < 0.5),"{gap}: a point by {u} read at {foot:?}");
                 assert!(distance(b.d1(foot).0,p) <= distance(x,p)+1e-10,"{gap}: {foot:?}");
             }
