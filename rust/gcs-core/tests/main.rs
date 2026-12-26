@@ -219,6 +219,7 @@ mod drawn_cauchy;
 mod lobe_runs;
 mod loft;
 mod loft_examples;
+mod loft_tool;
 mod make_component;
 mod many_instances;
 mod mated_parts;

@@ -206,6 +206,18 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   turn off its face, built as a region, takes a number but sends an expression to where it is
   written).
   `tests/revolve.rs` is the gate.
+- **Loft** (#243 L10): the `loft` tool (`⇧U`) washes a region; its first click waits
+  (`SketchView.pendingLoft`) for a click in the region to loft it to, and the two write a face over
+  each one's corners, `face(a0, a1, a2, a3, -> close)`, `param s: Scalar over (0, 1)` — the
+  document's own such parameter read again where its root declares one — and
+  `solid({ p | some s: p in std.stations.Ruled(f0, f1).f at s })`, with a body `union` (⌥ `cut`), as
+  one splice (`edit::loft`).  The corners, not the lines, since a line drawn either way along is one
+  side.  **Each walk starts at the corner its click was nearest** (`Region::corners`), so the clicks
+  say which corners join; the second walk goes the way round the first does, seen from one section to
+  the other, and both move on together past a corner on a straight side, the first three rails
+  placing the station.  Refused with why, the first section still chosen: a curved side, a hole,
+  other numbers of corners, two sections in one plane.  `tests/loft_tool.rs` is the gate, and
+  `app.test.ts`'s Loft test.
 - **Union, Cut, Intersect** (#162 F4): Boolean tools (`m`, `z`, `y`; `view.ts::combines`, Intersect
   is `common`) over **the solid selection, in click order**: the first body clicked is the target,
   each after it a tool (clicked again, let go), a click back on the target or Enter

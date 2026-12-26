@@ -122,7 +122,10 @@ export function paint(v: SketchView): void {
   // the region a click would extrude, washed where it is drawn
   // (the Revolve tool's, once a click chose it, while the line to turn it about is found)
   const region = sweepsRegion(v.tool) ? v.pendingRevolve ?? v.hoverRegion : null;
-  if (region && !('refused' in region)) v.inView(region.plane, () => paintRegion(v, region.rings));
+  // (and the Loft tool's first section, beside the one a click would loft it to)
+  for (const r of [region, v.pendingLoft]) {
+    if (r && !('refused' in r)) v.inView(r.plane, () => paintRegion(v, r.rings));
+  }
   if (v.diagnosis?.conflicts?.length) paintConflicts(v);
 
   paintPoints(v, sel, hl);

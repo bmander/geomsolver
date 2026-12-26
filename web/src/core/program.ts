@@ -89,6 +89,9 @@ export interface Region {
   plane: number;
   outer: string[];
   holes: string[][];
+  /** The outer loop's corners in walk order, from the one nearest the place asked at; none where
+   *  one has no name a statement can write. */
+  corners: string[];
   rings: [number, number][][];
 }
 
@@ -636,6 +639,16 @@ export class Document {
           with_?: { word: BodyWord; body: string }): Edit {
     const req = { outer, holes, about, word: with_?.word, body: with_?.body };
     return edit(withJson(req, (p, n) => core().gcs_elab_revolve(this.h, p, n)));
+  }
+
+  /** **Loft** from the region one click found to the region another did, as one splice: a face over
+   *  each one's corners, the solid between them with a straight rail from each corner to the
+   *  other's in the same place, and with a body the body rule.  `names` is the solid, then the
+   *  faces. */
+  loft(from: Region, to: Region, with_?: { word: BodyWord; body: string }): Edit {
+    const end = ({ outer, holes, corners }: Region) => ({ outer, holes, corners });
+    const req = { from: end(from), to: end(to), word: with_?.word, body: with_?.body };
+    return edit(withJson(req, (p, n) => core().gcs_elab_loft(this.h, this.sketch.handle, p, n)));
   }
 
   /** Rewrite how solid `solid` (its index) is swept, over the same face: an extrusion's

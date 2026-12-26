@@ -269,6 +269,136 @@ fn region_solid(
     append_solids(prog, &stmts, names)
 }
 
+/// **Loft** (#243 L10): a click inside each of two regions, as one splice — a face over each one's
+/// corners, `face(a0, a1, a2, a3, -> close)`, and the solid `std.stations.Ruled` sweeps from one to
+/// the other as a number runs from 0 to 1, a straight rail from each corner to the other's in the
+/// same place of its walk; with a body, the body rule.  Each walk starts at the corner its click
+/// was nearest, and the second goes the way round the first does, seen from one to the other.
+/// `names` is the solid, then the faces.
+///
+/// Refused, with why: a section with a curved side or a hole, two with other numbers of corners,
+/// and two in one plane.  The document's own `param … : Scalar over (0, 1)` is the number, where
+/// it has one, since a parameter moves nothing by being read twice.
+pub fn loft(prog: &Program, map: &crate::program::SourceMap, sk: &Sketch, from: &LoftSection,
+            to: &LoftSection, with: Option<(syntax::BodyWord, &str)>) -> Edit {
+    Edit::refused_or(prog, loft_edit(prog, map, sk, [from, to], with))
+}
+
+fn loft_edit(prog: &Program, map: &crate::program::SourceMap, sk: &Sketch,
+             sections: [&LoftSection; 2], with: Option<(syntax::BodyWord, &str)>)
+    -> Result<Edit, String> {
+    use crate::space::{cross, dot, norm, sub};
+    let [a, b] = sections.map(|s| loft_corners(map, sk, s));
+    let ([mut a, mut b], n) = match (a?, b?) {
+        (a, b) if a.len() == b.len() => { let n = a.len(); ([a, b], n) }
+        (a, b) => return Err(format!("the sections have {} and {} corners, and a loft joins corner \
+            to corner: put a point on a side of the one with fewer, splitting it in two",
+            a.len(), b.len())),
+    };
+    // each walk's way round, as the area it encloses: twice it, square to its plane
+    let round = |c: &[Corner]| (1..n - 1).fold([0.0; 3], |sum, k| {
+        let t = cross(sub(c[k].at, c[0].at), sub(c[k + 1].at, c[0].at));
+        [0, 1, 2].map(|i| sum[i] + t[i])
+    });
+    let middle = |c: &[Corner]| [0, 1, 2].map(|i| c.iter().map(|p| p.at[i]).sum::<f64>() / n as f64);
+    let (na, nb, run) = (round(&a), round(&b), sub(middle(&b), middle(&a)));
+    let size = a.iter().chain(&b).map(|p| norm(sub(p.at, a[0].at))).fold(0.0, f64::max);
+    if b.iter().all(|p| dot(sub(p.at, a[0].at), na).abs() <= 1e-9 * size * norm(na)) {
+        return Err("the two sections lie in one plane, and a loft runs from one plane to another".into());
+    }
+    // one way round, seen along the run; where a section stands along it, seen from the other
+    let (sa, sb) = (dot(na, run) / norm(na), dot(nb, run) / norm(nb));
+    let alike = match sa.abs().min(sb.abs()) > 1e-6 * size {
+        true => sa * sb > 0.0,
+        false => dot(na, nb) >= 0.0,
+    };
+    if !alike {
+        b[1..].reverse();
+    }
+    // the plane of the section between is read through the first three rails, so those three
+    // corners stand in no line of either: the walks set off from the first pair where they do not
+    let bends = |c: &[Corner], k: usize| {
+        let [p, q, r] = [0, 1, 2].map(|i| c[(k + i) % n].at);
+        let (u, v) = (sub(q, p), sub(r, p));
+        norm(cross(u, v)) > 1e-6 * norm(u) * norm(v)
+    };
+    let k = (0..n).find(|&k| bends(&a, k) && bends(&b, k))
+        .ok_or("no three corners in a row bend in both sections: start the second at another corner")?;
+    a.rotate_left(k);
+    b.rotate_left(k);
+
+    let mut taken = taken_names(prog);
+    let faces = [(); 2].map(|()| next_name(&mut taken, EntKind::Face));
+    let solid = next_name(&mut taken, EntKind::Solid);
+    let walk = |c: &[Corner]| c.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
+    let mut lines = vec![format!("{} := face({}, -> close)", faces[0], walk(&a)),
+                         format!("{} := face({}, -> close)", faces[1], walk(&b))];
+    let number = running_fraction(prog).unwrap_or_else(|| {
+        let s = std::iter::once("s".to_string()).chain((0..).map(|i| format!("s{i}")))
+            .find(|s| !taken.contains(s)).expect("an unbounded sequence");
+        lines.push(format!("param {s}: Scalar over (0, 1)"));
+        s
+    });
+    // the station's formal is `s`: a number of that name runs it, and any other is handed to it
+    let runs = if number == "s" { String::new() } else { format!(", s: {number}") };
+    lines.push(format!("{solid} := solid({{ p | some {number}: p in std.stations.Ruled({}, {}{runs}).f \
+                        at {number} }})", faces[0], faces[1]));
+    let mut splices = vec![imported(prog, "std.stations", &[])];
+    if let Some((word, body)) = with {
+        lines.push(format!("{solid} {} {body}", word.as_str()));
+        splices.push(imported(prog, "std.solids", &[word.as_str()]));
+    }
+    let (at, lead) = append_at(prog);
+    splices.insert(0, Splice { at, with: lead + &lines.join("\n") });
+    let (text, landed) = splice_landing(prog.text(), splices);
+    let regions: Vec<Span> = landed.into_iter().map(|l| l.ok_or("the edit is no place in the source"))
+        .collect::<Result<_, _>>()?;
+    let [f, g] = faces;
+    checked_in(prog, text, &regions, vec![solid, f, g])
+}
+
+/// A corner of a loft's section: the name it is written by, and where it stands.
+struct Corner {
+    name: String,
+    at: [f64; 3],
+}
+
+/// The corners of a loft's section, or why it cannot be one.
+fn loft_corners(map: &crate::program::SourceMap, sk: &Sketch, s: &LoftSection)
+    -> Result<Vec<Corner>, String> {
+    for e in &s.outer {
+        let kind = map.ent_named(e).ok_or_else(|| format!("no such entity: `{e}`"))?.kind;
+        if kind != EntKind::Line {
+            return Err(format!("`{e}` is {}, and a loft joins the corners of straight-sided sections",
+                               kind.a()));
+        }
+    }
+    if !s.holes.is_empty() {
+        return Err("a section with a hole is not lofted: loft its outline, then the hole, and cut the \
+                    one from the other".into());
+    }
+    if s.corners.len() < 3 || s.corners.len() != s.outer.len() {
+        return Err("a corner of the section has no name a statement can write: name it in the source \
+                    first".into());
+    }
+    s.corners.iter().map(|name| {
+        let p = map.ent_named(name).filter(|p| p.kind == EntKind::Point)
+            .ok_or_else(|| format!("`{name}` is no point"))?;
+        Ok(Corner { name: name.clone(), at: sk.world_point(p.i()) })
+    }).collect()
+}
+
+/// The document's own parameter running from 0 to 1, a `Scalar`, if its root declares one.
+fn running_fraction(prog: &Program) -> Option<String> {
+    prog.root().body.iter().find_map(|st| {
+        let StmtKind::Param(p) = &st.kind else { return None };
+        let over = p.over()?;
+        let scalar = matches!(&p.input.as_ref()?.ty, Some(syntax::Ty::Scalar));
+        let ends = [&over.from, &over.to].map(|t| crate::expr::literal(&t.0));
+        (scalar && ends == [Some(0.0), Some(1.0)]).then(|| p.name.text.clone())
+    })
+}
+
 /// Rewrite how a solid is swept — `depth: 12`, `from: 0, to: 12`, `from: -6, to: 6` — over the
 /// same face, its bracket list replaced and nothing else in the file touched.  One end alone,
 /// `to: 12`, moves that end of a prism and keeps the other as it is written.  The solid's own

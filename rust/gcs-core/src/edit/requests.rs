@@ -162,6 +162,33 @@ impl RevolveRequest {
     }
 }
 
+/// A loft from one region a click found to another, `{from: {outer, holes, corners}, to: {…},
+/// word?, body?}`, each one's corners in walk order from the one clicked nearest: `edit::loft`.
+pub struct LoftRequest {
+    pub from: LoftSection,
+    pub to: LoftSection,
+    pub body: Option<(BodyWord, String)>,
+}
+
+/// One end of a loft: a region's outer loop, its holes and its corners, by name.
+pub struct LoftSection {
+    pub outer: Vec<String>,
+    pub holes: Vec<Vec<String>>,
+    pub corners: Vec<String>,
+}
+
+impl LoftRequest {
+    pub fn from_json(v: &Json) -> Result<LoftRequest, String> {
+        let section = |k: &str| {
+            let s = v.get(k).ok_or("a loft runs from one section to another")?;
+            Ok::<_, String>(LoftSection { outer: names(s, "outer"), holes: loops(s, "holes"),
+                                          corners: names(s, "corners") })
+        };
+        Ok(LoftRequest { from: section("from")?, to: section("to")?,
+                         body: RegionRequest::from_json(v)?.body })
+    }
+}
+
 /// A datum dropped by a button, `{kind: "plane" | "axis", from: [names], current?, name?}`:
 /// `edit::add_datum`.
 pub struct DatumRequest {

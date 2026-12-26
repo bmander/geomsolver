@@ -24,6 +24,9 @@ pub struct Region {
     pub outer: Vec<EntRef>,
     pub holes: Vec<Vec<EntRef>>,
     pub rings: Vec<Vec<(f64, f64)>>,
+    /// The points the outer loop's edges meet at, in walk order, the one nearest the place asked at
+    /// first: where a loft of the region starts its walk.  Empty where one edge is the whole loop.
+    pub corners: Vec<EntRef>,
 }
 
 /// One loop of the graph: its edges in walk order, its ring and its signed area.
@@ -147,7 +150,36 @@ pub fn region_at(
         holes.push(c.edges.iter().rev().copied().collect());
         rings.push(c.ring.iter().rev().copied().collect());
     }
-    Ok(Some(Region { outer: outer.edges.clone(), holes, rings }))
+    let corners = corners_from(sk, plane, &outer.edges, at);
+    Ok(Some(Region { outer: outer.edges.clone(), holes, rings, corners }))
+}
+
+/// The corners of the loop `edges`, in walk order, from the one nearest `at` on `plane`.
+fn corners_from(sk: &Sketch, plane: Option<usize>, edges: &[EntRef], at: (f64, f64)) -> Vec<EntRef> {
+    let n = edges.len();
+    let ends: Vec<Option<(u32, u32)>> = edges.iter().map(|&e| edge_ends(sk, e)).collect();
+    // where edge `k` starts: the end it shares with the one before (either, of a loop of two: the
+    // first edge's own way round says which)
+    let start = |k: usize| -> Option<u32> {
+        let ((a, b), (c, d)) = (ends[k]?, ends[(k + n - 1) % n]?);
+        match (a == c || a == d, b == c || b == d) {
+            (true, false) => Some(a),
+            (false, true) => Some(b),
+            (true, true) if n == 2 => Some(if k == 0 { a } else { b }),
+            _ => None,
+        }
+    };
+    let Some(corners) = (0..n).map(start).collect::<Option<Vec<u32>>>() else { return Vec::new() };
+    let to = sk.world_in(plane, at);
+    let off = |p: &u32| crate::space::distance(sk.world_point(*p as usize), to);
+    let first = (0..n).min_by(|&i, &j| off(&corners[i]).total_cmp(&off(&corners[j]))).unwrap_or(0);
+    (0..n).map(|k| EntRef::point(corners[(first + k) % n] as usize)).collect()
+}
+
+/// The names a region's corners are written by, `corners` in order; empty where one has none a
+/// statement can write.
+pub fn corners_written(map: &SourceMap, r: &Region) -> Vec<String> {
+    r.corners.iter().map(|&p| map.writable_name(p).cloned()).collect::<Option<_>>().unwrap_or_default()
 }
 
 /// The names a face statement writes a region's edges by, the outer loop then each hole: the
