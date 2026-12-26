@@ -4,6 +4,10 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
+of a set is a cone, or a distance from one (`q not in { r | r distance(<= 2mm) { s | s not in cone } }`).
+No verdict changes (#61).
+
 **[0.364] A plane touches the side of a loft** (#1576). `v1 tangent(at: v1.origin)
 boundary(body.sec.bc.side)`, beside `v1.origin in boundary(body.sec.bc.side)`, holds `v1` to what the
 edge `bc` of a face family's section sweeps, a line, a circle or an arc: it was E040, a point alone
@@ -22,9 +26,21 @@ said:
 solve could run a point out until what it missed by was small beside how far out it was: 1.5 mm at
 1.65 km, and *solved*. How far it may run is now measured from where that try began.
 
+**[0.362] Features level with one another certified.** A claim between solids is certified also where
+two features of one run on into one another: a rib level with the plate it is united to, an arm as
+wide as the boss it leaves, a block standing out over another's edge. A turned face that reaches its
+axis is proved square to what stands on it. An axis is proved where it stands also where it meets
+another line (`a distance(0mm) b`) or runs between points of a frame. No verdict changes (#61).
+
 **[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
 its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
 so. A drawing whose plane had settled facing against its line now faces along it.
+
+**[0.358] Solids of sets and placed copies certified.** A claim between solids is certified also where
+one is a set of points bounded by planes and cylinders (`solid({ q | q in Cylinder(ax, r: 5mm) … })`),
+or a copy turned about a line or slid along one (`pin at(under: ax) 60deg`). Where a number stands is
+proved from the equations that place it alone, so a claim in a drawing of any size may be. No
+verdict changes (#61).
 
 **[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
 (#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,

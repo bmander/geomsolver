@@ -41,6 +41,8 @@ struct Instance {
     kn: Kernel,
     par: Vec<usize>,
     k: Vec<f64>,
+    /// The one of its rows that is asked, or all of them.
+    row: Option<usize>,
 }
 
 impl Instance {
@@ -92,6 +94,8 @@ impl Instance {
 struct Pose<'a> {
     sys: &'a System,
     x: Vec<f64>,
+    /// Where each parameter stands: as drawn, or in the box proved for it.
+    boxes: Vec<Iv>,
 }
 
 impl Pose<'_> {
@@ -103,7 +107,7 @@ impl Pose<'_> {
     /// Every parameter where the columns `cols` stand at `at`: a derived one worked out from its
     /// bases, the rest where drawn.
     fn stood(&self, cols: &[usize], at: &[Iv]) -> Vec<Iv> {
-        let mut x: Vec<Iv> = self.x.iter().map(|&v| Iv::point(v)).collect();
+        let mut x = self.boxes.clone();
         for (&c, &v) in cols.iter().zip(at) {
             x[self.sys.free[c] as usize] = v;
         }
@@ -156,7 +160,7 @@ fn read(pose: &Pose, rows: &[Instance], place: &BTreeMap<usize, usize>, x: &[Iv]
     let (mut f, mut j) = (Vec::new(), Vec::new());
     for i in rows {
         let (r, d) = i.over(x)?;
-        for t in 0..i.kn.n_res {
+        for t in (0..i.kn.n_res).filter(|t| i.row.is_none_or(|only| only == *t)) {
             f.push(r[t]);
             j.push(gradient(pose, i, &d[t * i.kn.n_par..(t + 1) * i.kn.n_par], place));
         }
@@ -263,8 +267,7 @@ fn inverse(mut a: Vec<f64>, m: usize) -> Option<Vec<f64>> {
 /// The part's columns enclosed (the module's test), or why not.
 fn enclose(pose: &Pose, rows: Vec<Instance>, all: &[usize]) -> Result<Part, Open> {
     let place = |cols: &[usize]| cols.iter().enumerate().map(|(i, &c)| (c, i)).collect();
-    let drawn: Vec<Iv> = pose.x.iter().map(|&v| Iv::point(v)).collect();
-    let (_, j) = read(pose, &rows, &place(all), &drawn).ok_or(Open::Unread)?;
+    let (_, j) = read(pose, &rows, &place(all), &pose.stood(&[], &[])).ok_or(Open::Unread)?;
     let m = j.len();
     if m > all.len() {
         return Err(Open::Dependent);
@@ -357,6 +360,77 @@ pub(super) struct Boxes<'a> {
     reads: Vec<Vec<usize>>,
     /// A part by the equations it holds.
     parts: BTreeMap<Vec<usize>, Result<Part, Open>>,
+    order: Order,
+    /// The drawing as far as `order`'s blocks are enclosed, each block's outcome.
+    set: Pose<'a>,
+    done: Vec<Option<Result<(), Open>>>,
+}
+
+/// **The order the drawing's numbers are settled in**: each column given an equation of its own that
+/// moves with it, and the columns that settle one another in one block, after every block theirs
+/// reads.  A column no equation is left for is a freedom, held where drawn, the same whoever asks.
+struct Order {
+    /// Each column's equation, an instance and its row.
+    by: Vec<Option<(usize, usize)>>,
+    /// The freedoms an equation left without a column reads: hardly moved by one it may yet be held
+    /// by, so where such a one stands is not known.
+    held: Vec<bool>,
+    block: Vec<usize>,
+    blocks: Vec<Vec<usize>>,
+}
+
+impl Order {
+    fn new(pose: &Pose, made: &[(usize, usize)], reads: &[Vec<usize>]) -> Order {
+        let n = pose.sys.n_free;
+        let mut rows: Vec<(usize, usize)> = Vec::new();
+        let mut adj: Vec<Vec<usize>> = Vec::new();
+        for (at, &(b, i)) in made.iter().enumerate() {
+            let one = instance(pose.sys, b, i, None);
+            let (nr, np) = (one.kn.n_res, one.kn.n_par);
+            let x: Vec<f64> = one.par.iter().map(|&p| pose.x[p]).collect();
+            let mut j = vec![0.0; nr * np];
+            one.kn.jac_into(&x, &one.k, &mut j);
+            for t in 0..nr {
+                let mut by: BTreeMap<usize, f64> = BTreeMap::new();
+                for (&p, &g) in one.par.iter().zip(&j[t * np..(t + 1) * np]) {
+                    pose.cols(p).into_iter().for_each(|(c, w)| {
+                        *by.entry(c).or_default() += g * w / pose.sys.col_scale[c]
+                    });
+                }
+                let most = by.values().fold(0.0f64, |m, v| m.max(v.abs()));
+                rows.push((at, t));
+                adj.push(by.into_iter().filter(|&(_, v)| v.abs() > 1e-6 * most).map(|(c, _)| c).collect());
+            }
+        }
+        let (_, mate) = crate::graph::hopcroft_karp(&adj, n);
+        let by: Vec<Option<(usize, usize)>> =
+            mate.iter().map(|&r| (r >= 0).then(|| rows[r as usize])).collect();
+        let mut spare = vec![true; rows.len()];
+        mate.iter().filter(|&&r| r >= 0).for_each(|&r| spare[r as usize] = false);
+        let mut held = vec![false; n];
+        for (&(at, _), _) in rows.iter().zip(&spare).filter(|(_, &s)| s) {
+            reads[at].iter().filter(|&&c| by[c].is_none()).for_each(|&c| held[c] = true);
+        }
+        let reads: Vec<Vec<usize>> = by.iter().map(|r| r.map_or(Vec::new(), |(at, _)| {
+            reads[at].iter().copied().filter(|&c| by[c].is_some()).collect()
+        })).collect();
+        let blocks = crate::graph::tarjan(&reads);
+        let mut block = vec![0; n];
+        blocks.iter().enumerate().for_each(|(k, cs)| cs.iter().for_each(|&c| block[c] = k));
+        Order { by, held, block, blocks }
+    }
+}
+
+/// Instance `i` of `sys`'s block `b`, asked for `row` of it.
+fn instance(sys: &System, b: usize, i: usize, row: Option<usize>) -> Instance {
+    let kn = sys.kernel_of(b);
+    let mut k = sys.blocks[b].consts[i * kn.n_const..(i + 1) * kn.n_const].to_vec();
+    // two lines no distance apart: `|s| = 0` holds where `s = 0` does and nowhere else, and has a
+    // crease there, over which no box however small tells its slope; so it is read signed
+    if kn.name == "line_line3" && k[0] == 0.0 {
+        k[1] = 1.0;
+    }
+    Instance { kn, par: sys.params_of(b, i).iter().map(|&p| p as usize).collect(), k, row }
 }
 
 impl<'a> Boxes<'a> {
@@ -364,7 +438,8 @@ impl<'a> Boxes<'a> {
         let z = sys.z0(sk);
         let x = sys.full_x(&z);
         let sys = &*sys;
-        let pose = Pose { sys, x };
+        let drawn = || Pose { sys, x: x.clone(), boxes: x.iter().map(|&v| Iv::point(v)).collect() };
+        let (pose, set) = (drawn(), drawn());
         let made: Vec<(usize, usize)> = sys.instances();
         let mut on: Vec<Vec<usize>> = vec![Vec::new(); sys.n_free];
         let mut reads: Vec<Vec<usize>> = Vec::with_capacity(made.len());
@@ -374,7 +449,9 @@ impl<'a> Boxes<'a> {
             cols.iter().for_each(|&c| on[c].push(at));
             reads.push(cols.into_iter().collect());
         }
-        Boxes { pose, made, on, reads, parts: BTreeMap::new() }
+        let order = Order::new(&pose, &made, &reads);
+        let done = vec![None; order.blocks.len()];
+        Boxes { pose, made, on, reads, parts: BTreeMap::new(), order, set, done }
     }
 
     /// The part `cols` rest on, enclosed the first time it is asked for, by its equations: `cols`
@@ -394,12 +471,7 @@ impl<'a> Boxes<'a> {
             let sys = self.pose.sys;
             let rows: Vec<Instance> = key.iter().map(|&at| {
                 let (b, i) = self.made[at];
-                let kn = sys.kernel_of(b);
-                Instance {
-                    kn,
-                    par: sys.params_of(b, i).iter().map(|&p| p as usize).collect(),
-                    k: sys.blocks[b].consts[i * kn.n_const..(i + 1) * kn.n_const].to_vec(),
-                }
+                instance(sys, b, i, None)
             }).collect();
             let few = rows.iter().map(|r| r.kn.n_res).sum::<usize>() <= MOST;
             let cols: Vec<usize> = cols.iter().copied().collect();
@@ -423,15 +495,46 @@ impl<'a> Boxes<'a> {
         }
         let drawn = Iv::point(self.pose.x[p]);
         let Some(&(c, _)) = self.pose.cols(p).first() else { return Ok(drawn) };
-        let (key, part) = self.part(BTreeSet::from([c]));
-        if key.is_empty() {
-            return Ok(drawn);
+        if self.order.by[c].is_none() {
+            return if self.order.held[c] { Err(Open::Dependent) } else { Ok(drawn) };
         }
-        let part = part?;
-        Ok(match part.cols.iter().position(|&q| q == c) {
-            Some(i) => Iv::point(part.mid[i]) + part.off[i],
-            None => drawn,
-        })
+        // every block it rests on, each before those that read it
+        let (mut held, mut next) = (BTreeSet::from([self.order.block[c]]), vec![self.order.block[c]]);
+        while let Some(k) = next.pop() {
+            for &c in &self.order.blocks[k] {
+                let Some((at, _)) = self.order.by[c] else { continue };
+                if self.reads[at].iter().any(|&c| self.order.held[c]) {
+                    return Err(Open::Dependent);
+                }
+                next.extend(self.reads[at].iter().filter(|&&c| self.order.by[c].is_some())
+                    .map(|&c| self.order.block[c]).filter(|&k| held.insert(k)));
+            }
+        }
+        for k in held {
+            if self.done[k].is_none() {
+                let read = self.settle(k);
+                self.done[k] = Some(read);
+            }
+            self.done[k].expect("just asked")?;
+        }
+        Ok(self.set.boxes[p])
+    }
+
+    /// Block `k` enclosed, the blocks it reads anywhere in their boxes.
+    fn settle(&mut self, k: usize) -> Result<(), Open> {
+        let cols = &self.order.blocks[k];
+        if cols.len() > MOST {
+            return Err(Open::Many);
+        }
+        let sys = self.pose.sys;
+        let rows: Vec<Instance> = cols.iter().filter_map(|&c| self.order.by[c]).map(|(at, t)| {
+            let (b, i) = self.made[at];
+            instance(sys, b, i, Some(t))
+        }).collect();
+        let part = enclose(&self.set, rows, cols)?;
+        let at: Vec<Iv> = part.mid.iter().zip(&part.off).map(|(&m, &o)| Iv::point(m) + o).collect();
+        self.set.boxes = self.set.stood(&part.cols, &at);
+        Ok(())
     }
 }
 
@@ -446,7 +549,7 @@ pub(super) fn margins(sk: &Sketch, boxes: &mut Boxes, ids: &[u32]) -> Vec<(u32, 
     let mut out = Vec::new();
     for c in ids.iter().filter_map(|&id| sk.constraint(id)) {
         let par: Vec<usize> = c.params(sk).into_iter().map(|p| p as usize).collect();
-        let i = Instance { kn: c.kernel_in(sk), k: c.consts(sk), par };
+        let i = Instance { kn: c.kernel_in(sk), k: c.consts(sk), par, row: None };
         if !i.kn.form.is_some_and(|f| !matches!(f, Form::Rows(_, None))) {
             continue;
         }
