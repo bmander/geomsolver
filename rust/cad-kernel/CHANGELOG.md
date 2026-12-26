@@ -13,6 +13,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   beside the real one, and the cut refused.
 - A plane a hair off square to a cylinder's axis meets it in a circle, not
   an ellipse of two equal half axes: such a rim's round is a torus again.
+- A round and the wall it touches are ordered round their contact though a
+  vertex parts it: the next piece was taken for a curve the two cross
+  along, and a rim leaning 1e-10 refused.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the

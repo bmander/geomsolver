@@ -58,6 +58,6 @@ in std.front {
   // the dome: the weighted quarter and its two radii, turned about the upright one — a hemisphere,
   // ⅔ π r³ to the last digit, where the polynomial quarter would turn a little more
   floor := line(o, k0)
-  construction centerline upright := line(k3, o)
+  construction upright := line(k3, o)
 }
 dome := solid(std.solids.Revolution(face(floor, quarter, upright), about: upright))

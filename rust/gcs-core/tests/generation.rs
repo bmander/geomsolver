@@ -33,10 +33,10 @@ use std.solids
 use std.motion (slides, spins, turns)
 component RackFlank(pitch: circle, datum: line, alpha: Angle, s0: Length, u: Angle) {
   P := point hint((pitch.center.x + pitch.r * cos(u), pitch.center.y + pitch.r * sin(u)))
-  Q := point hint((pitch.center.x + pitch.r * cos(u) - 10 * sin(u), pitch.center.y + pitch.r * sin(u) + 10 * cos(u)))
-  T := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u * pi / 180) * sin(u), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u * pi / 180) * cos(u)))
-  q := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u * pi / 180) * sin(u) + 10 * cos(u + alpha), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u * pi / 180) * cos(u) + 10 * sin(u + alpha)))
-  N := point hint((pitch.center.x + pitch.r * cos(u) - 10 * sin(u + alpha), pitch.center.y + pitch.r * sin(u) + 10 * cos(u + alpha)))
+  Q := point hint((pitch.center.x + pitch.r * cos(u) - 10mm * sin(u), pitch.center.y + pitch.r * sin(u) + 10mm * cos(u)))
+  T := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u / 1rad) * sin(u), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u / 1rad) * cos(u)))
+  q := point hint((pitch.center.x + pitch.r * cos(u) - (s0 - pitch.r * u / 1rad) * sin(u) + 10mm * cos(u + alpha), pitch.center.y + pitch.r * sin(u) + (s0 - pitch.r * u / 1rad) * cos(u) + 10mm * sin(u + alpha)))
+  N := point hint((pitch.center.x + pitch.r * cos(u) - 10mm * sin(u + alpha), pitch.center.y + pitch.r * sin(u) + 10mm * cos(u + alpha)))
   p := point hint((pitch.center.x + pitch.r * cos(u), pitch.center.y + pitch.r * sin(u)))
   rad := line(pitch.center, P)
   tl := line(P, Q)
@@ -47,7 +47,7 @@ component RackFlank(pitch: circle, datum: line, alpha: Angle, s0: Length, u: Ang
   P distance(10) Q
   rad perpendicular tl                        // the rack's pitch line, tangent there
   T coincident tl
-  T distance(s0 - pitch.r * u * pi / 180) rad // rolled without slipping
+  T distance(s0 - pitch.r * u / 1rad) rad // rolled without slipping
   T distance(10) q
   rad angle(alpha) fl                         // the flank, at the pressure angle
   P distance(10) N
@@ -137,12 +137,12 @@ o distance(26, along: u) k
 pub const TIP: &str = "\
 component RackTip(pitch: circle, datum: line, st: Length, ht: Length, rf: Length, u: Angle) {
   P := point hint((pitch.center.x + pitch.r * cos(u), pitch.center.y + pitch.r * sin(u)))
-  Q := point hint(x: pitch.center.x + pitch.r * cos(u) - 10 * sin(u), \
-                  y: pitch.center.y + pitch.r * sin(u) + 10 * cos(u))
-  C := point hint(x: pitch.center.x + (pitch.r - ht) * cos(u) - (st - pitch.r * u * pi / 180) * sin(u), \
-                  y: pitch.center.y + (pitch.r - ht) * sin(u) + (st - pitch.r * u * pi / 180) * cos(u))
-  p := point hint(x: pitch.center.x + (pitch.r - ht - rf) * cos(u) - (st - pitch.r * u * pi / 180) * sin(u), \
-                  y: pitch.center.y + (pitch.r - ht - rf) * sin(u) + (st - pitch.r * u * pi / 180) * cos(u))
+  Q := point hint(x: pitch.center.x + pitch.r * cos(u) - 10mm * sin(u), \
+                  y: pitch.center.y + pitch.r * sin(u) + 10mm * cos(u))
+  C := point hint(x: pitch.center.x + (pitch.r - ht) * cos(u) - (st - pitch.r * u / 1rad) * sin(u), \
+                  y: pitch.center.y + (pitch.r - ht) * sin(u) + (st - pitch.r * u / 1rad) * cos(u))
+  p := point hint(x: pitch.center.x + (pitch.r - ht - rf) * cos(u) - (st - pitch.r * u / 1rad) * sin(u), \
+                  y: pitch.center.y + (pitch.r - ht - rf) * sin(u) + (st - pitch.r * u / 1rad) * cos(u))
   rad := line(pitch.center, P)
   tl := line(P, Q)
   round := circle(center: C) hint(r: rf)
@@ -151,7 +151,7 @@ component RackTip(pitch: circle, datum: line, st: Length, ht: Length, rf: Length
   datum angle(u) rad
   P distance(10) Q
   rad perpendicular tl
-  C distance(st - pitch.r * u * pi / 180) rad // along the pitch line, rolled without slipping
+  C distance(st - pitch.r * u / 1rad) rad // along the pitch line, rolled without slipping
   C distance(ht) tl                           // and below it: the left of P to Q is the centre
   radius(rf) round
   p coincident round
@@ -364,7 +364,7 @@ use std
 use std.solids
 use std.motion (slides, spins, turns)
 component Involute(c: circle, phase: Angle, u: Angle) {
-  p := point(x: c.center.x + c.r * (cos(u + phase) + u * pi / 180 * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u * pi / 180 * cos(u + phase)))
+  p := point(x: c.center.x + c.r * (cos(u + phase) + u / 1rad * sin(u + phase)), y: c.center.y + c.r * (sin(u + phase) - u / 1rad * cos(u + phase)))
 }
 in std.front {
 o1 := point hint((0, 0))

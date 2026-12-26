@@ -1355,9 +1355,15 @@ fn arranged_or_dumped(within: &Brep,reach: Option<&Brep>,refs: &[&Brep],given: &
 /// the tool's B-rep and the trajectory's structure, nothing sampled; that road reads every point
 /// of the thread's contact in closed form, whatever class refused the sweep first. What it asks of
 /// a blank (the thread's ends clear of its reach) is asked where it builds.
+///
+/// **A path of pieces is taken as the build takes it** (#880): each slide and turn over its stretch
+/// of the roll by the closed class's reading of the tool there (`legs`), in closed form, before any
+/// contact is read as a general motion's — a pin standing square to its path touches all along it,
+/// which no pencil of half-planes reads.
 pub(crate) fn reads_general(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> Result<(),Unbuilt> {
     if path.screw().is_some() { return Err(Unbuilt::Motion) }
     let roll = [roll[0].min(roll[1]),roll[0].max(roll[1])];
+    if matches!(path,Trajectory::Pieces(_)) && legs(tool,path,roll).is_ok() { return Ok(()) }
     if super::generated::admits(tool,path,roll) { return Ok(()) }
     super::patches::admits(tool,path,roll)
 }

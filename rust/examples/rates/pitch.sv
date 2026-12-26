@@ -63,7 +63,7 @@ cam_rise := envelope(roller over t in (0deg, 180deg), under: follower, seen_from
 
 // a profile drawn by its formula, three lobes and three hollows
 component Lobed(c: point, u: Angle) {
-  p := point(x: c.x + (30 + 6 * cos(3 * u)) * cos(u), y: c.y + (30 + 6 * cos(3 * u)) * sin(u))
+  p := point(x: c.x + (30mm + 6mm * cos(3 * u)) * cos(u), y: c.y + (30mm + 6mm * cos(3 * u)) * sin(u))
 }
 lobed := trace(Lobed(o).p over u in (0deg, 120deg))
 

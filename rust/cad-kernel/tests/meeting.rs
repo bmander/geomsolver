@@ -308,6 +308,23 @@ fn a_slabs_rim_is_cut_to_its_round_though_its_side_leans_a_hair() {
     assert!((volume(&cut)-want).abs() <= 1e-11*want,"{} for {want}",volume(&cut));
 }
 
+/// **A rim's round and its wall do not cross at a vertex their contact is parted at** (#711's rule,
+/// `complex::crossed_beside`): a rail's rim leaning 1e-10 off square to its walls, and the cut its
+/// round makes (`refused_booleans/leaning_rim`, the operands as the lowering gave them). The round's
+/// torus touches the long side along two edges, one running on into the other, 2e-11 off it. The
+/// one was read as where the two cross beside the other, the order round it so read a tolerance's
+/// reach in, where that gap is a wider angle than the round's curve, and the cut refused. The
+/// cutter lies in the rail, so what is left is the one's volume less the other's.
+#[test]
+fn a_leaning_rim_is_cut_to_its_round_past_a_vertex_on_its_contact() {
+    use cad_kernel::{props::volume,swept::dump::load_boolean};
+    let r = load_boolean(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/refused_booleans/leaning_rim")).unwrap();
+    let cut = r.replay().unwrap();
+    cut.check(r.tol).unwrap();
+    let want = volume(&r.operands[0])-volume(&r.operands[1]);
+    assert!((volume(&cut)-want).abs() <= 1e-9*want,"{} for {want}",volume(&cut));
+}
+
 /// **A cylinder cut by a plane however little off its axis is the leaning segment's volume** (#948): from
 /// 3e-12 to 1e-9 off, the ellipse they were met in was read to no nearer than thousandths, and the cut
 /// was refused, or beside a touch taken 2e-5 out and not said. Held to its closed form, the segment's

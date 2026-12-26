@@ -16,7 +16,7 @@ around := 45deg    // where round the ring, from the page
 
 // The ring: the tube's section in the front plane, turned about the upright spindle.
 in std.front {
-  construction centerline spindle := line(std.origin, hint((0, 1)))
+  construction spindle := line(std.origin, hint((0, 1)))
   fix((0, 1)) spindle.p2
   tube := point hint((ring_r, 0mm))
   tube right_of(d: ring_r) std.origin

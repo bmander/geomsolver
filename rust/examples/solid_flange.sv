@@ -19,7 +19,7 @@ bolts := 6
 // begins.  The ordinate a run does not name stays where the run began, so every corner follows.
 in std.front {
   top := point hint((0mm, plate_depth + hub_height))
-  construction centerline spindle := vertical line(std.origin, top)
+  construction spindle := vertical line(std.origin, top)
   profile := step(u: outer_radius) (ab := line) -> step(v: plate_depth) (bc := line) ->
              step(u: hub_radius) (cd := line) -> step(dv: hub_height) (de := line) ->
              step(u: bore_radius) (ef := line) -> step(v: 0mm) (fa := line) -> close
@@ -36,14 +36,14 @@ flange := solid(std.solids.Revolution(profile, about: spindle))
 // on the face.  Its other axis runs the way `std.y` does, through its own origin (a plane's axes
 // pass through its origin).  The pattern is measured in it, from its origin along its own `x`.
 in std.front {
-  construction centerline reference := line(deck, bc.p2)
+  construction reference := line(deck, bc.p2)
 }
 square := axis hint(dir: (0, 1, 0))
 square parallel std.y
 plate_top := plane(u: reference, v: square)
 deck coincident plate_top.origin
 in plate_top {
-  construction centerline across := horizontal line(plate_top.origin, hint((10mm, 0mm)))
+  construction across := horizontal line(plate_top.origin, hint((10mm, 0mm)))
   length(10mm) across
 }
 pattern := hardware.BoltPattern(flange, plate_top.origin, across, n: bolts, pitch_r: bolt_circle,

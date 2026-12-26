@@ -1093,11 +1093,17 @@ before ports 0.9 s to 0.4 s.
   names no field of the kind, a field of one child given twice, and an item in the brackets of a
   kind made of nothing (an axis) are E001 at the item (`unknown_slot`): none is read by its place.  A name in a child
   slot (`line(a, q := hint(…))`) is not implemented yet.
-- **A point nothing seeds, stated at a place on a traced curve, starts there** (`m coincident(t ==
-  0.3) g`, [0.278]; `entities::stated_on_curves`), and the seeds that read it are read again: where
-  it was scattered is its creation order's, which is the statements', so `std.stations.Frenet`'s
-  plane came to face either way along its curve with the order it was written in (P2).  Gate:
-  `guarantees::a_station_faces_the_way_its_curve_runs_in_any_order`.
+- **A point nothing seeds, stated at a place on a path, starts there** (`m coincident(t == 0.3) g`,
+  a traced curve [0.278], a line, an arc or a spline [0.334]; `entities::stated_on_curves`), and the
+  seeds that read it are read again: where it was scattered is its creation order's, which is the
+  statements', so `std.stations.Frenet`'s plane came to face either way along its curve with the
+  order it was written in (P2). It is placed once its path's own points are, so along a chain of
+  them each stands on a path that stands; and a point drawn in its path's own plane before the
+  planes are placed, which are placed over it: a loft's end stood at the scattered point instead,
+  and drew a sketch on it aside. A place *bounded* (`t in (a, b)`, `LineFraction` and `ArcFraction`)
+  is no one place and starts nothing there. Gates: `guarantees::a_station_faces_the_way_its_curve_runs_in_any_order`,
+  `edit_datums::sketching_on_a_splines_loft_end_stays_where_it_is_clicked`,
+  `seeds::a_point_stated_on_a_path_starts_there`, `seeds::a_station_on_an_arc_faces_out_from_its_centre`.
 - **Every seed is written in one `hint(…)` clause, and nothing else is** (Solvent §4.3, §6.4): `p :=
   point hint((0, 0))`, `c := circle(center: o) hint(r: 25)`, `point_on_spline(p, s) hint(t:
   0.4)`.  Keys in any order, an omitted coordinate is 0 — an omitted *radius* is computed from the
