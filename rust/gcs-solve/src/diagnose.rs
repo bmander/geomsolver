@@ -153,6 +153,9 @@ pub struct Diagnosis {
     /// with room is in neither.
     pub bounds_violated: Vec<u32>,
     pub bounds_active: Vec<u32>,
+    /// The limits along a parameter (§9.6, #74), each read all along it: the places it has least
+    /// room at, those it only just holds at among them, or why it has no answer.
+    pub limits: Vec<crate::limits::Limited>,
     /// The orientations the document states (`ccw`, `cw`, §9.6, #157) that the solution breaks,
     /// by their records' keys (`Sketch::orientations`): which a solve reports as a failure.
     pub orientations_violated: Vec<String>,
@@ -165,6 +168,8 @@ pub struct Diagnosis {
     /// never enforced: a stationary point the solve reached is the drawing's, and the verdict says
     /// which kind it is.
     pub extrema: Vec<(u32, crate::variational::Extremum)>,
+    /// What each `least` statement came to (§9.13, #74), by its constraint.
+    pub leasts: Vec<crate::least::Settled>,
     /// The claims about **solids**, judged (§9.8).  Kept apart from the three lists above
     /// because the trichotomy does not apply: a solid claim compiles no row, so there is no rank
     /// for it to consume and *consuming* has no meaning.  It holds, it is refuted, or the
@@ -303,7 +308,11 @@ pub fn summary(d: &Diagnosis) -> String {
     }
     if d.dof > 0 && !read.is_empty() {
         let names: Vec<&str> = read.iter().map(|p| p.name.as_str()).collect();
-        parts.push(format!("each DOF left a free function of {}", names.join(", ")));
+        // a limit's march holds every number it may move, and no function is left free (#74)
+        parts.push(match d.limits.iter().any(|l| l.places.is_ok()) {
+            true => "each DOF left a number the limits may move".to_string(),
+            false => format!("each DOF left a free function of {}", names.join(", ")),
+        });
     }
     if d.dof != d.structural_dof {
         parts.push(format!(
@@ -353,7 +362,11 @@ pub fn summary(d: &Diagnosis) -> String {
             d.implied.len()
         ));
     }
-    if d.status == State::Unsolved && d.violated.is_empty() {
+    let limit = d.limits.iter().any(|l| !l.holds());
+    if d.status == State::Unsolved && d.violated.is_empty() && limit {
+        parts.push("UNSOLVED — every constraint holds, and a limit along a parameter does not"
+            .to_string());
+    } else if d.status == State::Unsolved && d.violated.is_empty() {
         parts.push(
             "UNSOLVED — the solve stopped short of a solution, though every constraint reads \
              as holding where it stopped; no verdict on it"
@@ -517,6 +530,10 @@ pub fn diagnose(sk: &mut Sketch, opts: DiagnoseOptions) -> Diagnosis {
 /// each entity's state and the status — since the later ones read the earlier ones' answers, and
 /// several share `sys`, whose remembered poses each compile throws away.
 pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -> Diagnosis {
+    // a `least`'s rows are read where the drawing stands (#74)
+    if crate::least::read(sk) {
+        *sys = System::new(sk);
+    }
     // the caller hands us the System it solved with; dimensions may have been edited since, and
     // the residuals we are about to judge are read from the compiled constants
     sys.refresh_consts(sk);
@@ -626,9 +643,11 @@ pub fn diagnose_with(sk: &mut Sketch, sys: &mut System, opts: DiagnoseOptions) -
         claims_consuming: claims.consuming,
         bounds_violated,
         bounds_active,
+        limits: crate::limits::read(sk),
         orientations_violated: crate::solve::orientations_broken(sk),
         collapsed: crate::solve::collapsed(sk),
         extrema: crate::variational::extrema(sk),
+        leasts: sk.leasts.clone(),
         solid_claims,
         on_faces: if opts.solid_claims { crate::solid::on_face::judge(sk) } else { Vec::new() },
         under_params,
@@ -1192,6 +1211,8 @@ pub fn minimal_conflict_set(
         sk.set_x(x_start);
         let keep: BTreeSet<u32> = ids.iter().copied().collect();
         sk.keep_rows(|c| keep.contains(&c.id));
+        // a `least` is in no conflict: it takes what the rows leave, and what it came to stands
+        sk.constraints.retain(|c| c.kind != crate::constraints::CKind::Least);
         let mut sys = System::new(sk);
         sys.solve(sk, SolveOpts { method, max_iter, ..SolveOpts::default() });
         let z = sys.z0(sk);

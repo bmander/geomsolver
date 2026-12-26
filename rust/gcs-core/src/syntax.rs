@@ -503,6 +503,8 @@ pub enum StmtKind {
     /// `rope minimizes integral(p.y over p)` — an energy over a curve (#121): the curve takes
     /// the shape that makes it stationary.
     Minimize(Minimize),
+    /// `least L`: the declared unknown `L` is as small as the drawing lets it be (§9.13, #74).
+    Least(Name),
     /// `distance(p, f1) + distance(p, f2) <= 10mm` — a bound on an expression of measurements
     /// (§6.21, #183 F3), see `Measured`.
     Measured(Measured),
@@ -534,7 +536,7 @@ impl StmtKind {
             StmtKind::Relation(_) | StmtKind::Branch(_) | StmtKind::Block(_)
             | StmtKind::SolidRel(_) | StmtKind::ClaimOver(_) | StmtKind::Unit(_)
             | StmtKind::Minimize(_) | StmtKind::Measured(_) | StmtKind::Scenario(_)
-            | StmtKind::ValueClaim(_) => None,
+            | StmtKind::ValueClaim(_) | StmtKind::Least(_) => None,
         }
     }
 }
@@ -575,9 +577,13 @@ pub struct Integral {
     pub span: Span,
 }
 
-/// `claim over NAME in (a, b) { … }`.
+/// `claim over NAME in (a, b) { … }`, or `over NAME in (a, b) { … }`, whose bounds the drawing's
+/// free numbers move to meet (#74).
 #[derive(Clone, Debug)]
 pub struct ClaimOver {
+    /// Whether `claim` was written: its body is judged.  `over t { … }` without it states limits,
+    /// each a relation carrying the stretch (`Relation::over`), and the block is walked away.
+    pub claimed: bool,
     pub formal: Ref,
     /// The frame the motion is seen from, `claim over m seen_from g in (a, b) { … }` (#383).
     pub seen_from: Option<Ref>,
@@ -590,6 +596,16 @@ pub struct ClaimOver {
     /// The claims over measurements in the body, by their places in
     /// `Expansion::measured_claims`: the flattener's, which takes them out of `body`.
     pub measured: Vec<u32>,
+    pub span: Span,
+}
+
+/// **The stretch a bound is a limit all along** (§9.6, #74): `over t { m distance(>= 3mm) g }`,
+/// over a declared parameter's own interval or the part of it written.
+#[derive(Clone, Debug)]
+pub struct Stretch {
+    pub formal: Ref,
+    pub from: Arg,
+    pub to: Arg,
     pub span: Span,
 }
 
@@ -1917,6 +1933,9 @@ pub struct Relation {
     /// space, so the relation is the one in space wherever its operands are drawn
     /// (`program::reading::in_space`).
     pub space: bool,
+    /// Written in an `over t { … }` block (#74): its bound is a limit all along the stretch.  Set
+    /// by the flattener, which walks the block away.
+    pub over: Option<Box<Stretch>>,
     /// Written inside `initially { … }` (#339 D2, D3): a row of a body's home alone — a traced
     /// body's or a face family's.  Stamped by the parser, which hoists the block's relations.
     pub initially: bool,
@@ -1953,6 +1972,7 @@ impl Relation {
             along: None,
             used: None,
             space: false,
+            over: None,
             initially: false,
             within: Vec::new(),
             name: None,

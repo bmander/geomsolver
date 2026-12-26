@@ -226,11 +226,24 @@ impl<'a> P<'a> {
             // not one of those.
             "claim" if matches!(self.t.get(self.i + 1).map(|(t, _)| t), Some(Tok::Ident(w)) if w == "over") =>
             {
-                self.claim_over(next_id)
+                self.i += 1;
+                self.claim_over(true, next_id)
             }
+            // **`over t { m distance(>= 3mm) g }`** (#74): limits all along a declared parameter,
+            // which the drawing's free numbers move to meet
+            "over" if self.opens_over() => self.claim_over(false, next_id),
             // `claim torque >= 2Nm` — a comparison of the document's values (#596), judged
             // while elaborating
             "claim" if self.value_claim_ahead(self.i + 1) => self.value_claim(),
+            // a least is found, never expected (§9.13): what a claim can judge is where it fell
+            "claim" if self.word_at(self.i + 1).is_some_and(|w| w == "least")
+                && matches!(self.t.get(self.i + 2).map(|(t, _)| t), Some(Tok::Ident(_)))
+                && matches!(self.t.get(self.i + 3).map(|(t, _)| t), None | Some(Tok::Nl)) =>
+            {
+                self.fail("`least` is no claim: state `least L`, and claim what is so where it is \
+                           met (`claim ladder perpendicular reach`)");
+                None
+            }
             // `claim vertical(rail)` — a relation stated as expected to add no rank
             "claim" => {
                 self.i += 1;
@@ -254,6 +267,23 @@ impl<'a> P<'a> {
                 .is_some_and(|w| w == "bound" || w == "through") =>
             {
                 self.body_word()
+            }
+            // `least L` — the number the drawing makes as small as it can (§9.13, #74): the word
+            // is one only before a lone name, so a drawing may call something `least`
+            "least" if matches!(self.t.get(self.i + 1).map(|(t, _)| t), Some(Tok::Ident(_)))
+                && matches!(self.t.get(self.i + 2).map(|(t, _)| t),
+                            None | Some(Tok::Nl) | Some(Tok::P(';')) | Some(Tok::P('}'))) =>
+            {
+                if !self.at_document_top() {
+                    self.fail("`least` is of the whole drawing, and stands at the document's top and not \
+                               inside a component or a block: write `param L: Length` and `least L` \
+                               there, and say here what `L` measures (`length(L) l`)");
+                    return None;
+                }
+                self.i += 1;
+                let of = self.ident()?;
+                self.end_of_stmt();
+                Some(StmtKind::Least(of))
             }
             // `rope minimizes integral(p.y over p)` — what a curve is stationary for (#121), read
             // by the word past its curve, as the body words are
@@ -373,12 +403,31 @@ impl<'a> P<'a> {
         Some(StmtKind::ValueClaim(crate::syntax::ValueClaim { text, span }))
     }
 
-    /// `claim over NAME in (from, to) { … }`, `claim` next: claims judged as the drawing runs
+    /// Whether `over` opens a block here, `over NAME {` or `over NAME in (`, NAME a path: and not a
+    /// relation of something called `over`.
+    fn opens_over(&self) -> bool {
+        let at = |k: usize| self.t.get(k).map(|(t, _)| t);
+        let word = |k: usize| match at(k) {
+            Some(Tok::Ident(w)) => Some(w.as_str()),
+            _ => None,
+        };
+        let mut k = self.i + 1;
+        if word(k).is_none_or(|w| w == "in") { return false }
+        k += 1;
+        while matches!(at(k), Some(Tok::P('.'))) && word(k + 1).is_some() { k += 2 }
+        matches!(at(k), Some(Tok::P('{')))
+            || (word(k) == Some("in") && matches!(at(k + 1), Some(Tok::P('('))))
+    }
+
+    /// `over NAME in (from, to) { … }`, after `claim` where `claimed`: claims judged as the drawing runs
     /// along one of its free variables (§9.8) — or `claim over t { … }`, over the whole of a
     /// declared parameter's interval (#633).
-    fn claim_over(&mut self, next_id: &mut u32) -> Option<StmtKind> {
-        let lo = self.here().lo as usize;
-        self.i += 2;
+    fn claim_over(&mut self, claimed: bool, next_id: &mut u32) -> Option<StmtKind> {
+        let lo = match claimed {
+            true => self.t[self.i - 1].1.lo as usize,
+            false => self.here().lo as usize,
+        };
+        self.i += 1;
         let formal = self.refr()?;
         // over a motion seen from another frame (#383): `claim over m seen_from g in (a, b)`
         let seen_from = if self.eat_word("seen_from") { Some(self.refr()?) } else { None };
@@ -407,12 +456,13 @@ impl<'a> P<'a> {
             }
             (Arg::Dim { text: from, span: fs }, Arg::Dim { text: to, span: ts })
         };
-        // every statement of the body is a claim, `claim` written or not
-        let around = std::mem::replace(&mut self.in_claims, true);
+        // every statement of a claim's body is a claim, `claim` written or not
+        let around = std::mem::replace(&mut self.in_claims, claimed);
         let body = self.braced_body(next_id);
         self.in_claims = around;
         let (body, _) = body?;
         Some(StmtKind::ClaimOver(ClaimOver {
+            claimed,
             formal,
             seen_from,
             from,
@@ -1425,6 +1475,12 @@ impl<'a> P<'a> {
         }
         if self.inline_set_ahead() {
             return self.inline_set_use(next_id, out);
+        }
+        // `least length(l)`: a measurement is no number declared, and what a least is of is one
+        if self.peek_word("least") && self.measured_whole(self.i + 1) {
+            self.fail("`least` is of a declared number: write `param L: Length` and `least L`, and \
+                       say what `L` measures (`length(L) l`)");
+            return None;
         }
         if self.chain_starts() {
             return self.chain(next_id, out, None);

@@ -237,6 +237,7 @@ impl<'a> Walk<'a> {
                 }
                 // an energy: each integrand with the scope's numbers written in (#121)
                 StmtKind::Minimize(m) => self.walk_minimize(m, st, scope, vals, path),
+                StmtKind::Least(_) => self.emit(st.kind.clone(), st, scope, path),
                 // a bound on measurements: the scope's numbers written in, what it measures
                 // resolved with the references (`rewrite`) (#183 F3, #190)
                 StmtKind::Measured(m) => {
@@ -1617,13 +1618,21 @@ impl<'a> Walk<'a> {
         // over it has them (`declared_interval`)
         if c.declared {
             let name = Name { text: crate::syntax::ref_text(&c.formal), span: c.formal.span };
-            let refused = format!("a swept claim states its interval, `claim over {0} in (a, b) \
-                                   {{ … }}`, or runs over a `param {0}: Angle over (a, b)`",
-                                  name.text);
+            let refused = match c.claimed {
+                true => format!("a swept claim states its interval, `claim over {0} in (a, b) \
+                                 {{ … }}`, or runs over a `param {0}: Angle over (a, b)`",
+                                name.text),
+                false => format!("limits hold over a parameter the drawing declares, `param {}: \
+                                  Angle over (a, b)`", name.text),
+            };
             let Some((_, ends, _)) = self.declared_ends(&name, scope, &refused) else { return };
             (c2.from, c2.to) = ends;
         }
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
+        if !c.claimed {
+            self.walk_limits(&c2, scope, vals, path, depth);
+            return;
+        }
         let mut body = Vec::with_capacity(c.body.len());
         for inner in &c.body {
             if let StmtKind::ValueClaim(v) = &inner.kind {
@@ -1651,6 +1660,54 @@ impl<'a> Walk<'a> {
         }
         c2.body = body;
         self.emit(StmtKind::ClaimOver(c2), st, scope, path);
+    }
+
+    /// **`over t { … }`, limits all along a parameter** (#74): each statement of the body walked
+    /// where the block stands, as any relation is, and what it makes a limit over the stretch.
+    /// Each MUST be a bound: an equation at every instant is no limit, and nothing is declared.
+    fn walk_limits(
+        &mut self,
+        c: &crate::syntax::ClaimOver,
+        scope: &Scope,
+        vals: &Vals,
+        path: &[PathStep],
+        depth: usize,
+    ) {
+        let over = crate::syntax::Stretch {
+            formal: c.formal.clone(), from: c.from.clone(), to: c.to.clone(), span: c.span,
+        };
+        let name = crate::syntax::ref_text(&c.formal);
+        if let Some(g) = &c.seen_from {
+            self.once(Code::E040, g.span, format!(
+                "limits hold over a declared parameter, not a frame's roll: write `over {name} {{ \
+                 … }}`"));
+            return;
+        }
+        for st in &c.body {
+            let from = self.out.len();
+            match &st.kind {
+                StmtKind::Relation(rel) if !rel.claim => {
+                    self.walk_relation(rel, st, scope, vals, path, depth);
+                }
+                _ => {}
+            }
+            let states = |st: &Stmt| matches!(&st.kind, StmtKind::Relation(r)
+                if r.form.written().is_some_and(|w| w.states_bound()));
+            let made = from..self.out.len();
+            if made.is_empty() || !made.clone().all(|k| states(&self.out[k].0)) {
+                self.out.take_from(from);
+                self.once(Code::E040, st.span, format!(
+                    "`over {name} {{ … }}` holds limits, each a bound on a distance or an angle \
+                     (`m distance(>= 3mm) g`), which the drawing's free numbers move to meet; \
+                     this is none: `claim over {name} {{ … }}` judges what the drawing comes to"));
+                continue;
+            }
+            for k in made {
+                if let StmtKind::Relation(r) = &mut self.out[k].0.kind {
+                    r.over = Some(Box::new(over.clone()));
+                }
+            }
+        }
     }
 
     /// A joint's number in a `fix`, held to what it is whoever says it — its ratio a plain number,

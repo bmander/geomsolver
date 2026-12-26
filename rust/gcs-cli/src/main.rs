@@ -1221,6 +1221,13 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
             report_set(&sk, &e.map, "claim refuted", &d.claims_violated);
             report_set(&sk, &e.map, "claim independent", &d.claims_consuming);
             report_set(&sk, &e.map, "bound broken", &d.bounds_violated);
+            // each limit along a parameter, and where it is only just met (#74)
+            let said = |id: u32| sk.constraint(id).map_or(String::new(), |c| {
+                io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r))
+            });
+            for line in gcs_core::report::limits_text(&sk, d, &said) {
+                println!("  {line}");
+            }
             // each orientation the document states that the solution breaks (#157)
             for k in &d.orientations_violated {
                 let name = |r| e.map.said(r);
@@ -1239,6 +1246,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                     println!("  {}: {}", v.name(),
                              io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
                 }
+            }
+            // what each `least` came to (§9.13, #74)
+            for s in &d.leasts {
+                println!("  {}", gcs_core::report::least_text(&sk, s, &|r| e.map.said(r)));
             }
             // the claims about solids, in the core's own words: what was asked, what was
             // measured, and — for one the faceting cannot decide — that it could not

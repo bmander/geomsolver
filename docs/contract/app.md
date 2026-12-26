@@ -658,6 +658,11 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   requirement out of reach of what drives it (`Diagnosis.outOfReach`, #510 P7) it says with the
   core's words for why — `…: out of reach of the dimensions that drive it: 4.79mm is the least
   they reach here` — since what is wrong is the number stated, not a statement to delete.
+  A `least` (§9.13) that is not told to be one (`Verdict::told`) is said there as well, in
+  `report::least_text`'s words, though the drawing is solved: one still falling where it was left,
+  one a freedom may lower, one not found.  Its statement takes the amber wash, not a met one's
+  green, and *Diagnose* lists every `least`.  Gate `a least that is not told to be one is met, and
+  not passed for one` (`core.test.ts`).
 - **The colouring is the parser's own scan** (`syntax::highlight`), not a second lexer in
   TypeScript, so a colour and the parser cannot disagree.  `Tint` names the classes and the
   stylesheet says what they look like; the front end writes one element per run, parsing nothing.
@@ -857,7 +862,7 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   the picture never comes back as it stood before the drag.
 - **What is warned of the solved drawing** is said by a worker (#993; `app/solved-warnings.ts`,
   `program::solved_warnings`): the warnings `solventc` says after its solve (W113, W118, W119,
-  W123, W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
+  W123, W124, W125), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
   and at the release of a drag (`readBehind`), never during one, and only where one could be said
   (`program::may_warn`, read off the drawing with no solid made).  Listed after the document's own
   diagnostics in the program panel, each at its statement; taken down when the drawing or its pose

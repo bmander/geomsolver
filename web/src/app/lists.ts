@@ -147,8 +147,14 @@ function refreshBanner(): void {
     // an object that does not evaluate is left out of the box, and this is where the page says
     // why, in the core's words — after the constraints, which may be what put it there
     const gone = unbuilt(view.sketch);
-    if (!gone.length) return;
-    bannerText.textContent = `⚠ Not drawn — ${gone.map((u) => u.reason).join('; ')}`;
+    // and so is a `least` that is not told to be one, still falling where it was left or not found
+    // (#74): the drawing holds, and its number is not what the statement asks for
+    const left = d?.leasts.filter((x) => !x.told) ?? [];
+    if (!gone.length && !left.length) return;
+    bannerText.textContent = '⚠ ' + [
+      ...left.map((x) => x.text),
+      ...(gone.length ? [`Not drawn — ${gone.map((u) => u.reason).join('; ')}`] : []),
+    ].join('; ');
     banner.className = 'unbuilt';
     bannerSelect.hidden = true;
     return;

@@ -255,6 +255,22 @@ in std.front {
   a := point hint((3, 5))
 }
 foot := point hint((3, 1, 2))
+//// over t { s distance(>= 25mm) a }    // the slider never nearer than 25mm, all the way round
+use std
+//// …
+in std.front {
+  a := fix((0, 0)) point
+  b := point hint((10, 0))
+  s := point hint((40, 0))
+  e := fix((60, 0)) point
+  rail := line(a, e)
+  crank := line(a, b)
+  rod := line(b, s)
+  length(r) crank
+  length(l) rod
+  s coincident rail
+  rail angle(t) crank
+}
 //// every q in path: q distance(<= 4mm) g      // the whole path within 4 of the line g
 use std
 in std.front {

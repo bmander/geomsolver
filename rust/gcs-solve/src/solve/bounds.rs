@@ -34,13 +34,13 @@ pub struct BoundReading {
 }
 
 /// How bound `c` reads on the drawing, `tol` the solve's own (`bound_tol`); `None` for a
-/// constraint that is no bound.
+/// constraint that is no bound, and for a limit along a parameter (`limits`).
 pub fn bound_reading(
     sk: &Sketch,
     c: &crate::constraints::Constraint,
     tol: f64,
 ) -> Option<BoundReading> {
-    let b = c.bound?;
+    let b = c.bound.filter(|_| c.over.is_none())?;
     let m = c.reading(sk)?;
     let lo = c.args[c.kind.dimension_slot()?].num();
     // `tol` is a length, the solve's relative tolerance over the drawing's extent; an angle is
@@ -68,7 +68,10 @@ pub fn bound_tol(sk: &Sketch) -> f64 {
 /// Whether every bound holds on the drawing as it stands (§9.6).
 pub fn bounds_hold(sk: &Sketch) -> bool {
     let tol = bound_tol(sk);
-    sk.constraints.iter().all(|c| bound_reading(sk, c, tol).is_none_or(|r| r.holds))
+    // one read along a curve is the drawing's at home, and no station's of its march (#74)
+    let along = crate::follow::limited();
+    sk.constraints.iter().filter(|c| along || c.ranged.is_none())
+        .all(|c| bound_reading(sk, c, tol).is_none_or(|r| r.holds))
 }
 
 /// Every bound the drawing breaks that a solve can be steered across (`CKind::steers`), by
@@ -475,19 +478,27 @@ impl System {
         if let Some(again) = self.led(sk, opts, &origin, &free) {
             res = again;
         }
-        // and a bound along a curve is met by what the curve is drawn from (#74)
+        // and a bound along a curve is met by what the curve is drawn from, and a limit along a
+        // parameter by the drawing's free numbers (#74)
         if choices_broken(sk, &free).is_empty() {
             if let Some(again) = self.banded(sk, opts) {
                 res = again;
             }
         }
-        super::ranged::put_all(sk);
+        if crate::follow::limited() {
+            super::ranged::put_all(sk);
+            if super::ranged::stated(sk) {
+                self.resync(sk); // in step with the places put
+            }
+        }
         // named where it is reported (`Diagnosis::bounds_violated`, `orientations_violated`),
         // not here — every bound, one that steers nothing included
         let broken = if !bounds_hold(sk) {
             Some(BOUND_BROKEN)
         } else if !orientations::orientations_hold(sk) {
             Some(ORIENTATION_BROKEN)
+        } else if crate::follow::limited() && !crate::limits::hold(sk) {
+            Some(super::LIMIT_BROKEN)
         } else {
             None
         };

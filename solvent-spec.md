@@ -3293,7 +3293,7 @@ p not in P                       // in front of it
 
 - **What takes one:** a measure a solve can be steered along — an ordinate (so `inside` and `outside` a plane, the point's ordinate along the plane's normal from its origin), a distance between points, and a point's or a parallel line's distance from a line, or a point's from an axis. A bound on any other kind is **E040**.
 - **Closed:** `>=`, `<=` and `in:` include their edge, where a solution may stand. `>` and `<` are refused.
-- **Its number:** zero may be written, as it may in an ordinate's equality **[0.188]** (§6.7). A bound may not be a `claim` (**E040**): a bound chooses which solution is meant, and a claim asks about the one there is. It may read an unknown only where a row of the drawing reads it too (**[0.64]**, a cone's half its side is chosen against), read as it stands: on the seeds its seed, on the solution its solution; one nothing else reads is **E040**, since a bound adds no freedom.
+- **Its number:** zero may be written, as it may in an ordinate's equality **[0.188]** (§6.7). A bound may not be a `claim` (**E040**): a bound chooses which solution is meant, and a claim asks about the one there is. It may read an unknown only where a row of the drawing reads it too (**[0.64]**, a cone's half its side is chosen against), read as it stands: on the seeds its seed, on the solution its solution; one nothing else reads is **E040**, since a bound adds no freedom. **[0.370]** One that `least` settles (§9.13) it may read with no row beside it.
 - **Meaning:** outside a set body, a bound **chooses the root**. It adds no row and no freedom, and is drawn as no callout. It does the work a seed did when the seed only picked a side, so it is read on the seeds first: a point whose seed breaks a bound is carried across its edge, to the mirror of its reading, as if it had been seeded there, and everything seeded from it or placed through it follows. The solver then checks it on the solution. Where it still does not hold, the solver looks for the root where it does, from the seeds and from the solution, and fails the solve where none is found (`a bound does not hold`). **[0.78]** A solver that constructs the drawing a block at a time (§15) holds each block to the bounds it decides — every quantity they read is the block's or placed before it — and looks for a block's root there, so the words choose the roots of a drawing with no seed at all. The diagnosis tells which bounds are violated, and which hold with the solution on their edge (*active*).
 - **A region's land** **[0.76]**. A region draws no tip line for `length(>= d) tip` to stand on: its rounds and faces are worked out, not solved. A tooth whose flanks are drawn through the ends of its tip — a face mill's blade, given by its point width — says its land on those ends, `eb distance(>= d, along: left) ea` in the tooth's section: on the seeds and on the solution it is the same root choice as the drawn section's, so a start on the root where the flanks cross above the tip (the tooth an edge, its tip no face) is carried to the tooth with its land.
 - **Inside a set body** a bound makes the set a region, and `inside`/`outside` put a point in one (§6.21) **[0.61]**. `solid(R)` is a region's solid (§6.9) **[0.62]**. `distance(<= d, side: outside|inside)` grows a side by `d` (§6.21) **[0.64]**, its one spelling **[0.86]**.
@@ -3306,6 +3306,12 @@ some q in path: q distance(<= 2mm) peg                       // the path comes w
 ```
 
   `q` is a point of the curve and no unknown of the drawing: it is named by the statement alone, takes a name nothing in scope has, and is not drawn. The statement states no equation and takes no freedom, and is met or broken as one: at the place of `c` that comes nearest to breaking `B` for `every`, nearest to holding it for `some`. It is met by what `c` is drawn from: where the solution breaks it, a solver moves the drawing along the freedom its equations leave, to the nearest pose it finds where every bound and orientation holds, and fails the solve where it finds none (`a bound does not hold`). An implementation that reads `c` at some of its places MUST say so beside the verdict, as it does of a claim over an interval (§9.7). A relation that is no bound is **E040**, as is a `c` that is no curve and, in an `in P { … }` block, a `c` that is not drawn in `P`; one statement binds one point (**E001**).
+- **[0.369] All along a parameter** a bound is a **limit**, and moves the drawing's numbers. `over t { m distance(>= 3mm, along: std.z) guard }`, over a declared parameter (`param t: Angle over (a, b)`, §6.3) or an increasing stretch of it, `over t in (a, b) { … }`, requires each bound of its body at every instant of the stretch. It is `claim over t { … }` (§9.8) without the `claim`: that judges what the drawing comes to, and this changes it.
+  - **What moves:** the drawing's free numbers, `param h: Length` with no value, and the free coordinates of a point no relation ties to what the parameter moves: the height of a guard. Each is one number however the parameter runs, and everything else follows the parameter, a number the drawing works out (`a distance(h) b` between two points otherwise placed) among it. A drawing left with any other freedom, or that does not move with its free numbers held, is not followed, and the limit has no answer. A limit that holds MUST move nothing. Otherwise the numbers move, the relations of the drawing holding, to the nearest to where they stood that meet every limit, near by least squares over how far a unit of each moves the drawing.
+  - **It states no row:** the freedoms left are the drawing's still, and are counted. Where fewer places are met than there are freedoms the answer rests on the hints, and an implementation MUST say so.
+  - **Reported:** where each is only just met, by the parameter's value; where it is met with room, the least it comes to. One that is not met fails the solve (`a limit along a parameter does not hold`), and an implementation MUST say the worst place and how far short it is, and which it is: that no number is free to move, or which other limits stand at their edges or past them with it. The numbers are then left where the limits are least short, as far as was found.
+  - **It is read, not proved:** at the instants the drawing is followed to, and closed in on between them about each low place, as a swept claim is (§9.8); a place that comes up past another as the numbers move is met too. The nearest found is a local one.
+  - **What it holds** is a bound, as above, or a relation word that comes to one. An equation, a claim, a measurement and a declaration in the body are **E040**, and so is a parameter the drawing does not declare. A bound outside such a block still only chooses.
 - `inside` between two solids remains the claim of §9.8; which one a statement is follows from its operands. **[0.206]** It is written `claim every q in a: q in b`, what holds of every point of `a`; `claim a inside b` is refused naming that.
 
 ### 9.7 Claims **[0.5]**
@@ -3631,6 +3637,26 @@ This draft analyses frames, solids read in their plane and solids read in three 
 **The measure words are `std.measures`'s** (§14.4), each an equation of integrals: `volume(v) B` (`∫ 1 dV == v`), `mass(m) B` (`∫ ρ dV == m`), `area(a) F`, `moment(i, about) F` (`∫ r² dA`, `r` how far each point of the face stands off `about`), `g centroid B` and `g centerofmass B` (for each axis of the world, the first moment about `g` along it over the measure, nothing). A file imports them by name, `use std.measures (mass, centroid)`; written with no import, each is **E102**, naming the module. **A word's number may be given as a bound**: `claim mass(<= 2kg) arm` gives `m` its number and turns each comparison the word's body states with `m` alone on one side into that bound — `integral(…) == m` read `integral(…) <= m` — so every relation word of a file may be claimed so; a parameter given a bound that its body compares nothing with is **E040**. A report calls each equation by the word's use that stated it and says its two sides: `mass(10kg) arm: 10 kg ± 0 kg == 10 kg: driven, held`.
 
 Through 0.221 `integral(…)` outside an energy (§9.10) and `density(…)` were **E001**, and the six measure words were the language's own (§9.11).
+
+### 9.13 The least of a number: `least L` **[0.370]**
+
+```
+param L: Length hint(6m)
+length(L) ladder
+least L
+```
+
+`least L` states that **no freedom of the drawing makes `L` smaller**. `L` is a number the document declares and gives no value (`param L: Length`, `Angle` or `Scalar`, §6.3). The word is indicative, as `horizontal` is: it says what is so of the drawing.
+
+- **What it holds.** Among the drawings that meet every other statement, equations and bounds alike, this one is where `L` is least of all those near it. To first order: no motion the equations leave, and no bound the drawing stands on forbids, lowers `L`. To second order: `L` rises along every such motion that holds it to first order. A place where `L` is greatest, or least one way and greatest another, does not meet the statement, and a solver MUST NOT report one as solved.
+- **Near where it is drawn.** `L` may be least at several places. Each is a solution, as each root of an equation is, and the seeds decide which is reached. A report says so: `least near where it is drawn`. A bound or an orientation says which is meant.
+- **What it takes.** It takes the freedoms `L` depends on and no other: a freedom that leaves `L` as it is stays one. The ledger (§16.3) counts them at the statement. The drawing is then held as by any equations: a drag moves only what is left free, and a claim is judged there.
+- **Bounds.** A bound still only rules out (§9.6): it adds no equation and moves nothing. It is `least` that moves, and the bound is where it stops. So the least may stand on a bound's edge, and the report names each that holds it there. A bound may read `L` where no equation does (`p distance(<= L) q`), since `least L` settles it: the least number no less than each of several is their largest, at its least.
+- **Along a curve, and along a parameter.** So may a bound at every point of a curve, or at some, and a limit along a parameter (§9.6): `every q in path: ground distance(<= eps, along: std.z) q` with `least eps` is the narrowest band the path keeps to. The least then stands on such a bound at as many places as hold it up, and an implementation that reads the curve or the parameter at some of its places judges it at those. A drawing followed over a parameter keeps the numbers so found.
+- **Where there is none** the solve fails, and the report names the statement and why: `L` falls without end, with the point that runs off; or nothing holds it up and it shrinks to nothing, the drawing with it; or its least is exactly nothing, every other statement still met there, and is to be stated `0`; or it falls until another length comes to nothing, or a circle to a point, or until a stated orientation would turn over. A signed measure is not at an end at nothing: `L` may be least below it. Where the second order of a statement cannot be told surely, the report names that statement, and `least L` is not met; where it cannot tell a least from its neighbours, the report says that. Where `L` is held up along a curve or a parameter and still falls, but more slowly than its bounds are judged, a solver may stop, and MUST then say so in place of calling it least; the drawing keeps the freedom `L` falls by.
+- **Where nothing moves `L`** the statement takes nothing, and is warned of (**W125**).
+- **Two of them** in one drawing MUST share no freedom. Two that do are refused, naming both: which gives way to the other is the designer's to say.
+- **Where it may stand.** It is a statement of the document's own drawing, at its top. `least` of a number with a value, of one that runs (§6.3), or of anything else is **E040**, as is a second `least` of one number. In a component or a block it is **E001**, and so is `claim least L`: what a claim can judge is where the least fell.
 
 ## 10. Paths *(retired)* **[0.302]**
 
@@ -4245,6 +4271,7 @@ The numerical method is unspecified. Whatever the method, a conforming solver:
 | W122 | a drawn point a set of faces' `p in a` asks a solid's faces of (§12.9) that is on none of them where the drawing is solved: no face is chosen by it **[0.291]** |
 | W123 | an arc run on into from one line and out of to another by more than half a turn, the two lines crossing (§6.6): the outline loops there, a side being shorter than the rounds at its ends **[0.273]** |
 | W124 | a union that reads its own body's faces, so is joined after the body's cuts (§6.9), and shares material with one of them whose faces it does not read: it fills what the cut took **[0.345]** |
+| W125 | `least L` where nothing moves `L`: the rest of the drawing settles it, and the statement takes nothing (§9.13) **[0.370]** |
 
 ### 16.3 DOF ledger
 
@@ -4423,7 +4450,7 @@ type           = num_type | "Side"                                   (* §4.1 [0
                | IDENT { "." IDENT } ;  (* an interface, a group of its shape: §8.1 [0.84] *)
 
 statement      = definition | input | relation | gauge | branch | block | in_block
-               | unit_decl | body_rel | claim_over | claim_faces | energy | measured | equation | hint ;
+               | unit_decl | body_rel | claim_over | limits | claim_faces | energy | least | measured | equation | hint ;
 measured       = expr ( "<=" | ">=" ) expr ;   (* in a set's body, §6.21 [0.69]: each side a sum of
                                                   numbers and measurements, each times a number *)
 equation       = [ "claim" ] expr ( "==" | "<=" | ">=" ) expr ;  (* §9.12 [0.222]: an `integral`
@@ -4434,6 +4461,7 @@ density        = "density" "(" IDENT ")" ;                         (* the integr
 measurement    = "distance" "(" ref "," ref [ "," "along" ":" ref ] ")"   (* along: [0.222] *)
                | "angle" "(" ref "," ref "," "at" ":" ref ")" ;  (* the material's angle [0.69] *)
 energy         = ref ( "minimizes" | "maximizes" ) term { ( "+" | "-" ) term } ; (* §9.10 [0.53] *)
+least          = "least" IDENT ;                         (* §9.13 [0.370]: of a declared input *)
 term           = [ "-" ] [ NUMBER "*" ] "integral" "(" expr "over"
                  ( IDENT | "(" IDENT "," IDENT [ "," IDENT ] ")" ) ")" ;
 in_block       = "in" ref "{" { statement } "}" ;         (* membership, written once: §6.7 *)
@@ -4535,6 +4563,7 @@ solid_claim    = [ "claim" ] ref ( "clear" "(" expr ")" | "fits" "(" expr ")" | 
 claim_faces    = "claim" "every" IDENT "in" name "." "faces" ":" truth ;    (* §9.7 [0.320] *)
 claim_over     = "claim" "over" ref [ "seen_from" ref ] "in" "(" expr "," expr ")"
                  "{" { solid_claim } "}" ;                                  (* seen_from [0.135] *)
+limits         = "over" ref [ "in" "(" expr "," expr ")" ] "{" { relation } "}" ;  (* §9.6 [0.369] *)
 
 (* [0.20]: solid views, sections, and annotation requests belong to .svd. *)
 

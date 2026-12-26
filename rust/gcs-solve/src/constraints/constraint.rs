@@ -71,6 +71,10 @@ pub struct Constraint {
     /// out — and outside a set body it chooses a branch: read on the solution (`reading`), and
     /// the solve steered to the root where it holds (`solve::steer`).  Travels like `claim`.
     pub bound: Option<Bound>,
+    /// Its bound is a **limit all along a declared parameter** (§9.6, #74), stated in an `over`
+    /// block: it chooses no root, and the drawing's free numbers move until it holds
+    /// (`solve::ranged`).  Only beside a `bound`.
+    pub over: Option<Stretch>,
     /// Stated **initially** (#339 D3): `initially { … }` in a station that states a rate holds
     /// at the family's home alone — the drawn station, its initial value — and is no row of any
     /// other station, which the family integrates from there (`solid::rated`).  The drawing
@@ -112,7 +116,7 @@ impl Constraint {
     pub fn remapped(&self, map: &crate::model::Remap, param: &dyn Fn(u32) -> Arg,
                     dual: &dyn Fn(usize) -> Option<usize>) -> Option<Constraint> {
         let Constraint { id: _, kind, args, soft, origin: _, claim, free: _, class, written,
-                         repeated, elsewhere, along, bound, initially, carried: _,
+                         repeated, elsewhere, along, bound, over, initially, carried: _,
                          witness, ranged } = self;
         // an intrinsic row is its owner's, derived again where the copy lands (`derive_all`)
         debug_assert!(!self.is_intrinsic(), "an intrinsic row is derived where a copy lands");
@@ -141,6 +145,7 @@ impl Constraint {
                 None => None,
             },
             bound: bound.clone(),
+            over: over.clone(),
             initially: *initially,
             // as the walk has never carried `Sketch::carried`, the parameters such a row holds
             // (`solid::family::part_of` frees both on its own copy)
@@ -191,7 +196,8 @@ impl Constraint {
     /// (`CKind::steers`): one along a curve is met by moving what the curve is drawn from
     /// (`solve::ranged`).
     pub fn steers(&self) -> bool {
-        self.bound.is_some() && self.ranged.is_none() && self.kind.steers()
+        self.bound.is_some() && self.ranged.is_none() && self.over.is_none()
+            && self.kind.steers()
     }
 
     /// What `reading` can come to: a magnitude's at least zero (a distance between points, a
@@ -284,6 +290,7 @@ impl Constraint {
             elsewhere: false,
             along: None,
             bound: None,
+            over: None,
             initially: false,
             carried: false,
             witness: None,
@@ -510,6 +517,9 @@ impl Constraint {
         if matches!(self.kind, CKind::Stationary | CKind::CurveTouchesLine) {
             return Key::Stationary(self.id);
         }
+        if self.kind == CKind::Least {
+            return Key::Least(self.id);
+        }
         // a rate's is its source's (#365)
         if let Some(src) = self.rate_source() {
             return self.rate_key(sk, src);
@@ -621,6 +631,7 @@ impl Constraint {
     pub fn rows_in(&self, sk: &Sketch) -> usize {
         match self.kind {
             CKind::Stationary => crate::variational::rows(sk, self.id),
+            CKind::Least => crate::least::rows(sk, self.id),
             // a held point a free curve passes is its problem's, not a row of the drawing's
             CKind::PointOnCurve if sk.is_peg(self.id) => 0,
             // the foot of an axis whose place nothing says (`Sketch::rows_by` asks it of many)
@@ -1044,7 +1055,7 @@ impl Constraint {
             Some(fk) => fk.n_res(),
             None if self.kind == CKind::SplineLength => 1,
             // its curve's, which only the sketch can say: `rows_in`
-            None if self.kind == CKind::Stationary => 0,
+            None if matches!(self.kind, CKind::Stationary | CKind::Least) => 0,
             // its curve's problem's: never a row of the drawing's
             None if self.kind == CKind::CurveTouchesLine => 0,
             None => match self.kind.envelope_contact() {
@@ -1332,5 +1343,5 @@ impl InteriorRow {
 
 // Object file schema.
 crate::record!(Constraint { id, kind, args, soft, origin, claim, free, class, written, repeated, elsewhere,
-    along, bound, initially, carried, witness, ranged });
+    along, bound, over, initially, carried, witness, ranged });
 crate::record!(Ranged { point, on, every });

@@ -126,6 +126,11 @@ pub fn to_program(sk: &Sketch) -> Program {
             along_curves.push((r, renamed(lift_relation(sk, c), &names)));
             continue;
         }
+        // a least is a statement of its own, of a number declared above (§9.13)
+        if let (CKind::Least, Some(CArg::Str(of))) = (c.kind, c.args.first()) {
+            p.push(StmtKind::Least(Name::new(names.get(of).unwrap_or(of))));
+            continue;
+        }
         p.push(StmtKind::Relation(renamed(lift_relation(sk, c), &names)));
         if matches!(c.kind, CKind::RunsOn | CKind::RunsOn3 | CKind::TangentArcsAt) {
             // the walk runs on through a joint alone, which is how these print
@@ -630,6 +635,14 @@ pub(crate) fn lift_relation(sk: &Sketch, c: &Constraint) -> Relation {
         let hi = b.hi.and_then(|h| lift_arg(sk, c.kind.dimension_kind(), &CArg::Num(h)));
         *bound = Some((b.cmp, hi));
     }
+    // and a limit along a parameter in its block (#74), the stretch in the units it is written in
+    rel.over = c.over.as_ref().map(|s| {
+        let dim = sk.parameters.get(&s.name).map_or(crate::units::Dim::SCALAR, |p| p.dim);
+        let end = |v: f64| Arg::Dim { text: dim.number_text(v, sk.units),
+                                      span: Span::default() };
+        Box::new(crate::syntax::Stretch { formal: Ref::new(s.name.as_str()), from: end(s.from),
+                                          to: end(s.to), span: Span::default() })
+    });
     rel
 }
 

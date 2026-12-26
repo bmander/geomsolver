@@ -55,12 +55,12 @@ crate::choice!(Chained { No, Link, InPlace(a0), Prefix, Joint, Infix, Stuck, Mem
     Close });
 crate::choice!(Fall { Joint, Infix, Stuck, Close });
 crate::choice!(StmtKind { Decl(a0), Chain(a0), Relation(a0), Branch(a0), Instance(a0), Param(a0), Group(a0),
-    Block(a0), SolidRel(a0), ClaimOver(a0), Unit(a0), Set(a0), Minimize(a0),
+    Block(a0), SolidRel(a0), ClaimOver(a0), Unit(a0), Set(a0), Minimize(a0), Least(a0),
     Measured(a0), Scenario(a0), Beam(a0), ValueClaim(a0), Faces(a0) });
 crate::record!(NamedChain { annotations, name, links, closed });
 crate::record!(Minimize { curve, maximize, terms, span });
 crate::record!(Integral { coef, point, tangent, curvature, body, body_span, span });
-crate::record!(ClaimOver { formal, seen_from, from, to, declared, body, measured, span });
+crate::record!(ClaimOver { claimed, formal, seen_from, from, to, declared, body, measured, span });
 crate::record!(ValueClaim { text, span });
 crate::record!(SolidRel { word, what, body, span });
 crate::record!(Instance { annotations, name, component, args, span, membership, class, mirror });
@@ -132,7 +132,8 @@ crate::record!(KidSeed { v, text, spans, span, axis, dir });
 crate::record!(DirRef { what, about, turn });
 crate::record!(AtRef { what, bearing, toward, along, by, turn, x, y, z });
 crate::record!(Relation { form, place, place_span, claim, witness, class, class_span, word, along, used, space,
-    initially, within, name });
+    over, initially, within, name });
+crate::record!(Stretch { formal, from, to, span });
 crate::choice!(RelationForm { Written(a0), Canonical { kind, args, bound } });
 crate::choice!(Arg { Ref(a0), Num(a0), Int(a0), Bool(a0), Word(a0), Dim { text, span }, Seed { value, pinned
     }, SeedExpr { text, pinned, span }, Tie { name, seed, m, c, span } });

@@ -284,6 +284,9 @@ pub struct Sketch {
     /// Each free curve's energy as `settle_variational` last read it: its statements, pegs and
     /// whether its length is free.  Derived state, never saved.
     pub variational: Vec<crate::variational::Energy>,
+    /// What each `least` statement came to and the rows it holds the drawing by (§9.13, #74):
+    /// read where the drawing stands (`least::settle`, `least::read`), and no document state.
+    pub leasts: Vec<crate::least::Settled>,
     /// Physical dimensions inferred by expression evaluation, in user units (angles in degrees).
     pub free_dimensions: BTreeMap<String, crate::units::Dim>,
     /// The unknowns the source declared, by name — an input nothing binds (`param beta:
@@ -459,6 +462,7 @@ impl Sketch {
             reversed: self.reversed.clone(),
             rounds: self.rounds.clone(),
             variational: self.variational.clone(),
+            leasts: self.leasts.clone(),
             free_dimensions: self.free_dimensions.clone(),
             declared: self.declared.clone(),
             parameters: self.parameters.clone(),
@@ -596,4 +600,4 @@ crate::record!(Sketch { roles, params, points, lines, circles, axes, zero, arcs,
     rounds, variational, free_dimensions, declared, parameters, materials, beams, scenarios, measured, panels,
     hidden, kinds, shown_anyway, on_parts, cut, distributed, units, style_epoch, shape_epoch, next_cid,
     meshed_at;
-    caches, presentation, meshed, field_surfaces, field_meshing, standing });
+    caches, leasts, presentation, meshed, field_surfaces, field_meshing, standing });

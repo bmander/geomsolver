@@ -368,6 +368,11 @@ pub fn to_json(sk: &Sketch) -> Json {
                 if let Some(hi) = b.hi {
                     j.set("hi", Json::Num(hi));
                 }
+                // a limit all along a declared parameter (§9.6, #74)
+                if let Some(s) = &c.over {
+                    j.set("over", object([("name", Json::Str(s.name.clone())),
+                                          ("from", s.from.into()), ("to", s.to.into())]));
+                }
                 o.set("bound", j);
             }
             // read along a curve (#74): its point, the curve, and whether at every point of it
@@ -890,6 +895,11 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
             if let Some(cmp) = b.get("cmp").and_then(|v| crate::syntax::Cmp::of(v.as_str())) {
                 let hi = b.get("hi").map(|v| v.as_f64());
                 nc.bound = Some(crate::constraints::Bound { cmp, hi });
+                nc.over = b.get("over").and_then(|s| Some(crate::constraints::Stretch {
+                    name: s.get("name")?.as_str().to_string(),
+                    from: s.get("from")?.as_f64(),
+                    to: s.get("to")?.as_f64(),
+                }));
             }
         }
         // read along a curve (#74): a point of its own, and a curve to put it on
@@ -1271,6 +1281,12 @@ fn described(
         return match ops.as_slice() {
             [a, b] => format!("{claim}{a} {}{args} {b}", w.word),
             ops => format!("{claim}{}{args} {}", w.word, ops.join(" ")),
+        };
+    }
+    if c.kind == CKind::Least {
+        return match c.args.first() {
+            Some(Arg::Str(of)) => format!("least {of}"),
+            _ => String::new(),
         };
     }
     // an energy's term reads as the statement it came from wrote it, its point and tangent

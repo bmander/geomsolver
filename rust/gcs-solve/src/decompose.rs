@@ -1509,9 +1509,14 @@ impl PlanSolver {
         // and one turned against an orientation the document states, where the plan's seeds
         // chose the other way (#157)
         let oriented = fallback && !crate::solve::orientations_hold(sk);
+        // and one short of a limit along a parameter, which the solve moves it to meet (#74)
+        let limited = fallback && crate::limits::any(sk);
         // and one with a radius less than nothing, which no circle has
         let negative = fallback && crate::solve::radius_negative(sk);
-        if (rel > tol || bounded || collapsed || oriented || negative) && fallback {
+        // and a `least` is the whole drawing's to meet (#74)
+        let least = fallback && !crate::least::stated(sk).is_empty();
+        if (rel > tol || bounded || collapsed || oriented || limited || negative || least)
+            && fallback {
             fell_back = true;
             // `System::solve` re-homes any curve contact and rebuilds itself if one moved to
             // another span, so this system is current whatever the fallback did
@@ -1531,8 +1536,10 @@ impl PlanSolver {
         let kept = numeric.as_ref().map_or(true, |r: &crate::solve::SolveResult| {
             r.status != crate::solve::BOUND_BROKEN && r.status != crate::solve::COLLAPSED
                 && r.status != crate::solve::ORIENTATION_BROKEN
+                && r.status != crate::solve::LIMIT_BROKEN
                 && r.status != crate::solve::NEGATIVE_RADIUS
                 && r.status != crate::solve::RUN_OFF
+                && r.status != crate::solve::NOT_LEAST
         });
         PlanResult {
             success: rel <= 1e-6 && kept,
@@ -1949,6 +1956,8 @@ impl PlanDrag {
         let usable = eye.is_none()
             && sk.turn_of(EntRef::point(point)).is_none()
             && sk.mirror_of_entity(EntRef::point(point)).is_none()
+            // a `least` moves by its rows, which no plan's step carries (#74)
+            && crate::least::stated(sk).is_empty()
             && solver.ensure_solved(sk, 1e-9, Method::DogLeg)
             && solver.plan.graph.unsupported.is_empty();
         let wave = Wave::new(&solver.plan, solver.plan.graph.point_el(point), sk.extent());
@@ -1986,6 +1995,7 @@ impl PlanDrag {
         let usable = eye.is_none()
             && doc.turn_of(EntRef::point(point)).is_none()
             && doc.mirror_of_entity(EntRef::point(point)).is_none()
+            && crate::least::stated(doc).is_empty()
             && plan.ensure_solved(doc, 1e-9, Method::DogLeg)
             && plan.plan.graph.unsupported.is_empty();
         let wave = Wave::new(&plan.plan, plan.plan.graph.point_el(point), doc.extent());

@@ -385,6 +385,7 @@ fn write_stmt(out: &mut String, k: &StmtKind) {
         StmtKind::Scenario(sc) => sc.write(out),
         StmtKind::Beam(b) => b.write(out),
         StmtKind::ValueClaim(c) => out.push_str(&format!("claim {}", c.text)),
+        StmtKind::Least(n) => out.push_str(&format!("least {}", n.text)),
         StmtKind::Minimize(m) => {
             write_ref(out, &m.curve);
             out.push_str(if m.maximize { " maximizes " } else { " minimizes " });
@@ -1097,6 +1098,15 @@ fn write_relation(out: &mut String, r: &Relation) {
     if r.initially {
         out.push_str("initially { ");
         write_relation(out, &Relation { initially: false, ..r.clone() });
+        out.push_str(" }");
+        return;
+    }
+    // a limit along a parameter is written in the block that makes it one (#74): bare, it is a
+    // bound, which chooses a root and moves nothing
+    if let Some(s) = &r.over {
+        out.push_str(&format!("over {} in ({}, {}) {{ ", super::ref_text(&s.formal), dim(&s.from),
+                              dim(&s.to)));
+        write_relation(out, &Relation { over: None, ..r.clone() });
         out.push_str(" }");
         return;
     }
