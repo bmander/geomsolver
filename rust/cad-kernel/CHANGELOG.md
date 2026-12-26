@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A motion that ends at the pose it begins at is swept as closed: its time
+  goes round, no pose of it is a cap, and what the tool never leaves is no
+  hole. It was refused with its trims open.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's

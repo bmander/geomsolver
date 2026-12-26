@@ -90,7 +90,8 @@ impl Envelope<'_> {
     pub(super) fn held_within(&self, p: V) -> bool {
         self.turns() && self.meshed().is_some_and(|source| {
             let n = self.poses.len() - 2;
-            (0..12).any(|k| source.holds(self.poses[k * n / 12].1.inverse().point(p), 1e-4 * self.size))
+            let there = |k: usize| self.poses[k * n / 12].1.inverse().point(p);
+            (0..12).any(|k| source.holds(there(k), 1e-4 * self.size))
         })
     }
 
@@ -101,7 +102,8 @@ impl Envelope<'_> {
         let mut known: Vec<f64> = vec![];
         for h in out.iter_mut().flat_map(|s| s.sides.iter_mut()) {
             let t = h.args[2];
-            let near = known.iter().copied().min_by(|a, b| lag(t, *a).abs().total_cmp(&lag(t, *b).abs()));
+            let far = |k: &f64| lag(t, *k).abs();
+            let near = known.iter().copied().min_by(|a, b| far(a).total_cmp(&far(b)));
             match near.filter(|k| lag(t, *k).abs() < 0.05) {
                 Some(k) => h.args[2] = t + (k + lag(t, k) - t).round(),
                 None => known.push(t),
@@ -168,7 +170,8 @@ pub fn closes(path: &Trajectory, center: V, radius: f64) -> Result<Option<[f64; 
     // event at.
     const CUTS: [f64; 2] = [0.137, 0.683];
     let [a, b] = [path.at(0.)?, path.at(1.)?];
-    let axes = [[0.; 3], [radius, 0., 0.], [0., radius, 0.], [0., 0., radius]].map(|x| add(center, x));
+    let axes = [[0.; 3], [radius, 0., 0.], [0., radius, 0.], [0., 0., radius]];
+    let axes = axes.map(|x| add(center, x));
     let apart = |f: &dyn Fn(V) -> V| axes.iter().fold(0f64, |m, &p| m.max(norm(f(p))));
     if apart(&|p| sub(a.point(p), b.point(p))) > crate::geom::tolerance(2. * radius) {
         return Ok(None);
@@ -179,7 +182,9 @@ pub fn closes(path: &Trajectory, center: V, radius: f64) -> Result<Option<[f64; 
         return Ok(None);
     }
     if apart(&|p| sub(scale(velocity(a, p), 1. / u), scale(velocity(b, p), 1. / v))) > 1e-6 {
-        return Err(KernelError::failed("the motion closes with a corner: it leaves its first pose another way than it comes back to it"));
+        return Err(KernelError::failed(
+            "the motion closes with a corner: it leaves its first pose another way than it comes in",
+        ));
     }
     // Where its pace is not the same the sheets are smooth, but not in time.
     let rate = |t: f64, p: V| path.body_velocity_rate(t, p).unwrap_or([0.; 3]);

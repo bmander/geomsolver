@@ -79,7 +79,7 @@ impl Envelope<'_> {
         }
         let span = self.span[1] - self.span[0];
         let near = 0.001 * span;
-        let together = |a: [f64; 2], b: [f64; 2]| (0..2).all(|k| (a[k] - b[k]).abs() < near);
+        let together = |a: [f64; 2], b: [f64; 2]| (0..2).all(|k| lag(a[k], b[k]).abs() < near);
         let traced = |pair: &[Generator; 2], visits: [f64; 2], p: V| {
             known.get(pair).into_iter().flatten().any(|&i| {
                 paths[i].iter().any(|s| {
@@ -93,7 +93,7 @@ impl Envelope<'_> {
         };
         // One face at two instants is two sheets.
         let same_visit = |a: Hit, b: Hit| {
-            a.generator == b.generator && (a.args[2] - b.args[2]).abs() < 0.001 * span
+            a.generator == b.generator && lag(a.args[2], b.args[2]).abs() < 0.001 * span
         };
         // The options for each pair, by their two visits.
         type Group = ([f64; 2], Vec<[EndUse; 2]>);

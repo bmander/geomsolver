@@ -206,7 +206,7 @@ impl Envelope<'_> {
             let [a, b] = self.span;
             let own = s.sides.map(|h| h.args[2]);
             let mut beside = (0..32).flat_map(|k| [1., -1.].map(|w| w * 1e-7 * 1.5f64.powi(k) * (b - a)));
-            beside.any(|d| cover([(own[0] + d).clamp(a, b); 2], own[0])) || own.into_iter().any(|t| cover([a, b], t))
+            beside.any(|d| cover([self.held(own[0] + d); 2], own[0])) || own.into_iter().any(|t| cover([a, b], t))
         };
         let covered = |i: usize| {
             let p = &paths[i];

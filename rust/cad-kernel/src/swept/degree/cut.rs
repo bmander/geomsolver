@@ -34,6 +34,15 @@ fn failed(what: impl std::fmt::Display) -> KernelError {
 /// A seam's station with its times unrolled along the trace.
 type Station = (Seam, [f64; 2]);
 
+/// A contact at the cut, and the pass at each of its ends if it has any.
+type Stretch = (Vec<Seam>, [Option<usize>; 2]);
+
+/// A station of the cut, where the end of a sheet meets its beginning.
+fn both_ends(h: Hit, tangent: V) -> Seam {
+    let sides = [0., 1.].map(|t| Hit { args: [h.args[0], h.args[1], t], ..h });
+    Seam { kind: Smooth, sides, point: h.point, tangent }
+}
+
 impl Envelope<'_> {
     /// The seam through the section at `p`, begun from a station of it.
     fn along_seam(&self, from: &Seam, p: V) -> Option<Seam> {
@@ -45,9 +54,13 @@ impl Envelope<'_> {
                 let [a, b] = from.sides.map(|h| h.normal);
                 self.untrimmed_crossing(from.sides, p, normalised(cross(a, b))?)?
             }
-            (Tangent, [Edge(i), Face(j)]) => self.restrict_contact(i, edge_u(i, from.sides[0].args[0]), t, j, None, p).ok()??,
+            (Tangent, [Edge(i), Face(j)]) => {
+                let u = edge_u(i, from.sides[0].args[0]);
+                self.restrict_contact(i, u, t, j, None, p).ok()??
+            }
             (Tangent, [Face(j), Edge(i)]) => {
-                let mut s = self.restrict_contact(i, edge_u(i, from.sides[1].args[0]), t, j, None, p).ok()??;
+                let u = edge_u(i, from.sides[1].args[0]);
+                let mut s = self.restrict_contact(i, u, t, j, None, p).ok()??;
                 s.sides.swap(0, 1);
                 s
             }
@@ -84,8 +97,9 @@ impl Envelope<'_> {
             let w = if f == g { 0.5 * (lo + hi) } else { (lo * g - hi * f) / (g - f) };
             let w = if w > lo && w < hi { w } else { 0.5 * (lo + hi) };
             let p = add(scale(a.0.point, 1. - w), scale(b.0.point, w));
-            let s = self.along_seam(&near.0, p).or_else(|| self.along_seam(&a.0, p)).or_else(|| self.along_seam(&b.0, p))?;
-            let times = [0, 1].map(|k| near.1[k] + lag(s.sides[k].args[2], near.0.sides[k].args[2]));
+            let s = [&near.0, &a.0, &b.0].into_iter().find_map(|s| self.along_seam(s, p))?;
+            let (now, then) = (s.sides.map(|h| h.args[2]), near.0.sides.map(|h| h.args[2]));
+            let times = [0, 1].map(|k| near.1[k] + lag(now[k], then[k]));
             near = (s, times);
             let r = times[side] - at;
             if best.as_ref().is_none_or(|q| r.abs() < q.0) {
@@ -108,8 +122,8 @@ impl Envelope<'_> {
 
     /// The outermost sheet at `p` along `normal` is `g`'s.
     fn shows(&self, g: Generator, p: V, normal: V) -> Result<bool, KernelError> {
-        let hits = self.section(p, normal)?;
-        Ok(hits.iter().any(|h| h.generator == g && h.distance.abs() < self.tol * 1e4 && dot(h.normal, normal) > 0.))
+        let here = |h: &Hit| h.generator == g && h.distance.abs() < self.tol * 1e4;
+        Ok(self.section(p, normal)?.iter().any(|h| here(h) && dot(h.normal, normal) > 0.))
     }
 
     /// A station of an edge at the instant of the cut.
@@ -121,8 +135,9 @@ impl Envelope<'_> {
         let tangent = normalised(m.vector(du))?;
         let n = normalised(cross(tangent, m.vector(Twist::body(m).velocity(q))))?;
         let normal = if dot(n, side) < 0. { scale(n, -1.) } else { n };
-        let h = Hit { generator: Edge(i), args: [u, 0., 0.], normal, point: m.point(q), distance: 0. };
-        Some(Seam { kind: Smooth, sides: [h, Hit { args: [u, 0., 1.], ..h }], point: h.point, tangent })
+        let point = m.point(q);
+        let h = Hit { generator: Edge(i), args: [u, 0., 0.], normal, point, distance: 0. };
+        Some(both_ends(h, tangent))
     }
 
     /// An edge at the cut from `a` to `b`, which may be past its own start.
@@ -142,18 +157,20 @@ impl Envelope<'_> {
     fn face_at_cut(&self, j: usize, args: V, p: V, way: V) -> Option<Seam> {
         let cap = Hit { generator: Start(j), args, normal: way, point: p, distance: 0. };
         let mut s = self.cap_station(cap, p).ok()??;
-        let h = Hit { args: [s.sides[1].args[0], s.sides[1].args[1], 0.], ..s.sides[1] };
-        s.sides = [h, Hit { args: [h.args[0], h.args[1], 1.], ..h }];
-        s.kind = Smooth;
         if dot(s.tangent, way) < 0. {
             s.tangent = scale(s.tangent, -1.);
         }
-        Some(s)
+        Some(both_ends(s.sides[1], s.tangent))
     }
 
     /// Along the contact of face `j` from `s` until a pass, whose number is
     /// given, or round to where it began.
-    fn walk_cut(&self, j: usize, s: Seam, passes: &[(usize, V)]) -> Option<(Vec<Seam>, Option<usize>)> {
+    fn walk_cut(
+        &self,
+        j: usize,
+        s: Seam,
+        passes: &[(usize, V)],
+    ) -> Option<(Vec<Seam>, Option<usize>)> {
         let (most, least) = (self.size / 100., self.size * 1e-7);
         let mut h = self.size / 2000.;
         let mut out = vec![s];
@@ -166,7 +183,10 @@ impl Envelope<'_> {
                 let off = norm(sub(d, scale(s.tangent, x)));
                 (x > 0. && x <= 1.5 * h && off < 2. * h).then_some((x, off <= 0.1 * x))
             };
-            let next = passes.iter().filter_map(|&(k, p)| ahead(p).map(|(x, on)| (x, on, k))).min_by(|a, b| a.0.total_cmp(&b.0));
+            let next = passes
+                .iter()
+                .filter_map(|&(k, p)| ahead(p).map(|(x, on)| (x, on, k)))
+                .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((x, on, k)) = next {
                 if on {
                     return Some((out, Some(k)));
@@ -186,7 +206,10 @@ impl Envelope<'_> {
             let q = q.filter(|q| {
                 let way = sub(q.point, s.point);
                 let n = norm(way);
-                n > 0.5 * h && n < 1.5 * h && dot(way, s.tangent) > 0.995 * n && dot(q.tangent, s.tangent) > 0.98
+                n > 0.5 * h
+                    && n < 1.5 * h
+                    && dot(way, s.tangent) > 0.995 * n
+                    && dot(q.tangent, s.tangent) > 0.98
                     && dot(q.sides[0].normal, s.sides[0].normal) > 0.95
             });
             match q {
@@ -204,7 +227,7 @@ impl Envelope<'_> {
     }
 
     /// The stretches of an edge that are seen at the cut.
-    fn edge_cuts(&self, i: usize, passes: &[(usize, Pass)]) -> Result<Vec<(Vec<Seam>, [Option<usize>; 2])>, KernelError> {
+    fn edge_cuts(&self, i: usize, passes: &[(usize, Pass)]) -> Result<Vec<Stretch>, KernelError> {
         let e = self.tool.edge(self.edges[i]);
         let [a, b] = e.t;
         let EdgeCurve::Curve(_) = &e.curve else { return Ok(vec![]) };
@@ -214,10 +237,11 @@ impl Envelope<'_> {
                 return Ok(vec![]);
             }
             // An edge has two sides, and one shows if any does.
-            let Some(s) = self.edge_at_cut(i, a + 0.381 * (b - a), [0.; 3]) else { return Ok(vec![]) };
+            let from = a + 0.381 * (b - a);
+            let Some(s) = self.edge_at_cut(i, from, [0.; 3]) else { return Ok(vec![]) };
             for n in [s.sides[0].normal, scale(s.sides[0].normal, -1.)] {
                 if self.shows(Edge(i), s.point, n)? {
-                    let line = self.edge_cut(i, [a + 0.381 * (b - a), b + 0.381 * (b - a)], n).ok_or_else(lost)?;
+                    let line = self.edge_cut(i, [from, from + b - a], n).ok_or_else(lost)?;
                     return Ok(vec![(line, [None, None])]);
                 }
             }
@@ -240,7 +264,8 @@ impl Envelope<'_> {
             from = match known {
                 Some(k) => k,
                 None => {
-                    let s = self.edge_at_cut(i, 0.5 * (end(0) + end(1)), order[0].2.hit.normal).ok_or_else(lost)?;
+                    let mid = 0.5 * (end(0) + end(1));
+                    let s = self.edge_at_cut(i, mid, order[0].2.hit.normal).ok_or_else(lost)?;
                     usize::from(!self.shows(Edge(i), s.point, s.sides[0].normal)?)
                 }
             };
@@ -248,35 +273,34 @@ impl Envelope<'_> {
         (from..from + n)
             .step_by(2)
             .map(|k| {
-                let line = self.edge_cut(i, [end(k), end(k + 1)], order[k % n].2.hit.normal).ok_or_else(lost)?;
+                let normal = order[k % n].2.hit.normal;
+                let line = self.edge_cut(i, [end(k), end(k + 1)], normal).ok_or_else(lost)?;
                 Ok((line, [Some(order[k % n].1), Some(order[(k + 1) % n].1)]))
             })
             .collect()
     }
 
     /// The stretches of a face's contact that are seen at the cut.
-    fn face_cuts(&self, j: usize, passes: &[(usize, Pass)]) -> Result<Vec<(Vec<Seam>, [Option<usize>; 2])>, KernelError> {
-        let mut out: Vec<(Vec<Seam>, [Option<usize>; 2])> = vec![];
+    fn face_cuts(&self, j: usize, passes: &[(usize, Pass)]) -> Result<Vec<Stretch>, KernelError> {
+        let mut out: Vec<Stretch> = vec![];
         let mut used = vec![false; passes.len()];
         for at in 0..passes.len() {
             if used[at] {
                 continue;
             }
             let (id, pass) = passes[at];
-            let others: Vec<(usize, V)> =
-                (0..passes.len()).filter(|&k| k != at && !used[k]).map(|k| (k, passes[k].1.hit.point)).collect();
-            let lost = || failed(format!("cannot follow the contact of face {j} from {:?}", pass.hit.point));
+            let others: Vec<(usize, V)> = (0..passes.len())
+                .filter(|&k| k != at && !used[k])
+                .map(|k| (k, passes[k].1.hit.point))
+                .collect();
+            let from = pass.hit.point;
+            let lost = || failed(format!("cannot follow the contact of face {j} from {from:?}"));
             // The contact at the pass itself, whose ends a face can hide.
             let m = self.path.at(self.span[0])?;
             let [u, v, _] = pass.hit.args;
-            let (_, fu, fv, _, [gu, gv, _]) = self.contact(j, [u, v, self.span[0]], m).ok_or_else(lost)?;
+            let there = self.contact(j, [u, v, self.span[0]], m);
+            let (_, fu, fv, _, [gu, gv, _]) = there.ok_or_else(lost)?;
             let along = normalised(m.vector(sub(scale(fu, gv), scale(fv, gu)))).ok_or_else(lost)?;
-            let first = |way: V| Seam {
-                kind: Smooth,
-                sides: [Hit { args: [u, v, 0.], ..pass.hit }, Hit { args: [u, v, 1.], ..pass.hit }],
-                point: pass.hit.point,
-                tangent: way,
-            };
             let ways = [along, scale(along, -1.)];
             let ways: Vec<V> = match pass.trims {
                 Some(n) => ways.into_iter().filter(|w| dot(*w, n) > 0.).collect(),
@@ -284,13 +308,9 @@ impl Envelope<'_> {
             };
             let mut found = None;
             for way in ways {
-                let Some((mut line, Some(k))) = self.walk_cut(j, first(way), &others) else { continue };
-                let q = passes[k].1.hit;
-                let tangent = line[line.len() - 1].tangent;
-                line.push(Seam { tangent, ..first(way) });
-                let last = line.last_mut().unwrap();
-                last.point = q.point;
-                last.sides = [Hit { args: [q.args[0], q.args[1], 0.], ..q }, Hit { args: [q.args[0], q.args[1], 1.], ..q }];
+                let walked = self.walk_cut(j, both_ends(pass.hit, way), &others);
+                let Some((mut line, Some(k))) = walked else { continue };
+                line.push(both_ends(passes[k].1.hit, line[line.len() - 1].tangent));
                 if pass.trims.is_none() && passes[k].1.trims.is_none() {
                     let s = if line.len() > 2 {
                         line[line.len() / 2]
@@ -318,24 +338,27 @@ impl Envelope<'_> {
         &self,
         j: usize,
         passes: &[(usize, Pass)],
-        out: &mut Vec<(Vec<Seam>, [Option<usize>; 2])>,
+        out: &mut Vec<Stretch>,
     ) -> Result<(), KernelError> {
         const CELLS: usize = 40;
         let t = self.span[0];
         let m = self.path.at(t)?;
         let dom = &self.domains[j];
         let at = |a: usize, b: usize| {
-            let f = |k: usize, i: usize| dom.lo[k] + (dom.hi[k] - dom.lo[k]) * (i as f64 + 0.5) / CELLS as f64;
-            [f(0, a), f(1, b)]
+            let f = |k: usize, i: usize| (dom.hi[k] - dom.lo[k]) * (i as f64 + 0.5) / CELLS as f64;
+            [dom.lo[0] + f(0, a), dom.lo[1] + f(1, b)]
         };
         let value = |a: usize, b: usize| {
             let [u, v] = at(a, b);
             let (_, fu, fv, w, _) = self.contact(j, [u, v, t], m)?;
             Some(dot(cross(fu, fv), w))
         };
-        let values: Vec<Option<f64>> = (0..CELLS * CELLS).map(|k| value(k / CELLS, k % CELLS)).collect();
-        let marks: Vec<(usize, V)> = passes.iter().enumerate().map(|(k, p)| (k, p.1.hit.point)).collect();
-        let mut seen: Vec<Vec<V>> = out.iter().map(|l| l.0.iter().map(|s| s.point).collect()).collect();
+        let values: Vec<Option<f64>> =
+            (0..CELLS * CELLS).map(|k| value(k / CELLS, k % CELLS)).collect();
+        let marks: Vec<(usize, V)> =
+            passes.iter().enumerate().map(|(k, p)| (k, p.1.hit.point)).collect();
+        let points = |line: &[Seam]| line.iter().map(|s| s.point).collect::<Vec<V>>();
+        let mut seen: Vec<Vec<V>> = out.iter().map(|l| points(&l.0)).collect();
         for k in 0..CELLS * CELLS {
             let (a, b) = (k / CELLS, k % CELLS);
             for (c, d) in [(a + 1, b), (a, b + 1)] {
@@ -350,19 +373,21 @@ impl Envelope<'_> {
                 let [p, q] = [at(a, b), at(c, d)];
                 let uv = [p[0] + w * (q[0] - p[0]), p[1] + w * (q[1] - p[1])];
                 let Some((point, ..)) = self.contact(j, [uv[0], uv[1], t], m) else { continue };
-                let Some(s) = self.face_at_cut(j, [uv[0], uv[1], t], m.point(point), [0.; 3]) else { continue };
+                let start = self.face_at_cut(j, [uv[0], uv[1], t], m.point(point), [0.; 3]);
+                let Some(s) = start else { continue };
                 let on = |l: &Vec<V>| {
                     l.windows(2).any(|e| {
                         let d = sub(e[1], e[0]);
                         let f = (dot(sub(s.point, e[0]), d) / dot(d, d)).clamp(0., 1.);
-                        norm(sub(s.point, add(e[0], scale(d, f)))) < 0.05 * norm(d) + self.size * 1e-6
+                        let off = norm(sub(s.point, add(e[0], scale(d, f))));
+                        off < 0.05 * norm(d) + self.size * 1e-6
                     })
                 };
                 if seen.iter().any(on) {
                     continue;
                 }
                 let Some((line, end)) = self.walk_cut(j, s, &marks) else { continue };
-                seen.push(line.iter().map(|s| s.point).collect());
+                seen.push(points(&line));
                 if end.is_none() && self.shows(Face(j), s.point, s.sides[0].normal)? {
                     out.push((line, [None, None]));
                 }
@@ -387,9 +412,10 @@ impl Envelope<'_> {
             // The stations where a side passes the cut, and which do.
             let mut at: Vec<(usize, [bool; 2])> = vec![];
             for s in path {
+                let own = s.sides.map(|h| h.args[2]);
                 let times = match line.last() {
-                    Some((q, x)) => [0, 1].map(|k| x[k] + lag(s.sides[k].args[2], q.sides[k].args[2])),
-                    None => s.sides.map(|h| h.args[2]),
+                    Some((q, x)) => [0, 1].map(|k| x[k] + lag(own[k], q.sides[k].args[2])),
+                    None => own,
                 };
                 let here: Station = (*s, times);
                 if let Some(&before) = line.last() {
@@ -406,13 +432,15 @@ impl Envelope<'_> {
                             continue;
                         }
                         let mut z = self.passing(&before, &here, k, c).ok_or_else(|| {
-                            failed(format!("cannot part a {:?} of {:?} at {:?}", s.kind, s.sides.map(|h| h.generator), s.point))
+                            let of = s.sides.map(|h| h.generator);
+                            failed(format!("cannot part a {:?} of {of:?} at {:?}", s.kind, s.point))
                         })?;
                         z.1[k] = c;
                         if both {
                             z.1[1 - k] = z.1[1 - k].round();
                         }
-                        found.push((dot(sub(z.0.point, before.0.point), way), z, [both || k == 0, both || k == 1]));
+                        let along = dot(sub(z.0.point, before.0.point), way);
+                        found.push((along, z, [both || k == 0, both || k == 1]));
                     }
                     found.sort_by(|a, b| a.0.total_cmp(&b.0));
                     for (_, z, sides) in found {
@@ -431,7 +459,8 @@ impl Envelope<'_> {
                 let mut piece: Vec<Seam> = line[a..=b].iter().map(|s| s.0).collect();
                 for k in 0..2 {
                     let times = || line[a..=b].iter().map(|s| s.1[k]);
-                    let turn = (0.5 * (times().fold(f64::MAX, f64::min) + times().fold(f64::MIN, f64::max))).floor();
+                    let ends = [times().fold(f64::MAX, f64::min), times().fold(f64::MIN, f64::max)];
+                    let turn = (0.5 * (ends[0] + ends[1])).floor();
                     for (s, t) in piece.iter_mut().zip(times()) {
                         s.sides[k].args[2] = t - turn;
                     }
@@ -467,7 +496,8 @@ impl Envelope<'_> {
         let none = vec![];
         let of = |g: Generator| passes.get(&g).unwrap_or(&none);
         let edges = crate::util::par::indices(self.edges.len(), |i| self.edge_cuts(i, of(Edge(i))));
-        let faces = crate::util::par::indices(self.tool.faces().len(), |j| self.face_cuts(j, of(Face(j))));
+        let n = self.tool.faces().len();
+        let faces = crate::util::par::indices(n, |j| self.face_cuts(j, of(Face(j))));
         let mut vertices = net.vertices;
         for (v, fan) in &mut vertices {
             v.sectors.iter_mut().for_each(|h| h.args[2] -= h.args[2].floor());
@@ -486,8 +516,8 @@ impl Envelope<'_> {
                         }
                     }
                     _ => {
-                        let s = line[0];
-                        vertices.push((Junction::at(s), vec![EndUse::at(2 * arc, 0), EndUse::at(2 * arc + 1, 1)]));
+                        let ends = vec![EndUse::at(2 * arc, 0), EndUse::at(2 * arc + 1, 1)];
+                        vertices.push((Junction::at(line[0]), ends));
                     }
                 }
                 parts.push(line);
@@ -502,7 +532,9 @@ impl Envelope<'_> {
             let fan = match d.pass {
                 [Some(g), None] => vec![EndUse::at(p, 1), tip(g)?, EndUse::at(q, 0)],
                 [None, Some(g)] => vec![EndUse::at(p, 0), tip(g)?, EndUse::at(q, 1)],
-                [Some(g), Some(h)] => vec![EndUse::at(p, 1), tip(g)?, EndUse::at(q, 0), tip((h.0, 1 - h.1))?],
+                [Some(g), Some(h)] => {
+                    vec![EndUse::at(p, 1), tip(g)?, EndUse::at(q, 0), tip((h.0, 1 - h.1))?]
+                }
                 [None, None] => continue,
             };
             let point = parts[d.parts[1]][0].point;

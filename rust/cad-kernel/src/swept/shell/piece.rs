@@ -667,8 +667,10 @@ pub fn within(p: [f64; 2], ring: &[[f64; 2]]) -> bool {
 }
 
 /// Group rings by containment in the generator's plane chart. A ring
-/// that winds a period bounds one region with its like.
-pub fn nested(m: &Material, arcs: &Arcs, rings: Vec<Ring>) -> Vec<Piece> {
+/// that winds a period bounds one region with its like. A hole goes the
+/// other way round than what it is in: whether each does, as a sliver beside
+/// another ring can seem to be in it and goes the same way.
+pub fn nested(m: &Material, arcs: &Arcs, rings: Vec<Ring>) -> (Vec<Piece>, bool) {
     let axes = m.plane().unwrap();
     let mut wound = vec![];
     let flat: Vec<Vec<[f64; 2]>> = rings
@@ -709,6 +711,11 @@ pub fn nested(m: &Material, arcs: &Arcs, rings: Vec<Ring>) -> Vec<Piece> {
             }
         }
     }
+    let sense: Vec<bool> = flat.iter().map(|f| area(f) > 0.).collect();
+    let clear = (0..rings.len()).all(|i| {
+        let mut hosts = inside[i].iter().filter(|&&j| inside[j].len() + 1 == inside[i].len());
+        hosts.all(|&j| sense[j] != sense[i])
+    });
     let mut out = vec![];
     for i in 0..rings.len() {
         if inside[i].len() % 2 == 1 || wound.contains(&i) {
@@ -725,7 +732,7 @@ pub fn nested(m: &Material, arcs: &Arcs, rings: Vec<Ring>) -> Vec<Piece> {
     if !wound.is_empty() {
         out.push(Piece { generator: m.generator, rings: wound.iter().map(|&i| rings[i].clone()).collect() });
     }
-    out
+    (out, clear)
 }
 
 /// The outward side of a plane chart, from the direction of its rings.
