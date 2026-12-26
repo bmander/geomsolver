@@ -3505,7 +3505,8 @@ impl<'a> Located<'a> {
             let f = &self.b.faces()[fi];
             // (a cone's or a torus's two feet, one each side of its axis, are closed forms: read from
             // no foot before, which may be either's)
-            let across = f.surface.feet(p)[1];
+            let two = matches!(f.surface,Surface::Cone(..) | Surface::Torus(..));
+            let across = if two { f.surface.feet(p)[1] } else { None };
             let known = feet.as_deref().filter(|_| across.is_none()).and_then(|w| w.faces[fi]);
             let warm = known.and_then(|h| f.surface.foot_from(p,h.at)).filter(|&uv| {
                 // (a foot stands square to the surface, `p` off it along its normal alone, or on
