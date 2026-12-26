@@ -10,8 +10,11 @@ use crate::common::parsed::determined;
 
 /// A loft along `y` from 0 to 30, its section a square whose side is `side`, turned 40° about the
 /// line x = 60 square to the plane it is drawn in.
-fn swung(side: &str, more: &str) -> Elaborated {
-    determined(&format!("unit mm
+fn swung(side: &str, more: &str) -> Elaborated { determined(&text(side, more)) }
+
+/// `swung`'s document.
+fn text(side: &str, more: &str) -> String {
+    format!("unit mm
 use std
 use std.shapes
 use std.stations
@@ -46,7 +49,7 @@ in std.front {{
 }}
 swung := solid({{ p | some turned: p in tool at(under: axle) turned }})
 slab := solid(std.solids.Prism(face(k), from: 4mm, to: 30mm))
-{more}"))
+{more}")
 }
 
 /// The solid `name` built exactly, its boundary checked, and its volume.
@@ -75,6 +78,42 @@ fn a_box_swung_is_its_slices() {
     let (x, v) = built(&e, "swung");
     near(v, BOX, 1e-9, "the box swung");
     assert!(x.swept, "held as swept material is, to the drawing's own field");
+}
+
+/// **A block turned a quarter** the same way: `α = π/2`.
+#[test]
+fn a_block_turned_a_quarter_is_its_slices() {
+    let src = text("size", "").replace("over (0deg, 40deg)", "over (0deg, 90deg)");
+    let (_, v) = built(&determined(&src), "swung");
+    near(v, 20.0 * (600.0 + std::f64::consts::FRAC_PI_2 * (5800.0 - 2500.0) / 2.0), 1e-9, "the quarter turn");
+}
+
+/// **A ball carried along a line is the capsule**: `4/3 π r³ + π r² l`.
+#[test]
+fn a_ball_along_a_line_is_the_capsule() {
+    let e = determined("unit mm
+use std
+use std.solids
+use std.motion (slides)
+in std.front {
+  o := point
+  n := point
+  s := point
+  fix((0mm, 0mm)) o
+  fix((0mm, 4mm)) n
+  fix((0mm, -4mm)) s
+  half := arc(center: o, start: s, end: n)
+  up := line(n, s)
+  spindle := line(s, n)
+  tr := face(half, up)
+}
+ball := solid(std.solids.Revolution(tr, about: up))
+go := frame
+go slides(360mm) spindle
+capsule := solid({ p | some t in (0deg, 30deg): p in ball at(under: go) t })
+");
+    let (_, v) = built(&e, "capsule");
+    near(v, std::f64::consts::PI * (4.0 / 3.0 * 64.0 + 16.0 * 30.0), 1e-9, "the capsule");
 }
 
 const BOX: f64 = 20.0 * (600.0 + TURN * (5800.0 - 2500.0) / 2.0);

@@ -8,6 +8,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A tool of revolution swept with a tilt is built on `wasm32-unknown-unknown`
+  too: a timing line read the system's clock, which that target has none of,
+  and trapped the module.
 - A section carried along lines and arcs that meet tangent, a bent pipe, is
   built on the plane, cylinder or torus each link is: it was one fitted sheet
   over all of them, so a pipe of five links wrote a STEP file of 26,163

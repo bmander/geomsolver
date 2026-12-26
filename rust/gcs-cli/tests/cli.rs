@@ -2258,7 +2258,7 @@ fn a_swept_object_is_pictured_from_its_exact_build() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// A box carried a quarter turn about the vertical and kept only where a block it never reaches
+/// A cone carried a quarter turn about the vertical and kept only where a block it never reaches
 /// stands, beside another block.
 const NOWHERE: &str = "\
 unit mm
@@ -2272,9 +2272,19 @@ in std.front {
   length(10mm) stem
 }
 in std.top {
-  a := point hint((20, 0))
+  a := point
   fix((20mm, 0mm)) a
-  asq := std.shapes.CenteredRectangle(a, w: 10mm, h: 10mm)
+  top := point
+  fix((20mm, 10mm)) top
+  wide := point
+  fix((24mm, 0mm)) wide
+  thin := point
+  fix((21mm, 10mm)) thin
+  mid := line(a, top)
+  end := line(top, thin)
+  slope := line(thin, wide)
+  base := line(wide, a)
+  half := face(mid, end, slope, base)
   b := point hint((-60, 70))
   fix((-60mm, 70mm)) b
   bsq := std.shapes.CenteredRectangle(b, w: 10mm, h: 10mm)
@@ -2282,7 +2292,7 @@ in std.top {
   fix((60mm, 70mm)) c
   csq := std.shapes.CenteredRectangle(c, w: 10mm, h: 10mm)
 }
-tool := solid(std.solids.Prism(face(asq.loop), from: 0mm, to: 10mm))
+tool := solid(std.solids.Revolution(half, about: mid))
 turn := frame
 turn turns(1) stem
 swept := solid({ p | some t in (0deg, 90deg): p in tool at(under: turn) t })
@@ -2292,8 +2302,8 @@ far common space
 block := solid(std.solids.Prism(face(bsq.loop), from: 0mm, to: 10mm))
 ";
 
-/// **A picture missing a solid fails, naming it** (#614): a sweep no kernel builds exactly, with
-/// no material for its field's mesher to find a boundary of, is left out of the picture — said
+/// **A picture missing a solid fails, naming it** (#614): a sweep no kernel builds exactly (a cone
+/// turned about a line square to its axis), with no material for its field's mesher to find a boundary of, is left out of the picture — said
 /// against the picture with its solid's name, the rest still drawn and written, and the run
 /// exits 1, so a picture with a part missing is never taken for the whole.
 #[test]
