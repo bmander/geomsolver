@@ -490,6 +490,8 @@ impl Network {
         mut vertices: Vec<(Junction, Vec<EndUse>)>,
         remove: &[usize],
     ) -> Result<Self, KernelError> {
+        // A corner goes with the last of the arcs about it.
+        vertices.retain(|(_, fan)| fan.iter().any(|u| remove.binary_search(&u.arc).is_err()));
         for u in vertices.iter_mut().flat_map(|(_, fan)| fan) {
             u.arc -= remove.partition_point(|&i| i < u.arc);
         }

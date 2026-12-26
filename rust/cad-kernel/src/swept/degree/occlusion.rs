@@ -245,7 +245,7 @@ impl Envelope<'_> {
                     self.buried_visit(
                         self.located(),
                         &mut Depth::default(),
-                        inside,
+                        inside.point,
                         cut.joint.sectors[1],
                     )?;
                     return Some(root);
@@ -264,15 +264,18 @@ impl Envelope<'_> {
                 if norm(sub(out.point, x)) > step * 0.1 || solve(y)?.is_some() {
                     return None;
                 }
-                // A failed continuation is insufficient. The section
-                // must independently show an interior point here.
-                let hits = self.section(y, dir).ok()?;
-                if hits
-                    .iter()
-                    .any(|h| h.distance.abs() < 8. * self.source_threshold())
-                    || hits.partition_point(|h| h.distance < 0.) % 2 != 1
-                {
-                    return None;
+                // A failed continuation is insufficient. A pose over this
+                // point, or a section, must independently show it covered.
+                let other = cut.joint.sectors[1];
+                if self.buried_visit(self.located(), &mut Depth::default(), y, other).is_none() {
+                    let hits = self.section(y, dir).ok()?;
+                    if hits
+                        .iter()
+                        .any(|h| h.distance.abs() < 8. * self.source_threshold())
+                        || hits.partition_point(|h| h.distance < 0.) % 2 != 1
+                    {
+                        return None;
+                    }
                 }
                 Some(Seam {
                     point: p,
@@ -284,9 +287,7 @@ impl Envelope<'_> {
             let (Some(l), Some(r)) = (probe(&left, 0), probe(&right, 1)) else {
                 continue;
             };
-            let witness =
-                matches!(l.kind, Cap | Tangent).then(|| (self.located(), left.joint.sectors[1]));
-            if self.hidden_interval(l, r, witness).is_none() {
+            if self.hidden_interval(l, r, (self.located(), left.joint.sectors[1])).is_none() {
                 continue;
             }
             let mut vertices = net.vertices.clone();
@@ -435,13 +436,13 @@ impl Envelope<'_> {
     // A ray through two nearly coincident sheets can report the
     // original seam at distance zero. Instead require a distinct pose
     // placing this station strictly inside the original solid.
-    fn buried_visit(&self, source: &Located, depth: &mut Depth, s: Seam, other: Hit) -> Option<()> {
+    fn buried_visit(&self, source: &Located, depth: &mut Depth, p: V, other: Hit) -> Option<()> {
         depth
             .cover(
                 source,
                 self.path,
                 self.span,
-                s.point,
+                p,
                 8. * self.source_threshold(),
                 other.args[2],
             )
@@ -490,8 +491,8 @@ impl Envelope<'_> {
                 return None;
             }
             let other = cut.joint.sectors[1];
-            self.hidden_interval(prev, s, Some((source, other)))?;
-            self.buried_visit(source, &mut Depth::default(), s, other)?;
+            self.hidden_interval(prev, s, (source, other))?;
+            self.buried_visit(source, &mut Depth::default(), s.point, other)?;
             prev = s;
         }
         let mut keep = if last {
@@ -509,7 +510,7 @@ impl Envelope<'_> {
 
     // Independently reconstruct the two witnesses at interior
     // stations, before applying the global section test.
-    fn hidden_interval(&self, l: Seam, r: Seam, witness: Option<(&Located, Hit)>) -> Option<()> {
+    fn hidden_interval(&self, l: Seam, r: Seam, (source, other): (&Located, Hit)) -> Option<()> {
         let v = sub(r.point, l.point);
         // The stations are independent. Every one has to be hidden.
         let hidden = |i: usize| {
@@ -517,7 +518,7 @@ impl Envelope<'_> {
             let h = if i < 4 { l.sides } else { r.sides };
             // The opposite end gives a different transverse plane for the
             // same branch.
-            let other = if i < 4 { r.sides } else { l.sides };
+            let far = if i < 4 { r.sides } else { l.sides };
             let station = |h: [Hit; 2]| match l.kind {
                 Boundary | Cap | Tangent => self.material_station(l.kind, h, p),
                 SeamKind::Crossing => {
@@ -525,17 +526,15 @@ impl Envelope<'_> {
                 }
                 _ => None,
             };
-            let s = station(h).or_else(|| station(other))?;
+            let s = station(h).or_else(|| station(far))?;
 
             if norm(sub(s.point, p)) > norm(v) * 0.05 {
                 return None;
             }
-            if let Some((source, other)) = witness {
-                self.buried_visit(source, &mut Depth::default(), s, other)?;
-            } else {
-                self.hidden_station(s)?;
-            }
-            Some(())
+            // One pose over it is enough, whatever else a line there meets.
+            let buried = self.buried_visit(source, &mut Depth::default(), s.point, other);
+            let crossing = matches!(l.kind, Boundary | SeamKind::Crossing);
+            buried.or_else(|| crossing.then(|| self.hidden_station(s)).flatten())
         };
         crate::util::par::indices(7, |i| hidden(i + 1))
             .into_iter()
