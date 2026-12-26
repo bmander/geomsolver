@@ -1217,7 +1217,7 @@ or the ring road and then the tube road (`rings`, `tube`); and what all of these
 trims of its sheets, traced (`traced`, `door::within`): any tool under any one smooth motion, over
 seconds, so it is asked last. It counts against the same budget, and it is not asked where a closed
 road went past its budget or found the solid no manifold, which are answers and not limits of the
-road. Gate: `swept_door::a_sheet_folding_or_coming_back_is_traced_through_the_door`. Every build is judged by its road as
+road. Gate: `swept_door::a_sheet_coming_back_is_traced_through_the_door`. Every build is judged by its road as
 before; the refusal returned is the one that names what stops the sweep (the closed class's where
 the contact's road refuses too), an `Unbuilt` with its witness — `Curved`, `Folded`, `Returns`,
 `Unsettled`, `Budget`, `Wrong` — and `Failed` before anything is read for a tool with no face or a

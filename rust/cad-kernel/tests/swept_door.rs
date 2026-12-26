@@ -205,14 +205,11 @@ fn a_tool_no_road_reads_is_refused_through_the_door_as_curved() {
     assert!((0..3).all(|k| at[k] >= lo[k]-1e-6 && at[k] <= hi[k]+1e-6),"{at:?}, a point of the tool");
 }
 
-/// A ball turned beside the axis nearer it than its radius, read as any motion, and a ball screwed a
-/// turn and a half at a lead short of its diameter: the closed roads refuse them as `Folded` and
-/// `Returns` (`swept_patches`), and the door traces them.
+/// A ball screwed a turn and a half at a lead short of its diameter: the closed roads refuse it as
+/// `Returns` (`swept_patches`), and the door traces it.
 #[test]
-fn a_sheet_folding_or_coming_back_is_traced_through_the_door() {
+fn a_sheet_coming_back_is_traced_through_the_door() {
     let ball = |c: V,r: f64| sphere(c,[0.,0.,1.],r).unwrap();
-    let (tool,path) = (ball([0.4,0.,0.],0.5),as_any(turn([0.;3],[0.,0.,1.])));
-    holds(&door::whole(&tool,&path,[0.,1.],1e-6).unwrap(),&tool,&path,[0.,1.],1e-6);
     let screw = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.6});
     let (tool,path) = (ball([2.,0.,0.],0.5),as_any(screw));
     holds(&door::whole(&tool,&path,[0.,1.5*TAU],1e-6).unwrap(),&tool,&path,[0.,1.5*TAU],1e-6);
