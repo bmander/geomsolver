@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A tapered worm's thread swept over a whole turn is built on its exact
+  sheets: where a wall touches the path of a vertex, the touch was cut into
+  slivers no face filled, and the sweep was refused.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's
