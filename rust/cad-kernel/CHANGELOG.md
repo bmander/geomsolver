@@ -130,6 +130,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   far within the plane's own reach they were measured apart: a groove's wall
   along the flat a pocket was cut by was refused where the pocket's corner
   stood a micrometre and a half off it.
+- An arc starting a hair before its circle's own start is written with its
+  curves in the faces' parameters over the span a reader reads the arc by:
+  they were a whole turn on, and other CAD read the faces invalid.
 
 ## [0.43.0] - 2026-12-25
 
