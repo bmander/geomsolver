@@ -187,6 +187,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   another (a pin's foot, or a hole's mouth, just reaching a wall's rounded
   corner and running over its rounded rim) is rounded: it was refused as larger
   than the faces round it can hold.
+- A solid with an edge that is one point in space and a bent curve in its face's
+  parameters is measured right: `props::volume`, and the area and moments,
+  left that curve out.
 
 ## [0.44.0] - 2026-12-26
 

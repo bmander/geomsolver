@@ -3813,6 +3813,42 @@ pub(crate) mod cells {
     }
 }
 
+/// **A face an edge of which is one point of space along a bent curve is measured whole** (#1729):
+/// the sheet `(w, u w, 1)`, `w = 1 − u − v²`, is one point all along `u = 1 − v²`, and the face
+/// between that curve, `u = 0` and `v = ½` covers `∬ 2 v w du dv = (¾)³/6 = 9/128` of its plane: its
+/// area, and at the height one its flux. The curve closes the loop in the parameters as a straight one
+/// does, and left out of the integrals round it (it was no line) both read short.
+#[test]
+fn a_point_edge_drawn_by_a_curve_is_measured() {
+    use cad_kernel::geom::Curve;
+    use cad_kernel::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve};
+    use std::sync::Arc;
+    let surface = cells::surface(cells::net(vec![0.,0.,0.,0.,1.,1.,1.,1.],vec![0.,0.,0.,0.,1.,1.,1.,1.],
+        |u,uu,_,vv| [1.-u-vv,u-uu-u*vv,1.],None));
+    let bent = cad_kernel::nurbs::BSpline::new(2,vec![0.5,0.5,0.5,1.,1.,1.],vec![[0.75,0.5,0.],[0.5,0.75,0.],[0.,1.,0.]]).unwrap();
+    assert!((bent.d2(0.7).0[0]-0.51).abs() < 1e-15,"the curve is u = 1 − v²");
+    let mut b = Brep::editor();
+    let v = [[0.,0.5],[0.75,0.5],[0.,1.]].map(|q| b.vertex(surface.point(q)));
+    let mut side = |p: [f64;2],q: [f64;2],v: [cad_kernel::VertexId;2]| {
+        // (the face's own point along the side, a cubic of its parameter at most: four points give it)
+        let at = |x: f64| surface.point([p[0]+(q[0]-p[0])*x,p[1]+(q[1]-p[1])*x]);
+        let [a,m,n,z] = [0.,1./3.,2./3.,1.].map(at);
+        let pole = |k: [f64;4]| std::array::from_fn(|i| k[0]*a[i]+k[1]*m[i]+k[2]*n[i]+k[3]*z[i]);
+        let poles = vec![a,pole([-5./6.,3.,-1.5,1./3.]),pole([1./3.,-1.5,3.,-5./6.]),z];
+        let c = cad_kernel::nurbs::BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],poles).unwrap();
+        Coedge {edge:b.edge(EdgeCurve::Curve(Curve::BSpline(Arc::new(c))),[0.,1.],v),reversed:false,pcurve:Pcurve::Line {a:p,b:q}}
+    };
+    let (low,left) = (side([0.,0.5],[0.75,0.5],[v[0],v[1]]),side([0.,1.],[0.,0.5],[v[2],v[0]]));
+    let point = b.edge(EdgeCurve::Degenerate,[0.5,1.],[v[1],v[2]]);
+    let bent = Coedge {edge:point,reversed:false,pcurve:Pcurve::Curve(Arc::new(Curve::BSpline(Arc::new(bent))))};
+    b.face(Face {surface,reversed:false,loops:vec![vec![low,bent,left]],name:"lens".into()});
+    let (area,flux,_) = cells::measured(&b.finish());
+    // (the area's integrand is a length, bent where the sheet collapses, along the curve itself: its
+    // rule reads 3.6e-9 short there)
+    assert!((area-9./128.).abs() < 1e-8,"area {area}");
+    assert!((flux.abs()-9./128.).abs() < 1e-13,"flux {flux}");
+}
+
 /// **A face's area and flux on a net read cell by cell** (#880): Green's theorem taken from the
 /// left knot line of each stretch's strip, the strips' columns gathered once along `v`
 /// (`props::Cells`), against closed forms, each to 1e-12 of itself — the rules' own accuracy, as

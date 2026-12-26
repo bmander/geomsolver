@@ -866,6 +866,16 @@ two discs, every circle begun at another angle and one run at another pace, so e
 other's vertex and the dropped halves inverted onto a net and onto the cylinder across its seam) are
 the gate.
 
+## A degenerate edge is measured by its curve in the face's parameters
+
+**Gate:** `brep::a_point_edge_drawn_by_a_curve_is_measured`.
+
+A face's flux and its other measures are line integrals round its loops in its parameters, and a loop
+is closed only with every use in it: an edge shorter in space than the tolerance is a point there and
+not in the parameters, where a sheet's kernel runs along it. So a degenerate edge counts by its curve,
+straight or not (`props`' `integrated`, `by_cells`); an inverted one alone counts nothing, a point
+having no curve to invert. Only a straight one counted before (#1729).
+
 ## A net creased at its knots is measured as a smooth one
 
 **Gate:** in the solver's suite `step_roundtrip::a_net_creased_at_its_stations_is_measured`.

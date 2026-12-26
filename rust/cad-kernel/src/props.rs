@@ -525,7 +525,7 @@ const SPAN_COS: f64 = 0.9659258262890683;
 /// sixteenths of its span are then read, where its face's box reads eighths.
 fn sixteenths(c: &super::topo::Coedge,e: &super::topo::Edge,s: &Surface) -> bool {
     matches!(s,Surface::BSpline(..) | Surface::Offset(..) | Surface::Torus(..) | Surface::Cone(..)) && !matches!(c.pcurve,Pcurve::Line {..})
-        && !matches!(e.curve,EdgeCurve::Degenerate) && !matches!((&e.curve,&c.pcurve),(EdgeCurve::Curve(Curve::Traced(_)),Pcurve::Inverse {..}))
+        && !matches!((&e.curve,&c.pcurve),(EdgeCurve::Degenerate | EdgeCurve::Curve(Curve::Traced(_)),Pcurve::Inverse {..}))
 }
 
 /// **`∫ f(uv, uv') dt` along a traced edge inverted onto `surface`** (#798), `f` given the edge's
@@ -1322,8 +1322,8 @@ fn by_cells(b: &Brep,f: &Face,what: What,net: &Net,mid: f64,uvs: &[Vec<Vec<Uv>>]
         }).collect();
         for (k,(c,uvs)) in l.iter().zip(uvs).enumerate() {
             let e = &b.edges()[c.edge.index()];
-            // a pole's degenerate edge counts by its line in the face's parameters (`integrated`'s)
-            if matches!(e.curve,EdgeCurve::Degenerate) && !matches!(c.pcurve,Pcurve::Line {..}) { row.push((0.,0.)); continue }
+            // a pole's degenerate edge counts by its curve in the face's parameters (`integrated`'s)
+            if matches!((&e.curve,&c.pcurve),(EdgeCurve::Degenerate,Pcurve::Inverse {..})) { row.push((0.,0.)); continue }
             let at = |t: f64| c.pcurve.at(t,e,s,b.vertices());
             // a traced curve inverted onto the face: read across planes (#798), whole, from the
             // knot it starts by
@@ -1566,7 +1566,11 @@ fn integrated(b: &Brep,f: &Face,what: What) -> Vec<Vec<(f64,f64)>> {
                 // a pole's degenerate edge counts by its line in the face's parameters: along `u` (a
                 // sphere's, a cone's) nothing in dv but its du, along `v` (a spline's collapsed row,
                 // #993) its dv, `G` there the face's width up to it
-                if matches!(e.curve,EdgeCurve::Degenerate) && !matches!(c.pcurve,Pcurve::Line {..}) {
+                // — or by its curve there: an arc beside a swallowtail's point, shorter in space than
+                // the tolerance, runs along the sheet's kernel, 1.6e-4 across a face 0.006 wide, and
+                // left out the face's flux stood 1.0e-3 off (ring 42 of #1729's). One inverted from
+                // the edge counts nothing: a point has no curve to invert
+                if matches!((&e.curve,&c.pcurve),(EdgeCurve::Degenerate,Pcurve::Inverse {..})) {
                     row.push((0.,0.)); continue
                 }
                 // `G dv` at a point of the edge on the face, given its parameters and their rate
