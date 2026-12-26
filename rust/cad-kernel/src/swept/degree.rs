@@ -85,7 +85,7 @@ pub use steady::steady;
 mod theta;
 #[path = "degree/tracing.rs"]
 pub mod tracing;
-pub use tracing::Tracing;
+pub use tracing::{Missed, Tracing};
 #[path = "degree/trim.rs"]
 mod trim;
 pub(in crate::swept) use trim::Domain;

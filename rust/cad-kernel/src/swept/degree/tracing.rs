@@ -35,21 +35,41 @@ macro_rules! say {
 
 /// The closed trims of the solid `tool` passes through over [0, 1], from
 /// `intervals` search cells in time. `allowance` is what the source's own
-/// edges may be off its faces, in model units.
-pub fn trims(tool: &Brep, path: &Trajectory, intervals: usize, allowance: f64) -> Result<Tracing, KernelError> {
-    trims_over(tool, path, [0., 1.], intervals, allowance)
+/// edges may be off its faces, in model units. `missed` are places beside
+/// trims that an earlier tracing went without.
+pub fn trims(
+    tool: &Brep,
+    path: &Trajectory,
+    intervals: usize,
+    allowance: f64,
+    missed: &[Missed],
+) -> Result<Tracing, KernelError> {
+    trims_over(tool, path, [0., 1.], intervals, allowance, missed)
 }
 
 /// The same of a path that goes round, each sheet cut where it begins.
-pub fn trims_round(tool: &Brep, path: &Trajectory, intervals: usize, allowance: f64) -> Result<Tracing, KernelError> {
-    trims_over(tool, path, closed::TURN, intervals, allowance)
+pub fn trims_round(
+    tool: &Brep,
+    path: &Trajectory,
+    intervals: usize,
+    allowance: f64,
+    missed: &[Missed],
+) -> Result<Tracing, KernelError> {
+    trims_over(tool, path, closed::TURN, intervals, allowance, missed)
 }
 
-fn trims_over(tool: &Brep, path: &Trajectory, span: [f64; 2], intervals: usize, allowance: f64) -> Result<Tracing, KernelError> {
+fn trims_over(
+    tool: &Brep,
+    path: &Trajectory,
+    span: [f64; 2],
+    intervals: usize,
+    allowance: f64,
+    missed: &[Missed],
+) -> Result<Tracing, KernelError> {
     let now = Instant::now();
     let envelope = |n: usize| Envelope::new(tool, path, span, n)?.with_source_uncertainty(allowance);
     let env = timed("index", || envelope(intervals))?;
-    let mut best = finish_tracing(&env, discover(&env, PRIMARY, None)?)?;
+    let mut best = finish_tracing(&env, discover(&env, PRIMARY, None, missed)?)?;
     report_closure("Primary", &best, now);
     // First again only about the ends left open, which takes a tenth of the
     // time of a whole grid, and what each search closes is kept. A whole
@@ -72,7 +92,7 @@ fn trims_over(tool: &Brep, path: &Trajectory, span: [f64; 2], intervals: usize, 
                 index = envelope(intervals * config.bins / PRIMARY.bins)?;
                 &index
             };
-            exchange(&env, &best, discover(search, *config, region.as_ref())?)
+            exchange(&env, &best, discover(search, *config, region.as_ref(), missed)?)
         };
         match retry() {
             Ok(Some(next)) => {
@@ -419,9 +439,55 @@ impl Region {
     }
 }
 
-fn discover(env: &Envelope, cfg: Sampling, region: Option<&Region>) -> Result<Tracing, KernelError> {
+/// A point of a sheet that the motion covers, places beside it on the sheet
+/// that it does not, and a normal of the sheet.
+#[derive(Clone, Debug)]
+pub struct Missed {
+    pub under: V,
+    pub clear: Vec<V>,
+    pub normal: V,
+}
+
+/// The two sheets on either side of a trim that was missed, and near it.
+fn beside(env: &Envelope, under: V, clear: V, normal: V) -> Option<[Hit; 2]> {
+    const NEAR: f64 = 0.02;
+    let top = |p: V| {
+        let hits = env.section(p, normal).ok()?;
+        hits.into_iter().min_by(|a, b| a.distance.abs().total_cmp(&b.distance.abs()))
+    };
+    let (mut p, mut q) = (under, clear);
+    let (mut a, mut b) = (top(p)?, top(q)?);
+    while norm(sub(p, q)) > NEAR {
+        let x = scale(add(p, q), 0.5);
+        let h = top(x)?;
+        // The sheet it is on is the one it is like, by its generator and
+        // then by when.
+        let far = |o: &Hit| (o.generator != h.generator, lag(o.args[2], h.args[2]).abs());
+        if far(&a) < far(&b) {
+            (p, a) = (x, h);
+        } else {
+            (q, b) = (x, h);
+        }
+    }
+    Some([a, b])
+}
+
+fn discover(
+    env: &Envelope,
+    cfg: Sampling,
+    region: Option<&Region>,
+    missed: &[Missed],
+) -> Result<Tracing, KernelError> {
     let mut found = BTreeSet::new();
-    let mut seeds = Vec::new();
+    let near = par::indices(missed.len(), |i| {
+        let m = &missed[i];
+        m.clear.iter().filter_map(|&q| beside(env, m.under, q, m.normal)).collect::<Vec<_>>()
+    });
+    let mut seeds = near.into_iter().flatten().collect::<Vec<_>>();
+    say!("{} starts beside {} places gone under", seeds.len(), missed.len());
+    for [a, b] in &seeds {
+        say!("beside {:?} {:?}", [a, b].map(|h| (h.generator, h.args[2])), a.point);
+    }
     // Lines a unit apart over all the tool can reach.
     let (low, high) = env.reach();
     let lo = low.map(|x| x.floor() - 1.);

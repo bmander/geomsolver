@@ -3067,11 +3067,18 @@ impl<'a> Located<'a> {
     /// The parameters of a point of face `fi`'s surface, on the branch of its periods its loops
     /// are drawn on.
     pub fn uv(&self,fi: usize,p: V) -> Uv {
-        let f = &self.b.faces()[fi];
-        let bx = self.drawn(fi).1;
-        let mid = [(bx[0][0]+bx[1][0])/2.,(bx[0][1]+bx[1][1])/2.];
-        unwrap(self.foot(fi,p,mid,None),mid,f.surface.periods())
+        let mid = self.middle(fi);
+        self.beside_loops(fi,self.foot(fi,p,mid,None))
     }
+
+    /// The middle of the box of face `fi`'s loops, in its parameters.
+    fn middle(&self,fi: usize) -> Uv {
+        let bx = self.drawn(fi).1;
+        [(bx[0][0]+bx[1][0])/2.,(bx[0][1]+bx[1][1])/2.]
+    }
+
+    /// Parameters `uv` on the branch of face `fi`'s periods its loops are drawn on.
+    fn beside_loops(&self,fi: usize,uv: Uv) -> Uv { unwrap(uv,self.middle(fi),self.b.faces()[fi].surface.periods()) }
 
     /// **Whether parameters `uv` lie within face `fi`'s loops**, drawn as `drawn` holds them, on any
     /// branch of its surface's periods the loops reach: a wall running more than a turn about its
@@ -3511,7 +3518,8 @@ impl<'a> Located<'a> {
                     l > 0. && (r.abs() <= tol*l || domain.is_some_and(|dm| (uv[k] <= dm[k][0] && r < 0.) || (uv[k] >= dm[k][1] && r > 0.)))
                 })
             });
-            let uv = warm.unwrap_or_else(|| self.uv(fi,p));
+            // (a foot read on is on any branch of the periods, and the loops are drawn on one)
+            let uv = warm.map_or_else(|| self.uv(fi,p),|uv| self.beside_loops(fi,uv));
             let q = f.surface.point(uv);
             let d = distance(p,q);
             if let Some(w) = feet.as_deref_mut() { w.faces[fi] = Some(Foot {at:uv,from:p,d}) }
