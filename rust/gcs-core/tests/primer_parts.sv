@@ -262,7 +262,8 @@ in std.front {
   a := fix((0, 0)) point
   b := point hint((10, 0))
   s := point hint((40, 0))
-  rail := line(a, fix((60, 0)))
+  e := fix((60, 0)) point
+  rail := line(a, e)
   crank := line(a, b)
   rod := line(b, s)
   length(r) crank
