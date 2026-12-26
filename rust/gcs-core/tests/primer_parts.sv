@@ -255,6 +255,18 @@ in std.front {
   a := point hint((3, 5))
 }
 foot := point hint((3, 1, 2))
+//// every q in path: q distance(<= 4mm) g      // the whole path within 4 of the line g
+use std
+in std.front {
+o := fix((0, 0)) point
+g := line(o, hint((30, 0)))
+fix((30, 0)) g.p2
+path := line(hint((0, 6)), hint((20, -3)))
+length(>= 15mm) path
+ground := point hint((0, -1))
+peg := fix((25, 2)) point
+}
+//// here
 //// joint coincident(t in (0, 1)) line(c_one, c_other)      // turning opposite ways
 //// each
 use std
