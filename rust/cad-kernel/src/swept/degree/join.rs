@@ -45,7 +45,14 @@ impl Envelope<'_> {
             .find(|u| u.face.index() != j)
         {
             let [u, _, t] = s.sides[0].args;
-            if let Some(q) = self.coedge_contact(i, u, t, j, Some(other.face.index()), None)? {
+            let k = Some(other.face.index());
+            // Under a translation a station touches always or never, and
+            // has no time to be solved for.
+            let q = match self.coedge_contact(i, u, t, j, k, None)? {
+                None => self.coedge_contact(i, u, t, j, k, Some(s.point))?,
+                q => q,
+            };
+            if let Some(q) = q {
                 // Where the faces are one smooth surface there is no edge
                 // sheet at all, seen from there or not.
                 let [m, n] = q.sides.map(|h| h.normal);

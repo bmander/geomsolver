@@ -874,8 +874,16 @@ fn both_ways(env: &Envelope, cfg: Sampling, starts: &[Seam]) -> Vec<(Vec<Seam>, 
                     if norm(sub(q.point, seed.point)) < 0.4 * ds {
                         break;
                     }
+                    // Or stepped over it, home from the other side.
+                    let ahead = |x: &Seam| dir * dot(sub(x.point, seed.point), seed.tangent);
+                    let far = |x: &Seam| norm(sub(x.point, seed.point));
+                    let chord = norm(sub(q.point, s.point));
+                    let home = ahead(&s) < 0. && ahead(&q) >= 0. && far(&s).max(far(&q)) <= 1.1 * chord;
                     s = q;
                     v.push(q);
+                    if home && same_visit(&q, &seed) {
+                        break;
+                    }
                     ds = (1.5 * ds).min(cfg.branch[1]);
                 }
                 _ if ds > cfg.branch[2] => ds *= 0.5,
@@ -1128,6 +1136,10 @@ fn recover(
             *failed += errors;
             if v.len() <= 1 {
                 continue;
+            }
+            if let Some(n) = env.circuit_end(&v) {
+                v.truncate(n);
+                v.push(v[0]);
             }
             v.iter_mut().flat_map(|s| &mut s.sides).for_each(on_turn);
 
