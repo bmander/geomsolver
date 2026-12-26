@@ -8,6 +8,15 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **0.43.0 and 0.44.0 could silently lose a sliver of a body.** Two of a body's
+  own edges side by side between the same two vertices, each bounding other
+  faces and nearer one another than either was measured off its faces, were
+  taken for one. Any Boolean on such a body, by a tool that touches nothing
+  too, was refused or gave back a body that passed `Brep::check` without what
+  lay between the two: at most a sliver as wide as the file left the looser
+  edge off its faces, along the edge (0.002 of 2 mm³ at 0.01 mm off, 0.044 at
+  0.2 mm). They are two now.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's
