@@ -254,7 +254,7 @@ square to the radius at the point and in the round's plane; at no point named, `
 the line and the round not drawn in one plane is `TangentLineCircle3` (**[0.233]**,
 `reading::in_space` from `TangentLineCircle`): three rows, `n̂·(A − C)`, `n̂·(B − C)` and the centre's signed distance from
 the line in the round's plane less `side·r`, no unknown of its own, `side:` looking down `n̂` and,
-unsaid, read off the drawing (`infer::infer_value`); a line and a curve traced in space at no point
+unsaid ([0.361]), either side by the start (`TangentLineCircle3Magnitude`); a line and a curve traced in space at no point
 named is refused at the word, saying to hold `m` on the curve and write `g tangent(at: m) l`
 (`relations::settle`) — `tests/space_paths.rs`
 (`a_line_touches_a_circle_in_space_in_its_plane`) —

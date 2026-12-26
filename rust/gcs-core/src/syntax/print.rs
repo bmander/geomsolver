@@ -63,6 +63,20 @@ fn in_place(body: &[super::Stmt]) -> Held {
     held
 }
 
+/// Whether `st` is what a quantifier over a curve makes of its binder (#74): the point bound, and
+/// its membership of the curve, both said by the quantifier (`write_written`).
+fn binds(st: &super::Stmt) -> bool {
+    let key = match &st.kind {
+        StmtKind::Decl(d) => &d.name.key().text,
+        StmtKind::Relation(r) => match r.form.written() {
+            Some(w) if !w.binds() && !w.ops.is_empty() => &w.ops[0].root.text,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    matches!(st.chained, super::Chained::InPlace(_)) && super::bound_name(key).is_some()
+}
+
 /// Statement `of`'s `text` written to `out`, each key it reads of a statement it holds in place
 /// replaced by that statement's text, filled in turn — and where each landed.  A key is one
 /// no source can write, so where it stands is where the statement is read.
@@ -141,7 +155,8 @@ pub fn render_flat(p: &mut Program) -> Result<&str, PrintError> {
     let mut helds: Vec<(Held, BTreeSet<StmtId>)> = Vec::new();
     for c in p.components.iter().filter(|c| own(c)) {
         let held = in_place(&c.body);
-        let folded: BTreeSet<StmtId> = held.values().flatten().map(|h| h.0).collect();
+        let folded: BTreeSet<StmtId> = held.values().flatten().map(|h| h.0)
+            .chain(c.body.iter().filter(|st| binds(st)).map(|st| st.id)).collect();
         for st in &c.body {
             printable(&st.kind)?;
             if folded.contains(&st.id) {
@@ -1206,12 +1221,15 @@ pub fn bounded(
 
 fn write_written(out: &mut String, w: &Written) {
     // some points of sets ([0.212]): the quantifier, then the relation it binds them in
+    // — a curve's point known by a key its name is spelled in (`syntax::bound_key`)
+    let w = &super::unbound(w);
     let binders: Vec<String> = w.binders()
         .map(|(var, domain)| format!("{} in {}", var.text, super::ref_text(domain))).collect();
     if !binders.is_empty() {
         let mut body = w.clone();
         body.args.retain(|a| !matches!(a, OpArg::Some { .. }));
-        out.push_str(&format!("some {}: ", binders.join(", ")));
+        let word = w.bound_by().map_or("some", super::Binds::word);
+        out.push_str(&format!("{word} {}: ", binders.join(", ")));
         return write_written(out, &body);
     }
     // the notation of sets (#783), as the parser lowered it (`syntax::notation`)

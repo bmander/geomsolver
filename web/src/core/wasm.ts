@@ -211,6 +211,7 @@ export interface Abi {
   gcs_constraint_remove(h: number, id: number): void;
   gcs_constraints_json(h: number): number;
   gcs_constraint_json(h: number, id: number): number;
+  gcs_constraint_drawn_side(h: number, id: number): number;
   gcs_constraint_set_num(h: number, id: number, name: number, nameLen: number,
                          v: number): number;
   gcs_constraint_set_str(h: number, id: number, name: number, nameLen: number,

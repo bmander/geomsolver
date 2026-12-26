@@ -408,6 +408,12 @@ pub(crate) fn tangent_line_circle<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = (dx * wy - dy * wx) / line_len(dx, dy) - v[6].scaled(k[0]);
 }
 
+pub(crate) fn tangent_line_circle_magnitude<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
+    let (dx, dy) = (v[2] - v[0], v[3] - v[1]);
+    let (wx, wy) = (v[4] - v[0], v[5] - v[1]);
+    r[0] = ((dx * wy - dy * wx) / line_len(dx, dy)).magnitude() - v[6];
+}
+
 pub(crate) fn tangent_circle_circle<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     let (ux, uy) = (v[0] - v[3], v[1] - v[4]);
     let rr = v[2] + v[5].scaled(k[0]);

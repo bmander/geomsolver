@@ -46,7 +46,7 @@ pub fn same_relation(a: &Constraint, b: &Constraint) -> bool {
 fn matches(a: &Constraint, b: &Constraint, want: impl Fn(SpecKind) -> bool + Copy) -> bool {
     // a row and its derivative are two equations about the same entities, and a bound is no
     // equation at all (§9.6)
-    if a.kind != b.kind || a.along != b.along || a.bound != b.bound {
+    if a.kind != b.kind || a.along != b.along || a.bound != b.bound || a.ranged != b.ranged {
         return false;
     }
     // a perpendicular that says which way is the same statement swapped only with its sense
