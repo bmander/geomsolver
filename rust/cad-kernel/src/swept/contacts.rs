@@ -814,6 +814,8 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
         apart <= 4.*(hc/slope).abs() && apart <= 2.*(1./n[0] as f64).max(1./n[1] as f64)
     };
     let mut links: Vec<[usize;2]> = Vec::new();
+    // the corners standing for a root beside them, and that root
+    let mut stands: Vec<(usize,Uv)> = Vec::new();
     for i in 0..n[0] { for j in 0..n[1] {
         let sides = [across[i][j],up[i+1][j],across[i][j+1],up[i][j]];
         // **a cell at one of `corners`**, the branch leaving the corner through it: `h` nought there
@@ -829,7 +831,11 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
             let noise = |x: usize| beside.contains(&x) && sides[x].is_some_and(|r| rounding(at[k],roots[r]));
             let left: Vec<usize> = (0..4).filter(|&x| !noise(x)).filter_map(|x| sides[x]).collect();
             if (0..4).any(noise) && left.len() == 1 {
+                // (where the branch came to the corner's sides, the farther root where rounding laid two)
+                let stood = (0..4).filter(|&x| noise(x)).filter_map(|x| sides[x]).map(|r| roots[r])
+                    .max_by(|x,y| (x[0]-at[k][0]).hypot(x[1]-at[k][1]).total_cmp(&(y[0]-at[k][0]).hypot(y[1]-at[k][1])));
                 roots.push(at[k]);
+                stands.extend(stood.map(|r| (roots.len()-1,r)));
                 links.push([roots.len()-1,left[0]]);
                 continue
             }
@@ -944,8 +950,15 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
         };
         let mut uv: Vec<Uv> = l.iter().map(|&k| settle(roots[k])).collect();
         let last = uv.len()-1;
-        if next[l[0]].len() == 1 { uv[0] = snapped(uv[0]) }
-        if next[l[last]].len() == 1 { uv[last] = snapped(uv[last]) }
+        // (each end taken onto a corner, and where it was)
+        let mut taken: Vec<(Uv,Uv)> = Vec::new();
+        for i in [0,last] {
+            if next[l[i]].len() != 1 { continue }
+            if let Some(t) = stands.iter().find(|t| t.0 == l[i]) { taken.push((uv[i],t.1)); continue }
+            let c = snapped(uv[i]);
+            if c != uv[i] { taken.push((c,uv[i])); uv[i] = c; }
+        }
+        let taken = &taken;
         uv.dedup();
         // **the meeting with the face, not its surface** (#880 T1e): where the section does not lie on
         // the face (`touch` none), the branch is kept only where it lies in the face, each end where
@@ -1006,8 +1019,30 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
         // drew loops round it — the ball swung across its own centre line, at its axis points)
         let at_a_pole = |p: Uv| { let x = at(p[0],p[1]); poles.iter().any(|&(_,q)| distance(x,q) <= tol) };
         parts.into_iter().filter(|p| p.len() >= 2 && !(at_a_pole(p[0]) && at_a_pole(p[p.len()-1]))).filter_map(|uv| {
+            // **a branch whose end is taken onto a corner is carried there with it**, by a share of the
+            // way falling smoothly to nothing over `REACH` times as far along it: its end alone moved,
+            // the branch came to the sheet's side where it did before and ran on up the side to the
+            // corner, and the cubic round that turn stood 2.2e-5 outside the sheet at a tolerance of
+            // 1e-5 (the leaning torus). Its points stay the sheet's own, and off the tool by no more
+            // than the end is there. Read, and its spans halved, where they were
+            const REACH: f64 = 16.;
+            let last = uv.len()-1;
+            let ways: Vec<(Uv,Uv,f64)> = [0,last].into_iter().filter_map(|i| {
+                let &(to,from) = taken.iter().find(|t| t.0 == uv[i])?;
+                Some((from,[to[0]-from[0],to[1]-from[1]],REACH*(to[0]-from[0]).hypot(to[1]-from[1])))
+            }).collect();
+            let mut uv = uv;
+            for i in [0,last] { if let Some(t) = taken.iter().find(|t| t.0 == uv[i]) { uv[i] = t.1 } }
+            let placed = |p: Uv| -> V {
+                let q = ways.iter().fold(p,|q,&(from,way,reach)| {
+                    let share = (1.-(p[0]-from[0]).hypot(p[1]-from[1])/reach).max(0.).powi(2);
+                    [q[0]+share*way[0],q[1]+share*way[1]]
+                });
+                at(q[0].clamp(0.,1.),q[1].clamp(0.,1.))
+            };
+            let between = |x: Uv,y: Uv| { let (p,q) = between(x,y); (p,if ways.is_empty() { q } else { placed(p) }) };
             // seventeen of its points spread along it, its ends among them, refined where the fit asks
-            let pts: Vec<V> = uv.iter().map(|&p| at(p[0],p[1])).collect();
+            let pts: Vec<V> = uv.iter().map(|&p| placed(p)).collect();
             let mut run = vec![0.];
             for w in pts.windows(2) { let last = *run.last().unwrap(); run.push(last+distance(w[0],w[1])); }
             let total = *run.last().unwrap();

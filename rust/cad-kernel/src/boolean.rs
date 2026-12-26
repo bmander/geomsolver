@@ -86,7 +86,7 @@ struct Loose { edge: usize,vertex: u32,t: f64,side: Side,index: usize,against: S
 /// An edge of the working set: a stretch of a curve (or a pole) between two pooled vertices, and
 /// the gap it is known to stand off what it bounds (`gap`): an operand's edge's own tolerance, or
 /// how far a curve merged into it stood (`merged`), carried via `source` / `witness`. `met` where it
-/// is of a meeting laid here, no operand's own.
+/// bounds a face it did not before: of a meeting laid here, or one edge standing for two.
 #[derive(Clone,Debug)]
 struct WEdge { curve: EdgeCurve,t: [f64;2],v: [u32;2],gap: f64,source: Option<Edge>,witness: Option<(f64,V)>,met: bool }
 
@@ -1711,6 +1711,7 @@ fn arrange_phases<'a>(solids: &[&'a Brep],known: Option<&Known>,given: &[Given],
     for i in 0..out.len() {
         let (j,_) = rep[i];
         if j as usize == i || gone[i] { continue }
+        out[j as usize].met = true;
         let (EdgeCurve::Curve(ci),EdgeCurve::Curve(cj)) = (&out[i].curve,&out[j as usize].curve) else { continue };
         let t = out[i].t;
         // (and at each of either polyline's own points: a drawing's points crowd where it bends, beside a
@@ -5586,11 +5587,11 @@ fn assemble(out: &[WEdge],pool: &Pool,kept: Vec<Face>) -> Editor {
     result.measure_merged(&emap.iter().filter_map(|(old,&new)| Some((new,out[old.index()].bar(pool,&at)?))).collect(),pool.tol.length());
     // what an edge stands off its faces by, stated from the least a fit aims at on (`Tol::fit`) of the
     // result's own tolerance, which may be a hundredth of its operands': an operand's edge as it was
-    // stated there, and a meeting laid here measured, up to the tolerance its fit was held to
-    // (`ssi::fitted`). One farther off is left to `check`
+    // stated there, and a meeting laid here, or an edge laid on another's face, measured, up to the
+    // tolerance a fit is held to (`ssi::fitted`). One farther off is left to `check`
     let least = Tol::new(super::geom::tolerance(result.size())).fit();
     for (old,&new) in &emap {
-        if let Some(src) = &out[old.index()].source { if src.tol() > least { result.carry_edge_tol(new,src); } }
+        if let Some(src) = &out[old.index()].source { result.carry_edge_tol(new,src); }
     }
     let fitted: BTreeMap<EdgeId,f64> = emap.iter().filter(|(old,_)| { let w = &out[old.index()];
         w.met && matches!(&w.curve,EdgeCurve::Curve(Curve::BSpline(_))) }).map(|(_,&new)| (new,pool.tol.length())).collect();
