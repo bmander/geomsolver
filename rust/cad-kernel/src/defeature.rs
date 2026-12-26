@@ -135,7 +135,7 @@ fn parted(solid: &Brep,complex: &Complex,inside: &[Vec<bool>]) -> Result<(),Kern
 /// out, and runs on past it is, in the selection, its old piece and a piece where its two faces run
 /// on meet, the same line read twice and parted at a vertex no other edge reaches. The two are put
 /// on one line, end to end in its parameter, and joined (`boolean::rejoined`).
-fn straightened(b: Brep,tol: f64) -> Brep {
+pub(super) fn straightened(b: Brep,tol: f64) -> Brep {
     let mut ends: Vec<Vec<usize>> = vec![Vec::new();b.vertices().len()];
     for (i,e) in b.edges().iter().enumerate() { for v in e.v { ends[v.index()].push(i) } }
     // (an edge a face reads by a curve of its own parameters, as a file may hand over, is left as it is)

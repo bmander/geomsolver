@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `taken_out` takes rounds out of a solid and closes the hole by the faces
+  round them alone, each run on until it meets the next: what `deleted`,
+  which meets every face run on with the round it is tangent to, mostly
+  refuses. Nets are run on too, rational ones among them. What does not
+  close is refused by name, and so is a result that crosses itself, leaves
+  a face no area, meets something of the solid on the way, or is the round
+  again.
 - `defeature::deleted` gives the solid asked for or refuses by name. Since
   0.23.2 it could return another, valid, with no error: a small part of the
   solid where the file left an edge off its faces (two faces of 617, 0.3 %

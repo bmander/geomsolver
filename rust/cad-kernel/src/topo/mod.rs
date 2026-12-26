@@ -1443,7 +1443,7 @@ impl Brep {
     /// **Whether every point of a loop's uses lies within `bar` of another of its uses** (`sliver`):
     /// each use's edge read at its sixteenths in space, each point against the polylines of the
     /// others so read. A loop of one use, or whose uses are all degenerate, is never thin by it.
-    fn thin(&self,l: &[Coedge],bar: f64) -> bool {
+    pub(crate) fn thin(&self,l: &[Coedge],bar: f64) -> bool {
         let lines: Vec<(EdgeId,Vec<V>)> = l.iter().filter(|c| matches!(self.edges[c.edge.index()].curve,EdgeCurve::Curve(_))).map(|c| {
             let e = &self.edges[c.edge.index()];
             (c.edge,(0..=16).map(|j| e.point(e.t[0]+(e.t[1]-e.t[0])*j as f64/16.,&self.vertices)).collect())

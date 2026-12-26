@@ -273,7 +273,8 @@ curve of no face of the edge's. Gates:
 **Gate:** `step_sound::tolerances_past_the_geometry_are_refused`,
 `step_sound::a_loop_crossing_itself_is_refused`.
 
-**A tolerant boundary is read as known to within its measured tolerances** (`step_read::sound`, run
+**A tolerant boundary is read as known to within its measured tolerances** (`sound`, which `step_read::sound` says as
+the file's refusal, run
 on every solid `topology::solid` builds). Tolerances are measured (`Brep::measure_tolerances`),
 never taken from the file and never widened to pass a check; the file's stated uncertainty is
 reported, not enforced (CADGenBench's own files measure up to nine times what they state). Pieces of
