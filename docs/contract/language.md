@@ -713,6 +713,13 @@ judged over the compiled structure of those rows (`System::structure`,
   Gates: `parts::a_part_placed_by_two_axes_in_a_component_states_nothing_twice`,
   `sheets_over_curves::a_component_draws_a_sheets_curve_in_a_plane_of_its_own`.
 
+  **A row that closes a ring of arcs is counted never** (#1688, `parts::closing_a_ring`): of arcs
+  about one centre that close on one another, or run between points held on one circle, the last
+  holds an end at a radius the others hold it at. It finds nothing even where an unknown is left
+  open, so such a one is E108 (it was matched to that row, and the freedom hidden). Only a ring of
+  the part's own rows is one; over points it is given, the rest of the ring is still E109. Gate:
+  `parts::arcs_closed_in_a_component_state_nothing_twice`.
+
 Each fault is said once a definition and statement (`said`, keyed by the statement and not its
 text, which differs by instance), against the first instance it is found in.  **Innermost first**
 (#819): the rows an inner part's matching leaves unmatched are said there and are no rows of the

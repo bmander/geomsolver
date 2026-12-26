@@ -153,6 +153,38 @@ fn standing_over(e: &Elaborated) -> BTreeSet<u32> {
     }).map(|c| c.id).collect()
 }
 
+/// The rows of a part, among `rows`, that a ring of its own others say already (#1688): each arc
+/// holds its two ends at its radius from its centre, so of arcs about one centre that close on
+/// one another, or that stand between points held on one circle, the last holds a point at a
+/// radius the rest hold it at.  Read as a graph of the points and the radii about each centre, a
+/// row joining two that are joined is such a one.  Only the part's own rows are read: a ring
+/// closed through what it is given states that of it.
+fn closing_a_ring(sk: &Sketch, rows: &BTreeSet<u32>) -> BTreeSet<u32> {
+    fn root(over: &mut BTreeMap<u32, u32>, mut x: u32) -> u32 {
+        while let Some(&up) = over.get(&x) {
+            x = up;
+        }
+        x
+    }
+    // a point is met by its `x`, a radius by its own number: both are parameters, and no two one
+    let mut about: BTreeMap<u32, BTreeMap<u32, u32>> = BTreeMap::new();
+    rows.iter().filter_map(|&id| sk.constraint(id)).filter(|c| {
+        let [p, round] = c.entities()[..] else { return false };
+        let (center, radius) = match round.kind {
+            _ if c.kind != CKind::PointOnCircle => return false,
+            EntKind::Arc => (sk.arcs[round.i()].center, sk.arcs[round.i()].radius),
+            EntKind::Circle => (sk.circles[round.i()].center, sk.circles[round.i()].radius),
+            _ => return false,
+        };
+        let over = about.entry(center).or_default();
+        let (a, b) = (root(over, sk.points[p.i()].x), root(over, radius));
+        if a != b {
+            over.insert(a, b);
+        }
+        a == b
+    }).map(|c| c.id).collect()
+}
+
 /// The entity that owns parameter `p`, by the document's name, or the free variable it is.
 fn owner_name(e: &Elaborated, sk: &Sketch, world: &World, p: u32) -> Option<String> {
     if let Some(&r) = world.owner.get(&p) {
@@ -229,6 +261,7 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
     order.sort_by_key(|r| std::cmp::Reverse(r.inst.path.0.len()));
     let mut spent: BTreeSet<usize> = BTreeSet::new();
     let over_too = standing_over(e);
+    let mut implied: BTreeSet<u32> = BTreeSet::new();
     for r in order {
         let inst = r.inst;
         let comp = &prog.components[inst.comp];
@@ -245,8 +278,14 @@ fn check_parts(e: &Elaborated) -> Vec<Diag> {
         cols.extend(col_set(&r.unbound).difference(&own_cols));
         let local: BTreeMap<usize, usize> = cols.iter().enumerate().map(|(k, &c)| (c, k)).collect();
         // each row by its index in the document's structure, which names its constraint
+        // a row the part's others say whole finds nothing, whatever is left open: it is no row of
+        // the part, nor of one around it
+        let rows: BTreeSet<u32> = r.rows.difference(&implied).copied().collect();
+        let ring = closing_a_ring(sk, &rows);
+        let rows: Vec<u32> = rows.difference(&ring).copied().collect();
+        implied.extend(ring);
         let mut spare: Vec<usize> = Vec::new();
-        let mut row_k: Vec<usize> = r.rows.iter()
+        let mut row_k: Vec<usize> = rows.iter()
             .flat_map(|id| {
                 let rows = rows_of.get(id).map_or(&[][..], Vec::as_slice);
                 let over = usize::from(!rows.is_empty() && over_too.contains(id));

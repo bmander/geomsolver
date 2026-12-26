@@ -975,3 +975,42 @@ n := Near()
     let past = codes("t.std.top aligned std.top\n  t.std.x perpendicular std.z");
     assert!(!past.is_empty() && past.iter().all(|c| c == "E109"), "{past:?}");
 }
+
+/// **Arcs that close on one another state their round once** (#1688): each holds its two ends at
+/// its radius, so the last of a ring of them says what the others do, and a circle drawn as arcs
+/// inside a component was a false E109, at whichever row was written last.  What is said past
+/// that is said still, of the ring's own points and of points it is given.
+#[test]
+fn arcs_closed_in_a_component_state_nothing_twice() {
+    let disc = |head: &str, body: &str, call: &str| errors(&format!("unit mm\nuse std\n\
+        component Disc({head}) {{\n  in std.front {{\n{body}  }}\n}}\n{call}\n"));
+    let codes = |got: Vec<(String, String, String)>| -> Vec<String> {
+        got.into_iter().map(|(code, ..)| code).collect()
+    };
+    let two = "    o := fix((0mm, 0mm)) point\n    b0 := fix((10mm, 0mm)) point\n    \
+        b1 := point hint((-10mm, 0mm))\n    l := line(b1, o)\n    horizontal l\n    \
+        k0 := arc(o, b0, b1)\n    k1 := arc(o, b1, b0)\n";
+    let got = disc("", two, "d := Disc()");
+    assert!(got.is_empty(), "two arcs: {got:?}");
+    // four, about a circle that is drawn too, their corners on it
+    let four = "    o := fix((0mm, 0mm)) point\n    c := circle(o)\n    radius(10mm) c\n".to_string()
+        + &(0..4).map(|k| format!(
+            "    b{k} := point hint((10 * cos({0}deg), 10 * sin({0}deg)))\n    b{k} coincident c\n    \
+             l{k} := line(o, b{k})\n", 90 * k)).collect::<String>()
+        + "    horizontal l0\n    vertical l1\n    horizontal l2\n    vertical l3\n"
+        + &(0..4).map(|k| format!("    k{k} := arc(o, b{k}, b{})\n", (k + 1) % 4)).collect::<String>();
+    let got = disc("", &four, "d := Disc()");
+    assert!(got.is_empty(), "four arcs: {got:?}");
+    // a dimension past the round is one too many
+    let past = codes(disc("", &format!("{two}    length(10mm) l\n"), "d := Disc()"));
+    assert_eq!(past, ["E109"]);
+    // and a ring of points it is given says of them that they stand on one round
+    let given = codes(disc("o: point, b0: point, b1: point",
+        "    k0 := arc(o, b0, b1)\n    k1 := arc(o, b1, b0)\n",
+        "in std.front {\n  o := fix((0, 0)) point\n  p := fix((10, 0)) point\n  \
+         q := fix((-10, 0)) point\n}\nd := Disc(o, p, q)"));
+    assert!(!given.is_empty() && given.iter().all(|c| c == "E109"), "{given:?}");
+    // and a point free to run round the circle is said to be, the last arc's row finding nothing
+    let open = codes(disc("", &two.replace("    horizontal l\n", ""), "d := Disc()"));
+    assert_eq!(open, ["E108"]);
+}
