@@ -228,14 +228,17 @@ fn pcurves(file: &File) -> Result<(),KernelError> {
         let Some(("SURFACE_CURVE" | "SEAM_CURVE",sc)) = v.get(3).and_then(Value::reference).and_then(|r| file.get(r).simple()) else { return Ok(()) };
         let spatial = g.curve(id,sc.get(1).and_then(Value::reference)).map_err(refused)?;
         let (c,rate) = (&spatial.curve,spatial.rate);
-        let end = |k: usize| -> Result<f64,KernelError> {
+        let end = |k: usize| -> Result<_,KernelError> {
             let (_,x) = file.of(v.get(k).and_then(Value::reference),&["VERTEX_POINT"],&format!("the edge #{id}"))?;
-            Ok(c.inverse(g.point(id,x.get(1).and_then(Value::reference)).map_err(refused)?))
+            g.point(id,x.get(1).and_then(Value::reference)).map_err(refused)
         };
         // the edge's stretch of its curve, along the curve's own way: round a circle past where it
         // starts, and past a closed spline's joint in two
-        let (mut a,mut z) = (end(1)?,end(2)?);
-        if v.get(4).and_then(Value::logical) == Some(false) { (a,z) = (z,a) }
+        let (mut from,mut to) = (end(1)?,end(2)?);
+        if v.get(4).and_then(Value::logical) == Some(false) { (from,to) = (to,from) }
+        // (an arc starting a hair before its circle's start is read from the start, as it is written)
+        let round = matches!(c,Curve::Circle(..) | Curve::Ellipse(..));
+        let (mut a,mut z) = (if round { crate::step::start_read(c,from) } else { c.inverse(from) },c.inverse(to));
         let stretches = match c {
             Curve::BSpline(b) => {
                 let [lo,hi] = b.domain();
