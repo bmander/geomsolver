@@ -416,6 +416,21 @@ fn a_cut_keeps_off_a_pleat_too_shallow_to_have_a_trim() {
     holds(558);
 }
 
+/// A trim grazes a fold of its own sheet, and what is about the graze is cut
+/// off the rest at once. Its other ends at folds held the parts together, and
+/// each division took a sliver more.
+#[test]
+fn a_sheet_whose_trim_grazes_its_fold_is_divided_about_the_graze() {
+    holds(592);
+}
+
+/// A hole of a sheet is written a whole turn of the face away from the ring
+/// it is in, and a cut stops at it all the same.
+#[test]
+fn a_cut_stops_at_a_hole_written_a_turn_away() {
+    holds(483);
+}
+
 /// One step of a trim runs past two corners, where three faces' contacts
 /// leave a vertex within it.
 #[test]
@@ -490,6 +505,33 @@ fn a_rim_of_an_end_pose_is_parted_at_a_pinch() {
 #[test]
 fn a_circle_that_was_not_found_is_looked_for_from_the_cut() {
     holds(20018);
+}
+
+/// A smooth trim ends where the sheet of one of its faces goes under, and
+/// the two faces cross from there to where it comes back.
+#[test]
+fn a_smooth_trim_goes_over_into_a_crossing_of_its_faces() {
+    holds(10050);
+}
+
+/// Two crossings end 2e-5 of the motion short of a fold, and the edge between
+/// a closed curve's last sample and its end is found from the end.
+#[test]
+fn a_crossing_of_nearly_one_instant_comes_to_its_fold() {
+    holds(10014);
+}
+
+/// An ellipsoid is cut into patches as the ball it is the image of.
+#[test]
+fn an_ellipsoid_is_swept() {
+    holds(10007);
+}
+
+/// A corner of the last pose stands seven micrometres out of a sheet.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 40 s")]
+fn a_corner_that_just_comes_out_is_seen_from_beside_it() {
+    holds(10028);
 }
 
 /// A tool that turns about an axis through two of its faces sweeps a cone from
@@ -604,6 +646,28 @@ fn a_drum_turned_about_the_way_it_moves_is_swept() {
 #[test]
 fn a_bored_block_turned_about_the_way_it_moves_is_swept() {
     holds(20047);
+}
+
+/// The rim of a hole through a ball runs over the ball's own seam, whose two
+/// sides are one surface and lie a turn apart in its chart.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 32 s")]
+fn a_rim_goes_over_a_faces_own_seam() {
+    holds(10046);
+}
+
+/// A contact round a circle at one instant, with a notch shorter than a step
+/// of the tracing, is there once.
+#[test]
+fn a_circle_with_a_notch_is_one_trim() {
+    holds(187);
+}
+
+/// A closed contact traced twice is there once, and is parted where the edge
+/// crosses itself.
+#[test]
+fn a_closed_contact_is_there_once() {
+    holds(137);
 }
 
 /// Two circles go round the cone and two round the cylinder its rim sweeps, and

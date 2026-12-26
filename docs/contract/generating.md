@@ -1213,7 +1213,13 @@ of the closed class's candidates; under a constant twist, a tool that class refu
 `Folded` by the contact's road, trimmed by membership; a motion keeping a plane by `planar_solid`
 (a prism) or `upright` (an upright tool of revolution); any other motion by K2's sheet
 (`patches`, a convex solid of revolution), the general road (`general`, a polyhedral tool, trimmed)
-or the ring road and then the tube road (`rings`, `tube`). Every build is judged by its road as
+or the ring road and then the tube road (`rings`, `tube`); and what all of these refuse by the
+trims of its sheets, traced (`traced`, `door::within`): any tool under any one smooth motion, over
+seconds, so it is asked last. It counts against the same budget, and it is not asked where a closed
+road went past its budget or found the solid no manifold, which are answers and not limits of the
+road, nor for a tolerance under a thousandth (`shell::STATED`), which its fitted sheets do not hold: who
+asks for closer is refused as before, and never given a fit unsaid. Gate:
+`swept_door::a_sheet_coming_back_is_traced_through_the_door`. Every build is judged by its road as
 before; the refusal returned is the one that names what stops the sweep (the closed class's where
 the contact's road refuses too), an `Unbuilt` with its witness — `Curved`, `Folded`, `Returns`,
 `Unsettled`, `Budget`, `Wrong` — and `Failed` before anything is read for a tool with no face or a
@@ -6269,6 +6275,38 @@ instant is of no account to the solid; a second is tried where the first lies to
 motion that closes in direction but not in pace is cut first where its pace changes. One that comes
 back to its first pose another way than it left has a corner there, and is refused by that name.
 
+### Two faces that share a trim can cross beside it
+
+**Gate:** in the kernel's suite `swept_shell::a_smooth_trim_goes_over_into_a_crossing_of_its_faces`.
+
+Along a smooth edge of the tool the contacts of its two faces run on into one another, and the trim
+between their sheets is that edge's. Where one of the two sheets goes under at the edge, the trim ends
+and the two sheets cross from there on, at an angle of a few thousandths. A search that holds any trim
+of a pair of faces for all of them passes that crossing over. About ends left open the crossings of a
+pair are looked for apart from the trim it shares (`degree/tracing.rs`, `follow`), and the two visits
+are brought within a micrometre of one another before they are solved for (`close_on_crossing`): about
+the trim they come together in the tool as well, about a crossing they stay apart in it.
+
+### A contact is there once
+
+**Gate:** in the kernel's suite `swept_shell::a_circle_with_a_notch_is_one_trim`,
+`a_closed_contact_is_there_once`.
+
+A contact that winds is closed by its steps, which can go over a notch shorter than they are, and it is
+there again from one corner of the notch round to the other. Nothing is left open, and the sheet is taken
+twice. So two traces are one trim where each lies on the other, told along the traces themselves and not
+along a chord (`repair.rs`, `overlap_on_trace`), and a copy is dropped or gives the other its notch
+(`copies.rs`). A crossing whose two visits are one place of the tool at one instant is none at all
+(`Envelope::one_visit`): a face meets its own edge so all along it.
+
+### A face's own seam is no edge of a sweep
+
+**Gate:** in the kernel's suite `swept_shell::a_rim_goes_over_a_faces_own_seam` (slow tier).
+
+Where a face closes on itself the seam's two sides are one smooth surface, and the seam has no sheet
+(`join.rs`, `closes_smoothly`). They lie a period apart in the face's chart: a rim cut in two at the
+seam ends in the chart at both, and the corner there is solved on the lift nearest the iterate.
+
 ### A trim that goes round is missed without a loose end, and is looked for from the cut
 
 **Gate:** in the kernel's suite `swept_shell::a_circle_that_was_not_found_is_looked_for_from_the_cut`.
@@ -6354,6 +6392,11 @@ by what holds there, and no trim is moved to hide them:
 * **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
   on the sheet from the covered point to where it comes clear, and the tracing is run again from
   there, `ROUNDS` times at the most. What it still finds then is refused by its place.
+
+Next to a fold the two instants of a crossing are nearly one, and rounding in the height between its
+sheets hides how far apart they are. There a station is told from its place and not from its instants,
+and below `dip::FINE` of the motion no station is solved for at all: the crossing goes straight to the
+fold, which is well placed. Gate: `swept_shell::a_crossing_of_nearly_one_instant_comes_to_its_fold`.
 
 ### Trims that end about one corner of the tool may end at two of the solid
 

@@ -17,23 +17,32 @@ pub(super) fn nearest(e: &crate::topo::Edge, p: V) -> Option<(f64, f64)> {
     };
     let [a, b] = e.t;
     let cost = |t| norm(sub(c.point(t), p));
-    let mut u = (0..=12)
-        .map(|i| a + (b - a) * (i as f64 / 12.))
-        .min_by(|x, y| cost(*x).total_cmp(&cost(*y)))?;
-    let mut d = cost(u);
-    for _ in 0..10 {
-        let (q, v) = c.d1(u);
-        let t = (u + dot(sub(p, q), v) / dot(v, v)).clamp(a, b);
-        if !t.is_finite() || t == u {
-            break;
+    // From each sample nearer than those next to it. The two ends of a closed
+    // curve are one point, and the way on from it is open from one of them.
+    let count = match c {
+        Curve::BSpline(n) => (2 * n.poles.len()).clamp(12, 48),
+        _ => 12,
+    };
+    let at = |i: usize| a + (b - a) * (i as f64 / count as f64);
+    let costs = (0..=count).map(|i| cost(at(i))).collect::<Vec<_>>();
+    let least = |i: usize| (i == 0 || costs[i] <= costs[i - 1]) && (i == count || costs[i] <= costs[i + 1]);
+    let refined = |i: usize| {
+        let (mut u, mut d) = (at(i), costs[i]);
+        for _ in 0..10 {
+            let (q, v) = c.d1(u);
+            let t = (u + dot(sub(p, q), v) / dot(v, v)).clamp(a, b);
+            if !t.is_finite() || t == u {
+                break;
+            }
+            let next = cost(t);
+            if next >= d {
+                break;
+            }
+            (u, d) = (t, next);
         }
-        let next = cost(t);
-        if next >= d {
-            break;
-        }
-        (u, d) = (t, next);
-    }
-    Some((u, d))
+        (u, d)
+    };
+    (0..=count).filter(|&i| least(i)).map(refined).min_by(|x, y| x.1.total_cmp(&y.1))
 }
 
 impl Envelope<'_> {

@@ -32,7 +32,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A motion that ends at the pose it begins at is swept as closed: its time
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. A trim that goes round with it and was not found is looked for from
-  where its sheets are cut. It was refused with its trims open.
+  where its sheets are cut. The tool may have faces that are the image of a ball, a ring, a
+  cylinder or a cone under an affine map, and faces of revolution. Each was refused.
+- **`Solid::swept` and `graph::sweep` ask the traced road last**: a tool or a motion that every other
+  road refuses is swept by the trims of its sheets, over seconds and within the build's budget, where the
+  tolerance asked for is a thousandth or more: those sheets are fitted. A sweep
+  that was refused as `Curved`, `Folded`, `Returns` or `Motion` can now be built; where the traced road
+  refuses too, the refusal is the one it was.
 - A turn about an axis that comes out through the tool's faces is swept
   (`swept::shell`), part of the way and once round: the tip of the cone about
   each such point is a corner of the solid. A turn, slide or screw at any
@@ -55,7 +61,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   itself gets the crossing it steps over at a fold, and a bent sliver faces
   the way its trims turn, not the way their poles do. An edge that moves along
   itself twice within a step has its trims parted at both points, and a cut
-  keeps off a pleat too shallow to have a trim. A crossing with the sheet of
+  keeps off a pleat too shallow to have a trim. A sheet whose trim grazes
+  its fold is divided about that place, and a region has a bound on its
+  divisions in all: one sheet was divided for longer than four minutes.
+  A cut stops at a hole of its sheet that is written whole turns away from
+  the ring it is in, where it ran across it and was refused. A crossing with the sheet of
   an edge that moves nearly along itself is followed to its end, a contact
   that steps over the stretch it is under for is parted there, and four trims
   about one point are joined at it. A general motion is read once, to

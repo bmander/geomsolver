@@ -12,7 +12,7 @@ use crate::{
     util::space::*,
     V,
 };
-use std::sync::OnceLock;
+use std::sync::{atomic::Ordering, OnceLock};
 
 /// The surface under a face, in its chart's two coordinates.
 pub enum Sheet {
@@ -61,15 +61,9 @@ impl Leaf {
 
 /// The rings of one region on one sheet of its periods.
 pub fn align(m: &Material, loops: &mut [Vec<V>]) {
-    let first = loops[0].clone();
-    for l in &mut loops[1..] {
-        let mid = |l: &[V], k: usize| l.iter().map(|x| x[k]).sum::<f64>() / l.len() as f64;
-        for k in 0..2 {
-            if let Some(p) = m.period[k] {
-                let s = p * ((mid(l, k) - mid(&first, k)) / p).round();
-                l.iter_mut().for_each(|x| x[k] -= s);
-            }
-        }
+    let shifts = shifts(m, loops);
+    for (l, s) in loops.iter_mut().zip(shifts) {
+        l.iter_mut().for_each(|x| *x = sub(*x, s));
     }
 }
 
@@ -799,6 +793,9 @@ pub const DEPTH: usize = 11;
 const FOLDS: usize = 4;
 /// The same for one that all but closes up.
 const DEEP: usize = 5;
+/// The most divisions a region is given in all. One that its divisions do not
+/// help would be halved and tried again at every depth.
+const MOST: usize = 400;
 
 fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, folds: Option<bool>) -> Result<Vec<Leaf>, String> {
     let folded = folds.is_some();
@@ -806,7 +803,10 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     if depth == 0 {
         return Err(format!("{name}: no chart at the last division"));
     }
-    let flat: Vec<At> = piece.rings.iter().flat_map(|r| m.flatten(arcs, r)).collect();
+    if m.divisions.fetch_add(1, Ordering::Relaxed) >= MOST {
+        return Err(format!("{name}: no charts in {MOST} divisions"));
+    }
+    let flat: Vec<At> = m.flats(arcs, &piece.rings).concat();
     let args: Vec<V> = flat.iter().map(|a| a.args).collect();
     let size = m.size(&args);
     let grads: Vec<V> = args
@@ -861,10 +861,34 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             levels.extend((1..24).map(|i| i as f64 / 24. + 0.0037).map(|f| (n, lo + f * (hi - lo), f)));
         }
     }
+    // Where two folds lie close together there is a pleat between them.
+    let pleats: Vec<usize> = if folded && matches!(piece.generator, Generator::Face(_)) {
+        // (each ring from a station off the folds: one that starts at a fold
+        // has it at both its ends)
+        let mut round = vec![];
+        let mut start = 0;
+        for r in &piece.rings {
+            let n = m.flatten(arcs, r).len();
+            let off = (0..n).find(|i| rates[start + i] > 2. * PINCH).unwrap_or(0);
+            round.extend((0..n).map(|i| start + (i + off) % n));
+            start += n;
+        }
+        let low = |i: usize| rates[round[i]] <= 2. * PINCH;
+        let over: Vec<usize> = (1..round.len()).filter(|&i| low(i - 1) && low(i)).collect();
+        over.windows(2)
+            .filter(|w| w[1] > w[0] + 1)
+            .map(|w| [round[w[0]], round[w[1]]])
+            .filter(|w| distance(flat[w[0]].world, flat[w[1]].world) < 0.01)
+            .flatten()
+            .collect()
+    } else {
+        vec![]
+    };
     // About a pinch the sheet's normal turns half round. It is parted
     // through the pinch itself.
     if folded {
-        let worst = (0..args.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
+        let least = (0..args.len()).min_by(|&i, &j| rates[i].total_cmp(&rates[j])).unwrap();
+        let worst = pleats.first().copied().unwrap_or(least);
         for (axis, n) in normals.into_iter().enumerate() {
             if wound.is_none_or(|(k, _)| k == axis) {
                 let c = (0..3).map(|k| n[k] * args[worst][k] * size[k]).sum();
@@ -968,23 +992,25 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     // A cut beside a trim leaves a sliver. That is the last resort.
     // Nor is any level left untried before giving up.
     let widths = if folded { vec![5e-3] } else { vec![3e-3, 1e-3, 3e-4, 1e-4, 1e-3, 1e-4] };
+    let pleat = !pleats.is_empty();
     // A pleat runs on inside, where no trim tells how far. The cut has to
-    // clear it, so the cuts themselves are read.
-    let pleated = |f: &[At]| {
+    // clear it, so the new cuts themselves are read. (A trim or an older cut
+    // that ends at a fold has no pleat there, and may part from the rest.)
+    let pleated = |arcs: &Arcs, r: &Ring| {
+        let f = m.flatten(arcs, r);
         let a: Vec<V> = f.iter().map(|a| a.args).collect();
-        leasts(m, size, f, &a).iter().any(|r| *r < 1e-3)
+        let on = |x: &At| {
+            r[x.used].arc >= arcs.traced.len() + base || pleats.iter().any(|&p| distance(flat[p].world, x.world) < 0.01)
+        };
+        leasts(m, size, &f, &a).iter().zip(&f).any(|(rate, x)| *rate < 1e-3 && on(x))
     };
-    let over: Vec<usize> = (1..flat.len()).filter(|&i| rates[i - 1] <= 2. * PINCH && rates[i] <= 2. * PINCH).collect();
-    let pleat = folded
-        && matches!(piece.generator, Generator::Face(_))
-        && over.windows(2).any(|w| w[1] > w[0] + 1 && distance(flat[w[0]].world, flat[w[1]].world) < 0.01);
     let mut clear: Option<(f64, _, _)> = None;
     let most = if pleat { 200 } else { 40 };
     let ranks = |k: usize| if k < 4 { 0..most.min(order.len()) } else { most.min(order.len())..order.len() };
     // A pleat less deep than anything here resolves has no trim. It is drawn
     // over where a part holds the whole of it, and not where a cut runs through.
     let whole = matches!(piece.generator, Generator::Face(_));
-    let first = order[ranks(0)].iter().filter(|_| whole).map(|o| (o, widths[0], true));
+    let first = order[ranks(0)].iter().filter(|_| whole && !pleat).map(|o| (o, widths[0], true));
     let then = widths.iter().enumerate().flat_map(|(k, w)| order[ranks(k)].iter().map(move |o| (o, *w, false)));
     for (&(_, n, c), least, whole) in first.chain(then) {
         arcs.cuts.truncate(base);
@@ -1014,7 +1040,24 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             let Some(parts) = group(m, arcs, rings, &holes) else { continue };
             parts
         };
-        if parts.len() < 2 || parts.iter().any(|p| thin(m, arcs, size, p, least)) {
+        if parts.len() < 2 {
+            continue;
+        }
+        // Of the cuts that clear a pleat, the one that leaves it the least part.
+        let cost = if pleat {
+            let round = |p: &Piece| {
+                let f: Vec<At> = p.rings.iter().flat_map(|r| m.flatten(arcs, r)).collect();
+                (0..f.len()).map(|i| distance(f[i].world, f[(i + 1) % f.len()].world)).sum::<f64>()
+            };
+            let own: Vec<f64> = parts.iter().filter(|p| p.rings.iter().any(|r| pleated(arcs, r))).map(round).collect();
+            1e3 * own.len().saturating_sub(1) as f64 + own.iter().fold(0., |a: f64, b| a.max(*b))
+        } else {
+            0.
+        };
+        if clear.as_ref().is_some_and(|c| cost >= c.0) {
+            continue;
+        }
+        if parts.iter().any(|p| thin(m, arcs, size, p, least)) {
             continue;
         }
         let new = arcs.traced.len() + base;
@@ -1025,15 +1068,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             continue;
         }
         if pleat {
-            let round = |p: &Piece| {
-                let f: Vec<At> = p.rings.iter().flat_map(|r| m.flatten(arcs, r)).collect();
-                (0..f.len()).map(|i| distance(f[i].world, f[(i + 1) % f.len()].world)).sum::<f64>()
-            };
-            let own: Vec<f64> = parts.iter().filter(|p| p.rings.iter().any(|r| pleated(&m.flatten(arcs, r)))).map(round).collect();
-            let cost = 1e3 * own.len().saturating_sub(1) as f64 + own.iter().fold(0., |a: f64, b| a.max(*b));
-            if clear.as_ref().is_none_or(|c| cost < c.0) {
-                clear = Some((cost, parts, arcs.cuts[base..].to_vec()));
-            }
+            clear = Some((cost, parts, arcs.cuts[base..].to_vec()));
             continue;
         }
         found = Some(parts);

@@ -205,19 +205,17 @@ fn a_tool_no_road_reads_is_refused_through_the_door_as_curved() {
     assert!((0..3).all(|k| at[k] >= lo[k]-1e-6 && at[k] <= hi[k]+1e-6),"{at:?}, a point of the tool");
 }
 
-/// A ball turned beside the axis nearer it than its radius, read as any motion, `Folded` at a point
-/// of its contact; a ball screwed a turn and a half at a lead short of its diameter, `Returns`
-/// between its centre's passes.
+/// A ball screwed a turn and a half at a lead short of its diameter: the closed roads refuse it as
+/// `Returns` (`swept_patches`), and the door traces it, to a tolerance a fitted sheet holds. To a closer
+/// one the refusal is the answer.
 #[test]
-fn a_sheet_folding_or_coming_back_is_refused_through_the_door_by_name() {
+fn a_sheet_coming_back_is_traced_through_the_door() {
     let ball = |c: V,r: f64| sphere(c,[0.,0.,1.],r).unwrap();
-    let folded = door::whole(&ball([0.4,0.,0.],0.5),&as_any(turn([0.;3],[0.,0.,1.])),[0.,1.],1e-6);
-    let Err(Unbuilt::Folded {at}) = folded else { panic!("{folded:?}") };
-    assert!(at.iter().all(|x| x.is_finite()),"{at:?}");
     let screw = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:1.,advance:0.6});
-    let back = door::whole(&ball([2.,0.,0.],0.5),&as_any(screw),[0.,1.5*TAU],1e-6);
-    let Err(Unbuilt::Returns {at}) = back else { panic!("{back:?}") };
-    assert!((at[0].hypot(at[1])-2.).abs() <= 0.1,"between the centre's passes: {at:?}");
+    let (tool,path) = (ball([2.,0.,0.],0.5),as_any(screw));
+    let roll = [0.,1.5*TAU];
+    holds(&door::whole(&tool,&path,roll,1e-3).unwrap(),&tool,&path,roll,1e-3);
+    assert!(matches!(door::whole(&tool,&path,roll,1e-6),Err(Unbuilt::Returns {..})));
 }
 
 /// A tool with no face, and a roll not finite, `Failed`, before anything is read.

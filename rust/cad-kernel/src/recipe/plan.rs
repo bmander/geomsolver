@@ -715,7 +715,7 @@ pub fn reads(n: &Node) -> Option<Vec<i64>> {
 pub(crate) fn door(tool: &Brep,s: &Swept,budget: Budget) -> Result<Brep,Unbuilt> {
     if tool.faces().is_empty() { return Err(Unbuilt::failed("the tool has no face")) }
     let bar = s.bar.unwrap_or_else(|| crate::swept::door::bar(tool));
-    closed::closed_within(tool,&s.path,s.roll,bar,s.tol,budget)
+    crate::swept::door::within(tool,&s.path,s.roll,bar,s.tol,budget)
 }
 
 /// **`blank` less the sweep of `tool` under `path` over `roll`**, as a graph planned in the mode

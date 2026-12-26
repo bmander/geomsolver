@@ -400,13 +400,35 @@ fn divided(edit: &mut Editor, i: usize, turn: usize) -> Option<Vec<Face>> {
 /// `b` with every ball's and ring's face that wraps round, or holds a pole,
 /// cut into patches that do neither. One that cannot be cut is left whole.
 /// Every `turn` puts the cuts elsewhere.
-pub fn divide(b: Brep, turn: usize) -> Result<Brep, KernelError> {
+pub fn divide(mut b: Brep, turn: usize) -> Result<Brep, KernelError> {
+    // The image of a ball or a ring is cut as those are, where it is one, and
+    // so are its parts their images.
+    let image = |b: &Brep, i: usize| match &b.faces()[i].surface {
+        Surface::Affine(m) if matches!(m.of, Surface::Sphere(..) | Surface::Torus(..)) => {
+            let (round, pole) = wraps(b, &b.faces()[i]);
+            (round[0] || round[1] || pole).then(|| m.clone())
+        }
+        _ => None,
+    };
+    for i in 0..b.faces().len() {
+        if let Some(m) = image(&b, i) {
+            let of = b.mapped(&m.back);
+            if matches!(of.faces()[i].surface, Surface::Sphere(..) | Surface::Torus(..)) {
+                b = divide_balls(of, turn, Some(i))?.mapped(&m.map);
+            }
+        }
+    }
+    divide_balls(b, turn, None)
+}
+
+/// The same of the balls and rings themselves, or of one of them.
+fn divide_balls(b: Brep, turn: usize, only: Option<usize>) -> Result<Brep, KernelError> {
     let closed = |i: usize| {
         let f = &b.faces()[i];
         let (round, pole) = wraps(&b, f);
         matches!(f.surface, Surface::Sphere(..) | Surface::Torus(..)) && (round[0] || round[1] || pole)
     };
-    let which: Vec<usize> = (0..b.faces().len()).filter(|&i| closed(i)).collect();
+    let which: Vec<usize> = (0..b.faces().len()).filter(|&i| only.is_none_or(|k| k == i) && closed(i)).collect();
     if which.is_empty() {
         return Ok(b);
     }
