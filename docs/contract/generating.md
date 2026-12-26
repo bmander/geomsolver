@@ -6269,6 +6269,15 @@ instant is of no account to the solid; a second is tried where the first lies to
 motion that closes in direction but not in pace is cut first where its pace changes. One that comes
 back to its first pose another way than it left has a corner there, and is refused by that name.
 
+### A trim that goes round is missed without a loose end, and is looked for from the cut
+
+**Gate:** in the kernel's suite `swept_shell::a_circle_that_was_not_found_is_looked_for_from_the_cut`.
+
+The trims of a closed motion can all be circles, and a network without one of them is as closed as the
+network with it. The cut that parts every sheet at one instant follows each contact from the trim that
+passes there. Where the contact goes out of sight, or off its face, and no trim passes (`degree/cut.rs`,
+`Lost`), the tracing is run again from beside that place, `AGAIN` times at the most.
+
 ### A trim that ends is run on to why it ends, and one that another sheet covers is parted there
 
 **Gate:** in the kernel's suite `swept_shell::a_crossing_over_a_contact_is_followed_from_its_fold`,

@@ -44,7 +44,7 @@ pub fn trims(
     allowance: f64,
     missed: &[Missed],
 ) -> Result<Tracing, KernelError> {
-    trims_over(tool, path, [0., 1.], intervals, allowance, missed)
+    trims_over(tool, path, [0., 1.], intervals, allowance, missed, 0)
 }
 
 /// The same of a path that goes round, each sheet cut where it begins.
@@ -55,8 +55,11 @@ pub fn trims_round(
     allowance: f64,
     missed: &[Missed],
 ) -> Result<Tracing, KernelError> {
-    trims_over(tool, path, closed::TURN, intervals, allowance, missed)
+    trims_over(tool, path, closed::TURN, intervals, allowance, missed, AGAIN)
 }
+
+/// How often a closed motion is traced again for the trims its cut misses.
+const AGAIN: usize = 3;
 
 fn trims_over(
     tool: &Brep,
@@ -65,6 +68,7 @@ fn trims_over(
     intervals: usize,
     allowance: f64,
     missed: &[Missed],
+    again: usize,
 ) -> Result<Tracing, KernelError> {
     let now = Instant::now();
     let envelope = |n: usize| Envelope::new(tool, path, span, n)?.with_source_uncertainty(allowance);
@@ -111,7 +115,16 @@ fn trims_over(
     let best = timed("part_overlaps", || env.part_overlaps(best))?;
     let best = canonicalize(best)?;
     if env.turns() {
-        return timed("cut", || env.cut(best));
+        return match timed("cut", || env.cut(best)) {
+            Ok(best) => Ok(best),
+            // A trim that goes round leaves nothing open where it is missed.
+            Err(lost) if again > 0 && !lost.missed.is_empty() => {
+                say!("{}, looked for from {} places", lost.why, lost.missed.len());
+                let missed = [missed, &lost.missed].concat();
+                trims_over(tool, path, span, intervals, allowance, &missed, again - 1)
+            }
+            Err(lost) => Err(lost.why),
+        };
     }
     Ok(best)
 }

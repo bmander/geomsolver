@@ -6,9 +6,14 @@
 //! divided there, and the contacts join the places where it was: along an
 //! edge between them two and two, and over a face from each along the
 //! contact's curve to the next. Contacts that no trim meets are closed loops.
+//!
+//! A trim that goes round has no end, so nothing is open where it was not
+//! found. But the contact it bounds then goes out of sight at the cut with no
+//! pass there, and that is a place beside it to look for it from.
 use super::*;
 use Generator::{Edge, Face, Start};
 use SeamKind::{Boundary, Crossing, Smooth, Tangent};
+use super::tracing::Missed;
 use std::collections::BTreeMap;
 
 /// Where a side of a trim passes the instant of the cut.
@@ -29,6 +34,26 @@ struct Division {
 
 fn failed(what: impl std::fmt::Display) -> KernelError {
     KernelError::failed(format!("the cut of a closed motion {what}"))
+}
+
+/// Why there is no cut: places beside trims that were not found, if those are
+/// known, and what to say if they are not found again.
+pub(in crate::swept::degree) struct Lost {
+    pub missed: Vec<Missed>,
+    pub why: KernelError,
+}
+impl From<KernelError> for Lost {
+    fn from(why: KernelError) -> Self {
+        Self { missed: vec![], why }
+    }
+}
+
+/// What a walk along a contact came to.
+enum End {
+    Pass(usize),
+    Start,
+    /// The contact goes no further on its face.
+    Stuck,
 }
 
 /// A seam's station with its times unrolled along the trace.
@@ -165,12 +190,7 @@ impl Envelope<'_> {
 
     /// Along the contact of face `j` from `s` until a pass, whose number is
     /// given, or round to where it began.
-    fn walk_cut(
-        &self,
-        j: usize,
-        s: Seam,
-        passes: &[(usize, V)],
-    ) -> Option<(Vec<Seam>, Option<usize>)> {
+    fn walk_cut(&self, j: usize, s: Seam, passes: &[(usize, V)]) -> (Vec<Seam>, End) {
         let (most, least) = (self.size / 100., self.size * 1e-7);
         let mut h = self.size / 2000.;
         let mut out = vec![s];
@@ -189,14 +209,14 @@ impl Envelope<'_> {
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((x, on, k)) = next {
                 if on {
-                    return Some((out, Some(k)));
+                    return (out, End::Pass(k));
                 }
                 h = 0.5 * x;
             } else if out.len() > 3 {
                 if let Some((x, on)) = ahead(out[0].point) {
                     if on && dot(s.tangent, out[0].tangent) > 0.9 {
                         out.push(out[0]);
-                        return Some((out, None));
+                        return (out, End::Start);
                     }
                     h = 0.5 * x;
                 }
@@ -220,14 +240,72 @@ impl Envelope<'_> {
                 None => h *= 0.4,
             }
             if h < least {
-                return None;
+                break;
             }
         }
-        None
+        (out, End::Stuck)
+    }
+
+    /// Beside where a line of the cut that is seen where it starts goes out
+    /// of sight, or where it stops.
+    fn out_of_sight(&self, line: &[Seam], stops: bool) -> Option<Missed> {
+        let seen = |s: &Seam| self.shows(s.sides[0].generator, s.point, s.sides[0].normal).is_ok_and(|x| x);
+        // The first stations are beside the pass it starts at.
+        let first = line.iter().skip(1).position(seen)? + 1;
+        if first > 8 {
+            return None;
+        }
+        let at = |k: usize| line[k].point;
+        let normal = |k: usize| line[k].sides[0].normal;
+        if let Some(k) = (first + 1..line.len()).find(|&k| !seen(&line[k])) {
+            return Some(Missed { under: at(k), clear: vec![[at(k), at(k - 1)]], normal: normal(k) });
+        }
+        let last = line[line.len() - 1];
+        let beyond = add(last.point, scale(last.tangent, self.size * 1e-3));
+        stops.then(|| Missed { under: beyond, clear: vec![[beyond, last.point]], normal: last.sides[0].normal })
+    }
+
+    /// The places of an edge at the cut where it goes out of sight and no
+    /// trim passes.
+    fn edge_out_of_sight(&self, i: usize, passes: &[(usize, Pass)]) -> Vec<Missed> {
+        const PARTS: usize = 64;
+        let e = self.tool.edge(self.edges[i]);
+        let [a, b] = e.t;
+        let mut out = vec![];
+        for side in [1., -1.] {
+            let mut line: Vec<(f64, Seam)> = vec![];
+            for k in 0..=PARTS {
+                let u = a + (b - a) * (k as f64).clamp(1e-3, PARTS as f64 - 1e-3) / PARTS as f64;
+                let toward = line.last().map_or([0.; 3], |s| s.1.sides[0].normal);
+                let Some(mut s) = self.edge_at_cut(i, u, toward) else { return out };
+                if k == 0 {
+                    s.sides.iter_mut().for_each(|h| h.normal = scale(h.normal, side));
+                }
+                line.push((u, s));
+            }
+            let seen: Vec<bool> =
+                line.iter().map(|(_, s)| self.shows(Edge(i), s.point, s.sides[0].normal).is_ok_and(|x| x)).collect();
+            for k in 1..line.len() {
+                let [x, y] = [line[k - 1].0, line[k].0];
+                let passed = passes.iter().any(|p| {
+                    let u = solve::unwrap_edge(e, p.1.hit.args[0]);
+                    let room = 0.1 * (y - x);
+                    x - room <= u && u <= y + room
+                });
+                if seen[k - 1] == seen[k] || passed {
+                    continue;
+                }
+                let (under, clear) = if seen[k] { (k - 1, k) } else { (k, k - 1) };
+                let at = |k: usize| line[k].1.point;
+                let normal = line[clear].1.sides[0].normal;
+                out.push(Missed { under: at(under), clear: vec![[at(under), at(clear)]], normal });
+            }
+        }
+        out
     }
 
     /// The stretches of an edge that are seen at the cut.
-    fn edge_cuts(&self, i: usize, passes: &[(usize, Pass)]) -> Result<Vec<Stretch>, KernelError> {
+    fn edge_cuts(&self, i: usize, passes: &[(usize, Pass)]) -> Result<Vec<Stretch>, Lost> {
         let e = self.tool.edge(self.edges[i]);
         let [a, b] = e.t;
         let EdgeCurve::Curve(_) = &e.curve else { return Ok(vec![]) };
@@ -252,7 +330,8 @@ impl Envelope<'_> {
         order.sort_by(|x, y| x.0.total_cmp(&y.0));
         let n = order.len();
         if n % 2 != 0 {
-            return Err(failed(format!("meets edge {i} at {n} places")));
+            let why = failed(format!("meets edge {i} at {n} places"));
+            return Err(Lost { missed: self.edge_out_of_sight(i, passes), why });
         }
         let end = |k: usize| if k < n { order[k].0 } else { order[k - n].0 + (b - a) };
         let mut from = 0;
@@ -275,13 +354,13 @@ impl Envelope<'_> {
             .map(|k| {
                 let normal = order[k % n].2.hit.normal;
                 let line = self.edge_cut(i, [end(k), end(k + 1)], normal).ok_or_else(lost)?;
-                Ok((line, [Some(order[k % n].1), Some(order[(k + 1) % n].1)]))
+                Ok::<_, Lost>((line, [Some(order[k % n].1), Some(order[(k + 1) % n].1)]))
             })
             .collect()
     }
 
     /// The stretches of a face's contact that are seen at the cut.
-    fn face_cuts(&self, j: usize, passes: &[(usize, Pass)]) -> Result<Vec<Stretch>, KernelError> {
+    fn face_cuts(&self, j: usize, passes: &[(usize, Pass)]) -> Result<Vec<Stretch>, Lost> {
         let mut out: Vec<Stretch> = vec![];
         let mut used = vec![false; passes.len()];
         for at in 0..passes.len() {
@@ -307,9 +386,13 @@ impl Envelope<'_> {
                 None => ways.to_vec(),
             };
             let mut found = None;
+            let mut missed = vec![];
             for way in ways {
-                let walked = self.walk_cut(j, both_ends(pass.hit, way), &others);
-                let Some((mut line, Some(k))) = walked else { continue };
+                let (mut line, end) = self.walk_cut(j, both_ends(pass.hit, way), &others);
+                let End::Pass(k) = end else {
+                    missed.push((line, matches!(end, End::Stuck)));
+                    continue;
+                };
                 line.push(both_ends(passes[k].1.hit, line[line.len() - 1].tangent));
                 if pass.trims.is_none() && passes[k].1.trims.is_none() {
                     let s = if line.len() > 2 {
@@ -319,13 +402,17 @@ impl Envelope<'_> {
                         self.face_at_cut(j, line[0].sides[0].args, mid, way).ok_or_else(lost)?
                     };
                     if !self.shows(Face(j), s.point, s.sides[0].normal)? {
+                        missed.push((line, false));
                         continue;
                     }
                 }
                 found = Some((k, line));
                 break;
             }
-            let (k, line) = found.ok_or_else(lost)?;
+            let (k, line) = found.ok_or_else(|| Lost {
+                missed: missed.iter().filter_map(|(l, stops)| self.out_of_sight(l, *stops)).collect(),
+                why: lost(),
+            })?;
             (used[at], used[k]) = (true, true);
             out.push((line, [Some(id), Some(passes[k].0)]));
         }
@@ -386,9 +473,12 @@ impl Envelope<'_> {
                 if seen.iter().any(on) {
                     continue;
                 }
-                let Some((line, end)) = self.walk_cut(j, s, &marks) else { continue };
+                let (line, end) = self.walk_cut(j, s, &marks);
+                if matches!(end, End::Stuck) {
+                    continue;
+                }
                 seen.push(points(&line));
-                if end.is_none() && self.shows(Face(j), s.point, s.sides[0].normal)? {
+                if matches!(end, End::Start) && self.shows(Face(j), s.point, s.sides[0].normal)? {
                     out.push((line, [None, None]));
                 }
             }
@@ -401,7 +491,7 @@ impl Envelope<'_> {
     pub(in crate::swept::degree) fn cut(
         &self,
         (paths, net): (Vec<Vec<Seam>>, Network),
-    ) -> Result<(Vec<Vec<Seam>>, Network), KernelError> {
+    ) -> Result<(Vec<Vec<Seam>>, Network), Lost> {
         let mut passes: BTreeMap<Generator, Vec<(usize, Pass)>> = BTreeMap::new();
         let mut parts: Vec<Vec<Seam>> = vec![vec![]; paths.len()];
         let mut last: Vec<usize> = (0..paths.len()).collect();
@@ -466,7 +556,7 @@ impl Envelope<'_> {
                     }
                 }
                 if piece.iter().flat_map(|s| s.sides).any(|h| !(0. ..=1.).contains(&h.args[2])) {
-                    return Err(failed("leaves a trim on two turns"));
+                    return Err(failed("leaves a trim on two turns").into());
                 }
                 let id = if n == 0 { i } else { parts.len() };
                 if n == 0 {
@@ -498,30 +588,40 @@ impl Envelope<'_> {
         let edges = crate::util::par::indices(self.edges.len(), |i| self.edge_cuts(i, of(Edge(i))));
         let n = self.tool.faces().len();
         let faces = crate::util::par::indices(n, |j| self.face_cuts(j, of(Face(j))));
+        // All that is missing at the cut is looked for at once.
+        let (mut found, mut lost) = (vec![], None::<Lost>);
+        for part in edges.into_iter().chain(faces) {
+            match (part, &mut lost) {
+                (Ok(part), _) => found.extend(part),
+                (Err(more), Some(lost)) => lost.missed.extend(more.missed),
+                (Err(first), none) => *none = Some(first),
+            }
+        }
+        if let Some(lost) = lost {
+            return Err(lost);
+        }
         let mut vertices = net.vertices;
         for (v, fan) in &mut vertices {
             v.sectors.iter_mut().for_each(|h| h.args[2] -= h.args[2].floor());
             fan.iter_mut().filter(|u| u.last).for_each(|u| u.arc = last[u.arc]);
         }
         let mut tips: Vec<Option<EndUse>> = vec![None; count];
-        for found in edges.into_iter().chain(faces) {
-            for (line, ends) in found? {
-                let arc = parts.len();
-                match ends {
-                    [Some(a), Some(b)] => {
-                        for (end, pass) in [a, b].into_iter().enumerate() {
-                            if tips[pass].replace(EndUse::at(2 * arc + end, 0)).is_some() {
-                                return Err(failed("meets a trim twice in one place"));
-                            }
+        for (line, ends) in found {
+            let arc = parts.len();
+            match ends {
+                [Some(a), Some(b)] => {
+                    for (end, pass) in [a, b].into_iter().enumerate() {
+                        if tips[pass].replace(EndUse::at(2 * arc + end, 0)).is_some() {
+                            return Err(failed("meets a trim twice in one place").into());
                         }
                     }
-                    _ => {
-                        let ends = vec![EndUse::at(2 * arc, 0), EndUse::at(2 * arc + 1, 1)];
-                        vertices.push((Junction::at(line[0]), ends));
-                    }
                 }
-                parts.push(line);
+                _ => {
+                    let ends = vec![EndUse::at(2 * arc, 0), EndUse::at(2 * arc + 1, 1)];
+                    vertices.push((Junction::at(line[0]), ends));
+                }
             }
+            parts.push(line);
         }
         for d in &divisions {
             let tip = |(pass, side): (usize, usize)| {
@@ -550,7 +650,7 @@ impl Envelope<'_> {
         }
         let net = Network::assemble(&parts, vertices)?;
         if net.wires.iter().any(|w| !w.closed) {
-            return Err(failed("leaves a wire open"));
+            return Err(failed("leaves a wire open").into());
         }
         Ok((parts, net))
     }

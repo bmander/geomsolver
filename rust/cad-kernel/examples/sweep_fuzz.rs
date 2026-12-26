@@ -20,7 +20,7 @@
 //! goes on for ever, is a finding and not the end of the run.
 //!
 //! `cargo run --release -p cad-kernel --example sweep_fuzz -- run [FROM] [TO] [KEEP]`
-//! runs the seeds, `KEEP` (a tool's or a motion's name, or part of `tool/motion`) keeping some;
+//! runs the seeds (from 10000 on other tools, from 20000 on other motions, from 30000 on both), `KEEP` (a tool's or a motion's name, or part of `tool/motion`) keeping some;
 //! `-- one SEED` runs one and says more; `-- tools` holds the tools' distances to their B-reps,
 //! `-- paths` the rates of the motions to their poses, and `-- mesh FILE` meshes a STEP file. `JOBS` (2) cases at once, `LIMIT` (60) seconds each,
 //! `SIZE` (10) the tool's, `ROAD=door` asks the public sweep, `Solid::swept`, in its place, and
@@ -88,7 +88,7 @@ fn run(from: u32, to: u32, keep: &str) {
 
 /// The oracle's own control: each tool's distance against its B-rep, which are written apart.
 fn tools(each: u32) {
-    for kind in TOOLS {
+    for kind in TOOLS.into_iter().chain(MORE_TOOLS) {
         let (mut off, mut wrong) = (0f64, 0);
         for seed in 0..each {
             let mut rng = Rng::new(seed.wrapping_mul(2654435761).wrapping_add(77));
@@ -108,7 +108,7 @@ fn tools(each: u32) {
 
 /// What `degree::steady` makes of each motion: its rate against its poses' differences.
 fn paths(each: u32) {
-    for (k, kind) in MOTIONS.iter().enumerate() {
+    for (k, kind) in MOTIONS.iter().chain(&MORE_MOTIONS).enumerate() {
         let (mut off, mut speeds) = (0f64, [f64::INFINITY, 0f64]);
         for seed in 0..each {
             let mut rng = Rng::new(seed.wrapping_mul(2654435761).wrapping_add(k as u32));
