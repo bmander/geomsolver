@@ -1757,8 +1757,9 @@ with it. A buried point's witness on a sharp edge is its foot on the turn the ed
 another edge was read nearest, and the cut of two fans was never seeded. Two
 marks are one in a face's parameters by each parameter's own stretch, not the longer of the two
 (`one_in_parameters`). With these the strip road closes the tapered thread turned 0.3 rad, 72
-faces, 0.8 and 1 rad, 71 at a radian (and, run once, 0.5, 0.6, 1.2, 1.5 and 2 rad), its volume
-on the fitted road's as that is refined.
+faces, 0.8 and 1 rad, 71 at a radian (and, run once, 0.5, 0.6, 1.2, 1.5 and 2 rad, and 3 to 4;
+2.5, 4 and 5 rad, 0.1 to 0.7, 0.5 to 3.6, 1 to 2.5 and 2 to 6 it refuses by name), its volume on
+the fitted road's as that is refined.
 (`swept_candidates::a_walls_rim_is_imaged_across_the_patches_it_crosses`,
 `swept_folds::thread::the_strip_road_closes_a_short_roll`,
 `the_strip_road_closes_where_a_cut_crosses_a_rim_beside_a_corner` and
