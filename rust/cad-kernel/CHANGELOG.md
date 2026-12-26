@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- `Distances`: how far a point stands from a solid, and where, proved to
+  within a slack whatever surfaces its walls lie on. A wall whose nearest
+  point is no closed form was read at the foot a walk ended at, not always
+  the nearest. `Feature` and `Nearest`, what it gives, are named at the root.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's

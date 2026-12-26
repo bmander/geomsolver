@@ -714,11 +714,71 @@ fn a_loft_carried_by_a_turn_sweeps_what_its_prism_does() {
     assert!(within > 40 && within < read / 2, "{within} of {read} within");
 }
 
-/// A wall with no closed foot is no material field, and the refusal names what it lies on.
+/// Whether `[x, y, z]` stands within the twisted duct's square, 20 across and up the guide from the
+/// origin to `y = 40`, its sides level there and turned `turn` in all.
+fn in_twist(turn: f64, [x, y, z]: [f64; 3]) -> bool {
+    let (sin, cos) = (turn * y / 40.0).sin_cos();
+    (0.0..=40.0).contains(&y) && (z * sin - x * cos).abs() <= 10.0 && (x * sin + z * cos).abs() <= 10.0
+}
+
+/// **A loft with twisted walls has its material too** (#243): the distance to the nearest point of
+/// its walls, which is no closed form, is proved over them (`cad_kernel::Distances`). A quarter turn
+/// and three turns and a half are inside where their turned square is, a point on the axis stands
+/// its 10 mm from the walls and one past an end stands off the end; and over a box the field holds
+/// every value read in it.
 #[test]
-fn a_twisted_lofts_material_is_refused_by_its_walls() {
+fn a_twisted_lofts_material_is_the_distance_from_its_walls() {
     let e = family(TWISTED);
-    let i = e.sketch.solids.iter().position(|s| matches!(s.def, SolidDef::Family { .. })).unwrap();
-    let m = gcs_core::solid::MaterialField::read(&e.sketch, i, 1e-10).unwrap_err();
-    assert!(m.contains("the face family has a face on a") && m.contains("no closed form"), "{m}");
+    for (name, turn) in [("duct", PI / 2.0), ("auger", 7.0 * PI)] {
+        let field = gcs_core::solid::MaterialField::read(&e.sketch, index(&e, name), 1e-10)
+            .unwrap_or_else(|m| panic!("{name}: {m}"));
+        let mut within = 0;
+        for k in 0..400 {
+            let [a, b, c] = [0.8191725134, 0.6710436067, 0.5497004779].map(|g: f64| (0.5 + g * k as f64).fract());
+            let at = [32.0 * a - 16.0, 46.0 * c - 3.0, 32.0 * b - 16.0];
+            let v = field.value(at);
+            assert_eq!(v < 0.0, in_twist(turn, at), "{name} at {at:?}: {v}");
+            within += usize::from(v < 0.0);
+        }
+        assert!(within > 100, "{name}: {within} within");
+        // (a wall's middle line lies 10 from the axis at every height, and no nearer point is on it)
+        for (at, want) in [([0.0, 20.0, 0.0], -10.0), ([0.0, 3.0, 0.0], -3.0), ([1.0, 44.0, -2.0], 4.0)] {
+            assert!((field.value(at) - want).abs() < 1e-6, "{name} at {at:?}: {}", field.value(at));
+        }
+    }
+}
+
+/// **And is a tool a motion carries**: the twisted duct swung 40° about an axis beside it is where
+/// some turn of it is, read off its square's own closed form turn by turn.
+#[test]
+fn a_twisted_loft_carried_by_a_turn_sweeps_where_it_goes() {
+    let e = family(&format!("{TWISTED}\
+        use std.solids\nparam turned: Angle over (0deg, 40deg)\n\
+        in std.front {{\n  sc := point hint((60mm, 0mm))\n  fix((60mm, 0mm)) sc\n  \
+        scc := point hint((60mm, 5mm))\n  fix((60mm, 5mm)) scc\n  axle := line(sc, scc)\n}}\n\
+        swung := solid({{ p | some turned: p in duct at(under: axle) turned }})\n"));
+    let field = gcs_core::solid::MaterialField::read(&e.sketch, index(&e, "swung"), 1e-10)
+        .unwrap_or_else(|m| panic!("{m}"));
+    // (the axle stands up at `x = 60, y = 0`: `at` turned back about it, a point outside by less than
+    // the turns are apart left unjudged)
+    let back = |[x, y, z]: [f64; 3], turn: f64| {
+        let (sin, cos) = turn.sin_cos();
+        let (dx, dy) = (x - 60.0, y);
+        [60.0 + dx * cos + dy * sin, dy * cos - dx * sin, z]
+    };
+    const TURNS: usize = 800;
+    let (mut within, mut read) = (0, 0);
+    for k in 0..200 {
+        let [a, b, c] = [0.8191725134, 0.6710436067, 0.5497004779].map(|g: f64| (0.5 + g * k as f64).fract());
+        let at = [80.0 * a - 20.0, 90.0 * b - 45.0, 32.0 * c - 16.0];
+        let v = field.value(at);
+        if v.abs() < 0.1 {
+            continue;
+        }
+        let some = (0..=TURNS).any(|i| in_twist(PI / 2.0, back(at, (40f64).to_radians() * i as f64 / TURNS as f64)));
+        assert_eq!(v < 0.0, some, "{at:?}: {v}");
+        within += usize::from(v < 0.0);
+        read += 1;
+    }
+    assert!(within > 40 && read > 150, "{within} of {read} within");
 }

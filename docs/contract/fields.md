@@ -172,12 +172,18 @@ chamfer's flat crosses, ending one feature curve on another (`tests/composed_rou
 
 **A loft is one such leaf** (#243; `document.rs`'s `boundary_field`): a face family, like a body a
 file gives, has no terms, so its material is the signed distance from the shell it is built as, and
-a region, a grown solid or a motion's sweep over it reads that. Every wall of it must be a plane,
-cylinder, cone, sphere or torus: a loft between straight-sided sections, a pyramid, an elbow. One
-with a fitted wall is refused by that surface's kind, never read off a faceting
+a region, a grown solid or a motion's sweep over it reads that. Where every wall is a plane,
+cylinder, cone, sphere or torus — a loft between straight-sided sections, a pyramid, an elbow — the
+feet are closed forms, as above; where one is a sheet, a twisted loft's, the distance is the kernel's
+`Distances`, proved to within the boundary's tolerance over the sheets' enclosures
+([intersection.md](../../rust/cad-kernel/contract/intersection.md)), never one foot a walk found and
+never read off a faceting. A wall no distance is proved from is refused by its surface's kind. A
+rounded operand whose terms the field composes (the paragraph before) keeps its terms unless its
+feet are closed forms
 (`tests/face_family.rs`: `a_lofts_material_is_the_distance_from_its_walls`,
 `a_loft_carried_by_a_turn_sweeps_what_its_prism_does`,
-`a_twisted_lofts_material_is_refused_by_its_walls`).
+`a_twisted_lofts_material_is_the_distance_from_its_walls`,
+`a_twisted_loft_carried_by_a_turn_sweeps_where_it_goes`).
 
 **A volume, for analysis** (#510 P6): `refine::volume` and `Progressive::with_cells` fill the
 surface's inside after it is done (`Stage::Filling`); the rules are

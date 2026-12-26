@@ -2249,3 +2249,21 @@ stretches under the same carry (a blend's sections stand in space; its frame pla
 face of a round's piece lying on the drafted side it rolls on, a copy of that side's surface —
 where only two sheets of one screwed circle were known for one, and the two faces were traced
 against one another from no seed, their shared stretch left an edge with one use.
+
+## How far a point stands from a solid is proved to within a slack, whatever its walls
+
+**Gate:** `distances::a_twisted_bars_distance_is_its_nearest_points`,
+`distances::a_bored_wall_is_read_only_where_it_is_left`.
+
+**How far a point stands from a solid is proved to within a slack, whatever its walls** (#243;
+`query::Distances`): a wall whose nearest point is no closed form (a blend, a family's wall) has
+several feet, and Newton finds one of them; on a bar turned three times and a half, one point in
+twenty near it was read at the wrong one. Its parameters are halved instead, the nearest tile first,
+and a tile is left out only by proof, in intervals: no point of it is nearer than one found; or the
+distance runs one way across it, and it holds no foot; or the squared distance is convex over it, and
+its own nearest point is walked to and read. A nearest point past the face's edges is not read, the
+way to it from any point the face has there crossing an edge nearer. Edges are sought the same way,
+lines and circles in closed form, and a point left over the slack nearer than what is given is not
+there. What is read does not depend on what was read before: the tiles kept are the same whichever
+point asks for them. A surface or a curve not enclosed with a proof, and a face without end, is
+refused by name when it is made; a point whose side of the solid no ray settles is read as nothing.

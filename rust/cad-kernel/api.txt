@@ -24,6 +24,7 @@ enum cad_kernel::Carry
 enum cad_kernel::Curve
 enum cad_kernel::EdgeCurve
 enum cad_kernel::FaceSource
+enum cad_kernel::Feature
 enum cad_kernel::IntervalError
 enum cad_kernel::Join
 enum cad_kernel::Kind
@@ -69,6 +70,7 @@ field cad_kernel::Corner.centre: V
 field cad_kernel::Corner.piece: Brep
 field cad_kernel::Corner.sections: Vec<(usize, V)>
 field cad_kernel::Counts.. (private fields)
+field cad_kernel::Distances.. (private fields)
 field cad_kernel::Edge.. (private fields)
 field cad_kernel::Edge.curve: EdgeCurve
 field cad_kernel::Edge.t: [f64; 2]
@@ -111,6 +113,9 @@ field cad_kernel::Mesh.sag: f64
 field cad_kernel::Mesh.tris: Vec<[u32; 3]>
 field cad_kernel::Mesh.turned: usize
 field cad_kernel::Motion.. (private fields)
+field cad_kernel::Nearest.at: V
+field cad_kernel::Nearest.feature: Feature
+field cad_kernel::Nearest.signed: f64
 field cad_kernel::Net.. (private fields)
 field cad_kernel::Net.du: usize
 field cad_kernel::Net.dv: usize
@@ -377,6 +382,10 @@ fn cad_kernel::DefinedSurface::new<D: SurfaceDefinition>(d: D) -> DefinedSurface
 fn cad_kernel::DefinedSurface::of<D: SurfaceDefinition>(&self) -> Option<&D>
 fn cad_kernel::DefinedSurface::of_shared<D: SurfaceDefinition>(d: Arc<D>) -> DefinedSurface
 fn cad_kernel::DefinedSurface::shared<D: SurfaceDefinition>(&self) -> Option<Arc<D>>
+fn cad_kernel::Distances::located(&self) -> &Located<'static>
+fn cad_kernel::Distances::nearest(&self, p: V) -> Option<Nearest>
+fn cad_kernel::Distances::new(b: Brep, tol: f64, slack: f64) -> Result<Distances, KernelError>
+fn cad_kernel::Distances::slack(&self) -> f64
 fn cad_kernel::Edge::closed(&self) -> bool
 fn cad_kernel::Edge::new(curve: EdgeCurve, t: [f64; 2], v: [VertexId; 2]) -> Edge
 fn cad_kernel::Edge::point(&self, t: f64, vertices: &[Vertex]) -> V
@@ -869,6 +878,7 @@ impl Clone for cad_kernel::Corner
 impl Clone for cad_kernel::Curve
 impl Clone for cad_kernel::Defined
 impl Clone for cad_kernel::DefinedSurface
+impl Clone for cad_kernel::Distances
 impl Clone for cad_kernel::Edge
 impl Clone for cad_kernel::EdgeCurve
 impl Clone for cad_kernel::EdgeId
@@ -879,6 +889,7 @@ impl Clone for cad_kernel::FaceId
 impl Clone for cad_kernel::FaceOrigin
 impl Clone for cad_kernel::FaceSource
 impl Clone for cad_kernel::FamilyWall
+impl Clone for cad_kernel::Feature
 impl Clone for cad_kernel::Frame
 impl Clone for cad_kernel::Interval
 impl Clone for cad_kernel::Join
@@ -889,6 +900,7 @@ impl Clone for cad_kernel::Lump
 impl Clone for cad_kernel::Mesh
 impl Clone for cad_kernel::Mode
 impl Clone for cad_kernel::Motion
+impl Clone for cad_kernel::Nearest
 impl Clone for cad_kernel::Net
 impl Clone for cad_kernel::Op
 impl Clone for cad_kernel::Parametrization
@@ -959,12 +971,14 @@ impl Copy for cad_kernel::Carry
 impl Copy for cad_kernel::EdgeId
 impl Copy for cad_kernel::EdgeUse
 impl Copy for cad_kernel::FaceId
+impl Copy for cad_kernel::Feature
 impl Copy for cad_kernel::Frame
 impl Copy for cad_kernel::Interval
 impl Copy for cad_kernel::Join
 impl Copy for cad_kernel::Kind
 impl Copy for cad_kernel::Mode
 impl Copy for cad_kernel::Motion
+impl Copy for cad_kernel::Nearest
 impl Copy for cad_kernel::Op
 impl Copy for cad_kernel::Parametrization
 impl Copy for cad_kernel::Place
@@ -1014,6 +1028,7 @@ impl Debug for cad_kernel::Counts
 impl Debug for cad_kernel::Curve
 impl Debug for cad_kernel::Defined
 impl Debug for cad_kernel::DefinedSurface
+impl Debug for cad_kernel::Distances
 impl Debug for cad_kernel::Edge
 impl Debug for cad_kernel::EdgeCurve
 impl Debug for cad_kernel::EdgeId
@@ -1024,6 +1039,7 @@ impl Debug for cad_kernel::FaceId
 impl Debug for cad_kernel::FaceOrigin
 impl Debug for cad_kernel::FaceSource
 impl Debug for cad_kernel::FamilyWall
+impl Debug for cad_kernel::Feature
 impl Debug for cad_kernel::Frame
 impl Debug for cad_kernel::Interval
 impl Debug for cad_kernel::Join
@@ -1034,6 +1050,7 @@ impl Debug for cad_kernel::Lump
 impl Debug for cad_kernel::Mesh
 impl Debug for cad_kernel::Mode
 impl Debug for cad_kernel::Motion
+impl Debug for cad_kernel::Nearest
 impl Debug for cad_kernel::Net
 impl Debug for cad_kernel::Op
 impl Debug for cad_kernel::Parametrization
@@ -1221,6 +1238,7 @@ impl PartialEq for cad_kernel::EdgeUse
 impl PartialEq for cad_kernel::FaceId
 impl PartialEq for cad_kernel::FaceOrigin
 impl PartialEq for cad_kernel::FaceSource
+impl PartialEq for cad_kernel::Feature
 impl PartialEq for cad_kernel::Frame
 impl PartialEq for cad_kernel::Interval
 impl PartialEq for cad_kernel::Join
@@ -1228,6 +1246,7 @@ impl PartialEq for cad_kernel::KernelError
 impl PartialEq for cad_kernel::Kind
 impl PartialEq for cad_kernel::Lump
 impl PartialEq for cad_kernel::Mode
+impl PartialEq for cad_kernel::Nearest
 impl PartialEq for cad_kernel::Net
 impl PartialEq for cad_kernel::Op
 impl PartialEq for cad_kernel::Parametrization
@@ -1287,6 +1306,7 @@ impl StructuralPartialEq for cad_kernel::EdgeUse
 impl StructuralPartialEq for cad_kernel::FaceId
 impl StructuralPartialEq for cad_kernel::FaceOrigin
 impl StructuralPartialEq for cad_kernel::FaceSource
+impl StructuralPartialEq for cad_kernel::Feature
 impl StructuralPartialEq for cad_kernel::Frame
 impl StructuralPartialEq for cad_kernel::Interval
 impl StructuralPartialEq for cad_kernel::Join
@@ -1294,6 +1314,7 @@ impl StructuralPartialEq for cad_kernel::KernelError
 impl StructuralPartialEq for cad_kernel::Kind
 impl StructuralPartialEq for cad_kernel::Lump
 impl StructuralPartialEq for cad_kernel::Mode
+impl StructuralPartialEq for cad_kernel::Nearest
 impl StructuralPartialEq for cad_kernel::Net
 impl StructuralPartialEq for cad_kernel::Op
 impl StructuralPartialEq for cad_kernel::Parametrization
@@ -1351,6 +1372,7 @@ struct cad_kernel::Corner
 struct cad_kernel::Counts
 struct cad_kernel::Defined
 struct cad_kernel::DefinedSurface
+struct cad_kernel::Distances
 struct cad_kernel::Edge
 struct cad_kernel::EdgeId
 struct cad_kernel::EdgeUse
@@ -1367,6 +1389,7 @@ struct cad_kernel::Located<'a>
 struct cad_kernel::Lump
 struct cad_kernel::Mesh
 struct cad_kernel::Motion
+struct cad_kernel::Nearest
 struct cad_kernel::Net
 struct cad_kernel::Piece
 struct cad_kernel::Pieces
@@ -1444,6 +1467,8 @@ variant cad_kernel::FaceSource::From { operand: usize, face: FaceId }
 variant cad_kernel::FaceSource::Generated { parents: Vec<FaceId> }
 variant cad_kernel::FaceSource::Offset { face: FaceId, reversed: bool }
 variant cad_kernel::FaceSource::Primitive
+variant cad_kernel::Feature::Edge { edge: usize, t: f64 }
+variant cad_kernel::Feature::Face { face: usize, uv: [f64; 2] }
 variant cad_kernel::IntervalError::DivisionByZero
 variant cad_kernel::IntervalError::InvalidBounds
 variant cad_kernel::IntervalError::OutsideDomain
