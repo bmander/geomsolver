@@ -276,6 +276,29 @@ fn a_crossing_is_followed_from_its_pinch_as_closely_as_elsewhere() {
     holds(135);
 }
 
+/// Three trims meet so nearly in one point that two arcs of 5e-13 mm between
+/// two of its corners bound a face of their own. It panicked.
+#[test]
+fn arcs_that_go_nowhere_bound_no_face() {
+    holds(216);
+}
+
+/// Where an edge moves along itself its contacts cross at 0.004, and bend by
+/// more than that on the way to their next stations. Told not to cross, one
+/// ring ran through the point twice and could not be meshed.
+#[test]
+fn contacts_that_cross_at_a_grazing_angle_part_their_ring() {
+    holds(245);
+}
+
+/// A thin part cut off beside a pinch shares its cut with the part that has
+/// the hole. The curve from the hole to that cut meets both, and the hole went
+/// to the thin one.
+#[test]
+fn a_hole_goes_to_the_part_it_is_in() {
+    holds(78);
+}
+
 /// The hull's last pose puts a corner out through a sheet by 0.03 mm, with
 /// no trim found about it.
 #[test]

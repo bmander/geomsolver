@@ -15,7 +15,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet
   at the first or last pose is found, and a fold whose crossing is before
-  the motion starts no longer parts a trim there. A general motion is read
+  the motion starts no longer parts a trim there. Arcs shorter than rounding
+  bound no face (a panic), and an edge's contacts that cross at a grazing
+  angle where it moves along itself part its ring there (its face could not
+  be meshed). A hole goes to the part it is in, and not to one beside it that
+  shares a cut. A general motion is read
   once, to rounding, and not at each point of each sheet: one that took
   50 s to build takes under 20 s.
 

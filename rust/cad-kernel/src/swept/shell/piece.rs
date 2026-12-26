@@ -553,10 +553,11 @@ fn interval(ring: &Ring, flat: &[At], from: usize, to: usize, out: &mut Ring) {
     }
 }
 
-/// Follow level curves from ring 'h' into its region, or out of it,
-/// to the first ring they meet, passing over those not 'wanted'. Also tells whether they come to that
-/// ring from inside its own region.
-pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: impl Fn(usize) -> bool) -> Option<(usize, bool)> {
+/// Follow level curves from ring 'h' into its region, or out of it, to the
+/// first ring they meet that is 'wanted'. Also tells whether they come to
+/// that ring from inside its own region. The parts on either side of a cut
+/// both have it in their rings, and a curve that ends there meets both.
+pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: impl Fn(usize, bool) -> bool) -> Option<(usize, bool)> {
     let pts: Vec<V> = flat.iter().flatten().map(|a| a.args).collect();
     let size = m.size(&pts);
     let axes = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.], [0.6, 0., 0.8], [0.6, 0.8, 0.], [0., 0.6, 0.8]];
@@ -583,10 +584,15 @@ pub fn meets(m: &Material, flat: &[Vec<At>], h: usize, inward: bool, wanted: imp
             }
             let go = ahead(r, i);
             if let Some((k, path)) = tr.follow(a, |d| tr.enters(&r[i], go, d) == inward, p, &targets) {
-                let (j, e) = whose[k];
-                if j != h && wanted(j) {
-                    let back = sub(path[path.len() - 2], path[path.len() - 1]);
-                    return Some((j, tr.enters(&flat[j][e], ahead(&flat[j], e), back)));
+                let back = sub(path[path.len() - 2], path[path.len() - 1]);
+                let here = (0..targets.len()).filter(|&i| i == k || norm(sub(targets[i], targets[k])) < 1e-9);
+                let met = here
+                    .map(|i| whose[i])
+                    .filter(|w| w.0 != h)
+                    .map(|(j, e)| (j, tr.enters(&flat[j][e], ahead(&flat[j], e), back)))
+                    .find(|&(j, inside)| wanted(j, inside));
+                if met.is_some() {
+                    return met;
                 }
             }
         }
@@ -605,7 +611,7 @@ pub fn group(m: &Material, arcs: &Arcs, rings: Vec<Ring>, holes: &[bool]) -> Opt
             if (0..rings.len()).any(|j| parent[j] == own && !holes[j]) {
                 break;
             }
-            let other = parent[meets(m, &flat, h, true, |j| parent[j] != own)?.0];
+            let other = parent[meets(m, &flat, h, true, |j, inside| inside && parent[j] != own)?.0];
             parent.iter_mut().filter(|p| **p == own).for_each(|p| *p = other);
         }
     }

@@ -139,6 +139,7 @@ fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Netwo
     let mut wires: Vec<(Generator, Vec<(usize, usize, bool)>)> =
         net.wires.iter().map(|w| (w.generator, w.uses.iter().map(|u| (u.arc, u.side, u.last)).collect())).collect();
     let src = source::Source::new(tool, path);
+    without_points(&src, &arcs, &mut wires);
     timed("trims refined", || {
         part_at_folds(&src, &mut arcs, &mut wires);
         bow::part(&src, &mut arcs, &mut wires);
@@ -206,6 +207,30 @@ fn part_at_folds(src: &source::Source, arcs: &mut Vec<Vec<Seam>>, wires: &mut [(
                 .collect();
         }
     }
+}
+
+/// Take out the arcs that go nowhere, in space or in either generator. Three
+/// trims can meet so nearly in one point that the arc between two of the
+/// corners is no longer than rounding. Both its faces go by it as a point, and
+/// one that has only such arcs is not there.
+fn without_points(src: &source::Source, arcs: &[Vec<Seam>], wires: &mut Vec<(Generator, Vec<(usize, usize, bool)>)>) {
+    const POINT: f64 = 1e-9;
+    let still = |line: &Vec<Seam>| {
+        let from = &line[0];
+        line.iter().all(|z| crate::util::space::distance(z.point, from.point) < POINT)
+            && (0..2).all(|s| {
+                let to = from.sides[s].args;
+                let m = Material::new(src, from.sides[s].generator);
+                line.iter().all(|z| {
+                    let mut x = z.sides[s].args;
+                    m.near(&mut x, to);
+                    (0..3).all(|k| (x[k] - to[k]).abs() < POINT)
+                })
+            })
+    };
+    let still: Vec<bool> = arcs.iter().map(still).collect();
+    wires.iter_mut().for_each(|w| w.1.retain(|u| !still[u.0]));
+    wires.retain(|w| !w.1.is_empty());
 }
 
 /// Stations close enough that what is drawn between them is the trim.
