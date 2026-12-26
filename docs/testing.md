@@ -57,6 +57,15 @@ The map is by names, so it under-selects when a change reaches a test only throu
 language (a parser change seen by a test that only elaborates a document).  That is the trade:
 this tier is fast and usually right, and the next tier is CI, which is always whole.
 
+## The primer's examples
+
+`primer::` runs every example of [the primer](solvent-primer.md), so each fence says what it is:
+`sv` a document whole as it stands, `sv part` a fragment, `text` a form, a grammar or what a tool
+prints, `sh` a command.  A document is read and solved as written; a fragment with the lines it
+leaves out, which are written for it in `rust/gcs-core/tests/primer_parts.sv`.  A fence with another
+tag or none fails the suite, and so does a fragment nothing is written for.  What a tool prints is
+not compared: run the command again where it changes.
+
 ## CI: shards dealt by time
 
 `scripts/test-shard.sh K N --binary <test binary> <its package's directory>` (or `K N <cargo test
