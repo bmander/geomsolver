@@ -18,6 +18,8 @@ use crate::{
 };
 #[path = "shell/assemble.rs"]
 mod assemble;
+#[path = "shell/audit.rs"]
+mod audit;
 #[path = "shell/bow.rs"]
 mod bow;
 #[path = "shell/chart.rs"]
@@ -58,8 +60,29 @@ pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, Ker
     }
     let tool = &degree::divide(degree::end_at_creases(tool))?;
     let path = &degree::measured(degree::steady(path, center(tool), 0.5 * tool.size())?)?;
-    let (arcs, net) = timed("trims", || degree::tracing::trims(tool, path, INTERVALS, allowance))?;
-    build(tool, path, arcs, &net)
+    let mut missed = vec![];
+    for _ in 0..ROUNDS {
+        let (arcs, net) = timed("trims", || degree::tracing::trims(tool, path, INTERVALS, allowance, &missed))?;
+        match attempt(tool, path, arcs, &net)? {
+            Built::Whole(b) => return Ok(b),
+            Built::Covered(more) => missed.extend(more),
+        }
+    }
+    Err(covered(&missed))
+}
+
+/// How often the trims are traced again for what a tracing missed.
+const ROUNDS: usize = 3;
+
+enum Built {
+    Whole(Brep),
+    /// Sheets the motion covers in places, and those.
+    Covered(Vec<degree::Missed>),
+}
+
+fn covered(missed: &[degree::Missed]) -> KernelError {
+    let p = missed[missed.len() - 1].under;
+    KernelError::failed(format!("the motion covers a sheet of the sweep at {p:.4?}, where no trim was found"))
 }
 
 /// The middle of a solid's vertices.
@@ -71,7 +94,14 @@ fn center(tool: &Brep) -> crate::V {
 /// The solid `tool` passes through as `path` runs over [0, 1], from the
 /// trims `degree` traced: the stations of each arc and the closed wires
 /// that use them.
-pub fn build(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Network) -> Result<Brep, KernelError> {
+pub fn build(tool: &Brep, path: &Trajectory, arcs: Vec<Vec<Seam>>, net: &Network) -> Result<Brep, KernelError> {
+    match attempt(tool, path, arcs, net)? {
+        Built::Whole(b) => Ok(b),
+        Built::Covered(missed) => Err(covered(&missed)),
+    }
+}
+
+fn attempt(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Network) -> Result<Built, KernelError> {
     if net.wires.iter().any(|w| !w.closed) {
         return Err(KernelError::failed("the trims of the sweep leave a wire open"));
     }
@@ -94,7 +124,20 @@ pub fn build(tool: &Brep, path: &Trajectory, mut arcs: Vec<Vec<Seam>>, net: &Net
         })
     });
     let solved = solved.into_iter().collect::<Result<Vec<_>, String>>().map_err(KernelError::failed)?;
-    timed("shell", || assemble::brep(&src, &arcs, solved, 0.5 * NEAR))
+    let source = crate::query::Located::new(tool, 1e-3 * crate::geom::tolerance(tool.size()));
+    let missed = timed("audit", || {
+        let all: Vec<_> = solved.iter().flat_map(|s| s.0.iter().map(move |l| (l, &s.1))).collect();
+        par::indices(all.len(), |i| {
+            let (leaf, cuts) = all[i];
+            let m = Material::new(&src, leaf.piece.generator);
+            audit::covered(&m, &Arcs { traced: &arcs, cuts: cuts.clone() }, leaf, &source, 3. * NEAR)
+        })
+    });
+    let missed: Vec<_> = missed.into_iter().flatten().collect();
+    if !missed.is_empty() {
+        return Ok(Built::Covered(missed));
+    }
+    timed("shell", || assemble::brep(&src, &arcs, solved, 0.5 * NEAR)).map(Built::Whole)
 }
 
 /// A trace that stepped across a narrow fold is parted there, and the ring
