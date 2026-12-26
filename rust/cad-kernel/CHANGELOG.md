@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A ball along a path of pieces (`Trajectory::Pieces` of slides, turns and
+  screws, each heading off as the last arrives) sweeps the pieces' own
+  walls, cylinders, tori and screwed sheets, sewn in the circles they
+  share (`Spine::Chain`): it was fitted with one spline sheet over them all.
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the

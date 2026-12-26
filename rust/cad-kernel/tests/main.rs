@@ -27,6 +27,7 @@ mod circles_hull;
 mod circular_arcs;
 mod brep_lobes;
 mod brep_offset;
+mod canal_chains;
 mod chained_curves;
 mod coil_through_rod;
 mod crease_corners;
