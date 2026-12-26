@@ -571,6 +571,8 @@ corner. The reach is the measured gap, so an edge on its faces is cut as it was 
 - **Line ends at one vertex are one node of a face's pieces as far apart as their feet on the face
   stand off it** (`pieces_of_face`). The foot, not the edge's end: a file's pcurve may run ahead of its
   edge, and the cut's two sides then turned back at a node of their own, the face left whole.
+  Only at a vertex where some edge, the face's or another's, was measured off its faces: an exact body's
+  corner is its nodes' width alone (`swept_rings::a_rings_tubes_beside_its_whole_touched_meridians_are_arranged_with_it_at_both_ends`).
 - **An edge ending there is measured on its faces again** (`WEdge::bar`), and says what is measured, up to
   its own gap, how far its ends stand off its vertices, and the gap of the loosest edge ending there. So a
   new edge may say a gap though neither tool nor cut had one: a neighbour's, met at its end.
