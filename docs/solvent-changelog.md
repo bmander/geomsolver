@@ -4,6 +4,10 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
+its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
+so. A drawing whose plane had settled facing against its line now faces along it.
+
 **[0.356] A plane touches a side over a spline, what a spline sweeps, and a drafted round side**
 (#162). `v tangent(at: v.origin) boundary(boss.s.side)`, beside `v.origin in boundary(boss.s.side)`,
 holds `v` to the side a spline `s` of a prism's face sweeps, or to what `s` sweeps about an axis:
