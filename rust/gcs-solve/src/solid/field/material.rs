@@ -104,6 +104,26 @@ impl Fold for Low {
     fn reads_cuts(&self) -> bool { false }
 }
 
+/// `MaterialField::along`: the least and the most a field may be over a segment.
+struct Along;
+impl Fold for Along {
+    type In = [[f64;3];2];
+    type Out = [f64;2];
+    fn leaf(&mut self,source: &SpatialField,[a,b]: Self::In) -> [f64;2] { source.along(a,b) }
+    fn sweep(&mut self,_: OpId,_: &SweptField,_: Self::In) -> [f64;2] { [f64::NEG_INFINITY,f64::INFINITY] }
+    fn into(&mut self,pose: &MotionBounds,x: Self::In) -> Result<Self::In,[f64;2]> { Ok(x.map(|p| pose.inverse_point_mid(p))) }
+    fn combine(&mut self,op: Bool,a: [f64;2],b: Option<[f64;2]>) -> [f64;2] {
+        match (op,b) {
+            (Bool::Union,Some(b)) => [a[0].min(b[0]),a[1].min(b[1])],
+            (Bool::Intersection,Some(b)) => [a[0].max(b[0]),a[1].max(b[1])],
+            (Bool::Difference,Some(b)) => [a[0].max(-b[1]),a[1].max(-b[0])],
+            // (an operand left unread decides nothing below)
+            (Bool::Union,None) => [f64::NEG_INFINITY,a[1]],
+            _ => [a[0],f64::INFINITY],
+        }
+    }
+}
+
 /// A lower bound's Booleans: a cut's is its minuend's.
 fn bound(op: Bool,a: f64,b: Option<f64>) -> f64 {
     match (op,b) { (Bool::Union,Some(b)) => a.min(b),(Bool::Intersection,Some(b)) => a.max(b),_ => a }
@@ -247,6 +267,10 @@ impl MaterialField {
     pub fn value(&self,p: [f64;3]) -> f64 {
         match self.as_static() { Some(source) => source.value(p),None => self.reading(p).value }
     }
+    /// A number the field is nowhere below on the segment from `a` to `b`: a static field's to its
+    /// leaves' own (`SpatialField::along`), less than any number where a sweep decides it.
+    pub fn along(&self,a: [f64;3],b: [f64;3]) -> f64 { self.plan().fold(self.plan().root(),[a,b],&mut Along)[0] }
+
     /// Whether `value(p) < t`, static material read no further than settles it
     /// (`SpatialField::below`).
     pub fn is_below(&self,p: [f64;3],t: f64) -> bool {

@@ -112,6 +112,9 @@ const PATH_STEP: f64 = 1./360.;
 /// How many times finer than `PATH_STEP` a path is read where the blank says how far off it stands
 /// (`Ask::clear`) and stands nearer than that.
 const FINER: usize = 64;
+/// How far within the blank's surface a path that only touches it may read: less than any point is
+/// asked to be within the blank by (`Sampling`'s margin), and more than rounding.
+pub(crate) const TOUCHING: f64 = 1e-7;
 /// How many times the blank is read, at most, in proving a pass's rings clear between them
 /// (`Walker::met_between`).
 const MOST_READS: usize = 1<<20;
@@ -267,9 +270,9 @@ pub struct Ask<'a> {
     /// How far from the screw's axis the blank reaches, where known: a point farther never enters.
     pub radius: Option<f64>,
     pub inside: &'a (dyn Fn(V) -> bool+Sync),
-    /// How far about a point none of the blank stands, proven (`dispatch::Blank::clear`), where the
+    /// How far off the blank a whole segment stands, proven (`dispatch::Blank::clear`), where the
     /// blank says.
-    pub clear: &'a (dyn Fn(V) -> Option<f64>+Sync),
+    pub clear: &'a (dyn Fn(V,V) -> Option<f64>+Sync),
     /// Whether the tool's caps are walked: a prism standing alone or placed, its profile one loop,
     /// whose cap may reach the blank (#684 AE; the solver's admission reads which).
     pub caps: bool,
@@ -440,16 +443,14 @@ impl Walker<'_> {
     /// passed by. The ring found is put among the stations, for the walk to go on through or refuse.
     /// (Where one root reaches, the walk's sheet covers the curve between the two.)
     ///
-    /// **What stands between is proven clear.** A stretch of the curve carried over a stretch of the
-    /// roll is a patch of the sweep, and the motion is rigid: where its middle stands farther off
-    /// the blank than the patch reaches from it (`Blank::clear`), none of the patch enters. One not
-    /// proven is halved the way it reaches farther. Every patch left is halved once before any is
+    /// **What stands between is proven clear.** The motion is rigid, so where the whole path of a
+    /// stretch's middle stands farther off the blank (`stands_off`) than the stretch reaches from
+    /// it, none of the stretch enters (`halved`). Every stretch left is halved once before any is
     /// twice, so that all are read as finely, down to a `FINER`th of the rings' spacing or until
-    /// the next halving would take more than `MOST_READS` reads in all.
-    /// A tool that runs along a wall already there can spend them on it: the walk is refused then, not
-    /// known to be one stretch, by the size of the patches it came to. A patch reaches from its middle as far as its ends do
-    /// and half as far again, which holds the curve between them but where it bows out by more. A
-    /// blank that does not say how far off it stands is read at the rings alone.
+    /// `MOST_READS` reads are spent: the walk is refused then, not known to be one stretch, by the
+    /// size of what was left. A stretch reaches from its middle as far as its ends do and half as
+    /// far again, which holds the curve between them but where it bows out by more. A blank that
+    /// does not say how far off it stands is read at the rings alone.
     fn met_between(&self,mut stations: Vec<Vec<f64>>,mut rings: Vec<Vec<Ring>>) -> Result<(Vec<Vec<f64>>,Vec<Vec<Ring>>),Failure> {
         let mut left: Vec<Between> = Vec::new();
         for (k,at) in stations.iter().enumerate() { for i in 1..at.len() {
@@ -466,14 +467,27 @@ impl Walker<'_> {
         let mut found: std::collections::BTreeMap<(usize,usize),(f64,V,f64)> = Default::default();
         let mut reads = 0;
         while !left.is_empty() {
-            reads += left.iter().map(|b| b.times.len()).sum::<usize>();
-            if reads > MOST_READS { return Err(self.unproven(&left)) }
-            let read = crate::util::par::indices(left.len(),|m| self.halved(&left[m]));
+            // (a few stretches take most of the reads: every one is given its share, and what is left is
+            // shared again among those it was not enough for, while any is)
+            let most = (MOST_READS.saturating_sub(reads)/left.len()).max(4);
+            let mut read = crate::util::par::indices(left.len(),|m| self.halved(&left[m],most));
+            reads += read.iter().map(|r| r.1).sum::<usize>();
+            loop {
+                let short: Vec<usize> = (0..left.len()).filter(|&m| matches!(read[m].0,Read::Spent)).collect();
+                if short.is_empty() || reads >= MOST_READS { break }
+                let most = ((MOST_READS-reads)/short.len()).max(4);
+                for (&m,again) in short.iter().zip(crate::util::par::indices(short.len(),|k| self.halved(&left[short[k]],most))) {
+                    reads += again.1;
+                    read[m] = again;
+                }
+            }
+            if reads > MOST_READS || read.iter().any(|r| matches!(r.0,Read::Spent)) { return Err(self.unproven(&left)) }
             let mut next = Vec::new();
-            for (between,read) in left.iter().zip(read) {
+            for (between,(read,_)) in left.iter().zip(read) {
                 match read {
                     Read::Met(u,p,t) => { found.entry(between.place).or_insert((u,p,t)); }
                     Read::Left(halves) => next.extend(halves),
+                    Read::Spent => {}
                 }
             }
             next.retain(|b| !found.contains_key(&b.place));
@@ -526,40 +540,49 @@ impl Walker<'_> {
             &|p| entering(self.tool,self.contacts.motion(),&self.screw,self.ask,p))
     }
 
-    /// One stretch of the curve read at its middle, at the middle of each of the times left of it:
-    /// where it enters the blank, or what is not proven clear, halved: the times, where the tool
-    /// carries it farther over one than the stretch is long, else the stretch.
-    fn halved(&self,b: &Between) -> Read {
+    /// How far off the blank the path of `p` stands over the times `t0` to `t1`: how far its chord
+    /// does, less how far the path bows from it, `r Δθ²/8` for a turn by `Δθ` at `r` from the
+    /// screw's axis and nothing for a slide. None where the blank does not say.
+    fn stands_off(&self,p: V,[t0,t1]: [f64;2]) -> Option<f64> { stands_off(self.contacts.motion(),&self.screw,p,self.ask,[t0,t1]) }
+
+    /// One stretch of the curve read at its middle, over the times left of it: where the middle
+    /// enters the blank, or what is not proven clear, the stretch halved. A time whose path stands
+    /// farther off than the stretch reaches from its middle is clear all over. One that does not is
+    /// halved at once where that can tell more: where its own middle stands far enough off, or the
+    /// path may enter somewhere in it. Else the tool runs beside the blank there, however long,
+    /// and only a shorter stretch can. At most `most` reads are made, and how many were is said.
+    fn halved(&self,b: &Between,most: usize) -> (Read,usize) {
         let (ask,family) = (self.ask,self.contacts.motion());
         let ([u0,u1],[p0,p1]) = (b.us,b.ends);
         let u = 0.5*(u0+u1);
-        let clear = Read::Left(Vec::new());
+        let clear = || Read::Left(Vec::new());
         // (a curve that has no root there turns back between the rings, which S1 asks of them)
-        let Ring::Roots(roots) = ring(&self.pieces[b.place.0],u,self.motion,self.tolerance,&|_,n| n,&|_| None) else { return clear };
-        let Some(p) = nearest(&roots,crate::util::space::lerp(p0,p1,0.5)).map(|r| r.position) else { return clear };
+        let Ring::Roots(roots) = ring(&self.pieces[b.place.0],u,self.motion,self.tolerance,&|_,n| n,&|_| None) else { return (clear(),1) };
+        let Some(p) = nearest(&roots,crate::util::space::lerp(p0,p1,0.5)).map(|r| r.position) else { return (clear(),1) };
         let along = 1.5*distance(p,p0).max(distance(p,p1));
         // (a point of a face's chart off the tool, past a trim or hidden by another operand)
         let off = self.tool.value(p).abs();
-        if off-1e-6 > along { return clear }
-        let half = 0.5*norm(self.screw.velocity(p));
-        let mut times = Vec::new();
-        for &[t0,t1] in &b.times {
+        if off-1e-6 > along { return (clear(),1) }
+        let speed = norm(self.screw.velocity(p));
+        let (mut times,mut reads) = (Vec::new(),0);
+        let mut asked: Vec<[f64;2]> = b.times.iter().rev().copied().collect();
+        while let Some([t0,t1]) = asked.pop() {
             let t = 0.5*(t0+t1);
+            reads += 1;
+            if reads > most { return (Read::Spent,reads) }
             let Ok(pose) = family.at(t) else { continue };
+            let Some(far) = self.stands_off(p,[t0,t1]) else { return (clear(),reads) };
+            if far > along { continue }
             let q = pose.point(p);
-            let Some(far) = (ask.clear)(q) else { return clear };
-            if far > along+half*(t1-t0) { continue }
-            if off < 1e-6 && far <= 0. && (ask.inside)(q) { return Read::Met(u,p,t) }
-            times.push([t0,t1]);
+            let Some(middle) = (ask.clear)(q,q) else { return (clear(),reads) };
+            if off < 1e-6 && middle <= 0. && (ask.inside)(q) { return (Read::Met(u,p,t),reads) }
+            if speed*(t1-t0) > along && (middle > along || far < -TOUCHING) { asked.extend([[t,t1],[t0,t]]) }
+            else { times.push([t0,t1]) }
         }
-        // (the times of one stretch are all as long)
-        let Some(&[t0,t1]) = times.first() else { return clear };
-        Read::Left(if half*(t1-t0) > along {
-            let times = times.iter().flat_map(|&[t0,t1]| { let t = 0.5*(t0+t1); [[t0,t],[t,t1]] }).collect();
-            vec![Between {times,..*b}]
-        } else if 2*b.parts < FINER {
-            vec![Between {us:[u0,u],ends:[p0,p],times:times.clone(),parts:2*b.parts,..*b},Between {us:[u,u1],ends:[p,p1],times,parts:2*b.parts,..*b}]
-        } else { Vec::new() })
+        (if times.is_empty() || 2*b.parts >= FINER { clear() } else {
+            Read::Left(vec![Between {us:[u0,u],ends:[p0,p],times:times.clone(),parts:2*b.parts,..*b},
+                Between {us:[u,u1],ends:[p,p1],times,parts:2*b.parts,..*b}])
+        },reads)
     }
 
     /// Sample each face's rings at its stations, and walk the stretch that reaches the blank from
@@ -1452,7 +1475,8 @@ pub fn outward(tool: &dyn Material,p: V,n: V) -> V {
 /// radius, so one that stands beyond the blank in either never enters it.
 ///
 /// **Between its reads the path is proven clear, not taken to be** (#699): where the blank says how far off it
-/// stands, the next read is that far on, and the least step is `FINER` times finer than those. A
+/// stands, the next read is that far on, or past a stretch of the path that stands clear of it all
+/// over (`stands_off`), and the least step is `FINER` times finer than those. A
 /// path read by steps alone passed a wall thinner than one of them (a slide's, of a 360th of the
 /// blank's length), and the characteristic stopped short of what only that wall reached.
 fn reach(family: &Trajectory,screw: &Screw,p: V,ask: &Ask) -> Option<f64> {
@@ -1466,27 +1490,46 @@ fn reach(family: &Trajectory,screw: &Screw,p: V,ask: &Ask) -> Option<f64> {
         else { ((hi-lo)*screw.ratio.abs()/(std::f64::consts::TAU*PATH_STEP)).ceil().max(1.) as usize };
     let (last,speed) = (count*FINER,norm(screw.velocity(p)));
     let step = speed*(hi-lo)/last as f64;
-    let mut k = 0;
+    let at = |k: usize| lo+(hi-lo)*k as f64/last as f64;
+    let (mut k,mut ahead) = (0,last);
     loop {
-        let t = lo+(hi-lo)*k as f64/last as f64;
+        let t = at(k);
         let mut on = FINER;
         if let Ok(pose) = family.at(t) {
             let q = pose.point(p);
             if (ask.inside)(q) { return Some(t) }
             // (a point that does not move, or a roll of nothing, is read once)
-            if let Some(clear) = (ask.clear)(q) { on = if step > 0. { ((clear/step) as usize).clamp(1,last) } else { last }; }
+            if let Some(clear) = (ask.clear)(q,q) { on = if step > 0. { ((clear.max(0.)/step) as usize).clamp(1,last) } else { last }; }
+            // the path ahead, all that is left of it first, clear of the blank or only touching it:
+            // a point carried along a wall never stands farther from it, and stands clear of it all
+            // the way
+            ahead = ahead.min(last-k);
+            while ahead > on {
+                if stands_off(family,screw,p,ask,[t,at(k+ahead)]).is_some_and(|far| far > -TOUCHING) { on = ahead; }
+                else { ahead /= 2 }
+            }
+            ahead = 2*ahead.max(on);
         }
         if k == last { return None }
         k = (k+on).min(last);
     }
 }
 
+/// How far off the blank the path of `p` stands over the times `t0` to `t1` (`Walker::stands_off`).
+fn stands_off(family: &Trajectory,screw: &Screw,p: V,ask: &Ask,[t0,t1]: [f64;2]) -> Option<f64> {
+    let (a,b) = (family.at(t0).ok()?.point(p),family.at(t1).ok()?.point(p));
+    let turned = screw.ratio*(t1-t0);
+    let bow = if screw.is_slide() { 0. } else { screw.radius(p)*turned*turned/8. };
+    (ask.clear)(a,b).map(|far| far-bow)
+}
+
 /// A stretch of a piece's characteristic between two of its rings, before station `place` (the piece,
 /// the station): its ends' stations and points, the times at which it is not known clear, and how
 /// many parts of the stretch between the two rings it is one of.
 struct Between { place: (usize,usize),us: [f64;2],ends: [V;2],times: Vec<[f64;2]>,parts: usize }
-/// What reading one gave: where it enters the blank (its station, point and time), or what is left.
-enum Read { Met(f64,V,f64),Left(Vec<Between>) }
+/// What reading one gave: where it enters the blank (its station, point and time), what is left, or
+/// that its reads ran out.
+enum Read { Met(f64,V,f64),Left(Vec<Between>),Spent }
 
 /// The root of `roots` nearest `p`.
 fn nearest(roots: &[Root],p: V) -> Option<&Root> {

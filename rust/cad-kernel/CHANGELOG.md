@@ -70,6 +70,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - So is a part of the blank thinner than the spacing of the rings a tool's
   contact is read at: a lintel 0.03 mm thick over the block a wheel grooved
   was left whole.
+- A tool carried a hair off a wall is proven clear of it along its whole path
+  at once, however long and near the wall is.
 - A point near an edge that bends one way and then the other is placed on
   its right side: a bar sawn aslant read points up to 0.03 of its radius
   inside it as outside, and a ball smaller than that, standing there, was

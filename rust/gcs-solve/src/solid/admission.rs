@@ -363,7 +363,7 @@ struct Blank<'a> { field: &'a MaterialField,margin: f64,extent: Option<(V,V)>,re
 impl dispatch::Blank for Blank<'_> {
     fn inside(&self,p: V) -> bool { self.field.is_below(p,-self.margin) }
     // (the field is one-Lipschitz: what it reads is no more than the distance)
-    fn clear(&self,p: V) -> Option<f64> { Some(self.field.value(p).max(0.)) }
+    fn clear(&self,p: V,q: V) -> Option<f64> { Some(if p == q { self.field.value(p) } else { self.field.along(p,q) }) }
     fn extent(&self) -> Option<(V,V)> { self.extent }
     fn boxed(&self) -> Option<(V,V)> { *self.boxed.get_or_init(|| boxed(self.recipe.as_ref()?,self.mm)) }
 }

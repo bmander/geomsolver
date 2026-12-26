@@ -69,7 +69,7 @@ fn walk(b: &Brep,screw: Screw,roll: [f64;2],inside: &(dyn Fn(V) -> bool+Sync)) -
     assert!(lone.is_some(),"a lone prism");
     let path = Trajectory::Twist(screw);
     let sweep = Generating {tool:&tool,path:&path,roll,whole:false,mm:1.};
-    let found = check_screw(&sweep,inside,&|_| None,None,&Sampling::default(),lone.as_ref()).map(|f| f.0).map_err(|(row,m,_)| (row,m));
+    let found = check_screw(&sweep,inside,&|_,_| None,None,&Sampling::default(),lone.as_ref()).map(|f| f.0).map_err(|(row,m,_)| (row,m));
     (tool,found)
 }
 
