@@ -223,4 +223,4 @@ their corners, in intervals, is under the distance of any two of their points wh
 the distance where `d` joins the nearest two. Those are read in floats, so a pair misread gives a gap
 too small and never too great; facets that meet have none. `apart::faces_gap` takes from it each
 solid's `Strays::most`, and names the kind of a face or an edge that has no bound. It says the faces
-are apart, not the solids: one inside the other has its faces clear of it too. Nothing calls it yet.
+are apart, not the solids: one inside the other has its faces clear of it too.
