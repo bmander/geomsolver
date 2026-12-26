@@ -2946,7 +2946,7 @@ the module's whole path (`use vendor.bracket` gives `vendor.bracket`, from
   inches, metres or feet reads to its size.
 - **A file of several parts gives each by name** (0.368). `use gearbox` over an assembly:
 
-  ```
+  ```sv part
   unit mm
   use gearbox                          // gearbox.step: a housing, two bolts, an input shaft of a gear and a key
   use std.solids (cut)

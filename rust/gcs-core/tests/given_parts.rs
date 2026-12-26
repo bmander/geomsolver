@@ -33,6 +33,21 @@ fn blocks(uses: &[(&str, f64)]) -> String {
     write_assembly(&a, "all", 1e-7, Fit::Exact).unwrap()
 }
 
+/// The primer's assembly (`primer.rs`): a housing, two bolts and an input shaft, itself a shaft, a
+/// gear and a key, each a block.
+pub fn gearbox() -> String {
+    let product = |name: &str, solid| Product { name: name.into(), solid, colour: None, marks: vec![] };
+    let a = Assembly {
+        products: vec![product("gearbox", None), product("input", None),
+                       product("block", Some(block()))],
+        uses: [(0, 2, "housing"), (0, 2, "bolt"), (0, 2, "bolt"), (0, 1, "input"),
+               (1, 2, "shaft"), (1, 2, "gear"), (1, 2, "key")].iter().enumerate()
+            .map(|(k, &(parent, child, name))| Usage { parent, child, name: name.into(),
+                placement: Frame { o: [100.0 * k as f64, 0.0, 0.0], ..Frame::WORLD } }).collect(),
+    };
+    write_assembly(&a, "gearbox", 1e-7, Fit::Exact).unwrap()
+}
+
 fn read(src: &str, text: &str) -> (Elaborated, Vec<Diag>) {
     let (prog, mut diags) = linked_with(src, &|name| (name == "box").then(|| text.to_string()));
     let e = elaborate(&prog);
