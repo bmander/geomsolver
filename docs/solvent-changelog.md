@@ -18,6 +18,10 @@ said:
   was, so what was held to the trace further along solved to the wrong place.
 - A point pinned at the parameter itself, `m coincident(t == t) g`, was read as standing still.
 
+**A drawing with no solution is no longer solved by running off.** Tried again after it failed, a
+solve could run a point out until what it missed by was small beside how far out it was: 1.5 mm at
+1.65 km, and *solved*. How far it may run is now measured from where that try began.
+
 **[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
 its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
 so. A drawing whose plane had settled facing against its line now faces along it.
