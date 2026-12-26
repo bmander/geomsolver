@@ -13,15 +13,21 @@ param arm := 100       // the long arms, o–c and o–d
 param side := 60       // the four sides of the kite, b–c–pen–d
 param crank := 40      // the crank q–b, and the orbit its pin rides
 
-// The cell, once: a linkage posed at crank angle u, eight numbers against eight statements.
+// The cell, once: a linkage posed at crank angle u, ten numbers against ten statements.
 // The ccw/cw lines pick the elbows — a seed repeating a predicate is the weaker of two
 // statements of one fact — and the seeds only start the solve near them.  Drawn below at `t`, so
 // the drawing stands at `t = 60°` and is followed from there as `t` runs.
+//
+// Four equal rods round b and pen close two ways: open, a rhombus, or folded, pen back on b.  Its
+// diagonals halving each other says open, and gives the rods from pen their length.  No
+// orientation could: b and pen change sides of c–d where the kite passes flat, which some rods
+// do within the stretch traced.
 component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) {
   b := point   hint((50.4, 38.6))
   c := point   hint((30.4, 95.2))
   d := point   hint((99.9, 4.8))
   pen := point hint((80.0, 61.4))
+  mid := point hint((65.2, 50.0))
   swing := line(datum.p2, b)
   b coincident orbit                         // the crank pin on its circle...
   datum angle(u) swing               // ...posed at bearing u; directed, so this side up
@@ -30,13 +36,14 @@ component Cell(orbit: circle, datum: line, arm: Length, side: Length, u: Angle) 
   datum.p1 distance(arm) c           // the two long arms,
   datum.p1 distance(arm) d
   (bc := line(b, c)) -> (cp := line(c, pen)) -> (pd := line(pen, d)) -> (db := line(d, b)) -> close
-  b distance(side) c                 // and the kite closed round b and pen
+  b distance(side) c                 // two sides of the kite,
   b distance(side) d
-  pen distance(side) c
-  pen distance(side) d
+  across := line(c, d)               // and pen where it is a rhombus
+  spine := line(b, pen)
+  mid midpoint across
+  mid midpoint spine
   ccw(datum.p1, b, c)                // c left of the arm, d right,
   cw(datum.p1, b, d)
-  ccw(c, d, pen)                     // and pen on the far side of the kite from b
 }
 
 // The fixed frame: the datum the crank angle is read from, and the orbit.  `o coincident orbit` is
