@@ -344,7 +344,8 @@ valid; 215: invalid).
 - **The fit is measured on the continuation, and off the domain nothing is near** (`step::image_off`):
   a piece past the domain is a miss, and is cut again.
 - **`step_check::pcurves` holds the file to it**: along the edge's own stretch of its curve (a curve
-  may run on past its edge, and there off the face), every pcurve's image, read past a net's domain on
+  may run on past its edge, and there off the face; an arc's from where a reader starts it,
+  `step::start_read`, as its pcurves are written), every pcurve's image, read past a net's domain on
   its continuation, stands within twice the stated uncertainty of the edge's curve at the same
   parameter, and on a net it stays on the domain within a hundredth of its width (sound files'
   own curves run 1.6e-3 past it). A file that does not is refused, naming the edge and the curve. A
