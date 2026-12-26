@@ -9,6 +9,7 @@ use cad_kernel::geom::{Curve, Frame, Surface, V};
 use cad_kernel::nurbs::{BSpline, Net};
 use cad_kernel::step_read::geometry::turned;
 use cad_kernel::util::space::{distance, norm};
+use cad_kernel::util::warm::fresh;
 use std::f64::consts::{FRAC_1_SQRT_2, PI, TAU};
 use std::sync::Arc;
 
@@ -322,4 +323,243 @@ fn a_point_beside_a_corner_the_sheet_folds_at_is_read_there() {
         let off = distance(n.point(read[0], read[1]), p);
         assert!(off <= 1e-9, "the point at {uv:?} read {off:e} off, at {read:?}");
     }
+}
+
+/// Pseudo-random numbers in `[−1, 1)`, the same every run.
+fn numbers(seed: u64) -> impl FnMut() -> f64 {
+    let mut x = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0xD1B5_4A32_D192_ED03;
+    move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x >> 11) as f64 / (1u64 << 53) as f64 * 2. - 1.
+    }
+}
+
+/// A sheet 20 by 12 of 8 × 5 poles, each off its place by up to `amp` (twice that in height):
+/// rational, its weights in `[½, 3⁄2]`, and its edge `u = 1` shut to a point where asked.
+fn crumpled(seed: u64, amp: f64, rational: bool, shut: bool) -> Net {
+    let mut r = numbers(seed);
+    let mut rows: Vec<Vec<V>> = (0..8).map(|i| (0..5).map(|j| {
+        [20.*i as f64/7. + amp*r(), 3.*j as f64 + amp*r(), 2.*amp*r()]
+    }).collect()).collect();
+    if shut { rows[7] = vec![rows[7][2]; 5]; }
+    let weights = rational
+        .then(|| (0..8).map(|_| (0..5).map(|_| 1. + 0.5*r()).collect()).collect());
+    let u = vec![0., 0., 0., 0., 0.2, 0.4, 0.6, 0.8, 1., 1., 1., 1.];
+    Net::of(3, 2, u, vec![0., 0., 0., 1./3., 2./3., 1., 1., 1.], rows, weights)
+}
+
+/// **A sheet's foot is the nearest of its feet** (`geom::proved`): of points up to a third of a
+/// sheet's size off it, none is nearer a place of a grid over the sheet than its foot by more
+/// than a billionth of the sheet's size — sheets crumpled and folded over themselves, rational
+/// ones, and ones with an edge shut to a point. The first foot settled on inside the domain was
+/// taken, one on another fold: a third of the points by a folded sheet, a fifth of its size off at
+/// the worst.
+#[test]
+fn a_sheets_foot_is_the_nearest_of_its_feet() {
+    for (name, amp, rational, shut) in [
+        ("crumpled", 2., false, false), ("folded", 6., false, false),
+        ("rational", 2., true, false), ("shut", 2., true, true),
+    ] {
+        let (mut read, mut wrong, mut worst) = (0, 0, 0f64);
+        for seed in 1..=12 {
+            let n = Arc::new(crumpled(seed, amp, rational, shut));
+            n.check().unwrap();
+            let s = Surface::BSpline(Frame::WORLD, n.clone());
+            let size = size(&n);
+            let places: Vec<V> = (0..=80).flat_map(|i| (0..=40).map(move |j| (i, j)))
+                .map(|(i, j)| n.point(i as f64/80., j as f64/40.)).collect();
+            let mut r = numbers(seed + 100);
+            for k in 0..60 {
+                let on = n.point(0.5 + 0.5*r(), 0.5 + 0.5*r());
+                let off = size*[0.02, 0.1, 0.3][k % 3];
+                let p: V = std::array::from_fn(|i| on[i] + off*r());
+                let uv = s.inverse(p);
+                let d = distance(n.point(uv[0], uv[1]), p);
+                let near = places.iter().map(|&q| distance(p, q)).fold(f64::INFINITY, f64::min);
+                read += 1;
+                if d > near + SLACK*size { wrong += 1; }
+                worst = worst.max((d - near)/size);
+            }
+        }
+        assert_eq!(wrong, 0,
+            "{name}: {wrong} of {read} feet not the nearest, by {worst:.3} of the sheet's size");
+    }
+}
+
+/// **A foot is proved nearest where every place is as near, and where the point is no place near**
+/// (`geom::proved`): a ball's middle, as far from all of its net; a point a million radii off; and
+/// one of no number, which has no foot, answered all the same.
+#[test]
+fn a_foot_is_proved_where_every_place_is_as_near() {
+    let n = ball(5.);
+    let s = Surface::BSpline(Frame::WORLD, n.clone());
+    for (p, far) in [([0., 0., 0.], 5.), ([1e-9, 0., -1e-9], 5.), ([3e6, 4e6, 0.], 5e6 - 5.)] {
+        let uv = s.inverse(p);
+        let d = distance(n.point(uv[0], uv[1]), p);
+        assert!((d - far).abs() <= 1e-6, "{p:?} read {d} off");
+    }
+    let _ = s.inverse([f64::NAN, 0., 0.]);
+}
+
+/// How near the nearest a sheet's foot is proved to stand, as a part of the sheet's size.
+const SLACK: f64 = 1e-9;
+
+/// The diagonal of the box of `n`'s poles: the size its feet's slack is a part of (`SLACK`).
+fn size(n: &Net) -> f64 {
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for q in n.poles.iter().flatten() { for k in 0..3 {
+        lo[k] = lo[k].min(q[k]);
+        hi[k] = hi[k].max(q[k]);
+    } }
+    distance(lo, hi)
+}
+
+/// **A rational canal's foot on its collapsed edge is found from beside it** (`geom::proved`):
+/// `net_inverse/lip_round.net`, the Benchy hull's lip round at `well_foot` 1.3 mm, 68 × 3 poles,
+/// its edge `u = 1` a point (its degrees and counts, then the bits of its knots, and of each pole
+/// and its weight). A point 20.531 from that edge was read 21.290 off, at a foot inside the domain,
+/// and the hull refused by it (#1519); of 1,000 points about it, none is read farther than a grid
+/// of the sheet's places by the slack.
+#[test]
+fn a_canals_foot_on_its_collapsed_edge_is_found() {
+    let text = include_str!("net_inverse/lip_round.net");
+    let mut lines = text.lines();
+    let c: Vec<usize> = lines.next().unwrap().split(' ').map(|x| x.parse().unwrap()).collect();
+    let x: Vec<f64> = lines.next().unwrap().split_whitespace()
+        .map(|x| f64::from_bits(u64::from_str_radix(x, 16).unwrap())).collect();
+    let (nu, nv) = (c[2] + c[0] + 1, c[3] + c[1] + 1);
+    let rows: Vec<&[f64]> = x[nu + nv..].chunks(4*c[3]).collect();
+    let poles = rows.iter().map(|r| r.chunks(4).map(|q| [q[0], q[1], q[2]]).collect()).collect();
+    let weights = rows.iter().map(|r| r.chunks(4).map(|q| q[3]).collect()).collect();
+    let (us, vs) = (x[..nu].to_vec(), x[nu..nu + nv].to_vec());
+    let n = Arc::new(Net::of(c[0], c[1], us, vs, poles, Some(weights)));
+    let s = Surface::BSpline(Frame::WORLD, n.clone());
+    let slack = SLACK*size(&n);
+    let read = |p: V| { let uv = s.inverse(p); distance(n.point(uv[0], uv[1]), p) };
+    let d = read([50.68548311526185, 12.780496850444072, 11.183099204664956]);
+    assert!(d <= 20.530922, "read {d} off, 20.530921 the nearest");
+    let places: Vec<V> = (0..=400).flat_map(|i| (0..=20).map(move |j| (i, j)))
+        .map(|(i, j)| n.point(i as f64/400., j as f64/20.)).collect();
+    let mut r = numbers(14);
+    for _ in 0..1000 {
+        let p = [67.5 + 10.*r(), 10.*r(), 13. + 10.*r()];
+        let near = places.iter().map(|&q| distance(p, q)).fold(f64::INFINITY, f64::min);
+        let d = read(p);
+        assert!(d <= near + slack, "{p:?} read {d} off, a place {near}");
+    }
+}
+
+/// **A foot along a sheet's edge is not its corner** (`geom::proved`): points far off a ruled wall,
+/// half a ball and a cone, each read at a corner of the domain — on the cone's seam, the other side
+/// of it — with a nearer place along the edge, given beside it.
+#[test]
+fn a_foot_along_an_edge_is_not_the_corner() {
+    let s = std::f64::consts::FRAC_1_SQRT_2;
+    let wall = Net::of(1, 3, vec![0., 0., 1., 1.], vec![0., 0., 0., 0., 1., 1., 1., 1.],
+        [-1., 1.].map(|k| vec![[0., 5.*k, 0.], [0., 8.*k, 7.], [0., 7.*k, 14.], [0., 6.*k, 20.]])
+            .to_vec(), None);
+    let half = Net::of(2, 2, vec![0., 0., 0., 0.25, 0.25, 0.5, 0.5, 0.5],
+        vec![0., 0., 0., 0.5, 0.5, 0.5],
+        [[5., 0.], [5., 5.], [0., 5.], [-5., 5.], [-5., 0.]]
+            .map(|[x, y]| vec![[0., 0., -5.], [x, y, -5.], [x, y, 0.]]).to_vec(),
+        Some((0..5).map(|i| if i % 2 == 0 { [1., s, 1.] } else { [s, 0.5, s] }.to_vec())
+            .collect()));
+    let round = [[5., 0.], [5., 5.], [0., 5.], [-5., 5.], [-5., 0.], [-5., -5.], [0., -5.],
+        [5., -5.], [5., 0.]];
+    let cone = Net::of(2, 1, vec![0., 0., 0., 0.25, 0.25, 0.5, 0.5, 0.75, 0.75, 1., 1., 1.],
+        vec![0., 0., 1., 1.],
+        round.map(|[x, y]| vec![[x, y, 0.], [0., 0., 10.]]).to_vec(),
+        Some((0..9).map(|i| vec![if i % 2 == 0 { 1. } else { s }; 2]).collect()));
+    for (n, p, at) in [
+        (wall, [-135.90223153363434, -120.8225693343474, -31.169677584507284],
+            [0., 0.12595708029610772]),
+        (half, [34.73909174847415, -67.9705443357492, -47.40280118705998],
+            [0., 0.2037487030029297]),
+        (cone, [169.648668408798, 60.27431801485669, -95.22537181799484],
+            [0.056879792894635885, 0.]),
+    ] {
+        n.check().unwrap();
+        let near = distance(n.point(at[0], at[1]), p);
+        let slack = SLACK*size(&n);
+        let uv = Surface::BSpline(Frame::WORLD, Arc::new(n.clone())).inverse(p);
+        let d = distance(n.point(uv[0], uv[1]), p);
+        assert!(d <= near + slack, "{p:?} read {d} off at {uv:?}, {near} at {at:?}");
+    }
+}
+
+/// **A point on a sheet is read there** (`geom::proved`): 21 points of ten sheets of the kernel's
+/// own solids and the library's drawings, on them or a hair off, each read from no start and one
+/// after another. A foot within a thousandth of the sheet's size of the nearest was once near
+/// enough, and each was read at another part of its sheet, up to 0.0115 off one 11.6 across that
+/// it lies on. `net_inverse/on_sheets.f64` is all little-endian `f64`: how many sheets; each
+/// sheet's degrees, counts of poles and whether it is rational, its knots, its poles by rows and
+/// their weights; how many points; and each one's sheet, itself, and how far a place found by
+/// searching the whole sheet stands from it.
+#[test]
+fn a_point_on_a_sheet_is_read_there() {
+    let bytes = include_bytes!("net_inverse/on_sheets.f64");
+    let mut x = bytes.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap()));
+    let mut take = |n: usize| -> Vec<f64> { (0..n).map(|_| x.next().unwrap()).collect() };
+    let sheets: Vec<(Arc<Net>, Surface)> = (0..take(1)[0] as usize).map(|_| {
+        let c: Vec<usize> = take(5).iter().map(|&c| c as usize).collect();
+        let (us, vs) = (take(c[2] + c[0] + 1), take(c[3] + c[1] + 1));
+        let rows = take(3*c[2]*c[3]);
+        let poles = rows.chunks(3*c[3]).map(|r| r.chunks(3).map(|q| [q[0], q[1], q[2]]).collect());
+        let poles: Vec<Vec<V>> = poles.collect();
+        let weights = (c[4] == 1)
+            .then(|| take(c[2]*c[3]).chunks(c[3]).map(|r| r.to_vec()).collect());
+        let n = Arc::new(Net::of(c[0], c[1], us, vs, poles, weights));
+        n.check().unwrap();
+        (n.clone(), Surface::BSpline(Frame::WORLD, n))
+    }).collect();
+    let points = take(1)[0] as usize;
+    let points = take(5*points);
+    for cold in [true, false] {
+        for q in points.chunks(5) {
+            let ((n, s), p, near) = (&sheets[q[0] as usize], [q[1], q[2], q[3]], q[4]);
+            let uv = if cold { fresh(|| s.inverse(p)) } else { s.inverse(p) };
+            let d = distance(n.point(uv[0], uv[1]), p);
+            assert!(d <= near + SLACK*size(n),
+                "{p:?} read {d} off, {near} from the sheet, cold {cold}");
+        }
+    }
+}
+
+/// **A foot beside a line the sheet's two rates run together along is proved in a moment**
+/// (`geom::proved`'s `across`): the sheet hardly moves over a curve of its parameters there, every
+/// place of it as near the point to 1e-8, and each foot took 50,000 patches, a tenth of a second
+/// (a Boolean of the fuzzed tumbles asked them by the million). A wall of one of those, 0.13 across,
+/// and points 1.4e-7 off it on the way along its edge: 400 feet, forty seconds' work so, and each
+/// the nearest of those Newton's method comes to from about it.
+#[test]
+fn a_foot_beside_rates_run_together_is_proved_in_a_moment() {
+    let mut lines = include_str!("net_inverse/run_together.net").lines()
+        .map(|l| l.split_whitespace().map(|x| x.parse().unwrap()).collect::<Vec<f64>>());
+    let mut next = || lines.next().unwrap();
+    let (u, v, shape) = (next(), next(), next());
+    let rows = (0..shape[0] as usize).map(|_| (0..shape[1] as usize).map(|_| {
+        let p = next();
+        [p[0], p[1], p[2]]
+    }).collect()).collect();
+    let n = Arc::new(Net::of(5, 5, u, v, rows, None));
+    n.check().unwrap();
+    let points: Vec<V> = lines.map(|p| [p[0], p[1], p[2]]).collect();
+    let (s, size, [[u0, u1], [v0, v1]]) = (Surface::BSpline(Frame::WORLD, n.clone()), size(&n), n.domain());
+    let began = std::time::Instant::now();
+    let feet: Vec<_> = (0..400).map(|k| s.inverse(points[7*k%points.len()])).collect();
+    let took = began.elapsed().as_secs_f64();
+    assert!(took < 10., "400 feet took {took} s");
+    for (k, &p) in points.iter().enumerate().take(3) {
+        let d = distance(s.point(s.inverse(p)), p);
+        for i in 0..=40 { for j in 0..=40 {
+            let from = [u0+(u1-u0)*i as f64/40., v0+(v1-v0)*j as f64/40.];
+            let Some(f) = s.foot_from(p, from) else { continue };
+            if f[0] < u0 || f[0] > u1 || f[1] < v0 || f[1] > v1 { continue }
+            let near = distance(s.point(f), p);
+            assert!(d <= near+1e-9*size, "point {k}: {d} at its foot, {near} at {f:?}");
+        } }
+    }
+    assert_eq!(feet.len(), 400);
 }

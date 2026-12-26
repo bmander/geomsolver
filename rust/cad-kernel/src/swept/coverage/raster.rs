@@ -120,7 +120,7 @@ impl Lines {
         let skin = Skin::new(mesh)?;
         let steps = poses.len() - 1;
         let workers = steps.min(par::threads()).min(4);
-        let mut parts = par::indices(workers, |w| {
+        let parts = par::indices(workers, |w| {
             let mut lines = Self::empty(grid);
             skin.project(
                 &mesh.pts,
@@ -131,7 +131,10 @@ impl Lines {
             );
             lines
         });
-        let mut all = parts.pop().unwrap();
+        // joined in the order of the steps, however many shared them: hits of one height are
+        // taken in the order they were made, and so must not stand in the order of the shares
+        let mut parts = parts.into_iter();
+        let mut all = parts.next().unwrap();
         for part in parts {
             for (out, more) in all.axes.iter_mut().zip(part.axes) {
                 for (a, mut b) in out.iter_mut().zip(more) {
@@ -145,7 +148,7 @@ impl Lines {
         }
         for (k, axis) in all.axes.iter_mut().enumerate() {
             for line in axis {
-                line.sort_unstable_by(|a, b| a.height.total_cmp(&b.height));
+                line.sort_by(|a, b| a.height.total_cmp(&b.height));
                 let mut depth = 0i32;
                 let mut len = 0;
                 for i in 0..line.len() {

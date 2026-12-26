@@ -181,6 +181,9 @@ fn edged() -> Vec<(&'static str,cad_kernel::topo::Brep)> {
     let cut = |a,b: &_| combined(&a,b,Op::Cut,0.).unwrap();
     vec![
         ("a drilled block",cut(prism(&square([0.,0.,0.],[0.,0.,1.],3.),0.,4.).unwrap(),&pin([0.5,0.,-1.],[0.,0.,1.],1.2,7.))),
+        // (stood aslant, so that a circle's place along the bore is read off all three of its
+        // coordinates, which cancel where it is and not over a box)
+        ("a block stood aslant and drilled",cut(prism(&square([0.,0.,0.],[1.,0.,-2.],30.),0.,4.).unwrap(),&pin([-0.5,0.,1.],[1.,0.,-2.],25.,7.))),
         ("a pin drilled across",cut(pin([0.,0.,0.],[0.,0.,1.],2.,8.),&pin([-4.,0.3,4.],[1.,0.,0.],1.1,9.))),
         ("a pin cut on the slant",cut(pin([0.,0.,0.],[0.,0.,1.],2.,8.),&prism(&square([0.,0.,6.],[0.3,0.,1.],5.),0.,6.).unwrap())),
         ("a cone drilled on the slant",cut(cone([0.,0.,0.],[0.,0.,1.],3.,1.5,5.).unwrap(),&pin([-5.,0.2,1.5],[1.,0.,0.2],0.7,12.))),

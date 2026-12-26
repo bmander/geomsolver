@@ -106,6 +106,7 @@ macro_rules! undrawn {
             // an energy states no number on the figure, nor does a touch
             | CKind::Stationary
             | CKind::CurveTouchesLine
+            | CKind::Least
             // a relation in space states a number of no one view, so it has no figure on one
             | CKind::Coincident3
             | CKind::Distance3

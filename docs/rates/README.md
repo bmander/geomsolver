@@ -707,12 +707,6 @@ and no new spelling: `relative_to:` on a rate is not added.
    1 mm out from it instead of at the pitch point, at −2.84°, against −2.86° for the closed form.
    The document's line stays off it.
 
-### What waits
-
-- The normal stated by condition (1) and the skew pair, D0's `formate_contact`: its surface of
-  action is read off a formed gear, which no document states yet (#326 R5). There no transverse
-  plane is kept, so finding 1's gauge has to be found for it.
-
 ### On intersecting shafts (2026-12-25)
 
 [`rates/spherical_contact.sv`](../../rust/examples/rates/spherical_contact.sv) is D0's
@@ -724,3 +718,42 @@ its distance from the apex, so nothing leaves the line drawn (finding 1). The fl
 plane of action touches the base cone, at 23.09° by the closed form, and the march is refused at
 22.86° on 32 pieces (finding 2). The plane is handed to the body as a line along its normal: a body
 traced in space takes points, lines, motions and curves, and no plane or axis.
+
+### On skew shafts (#1637, 2026-12-26)
+
+[`rates/skew_contact.sv`](../../rust/examples/rates/skew_contact.sv), a worm against a wheel whose
+flanks are flat, and [`spiral_bevel/formate_contact.sv`](../../rust/examples/spiral_bevel/formate_contact.sv),
+D0's `formate_contact`, gated in `tests/skew_contact.rs`. No new spelling. The two things that
+waited:
+
+- **The surface of action is stated by what the gear's turn keeps.** A flank turned about its shaft
+  by an amount nobody says is a flank with the same measures from the shaft: a plane its tilt and its
+  distance from a point of it, a cone the heights along it and the distances from it of its spine's
+  ends. Draw one through the contact, its normal square to the sliding, and the contact is on the
+  surface of action. The normal is condition (1) as D0 has it, and how far the gear has turned is
+  read off the drawing afterwards: the ratio times the phase, to rounding.
+- **The gauge is the sliding.** With the surface of action given, the meshing equation's march is
+  quasi-linear on it, and its characteristics run along `v1 + α v12`: what one point of the line
+  tells the next travels with the sliding. A gauge that pins the line's ends (at two radii, in two
+  planes) sends the points across those paths, so past the end of the line given at home it asks for
+  data nobody gave, finding 1 again. A point that follows the sliding, `rate(X over phi) parallel SL`
+  with `X` and `SL` as the member sees them, needs no neighbour: each is its own ODE, condition (3)
+  holds because the sliding is in the tangent plane, and no `rate(… over sigma)` is read at all. On
+  2 pieces and on 16 the line is the same line.
+
+The sliding is drawn, not computed: the member moves, seen from the gear, along a screw, and a
+point's foot on its axis and the point a quarter turn along a screw of that pitch differ by the
+velocity's direction.
+
+**The result.** The worm is on its closed form to 1e-9 on 2 pieces and on 16, and `meshing` finds
+it in line contact with its wheel, 5e-8° off the ratio at most over ±10°. The hypoid's flank meets
+the gear's cone, turned by the ratio and square to the sliding, to 1e-13 at the nodes and 1e-10
+between them on 32 pieces, over ±10° and the tooth's depth. `meshing` finds it in line contact with the
+cone the gear's flank is formed by, 1.2e-10° off the ratio at most over ±6°. Fifty points of it, over the
+whole march, are on the pinion `formate.sv` builds to 4e-12 mm. Off the tooth it ends both ways: the
+sliding comes to run along the line of contact, where no point can follow it (from 48 to 51 mm out,
+where decision 9's gate began), and near 58 mm the flank turns back on itself.
+
+A pair of crossed helical gears is no gate here: each flank is an involute helicoid, two of them on
+skew shafts touch at a point, and there is no line to march (`spiral_bevel/phillips_pure.sv` has
+their contact).

@@ -1538,6 +1538,11 @@ pub(crate) const FOOT_ROUNDING: f64 = 1e-9;
 
 /// The point of an edge's stretch `t` of `curve` nearest `p`: its parameter and distance (a
 /// closed curve read on the representative nearest the stretch; a degenerate edge is its `pole`).
+/// **The nearest of the stretch, not the whole curve's nearest held to it** (#699): where the whole
+/// curve's lies in the stretch it is the stretch's too, and where it lies past an end the stretch is
+/// searched for a nearer place than its ends (`nearest_within`). Clamped alone, half an ellipse from
+/// one end of its longer axis to the other, 6 by 3, gave a point 0.1 past its centre an end of its
+/// own 6.0008 off, where it passes the point at 3.1.
 pub(crate) fn nearest_on(curve: &EdgeCurve,t: [f64;2],pole: V,p: V) -> (f64,f64) {
     let EdgeCurve::Curve(curve) = curve else { return (t[0],distance(p,pole)) };
     let mut s = curve.inverse(p);
@@ -1548,6 +1553,75 @@ pub(crate) fn nearest_on(curve: &EdgeCurve,t: [f64;2],pole: V,p: V) -> (f64,f64)
     let mut best = (s.clamp(t[0],t[1]),0.);
     best.1 = distance(p,curve.point(best.0));
     for end in t { let d = distance(p,curve.point(end)); if d < best.1 { best = (end,d); } }
+    if s >= t[0] && s <= t[1] { return best }
+    // (a line or an arc draws nearer to `p` all the way to the end its foot is past; and nothing in
+    // the stretch is nearer than the whole curve's foot, so an end as near as that is the nearest: a
+    // point at the edge's own vertex, its foot a rounding past it)
+    if matches!(curve,Curve::Line {..} | Curve::Circle(..)) || best.1 <= distance(p,curve.point(s))+slack(best.1,p) { return best }
+    nearest_within(curve,t,p,best)
+}
+
+/// How much nearer than the nearest found a place must be to be sought (`nearest_within`): a
+/// billionth of its distance, and the rounding of the point's own coordinates.
+fn slack(d: f64,p: V) -> f64 { 1e-9*d+1e-14*(1.+norm(p)) }
+
+/// The most stretches `nearest_within` halves: a point about which the curve bends for a while (an
+/// arc's centre, the arc a spline) is as near all of it, and no halving tells its places apart.
+const HALVED: usize = 256;
+
+/// **The place of `curve` over `t` nearest `p`, `best` a place of it known** (its parameter and
+/// distance; #699): stretches are read nearest first, each by the curve's enclosure over it
+/// (`enclose`). One whose `(C − p)·C'` has one sign draws nearer all the way to an end, which is
+/// read; one nowhere nearer than `best`, by its box or by how fast the distance can fall from its
+/// middle's, is dropped; any other is halved, its middle read and followed down by Newton's method
+/// where it is the nearest yet. So the place found is the nearest to `slack` once every stretch is
+/// read or dropped, and the nearest found where `HALVED` run out first. A traced curve is enclosed
+/// by a proof through both its surfaces, too dear to ask at every point: its chords over the stretch
+/// are read instead, as its whole foot's are (`Curve::inverse`), and the nearest few followed down.
+fn nearest_within(curve: &Curve,t: [f64;2],p: V,mut best: (f64,f64)) -> (f64,f64) {
+    use crate::enclose::{c3,dot3,sub3,Enclosed};
+    if let Curve::Traced(c) = curve {
+        // (each of its points held, not projected onto its surfaces again)
+        let mut at = vec![(t[0],c.at(t[0]))];
+        at.extend(c.points_within(t).into_iter().map(|(x,i)| (x,c.pts[i])));
+        at.push((t[1],c.at(t[1])));
+        let chords: Vec<(f64,f64)> = at.windows(2).map(|w| {
+            let ([(a,q),(z,r)],along) = ([w[0],w[1]],sub(w[1].1,w[0].1));
+            let f = (dot(sub(p,q),along)/dot(along,along).max(1e-300)).clamp(0.,1.);
+            (segment_distance(p,q,r),a+(z-a)*f)
+        }).collect();
+        // (each chord nearer than those beside it: a place of its own to come near)
+        let n = chords.len();
+        let mut near: Vec<(f64,f64)> = (0..n).filter(|&k| (k == 0 || chords[k].0 <= chords[k-1].0) && (k == n-1 || chords[k].0 <= chords[k+1].0))
+            .map(|k| chords[k]).collect();
+        near.sort_by(|a,b| a.0.total_cmp(&b.0));
+        for &(d,x) in near.iter().take(4) {
+            if d >= best.1 { break }
+            let to = curve.settled(p,t,(x,distance(p,curve.point(x))));
+            if to.1 < best.1 { best = to }
+        }
+        return best
+    }
+    let mut left: Vec<(f64,[f64;2])> = vec![(0.,t)];
+    for _ in 0..HALVED {
+        // the stretch that may come nearest
+        let Some(k) = (0..left.len()).min_by(|&a,&b| left[a].0.total_cmp(&left[b].0)) else { break };
+        let (least,[a,z]) = left.swap_remove(k);
+        if least >= best.1-slack(best.1,p) { break }
+        let e = curve.enclose([[a,z]]);
+        let r = sub3(e.at,c3(p));
+        let gap = norm(r.map(|x| x.bounds().map_or(0.,|[lo,hi]| lo.max(-hi).max(0.))));
+        let ends = |best: &mut (f64,f64)| for x in [a,z] { let d = distance(p,curve.point(x)); if d < best.1 { *best = (x,d) } };
+        let fall = dot3(r,e.d[0]).bounds();
+        if fall.is_some_and(|[lo,hi]| lo > 0. || hi < 0.) { ends(&mut best); continue }
+        let m = 0.5*(a+z);
+        if !(a < m && m < z) { ends(&mut best); continue }
+        let d = distance(p,curve.point(m));
+        if d < best.1 { best = curve.settled(p,t,(m,d)) }
+        // (half the square of the distance falls no faster than `fall` over half the stretch)
+        let least = fall.map_or(0.,|[lo,hi]| (d*d-(z-a)*lo.abs().max(hi.abs())).max(0.).sqrt()).max(gap).max(least);
+        for half in [[a,m],[m,z]] { left.push((least,half)) }
+    }
     best
 }
 

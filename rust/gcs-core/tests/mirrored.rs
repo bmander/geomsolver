@@ -359,6 +359,63 @@ fn a_body_built_of_a_mirrored_solid_reads_it_reflected() {
     assert!((vc - ve).abs() <= 1e-9 * vc, "{vc} against {ve}");
 }
 
+/// Half a channel bent from sheet 2 thick and 30 deep: half its web, 20 long, a quarter turn of 3
+/// inside, and a flange 15 high.  The bend is a face family, its section carried round an arc.
+const BENT: &str = "component Section(c: point, w: Length, h: Length) {
+  cut := std.shapes.CenteredRectangle(c, w: w, h: h)
+  profile := face(cut.loop)
+}
+component Station(g: arc, up: axis, s: Scalar) {
+  st := std.stations.OnArc(g, up: up, s: s)
+  sec := Section(st.n.origin, w: 2mm, h: 30mm) in st.n
+}
+component Half() {
+  in std.top {
+    c := point
+    c offset(dx: 20mm, dy: 3mm) std.top.origin
+    entry := point hint((20, -1))
+    exit := point hint((24, 3))
+    construction inlet := line(c, entry)
+    construction outlet := line(c, exit)
+    vertical inlet
+    horizontal outlet
+    construction guide := arc(center: c, start: entry, end: exit)
+    radius(4mm) guide
+    m := point
+    m offset(dx: 10mm, dy: -1mm) std.top.origin
+    web := std.shapes.CenteredRectangle(m, w: 20mm, h: 2mm)
+    n := point
+    n offset(dx: 24mm, dy: 10.5mm) std.top.origin
+    flange := std.shapes.CenteredRectangle(n, w: 2mm, h: 15mm)
+  }
+  param s: Scalar over (0, 1)
+  bow := solid({ p | some s: p in Station(guide, std.z, s: s).sec.profile at s })
+  up := solid(std.solids.Prism(face(flange.loop), from: -15mm, to: 15mm))
+  body := solid(std.solids.Prism(face(web.loop), from: -15mm, to: 15mm))
+  bow union body
+  up union body
+}
+";
+
+/// A body holding a face family is mirrored as any other: the bent half reflected keeps its volume,
+/// and with the half it is the whole channel, `2 (20·2 + ½π·4·2 + 15·2)·30`.
+#[test]
+fn a_bent_half_and_its_image_are_the_whole_bend() {
+    let src = doc(&format!("use std.place (vertical)\nuse std.shapes\nuse std.stations\n{BENT}"),
+                  "right := Half()\nleft := Half() mirrored(side)\nwhole := solid(right.body)\nleft.body union whole\n");
+    let (e, sk) = solved(&src);
+    let half = (20.0 * 2.0 + std::f64::consts::FRAC_PI_2 * 4.0 * 2.0 + 15.0 * 2.0) * 30.0;
+    for (name, want) in [("right.body", half), ("left.body", half), ("whole", 2.0 * half)] {
+        let x = sk.exact_solid(solid(&e, name)).unwrap();
+        x.brep.check(1e-7).unwrap();
+        let v = props::volume(&x.brep);
+        assert!((v - want).abs() <= 1e-8 * want, "{name}: {v} against {want}");
+    }
+    let x = sk.exact_solid(solid(&e, "whole")).unwrap();
+    let (lo, hi) = x.brep.bounds();
+    assert!((lo[0] + hi[0]).abs() * x.mm < 1e-6, "{lo:?} … {hi:?}");
+}
+
 /// A body of nothing but calls is mirrored as any other (#1056): it emits no statement of its
 /// own, and was once left unbound, its `mirrored` dropped without a word, so a solid made in an
 /// instance it calls was published where its preimage stands.

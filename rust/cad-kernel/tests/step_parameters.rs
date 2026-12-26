@@ -43,7 +43,11 @@ fn pcurves_off(text: &str) -> (f64, usize) {
         if kind != "SURFACE_CURVE" && kind != "SEAM_CURVE" { continue }
         let spatial = g.curve(e.id, sc[1].reference()).unwrap();
         let (c, rate) = (&spatial.curve, spatial.rate);
-        let t0 = c.inverse(a);
+        // (a start a reader takes to be the curve's own is at 0, `an_arc_from_its_circles_start…`)
+        let t0 = match c {
+            Curve::Circle(..) | Curve::Ellipse(..) if distance(a, c.point(0.)) <= 1e-7 => 0.,
+            _ => c.inverse(a),
+        };
         let t1 = if closed {
             match c { Curve::BSpline(b) => { let d = b.domain(); t0 + d[1] - d[0] } _ => t0 + TAU }
         } else {
@@ -144,4 +148,56 @@ fn a_lemon_is_written_as_a_degenerate_torus() {
     let total = |b: &Brep| b.faces().iter().map(|f| area(b, f)).sum::<f64>();
     assert!((volume(r) - volume(&b)).abs() <= 1e-12 * volume(&b), "{} read, {} built", volume(r), volume(&b));
     assert!((total(r) - total(&b)).abs() <= 1e-12 * total(&b), "{} read, {} built", total(r), total(&b));
+}
+
+/// **An arc's pcurves start where a reader starts the arc** (#993): a file states no parameter of
+/// an edge's ends, and a reader puts a vertex a hair short of the whole turn at the circle's own
+/// start, 0. An octant of a ball, its two arcs up to the pole told in the ball's parameters, each
+/// arc's circle turned in the file until the arc starts so much before its start, read and written
+/// again: the pcurves lie on their edges
+/// over the span a reader reads. Written over the turn the parameter alone fell in, they were a
+/// whole turn on (6e-14 before, a benchmark's ball faces read invalid by OCCT).
+#[test]
+fn an_arc_from_its_circles_start_has_its_pcurves_there() {
+    let ball = sphere([0.; 3], [0., 0., 1.], 5.).unwrap();
+    let base = [[0., 0., 0.], [9., 0., 0.], [9., 9., 0.], [0., 9., 0.]];
+    let sides = (0..4).map(|k| ProfileEdge::Line { a: base[k], b: base[(k + 1) % 4] }).collect();
+    let corner = prism(&Profile { origin: [0.; 3], normal: [0., 0., 1.], names: vec![], loops: vec![sides] }, 0., 9.).unwrap();
+    let text = write(&boolean(&ball, &corner, Op::Common, 1e-9).unwrap(), "corner", 1e-7, Fit::Exact).unwrap();
+    for before in [0., 6e-14, 1e-9, 1e-8, 1e-6, -1e-14, -1e-9] {
+        let turned = arcs_turned(&text, before);
+        let given = read(&turned).unwrap();
+        let again = write(&given[0].brep, "corner", 1e-7, Fit::Exact).unwrap();
+        let (off, pcurves) = pcurves_off(&again);
+        assert!(pcurves >= 2, "{before}: {pcurves} pcurves");
+        assert!(off <= FIT + 2. * EXACT, "{before} before its start: {off:e} off");
+        // (and the file's own check reads the arc from there too)
+        verify(&again, &Solid::of(&given[0].brep)).unwrap_or_else(|e| panic!("{before} before its start: {e}"));
+    }
+}
+
+/// The file with each circle's reference direction turned until the edge along it starts `before`
+/// (in radians) short of the circle's own start.
+fn arcs_turned(text: &str, before: f64) -> String {
+    let file = parse(text).unwrap();
+    let found = represented(&file).unwrap();
+    let g = Geometry { file: &file, context: found[0].context };
+    let mut out = text.to_string();
+    for e in &file.entities {
+        let Some(("EDGE_CURVE", v)) = e.simple() else { continue };
+        let on = v[3].reference().unwrap();
+        let circle = match file.get(on).simple() { Some(("SURFACE_CURVE", s)) => s[1].reference().unwrap(), _ => on };
+        let Some(("CIRCLE", c)) = file.get(circle).simple() else { continue };
+        let Some(("VERTEX_POINT", p)) = file.get(v[1].reference().unwrap()).simple() else { panic!() };
+        let start = g.point(e.id, p[1].reference()).unwrap();
+        let Curve::Circle(f, r) = g.curve(e.id, Some(circle)).unwrap().curve else { panic!() };
+        let t = Curve::Circle(f, r).inverse(start) + before;
+        let x: [f64; 3] = std::array::from_fn(|k| t.cos() * f.x[k] + t.sin() * f.y[k]);
+        let Some(("AXIS2_PLACEMENT_3D", a)) = file.get(c[1].reference().unwrap()).simple() else { panic!() };
+        let way = a[3].reference().unwrap();
+        let at = out.find(&format!("#{way}=")).or_else(|| out.find(&format!("#{way} ="))).unwrap();
+        let end = at + out[at..].find('\n').unwrap();
+        out.replace_range(at..end, &format!("#{way} = DIRECTION('',({:?},{:?},{:?}));", x[0], x[1], x[2]));
+    }
+    out
 }

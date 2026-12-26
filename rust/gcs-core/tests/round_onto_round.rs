@@ -595,3 +595,36 @@ fn the_field_reads_the_nearest_centre_between_two_rounds() {
         assert!(read > 50, "{read} points read");
     }
 }
+
+/// **A crease and the rest of its meeting, both near** (#699): the boss's side `y = −15 + (x − 5)
+/// tan 20°` meets the fill, the cylinder of radius 2 about `(12, 12)`, in an ellipse; the crease is
+/// the quarter of it below `z = 12` and left of `x = 12`.  A point a hair above `z = 12`, by the
+/// cylinder's axis, has a nearest point on the crease, 1.9620 off, and a nearer one on the ellipse
+/// past the crease's end, 1.9503 off: it is not of the crease's fill (`distance(p, crease) <=
+/// distance(p, meeting)`), and the field reads it outside; as far below `z = 12` the crease is the
+/// nearer, and it reads it inside.
+#[test]
+fn a_point_nearer_the_meeting_past_the_creases_end_is_not_the_creases() {
+    let t = 20f64.to_radians().tan();
+    let src = framed(&quad_boss([[5.0, -25.0], [20.0, -25.0 + 15.0 * t], [20.0, -15.0 + 15.0 * t], [5.0, -15.0]]), 2.0,
+        "round(r: 2mm)");
+    let e = solved(&src);
+    // the boss's third side with the fill's face, `filled[2][0]` of the last round (its solid's name
+    // is `….2.….0.filled`)
+    let fill = e.sketch.solids.iter().rposition(|s| {
+        let at: Vec<&str> = s.name.rsplit('.').collect();
+        at.len() > 3 && [at[0], at[1], at[3]] == ["filled", "0", "2"]
+    }).unwrap();
+    let field = gcs_core::solid::MaterialField::read(&e.sketch, fill, 1e-10).unwrap();
+    let at = |a: f64| { let x = 12.0 + 2.0 * a.cos(); [x, -15.0 + (x - 5.0) * t, 12.0 + 2.0 * a.sin()] };
+    let least = |p: [f64; 3], from: f64, to: f64| {
+        (0..=20000).map(|i| dist(p, at(from + (to - from) * i as f64 / 20000.0))).fold(f64::INFINITY, f64::min)
+    };
+    let p = [11.771365070879133, -12.317406679877946, 12.007775866199498];
+    let (crease, past) = (least(p, PI, 1.5 * PI), least(p, 0.5 * PI, PI));
+    assert!((crease - 1.96203).abs() < 1e-5 && (past - 1.95035).abs() < 1e-5, "{crease}, {past}");
+    assert!(field.side(p) > 0.0, "{}", field.side(p));
+    let q = [p[0], p[1], 24.0 - p[2]];
+    assert!(least(q, PI, 1.5 * PI) < least(q, 0.5 * PI, PI));
+    assert!(field.side(q) < 0.0, "{}", field.side(q));
+}

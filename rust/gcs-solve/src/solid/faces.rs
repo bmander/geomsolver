@@ -264,6 +264,9 @@ impl ListedFaces {
     pub fn off(&self, face: &str, p: [f64; 3]) -> Option<Result<f64, String>> {
         let (_, own) = self.faces.iter().find(|(name, _)| name == face)?;
         let Some(own) = own else { return Some(Err(lays::ROUNDS_OWN.to_string())) };
+        if !super::EVALUATES {
+            return Some(Err(super::UNEVALUATED.to_string()));
+        }
         Some(Ok(own.iter().map(|&k| self.read.patch_distance(k, p)).fold(f64::INFINITY, f64::min)))
     }
 

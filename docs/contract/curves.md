@@ -338,7 +338,11 @@ formal's degrees; over one formal still refused).  The variable table at a node 
 values] ++ q ++ w ++ q_d ++ q_u` (`traced.rs`'s header sixteen wide: the second interval, the
 two `per`s, the pieces; the `q_u` slots lowered at `curves::SAMPLED_BASE`, placed past `q_d` by
 `place_rates`).  **The split** (`Body::plan`, D0's finding 3): the coordinates whose rate along
-the marched formal a rate row reads are **moved** (`I`), the state, integrated; the rest are
+the marched formal a rate row reads are **moved** (`I`), the state, integrated — and with them
+those the rows hold by more than would place them (`lines::moved`, the over-determined block of the
+rows over the rest, #1637): such rows place what they read *and* tie the moved points through it, a
+contact held to a surface by a normal drawn at it, so they are differentiated along the march as
+rows over the moved points alone are; the rest are
 **placed** (`A`), solved at each node at each evaluation by Newton from the branch (the rows that
 read an `A` coordinate, square in `A`, judged by their residual), given `I` and its rates along
 the sampled formal — so a row reading `q_u` must read an `A` coordinate or be a rate row (one
@@ -370,7 +374,10 @@ along the sampled formal at one marched place is one step.  **A reading** (`Body
 rate's derivative along the flow), `x_du`, `x_uu` — and its derivatives in the place and every
 `θ` column (`x_θ` from `Φ`, `x_dθ` the variational rate, `x_uθ` the quintic's of `Φ`); a
 curvature's Jacobian (a third order) is not read, so `relations::traced_contact` refuses a
-curvature contact on a marched surface.  `traced::nearest` remembers its last answer (each place
+curvature contact on a marched surface.  **A march is read for its sensitivities only where its
+columns move** (`traced::seen`, `Dual::moves`: a derivative that is not nought): a meshing traced
+after the solve reads the surface over its place alone, whose derivatives are the frame's next
+order.  `traced::nearest` remembers its last answer (each place
 slot of a contact seeds alike).  **A march is held to the march on twice the pieces**
 (`lines::check`, `traced::lines_check`: D0's decision 4 — the discretisation's spurious modes
 grow faster than the surface, and there is no solve between nodes to check against).
@@ -410,7 +417,9 @@ the pieces and on twice them; and
 `helical_contact.sv` (D5), a contact line marched by its sliding on a member's flank, stated as the
 rate of the contact carried back by the member's turn (`rate(X over phi) perpendicular NL`, no
 observer on a rate), its line and its flank to the closed forms at 1e-11 on 2 and on 16 pieces, and
-`spherical_contact.sv`, the same with the shafts meeting, its flank the spherical involute. An
+`spherical_contact.sv`, the same with the shafts meeting, its flank the spherical involute; and
+`skew_contact.sv` and `spiral_bevel/formate_contact.sv` (#1637, `tests/skew_contact.rs`), the same
+with the shafts skew, its surface of action stated by what a turn keeps of the gear's flank. An
 integrated curve bounds a face as any curve does: a plate with the clothoid for an edge is built,
 written to STEP and read back at the spiral's own area, its material field the distance to the wall
 (`a_plate_with_a_transition_for_an_edge_is_built_and_exported`).  A

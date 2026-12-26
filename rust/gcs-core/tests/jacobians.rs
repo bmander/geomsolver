@@ -522,6 +522,43 @@ fn every_constraint_jacobian_agrees_with_finite_differences() {
     }
 }
 
+/// **A second derivative reads the same in either order** (§9.13, #74): what a `least` takes the
+/// curvature of its rows from is differences of these Jacobians, so each kernel's are symmetric to
+/// the agreement `least` asks — and one that is not is refused there by name.
+#[test]
+fn every_kernels_second_order_reads_the_same_either_way() {
+    let mut worst: Vec<(f64, &str)> = Vec::new();
+    for seed in 0..5 {
+        let sk = all_constraints(seed);
+        let mut rng = gcs_core::rng::Rng::new(seed + 740);
+        let h = 1e-6 * sk.extent().max(1.0);
+        for c in &sk.constraints {
+            let v = c.local_values(&sk);
+            let (m, n) = (c.n_residuals(), v.len());
+            let l: Vec<f64> = (0..m).map(|_| rng.uniform(-1.0, 1.0)).collect();
+            let pull = |w: &[f64]| -> Vec<f64> {
+                let j = c.jacobian(&sk, w);
+                (0..n).map(|k| (0..m).map(|r| l[r] * j[r * n + k]).sum()).collect()
+            };
+            let mut second = gcs_core::linalg::Mat::zeros(n, n);
+            for k in 0..n {
+                let (mut a, mut b) = (v.clone(), v.clone());
+                a[k] += h;
+                b[k] -= h;
+                let (a, b) = (pull(&a), pull(&b));
+                (0..n).for_each(|i| second.set(i, k, (a[i] - b[i]) / (2.0 * h)));
+            }
+            let most = gcs_core::linalg::absmax(&second.data);
+            let apart = (0..n).flat_map(|i| (0..i).map(move |k| (i, k)))
+                .map(|(i, k)| (second.at(i, k) - second.at(k, i)).abs()).fold(0.0, f64::max);
+            if apart > 1e-4 * most.max(1e-7) {
+                worst.push((apart / most, c.type_name()));
+            }
+        }
+    }
+    assert!(worst.is_empty(), "{worst:?}");
+}
+
 #[test]
 fn every_constraint_type_has_a_kernel_and_all_are_covered() {
     let sk = all_constraints(0);

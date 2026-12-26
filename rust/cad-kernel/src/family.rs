@@ -1448,7 +1448,20 @@ impl Sheet {
         }).collect();
         Sheet {nodes,..self.clone()}.boxed()
     }
+    /// **The wall reflected by the improper motion `m`**: its points and directions the reflection's
+    /// at the same `(u, s)`, since a line, a round and a spline are linear in them. Refused where the
+    /// run poses a curve or a surface of a tool, whose third axis is the first two's cross product
+    /// and so is turned by a reflection.
+    pub(crate) fn reflected(&self,m: &Rigid) -> Result<Sheet,KernelError> {
+        match self.run {
+            Run::Line | Run::Round | Run::Spline {..} => Ok(self.moved(m)),
+            Run::Carried(_) | Run::Contact(_) => Err(KernelError::failed(NOT_REFLECTED)),
+        }
+    }
 }
+
+/// What a wall that poses a tool's curve or surface, its rails and its rims answer reflected.
+const NOT_REFLECTED: &str = "a swept tool's wall is not reflected yet";
 
 /// **A rail of a wall**: the wall `S(u, s)` read along its interval at the fraction `u` of its
 /// edge — a curve the face family makes, held as a definition (`geom::CurveDefinition`, #1083).
@@ -1505,8 +1518,8 @@ impl CurveDefinition for Rail {
     }
     fn inverse(&self,p: V) -> f64 { self.sheet.rail_inverse(self.u,p) }
     fn moved(&self,m: &Rigid) -> Curve { Rail::curve(Arc::new(self.sheet.moved(m)),self.u) }
-    fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {
-        Err(KernelError::failed(crate::blend::EDGE_NOT_REFLECTED))
+    fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
+        Ok(Rail::curve(Arc::new(self.sheet.reflected(m)?),self.u))
     }
 }
 
@@ -1530,8 +1543,8 @@ impl CurveDefinition for Rim {
     }
     fn inverse(&self,p: V) -> f64 { self.sheet.rim_inverse(self.s,p) }
     fn moved(&self,m: &Rigid) -> Curve { Rim::curve(Arc::new(self.sheet.moved(m)),self.s) }
-    fn reflected(&self,_m: &Rigid) -> Result<Curve,KernelError> {
-        Err(KernelError::failed(crate::blend::EDGE_NOT_REFLECTED))
+    fn reflected(&self,m: &Rigid) -> Result<Curve,KernelError> {
+        Ok(Rim::curve(Arc::new(self.sheet.reflected(m)?),self.s))
     }
 }
 
@@ -1660,7 +1673,8 @@ impl SurfaceDefinition for Sheet {
         run.as_ref().map(|n| crate::geom::run_on_side(n,p))
     }
     fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Sheet::moved(self,m)) }
-    fn reflected(&self,_f: &Frame,_m: &Rigid) -> Result<(Surface,bool),KernelError> {
-        Err(KernelError::failed(crate::blend::NOT_REFLECTED))
+    fn reflected(&self,f: &Frame,m: &Rigid) -> Result<(Surface,bool),KernelError> {
+        let wall = Sheet::reflected(self,m)?;
+        Ok((Surface::Defined(f.moved(m).rehanded(false).0,DefinedSurface::new(wall)),false))
     }
 }
