@@ -1710,6 +1710,7 @@ mod overlap;
 #[path = "still.rs"]
 mod still;
 pub(in crate::swept::degree) use still::Still;
+mod touching;
 #[path = "turned.rs"]
 mod turned;
 

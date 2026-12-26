@@ -20,7 +20,8 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   each such point is a corner of the solid. A turn, slide or screw at any
   pace, out and back too, is swept as the even one over what it covers. A
   motion about a fixed point is followed to where an edge meets the axis of
-  an instant. Each was refused with its trims open.
+  an instant, and through a point where a sheet touches itself, from which
+  its crossing goes four ways. Each was refused with its trims open.
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet

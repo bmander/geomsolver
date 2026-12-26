@@ -6385,3 +6385,16 @@ together where it does not move at all: on the axis of that instant. `pinch` sol
 for both, that the edge's tangent and its velocity have no cross product. It is held to the speeds the
 velocity is a sum of, as the velocity itself is nought there, and the two visits are told apart by
 their times and not by their places on the edge, which are equal.
+
+### Where a sheet touches itself about a fixed point, its crossing has four arms
+
+**Gate:** in the kernel's suite `swept_shell::a_sheet_that_touches_itself_is_crossed_along_four_arms`.
+
+A tool that turns about a fixed point keeps every point of it on a sphere. Where an edge or a face is
+nearest to the fixed point, or farthest, its sheet is tangent to that sphere, so where the way of that
+point crosses itself two visits of the sheet touch. Each is bent across its own way alone. They cross
+along two curves through the point, and a trace along any of the four arms stops there, as the
+crossing has no one direction. `degree/touching.rs` solves for the point from the end of a trace: the
+height of the one visit over the other has no slope there, and is a saddle. The tracing starts again
+on each arm that no known station is on, and the four ends are joined at the point in their order
+round the normal.

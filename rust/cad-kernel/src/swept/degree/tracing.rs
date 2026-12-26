@@ -638,6 +638,36 @@ fn same_visit(a: &Seam, b: &Seam) -> bool {
         })
 }
 
+/// Walk on from the last station, forward or back, until the arc ends or
+/// comes to a known one. The number of errors on the way.
+fn go(env: &Envelope, near: &[Seam], points: &mut Vec<Seam>, sign: f64, cfg: Sampling) -> usize {
+    let seed = points[points.len() - 1];
+    let mut s = seed;
+    let mut ds = cfg.walk[0];
+    for _ in 0..1200 {
+        match env.advance(s, sign * ds) {
+            Ok(Some(q)) => {
+                if norm(sub(q.point, seed.point)) < ds * 0.5
+                    || near
+                        .iter()
+                        .any(|old| norm(sub(old.point, q.point)) < ds * 0.5 && same_visit(old, &q))
+                {
+                    break;
+                }
+                s = q;
+                points.push(q);
+                ds = (ds * 1.4).min(cfg.walk[1]);
+            }
+            Ok(None) | Err(_) if ds > cfg.walk[2] => {
+                ds *= 0.5;
+            }
+            Err(_) => return 1,
+            _ => break,
+        }
+    }
+    0
+}
+
 fn follow(
     env: &Envelope,
     seeds: &[[Hit; 2]],
@@ -691,32 +721,7 @@ fn follow(
         }
         let mut points = vec![seed];
         for sign in [-1., 1.] {
-            let mut s = seed;
-            let mut ds = cfg.walk[0];
-            for _ in 0..1200 {
-                match env.advance(s, sign * ds) {
-                    Ok(Some(q)) => {
-                        if norm(sub(q.point, seed.point)) < ds * 0.5
-                            || near.iter().any(|old| {
-                                norm(sub(old.point, q.point)) < ds * 0.5 && same_visit(old, &q)
-                            })
-                        {
-                            break;
-                        }
-                        s = q;
-                        points.push(q);
-                        ds = (ds * 1.4).min(cfg.walk[1]);
-                    }
-                    Ok(None) | Err(_) if ds > cfg.walk[2] => {
-                        ds *= 0.5;
-                    }
-                    Err(_) => {
-                        failed += 1;
-                        break;
-                    }
-                    _ => break,
-                }
-            }
+            failed += go(env, &near, &mut points, sign, cfg);
             if sign < 0. {
                 points.reverse()
             }
@@ -758,7 +763,27 @@ fn trace(
             (i, follow(env, seeds, near, cfg))
         });
         batch.sort_by_key(|&(i, _)| i);
-        let batch = batch.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
+        let mut batch = batch.into_iter().map(|(_, b)| b).collect::<Vec<_>>();
+        // Beyond a point where a sheet touches itself its crossing goes on by
+        // arms that a start beside the first is taken for.
+        for ((key, _), (paths, failed)) in items.iter().zip(&mut batch) {
+            if key[0] != key[1] {
+                continue;
+            }
+            let tips = paths.iter().filter(|p| p.len() > 1).flat_map(|p| [p[0], p[p.len() - 1]]).collect::<Vec<_>>();
+            let mut near = known.get(key).cloned().unwrap_or_default();
+            near.extend(paths.iter().flatten());
+            for (arm, sign) in env.arms_beyond(&tips, &near) {
+                let mut points = vec![arm];
+                *failed += go(env, &near, &mut points, sign, cfg);
+                if sign < 0. {
+                    points.reverse()
+                }
+                points.iter_mut().flat_map(|s| &mut s.sides).for_each(on_turn);
+                near.extend_from_slice(&points);
+                paths.push(points);
+            }
+        }
         let mut endpoints = Vec::new();
         for ((key, _), (paths, _)) in items.iter().zip(&batch) {
             for path in paths {

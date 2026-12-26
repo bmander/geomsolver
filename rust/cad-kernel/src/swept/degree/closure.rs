@@ -125,6 +125,7 @@ impl Envelope<'_> {
     ) -> Result<Network, KernelError> {
         net.check_tracing(paths)?;
         timed("close_still", || self.close_still(paths, &mut net, 17. * reach));
+        timed("close_touching", || self.close_touching(paths, &mut net, 17. * reach));
         for r in [reach, 3. * reach, 17. * reach] {
             net = timed("bridge_short_trims", || self.bridge_short_trims(paths, net, r))?;
         }

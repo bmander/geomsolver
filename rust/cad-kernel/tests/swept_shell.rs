@@ -532,3 +532,10 @@ fn a_sheet_is_parted_at_the_tip_of_a_cone_at_the_instant_asked_for() {
 fn a_crossing_starts_where_an_edge_meets_the_axis_of_an_instant() {
     holds(20051);
 }
+
+/// Two visits of the rim's nearest point to the fixed point touch there, and
+/// the rim's sheet crosses itself along four arms from it. Two were not found.
+#[test]
+fn a_sheet_that_touches_itself_is_crossed_along_four_arms() {
+    holds(20052);
+}

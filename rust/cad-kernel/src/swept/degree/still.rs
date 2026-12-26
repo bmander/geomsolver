@@ -103,29 +103,42 @@ impl Envelope<'_> {
         out
     }
 
-    /// The way from the loose end `u` to where nothing moves, by halves.
-    fn run_to(&self, paths: &[Vec<Seam>], u: EndUse, to: &Still) -> Option<Vec<Seam>> {
+    /// The way from the loose end `u` to the point `to`, by halves. `end` has
+    /// the sides of a station there.
+    pub(super) fn run_to(
+        &self,
+        paths: &[Vec<Seam>],
+        u: EndUse,
+        to: V,
+        end: impl Fn(&Seam) -> [Hit; 2],
+    ) -> Option<Vec<Seam>> {
         const HALVES: usize = 6;
         let mut s = end_seam(paths, EndUse { side: 0, ..u });
-        let whole = norm(sub(to.point, s.point));
-        let way = scale(sub(to.point, s.point), 1. / whole.max(f64::MIN_POSITIVE));
+        let whole = norm(sub(to, s.point));
+        let way = scale(sub(to, s.point), 1. / whole.max(f64::MIN_POSITIVE));
         if whole > self.tol && dot(way, outward(s, u)) < 0.9 {
             return None;
         }
         let mut out = vec![];
         for _ in 0..HALVES {
-            let left = norm(sub(to.point, s.point));
+            let left = norm(sub(to, s.point));
             if left < 1e-4 {
                 break;
             }
-            let mid = scale(add(s.point, to.point), 0.5);
+            let mid = scale(add(s.point, to), 0.5);
             let next = if s.kind == Cap {
                 let k = usize::from(matches!(s.sides[0].generator, Face(_)));
                 let q = self.cap_station(s.sides[k], mid).ok()??;
                 Seam { sides: if k == 0 { q.sides } else { [q.sides[1], q.sides[0]] }, ..q }
             } else {
                 let axis = scale(s.tangent, dot(cross(s.sides[0].normal, s.sides[1].normal), s.tangent).signum());
-                self.untrimmed_crossing(s.sides, mid, axis)?
+                match self.untrimmed_crossing(s.sides, mid, axis) {
+                    Some(q) => q,
+                    // Two sheets that touch at the end are too nearly one
+                    // to be told apart so near it, and a chord is as good.
+                    None if left < 1e-4 * self.size => break,
+                    None => return None,
+                }
             };
             if norm(sub(next.point, mid)) > 0.2 * left {
                 return None;
@@ -134,8 +147,7 @@ impl Envelope<'_> {
             s = Seam { tangent: scale(next.tangent, ahead), ..next };
             out.push(s);
         }
-        let sides = s.sides.map(|h| Hit { args: [to.uv[0], to.uv[1], h.args[2]], point: to.point, ..h });
-        out.push(Seam { sides, point: to.point, ..s });
+        out.push(Seam { sides: end(&s), point: to, ..s });
         Some(out)
     }
 
@@ -168,7 +180,8 @@ impl Envelope<'_> {
             ];
             let [Some(a), Some(b), Some(c)] = fan else { continue };
             let fan = vec![a, b, c];
-            let Some(tails) = fan.iter().map(|&u| Some((u, self.run_to(paths, u, at)?))).collect::<Option<Vec<_>>>() else {
+            let end = |s: &Seam| s.sides.map(|h| Hit { args: [at.uv[0], at.uv[1], h.args[2]], point: at.point, ..h });
+            let Some(tails) = fan.iter().map(|&u| Some((u, self.run_to(paths, u, at.point, end)?))).collect::<Option<Vec<_>>>() else {
                 continue;
             };
             let sectors = tails.iter().map(|(u, part)| {
