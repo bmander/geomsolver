@@ -5,7 +5,8 @@
 //! requirement of the drawing at every instant of a declared parameter, and **the drawing's free
 //! numbers move to meet it**.  A number declared and not given (`param h: Length`) is one number
 //! whatever the parameter comes to, as it is to a followed trace (#398 A), and so is a place nothing
-//! ties to what the parameter moves (`constants`); everything else follows the parameter, and the drawing is followed with the free numbers held (`follow::follow`).
+//! ties to what the parameter moves (`constants`); everything else follows the parameter, and the
+//! drawing is followed with those held (`follow::follow`).
 //!
 //! Here a limit is **read**: the drawing followed, and every place it has least room at along the
 //! parameter found (`read`); and at each its slope in the numbers (`slope`), by the envelope
