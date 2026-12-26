@@ -208,3 +208,17 @@ fn a_bored_wall_is_read_only_where_it_is_left() {
     }
     assert!(bored > 25,"{bored} at the bore");
 }
+
+#[test]
+fn a_point_is_read_the_same_whatever_was_read_before() {
+    let bar = Bar {h:10.,l:40.,turn:3.5*std::f64::consts::PI};
+    let ps: Vec<V> = points(1500,24.,[-12.,52.]).collect();
+    let fresh = || Distances::new(bar.solid(28),1e-8,1e-8).unwrap();
+    let (there,back) = (fresh(),fresh());
+    let one: Vec<_> = ps.iter().map(|&p| there.nearest(p).unwrap()).collect();
+    let mut two: Vec<_> = ps.iter().rev().map(|&p| back.nearest(p).unwrap()).collect();
+    two.reverse();
+    for ((p,a),b) in ps.iter().zip(&one).zip(&two) {
+        assert_eq!((a.signed.to_bits(),a.at.map(f64::to_bits)),(b.signed.to_bits(),b.at.map(f64::to_bits)),"{p:?}: {a:?} and {b:?}");
+    }
+}

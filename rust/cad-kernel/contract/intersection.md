@@ -2254,7 +2254,8 @@ against one another from no seed, their shared stretch left an edge with one use
 
 **Gate:** `distances::a_twisted_bars_distance_is_its_nearest_points`,
 `distances::a_leaning_round_towers_distance_is_its_nearest_circles`,
-`distances::a_bored_wall_is_read_only_where_it_is_left`.
+`distances::a_bored_wall_is_read_only_where_it_is_left`,
+`distances::a_point_is_read_the_same_whatever_was_read_before`.
 
 **How far a point stands from a solid is proved to within a slack, whatever its walls** (#243;
 `query::Distances`): a wall whose nearest point is no closed form (a blend, a family's wall) has
@@ -2267,8 +2268,10 @@ tile's nearest point on its rim is the tile's beside it or the edge's, and the w
 would say the wrong side of a corner. A foot past the face's edges is not read, the way to it from
 any point the face has there crossing an edge nearer. Edges are sought the same way,
 lines and circles in closed form, so no point of the boundary is nearer than the one given by more
-than the slack. What is read does not depend on what was read before: the tiles kept are the same whichever
-point asks for them. The slack is the one asked, or, where an edge stands farther off its faces by the
+than the slack. Points near each other start from what may hold the nearest point of any point of their
+cell of space (`Cell`), by the same bounds: what stands farther from the cell's middle than the
+boundary does, and the cell is across, is no nearer to any point in it. What is read does not depend on
+what was read before: the tiles kept, and a cell's, are the same whichever point asks for them. The slack is the one asked, or, where an edge stands farther off its faces by the
 B-rep's own measure, that (`slack()`). A surface or a curve not enclosed with a proof, a face without
 end, and an edge farther off its face than its tolerance says are refused by name when it is made; a
 point whose side of the solid no ray settles is read as nothing.

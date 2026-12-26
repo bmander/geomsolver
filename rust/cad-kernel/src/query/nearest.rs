@@ -23,6 +23,9 @@
 //! Each tile is read a hair past its sides, so that a crease a side lies along is read from both
 //! sides of it. An edge's nearest point is sought the same way along its curve.
 //!
+//! Points near each other start from the same few tiles: those that may hold the nearest point of any
+//! point of the cell of space they stand in (`Cell`), found once, by the same bounds.
+//!
 //! What is returned is always the distance of a point of the boundary: a foot walked to from a tile's
 //! middle, or a point of an edge. The tiles prove that none is nearer by more than the slack.
 use super::{Feature,Located,Nearest,Outline,Place};
@@ -32,15 +35,22 @@ use crate::topo::{unwrap,Brep,EdgeCurve,Margin};
 use crate::util::interval::Iv;
 use crate::util::space::{add,distance,dot,norm,scale,sub};
 use crate::KernelError;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap,HashMap};
+use std::sync::{Arc,Mutex};
 
 /// How far past its sides a tile is read, as a part of its width.
 const PAST: f64 = 1e-6;
 /// How many tiles are kept, over all the solid's faces and edges: a tile is what it is whatever point
 /// is read, and the next point read near reads it again. A tile halved more than `COMMON` times is
 /// kept only in the first half of them: a point that wants many small ones leaves room for the rest.
-const KEPT: usize = 1 << 16;
+const KEPT: usize = 1 << 18;
 const COMMON: usize = 13;
+/// How many cells of space the solid's box is across, and how many are kept before they are begun again.
+const CELLS_ACROSS: f64 = 64.;
+const CELLS: usize = 1 << 16;
+/// A cell's tiles are halved to its own size, no more than so many times, while they are no more than this.
+const CUT: usize = 24;
+const FEW: usize = 48;
 /// How many times it is halved before its surface or curve is trusted to enclose it.
 const ASKED: usize = 5;
 /// How many times it is halved before a foot is walked to from a tile left, and how many more before
@@ -210,18 +220,18 @@ type Domain<const P: usize> = [Option<[f64;2]>;P];
 /// A tile and its halves, read the first time they are asked for and kept (`KEPT`): they are the
 /// same whatever is read first.
 #[derive(Clone,Debug)]
-struct Node<const P: usize> { tile: Tile<P>,two: std::sync::OnceLock<Box<[Node<P>;2]>> }
+struct Node<const P: usize> { tile: Tile<P>,two: std::sync::OnceLock<[Arc<Node<P>>;2]> }
 
 impl<const P: usize> Node<P> {
-    fn new(tile: Tile<P>) -> Node<P> { Node {tile,two:std::sync::OnceLock::new()} }
-    fn halves(&self,within: &Domain<P>,on: &dyn Asked<P>) -> &[Node<P>;2] {
-        self.two.get_or_init(|| Box::new(self.tile.halves(within,on).map(Node::new)))
+    fn new(tile: Tile<P>) -> Arc<Node<P>> { Arc::new(Node {tile,two:std::sync::OnceLock::new()}) }
+    fn halves(&self,within: &Domain<P>,on: &dyn Asked<P>) -> &[Arc<Node<P>>;2] {
+        self.two.get_or_init(|| self.tile.halves(within,on).map(Node::new))
     }
 }
 
 /// The tiles of a face or an edge kept, from the stretches of its parameters it lies over.
 #[derive(Clone,Debug)]
-struct Kept<const P: usize> { within: Domain<P>,span: [f64;P],roots: Vec<Node<P>> }
+struct Kept<const P: usize> { within: Domain<P>,span: [f64;P],roots: Vec<Arc<Node<P>>> }
 
 impl<const P: usize> Kept<P> {
     /// `None` where an enclosure does not bound a tile halved `ASKED` times, or is measured and not
@@ -254,10 +264,50 @@ enum Run { Closed,Tiled(Kept<1>) }
 #[derive(Clone,Debug)]
 pub struct Distances { at: Located<'static>,faces: Vec<Side>,edges: Vec<Run>,slack: f64,
     /// How many tiles are kept so far (`KEPT`).
-    kept: std::sync::Arc<std::sync::atomic::AtomicUsize> }
+    kept: Arc<std::sync::atomic::AtomicUsize>,
+    /// What is near each cell of space read in (`Cell`), and how wide a cell is.
+    cells: Arc<Mutex<HashMap<[i64;4],Arc<Cell>>>>,across: f64 }
+
+/// **What may hold the nearest point of a cell of space's every point**: the tiles, the faces and the
+/// edges in closed form and the ends of the others, no farther from its middle than the boundary is and
+/// the cell is across. A sweep reads thousands of points in one: each starts from these, where it
+/// would start from the whole of every face. The same whatever was read before, and so are the points
+/// read from it.
+#[derive(Clone,Debug,Default)]
+struct Cell { near: Vec<Near> }
+#[derive(Clone,Debug)]
+enum Near { Whole(usize),Line(usize),End(usize,f64),Face(usize,Arc<Node<2>>),Edge(usize,Arc<Node<1>>) }
+
+impl Near {
+    /// Its halves, where it is a tile wider than a ball of radius `r`.
+    fn split(&self,on: &Distances,r: f64) -> Option<[Near;2]> {
+        let b = &on.at.b;
+        match self {
+            Near::Face(fi,n) if norm(n.tile.at.r) > r && n.tile.depth < CUT => {
+                let Side::Tiled(kept,_) = &on.faces[*fi] else { return None };
+                Some(on.two(kept,n,&b.faces()[*fi].surface).map(|n| Near::Face(*fi,n)))
+            }
+            Near::Edge(ei,n) if norm(n.tile.at.r) > r && n.tile.depth < CUT => {
+                let (Run::Tiled(kept),EdgeCurve::Curve(c)) = (&on.edges[*ei],&b.edges()[*ei].curve) else { return None };
+                Some(on.two(kept,n,c).map(|n| Near::Edge(*ei,n)))
+            }
+            _ => None,
+        }
+    }
+    /// No point of it is nearer `p` than this.
+    fn gap(&self,on: &Distances,p: V) -> f64 {
+        match self {
+            Near::Whole(fi) => on.at.face_gap(*fi,p),
+            Near::Line(ei) => on.at.nearest(*ei as u32,p).1,
+            Near::End(ei,t) => distance(p,on.at.b.edges()[*ei].point(*t,on.at.b.vertices())),
+            Near::Face(_,n) => n.tile.gap(p),
+            Near::Edge(_,n) => n.tile.gap(p),
+        }
+    }
+}
 
 /// A tile being read: one kept, or one smaller.
-enum Held<'a,const P: usize> { Kept(&'a Node<P>),Own(Box<Tile<P>>) }
+enum Held<'a,const P: usize> { Kept(&'a Arc<Node<P>>),Own(Box<Tile<P>>) }
 impl<const P: usize> std::ops::Deref for Held<'_,P> {
     type Target = Tile<P>;
     fn deref(&self) -> &Tile<P> { match self { Held::Kept(n) => &n.tile,Held::Own(t) => t } }
@@ -359,7 +409,8 @@ impl Distances {
                         is not proved",c.kind())))?),
             });
         }
-        Ok(Distances {at,faces,edges,slack:proved,kept:Default::default()})
+        let across = { let (lo,hi) = at.whole(); distance(lo,hi)/CELLS_ACROSS };
+        Ok(Distances {at,faces,edges,slack:proved,kept:Default::default(),cells:Default::default(),across})
     }
 
     /// The boundary, located.
@@ -398,33 +449,94 @@ impl Distances {
         })
     }
 
-    /// The nearest point found, once no tile left can be nearer by more than the slack.
+    /// The nearest point found, once no tile left can be nearer by more than the slack: from what is
+    /// near `p`'s cell.
     fn unsigned(&self,p: V) -> Option<Best> {
-        let b = &self.at.b;
-        let mut best: Option<Best> = None;
-        let mut waiting: BinaryHeap<Waiting> = BinaryHeap::new();
+        let out = super::gap(self.at.whole(),p);
+        // (a cell twice as wide as far again off the solid: a far point's nearest is less its own)
+        let (mut level,mut across) = (0i64,self.across);
+        while level < 64 && out > 8.*(across-self.across) { level += 1; across *= 2.; }
+        let key = p.map(|x| (x/across).floor());
+        if !(self.across > 0.) || !key.iter().all(|k| k.abs() < 1e15) { return self.nearest_of(&self.whole(),p) }
+        let key = [key[0] as i64,key[1] as i64,key[2] as i64,level];
+        let known = self.cells.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
+        let cell = match known {
+            Some(c) => c,
+            None => {
+                let c = Arc::new(self.cell(std::array::from_fn(|k| (key[k] as f64+0.5)*across),0.5*across*3f64.sqrt())?);
+                let mut cells = self.cells.lock().unwrap_or_else(|e| e.into_inner());
+                if cells.len() >= CELLS { cells.clear() }
+                cells.insert(key,c.clone());
+                c
+            }
+        };
+        self.nearest_of(&cell.near,p)
+    }
+
+    /// Everything the boundary is read by, whole.
+    fn whole(&self) -> Vec<Near> {
+        let mut near = Vec::new();
         for (fi,side) in self.faces.iter().enumerate() {
             match side {
-                Side::Closed => waiting.push(Waiting {gap:self.at.face_gap(fi,p),tile:Of::Whole(fi)}),
-                Side::Tiled(kept,_) => for r in &kept.roots {
-                    waiting.push(Waiting {gap:r.tile.gap(p),tile:Of::Face(fi,Held::Kept(r))});
-                },
+                Side::Closed => near.push(Near::Whole(fi)),
+                Side::Tiled(kept,_) => near.extend(kept.roots.iter().map(|r| Near::Face(fi,r.clone()))),
             }
         }
         for (ei,run) in self.edges.iter().enumerate() {
             match run {
-                Run::Closed => {
-                    let (t,d) = self.at.nearest(ei as u32,p);
-                    let e = &b.edges()[ei];
-                    nearer(&mut best,(d,Feature::Edge {edge:ei,t},e.point(t,b.vertices())));
+                Run::Closed => near.push(Near::Line(ei)),
+                Run::Tiled(kept) => {
+                    near.extend(self.at.b.edges()[ei].t.map(|t| Near::End(ei,t)));
+                    near.extend(kept.roots.iter().map(|r| Near::Edge(ei,r.clone())));
                 }
-                Run::Tiled(kept) => for r in &kept.roots {
-                    waiting.push(Waiting {gap:r.tile.gap(p),tile:Of::Edge(ei,Held::Kept(r))});
-                },
             }
         }
-        // each sheet's feet found, and whether the face holds each
-        let mut feet: Vec<Vec<(Uv,bool)>> = vec![Vec::new();self.faces.len()];
+        near
+    }
+
+    /// What may hold the nearest point of a point within `r` of `c`: such a point stands no farther from
+    /// the boundary than `c` does and `r` more, and from a tile no nearer than `c` does and `r` less.
+    fn cell(&self,c: V,r: f64) -> Option<Cell> {
+        let mut near = self.whole();
+        let reach = (self.nearest_of(&near,c)?.0+2.*r)*(1.+ROUNDED)+self.slack;
+        near.retain(|n| n.gap(self,c) <= reach);
+        // (halved a round at a time down to the ball's own size, while there are few)
+        loop {
+            let mut split = false;
+            let mut next = Vec::with_capacity(2*near.len());
+            for n in &near {
+                match n.split(self,r) {
+                    Some(two) => { split = true; next.extend(two.into_iter().filter(|n| n.gap(self,c) <= reach)); }
+                    None => next.push(n.clone()),
+                }
+            }
+            near = next;
+            if !split || near.len() > FEW { return Some(Cell {near}) }
+        }
+    }
+
+    /// The nearest point of what is `near`.
+    fn nearest_of(&self,near: &[Near],p: V) -> Option<Best> {
+        let b = &self.at.b;
+        let mut best: Option<Best> = None;
+        let mut waiting: BinaryHeap<Waiting> = BinaryHeap::with_capacity(2*near.len());
+        for n in near {
+            match n {
+                Near::Whole(fi) => waiting.push(Waiting {gap:n.gap(self,p),tile:Of::Whole(*fi)}),
+                Near::Face(fi,t) => waiting.push(Waiting {gap:n.gap(self,p),tile:Of::Face(*fi,Held::Kept(t))}),
+                Near::Edge(ei,t) => waiting.push(Waiting {gap:n.gap(self,p),tile:Of::Edge(*ei,Held::Kept(t))}),
+                Near::Line(ei) => {
+                    let (t,d) = self.at.nearest(*ei as u32,p);
+                    nearer(&mut best,(d,Feature::Edge {edge:*ei,t},b.edges()[*ei].point(t,b.vertices())));
+                }
+                Near::End(ei,t) => {
+                    let q = b.edges()[*ei].point(*t,b.vertices());
+                    nearer(&mut best,(distance(p,q),Feature::Edge {edge:*ei,t:*t},q));
+                }
+            }
+        }
+        // the sheets' feet found, each with its face and whether that holds it
+        let mut feet: Vec<(usize,Uv,bool)> = Vec::new();
         while let Some(Waiting {gap,tile}) = waiting.pop() {
             if best.as_ref().is_some_and(|b| gap >= b.0-self.slack) { break }
             match tile {
@@ -459,14 +571,14 @@ impl Distances {
                         // (past the face's edges, what the face has nearest here is its edges')
                         Bottom::Foot(uv) => { read(uv,&mut best); continue }
                         Bottom::Rim => continue,
-                        Bottom::Unknown => if walks(t.depth) && !feet[fi].iter().any(|(uv,_)| t.holds(*uv)) {
+                        Bottom::Unknown => if walks(t.depth) && !feet.iter().any(|(f,uv,_)| *f == fi && t.holds(*uv)) {
                             let uv = f.surface.foot_from(p,t.mid).unwrap_or(t.mid);
                             let held = read(uv,&mut best);
-                            feet[fi].push((uv,held));
+                            feet.push((fi,uv,held));
                         }
                     }
                     // (a foot past the face's edges: the tile dropped once it is past them whole)
-                    if t.depth >= WALKED && feet[fi].iter().any(|(uv,held)| !held && t.holds(*uv)) && self.past(fi,&t,outline) { continue }
+                    if t.depth >= WALKED && feet.iter().any(|(f,uv,held)| *f == fi && !held && t.holds(*uv)) && self.past(fi,&t,outline) { continue }
                     if (0..2).all(|k| t.over[k][1]-t.over[k][0] <= LEAST*kept.span[k]) {
                         if self.held(fi,t.mid,outline) { nearer(&mut best,(distance(p,t.x),Feature::Face {face:fi,uv:t.mid},t.x)) }
                         continue
@@ -475,10 +587,6 @@ impl Distances {
                 }
                 Of::Edge(ei,t) => {
                     let (Run::Tiled(kept),EdgeCurve::Curve(c)) = (&self.edges[ei],&b.edges()[ei].curve) else { continue };
-                    if t.depth == 0 { for [end] in [[t.over[0][0]],[t.over[0][1]]] {
-                        let q = c.point(end);
-                        nearer(&mut best,(distance(p,q),Feature::Edge {edge:ei,t:end},q));
-                    } }
                     if t.runs(p,&None) { continue }
                     if walks(t.depth) {
                         let s = super::curve_foot(c,b.edges()[ei].t,p,t.mid[0],self.at.tol.length()).map_or(t.mid[0],|f| f.0);
@@ -500,6 +608,12 @@ impl Distances {
         let room = self.kept.load(Relaxed) < if depth < COMMON { KEPT } else { KEPT/2 };
         if room { self.kept.fetch_add(2,Relaxed); }
         room
+    }
+
+    /// A kept tile's halves: the ones it keeps, or where there is no room for them, made.
+    fn two<const P: usize>(&self,kept: &Kept<P>,n: &Node<P>,on: &dyn Asked<P>) -> [Arc<Node<P>>;2] {
+        if n.two.get().is_some() || self.keeps(n.tile.depth) { return n.halves(&kept.within,on).clone() }
+        n.tile.halves(&kept.within,on).map(Node::new)
     }
 
     /// `t`'s halves that may be nearer than the nearest found, each with its gap: the kept ones, or
