@@ -1288,13 +1288,15 @@ fn aligned_rows_resolve_both_the_near_miss_and_the_collar() {
 #[test]
 #[cfg_attr(not(feature = "slow"),ignore = "slow tier, original crossed reverse fit")]
 fn original_reverse_grid_remains_available() {
+    // (one of its edges stands 1.56e-5 off its faces, and `props::volume` closes a gap over 1e-5: left
+    // open the same solid reads 13.7898471313, closed nearer cadrs's 13.7898472784)
     let (tool,path,roll,tol) = crate::common::bench::crossed(-1.);
     let solid = cad_kernel::Context::new().aligning_sweep_rows(false).run(||
         cad_kernel::sweeps::ring(&tool,&path,roll,0.22/250.,tol).unwrap());
     solid.check(tol).unwrap();
     let v = cad_kernel::props::volume(&solid);
     assert_eq!(solid.faces().len(),15);
-    assert!((v-13.7898471315).abs() <= 1e-9,"the volume {v}, pinned 13.7898471315");
+    assert!((v-13.7898471992).abs() <= 1e-9,"the volume {v}, pinned 13.7898471992");
 }
 
 #[test]

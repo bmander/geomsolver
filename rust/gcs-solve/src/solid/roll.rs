@@ -94,16 +94,23 @@ fn through(sk: &Sketch, source: usize, motion: usize, bodies: &[u32]) -> Result<
     let mut toward: [Option<Hint>; 2] = [None, None];
     let mut k = 0_u64;
     while ends.iter().any(Option::is_none) {
-        let asks: Vec<(usize, u64)> = (0..2).filter(|&w| ends[w].is_none())
-            .flat_map(|w| (k..k + ahead).map(move |j| (w, j))).collect();
+        // (a step of each before the next of either, the order one thread asks them in)
+        let open: Vec<usize> = (0..2).filter(|&w| ends[w].is_none()).collect();
+        let asks: Vec<(usize, u64)> = (k..k + ahead)
+            .flat_map(|j| open.iter().map(move |&w| (w, j))).collect();
         let answers = crate::par::map(&asks, |&(w, j)| {
             let [a, b] = [j, j + 1].map(|n| WAYS[w] * n as f64 * STEP);
             march(&tool, support, &blank, &family, [a.min(b), a.max(b)], toward[w])
         });
         for (&(w, j), answer) in asks.iter().zip(answers) {
+            // (a step past the way's end was asked only because there was a core for it: what it
+            // answers, a refusal too, is nothing one thread would have heard)
+            if ends[w].is_some() {
+                continue;
+            }
             let (clear, ended) = answer?;
             toward[w] = ended.or(toward[w]);
-            if ends[w].is_none() && clear {
+            if clear {
                 ends[w] = Some(WAYS[w] * j as f64 * STEP);
             }
         }

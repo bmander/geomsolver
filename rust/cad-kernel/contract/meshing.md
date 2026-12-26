@@ -202,7 +202,9 @@ bounded apart** (`facets::Rim`, `facets/rim.rs`): drawing the stretch of the loo
 crosses the strip, so any convex set of the parameters that holds both holds it. The one read is a
 parallelogram on the chord, its two triangles held to the mesh as a facet's is. Where the edge runs is
 proved: a line or a curve in the parameters by its own enclosure, an edge inverted onto its surface by
-the curve's rate over the surface's partials, about a foot, in a box it is shown not to leave. A piece
+the curve's rate over the surface's partials, about a foot, in a box it is shown not to leave: a
+first guess, each parameter of it doubled until it holds what the two give, and one that does left as
+it is, for the other's answer is as loose as it is wide. A piece
 with no enclosure is halved, five times at most, and then the strip has no bound and names the curve
 or the surface: an edge through a pole of its surface, where it has no rate, is one.
 `Strays::most` is the greatest over facets, dropped facets and strips: how far any point of the

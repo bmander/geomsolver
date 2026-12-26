@@ -265,7 +265,15 @@ stand alone. Under one turn, screw or slide (`Family::twist`) the path is closed
 its screwed image by `build::ruled` along `Carry::Screw` (a `Blend` carried by a turn and a step),
 or to its slid image along `Carry::Line` (a cylinder; a slide is a screw of no turn), refused (left
 the constant twist's or the field's) where the centre stands within the radius of the axis or a
-helix past a turn climbs no more than the diameter a turn. Under any other motion — a relative
+helix past a turn climbs no more than the diameter a turn. A path of such pieces (#880 K1,
+`Trajectory::Pieces`: a frame along a line, an arc or a chain of them, read by `Family::swept_over`),
+each heading off as the one before it arrives, is a tube of their own walls (`Spine::Chain`,
+`build::canal_along`): the disc carried from each piece to the next as it stands, so two walls share
+its circle there, seam and all, and are sewn in it — a cylinder a line, a torus's stretch a bend,
+held to B1 by each piece's own curvature, in closed form (sampled speeds, which jump where one piece
+hands on to the next, are not read for it), and to B2 as a fitted tube is; pieces that meet at an angle are no chain of walls and are
+read as any other motion (the kernel's `tests/canal_chains.rs`,
+`chain_frames::a_ball_carried_along_a_chain_cuts_cylinders_and_a_torus`). Under any other motion — a relative
 roll, a frame along a path or one the drawing moves, a driven joint — the path is read off the
 motion (`brep::canal::along`): the disc a face family's one closed `Run::Round` wall over the roll, its
 stations the centre's point and the radius vectors of the frame square to the path, carried from
@@ -513,10 +521,25 @@ blank stands (the drawing's, its one-Lipschitz field), and the next read is that
 step a 64th of the old one (a degree of turn, or a 360th of a slide). Read at those steps alone, a
 wall thinner than one was passed, the characteristic stopped short of what only that wall reached,
 and it was left whole. What a placement's checks took to be clear a later one must be clear within
-too, to be read alike (`admission::Reads::clear`). A blank that does not say is read by steps. The
-characteristic itself is still read at its rings: a wall thinner than their spacing along the tool
-is passed by. `swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
+too, to be read alike (`admission::Reads::clear`). A blank that does not say is read by steps.
+`swept_charts::a_wall_thinner_than_a_paths_steps_is_reached`,
 `solid_sweeps_examples::a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it`.
+
+**The characteristic is proven clear between its rings (#699):** a pass reads each face at rings and
+walks three past the last that reaches the blank, so a lid thinner than the rings' spacing, clear of
+the rest, was passed by and left whole. Between two rings that both miss the blank,
+`Walker::met_between` halves the stretch of curve and the stretch of the roll until the blank's
+`clear` holds each patch off it, and puts a ring where one enters, which the walk goes on through or
+refuses (`Once`, the closed class's). Every patch is halved once before any is twice, to a 64th of
+the spacing or `MOST_READS` reads a pass. A tool that runs a hair off a wall already there can spend
+them, and is refused by name (`Once`), with the size a part of the blank could have been met unread
+at; the closed class then builds it where it can. Not proven, and said nowhere: a patch at a 64th of
+the spacing that is still not clear, a curve that bows out from its chord by more than half its
+length between two reads, and a blank that gives no `clear`. Gates, the kernel's
+`swept_charts::a_lid_thinner_than_the_rings_spacing_is_met` and
+`swept_charts::a_tool_too_close_along_the_blank_to_be_proven_clear_is_refused`, the core's
+`solid_sweeps_examples::a_lintel_thinner_than_the_rings_spacing_is_cut` and
+`solid_sweeps_examples::a_groove_cut_a_hair_off_a_wall_is_cut`.
 
 **The tool read from its B-rep (#721 F1, #828 F1a; `brep::swept::read`, `Tool::read(&Brep, scale)`):**
 the kernel reads a sweep's tool off the boundary it builds, by its faces' surfaces and the edges
@@ -1757,12 +1780,28 @@ with it. A buried point's witness on a sharp edge is its foot on the turn the ed
 another edge was read nearest, and the cut of two fans was never seeded. Two
 marks are one in a face's parameters by each parameter's own stretch, not the longer of the two
 (`one_in_parameters`). With these the strip road closes the tapered thread turned 0.3 rad, 72
-faces, 0.8 and 1 rad, 71 at a radian (and, run once, 0.5, 0.6, 1.2, 1.5 and 2 rad; 3.1 rad and the
-whole turn it refuses by name), its volume on the fitted road's as that is refined.
+faces, 0.8 and 1 rad, 71 at a radian (and, run once, 0.5, 0.6, 1.2, 1.5 and 2 rad; 3.1 rad and
+0.3 to 1.3 it refuses by name), its volume on the fitted road's as that is refined.
 (`swept_candidates::a_walls_rim_is_imaged_across_the_patches_it_crosses`,
 `swept_folds::thread::the_strip_road_closes_a_short_roll`,
 `the_strip_road_closes_where_a_cut_crosses_a_rim_beside_a_corner` and
 `the_strip_road_closes_a_radian`, slow tier)
+
+**A touch is no cut, and two curves that run as one meet once** (`strips::laid_in`,
+`arranged::one_crossing`, `along_side`, #1121). A wall is tangent, at one instant, to the path of a
+vertex its contact passes there, and lies within the tolerance of that vertex's fan some way along
+the fan's rail. Three things came of it, each a lens between two curves no face fills. A cut every
+point of which lies on one side of its own face or its partner's, no longer than `ALONG` tolerances,
+is that touch and is not laid. Two cuts tangent where they pass from a wall to the fan past its rail,
+their images 1e-10 apart, cross as often as their rounding does: along a stretch no longer than
+`TOUCHING` tolerances where the two stand within the tolerance of each other, only the vertices a
+third curve or an end of either holds are kept, or the first where none is. And a cut's piece between
+the same two vertices as a piece of the face's own side, one with it along its length in space and in
+the face's parameters, is that side's: it bounds nothing on that face, and a cell of another face it
+did bound is left open and refused. None of the three closes a face by itself: what is dropped wrongly
+leaves the shell open, which `check` and the judge refuse. With them the tapered thread turned whole
+is built, 93 faces.
+(`swept_folds::thread::the_strip_road_closes_a_whole_turn`, slow tier)
 
 **A meeting's sampled image on a face is read as the pcurve fitted through it** (`arranged::sewn`,
 `Image::Fitted`, #1121): each image given as samples on a face is fitted once (`fitted`), and the
@@ -5038,6 +5077,17 @@ centre's path coming back nowhere (`patches::admits`) — is the closed class's 
 **a path of slides and turns is taken where each piece's own reading of the tool takes it** (`legs`, as
 the build reads it, #880), asked before the pencil, which reads no pin standing square to its path
 (`swept_dispatch::a_pin_along_a_path_of_pieces_is_admitted_to_the_closed_builder`);
+**a frame along a path keeping a plane the tool stands up from** (`planar_solid::admits`,
+`upright::admits`, what those roads themselves read, #880 T6) is taken before either, where the class
+asked first refused the tool (T1), the motion (M1) or an end of the roll in the blank (E1, Q3): a
+pin, a bar, a cone or a bull nose standing in its block at both ends of a spline, each held to a
+closed form or to the area read line by line, along a spline gentle, folding under the tool and
+crossing itself (`swept_dispatch::a_pin_along_a_spline_is_admitted_to_the_closed_builder`,
+`::a_bar_along_a_spline_is_admitted_to_the_closed_builder`,
+`::a_turned_cutter_along_a_spline_is_admitted_to_the_closed_builder`; drawn,
+`chain_frames::a_pin_carried_along_a_spline_cuts_exactly`). A generating roll's refusals stand, one
+short of a period told the period. A spline all but cusped is refused by name
+(`::a_pin_along_a_spline_all_but_cusped_is_refused_by_name`);
 otherwise the first class's refusal stands (a lens rolled with its pole in contact at every time,
 its contact crossing its sharp rim with no fan, keeps `Stationary`; a drafted disc whose path loops
 three times keeps the planar subtraction's `Slabs`); the build carries the blank back into the tool's placing, cuts it there and
@@ -5095,8 +5145,9 @@ their area, at a billionth (2e-12 off; `a_key_carried_along_a_spline_grooves_a_b
 keeping test reads a stretch of the roll at its ends alone below `KEEP_STEP` of the roll, or, for a
 point moving faster than the tool's reach a unit (a roll that is no angle: a curve's parameter),
 below as far as `KEEP_STEP` of a turn at that reach moves it — at a roll's floor the key's corner
-sliver, covered for 5e-4 of it, was kept and the region left open.  The drawing's sweeps still
-reach these cases by the blank-scoped planar classes (`reads_general` does not ask this, #699). **Left open**: a drafted tool (its stations lofted, as the
+sliver, covered for 5e-4 of it, was kept and the region left open.  A drawing's
+sweep along a path reaches this road where the blank-scoped planar classes refuse it (the dispatch,
+#880 T6); any other by those classes (#699). **Left open**: a drafted tool (its stations lofted, as the
 subtraction class lofts them); a tool standing along the plane's normal under a constant twist,
 which the arrangement builds exactly. **A box along a spline frame** (#880 T1d, once `Folded`):
 `path.sv`'s frame keeps the box's instant centre on the line of its side through the frame's
@@ -5112,7 +5163,14 @@ there the motion is a slide for an instant, a side along it in contact all along
 carrying the boundary before and after stand that side apart. Held
 (`swept_patches::a_box_along_a_spline_frame_is_its_sections_planar_sweep`) to membership and to
 1e-7 of the area the definition sweeps in the plane, read on lines turned 0.3 rad off every end
-pose's side (1.3e-9 off).
+pose's side (1.3e-9 off). **Stretches ending farther apart than `grazing`** are paired by
+what they do: two that cross within both, the first's tail turning into the region on the second's
+left (a bar's two outer corners where its path's curvature is greatest, 2e-4 apart in heading), and
+an edge held at an end pose past the contact it is tangent to — each only where the tail lies beside
+the other stretch no deeper than the keeping test can miss (`KEEP_STEP`). **A loop whose every
+stretch is one point** — the hairs of two edges held where the motion does not turn, joined to each
+other at their corner — bounds nothing and is dropped. Both held by the bar along a spline, its sides
+along the path and askew (`swept_dispatch::a_bar_along_a_spline_is_admitted_to_the_closed_builder`).
 
 **An upright tool of revolution under a motion that keeps its plane, swept closed (#880 T1f,
 `brep::swept::upright`):** a convex tool of revolution with flat ends (`patches::Revolved`) whose axis
@@ -6097,8 +6155,13 @@ tool the generating rows refuse — a concave corner, a roll never clear of the 
 contact — in their place, so a rack
 is still built by its sheet (`extruded`), and a rack tooth with a cap in the blank, or united with
 itself, by its region (`rack_cut::a_rack_with_a_cap_in_the_blank_cuts_the_slab_it_spans`,
-`the_tooth_united_with_itself_cuts_as_the_tooth_does`: the two classes agree to 1e-5). The slabs are the blank cut at every cap within
-it; a union's faces a Boolean merges leave no cap between bands of one section. In each the
+`the_tooth_united_with_itself_cuts_as_the_tooth_does`: the two classes agree to 1e-5). The slabs are the blank cut at every height
+within it where the tool has a cap, where a leaning side starts or ends (a chamfer runs into a
+straight side with no cap between: cut at caps alone, the two were read by one section and the
+chamfer cut straight) and where the tool itself ends (a point is no cap), so over a slab its section
+is one, or leans as one draft, or is none
+(`planar_subtraction::a_chamfer_that_runs_into_a_straight_side_is_cut_as_it_leans`, the kernel's
+`swept_dispatch::a_chamfered_mills_slabs_end_where_its_chamfer_does`); a union's faces a Boolean merges leave no cap between bands of one section. In each the
 kernel's `brep::swept::region` reads the region (its refusals typed, their words
 `region::Refusal::words`; two kept stretches walking one curve,
 two corners at one distance from a turn's centre, one piece of its boundary) `R = ∪ₜ

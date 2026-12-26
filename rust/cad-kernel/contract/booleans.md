@@ -254,7 +254,9 @@ and where two ways agree to `1e-6` (faces tangent along it) by where each stands
 face, its curvature's difference; an edge of one or two uses is ordered by its uses' senses alone,
 no geometry read. Its shells are the classes of face sides joined round edges; a shell bounding
 positive volume is a bounded cell's outer one, any other a void of the smallest such holding a point
-of it, or the unbounded cell's (found only when asked, `cells`). A touch along an edge (four faces
+of it and a volume past its own, or the unbounded cell's (found only when asked, `cells`): a solid's
+outside, read by a point of an edge its file left off its faces, is no void in one of the solid's
+cells (`defeature::a_crown_is_given_up_and_no_more_though_an_edge_is_loose`). A touch along an edge (four faces
 round it) or at a point is a state it holds, not a check failure; `select` keeps the faces between
 kept and unkept cells, each wedge of a kept cell round an edge where the result touches itself given
 an edge of its own, and says where (`Touch`). `complex::two_blocks_meeting_along_an_edge_…`,
@@ -533,9 +535,10 @@ operand laid across one face are cut where their curves cross, to the tolerance
 (`arrangement::two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex`); only given curves
 are read so, since a sound operand's edges cross nowhere but at its vertices.
 
-## Two edges bounding one face of an operand are its two sides, however loosely each lies on it
+## Two edges of one operand are two, however loosely each lies on its faces
 
-**Gate:** `loose_slivers::a_body_with_a_loose_lune_is_cut_away_from_it`.
+**Gate:** `loose_slivers::a_body_with_a_loose_lune_is_cut_away_from_it`,
+`side_by_side::two_edges_of_a_body_side_by_side_are_two`.
 
 Pieces between the same two vertices are merged as one edge as far apart as either was measured off
 its faces (`tolerant::same_edge`). Two edges of one operand that bound one of its faces are not
@@ -545,6 +548,10 @@ rounds is a lune of two edges nearer one another than either is to its faces (CA
 to 0.0176 mm off); merged, its two sides were one edge used four times, with no order round it, and
 every cut of the body was refused, by a tool that touched nothing too. A cut across such a lune is
 refused still: the faces either side of a loose edge end in different places on the cutting face.
+
+Nor need the two bound one face: the edges of two pairs of faces may run side by side between the same
+two vertices (CADGenBench 242's, 0.0138 mm long). Merged, either four faces were left round one edge and
+the selection refused, or the cut came out short of the body by the sliver between.
 
 ## A piece merged into another edge keeps its own pcurve, carried
 
@@ -590,8 +597,46 @@ apart, one ending an edge measured 1.82e-6 off, were taken for one, and the two 
 coincided (a keyed bore's rim chamfered beside a flat, geomsolver's `curved_ends`). An end is
 taken for a vertex within `ON_CURVE` tolerances of **the end of the edge's curve**, not of the corner
 the edge ends at, which may stand off its curve: so two corners a little past `ON_CURVE` apart can
-still be made one (1.27e-6 at a reach of 1.04e-6, `side` at 7 degrees, one of the turns the gate lists
-as refused). Measured to the corner instead, that turn is still refused and six others are too.
+still be made one (1.27e-6 at a reach of 1.04e-6, `side` at 7 degrees). Measured to the corner
+instead, six other drawings are refused.
+
+## A corner on a plane two operands share is on it for both, and is one corner
+
+**Gate:** `grazed_walls::a_corner_on_a_plane_two_solids_share_is_one_corner`,
+`grazed_walls::a_wall_grazed_as_a_drawing_to_five_decimals_leaves_it_is_cut`,
+`grazed_walls::a_circles_two_halves_on_a_shared_plane_stay_two`,
+`grazed_walls::two_corners_a_merged_ones_gap_apart_stay_two`.
+
+**Where faces of two operands are read as one plane (`classed`), the steps after read what lies on it by
+that, and not by distance from one of the two again** (`OnePlanes`, #976). Two planes are one where they
+stand within `ON_CURVE` tolerances over the space their faces share, so a corner of one's stands that
+much farther from the other's than it was itself measured off. For such a plane and one other surface or
+two, with what the edges there were measured off, each reach is `ON_CURVE` tolerances past it:
+
+- a vertex on both an edge's surfaces cuts the edge (`vertices_inside`);
+- two vertices on the plane and the same two other surfaces are one corner (`OnePlanes::corners`);
+- two pieces on the plane and the same other surface, between the same two vertices, are one edge, where
+  one stands beside the other all along it, over the other's own stretch (`merged`).
+
+A groove's wall drawn along the plane its pocket was clipped by was that plane, and one of the pocket's
+corners stood 1.26 or 1.63 µm off the wall at a reach of 1.04 or 1.26: it cut nothing, or left two corners
+beside each other, and with those made one, two edges between the same two corners (`side` at 7, 32, 58
+and 83 degrees, "a shell of the arrangement is kept on one side of a plane and dropped on another"). All three are needed; the first two alone cure none of
+the four.
+
+**An operand's own two corners are two**, however loosely a file left the edges there: a low rib's feet, nearer
+each other than an edge beside them stood off its face, were made one by a tool flush with the block's end
+(`loose_corners::a_low_rib_keeps_its_two_corners`). **Nor are they joined through a third vertex**, each pair
+allowed: the nearest pair is taken first, and one that would put two of an operand's corners in one group is
+left out (`union_find::joined_apart`, `loose_corners::two_ribs_end_to_end_keep_both_their_feet`). Where none
+would, the groups are those of every pair.
+
+**The surfaces are what make this safe, not the reach.** Two corners as near each other that lie on
+different surfaces stay two, a sliver's. On the same three they are two only where a line of the plane
+crosses a round wall twice within that reach, and it is then nowhere a tolerance deep in it. A circle's
+halves lie on the same two surfaces between the same two corners, and neither stands over the other's
+stretch. It is of planes alone, and says nothing of two walls that are *not* read as one (`side` at 31
+and 59 degrees, still refused).
 
 ## A closed meeting lying within a vertex's reach all round is that vertex
 
@@ -761,7 +806,8 @@ across).
 
 ## An edge's crossing beside its end is the end only where the meeting passes the end
 
-**Gate:** `raster_moves::a_slide_crossing_the_last_ones_wall_beside_its_corner_is_cut`.
+**Gate:** `raster_moves::a_slide_crossing_the_last_ones_wall_beside_its_corner_is_cut`,
+`meeting::a_leaning_rim_is_cut_to_its_round_past_a_vertex_on_its_contact`.
 
 An edge lies in each of its own faces, so where it meets a surface it is on each one's meeting with
 it, and a meeting found in closed form takes a vertex only from within `ON_CURVE` tolerances.
@@ -778,6 +824,15 @@ crossing within `clear` of the end is the end, as before: the two are one place 
 meeting, 3e-7 off one of the two cylinders, which leave it 1.2e-4 apart and cross again 2.4e-3 in,
 along the edge of both that leaves its end. Which comes first round it is read before that crossing.
 Their ways alone give the order past it, and two cells were joined.
+
+**An edge that runs on out of the other is no crossing**: a round touches its wall along one curve,
+and where a vertex parts it, the next piece leaves the end as the edge arrives, to the sine an edge's
+direction is known to over the length the order is read in, `on_curve` over `clear`, an eighth
+(`meeting::a_leaning_rim_is_cut_to_its_round_past_a_vertex_on_its_contact`). Taken for a crossing, a
+torus 2e-11 off the cylinder it touches was ordered round their contact a tolerance's reach in, where
+the gap turns a way by more than the torus's curve does, and the rim's cut was refused.
+What that sine gives up: a contact ending where a true crossing begins tangent to it (faces whose gap
+goes as `y·(y − x²)`, the edge along `y = 0`) is read as if nothing crossed beside it. None is known.
 
 ## A run of an edge along a known meeting is read there by construction
 

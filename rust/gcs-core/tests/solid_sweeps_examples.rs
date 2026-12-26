@@ -474,6 +474,66 @@ fn a_portal_thinner_than_a_paths_steps_is_cut_with_the_block_under_it() {
     }
 }
 
+/// The same wheel and block under a portal whose lintel is 0.03 mm thick or less, 1 to 4 mm above the
+/// block (#699). The wheel's flanks were asked of the blank at rings 0.1 mm apart in height, so most
+/// such lintels were passed by and left whole, and the file was written, the sampled check of its
+/// surface against the field finding nothing at some of them. Proven clear between the rings, or
+/// met, the lintel is cut at every height: the body loses the V's section in closed form.
+#[test]
+fn a_lintel_thinner_than_the_rings_spacing_is_cut() {
+    let rectangle = |n: &str,[a,b]: [f64;2],w: f64| {
+        let corner = |k: usize,u: f64,v: f64| format!("  private {n}{k} := point\n  {n}{k} coords(du: {u}mm, dv: {v}mm) std.top\n");
+        let side = |k: usize| format!("  private {n}s{k} := line({n}{k}, {n}{})\n",(k+1)%4);
+        format!("in std.top {{\n{}{}{}{}{}}}\n",corner(0,a,-w),corner(1,b,-w),corner(2,b,w),corner(3,a,w),(0..4).map(side).collect::<String>())
+    };
+    let face = |n: &str| format!("face({n}s0, {n}s1, {n}s2, {n}s3)");
+    for (low,thick) in [(12.03,0.03),(13.02,0.005),(11.02,0.018),(13.98,0.03)] {
+        let mut src = text("vgroove.sv");
+        let portal = format!("{}{}wall := solid(std.solids.Prism({}, from: 5mm, to: {}mm))\n\
+            gap := solid(std.solids.Prism({}, from: 10mm, to: {low}mm))\ngap cut wall\n\
+            part := solid({{ p | p in block or p in wall }})\n",
+            rectangle("f",[90.,95.],9.),rectangle("g",[80.,110.],7.),face("f"),low+thick,face("g"));
+        for (old,new) in [("length := 20mm","length := 200mm"),("width := 10mm","width := 24mm"),("wheel := 6mm","wheel := 20mm"),
+            ("vee := 3mm","vee := 10mm"),("slides(36mm)","slides(300mm)"),("origin == (-8mm,","origin == (-40mm,"),
+            ("groove cut block",&*format!("{portal}groove cut part"))] {
+            assert_eq!(src.matches(old).count(),1,"{old}");
+            src = src.replace(old,new);
+        }
+        let mut e = crate::common::build(&src);
+        assert!(gcs_core::solve::solve(&mut e.sketch,Default::default()).success);
+        let (a,b) = (low-8.,low+thick-8.);
+        let blank = 24.*200.*10.+5.*(18.*(b-2.)-14.*(a-2.));
+        near(exported(&e,"part"),blank-(PI/6.).tan()*(4.*200.+5.*(b*b-a*a)),1e-6);
+    }
+}
+
+/// The V wheel cutting beside a wall already there, a hair off its flank and parallel to it (#699).
+/// Proving the flank clear of the wall takes more reads than the walk has where it stands 0.01 mm
+/// off, and the walk is refused (`swept_charts::a_tool_too_close_along_the_blank_to_be_proven_clear_is_refused`):
+/// the closed class takes the slide, and the solid is the closed form's, as it is 0.3 mm off.
+#[test]
+fn a_groove_cut_a_hair_off_a_wall_is_cut() {
+    let tan = (PI/6.).tan();
+    for gap in [0.01,0.3] {
+        let off = gap/(PI/6.).cos();
+        // the block's section across the slide: a wall leaning with the flank, from 1 mm down
+        let section = [(-5.,0.),(5.,0.),(5.,10.),(2.*tan+off,10.),(tan+off,9.),(0.,9.),(0.,10.),(-5.,10.)];
+        let points: String = section.iter().enumerate().map(|(k,(u,v))|
+            format!("  private s{k} := point\n  s{k} coords(du: {u}mm, dv: {v}mm) end_on\n")).collect();
+        let sides: String = (0..8).map(|k| format!("  private t{k} := line(s{k}, s{})\n",(k+1)%8)).collect();
+        let block = format!("private across := axis\nfix(dir == (0, 1, 0)) across\nprivate upward := axis\n\
+            fix(dir == (0, 0, 1)) upward\nend_on := plane(u: across, v: upward)\nfix(origin == (0mm, 0mm, 0mm)) end_on\n\
+            in end_on {{\n{points}{sides}}}\n\
+            block := solid(std.solids.Prism(face(t0, t1, t2, t3, t4, t5, t6, t7), from: 0mm, to: length))\n");
+        let src = text("vgroove.sv");
+        let (from,to) = (src.find("in std.top {").unwrap(),src.find("// the wheel, drawn").unwrap());
+        let mut e = crate::common::build(&format!("{}{block}{}",&src[..from],&src[to..]));
+        assert!(gcs_core::solve::solve(&mut e.sketch,Default::default()).success);
+        // (the hollow beside the wall is 1.5 tan 30° + off, and the V takes 2.5 tan 30° more)
+        near(exported(&e,"block"),20.*(100.-4.*tan-off),1e-6);
+    }
+}
+
 /// `punch.sv` (#684 W): a drum pushed edge first wholly through a plate, its characteristic closed
 /// on itself: along its side's line one side of the push, across a flat end, which the push keeps in
 /// its own plane, back along the other side's line and across the other end, a rectangle carried up

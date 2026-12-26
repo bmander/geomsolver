@@ -43,6 +43,12 @@ fn grooved(drawn: &str, along: &str, pin: &str, runs: &str) -> String {
 const FORWARD: &str = "  k1 := line(a0, a1)\n  bend := arc(center: c, start: a1, end: a2) \
     hint(r: 15)\n  k2 := line(a2, b1)\n  route := k1 -> bend -> k2\n";
 
+/// The same chain, its bend's centre and both its ends the solver's to find.
+const SOLVED: &str = "  p := point hint(x: 21, y: 1)\n  r := point hint(x: 36, y: 14)\n  \
+    o := point hint(x: 20, y: 14)\n  route := (k1 := line(a0, p)) -> tangent \
+    (bend := arc(center: o, start: p, end: r) hint(r: 14)) -> tangent (k2 := line(r, b1))\n  \
+    horizontal k1\n  radius(15mm) bend\n  vertical k2\n";
+
 const ALONG: &str = "std.stations.Along(route, up: std.z)";
 const WHOLE: &str = "param s: Scalar over (0, 3)";
 
@@ -98,6 +104,26 @@ fn a_pin_carried_along_a_chain_cuts_exactly() {
     cut(&grooved(FORWARD, ALONG, "(0mm, 0mm)", bend), 7.5 * PI, "the bend alone");
 }
 
+/// **A ball along the chain cuts a cylinder and a torus's stretch** (#880 K1), where its tube was
+/// fitted with one spline sheet over all three links: the groove half the tube, over the whole chain
+/// and from partway along the first line to partway along the last, whether the chain is drawn on
+/// fixed points or its joints are the solver's.
+#[test]
+fn a_ball_carried_along_a_chain_cuts_cylinders_and_a_torus() {
+    let drawn = |src: String| src.replace("construction pin := solid(std.solids.Prism(face(rim), from: -4mm, to: 2mm))",
+        "construction pin := solid({ p | p distance(<= 3mm) q })");
+    let part = "param s: Scalar over (0.4, 2.2)";
+    for (route, runs, length, what) in [(FORWARD, WHOLE, LENGTH, "whole"), (FORWARD, part, 12.0 + 7.5 * PI + 3.0, "part"),
+                                        (SOLVED, WHOLE, LENGTH, "solved")] {
+        let e = solved(&drawn(grooved(route, ALONG, "(0mm, 0mm)", runs)));
+        let (v, kinds) = crate::ball_paths::held(&e, "block");
+        let want = 48.0 * 42.0 * 8.0 - crate::canal::tube(3.0, length) / 2.0;
+        assert!((v - want).abs() < 1e-9 * want, "{what}: {v} against {want}");
+        assert!(["cylinder", "torus", "sphere"].iter().all(|k| kinds.contains(k)), "{what}: {kinds:?}");
+        assert!(kinds.iter().all(|k| ["plane", "cylinder", "torus", "sphere"].contains(k)), "{what}: {kinds:?}");
+    }
+}
+
 /// **A chain is run its own way**: from its other end, its arc walked from its end, wherever it is
 /// homed; and as the parser threads one written in a line, `bend -> tangent line(k1, k2)`.
 #[test]
@@ -122,11 +148,7 @@ fn a_chain_is_run_its_own_way() {
 /// bend's centre and both its ends are the solver's to find.
 #[test]
 fn a_chain_the_solver_closes_is_run_along() {
-    let route = "  p := point hint(x: 21, y: 1)\n  r := point hint(x: 36, y: 14)\n  \
-        o := point hint(x: 20, y: 14)\n  route := (k1 := line(a0, p)) -> tangent \
-        (bend := arc(center: o, start: p, end: r) hint(r: 14)) -> tangent (k2 := line(r, b1))\n  \
-        horizontal k1\n  radius(15mm) bend\n  vertical k2\n";
-    cut(&grooved(route, ALONG, "(0mm, 0mm)", WHOLE), LENGTH, "solved");
+    cut(&grooved(SOLVED, ALONG, "(0mm, 0mm)", WHOLE), LENGTH, "solved");
 }
 
 /// **The pieces a sweep is carried along are the motion**: at every number of the chain, and undone,
@@ -246,4 +268,25 @@ fn a_frame_along_a_chain_refuses_what_it_cannot_mean() {
                   route := k1 -> k2 -> k3 -> close\n";
     let said = after(&grooved(closed, ALONG, "(0mm, 0mm)", WHOLE));
     assert!(said.iter().any(|m| m.contains("`al.f` rides along a closed chain")), "{said:?}");
+}
+
+/// **A pin along a spline is cut as one along a chain is** (#880 T6): it stands in the block at both
+/// ends, which the planar subtraction refuses (Q3), and the closed builder takes the plane its frame
+/// keeps.
+#[test]
+fn a_pin_carried_along_a_spline_cuts_exactly() {
+    let route = "  route := spline(a0, a1, a2, b1)\n";
+    // the cubic's speed by Simpson's rule: its poles are the four points
+    let p = [[0.0, 0.0], [20.0, 0.0], [35.0, 15.0], [35.0, 30.0]];
+    let speed = |t: f64| {
+        let u = 1.0 - t;
+        let w = [3.0 * u * u, 6.0 * u * t, 3.0 * t * t];
+        let d = |k: usize| (0..3).map(|i| w[i] * (p[i + 1][k] - p[i][k])).sum::<f64>();
+        f64::hypot(d(0), d(1))
+    };
+    let n = 2000;
+    let length = (0..=n).map(|k| speed(k as f64 / n as f64)
+        * if k == 0 || k == n { 1.0 } else if k % 2 == 1 { 4.0 } else { 2.0 }).sum::<f64>()
+        / (3 * n) as f64;
+    cut(&grooved(route, ALONG, "(0mm, 0mm)", "param s: Scalar over (0, 1)"), length, "a spline");
 }

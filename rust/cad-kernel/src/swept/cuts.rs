@@ -1335,7 +1335,13 @@ fn laid(base: &Eqs,steps: Vec<Step>,ends: [End;2],tol: f64) -> (Vec<Step>,Option
         let Some((zm,xm)) = pull(&e,mid.clone(),tol,&held).filter(local).or_else(|| {
             mid[2..].copy_from_slice(&b.z[2..]);
             for &k in &along { mid[k] = centre[k] }
-            pull(&e,mid,tol,&held).filter(local)
+            pull(&e,mid.clone(),tol,&held).filter(local)
+        }).or_else(|| {
+            // (and from halfway in all of them, where neither end's own parameters of the witness
+            // lead there: a blend's, a quarter of a millimetre from either, #1121)
+            for (k,m) in mid.iter_mut().enumerate() { *m = 0.5*(a.z[k]+b.z[k]) }
+            for &k in &along { mid[k] = centre[k] }
+            pull(&e,mid.clone(),tol,&held).filter(local)
         }) else { i += 1; continue };
         if distance(h,xm) <= 0.25*tol || off_meeting(&e,&zm,h).is_some_and(|d| d <= 0.25*tol) { i += 1; continue }
         let st = Step {w:a.w,z:zm,x:xm};
