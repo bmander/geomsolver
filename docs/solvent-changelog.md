@@ -43,6 +43,12 @@ said:
 until what it missed by was small beside how far out it was: 1.5 mm at 1.65 km, and *solved*. One that
 ends far wider than it began is now judged over the size it began at.
 
+**[0.362] Features level with one another certified.** A claim between solids is certified also where
+two features of one run on into one another: a rib level with the plate it is united to, an arm as
+wide as the boss it leaves, a block standing out over another's edge. A turned face that reaches its
+axis is proved square to what stands on it. An axis is proved where it stands also where it meets
+another line (`a distance(0mm) b`) or runs between points of a frame. No verdict changes (#61).
+
 **[0.361] A line touches a circle on either side, unless one is said.** `l tangent k` is
 `|gap| = r`, as a distance from a line is a magnitude: both sides are solutions, and the circle
 stays on the one it starts on. It meant `side: left`, unsaid and unwarned. **A drawing that relied
@@ -60,12 +66,6 @@ turned; where the drawing holds so, that is all that changes, and else it is sol
 **A drawing met only by a negative radius no longer solves**: `l tangent(side: left) k` with `k`
 about a fixed point on the right of `l` gave a radius of −9mm, and is a conflict that names the
 tangency, "the solve meets it only with a radius of -9mm, and no radius is negative".
-
-**[0.362] Features level with one another certified.** A claim between solids is certified also where
-two features of one run on into one another: a rib level with the plate it is united to, an arm as
-wide as the boss it leaves, a block standing out over another's edge. A turned face that reaches its
-axis is proved square to what stands on it. An axis is proved where it stands also where it meets
-another line (`a distance(0mm) b`) or runs between points of a frame. No verdict changes (#61).
 
 **[0.359] `square` has one answer.** `P square(up: d) l` stands `P` with its `v` the way `d` runs and
 its normal the way `l` does. It held both only as lines, so a plane that started turned over stayed
@@ -121,6 +121,15 @@ built exactly. Two links that meet at an angle are refused by name, with the pla
 chain given to `Along` was four errors from inside the library. **A line given to `Along` is run
 along**: a solid swept under such a frame stood still, and a face drawn in it was refused, the line
 taken for a turn's axis (#880).
+
+**[0.350] A bound at every point of a curve, or at some** (#74, part). `every q in path: q
+distance(<= 4mm) g` keeps the whole of a drawn curve, or of a trace, within 4 mm of `g`, and `some q
+in path: …` one point of it: `q` stands for the curve's points and is no unknown, and the bound is any
+that takes a point. It is a bound, so it adds no equation and takes no freedom, and it drives: a
+drawing that breaks it is moved, along the freedom its equations leave, to the nearest one found
+that keeps it, and the solve fails where none is found. A curve is read at 240 places and closed on
+between them, and the report says so. Through 0.349 `every` outside a claim was E001, and `some`
+outside a set. `minimizes` over a path is not in this.
 
 **[0.349] A claim about solids certified.** `solventc` says of a claim between two solids how much
 nearer than was measured they may come, proved: `claim pin clear(2mm) rod — holds, certified to

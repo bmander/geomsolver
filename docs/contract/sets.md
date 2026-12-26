@@ -503,6 +503,15 @@ coincident(over s) sec })` a face of the drawing over a declared parameter.  The
 `coincident(t in (0, 1))` (a contact's place on a curve, [developables.md](developables.md)) is
 another clause, unchanged.  `tests/solids_as_sets.rs` is the gate.
 
+**Of a drawn curve's points** ([0.350], #74): `every q in path: B` and `some q in path: B` as
+statements of the drawing, outside a set's body, go the same way with `OpArg::Some::by` a
+`Binds::Every` or `Binds::Some` (a set's binder is `Binds::Set`).  The notation marks the membership
+`along`, the parser declares `q` under a key of its own (`q#q<n>`, `n` how many are bound before it, `syntax::bound_key`), so two
+statements may bind one name, and the printer, the reports (`SourceMap::said`) and the lift write `q`.
+`Expansion::ranging` lists the points, and `program/ranging.rs` reads the membership as which curve
+is meant, stating no row, and makes the bound one along it (`Constraint::ranged`, [solver.md](solver.md)).
+`tests/ranged_bounds.rs` is the gate.
+
 **Some points of sets** ([0.212]; written `some q in A, r in B: p in X` in a set's body): the
 points `p` that some point of each set puts in `X` — a projection, each bound point ranging over
 its set as a sweep's roll ranges over its interval.  The notation lowers each binder's `in` as a
