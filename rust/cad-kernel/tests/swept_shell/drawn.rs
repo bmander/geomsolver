@@ -101,11 +101,31 @@ fn spline(c: &[[f64; 2]], k: usize, u: f64) -> [[f64; 2]; 3] {
 fn splined(p: [f64; 2], c: &[[f64; 2]]) -> f64 {
     const PARTS: usize = 12;
     let n = c.len() * PARTS;
-    let read = |i: usize| spline(c, i / PARTS, (i % PARTS) as f64 / PARTS as f64)[0];
-    let far: Vec<f64> = (0..n).map(|i| { let q = read(i); (q[0] - p[0]).hypot(q[1] - p[1]) }).collect();
+    // The weights of the four poles about each sample, the same between any two knots.
+    let weights: [[f64; 4]; PARTS] = std::array::from_fn(|i| {
+        let u = i as f64 / PARTS as f64;
+        let w = 1. - u;
+        [w * w * w / 6., (3. * u * u * u - 6. * u * u + 4.) / 6., (3. * w * w * w - 6. * w * w + 4.) / 6., u * u * u / 6.]
+    });
+    let mut far = Vec::with_capacity(n);
+    let (mut least, mut leg) = (f64::INFINITY, 0f64);
+    for k in 0..c.len() {
+        let q: [[f64; 2]; 4] = std::array::from_fn(|j| c[(k + j) % c.len()]);
+        leg = leg.max((q[1][0] - q[0][0]).hypot(q[1][1] - q[0][1]));
+        for b in &weights {
+            let [x, y] = [0, 1].map(|i| (0..4).map(|j| b[j] * q[j][i]).sum::<f64>() - p[i]);
+            let l = x.hypot(y);
+            least = least.min(l);
+            far.push(l);
+        }
+    }
     let mut best = (f64::INFINITY, 0.);
     for i in 0..n {
         if far[i] > far[(i + 1) % n] || far[i] > far[(i + n - 1) % n] {
+            continue;
+        }
+        // The curve runs no faster than its longest leg, so nothing by this sample is the nearest.
+        if far[i] - leg / PARTS as f64 > least {
             continue;
         }
         let mut x = i as f64 / PARTS as f64;

@@ -641,15 +641,14 @@ impl Envelope<'_> {
                             for h in 0..2 {
                                 let w = lengths[k][h];
                                 let col = offset(k) + h;
-                                // Incident cap coedges can use opposite lifts of
-                                // the same periodic chart. Linearize on the lift
-                                // nearest the current iterate. The derivative is
-                                // unchanged and the 3D checks still apply.
+                                // Incident coedges can use opposite lifts of
+                                // the same periodic chart, either side of its
+                                // seam. Linearize on the lift nearest the
+                                // current iterate. The derivative is unchanged
+                                // and the 3D checks still apply.
                                 let mut d = x[col] - uv[h];
-                                if matches!(sectors[k].generator, Start(_) | End(_)) {
-                                    if let Some(period) = f.surface.periods()[h] {
-                                        d = lifted_difference(d, period);
-                                    }
+                                if let Some(period) = f.surface.periods()[h] {
+                                    d = lifted_difference(d, period);
                                 }
                                 sys.row(d * w, &[(col, w), (at, -w * rate[h])]);
                             }

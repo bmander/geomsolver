@@ -135,6 +135,7 @@ impl Envelope<'_> {
         forward: &mut Forward,
     ) -> Result<Vec<Hit>, KernelError> {
         let line = Line::new(p, d).ok_or_else(|| KernelError::failed("zero line direction"))?;
+        crate::util::meter::tick(crate::util::meter::Stage::Ray);
         forward.ray = Some(Ray::new(p, d));
         forward.attempts.clear();
         let mut hits = Vec::new();

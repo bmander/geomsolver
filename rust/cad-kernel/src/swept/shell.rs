@@ -70,6 +70,7 @@ pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(
     let mut last = Err(KernelError::failed("no way to divide the tool"));
     // Where a ball or a ring is cut into patches is of no account either.
     for turn in 0..TURNS {
+        crate::util::meter::go_on()?;
         let tool = &degree::divide(whole.clone(), turn)?;
         last = swept(tool, path, allowance).and_then(sound).map(|b| (b, turn));
         match &last {
@@ -132,6 +133,7 @@ fn rounds(
 ) -> Result<Brep, KernelError> {
     let mut missed = vec![];
     for _ in 0..ROUNDS {
+        crate::util::meter::go_on()?;
         let (arcs, net) = timed("trims", || trace(&missed))?;
         match attempt(tool, path, arcs, &net)? {
             Built::Whole(b) => return Ok(b),

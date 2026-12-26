@@ -641,9 +641,22 @@ pub const BUDGET: crate::util::meter::Budget = crate::util::meter::Budget([
 ]);
 
 /// `closed` within `budget` (`BUDGET` is `closed`'s): past it, refused by the stage that ran away
-/// (`Unbuilt::Budget`).
+/// (`Unbuilt::Budget`). What the closed roads cannot read is traced (`super::traced`), within the
+/// same budget again; where that refuses too the closed roads' own reason is said.
 pub fn closed_within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,budget: crate::util::meter::Budget) -> Result<Brep,Unbuilt> {
-    metered(budget,|| build(tool,path,roll,bar,tol))
+    metered(budget,|| build(tool,path,roll,bar,tol)).or_else(|why| {
+        // Work past what a caller allowed, or a solid that is none, is no better by another road.
+        let limit = match &why {
+            Unbuilt::Budget {..} => false,
+            Unbuilt::Failed(e) => e.kind == Kind::Failed,
+            _ => true,
+        };
+        if !limit { return Err(why) }
+        metered(budget,|| super::traced::whole(tool,path,roll,bar,tol)).map_err(|other| {
+            if crate::debug() { eprintln!("swept: the traced road refused too: {other:?}") }
+            why
+        })
+    })
 }
 
 /// `f` with a meter counting its work against `budget` (`util::meter`): a build past it refused by

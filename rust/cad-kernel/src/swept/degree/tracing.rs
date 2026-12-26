@@ -16,7 +16,7 @@ use crate::{
     trajectory::Trajectory,
     util::{
         clock::{timed, Instant},
-        par,
+        meter, par,
         space::*,
     },
     KernelError, V,
@@ -84,6 +84,7 @@ fn trims_over(
         if score(&best.1) == (0, 0) {
             break;
         }
+        meter::go_on()?;
         let region = near.then(|| Region::around_open_ends(&best)).flatten();
         if near && region.is_none() {
             continue;
@@ -738,7 +739,11 @@ fn follow(
 
         points.iter_mut().flat_map(|s| &mut s.sides).for_each(on_turn);
         near.extend_from_slice(&points);
+        let within = meter::charge(meter::Stage::Trace, points.len() as u64, || (seed.point, "a sweep's trim".into()));
         paths.push(points);
+        if !within {
+            break;
+        }
     }
     (paths, failed)
 }

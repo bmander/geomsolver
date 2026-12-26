@@ -47,6 +47,7 @@ pub mod depth;
 mod torus;
 pub mod tube;
 mod touched;
+mod traced;
 pub mod dump;
 pub mod read;
 pub mod subtraction;
