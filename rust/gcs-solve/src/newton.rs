@@ -68,6 +68,7 @@ pub fn status_message(status: i32) -> &'static str {
         6 => "a line a relation reads only by its direction has no length",
         7 => "a stated orientation does not hold",
         8 => "a radius comes out negative",
+        9 => "the drawing ran off, and holds only by the size it ran to",
         -1 => "failed",
         _ => "unknown",
     }

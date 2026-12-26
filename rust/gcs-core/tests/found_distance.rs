@@ -58,13 +58,14 @@ fn a_bound_over_a_found_length_reads_a_length() {
 }
 
 /// `c` is `d` from `a` and `d` along `u` from `b`: only `d = −3` meets both.  It solved to that;
-/// now it fails, and the distance is what is named, with why.
+/// now it fails, and the distance is what is named, with why.  Nor does it solve with `c` and `d` gone
+/// off together, where the two come within 1.5 mm at any size and that reads as nothing.
 #[test]
 fn a_length_met_only_below_nothing_is_said() {
     for hint in [-3.0, -1.0, 1.0] {
-        let (sk, r, dg, _) = drawn(hint, "a distance(d) c\nb distance(d, along: u) c\n\
+        let (sk, r, dg, at) = drawn(hint, "a distance(d) c\nb distance(d, along: u) c\n\
                                           c distance(1mm, along: v) b\n");
-        assert!(!r.settled(), "from {hint}");
+        assert!(!r.settled(), "from {hint}: {} with `d` at {at}", r.outcome());
         assert_eq!(dg.status, State::Conflict, "from {hint}: {}", summary(&dg));
         let [(id, why)] = &dg.out_of_reach[..] else {
             panic!("from {hint}: {:?}", dg.out_of_reach)

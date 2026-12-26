@@ -42,6 +42,10 @@ pub const ORIENTATION_BROKEN: i32 = 7;
 /// (`System::positive`).
 pub const NEGATIVE_RADIUS: i32 = 8;
 
+/// A `SolveResult::status` of its own: the drawing ran off, and its rows hold only by the size it
+/// ran to (`unless_run_off`).
+pub const RUN_OFF: i32 = 9;
+
 /// How many times a document solve that ends on a negative radius is solved on from there with its
 /// sign turned (`System::positive`).
 const TURNS: usize = 3;
@@ -174,6 +178,24 @@ fn unless_collapsed(sk: &Sketch, mut res: SolveResult) -> SolveResult {
         } else {
             "a tangency stands at a cusp of its curve, where the curve has no direction".to_string()
         };
+    }
+    res
+}
+
+/// **A drawing that ran off is not solved by how far it ran.**  A row is judged over its own size,
+/// so one that comes to a number and not to nothing as a point goes to infinity — `|p − q| − d`
+/// with `p` and `d` going together, 1.5 mm off at every size — reads as holding from far enough
+/// out.  So a document solve that ended more than `RESIZE` times as wide as it `began` holds only
+/// where what it is off by, over the size it began at, is within the tolerance too.  A drawing that
+/// grew to its own size from a heap of seeds has converged, and is off by rounding.
+fn unless_run_off(sk: &Sketch, mut res: SolveResult, began: f64) -> SolveResult {
+    let (began, now) = (began.max(1.0), sk.extent());
+    if res.success && now > RESIZE * began
+        && !(res.max_residual * now <= SOLVED * RESIZE * began)
+    {
+        res.success = false;
+        res.status = RUN_OFF;
+        res.message = newton::status_message(RUN_OFF).to_string();
     }
     res
 }
@@ -427,13 +449,14 @@ impl System {
         let steers = opts.document()
             && (sk.constraints.iter().any(|c| c.bound.is_some()) || !sk.orientations.is_empty());
         let start = if opts.document() { sk.get_x() } else { Vec::new() };
+        let began = if opts.document() { sk.extent() } else { 0.0 };
         // a surface refused where the drawing stood is asked again, not refused for good (#379)
         if opts.document() && sk.unrefused() {
             *self = System::new(sk);
         }
         let mut res = self.solve_unsteered(sk, opts);
         if opts.document() {
-            res = unless_collapsed(sk, res);
+            res = unless_run_off(sk, unless_collapsed(sk, res), began);
             // a requirement out of reach where the solve stopped is met by no recovery
             if !matches!(self.stop, Stop::OutOfReach(_)) {
                 for recovery in RECOVERIES {
@@ -441,7 +464,7 @@ impl System {
                         break;
                     }
                     if let Some(again) = recovery(self, sk, &start) {
-                        res = self.recompiled(sk, opts, res, again, false).0;
+                        res = self.recompiled(sk, opts, res, again, false, began).0;
                     }
                 }
                 for _ in 0..REMESHES {
@@ -450,7 +473,7 @@ impl System {
                     }
                     let Some(again) = self.remeshed(sk) else { break };
                     let kept;
-                    (res, kept) = self.recompiled(sk, opts, res, again, true);
+                    (res, kept) = self.recompiled(sk, opts, res, again, true, began);
                     // put back: meshing there again comes to the same
                     if !kept {
                         break;
@@ -459,14 +482,14 @@ impl System {
             }
         }
         if opts.document() && !res.success {
-            res = self.at_own_sizes(sk, opts, res);
+            res = self.at_own_sizes(sk, opts, res, began);
         }
         // a filled body's driving row solved coarse first is meshed finer where it holds, and
         // solved on from there, to a reading's own size (#567)
         while opts.document() && res.success {
             let Some(again) = self.refined(sk) else { break };
             let kept;
-            (res, kept) = self.recompiled(sk, opts, res, again, false);
+            (res, kept) = self.recompiled(sk, opts, res, again, false, began);
             if !kept {
                 break;
             }
@@ -664,16 +687,17 @@ impl System {
         res: SolveResult,
         again: Recovery,
         nearer: bool,
+        began: f64,
     ) -> (SolveResult, bool) {
         let compiled = std::mem::replace(self, System::new(sk));
         if let Some(from) = &again.from {
             sk.set_x(from);
         }
         let solved = self.solve_unsteered(sk, opts);
-        let mut solved = unless_collapsed(sk, solved);
+        let mut solved = unless_run_off(sk, unless_collapsed(sk, solved), began);
         // stopped by the extent's measure, as a first solve is: put back, it would be lost
         if !solved.settled() {
-            solved = self.at_own_sizes(sk, opts, solved);
+            solved = self.at_own_sizes(sk, opts, solved, began);
         }
         // a reading is nearer than none
         let closer = solved.max_residual < res.max_residual
@@ -705,7 +729,13 @@ impl System {
     /// either way, which a rank is judged at.  A solve the extent's measure calls failed too,
     /// and every solve that succeeds, never sees it; one that ends collapsed is not kept
     /// (`unless_collapsed`).
-    fn at_own_sizes(&mut self, sk: &mut Sketch, opts: SolveOpts, res: SolveResult) -> SolveResult {
+    fn at_own_sizes(
+        &mut self,
+        sk: &mut Sketch,
+        opts: SolveOpts,
+        res: SolveResult,
+        began: f64,
+    ) -> SolveResult {
         let z = self.z0(sk);
         let r = self.residuals(&z);
         let rows = self.hard_rows();
@@ -719,7 +749,7 @@ impl System {
         self.scale_rows(true);
         let solved = self.solve_unsteered(sk, opts);
         // every row holding where a line it reads by direction has none is still no answer
-        let solved = unless_collapsed(sk, solved);
+        let solved = unless_run_off(sk, unless_collapsed(sk, solved), began);
         if solved.settled() && solved.max_residual < own && sk.extent() <= wide {
             self.scale_rows(false);
             self.resync(sk);

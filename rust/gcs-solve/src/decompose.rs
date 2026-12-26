@@ -1532,6 +1532,7 @@ impl PlanSolver {
             r.status != crate::solve::BOUND_BROKEN && r.status != crate::solve::COLLAPSED
                 && r.status != crate::solve::ORIENTATION_BROKEN
                 && r.status != crate::solve::NEGATIVE_RADIUS
+                && r.status != crate::solve::RUN_OFF
         });
         PlanResult {
             success: rel <= 1e-6 && kept,

@@ -721,7 +721,12 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   said of the drawing is how far it read — since a recompile changes
   the yardstick — a point run off towards infinity (two equal circles' parallel tangents held to
   meet) widens the extent `resized` compiles at until a contact 0.13 mm off its 20 mm circle
-  reads as 3e-8, and was accepted on the iteration limit.  `SolveResult::outcome` is the one
+  reads as 3e-8, and was accepted on the iteration limit.  **Nor is a drawing solved by how far it
+  ran** (`unless_run_off`, status `RUN_OFF`): a row that comes to a number at infinity and not to
+  nothing, `|p − q| − d` with `p` and `d` going together, is under the tolerance from far enough
+  out, so a document solve that ends more than `RESIZE` times as wide as it began holds only where
+  what it is off by is within the tolerance over the size it began at too, its recoveries judged
+  alike.  `tests/found_distance.rs` is the gate.  `SolveResult::outcome` is the one
   wording — *solved*, *stopped at the iteration limit*, *did not solve* — that `solventc`
   prints and the report's JSON carries (`settled`, `outcome`); its exit code and its exports
   read `settled`; the ABI's result is nine numbers, `settled` last (`write_result`, the
