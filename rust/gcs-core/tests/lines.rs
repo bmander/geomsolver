@@ -145,6 +145,65 @@ fn the_front_folds_where_its_least_radius_runs_out() {
     assert!(gcs_core::traced::reading(&sk, i, [15.5, 0.0], Need::Point).is_none());
 }
 
+/// A row of points along x, moved along y at the speed `1 − d / 5.3`: a sheet that stops at
+/// d = 5.3 and comes back over itself.
+const TURNED: &str = "\
+unit mm
+use std
+component Sheet(c: point, x1: point, y1: point, z1: point, d: Length, u: Length) {
+  xa := line(c, x1)
+  ya := line(c, y1)
+  za := line(c, z1)
+  p := point hint((u / 1mm, 0, 0))
+  rate(p over d) parallel ya
+  rate(p over d) distance(1 - d / 5.3mm, along: ya)
+  initially {
+    c distance(u, along: xa) p
+    c distance(0mm, along: ya) p
+    c distance(0mm, along: za) p
+  }
+}
+c := point hint((0, 0, 0))
+fix((0, 0, 0)) c
+x1 := point hint((10, 0, 0))
+fix((10, 0, 0)) x1
+y1 := point hint((0, 10, 0))
+fix((0, 10, 0)) y1
+z1 := point hint((0, 0, 10))
+fix((0, 0, 10)) z1
+front := trace(Sheet(c, x1, y1, z1).p over (d in (0mm, 16mm), u in (1mm, 9mm)))
+";
+
+/// **A fold a step comes down past is refused where it is.**  The sheet's area `|1 − d/a|` is good
+/// on either side of its fold at `a`, and its steps are long: the state is a parabola in d.  Where
+/// they fall is the march's own affair, so the fold is put at many places, most of them with no
+/// evaluation within the hundredth of the area the check at each refuses.  The sheet beyond is the
+/// other way round, and it is refused all the same, within the hundredth of the area: short of the
+/// fold, or, where an evaluation did fall there, just past it.
+#[test]
+fn a_fold_stepped_over_is_refused() {
+    let mut wrong = Vec::new();
+    for k in 0..24 {
+        let a = 3.1 + 0.37 * k as f64;
+        let sk = solved(&build(&TURNED.replace("5.3mm", &format!("{a}mm"))));
+        let i = sk.traced.len() - 1;
+        for pieces in [2, 32] {
+            match gcs_core::traced::lines_reached(&sk, i, pieces, 16.0) {
+                Some(Err(Some((refusal, gcs_core::lines::Why::Fold { .. }))))
+                    if (refusal.at() / a - 1.0).abs() < 0.012 => {}
+                other => wrong.push(format!("folding at {a:.2}, {pieces} pieces: {other:?}")),
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 48\n{}", wrong.len(), wrong.join("\n"));
+    // short of the fold the sheet is read, and nothing past it
+    let e = build(TURNED);
+    let (sk, i) = (solved(&e), surface(&e));
+    let x = gcs_core::traced::reading(&sk, i, [5.0, 4.0], Need::Point).unwrap().position;
+    assert!(far(x, [4.0, 5.0 - 25.0 / 10.6, 0.0]) < 1e-9, "{x:?}");
+    assert!(gcs_core::traced::reading(&sk, i, [9.0, 4.0], Need::Point).is_none());
+}
+
 /// **The document holds a point where the closed form is, and says where `folded` is refused.**
 /// `held`, on the major axis 35 from the centre, is found on the front at its place (5, 0°);
 /// the line along the surface's normal there is the plane's, the document's one claim a

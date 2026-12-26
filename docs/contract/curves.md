@@ -366,7 +366,10 @@ Jacobians over the whole table, the tapes' derivatives, `∂r/∂A` and `M` fact
 banded by piece without a matrix formed.  **Regularity** at every node at every evaluation:
 where `|x_d × x_u|` of the traced point falls below `FOLD` (1e-2) of the node's at the home the
 march is refused there (`Why::Fold`, the node's place; `Why::Rank` where a node's rows will not
-hold or its rates lose rank).  A march (`Body::march`, `ode::march_until`) keeps its road when
+hold or its rates lose rank).  **A step that came down past a fold is refused at it**
+(`Body::stepped_over`): beyond one the area is good again and the surface the other way round, so
+each node's normal is carried along every step, over the cubic through its ends, and where it meets
+the end's own against it the fold between is halved in on (`lines::a_fold_stepped_over_is_refused`).  A march (`Body::march`, `ode::march_until`) keeps its road when
 refused; marches are remembered by content (`lines::remembered`, sensitivities or not), the state
 at each place read memoised in the march (`March::states`, `Path::at_within`), so every place
 along the sampled formal at one marched place is one step.  **A reading** (`Body::read`, through
