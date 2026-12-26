@@ -533,9 +533,10 @@ operand laid across one face are cut where their curves cross, to the tolerance
 (`arrangement::two_given_edges_of_one_operand_crossing_on_a_face_share_a_vertex`); only given curves
 are read so, since a sound operand's edges cross nowhere but at its vertices.
 
-## Two edges bounding one face of an operand are its two sides, however loosely each lies on it
+## Two edges of one operand are two, however loosely each lies on its faces
 
-**Gate:** `loose_slivers::a_body_with_a_loose_lune_is_cut_away_from_it`.
+**Gate:** `loose_slivers::a_body_with_a_loose_lune_is_cut_away_from_it`,
+`loose_corners::two_edges_of_a_body_side_by_side_are_two`.
 
 Pieces between the same two vertices are merged as one edge as far apart as either was measured off
 its faces (`tolerant::same_edge`). Two edges of one operand that bound one of its faces are not
@@ -544,6 +545,10 @@ itself, nor is either merged into an edge the other already was. A file's face b
 rounds is a lune of two edges nearer one another than either is to its faces (CADGenBench 246's, up
 to 0.0176 mm off); merged, its two sides were one edge used four times, with no order round it, and
 every cut of the body was refused, by a tool that touched nothing too.
+
+Nor need the two bound one face: the edges of two pairs of faces may run side by side between the same
+two vertices (CADGenBench 242's, 0.0138 mm long). Merged, either four faces were left round one edge and
+the selection refused, or the cut came out short of the body by the sliver between.
 
 ## A cut across a loose edge ends where the edge crosses, from as far as the edge was measured off
 
@@ -583,6 +588,19 @@ ball's pole, was closed as though through it, and failed `Brep::check`.
 
 CADGenBench 207, 209, 211, 238, 246 and 248 were refused for want of it, "a shell of the arrangement is
 kept on one side of a plane and dropped on another", or a face's pieces ending nowhere.
+
+## The ways round a loose edge's corner are read from the corner, past the gap
+
+**Gate:** `loose_corners::a_loose_side_passing_a_vertex_of_the_faces_other_side_is_walked_round_it`,
+`loose_corners::a_side_ending_short_of_its_faces_point_is_joined_to_its_own_end_of_it`.
+
+Uses ending at one loose vertex end apart in the face's parameters by up to the gap, and are one node.
+Read each from its own end, two crossing on their way to one another tell the wrong order round it. So at a
+node taken as far as a loose edge stands off it, each way is read from the node, at no less than eight gaps
+along the use (`CLEAR_OF`), where the gap turns it by an eighth at most.
+
+A vertex at the point a face narrows to has a node at each end of that point's row, no way apart in space.
+A use ending there is joined to the node at its own parameters, and only where none is to one within reach.
 
 ## The pieces of a face cut at a loose edge add up to it
 

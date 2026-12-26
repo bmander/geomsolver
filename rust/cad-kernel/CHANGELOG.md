@@ -15,6 +15,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   cut's lines end where the edge itself crosses, from as far as the edge was
   measured off, and the pieces of a face cut there are held to add up to it.
   A cut nearly along such an edge (a sine under 0.1) is refused by name.
+- Where a file's loose edges come together, a cut is walked round their corner
+  in order: two of a body's own edges side by side are no longer taken for one
+  (refused, or a cut short of the body by the sliver between), and a side ending
+  short of the point its face narrows to is joined to its own end of it.
 - A face with a corner on a spline sheet's row collapsed to a point is measured
   across that row, collapsed whole or nearly: its area read up to 1.8% off, the
   feet of its edges leaping along the row.

@@ -1080,6 +1080,10 @@ const LEANING: f64 = 0.1;
 /// the measuring's own bar (`props::integrated`), which a face's pieces add up to it within.
 const MEASURED: f64 = 1e-4;
 
+/// How many gaps from a loose edge's vertex the ways round it are read: the gap turns one by no more
+/// than an eighth there.
+const CLEAR_OF: f64 = 8.;
+
 /// How far from two faces' meeting, the sine of whose angle is `sine`, a crossing of an edge measured
 /// `own` off its own face may stand: off one face by that much is that over the sine along the other,
 /// as `Tol::on_meeting` has it for the tolerance. An edge on its faces has the tolerance's alone.
@@ -5252,9 +5256,10 @@ fn merged(out: &[WEdge],between: &[Vec<&Surface>],bounded: &[Vec<(Side,usize)>],
     for group in by_ends.values() {
         for (k,&i) in group.iter().enumerate() {
             let ei = &out[i as usize];
-            // two edges of one operand's face are that face's two sides, however loosely each lies on
-            // it: one only where they are within the tolerance itself
-            let two_sides = |m: u32| bounded[m as usize].iter().any(|f| bounded[i as usize].contains(f)) && {
+            // two edges of one operand are two, however loosely each lies on its faces: a face's two
+            // sides, or the edges of two pairs of faces run side by side. One only where they are
+            // within the tolerance itself
+            let two_sides = |m: u32| bounded[m as usize].iter().any(|f| bounded[i as usize].iter().any(|g| g.0 == f.0)) && {
                 let em = &out[m as usize];
                 match (&ei.curve,&em.curve) {
                     (EdgeCurve::Curve(ci),EdgeCurve::Curve(cm)) => super::tolerant::same_edge(ci,ei.t,ei.v,cm,em.t,em.v,0.,tol).is_none(),
@@ -5630,15 +5635,17 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],loose: &[f64],pool: &Po
     // the tool's face has none of its own: an exact body's corner is its nodes' width alone)
     let mut node_of = |v: u32,uv: Uv,off: f64| -> usize {
         let mine = of_vertex.entry(v).or_default();
-        if let Some(&i) = mine.iter().find(|&&i| {
-            let p = nodes[i].1;
-            let d = [(p[0]-uv[0]).abs(),(p[1]-uv[1]).abs()];
-            if d[0] < NODE && d[1] < NODE { return true }
+        let apart = |i: usize| { let p: Uv = nodes[i].1; [(p[0]-uv[0]).abs(),(p[1]-uv[1]).abs()] };
+        // (the node standing there before one within reach: where the face narrows to a point its vertex
+        // has a node at each end of the point's row, no way apart in space)
+        let there = mine.iter().find(|&&i| apart(i).iter().all(|&d| d < NODE));
+        if let Some(&i) = there.or_else(|| mine.iter().find(|&&i| {
+            let (p,d) = (nodes[i].1,apart(i));
             if off+slack[i] <= tol.flat() { return false }
             let within = off+slack[i]+tol.length();
             let (_,su,sv) = f.surface.d1(p);
             d[0]*norm(su) <= within && d[1]*norm(sv) <= within
-        }) { slack[i] = slack[i].max(off); return i }
+        })) { slack[i] = slack[i].max(off); return i }
         nodes.push((v,uv));
         slack.push(off);
         mine.push(nodes.len()-1);
@@ -5685,8 +5692,8 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],loose: &[f64],pool: &Po
     // ten-thousandth along it, inverted, read its way off by radians, 0.26 for −2.3 on the ring at
     // 65°. (Ways tied at a node are read again at one length, `way_at`, wherever they stand.)
     let first = |p: Uv| if f.surface.area_factor(p) < super::geom::NEAR_FOLD { 0.02 } else { FIRST };
-    let leave: Vec<f64> = halves.iter().map(|h| dir_at(h,true,first(h.from))).collect();
-    let arrive_back: Vec<f64> = halves.iter().map(|h| dir_at(h,false,first(h.to))).collect();
+    let mut leave: Vec<f64> = halves.iter().map(|h| dir_at(h,true,first(h.from))).collect();
+    let mut arrive_back: Vec<f64> = halves.iter().map(|h| dir_at(h,false,first(h.to))).collect();
     // how far each of those first readings may be off: what a tolerance's lean turns a way by at the
     // length it was read at (a ten-thousandth of a short fitted half is far nearer its node than a
     // long one's: #880, the tapered thread's start pose had a cut 1.3e-3 long reach its corner
@@ -5742,7 +5749,18 @@ fn pieces_of_face(f: &Face,halves: &[Half],out: &[WEdge],loose: &[f64],pool: &Po
         let (_,hi) = crate::util::roots::bisect(lo,hi,|a,b| 0.5*(a+b),|a,b| b-a > part::FINE*b,|m| reach(m) < delta);
         dir_from(h,at_start,hi,from)
     };
-    let way_at = |g: usize,at_start: bool,delta: f64| way_from(g,at_start,delta,None);
+    // (at a node taken as far as a loose edge stands off it, the ends about it are apart by the gap: read
+    // from the node, and past the gap (`CLEAR_OF`), nearer than which a way is the gap's and not the edge's)
+    let way_at = |g: usize,at_start: bool,delta: f64| {
+        let n = if at_start { ends[g].0 } else { ends[g].1 };
+        if slack[n] <= tol.flat() { return way_from(g,at_start,delta,None) }
+        way_from(g,at_start,delta.max(CLEAR_OF*slack[n]),Some(nodes[n].1))
+    };
+    for g in 0..halves.len() {
+        if matches!(out[halves[g].edge as usize].curve,EdgeCurve::Degenerate) { continue }
+        if slack[ends[g].0] > tol.flat() { leave[g] = way_at(g,true,0.) }
+        if slack[ends[g].1] > tol.flat() { arrive_back[g] = way_at(g,false,0.) }
+    }
     // **a spur that keeps the walk from closing bounds nothing**: an edge walked both ways in this
     // face to a node nothing else reaches — a strip's two sides leaving its point of birth tangent
     // within the tolerance, the start of one merged onto the other a little way along it, its first
