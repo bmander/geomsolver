@@ -304,6 +304,34 @@ fn smooth_cap_trim() {
     assert!(s.point[0].abs() < 1e-9 && (norm(s.point) - 1.).abs() < 1e-9);
 }
 
+/// The contact on the top of a box that turns as it slides ends on the
+/// top's edge, where a corner solved for it falls to either side by a
+/// rounding.
+#[test]
+fn a_contact_starts_from_the_edge_of_its_face_on_either_side_of_a_rounding() {
+    use cad_kernel::swept::degree::Hit;
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    let track = [0., 2., 4., 6.].map(|x| [x, 0., 0.]);
+    let path = Trajectory::bezier_tumble([0.; 3], track, [0., 0., 0.5]).unwrap();
+    let env = Envelope::new(&tool, &path, [0., 1.], 12).unwrap();
+    let end = [0., 1., 1.];
+    let top = |f: &cad_kernel::topo::Face| f.surface.frame().z[1].abs() > 0.99 && f.surface.frame().o[1] > 0.5;
+    let j = tool.faces().iter().position(top).unwrap();
+    let surface = &tool.faces()[j].surface;
+    let (corner, middle) = (surface.inverse(end), surface.inverse([0., 1., 0.]));
+    let k = (0..2).find(|&k| (corner[k] - middle[k]).abs() > 0.5).unwrap();
+    let from = |off: f64| {
+        let mut args = [corner[0], corner[1], 0.];
+        args[k] += off;
+        let cap = Hit { generator: Generator::Start(j), args, normal: [0., 1., 0.], point: end, distance: 0. };
+        env.cap_contact(cap, [0., 1., 0.4]).unwrap()
+    };
+    for off in [-1e-15, 0., 1e-15] {
+        assert!(from(off).is_some_and(|s| norm(sub(s.point, [0., 1., 0.4])) < 1e-9), "{off:e}");
+    }
+    assert!(from(1e-3).is_none() && from(-2.001).is_none());
+}
+
 #[test]
 fn closed_fans_require_shared_source_incidence() {
     let tool = build::block([-1.; 3], [1.; 3]).unwrap();

@@ -20,6 +20,17 @@ came from.
   takes a side as `Ty::Side` — a word in `Scope::sides`, never a ±1 in `vals`.  `cgraph`'s PL edge
   asks `Constraint::signed_gap`: the word where pinned, the *pose* where not. `tests/refusals.rs` is
   the gate.
+- **A distance the drawing finds is a length** ([0.260]).  Between two points, over an unknown,
+  `distance` is the specification's own row, `|p − q| − d` (`kernels::distance_found`,
+  `distance3_found`, degree 1), **not** the squared form the stated one takes: `|p − q|² = d²` holds
+  at `−d` too, so the length came out negative by its hint, and what else read it — an ordinate, a
+  bound — read a number no distance is.  A stated `d` is refused negative where it is written, and
+  keeps the squared row; so does a traced body's (`distance_free`), whose number is given at each
+  reading and never found.  A drawing met only by a negative length does not solve, and the distance
+  is named, with the number the solve meets it at (`diagnose::negative`, in
+  `Diagnosis::out_of_reach`): found by solving a copy over `−d`, and said only where the drawing as
+  written does not solve from that answer with the sign turned, since a length another start finds
+  is no conflict.  `tests/found_distance.rs` is the gate.
 - **A perpendicular says which way the same way** ([0.163], #497).  `perpendicular` between two
   lines takes `sense: ccw|cw` (`CKind::Perpendicular`'s third slot, in `side_words`); unsaid it
   is the square either way (`K::Perpendicular`), said it is `angle`'s kernel at `±π/2`
@@ -103,9 +114,14 @@ came from.
   kernel (`Constraint::kernel`; the run and the rise keep their constant-Jacobian kernels,
   `K::OrdinateU`/`V`); `Constraint::reads_space` asks it where `CKind::spatial` would.
   The plane forms (`q distance(d, along: u) P`) are rewritten from `P.origin` along `P.u` in
-  `program::relations::ordinate_operands`, which also refuses a plane as a direction, `n` with no
-  plane operand, and a word that also names a direction in scope; its number is a dimension
-  whatever it comes to, a literal zero as much as a name for one or `(x0 + x1) / 2` (Solvent
+  `program::relations::ordinate_operands`, which also refuses a plane as a direction and `n` with no
+  plane operand. A word that also names a line or an axis where it is written is refused
+  (`flatten::resolve::shadowed`): the file's own in the file's statements, and [0.365] a component's
+  or a word's own in its body, a formal typed `line` or `axis` among them whatever a call gives it
+  (`a_direction_word_that_names_a_components_own_direction_is_refused`). A file's is never read in a
+  component's or a word's body, which cannot see it (#1580,
+  `a_line_named_for_a_direction_word_reaches_no_text_the_file_uses`). An ordinate's number
+  is a dimension whatever it comes to, a literal zero as much as a name for one or `(x0 + x1) / 2` (Solvent
   [0.188]: through 0.187 the literal was E040, naming the level, so a component placing a point
   by its ordinates had to branch on each being zero); `a horizontal b`
   is `std.place`'s word for `level(up)` (`use std.place (horizontal)`, §9.9), and the printer
