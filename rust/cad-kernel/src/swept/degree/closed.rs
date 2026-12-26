@@ -13,7 +13,7 @@
 //! them has its times in [0, 1]. The cut runs along the contacts there, with
 //! the end of a sheet on one side of it and its beginning on the other.
 use super::*;
-use crate::trajectory::{Path, Pose};
+use crate::trajectory::{Extremes, Path, Pose, Stretch};
 use crate::util::interval::{Error as IntervalError, Interval};
 use std::sync::Arc;
 
@@ -136,6 +136,22 @@ impl Round {
 }
 
 impl Path for Round {
+    fn stretch(&self, a: f64, b: f64) -> Option<Stretch> {
+        let over = self.over(Interval::new(a, b).ok()?);
+        let [a, b] = over.bounds();
+        if let Trajectory::General(p) = &self.path {
+            return p.stretch(a, b);
+        }
+        let spin = self.path.spin_bound().ok()?;
+        let origin = [Interval::ZERO; 3];
+        let speed = self.path.point_jet_bound_over(origin, over, true).ok()?[0];
+        let half = 0.5 * (b - a);
+        let middle = self.path.pose(a + half).ok()?;
+        let mut held = Extremes::default();
+        held.point(middle.p);
+        held.turn(&middle.r);
+        held.enclosed(speed * half, spin * half, speed, spin, [0.; 3])
+    }
     fn at(&self, t: f64) -> Result<Motion, KernelError> {
         self.path.at(self.time(t))
     }
@@ -195,6 +211,20 @@ pub fn closes(path: &Trajectory, center: V, radius: f64) -> Result<Option<[f64; 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{query::Located, swept::member::Depth, trajectory::Screw};
+
+    #[test]
+    fn a_closed_motion_leaves_a_point_beside_it_clear() {
+        let turn = Trajectory::Twist(Screw { origin: [0.; 3], axis: [0., 0., 1.], ratio: std::f64::consts::TAU, advance: 0. });
+        let tool = crate::build::sphere([5., 0., 0.], [0., 0., 1.], 1.).unwrap();
+        let source = Located::new(&tool, 1e-9);
+        let clear = |path: &Trajectory, x: f64| Depth::default().clears(&source, path, TURN, [0., x, 0.], 1e-4, -2.4);
+        for path in [turn.clone(), Trajectory::General(Arc::new(Round { path: turn, from: 0. }))] {
+            let path = round_from(&path, 0.137);
+            assert!(clear(&path, 6.001) && clear(&path, 3.999));
+            assert!(!clear(&path, 6.00001) && !clear(&path, 5.));
+        }
+    }
 
     #[test]
     fn a_closed_motions_times_differ_the_short_way_round() {

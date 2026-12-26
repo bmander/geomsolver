@@ -12,8 +12,12 @@
 //! height is h (a + b h / 2 + c h² / 6 + ...): the point is on its own face
 //! at h = 0 whatever its instant. The crossing is the double root with that
 //! one divided out.
+//!
+//! The rim of an end pose is such a contact too, held to one instant, with
+//! the other all on one side of it. What moves there is a point of the face
+//! and not of an edge.
 use super::*;
-use Generator::{Edge, Face};
+use Generator::{Edge, End, Face, Start};
 
 macro_rules! say {
     ($($x:tt)*) => { if crate::timing() { eprintln!($($x)*) } };
@@ -33,8 +37,8 @@ struct Dip {
 
 impl Envelope<'_> {
     pub(super) fn dips(&self, paths: &mut Vec<Vec<Seam>>, mut net: Network) -> Network {
-        let tangent = |u: &EndUse| matches!(paths[u.arc][0].kind, SeamKind::Tangent);
-        let free = net.open_ends().into_iter().filter(tangent).collect::<Vec<_>>();
+        let contact = |u: &EndUse| matches!(paths[u.arc][0].kind, SeamKind::Tangent | SeamKind::Cap);
+        let free = net.open_ends().into_iter().filter(contact).collect::<Vec<_>>();
         for (n, &a) in free.iter().enumerate() {
             for &b in &free[n + 1..] {
                 if !net.is_open(a) || !net.is_open(b) || a.arc == b.arc {
@@ -54,7 +58,7 @@ impl Envelope<'_> {
                 }
                 let id = trial.len();
                 let [first, last] = [0, 1].map(|e| {
-                    // The edge, then the face, about the corner: the contact
+                    // The edge or the end pose, then the face, about the corner: the contact
                     // runs from the one to the other and the crossing back.
                     let joint = Junction::at(dip.folds[e]);
                     (joint, vec![ends[e], EndUse::at(2 * id + e, 1)])
@@ -80,6 +84,11 @@ impl Envelope<'_> {
     }
 
     fn contact_near(&self, s: &Seam, through: V) -> Option<Seam> {
+        if s.kind == SeamKind::Cap {
+            let q = self.cap_station(*s.sides.iter().find(|h| !matches!(h.generator, Face(_)))?, through).ok()??;
+            let turned = q.sides[0].generator != s.sides[0].generator;
+            return Some(if turned { Seam { sides: [q.sides[1], q.sides[0]], ..q } } else { q });
+        }
         let edge = s.sides.iter().find(|h| matches!(h.generator, Edge(_)))?;
         let face = s.sides.iter().find(|h| matches!(h.generator, Face(_)))?;
         let (Edge(i), Face(j)) = (edge.generator, face.generator) else { return None };
@@ -198,7 +207,7 @@ impl Envelope<'_> {
 
     /// Whether nothing of the motion stands over a point, to 10 nm. The
     /// tool lingers at a dip, so that what proves it has to have room.
-    fn uppermost(&self, s: &Seam) -> bool {
+    pub(super) fn uppermost(&self, s: &Seam) -> bool {
         let Some(d) = normalised(add(s.sides[0].normal, s.sides[1].normal)) else {
             return false;
         };
@@ -223,24 +232,44 @@ impl Envelope<'_> {
         })
     }
 
-    /// Where the edge's sheet meets the face's at two instants, in the plane
-    /// square to the contact at `s`, and how far apart they are.
+    /// Where the sheet the contact is on meets the face's at two instants, in
+    /// the plane square to the contact at `s`, and how far apart they are.
     fn parted(&self, s: &Seam, near: Option<f64>) -> Option<(Seam, f64)> {
-        let edge = *s.sides.iter().find(|h| matches!(h.generator, Edge(_)))?;
+        let held = *s.sides.iter().find(|h| !matches!(h.generator, Face(_)))?;
         let face = *s.sides.iter().find(|h| matches!(h.generator, Face(_)))?;
-        let (Edge(i), Face(j)) = (edge.generator, face.generator) else { return None };
-        let held = self.tool.edge(self.edges[i]);
-        let EdgeCurve::Curve(curve) = &held.curve else { return None };
+        let Face(j) = face.generator else { return None };
         let source = &self.tool.faces()[j];
         let out = if source.reversed { -1. } else { 1. };
         let span = self.span[1] - self.span[0];
-        // The height over the face `h` after the edge's instant `t`, how fast
-        // it changes, and the foot.
-        let read = |[u, t, h]: V| {
-            let p = self.pose(t)?.point(curve.d1(u).0);
+        // The point of the tool two numbers name, and the instant it is at.
+        type Point<'a> = Box<dyn Fn(f64, f64) -> Option<(V, f64)> + 'a>;
+        let velocity = |p: V, t: f64| Some(norm(Twist::body(self.pose(t)?).velocity(p)));
+        let (point, start, pace): (Point, [f64; 2], [f64; 2]) = match held.generator {
+            Edge(i) => {
+                let EdgeCurve::Curve(curve) = &self.tool.edge(self.edges[i]).curve else { return None };
+                let [u, _, t] = held.args;
+                let (body, along) = curve.d1(u);
+                (Box::new(move |u, t| Some((curve.d1(u).0, t))), [u, t], [velocity(body, t)? / norm(along), 1.])
+            }
+            Start(_) | End(_) => {
+                let [u, v, t] = held.args;
+                let (body, a, b) = source.surface.d1([u, v]);
+                let speed = velocity(body, t)?;
+                (Box::new(move |u, v| Some((source.surface.point([u, v]), t))), [u, v], [speed / norm(a), speed / norm(b)])
+            }
+            _ => return None,
+        };
+        // The height over the face `h` after the point's instant, how fast it
+        // changes, and the foot.
+        let read = |[a, b, h]: V| {
+            let (body, t) = point(a, b)?;
+            if !self.during(t + h) {
+                return None;
+            }
+            let p = self.pose(t)?.point(body);
             let m = self.pose(t + h)?;
             let q = m.inverse().point(p);
-            let foot = source.surface.inverse_near(q, [face.args[0], face.args[1]]);
+            let foot = solve::foot_beside(&source.surface, q, face.args);
             let n = scale(normalised(source.surface.normal(foot)?)?, out);
             let height = dot(n, sub(q, source.surface.point(foot)));
             Some((height, -dot(n, Twist::body(m).velocity(q)), foot, p, m, n))
@@ -252,19 +281,23 @@ impl Envelope<'_> {
             let h = x[2];
             Some([z / h, (d - z / h) / h, dot(sub(p, s.point), s.tangent)])
         };
-        let [u, _, t] = edge.args;
         let h = match near {
             Some(h) => h,
             None => {
                 let e = 1e-3 * span;
-                let [l, r] = [reduced([u, t, -e])?[1], reduced([u, t, e])?[1]];
-                -e - l * 2. * e / (r - l)
+                // An end pose has the motion on one side of it only.
+                let [x, y] = match held.generator {
+                    Start(_) => [e, 2. * e],
+                    End(_) => [-e, -2. * e],
+                    _ => [-e, e],
+                };
+                let [l, r] = [reduced([start[0], start[1], x])?[1], reduced([start[0], start[1], y])?[1]];
+                x - l * (y - x) / (r - l)
             }
         };
-        // A step along the edge that goes as far as the motion does in one.
-        let (body, along) = curve.d1(u);
-        let pace = norm(Twist::body(self.pose(t)?).velocity(body)) / norm(along);
-        let mut x = [u, t, h];
+        // Steps in each that go as far as the motion does in one.
+        let pace = [pace[0], pace[1], 1.];
+        let mut x = [start[0], start[1], h];
         for _ in 0..16 {
             let h = x[2];
             if !h.is_finite() || h.abs() > 0.05 * span || h.abs() < 1e-9 * span {
@@ -276,7 +309,7 @@ impl Envelope<'_> {
             let mut rates = [[0.; 3]; 3];
             for k in 0..3 {
                 let mut y = x;
-                y[k] += if k == 0 { e * pace } else { e };
+                y[k] += e * pace[k];
                 rates[k] = scale(sub(reduced(y)?, at), 1. / e);
             }
             let [a, b, c] = rates;
@@ -288,28 +321,45 @@ impl Envelope<'_> {
             }
             // No step goes over the root that was divided out.
             let k = (0.5 * h.abs() / most).min(1.);
-            x = [x[0] - k * step[0] * pace, x[1] - k * step[1], x[2] - k * step[2]];
+            for i in 0..3 {
+                x[i] -= k * step[i] * pace[i];
+            }
             // Next to a fold there is less to be had than this, for rounding.
             if most < 1e-8 * h.abs() {
                 break;
             }
         }
-        let [u, t, h] = x;
+        let [u, v, h] = x;
         let (z, _, [a, b], p, m, n) = read(x)?;
-        let inside = (held.t[0]..=held.t[1]).contains(&u)
-            && (self.domains[j].contains(self.tool, j, [a, b]) || !self.domains[j].beyond(self.tool, j, [a, b]));
-        if z.abs() > self.tol || !inside {
+        let within = |uv: [f64; 2]| self.domains[j].contains(self.tool, j, uv) || !self.domains[j].beyond(self.tool, j, uv);
+        if z.abs() > self.tol || !within([a, b]) {
             return None;
         }
-        let witness = self.rim_witness(i, u, t, self.pose(t)?, curve.d1(u).0)?;
+        let (body, t) = point(u, v)?;
+        let witness = match held.generator {
+            Edge(i) => {
+                let t = self.tool.edge(self.edges[i]).t;
+                if !(t[0]..=t[1]).contains(&u) {
+                    return None;
+                }
+                self.rim_witness(i, u, v, self.pose(v)?, body)?
+            }
+            _ => {
+                let n = scale(normalised(source.surface.normal([u, v])?)?, out);
+                if !within([u, v]) {
+                    return None;
+                }
+                Hit { args: [u, v, t], point: p, normal: self.pose(t)?.vector(n), ..held }
+            }
+        };
         let over = Hit { args: [a, b, t + h], point: p, normal: m.vector(n), ..face };
         Some((Seam { kind: SeamKind::Crossing, sides: [witness, over], point: p, tangent: s.tangent }, h))
     }
 }
 
-/// The end with the edge's side first.
+/// The end with the side first that the face is held to.
 fn contact_first(paths: &[Vec<Seam>], u: EndUse) -> EndUse {
-    if matches!(end_seam(paths, u).sides[0].generator, Edge(_)) { u } else { u.other() }
+    if matches!(end_seam(paths, u).sides[0].generator, Face(_)) { u.other() } else { u }
 }
 
 /// The station `k` from an end.

@@ -1584,6 +1584,8 @@ mod reentry;
 mod resolve;
 #[path = "skipped.rs"]
 mod skipped;
+#[path = "stopped.rs"]
+mod stopped;
 
 #[path = "plane_fold.rs"]
 mod plane_fold;

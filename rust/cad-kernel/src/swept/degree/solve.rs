@@ -172,6 +172,18 @@ impl Slab {
 /// face does not reach. A start that closes in on one has nothing to add.
 pub(super) type Spurious = std::cell::RefCell<Vec<(Generator, V)>>;
 
+/// The foot of a point on a surface next to parameters it is near, on the
+/// same turn of a chart that goes round.
+pub(super) fn foot_beside(on: &Surface, p: V, near: V) -> [f64; 2] {
+    let mut uv = on.inverse_near(p, [near[0], near[1]]);
+    for (k, period) in on.periods().into_iter().enumerate() {
+        if let Some(p) = period {
+            uv[k] -= p * ((uv[k] - near[k]) / p).round();
+        }
+    }
+    uv
+}
+
 impl Envelope<'_> {
     /// Newton's method from `n` starts a side of a cell, in order, on past
     /// those that leave it at once. `f` adds a root to those found.

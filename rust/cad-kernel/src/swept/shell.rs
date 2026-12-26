@@ -11,6 +11,7 @@
 //! Lengths of fits are in the units of the model.
 use super::degree::{self, Generator, Network, Seam};
 use crate::{
+    step_read::context::Context,
     topo::Brep,
     trajectory::Trajectory,
     util::{clock::timed, par},
@@ -56,11 +57,49 @@ const INTERVALS: usize = 192;
 /// The solid `tool` passes through as `path` runs over [0, 1]. `allowance`
 /// is what the edges of the source may be off its faces, in model units.
 pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
+    sweep_counted(tool, path, allowance).map(|(b, _)| b)
+}
+
+/// `sweep`, and how many ways of dividing the tool were given up first.
+pub fn sweep_counted(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<(Brep, usize), KernelError> {
     let mut tool = tool.clone();
     if allowance > 0. {
         tool = degree::align_insets(tool, allowance)?;
     }
-    let tool = &degree::divide(degree::end_at_creases(tool))?;
+    let whole = degree::end_at_creases(tool);
+    let mut last = Err(KernelError::failed("no way to divide the tool"));
+    // Where a ball or a ring is cut into patches is of no account either.
+    for turn in 0..TURNS {
+        let tool = &degree::divide(whole.clone(), turn)?;
+        last = swept(tool, path, allowance).and_then(sound).map(|b| (b, turn));
+        match &last {
+            Err(why) if tool.faces().len() > whole.faces().len() => {
+                crate::timing().then(|| eprintln!("divided the {turn}. way: {why}"));
+            }
+            _ => break,
+        }
+    }
+    last
+}
+
+/// How many ways a tool's closed faces are cut into patches, one after
+/// another until the sweep is whole.
+const TURNS: usize = 3;
+
+/// The solid as it is, if it is one a reader of its file would take.
+fn sound(b: Brep) -> Result<Brep, KernelError> {
+    timed("sound", || {
+        b.check(crate::geom::tolerance(b.size()).max(STATED))?;
+        let context = Context { entity: 0, length: 1., angle: 1., uncertainty: Some(STATED) };
+        crate::step_read::sound::sound(&b, &context).map_err(|e| KernelError::failed(e.msg))
+    })?;
+    Ok(b)
+}
+
+/// The uncertainty a file states of such a solid, in model units.
+const STATED: f64 = 1e-3;
+
+fn swept(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
     let path = degree::steady(path, center(tool), 0.5 * tool.size())?;
     if let Some(cuts) = degree::closes(&path, center(tool), 0.5 * tool.size())? {
         let path = degree::measured(path)?;

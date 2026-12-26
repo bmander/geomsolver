@@ -36,46 +36,24 @@ impl Envelope<'_> {
                 groups.push([i, v[0], v[1], v[2]])
             }
         }
-        for mut group in groups {
-            let mut fan = group.map(|e| EndUse::at(e, 0));
-            let mut unique = true;
-            for i in 1..4 {
-                let g = end_seam(paths, fan[i - 1]).sides[1].generator;
-                let mut choices =
-                    (i..4)
-                        .flat_map(|k| (0..2).map(move |s| (k, s)))
-                        .filter(|&(k, s)| {
-                            end_seam(paths, EndUse::at(group[k], s)).sides[0].generator == g
-                        });
-                let Some((k, s)) = choices.next() else {
-                    unique = false;
-                    break;
-                };
-                if choices.next().is_some() {
-                    unique = false;
-                    break;
-                }
-                group.swap(i, k);
-                fan[i] = EndUse::at(group[i], s);
-            }
-            if !unique
-                || end_seam(paths, fan[3]).sides[1].generator
-                    != end_seam(paths, fan[0]).sides[0].generator
-            {
-                continue;
-            }
+        for group in groups {
+            let mut fans = vec![];
+            self.close_fans(paths, &mut vec![EndUse::at(group[0], 0)], &group[1..], &mut fans);
             let mut options = Vec::new();
-            for _ in 0..2 {
-                for kind in [SeamKind::Boundary, SeamKind::Crossing] {
-                    if let Some((path, joints)) =
-                        self.diagonal(fan.map(|u| end_seam(paths, u)), kind, reach)
-                    {
-                        options.push((path, joints, fan))
+            for fan in &fans {
+                let mut fan = *fan;
+                for _ in 0..2 {
+                    for kind in [SeamKind::Boundary, SeamKind::Crossing] {
+                        if let Some((path, joints)) =
+                            self.diagonal(fan.map(|u| end_seam(paths, u)), kind, reach)
+                        {
+                            options.push((path, joints, fan))
+                        }
                     }
+                    fan.rotate_left(1);
                 }
-                fan.rotate_left(1);
             }
-            if options.is_empty() {
+            if let (true, &[mut fan]) = (options.is_empty(), fans.as_slice()) {
                 // Orient the unique independent trim from edge to cap.
                 if let Some(k) = fan
                     .iter()
@@ -113,6 +91,7 @@ impl Envelope<'_> {
             net.graft(paths, corners, [path], []);
         }
         let net = timed("skipped_corners", || self.skipped_corners(paths, net, reach));
+        let net = timed("stopped_cuts", || self.stopped_cuts(paths, net, reach));
         let net = timed("bridge_creases", || self.bridge_creases(paths, net, reach));
         let net = timed("bridge_pinches", || self.bridge_pinches(paths, net, reach));
         let net = timed("corner_paths", || self.corner_paths(paths, net, reach));
@@ -199,7 +178,11 @@ impl Envelope<'_> {
                 }
                 let (path, corner, end) = self
                     .face_return(a, b, reach)
-                    .or_else(|| self.face_return(a, self.carried(&paths[v.arc], v, a.point), reach))?;
+                    .or_else(|| self.face_return(a, self.carried(&paths[v.arc], v, a.point), reach))
+                    .or_else(|| {
+                        let [a, b] = self.drawn_together(a, b)?;
+                        self.face_return(a, b, reach)
+                    })?;
                 for (t, s) in [(u, a), (v, b)] {
                     let d = sub(corner.point, s.point);
                     let sign = if t.last { 1. } else { -1. };
@@ -250,6 +233,52 @@ impl Envelope<'_> {
             s.sides.swap(0, 1);
         }
         s
+    }
+
+    /// Where a crossing `b` of two faces comes to their smooth join, near the
+    /// pinch it ends at. Its two visits go to the pinch as a square root
+    /// does, and what stands between them goes there straight, so both are
+    /// drawn to that until the one is on the join. Gives the ends of the cut
+    /// `a` along the join and of the crossing there.
+    fn drawn_together(&self, mut a: Seam, mut b: Seam) -> Option<[Seam; 2]> {
+        let (Generator::Face(j), Generator::Face(i)) = (a.sides[0].generator, a.sides[1].generator) else {
+            return None;
+        };
+        let [on, off] = [j, i].map(|f| &self.tool.faces()[f].surface);
+        let [far, near] = b.sides;
+        // Both visits on the face the pinch is on.
+        let body = off.point([far.args[0], far.args[1]]);
+        let uv = solve::foot_beside(on, body, near.args);
+        if norm(sub(on.point(uv), body)) > self.source_threshold() {
+            return None;
+        }
+        let half = [uv[0] - near.args[0], uv[1] - near.args[1], lag(far.args[2], near.args[2])].map(|d| 0.5 * d);
+        let at = |k: f64| -> V { std::array::from_fn(|c| near.args[c] + (1. + k) * half[c]) };
+        let holds = |k: f64| self.domains[j].contains(self.tool, j, [at(k)[0], at(k)[1]]);
+        if !holds(0.) || holds(1.) {
+            return None;
+        }
+        let (mut l, mut r) = (0., 1.);
+        for _ in 0..50 {
+            let m = 0.5 * (l + r);
+            if holds(m) { l = m } else { r = m }
+        }
+        let [x, y] = [at(l), at(-l)].map(|x| [x[0], x[1], self.held(x[2])]);
+        let body = on.point([x[0], x[1]]);
+        let uv = solve::foot_beside(off, body, far.args);
+        a.sides[0].args = x;
+        a.sides[1].args = [uv[0], uv[1], x[2]];
+        a.point = self.pose(x[2])?.point(body);
+        for h in &mut a.sides {
+            h.point = a.point;
+        }
+        b.sides[0].args = a.sides[1].args;
+        b.sides[1].args = y;
+        b.point = a.point;
+        for h in &mut b.sides {
+            h.point = b.point;
+        }
+        Some([a, b])
     }
 
     fn face_return(&self, a: Seam, b: Seam, reach: f64) -> Option<(Vec<Seam>, Junction, Junction)> {
@@ -305,10 +334,13 @@ impl Envelope<'_> {
         // Edge pinches solve on one space curve. No inherited
         // pcurve discrepancy enters their separation test.
         let edge = matches!(sides[0].generator, Generator::Edge(_));
-        let steps = if edge { 8 } else { 16 };
-        if norm(delta) < self.shortest_pinch(edge) {
+        let shortest = self.shortest_pinch(edge);
+        if norm(delta) < shortest {
             return None;
         }
+        // The last station is left a square of the steps off the pinch, and
+        // has to be told from it.
+        let steps = if edge { 8 } else { ((norm(delta) / shortest).sqrt() as usize).clamp(3, 16) };
         let sign = dot(delta, tangent).signum();
         s.tangent = scale(tangent, sign);
         let mut path = vec![s];
@@ -341,6 +373,33 @@ impl Envelope<'_> {
             ..s
         });
         Some((path, end))
+    }
+
+    /// The orders in which every one of four ends goes on from the sheet the
+    /// one before ends with, at the same visit of it, and the last to the
+    /// first. A crossing of a face with itself has both its sides on it.
+    fn close_fans(&self, paths: &[Vec<Seam>], fan: &mut Vec<EndUse>, left: &[usize], out: &mut Vec<[EndUse; 4]>) {
+        let side = |u: EndUse, k: usize| end_seam(paths, u).sides[k];
+        let on = |a: Hit, b: Hit| {
+            let apart = lag(a.args[2], b.args[2]).abs();
+            a.generator == b.generator && apart <= 0.02 * (self.span[1] - self.span[0])
+        };
+        let last = side(fan[fan.len() - 1], 1);
+        if let (true, &[a, b, c, d]) = (left.is_empty(), fan.as_slice()) {
+            if on(last, side(a, 0)) {
+                out.push([a, b, c, d]);
+            }
+            return;
+        }
+        for (k, &e) in left.iter().enumerate() {
+            for u in [EndUse::at(e, 0), EndUse::at(e, 1)] {
+                if on(last, side(u, 0)) {
+                    fan.push(u);
+                    self.close_fans(paths, fan, &[&left[..k], &left[k + 1..]].concat(), out);
+                    fan.pop();
+                }
+            }
+        }
     }
 
     fn diagonal(
