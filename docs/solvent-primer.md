@@ -1833,6 +1833,24 @@ from it following; off the solution the solve looks for a root where it holds, e
 bound does not hold`. The diagnosis lists violated and *active* bounds. Not on a `claim`, and not
 the only reader of an unknown. Inside a set's body a bound makes a region (1.13).
 
+**A bound at every point of a curve, or at some** (0.350):
+
+```sv
+every q in path: q distance(<= 4mm) g      // the whole path within 4 of the line g
+every q in path: ground distance(in: (0mm, 0.25mm), along: std.z) q   // and level, over the ground
+some q in path: q distance(<= 2mm) peg     // it comes within 2 of the peg somewhere
+```
+
+`path` is a line, an arc, a circle, a spline, a curve or a `trace`; `q` is a new name for its points,
+no unknown and not drawn; what follows is any bound above that reads `q` (an equation there is E040:
+for a point on the curve write `q := point` and `q coincident path`). It adds no equation and it
+drives: the drawing is moved along whatever freedom it has to the nearest one where the whole curve
+keeps the bound, else the solve fails with `a bound does not hold`. So leave something free for it to
+move: a rod unbound, a spline's inner points unplaced. The report gives the place nearest to breaking
+it, and says the curve was read at 240 places and closed on between them, *sampled and not proved*. One
+point of one curve to a statement, and write it outside any `in P { … }` that is not the curve's own
+plane. `rust/examples/generation/level_stride.sv` keeps a leg's foot level so.
+
 **An orientation is held the same way.** `ccw(a, b, x)` adds no row and chooses the root with `x`
 left of `a → b` (`cw`, right): a point of the triangle seeded on the other side is carried across
 the line through the other two before the solve, a solution on the other side is steered to the

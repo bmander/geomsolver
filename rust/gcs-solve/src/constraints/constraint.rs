@@ -86,6 +86,20 @@ pub struct Constraint {
     /// solves the block's witnesses by the block's rows, the drawing held, and judges the block
     /// as one claim (`diagnose::witnessed`).  Travels like `claim`.
     pub witness: Option<u32>,
+    /// A bound read **along a curve** (§9.6, #74): at every point of it, or at some.  `None` for
+    /// a bound of the drawing's own points.  Travels like `bound`.
+    pub ranged: Option<Ranged>,
+}
+
+/// **The points of a curve a bound is read at** (#74), `every q in path: q distance(<= 2mm) l`:
+/// `point` an operand of the bound that is no unknown, put where the bound is read along `on`
+/// (`solve::ranged`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ranged {
+    pub point: EntRef,
+    pub on: EntRef,
+    /// whether the bound holds at every point of the curve, or at some
+    pub every: bool,
 }
 
 impl Constraint {
@@ -99,7 +113,7 @@ impl Constraint {
                     dual: &dyn Fn(usize) -> Option<usize>) -> Option<Constraint> {
         let Constraint { id: _, kind, args, soft, origin: _, claim, free: _, class, written,
                          repeated, elsewhere, along, bound, initially, carried: _,
-                         witness } = self;
+                         witness, ranged } = self;
         // an intrinsic row is its owner's, derived again where the copy lands (`derive_all`)
         debug_assert!(!self.is_intrinsic(), "an intrinsic row is derived where a copy lands");
         if self.is_intrinsic() {
@@ -132,6 +146,10 @@ impl Constraint {
             // (`solid::family::part_of` frees both on its own copy)
             carried: false,
             witness: *witness,
+            ranged: match ranged {
+                Some(r) => Some(Ranged { point: map(r.point)?, on: map(r.on)?, every: r.every }),
+                None => None,
+            },
         })
     }
 }
@@ -169,6 +187,13 @@ impl Constraint {
         !self.claim && self.bound.is_none() && !self.carried
     }
 
+    /// Whether it is a bound a solve can be steered across by carrying one point
+    /// (`CKind::steers`): one along a curve is met by moving what the curve is drawn from
+    /// (`solve::ranged`).
+    pub fn steers(&self) -> bool {
+        self.bound.is_some() && self.ranged.is_none() && self.kind.steers()
+    }
+
     /// What `reading` can come to: a magnitude's at least zero (a distance between points, a
     /// point's from a line read either side), an unsigned angle's within half a turn, a signed
     /// measure's anything.
@@ -186,9 +211,15 @@ impl Constraint {
     /// steps, exact in one for the kinds whose residual is affine in it (an ordinate, a distance
     /// from a line) and a few for a point–point distance's squared form.  `None` for a kind
     /// outside `CKind::boundable`.
+    ///
+    /// One read along a curve reads where it comes nearest to breaking, or to holding (#74).
     pub fn reading(&self, sk: &Sketch) -> Option<f64> {
         if !self.kind.boundable() {
             return None;
+        }
+        if self.ranged.is_some() {
+            // read nowhere — a trace that does not close — it is no number, and is broken
+            return Some(crate::solve::ranged::nearest(sk, self).map_or(f64::NAN, |p| p.reading));
         }
         let at = self.kind.dimension_slot()?;
         // a number reading an unknown (`distance(<= 2 * m)`, `m` free) is read at the unknown's
@@ -256,6 +287,7 @@ impl Constraint {
             initially: false,
             carried: false,
             witness: None,
+            ranged: None,
         }
     }
 
@@ -1286,4 +1318,5 @@ impl InteriorRow {
 
 // Object file schema.
 crate::record!(Constraint { id, kind, args, soft, origin, claim, free, class, written, repeated, elsewhere,
-    along, bound, initially, carried, witness });
+    along, bound, initially, carried, witness, ranged });
+crate::record!(Ranged { point, on, every });

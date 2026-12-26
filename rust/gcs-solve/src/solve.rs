@@ -10,6 +10,7 @@ mod blocks;
 mod bounds;
 mod drag;
 mod orientations;
+pub mod ranged;
 mod turn;
 
 pub use bounds::cross_bounds;

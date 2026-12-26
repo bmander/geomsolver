@@ -112,11 +112,12 @@ const projects: Example[] = [{
     + 'Edit `depth` or `l`.',
   target: { kind: 'file', path: 'penrose.sv' },
 }, {
-  label: 'Generation by motion · fourteen examples', key: 'generation',
+  label: 'Generation by motion · fifteen examples', key: 'generation',
   description: 'Curves and solids nobody draws: what a tool leaves behind as it moves, or the path a '
     + 'mechanism traces, each a curve the solve can constrain. A Jansen leg whose toe rod solves to '
     + 'stand on level ground, the same leg bending at a stated radius where it stands '
-    + '(osculating_stride.sv), a dwell linkage fitted by curvature, a heart cam and cams cut from '
+    + '(osculating_stride.sv) or kept to a band of the ground all along its stance '
+    + '(level_stride.sv), a dwell linkage fitted by curvature, a heart cam and cams cut from '
     + 'their followers\' laws (with dwells, a swinging arm, a flat face, a base circle solved '
     + 'against the cam\'s curvature, a plate as a solid), conjugate cams, '
     + 'clock gearing, a spur mesh cut twice over, a rack-cut spur gear exported exactly, and the '

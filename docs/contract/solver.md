@@ -438,6 +438,21 @@ changelog](../solvent-changelog.md)) says where a rule came from.
   `expr::evaluate` asks the bounds last, binding `Constraint::free` without minting (0.64). A
   `ccw` the document states is steered alike (#157: *a stated root choice is enforced*, above).
   `tests/bounds.rs` is the gate.
+  **A bound along a curve** ([0.350], #74): `every q in path: B` / `some q in path: B` is one
+  `Constraint` with `ranged: Option<Ranged { point, on, every }>` beside its `bound`.  `point` is a
+  point of the drawing whose numbers are fixed, so it is no unknown, takes no freedom and adds no
+  row, and is never drawn (`Sketch::undrawn`); after a solve it stands where the bound is nearest to
+  breaking (`ranged::put_all`).  `Constraint::reading` reads it there (`solve::ranged::nearest`: 240
+  places, `SAMPLES`, each least closed on by golden section, a trace carried from place to place by
+  `Sketch::curve_reaches`), so the verdict, the diagnosis and the report are those of any bound; a
+  place the curve does not reach is broken.  Carrying one point across an edge does not meet it
+  (`Constraint::steers`): `steer` ends in `System::banded`, which moves the drawing along the null
+  space of its rows by the least step that meets every bound at every place nearest to breaking
+  (`least_step`, an active set on the dual), solves the rows again, finds the places again, and halves
+  a step that does not come nearer.  It is kept only where every bound and orientation holds and no
+  radius is negative.  A drawing that keeps its bounds already is not moved, and one with none along a
+  curve solves to the same bits.  `report::ranged_texts` says each verdict, its place and that it is sampled;
+  `boundsAlong` in the JSON.  `tests/ranged_bounds.rs` is the gate.
   **A bound that steers nothing** (#345 S3, [0.115]): `CKind::steers` is `boundable` less
   `RegularWithin`, a flank's least area factor read at a point a search finds — no point of the
   drawing to carry across its edge, no root to choose.  `solve::bounds::broken`, so `cross_bounds`

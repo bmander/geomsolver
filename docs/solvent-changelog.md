@@ -54,6 +54,15 @@ chain given to `Along` was four errors from inside the library. **A line given t
 along**: a solid swept under such a frame stood still, and a face drawn in it was refused, the line
 taken for a turn's axis (#880).
 
+**[0.350] A bound at every point of a curve, or at some** (#74, part). `every q in path: q
+distance(<= 4mm) g` keeps the whole of a drawn curve, or of a trace, within 4 mm of `g`, and `some q
+in path: …` one point of it: `q` stands for the curve's points and is no unknown, and the bound is any
+that takes a point. It is a bound, so it adds no equation and takes no freedom, and it drives: a
+drawing that breaks it is moved, along the freedom its equations leave, to the nearest one found
+that keeps it, and the solve fails where none is found. A curve is read at 240 places and closed on
+between them, and the report says so. Through 0.349 `every` outside a claim was E001, and `some`
+outside a set. `minimizes` over a path is not in this.
+
 **[0.348] A frame riding on a frame the drawing moves.** `in coupler.axes { wheel := frame; wheel
 turns(2) coupler.axes.normal }`, `coupler` placed on a linkage a declared parameter moves, turns as
 the coupler goes: what is swept, placed or cut in the plane `under: wheel`, or a point carried there

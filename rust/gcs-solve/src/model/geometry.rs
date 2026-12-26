@@ -373,11 +373,15 @@ impl Sketch {
 
     /// **What is solved and never drawn** — no stroke, no pane, no callout, no pick: a face
     /// family's stations (#243 L1), and what an arc or a circle over points in space is drawn over
-    /// (`Sketch::round_owned`, #363 S6), which stands for what the document wrote.
+    /// (`Sketch::round_owned`, #363 S6), which stands for what the document wrote, and the point a
+    /// bound along a curve is read of (#74), which stands anywhere on it.
     pub fn undrawn(&self) -> std::collections::BTreeSet<EntRef> {
         let mut out = self.stations();
         out.extend(self.round_owned());
         out.extend(self.carried_owned());
+        // with its twins, where the bound reads it in another plane
+        out.extend(self.constraints.iter().filter_map(|c| c.ranged)
+            .flat_map(|r| self.twin_group(r.point.i())).map(EntRef::point));
         out
     }
 

@@ -187,6 +187,22 @@ pub fn diagnosis_json(sk: &Sketch, d: &Diagnosis) -> Json {
         ("claimsConsuming", ids(&d.claims_consuming)),
         ("boundsViolated", ids(&d.bounds_violated)),
         ("boundsActive", ids(&d.bounds_active)),
+        // each bound read along a curve (#74): what it measures where it is nearest to breaking,
+        // where that is, and how many places of the curve were read
+        (
+            "boundsAlong",
+            Json::Arr(sk.constraints.iter().filter(|c| c.ranged.is_some()).map(|c| {
+                let p = crate::solve::ranged::nearest(sk, c).filter(|p| p.reading.is_finite());
+                object([
+                    ("constraint", (c.id as i64).into()),
+                    ("holds", (!d.bounds_violated.contains(&c.id)).into()),
+                    ("reading", p.map_or(Json::Null, |p| Json::Num(p.reading))),
+                    ("at", p.map_or(Json::Null, |p| Json::Num(p.at))),
+                    ("point", p.map_or(Json::Null, |p| floats(&p.point))),
+                    ("samples", (crate::solve::ranged::SAMPLES as i64).into()),
+                ])
+            }).collect()),
+        ),
         // the orientations the document states that the solution breaks, by record key (#157)
         (
             "orientationsViolated",
@@ -290,6 +306,44 @@ pub fn parameter_text(sk: &Sketch, name: &str) -> String {
             }
         }
     }
+}
+
+/// **The bounds read along curves** (§9.6, #74), a line each: the statement, whether it holds, what
+/// it measures where it comes nearest to breaking — or, of some point, to holding — and that between
+/// the places read it is judged by sampling.
+pub fn ranged_texts(sk: &Sketch, map: &crate::program::SourceMap) -> Vec<String> {
+    let tol = crate::solve::bound_tol(sk);
+    sk.constraints.iter().filter_map(|c| {
+        let r = c.ranged?;
+        let name = |e| map.said(e);
+        let text = crate::io::describe_with(c, map.word_of(c.id), &name);
+        let curve = name(r.on).unwrap_or_else(|| "the curve".into());
+        let holds = crate::solve::bound_reading(sk, c, tol).is_some_and(|b| b.holds);
+        let verdict = if holds { "holds" } else { "is broken" };
+        let grain = 1e-7 * sk.extent();
+        let near = crate::solve::ranged::nearest(sk, c);
+        let at = match near.filter(|p| p.reading.is_finite()) {
+            None => format!("`{curve}` has no point somewhere along it"),
+            Some(p) => {
+                let kind = c.kind.dimension_kind();
+                let said = |v: f64| {
+                    let v = if v.abs() < grain { 0.0 } else { v };
+                    crate::expr::reading(SpecKind::Length, v).parse().unwrap_or(v)
+                };
+                let m = match kind {
+                    SpecKind::Length => {
+                        crate::units::Dim::LENGTH.number_text(said(p.reading), sk.units)
+                    }
+                    _ => crate::expr::reading(kind, p.reading),
+                };
+                let at = p.point.map(|v| crate::units::Dim::LENGTH.number_text(said(v), sk.units));
+                format!("{} {m} at ({})", if r.every { "at its nearest to breaking" }
+                        else { "nearest it" }, at.join(", "))
+            }
+        };
+        Some(format!("{text} {verdict}: {at}; read at {} places along `{curve}` and closed on \
+                      between them, so sampled and not proved", crate::solve::ranged::SAMPLES))
+    }).collect()
 }
 
 /// **The sets a drawing puts points on** (§6.21, #106), a line each: the curve traced from the

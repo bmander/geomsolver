@@ -55,7 +55,7 @@ pub fn bound_reading(
 
 /// Whether bound `c` reads an angle: held to the solve's relative tolerance itself, not a
 /// length's over the drawing's extent read as radians (`bound_reading`, `across`).
-fn reads_angle(c: &Constraint) -> bool {
+pub(super) fn reads_angle(c: &Constraint) -> bool {
     c.kind.dimension_kind() == crate::constraints::SpecKind::Angle
 }
 
@@ -75,7 +75,7 @@ pub fn bounds_hold(sk: &Sketch) -> bool {
 /// index, with where its point aims, nearest first.
 fn broken(sk: &Sketch) -> Vec<(usize, Vec<f64>)> {
     let tol = bound_tol(sk);
-    sk.constraints.iter().enumerate().filter(|(_, c)| c.kind.steers())
+    sk.constraints.iter().enumerate().filter(|(_, c)| c.steers())
         .filter_map(|(i, c)| bound_reading(sk, c, tol).filter(|r| !r.holds).map(|r| (i, r.aims)))
         .collect()
 }
@@ -287,7 +287,7 @@ fn meet_at_roll(sk: &mut Sketch, c: &Constraint, from: &[f64], aim: f64,
 }
 
 /// The world point `x` in the coordinates point `at` has: its view's, its chart's or its own.
-fn own_coords(sk: &Sketch, at: usize, x: [f64; 3]) -> Vec<f64> {
+pub(super) fn own_coords(sk: &Sketch, at: usize, x: [f64; 3]) -> Vec<f64> {
     let p = &sk.points[at];
     match (p.z, p.chart) {
         (None, _) => {
@@ -305,7 +305,7 @@ fn own_coords(sk: &Sketch, at: usize, x: [f64; 3]) -> Vec<f64> {
 
 /// Point `q`'s twins (§6.7), each brought to where it is seen in the twin's plane, and every lift
 /// among them.
-fn stand(sk: &mut Sketch, q: usize, group: &[(usize, Option<usize>)]) {
+pub(super) fn stand(sk: &mut Sketch, q: usize, group: &[(usize, Option<usize>)]) {
     let at = sk.world_point(q);
     for &(t, lift) in group {
         if t != q {
@@ -475,6 +475,13 @@ impl System {
         if let Some(again) = self.led(sk, opts, &origin, &free) {
             res = again;
         }
+        // and a bound along a curve is met by what the curve is drawn from (#74)
+        if choices_broken(sk, &free).is_empty() {
+            if let Some(again) = self.banded(sk, opts) {
+                res = again;
+            }
+        }
+        super::ranged::put_all(sk);
         // named where it is reported (`Diagnosis::bounds_violated`, `orientations_violated`),
         // not here — every bound, one that steers nothing included
         let broken = if !bounds_hold(sk) {

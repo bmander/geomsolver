@@ -40,6 +40,8 @@ pub(super) struct Elab<'p> {
     pub(super) came_to: super::set_uses::CameTo,
     pub(super) gauges: Gauges,
     pub(super) probes: Probes,
+    /// The points bound along drawn curves (#74), by the point.
+    pub(super) ranging: super::ranging::Ranging,
     /// Each `claim { … }` block (#460), by its id and the path of the copy it was written in,
     /// to the index its relations carry (`Constraint::witness`): one claim per block per copy.
     pub(super) witnesses: BTreeMap<(StmtId, Vec<crate::ir::PathStep>), u32>,
@@ -118,6 +120,7 @@ pub(super) fn elaborate_in(
         came_to: Default::default(),
         gauges: Gauges::default(),
         probes: Probes::default(),
+        ranging: Default::default(),
         witnesses: BTreeMap::new(),
         placing,
         sought: BTreeSet::new(),
@@ -635,6 +638,7 @@ fn memberships(
             .collect(),
         ..Default::default()
     };
+    cx.ranging = super::ranging::bound(&cx.res, &expansion.ranging);
     // the points `some` binds ([0.212]), each with its quantifier and the set's point it reads
     let mut groups: BTreeMap<&str, usize> = BTreeMap::new();
     for (key, (group, owner)) in &expansion.binders {
@@ -1335,6 +1339,7 @@ fn finish(mut cx: Elab<'_>, flat: &Flat<'_>) -> Elaborated {
         }
     }
     cx.gauges.choose_all(&mut cx.sk, &mut cx.diags);
+    super::ranging::settle(&mut cx);
     super::set_uses::settle(&mut cx);
     super::set_uses::start_contacts(&mut cx);
 

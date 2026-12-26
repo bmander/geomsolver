@@ -284,6 +284,7 @@ mod private_arguments;
 mod progress;
 mod radius_sign;
 mod rack_cut;
+mod ranged_bounds;
 mod rate_of_contact;
 mod rates;
 mod rate_examples;

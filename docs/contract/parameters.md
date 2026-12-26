@@ -381,7 +381,10 @@ where a rule came from.
     resumed (`locus::eval_at`), and no row reads `Caches::followed`.  A march of the drawing
     (`follow::follow`) solves the held relation at every station as a row like any other,
     anchored at that station.  `Sketch::curve_point` of a lowered curve reads the locus too, so a
-    solve asking where the curve closes (`clamp_contacts`) marches nothing; its polyline is still
+    solve asking where the curve closes (`clamp_contacts`) marches nothing.  A trace in a body
+    without predicates tries the seeds at `τ` before the pose, and may read another assembly than
+    the one drawn there; a bound along the curve ([0.350]) reads it off the pose alone
+    (`locus::eval_beside`; `tests/ranged_bounds.rs`'s `a_traced_stance_is_kept_level`).  Its polyline is still
     the march's, which agrees with it on the branch carried and ends at a singular instant.
     `follow::followed` answers no march from inside its own (`MARCHING`).
   - **Stated late** (`program::elaborate`'s `held_to_followed`): a relation naming a followed
