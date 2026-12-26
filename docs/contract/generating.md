@@ -6299,9 +6299,9 @@ neither map costs the answer anything, and no length in the search is asked what
 ### A slight motion is searched on the scale of the skin it adds
 
 **Gate:** in the kernel's suite
-`swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin`,
 `swept_shell::a_crossing_is_joined_to_its_fold_by_the_heights_of_its_sheets`,
 `swept_shell::a_crossing_under_a_brief_visit_ends_where_it_goes_under`, and in the slow tier
+`swept_shell::a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin` and
 `swept_shell::a_step_does_not_leap_from_one_visit_to_another`.
 
 A sweep that goes no further than a fraction of its tool is the tool with a skin on it, and no one

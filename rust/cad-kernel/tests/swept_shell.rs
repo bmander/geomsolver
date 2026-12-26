@@ -637,6 +637,7 @@ fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
 /// a hair of the others: its trims bend within microns, and end where the
 /// search had looked no closer than it does for a tool that goes its own length.
 #[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, ten seconds")]
 fn a_tool_that_hardly_moves_is_traced_on_the_scale_of_its_skin() {
     holds(20039);
 }
