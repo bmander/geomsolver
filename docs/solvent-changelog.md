@@ -4,6 +4,14 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.376] A marched body's drawn points may tie its moved ones** (#1637). A body traced over two
+formals was refused, E103, where the relations held one of its points by more than would place it.
+Such a point now moves with the ones it is held to: a contact kept on a surface by a normal drawn at
+it, square to the sliding there. With it the line of contact of two gears on skew shafts is marched
+in phase as a stated rate, as it was on parallel and on meeting ones: `rates/skew_contact.sv`, a
+worm and a wheel with flat flanks, and `spiral_bevel/formate_contact.sv`, the pinion of `formate.sv`
+from its contact alone. A document that solved says what it said.
+
 **[0.373] A line handed over is itself, whatever it is called.** A line or an axis the drawing names
 `right`, `left`, `up`, `down`, `u`, `v` or `n`, given to a component, a set or a relation word that
 measures along it (`along: l`, `level(l)`, l its formal), was read there as the direction word: a
