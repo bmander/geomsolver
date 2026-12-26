@@ -172,15 +172,19 @@ impl Envelope<'_> {
                 net = next;
                 continue;
             }
-            let u = EndUse::at(i, 1);
-            let a = end_seam(paths, u);
-            if a.kind != SeamKind::Tangent {
-                continue;
-            }
-            let mut choices = candidates.iter().filter_map(|&j| {
+            // A cut between two faces that join smoothly is covered the
+            // same way, by a second visit to either.
+            let ways = match end_seam(paths, EndUse::at(i, 1)).kind {
+                SeamKind::Tangent => 1..2,
+                SeamKind::Smooth => 0..2,
+                _ => continue,
+            };
+            let pairs = ways.flat_map(|side| candidates.iter().map(move |&j| (EndUse::at(i, side), j)));
+            let mut choices = pairs.filter_map(|(u, j)| {
                 if net.ends[j / 2][j % 2].is_some() {
                     return None;
                 }
+                let a = end_seam(paths, u);
                 let mut v = EndUse::at(j, 0);
                 if end_seam(paths, v).sides[0].generator != a.sides[1].generator {
                     v = v.other();
@@ -200,9 +204,9 @@ impl Envelope<'_> {
                         return None;
                     }
                 }
-                Some((v, path, corner, end))
+                Some((u, v, path, corner, end))
             });
-            let Some((v, path, corner, end)) = choices.next() else {
+            let Some((u, v, path, corner, end)) = choices.next() else {
                 continue;
             };
             if choices.next().is_some() {

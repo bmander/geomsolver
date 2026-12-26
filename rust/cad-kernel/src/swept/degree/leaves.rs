@@ -51,7 +51,23 @@ impl Envelope<'_> {
         let length = rough.map(|u| norm(sub(c.point(u + (b - a) / 8.), c.point(u)))).sum::<f64>();
         let n = (length / APART).ceil().max(2.) as usize;
         let faces = self.tool.edge_uses(self.edges[i]).iter().map(|s| s.face.index()).collect::<Vec<_>>();
+        // A join smooth but for a little is traced as one of its two faces.
+        let mut both = [Face(faces[0]), Face(faces[1])];
+        both.sort();
+        let seen = |p: &[Generator; 2], s: &Seam| known.get(p).is_some_and(|k| k.iter().any(|w| follows(*w, s)));
+        let fresh = |s: &Seam| {
+            !seen(&pair(s), s)
+                && !seen(&both, s)
+                && matches!(self.visible_join(*s), Ok(Some(_)))
+                && !self.covered(s)
+                && !core.holds(s.point)
+        };
         let mut out = vec![];
+        for u in [a, b] {
+            for (j, other, t) in self.leaving(i, u, twists) {
+                out.extend(self.past_corner(i, u, t, j, other).into_iter().filter(fresh));
+            }
+        }
         // The branches the last station showed, so that one start is given
         // for each run of stations that see the same one.
         let mut last: Vec<(usize, f64)> = vec![];
@@ -64,16 +80,7 @@ impl Envelope<'_> {
                 }
                 let Ok(Some(s)) = self.coedge_contact(i, u, t, j, other, None) else { continue };
                 let t = s.sides[0].args[2];
-                // A join smooth but for a little is traced as one of its two faces.
-                let mut both = [Face(faces[0]), Face(faces[1])];
-                both.sort();
-                let seen = |p: &[Generator; 2]| known.get(p).is_some_and(|k| k.iter().any(|w| follows(*w, &s)));
-                if seen(&pair(&s))
-                    || seen(&both)
-                    || !matches!(self.visible_join(s), Ok(Some(_)))
-                    || self.covered(&s)
-                    || core.holds(s.point)
-                {
+                if !fresh(&s) {
                     continue;
                 }
                 let near = (twists[1].0 - twists[0].0) * 2.;
@@ -85,6 +92,18 @@ impl Envelope<'_> {
             last = here;
         }
         out
+    }
+
+    /// The contact of edge i that comes past its end u near the time t, a
+    /// little way on from there. One that turns back within the distance
+    /// between two stations is only found from the corner it turns at.
+    fn past_corner(&self, i: usize, u: f64, t: f64, j: usize, other: Option<usize>) -> Option<Seam> {
+        let s = self.coedge_contact(i, u, t, j, other, None).ok()??;
+        [1., -1., 0.1, -0.1].into_iter().find_map(|k| {
+            let on = add(s.point, scale(s.tangent, k * APART));
+            let q = self.coedge_contact(i, u, s.sides[0].args[2], j, other, Some(on)).ok()??;
+            (norm(sub(q.point, on)) < 0.5 * k.abs() * APART).then_some(q)
+        })
     }
 
     /// Whether a whole line across the sweep, every crossing of it found,
