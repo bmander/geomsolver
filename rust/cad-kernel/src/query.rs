@@ -791,8 +791,10 @@ impl Reader for General {
 
 /// **Whether `curve` over `[t0, t1]` lies in `surface` to `tol`** (#780 R2: asked once, of every
 /// pair, before any reader): read at its ends, middle and quarters (`lies_along`, which a curve
-/// clear of the surface leaves at its first point), and where those all lie in it, at the steps
-/// the sampled search takes (`samples`) — a ruling of a hyperboloid, a helix a sheet carries, an
+/// clear of the surface leaves at its first point), and where those all lie in it, at places enough
+/// to tell on each of the curve's own pieces (`Curve::places`: even steps along the whole are one
+/// place of a helix's turn at some number of turns), and at the steps the sampled search takes
+/// (`samples`) — a ruling of a hyperboloid, a helix a sheet carries, an
 /// edge along a stretch of a face's surface. An unbounded stretch lies along nothing: a reader
 /// says so where it can (a line along a cylinder).
 fn along(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> bool {
@@ -801,8 +803,10 @@ fn along(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> bool {
     // lies along no stretch of it (`near_net`)
     if ![t0,0.5*(t0+t1),t1].iter().all(|&t| near_net(surface,curve.point(t),tol)) { return false }
     if !lies_along(curve,[t0,t1],surface,tol) { return false }
+    let on = |t: f64| surface.implicit(curve.point(t)).abs() <= tol.length();
+    if !curve.places([t0,t1],degree(surface).unwrap_or(2)).all(on) { return false }
     let n = samples(curve,[t0,t1],surface);
-    (0..=n).all(|i| surface.implicit(curve.point(t0+(t1-t0)*i as f64/n as f64)).abs() <= tol.length())
+    (0..=n).all(|i| on(t0+(t1-t0)*i as f64/n as f64))
 }
 
 /// **What any reader returns, settled by one rule** (#780 R2), so a closed form, a bounded
@@ -973,7 +977,7 @@ fn closed(curve: &Curve,[t0,t1]: [f64;2],surface: &Surface,tol: Tol) -> Certifie
 /// **A surface's algebraic form's degree**, where it has one here (`form`: a plane's height, `ρ² −
 /// r²` a cylinder's, `|q|² − r²` a ball's, `ρ² − (r + z tan a)²` a cone's, `(|q|² + R² − r²)² −
 /// 4R²ρ²` a torus's). `None` for a surface with none.
-fn degree(surface: &Surface) -> Option<usize> {
+pub(crate) fn degree(surface: &Surface) -> Option<usize> {
     form::<f64>(surface,surface.frame().o)?;
     Some(match surface { Surface::Plane(_) => 1,Surface::Torus(..) => 4,_ => 2 })
 }

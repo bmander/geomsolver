@@ -3252,8 +3252,8 @@ impl<'a> Arrangement<'a> {
         // (`rim_rounds::a_reflex_corner_off_tangent_rounds_its_rim`)
         let along = &crossings.along_face;
         let lies_in = |s: &Surface,we: usize| match &self.edges[we] {
-            WEdge {curve:EdgeCurve::Curve(c),t,gap,..} => (0..=16).all(|k| {
-                let p = c.point(t[0]+(t[1]-t[0])*k as f64/16.);
+            WEdge {curve:EdgeCurve::Curve(c),t,gap,..} => c.places(*t,super::query::degree(s).unwrap_or(2)).all(|u| {
+                let p = c.point(u);
                 distance(s.point(s.inverse(p)),p) <= tol.max(*gap).on_curve()
             }),
             WEdge {curve:EdgeCurve::Degenerate,..} => false,
@@ -3924,7 +3924,8 @@ fn at_its_ends(meets: Meets,c: &Curve,t: [f64;2],surface: &Surface,by_face: &[Ve
         let past = (s+(s-end)).clamp(t[0],t[1]);
         surface.implicit(c.point(end))*surface.implicit(c.point(past)) < 0.
     };
-    let hugs = |a: f64,b: f64| (0..=16).all(|k| surface.implicit(c.point(a+(b-a)*k as f64/16.)).abs() <= reach);
+    let degree = super::query::degree(surface).unwrap_or(2);
+    let hugs = |a: f64,b: f64| c.places([a.min(b),a.max(b)],degree).all(|s| surface.implicit(c.point(s)).abs() <= reach);
     let mut out: Vec<(f64,bool)> = Vec::with_capacity(roots.len());
     for (s,touch) in roots {
         let end = if s-t[0] <= t[1]-s { t[0] } else { t[1] };
@@ -4065,10 +4066,8 @@ fn on_known(c: &Curve,t: [f64;2],speed: f64,curves: &[Curve],touches: &[V],given
         .unwrap_or(if matches!(g,Curve::Line {..}) { [f64::NEG_INFINITY,f64::INFINITY] } else { [0.,1.] });
     let lies_along = |g: &Curve| {
         let [g0,g1] = domain(g);
-        (0..=16).all(|k| {
-            let p = c.point(t[0]+(t[1]-t[0])*k as f64/16.);
-            distance(g.point(g.inverse(p).clamp(g0,g1)),p) <= reach
-        })
+        // (a line, a circle or an ellipse is where quadrics meet; any other, read as closely)
+        c.places(t,2).all(|s| { let p = c.point(s); distance(g.point(g.inverse(p).clamp(g0,g1)),p) <= reach })
     };
     if curves.iter().any(lies_along) { return Meets::Along }
     // (a touch where the run is longer than the step a crossing's touch is read across, below)
@@ -4108,13 +4107,16 @@ fn on_known(c: &Curve,t: [f64;2],speed: f64,curves: &[Curve],touches: &[V],given
     let closed = found.clone();
     // each end the meeting passes through — the edge's own, or a run's — and how far from it the
     // edge hugs the surface: the first of 64 places on from the end standing off it by more than
-    // `reach`, halved back to where it stands off by `reach`
+    // `reach`, halved back to where it stands off by `reach` (the first of them neared by doubling: a
+    // helix of so many turns stands on its axis's plane at every one)
     let on_meeting = |x: V| curves.iter().any(|g| { let [g0,g1] = domain(g); distance(g.point(g.inverse(x).clamp(g0,g1)),x) <= reach });
     let off = |s: f64| surface.implicit(c.point(s)).abs() > reach;
     let hugged = |end: f64,other: f64| -> Option<f64> {
         if !on_meeting(c.point(end)) { return None }
-        let k = (1..=64).find(|&k| off(end+(other-end)*k as f64/64.))?;
-        let (near,far) = (end+(other-end)*(k-1) as f64/64.,end+(other-end)*k as f64/64.);
+        let mut near = 0.;
+        let far = (1..=12).rev().map(|k| 1./(64u32 << k) as f64).chain((1..=64).map(|k| k as f64/64.))
+            .find(|&x| { let far = off(end+(other-end)*x); if !far { near = x } far })?;
+        let (near,far) = (end+(other-end)*near,end+(other-end)*far);
         Some(crate::util::roots::bisect(near,far,|n,f| 0.5*(n+f),|n,f| { let m = 0.5*(n+f); m != n && m != f },|m| !off(m)).1)
     };
     // what the runs leave of the edge, each piece read from where it stops hugging the surface at

@@ -180,6 +180,7 @@ mod swept_rack;
 mod swept_vertex;
 mod tapered;
 mod tapered_walls;
+mod threads;
 mod tolerance;
 mod topo_invariants;
 mod touch_branches;

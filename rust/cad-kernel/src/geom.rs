@@ -2449,6 +2449,38 @@ impl Curve {
             Curve::Affine(m) => m.point(t),
             Curve::Defined(d) => d.point(t),_ => self.d2(t).0 }
     }
+    /// **Places over `[a, b]` enough to tell whether the curve lies on an algebraic surface of degree
+    /// `n`**: on it at every one, it lies on it between them. A spline's each span is a polynomial of
+    /// its degree `p` over its weight, so meets such a surface in at most `p n` points or lies on it,
+    /// and is read at one more than that; a line meets it in at most `n`, a conic in at most `2 n`
+    /// round it, fewer than the stretch's sixteenths, read of every curve first (a curve within a reach
+    /// of the surface at so few places may leave it between them, and a surface with no degree says
+    /// nothing). A trace is read at each of its points and between each two. A curve its feature
+    /// defines has no degree: each sixteenth is neared from its start by halves, so no curve that comes
+    /// round on itself at an even step stands at one place of its turn at every one.
+    pub(crate) fn places(&self,[a,b]: [f64;2],n: usize) -> Box<dyn Iterator<Item = f64> + '_> {
+        let even = move |a: f64,b: f64,m: usize| (0..=m).map(move |k| if k == m { b } else { a+(b-a)*k as f64/m as f64 });
+        let sixteenths = even(a,b,16.max(2*n+1));
+        match self {
+            Curve::Line {..} | Curve::Circle(..) | Curve::Ellipse(..) => Box::new(sixteenths),
+            Curve::BSpline(s) => {
+                let m = s.degree*n;
+                let mut cuts = vec![a];
+                cuts.extend(s.breaks([a,b]).into_iter().filter(|&t| a < t && t < b));
+                cuts.push(b);
+                Box::new(sixteenths.chain((1..cuts.len()).flat_map(move |i| even(cuts[i-1],cuts[i],m))))
+            }
+            Curve::Traced(_) => {
+                let (lo,hi) = ((2.*a).ceil() as i64,(2.*b).floor() as i64);
+                Box::new(sixteenths.chain((lo..=hi).map(|k| 0.5*k as f64)))
+            }
+            Curve::Affine(m) => m.places([a,b],n),
+            Curve::Defined(_) => Box::new(sixteenths.chain((0..16).flat_map(move |i| {
+                let (x,step) = (a+(b-a)*i as f64/16.,(b-a)/16.);
+                (1..12).rev().map(move |k| x+step/(1u32 << k) as f64)
+            }))),
+        }
+    }
     pub fn tangent(&self,t: f64) -> V { self.d1(t).1 }
     /// `C`, `C'`: `d2`'s, a B-spline's second derivative not read.
     pub fn d1(&self,t: f64) -> (V,V) {
