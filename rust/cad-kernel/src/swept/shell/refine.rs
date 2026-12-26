@@ -73,19 +73,24 @@ impl Arc<'_> {
     fn apart(&self, z: &Seam) -> V {
         [0, 1, 2].map(|k| (z.sides[0].args[k] - z.sides[1].args[k]) * self.size[0][k])
     }
+    /// Which of two stations is not the pinch, where the other one is.
+    fn pinch(&self, ends: [&Seam; 2]) -> Option<usize> {
+        let a = ends[0];
+        if self.cut || a.kind != SeamKind::Crossing || a.sides[0].generator != a.sides[1].generator {
+            return None;
+        }
+        match ends.map(|q| norm(self.apart(q)) < 1e-9) {
+            [true, false] => Some(1),
+            [false, true] => Some(0),
+            _ => None,
+        }
+    }
     /// Part the visits of a new station, a part `f` of the way from `a` to
     /// `b`, where one of these is the pinch the visits run together in: they
     /// do so as the root of what is left.
-    fn part(&self, z: &mut Seam, [a, b]: [&Seam; 2], f: f64) {
-        if self.cut || a.kind != SeamKind::Crossing || a.sides[0].generator != a.sides[1].generator {
-            return;
-        }
-        let one = [a, b].map(|q| norm(self.apart(q)) < 1e-9);
-        let (far, left) = match one {
-            [true, false] => (b, f),
-            [false, true] => (a, 1. - f),
-            _ => return,
-        };
+    fn part(&self, z: &mut Seam, ends: [&Seam; 2], f: f64) {
+        let Some(k) = self.pinch(ends) else { return };
+        let (far, left) = (ends[k], if k == 1 { f } else { 1. - f });
         let [p, q] = z.sides.map(|h| h.args);
         let d = scale(sub(far.sides[0].args, far.sides[1].args), 0.5 * left.sqrt());
         let mid = scale(add(p, q), 0.5);
@@ -488,8 +493,11 @@ pub fn arc(src: &Source, line: &[Seam], tol: f64, least: usize) -> Vec<Seam> {
             // Two sheets that nearly touch meet in a line no nearer than this
             // sideways. Stations as close as that would only zigzag.
             let across = |z: &Seam| norm(cross(z.sides[0].normal, z.sides[1].normal)).max(1e-12);
-            let loose = match line[0].kind {
-                SeamKind::Crossing => 32. * arc.close / across(&out[i]).min(across(&out[i + 1])),
+            // At a pinch they do touch, and part as the root of the way on.
+            let ends = [&out[i], &out[i + 1]];
+            let loose = match (line[0].kind, arc.pinch(ends)) {
+                (SeamKind::Crossing, None) => 32. * arc.close / across(ends[0]).min(across(ends[1])),
+                (SeamKind::Crossing, Some(k)) => 32. * arc.close / (0.5f64.sqrt() * across(ends[k])),
                 _ => 0.,
             };
             if open[i] && s[i + 1] - s[i] > loose && s[i + 1] - s[i] > if pass > 8 && arc.rim.is_none() { 3e-4 } else if n < least { 1e-6 } else { 2e-4 } {

@@ -1,9 +1,10 @@
 //! The moving source's contact equation g(u,v,t) = N . velocity.
+use super::rolled::{Beat, Rolled};
 use crate::{
     geom::Surface,
     swept::degree::Domain,
     topo::Brep,
-    trajectory::{Motion, Trajectory, Twist},
+    trajectory::{Pose, Trajectory, Twist},
     util::space::*,
     V,
 };
@@ -14,6 +15,8 @@ pub struct Source<'a> {
     /// Periods of each face, with closed splines read round.
     pub periods: Vec<[Option<f64>; 2]>,
     domains: Vec<Domain<'a>>,
+    /// A path that is only a rule for evaluating it, read once.
+    rolled: Option<Rolled>,
 }
 
 impl<'a> Source<'a> {
@@ -27,7 +30,18 @@ impl<'a> Source<'a> {
             })
             .collect();
         let domains = crate::util::par::indices(tool.faces().len(), |i| Domain::new(tool, i));
-        Self { tool, path, periods, domains }
+        let rolled = matches!(path, Trajectory::General(_)).then(|| Rolled::new(path, tool.size()));
+        Self { tool, path, periods, domains, rolled }
+    }
+    /// Where the tool is at `t` and how it moves there.
+    pub fn beat(&self, t: f64) -> Option<(Pose, Twist)> {
+        if let Some(Beat { pose, twist, .. }) = self.rolled.as_ref().and_then(|r| r.at(t)) {
+            return Some((pose, twist));
+        }
+        let m = self.path.at(t).ok()?;
+        let [x, y, z] = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]].map(|e| m.vector(e));
+        let r = [0, 1, 2].map(|i| [x[i], y[i], z[i]]);
+        Some((Pose { r, p: m.point([0.; 3]) }, Twist::body(m)))
     }
     /// Whether a face reaches to `u` and `v`, or to next to them: its surface
     /// goes on beyond its edges.
@@ -103,14 +117,19 @@ pub fn second(s: &Surface, period: [Option<f64>; 2], [u, v]: [f64; 2]) -> Option
 
 impl Source<'_> {
     pub fn jet(&self, face: usize, [u, v, t]: V) -> Option<Jet> {
-        let m: Motion = self.path.at(t).ok()?;
         let [p, a, b, aa, ab, bb] = second(&self.tool.faces()[face].surface, self.periods[face], [u, v])?;
-        let w = Twist::body(m);
+        let (m, w, rate) = match self.rolled.as_ref().and_then(|r| r.at(t)) {
+            Some(x) => (x.pose, x.twist, x.rate.velocity(p)),
+            None => {
+                let (m, w) = self.beat(t)?;
+                (m, w, self.path.body_velocity_rate(t, p)?)
+            }
+        };
         let vel = w.velocity(p);
         let n = cross(a, b);
         let du = dot(add(cross(aa, b), cross(a, ab)), vel) + dot(n, cross(w.omega, a));
         let dv = dot(add(cross(ab, b), cross(a, bb)), vel) + dot(n, cross(w.omega, b));
-        let dt = dot(n, self.path.body_velocity_rate(t, p)?);
+        let dt = dot(n, rate);
         Some(Jet {
             world: m.point(p),
             tangents: [m.vector(a), m.vector(b), m.vector(vel)],

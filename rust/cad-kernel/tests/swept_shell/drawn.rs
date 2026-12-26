@@ -551,6 +551,9 @@ pub fn judged(c: &Case, loud: bool) -> (String, String) {
         read += 1;
         let p = m.pts[m.tris[i][rng.int(3)] as usize];
         let (phi, t) = oracle.phi(p, slack);
+        if phi.abs() > held && past_its_trims(&b, f, p, m.sag) {
+            continue;
+        }
         if loud && phi.abs() > held {
             println!("beyond: face {f} {} {phi:+.1e} at {p:.5?} t {t:.5}", b.faces()[f].name);
         }
@@ -607,6 +610,34 @@ pub fn judged(c: &Case, loud: bool) -> (String, String) {
         return ("face".into(), format!("{said}: {}", beyond.join(" | ")));
     }
     ("ok".into(), format!("{said}, off {:.1e} {:.1e}, {asked} points", worst[0].0, worst[1].0))
+}
+
+/// Whether a mesh's point is on a face's surface but beside the face: on the chord of an edge that
+/// bends, by no more than the mesh may be off it. The face has nothing to answer for there.
+fn past_its_trims(b: &Brep, f: usize, p: V, sag: f64) -> bool {
+    const PARTS: usize = 2000;
+    let face = &b.faces()[f];
+    let at = face.surface.inverse(p);
+    let (mut inside, mut near) = (false, f64::INFINITY);
+    for l in &face.loops {
+        let mut ring: Vec<[f64; 2]> = vec![];
+        for c in l {
+            let e = &b.edges()[c.edge.index()];
+            for k in 0..PARTS {
+                let k = if c.reversed { PARTS - k } else { k };
+                let t = e.t[0] + (e.t[1] - e.t[0]) * k as f64 / PARTS as f64;
+                near = near.min(length(sub(e.point(t, b.vertices()), p)));
+                ring.push(c.pcurve.at(t, e, &face.surface, b.vertices()));
+            }
+        }
+        for (i, y) in ring.iter().enumerate() {
+            let x = ring[(i + ring.len() - 1) % ring.len()];
+            if (x[1] > at[1]) != (y[1] > at[1]) && at[0] < x[0] + (y[0] - x[0]) * (at[1] - x[1]) / (y[1] - x[1]) {
+                inside = !inside;
+            }
+        }
+    }
+    !inside && near <= sag
 }
 
 /// A face's edges, what is across them, and where they run.
