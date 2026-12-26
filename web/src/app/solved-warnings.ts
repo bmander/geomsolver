@@ -1,6 +1,6 @@
 /* **What is warned of a drawing once it is solved is asked in a worker**: a face that turns into an
- * arc (W118), one plane read as two (W113), a union its body's cuts take whole (W119), one that fills
- * a cut again (W124).  Each is legal, builds, and is seldom what was meant; reading the last two may
+ * arc (W118), one plane read as two (W113), an outline that loops at a round (W123), a union its
+ * body's cuts take whole (W119), one that fills a cut again (W124).  Each is legal, builds, and is seldom what was meant; reading the last two may
  * make Booleans of the solids, which an edit is never held for.
  *
  * Asked where the claims are (`SketchView.readBehind`): at the end of an edit and at the release of a
