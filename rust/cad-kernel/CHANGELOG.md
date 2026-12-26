@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- An edge whose ball touches past the end of a seam the edge crosses (a wall
+  and its corner's round, cut flat just short of the round of their rim) is
+  rounded, the ball rolled along the whole smooth edge on the faces it
+  touches: it was refused as larger than the wall can hold.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's
