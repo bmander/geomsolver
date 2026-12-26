@@ -222,6 +222,7 @@ fn source(env: &Envelope, g: Generator, [u, v, _]: Box3) -> Option<Source<2>> {
                 proved: q.proved,
             }
         }
+        Slid(_) => return None,
         Face(i) | Start(i) | End(i) => env.tool.faces()[i].surface.enclose([u, v]),
     };
     (p.proved && p.at.iter().all(|x| x.0.is_some())).then_some(p)
@@ -381,7 +382,7 @@ impl SearchBox {
         match self.generator {
             Face(_) => row,
             Edge(_) if self.on_sheet => row,
-            Start(_) | End(_) => c3([0., 0., 1.]),
+            Start(_) | End(_) | Slid(_) => c3([0., 0., 1.]),
             Edge(_) | Knot(..) => c3([0., 1., 0.]),
         }
     }

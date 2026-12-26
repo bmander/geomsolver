@@ -28,7 +28,9 @@
 //!    upright tool of revolution by its sections' discs (`upright`);
 //! 6. **any other rigid motion** (K2): a convex solid of revolution by its contact's sheet
 //!    (`patches`), a polyhedral tool by the general road (`general`, trimmed), a ring by the ring
-//!    road and, where it refuses, the tube road (`rings`, `tube`).
+//!    road and, where it refuses, the tube road (`rings`, `tube`);
+//! 7. **what every one of these refuses**: any tool of faces the kernel knows under any smooth
+//!    motion, by the trims of its sheets, traced (`traced`). It takes seconds, and is asked last.
 //!
 //! Each road judges what it builds against the sweep's definition before it is returned (`judge`,
 //! a trim's own judgement, the tube road's `held`). Where a road refuses, the refusal that names
@@ -48,6 +50,8 @@ use crate::geom::{Curve,Surface};
 use crate::topo::{Brep,EdgeCurve};
 use crate::util::space::{cross,norm};
 use crate::trajectory::Trajectory;
+use crate::util::meter::Budget;
+use crate::Kind;
 use super::closed::{self,Unbuilt};
 
 /// How finely the tool is meshed for membership, as a part of the least radius it holds: a
@@ -58,7 +62,26 @@ pub(crate) const BAR_SHARE: f64 = 1e-3;
 /// **The closed solid `tool` sweeps under `path` over `roll`, built now**, whole, by the door's
 /// roads (the sweep's own road, which the plan asks where no rule applies).
 pub fn whole(tool: &Brep,path: &Trajectory,roll: [f64;2],tol: f64) -> Result<Brep,Unbuilt> {
-    closed::closed(tool,path,roll,barred(tool,roll)?,tol)
+    within(tool,path,roll,barred(tool,roll)?,tol,closed::BUDGET)
+}
+
+/// `whole` at a bar and a budget: the closed roads', and what they cannot read traced
+/// (`super::traced`), each within the budget. Where that refuses too, the reason is the closed
+/// roads'. A closed road's word that the work is past what was allowed, or that the solid is no
+/// manifold, is the answer, and no limit of the road.
+pub(crate) fn within(tool: &Brep,path: &Trajectory,roll: [f64;2],bar: f64,tol: f64,budget: Budget) -> Result<Brep,Unbuilt> {
+    closed::closed_within(tool,path,roll,bar,tol,budget).or_else(|why| {
+        let limit = match &why {
+            Unbuilt::Budget {..} => false,
+            Unbuilt::Failed(e) => e.kind == Kind::Failed,
+            _ => true,
+        };
+        if !limit { return Err(why) }
+        closed::metered(budget,|| super::traced::whole(tool,path,roll,bar,tol)).map_err(|other| {
+            if crate::debug() { eprintln!("swept: the traced road refused too: {other:?}") }
+            why
+        })
+    })
 }
 
 /// The door's bar for `tool` (`bar`), refused by what is cheap and reads nothing else: a tool with

@@ -149,6 +149,7 @@ impl Envelope<'_> {
                 self.push_event(&mut hits, h);
             }
         });
+        self.slid_events(line, &mut hits);
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         Ok(hits)
     }
@@ -199,6 +200,7 @@ impl Envelope<'_> {
                 self.push_event(&mut hits, h);
             }
         });
+        self.slid_events(line, &mut hits);
         hits.sort_by(|a, b| a.distance.total_cmp(&b.distance));
         Ok(Midpoints { ray, line, hits, restarted: None })
     }

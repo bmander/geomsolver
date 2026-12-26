@@ -539,6 +539,10 @@ impl Index {
                 size: env.size,
             };
             match i.checked_sub(faces) {
+                // What lies in a surface the motion keeps has no sheet but
+                // the one of all that does.
+                None if env.lying[1][i] => {}
+                Some(i) if env.lying[0][i] => {}
                 None => builder.source_face(i),
                 Some(i) => builder.source_edge(i),
             }

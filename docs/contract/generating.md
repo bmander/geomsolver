@@ -1213,7 +1213,11 @@ of the closed class's candidates; under a constant twist, a tool that class refu
 `Folded` by the contact's road, trimmed by membership; a motion keeping a plane by `planar_solid`
 (a prism) or `upright` (an upright tool of revolution); any other motion by K2's sheet
 (`patches`, a convex solid of revolution), the general road (`general`, a polyhedral tool, trimmed)
-or the ring road and then the tube road (`rings`, `tube`). Every build is judged by its road as
+or the ring road and then the tube road (`rings`, `tube`); and what all of these refuse by the
+trims of its sheets, traced (`traced`, `door::within`): any tool under any one smooth motion, over
+seconds, so it is asked last. It counts against the same budget, and it is not asked where a closed
+road went past its budget or found the solid no manifold, which are answers and not limits of the
+road. Gate: `swept_door::a_sheet_folding_or_coming_back_is_traced_through_the_door`. Every build is judged by its road as
 before; the refusal returned is the one that names what stops the sweep (the closed class's where
 the contact's road refuses too), an `Unbuilt` with its witness — `Curved`, `Folded`, `Returns`,
 `Unsettled`, `Budget`, `Wrong` — and `Failed` before anything is read for a tool with no face or a
@@ -6281,6 +6285,14 @@ pair are looked for apart from the trim it shares (`degree/tracing.rs`, `follow`
 are brought within a micrometre of one another before they are solved for (`close_on_crossing`): about
 the trim they come together in the tool as well, about a crossing they stay apart in it.
 
+### A face's own seam is no edge of a sweep
+
+**Gate:** in the kernel's suite `swept_shell::a_rim_goes_over_a_faces_own_seam` (slow tier).
+
+Where a face closes on itself the seam's two sides are one smooth surface, and the seam has no sheet
+(`join.rs`, `closes_smoothly`). They lie a period apart in the face's chart: a rim cut in two at the
+seam ends in the chart at both, and the corner there is solved on the lift nearest the iterate.
+
 ### A trim that goes round is missed without a loose end, and is looked for from the cut
 
 **Gate:** in the kernel's suite `swept_shell::a_circle_that_was_not_found_is_looked_for_from_the_cut`.
@@ -6354,3 +6366,39 @@ A crossing that turns back within a step is walked round to the loose end it com
 (`degree/hairpin.rs`). A trim is closed on its own start only from a station within a chord of it: a
 solve can find the start from any distance, and a contact may go round its edge at another time.
 A loose trim every station of which lies on one that is sewn is a second copy of it, and is dropped.
+
+### What slides in its own surface is one sheet, that surface, and its outline is found in it
+
+**Gate:** in the kernel's suite `swept_shell::a_block_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_drum_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_cone_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_hammer_turned_and_moved_in_a_plane_is_swept`,
+`swept_shell::a_block_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_drum_turned_about_the_way_it_moves_is_swept` and
+`swept_shell::a_bored_block_turned_about_the_way_it_moves_is_swept`.
+
+A motion that turns about a direction and moves only across it keeps every plane square to that
+direction. One that turns about an axis and moves only along it keeps every cylinder about the axis.
+A face of the tool in such a surface slides in it: every point of it is a contact at every instant,
+the contact equation is nought all over it, and no contact curve bounds what it sweeps. The sheets
+of the edges in that surface, and the caps of the faces in it, lie in it too and over one another,
+and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/slid_outline.rs`):
+
+* **The surface is a sheet of its own**, `Generator::Slid`, and nothing of the tool in it is asked
+  for a contact, a crossing or a cap. The sheet that `sweep` builds of it (`shell/kept.rs`) is the
+  plane or the cylinder itself, not a fit.
+* **What covers it is counted in it.** Just under and just over the surface the tool is a flat
+  figure each, carried about in the surface. A point is of the boundary where one of the two came
+  over it and the other never did, and the boundary faces the side that did not.
+* **Its outline is solved in two dimensions.** It runs on contacts of the figures' edges, on the
+  paths of their corners, and on the edges at the first and the last pose. Those are parted where
+  they cross or turn back, and a part is taken where the boundary is on one side of it only. Each
+  trim keeps the sheet across it, and at a corner of the outline the crossing of the two sheets
+  across is a seed for the rest of the tracing.
+* **A face that crosses the surface square in a circle** bounds the two figures as an edge there
+  does.
+
+A motion given by its poses alone is held to keep a surface where the whole of its twist does, to
+rounding, at every one of the instants it is read at. A motion that keeps one for a part of its span
+only is not parted there. A surface that a face touches along an edge, or goes through in anything
+but a circle, is not given a sheet, and the sweep is then traced as before.

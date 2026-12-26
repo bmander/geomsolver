@@ -8,6 +8,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A sweep built from its trims (`swept::shell`) whose motion keeps a plane or a
+  cylinder that a face or an edge of the tool lies in (a turn about z with
+  moves in x and y, or a turn about an axis with a move along it) gives that
+  surface a sheet of its own, with its outline found in it. Every point of such
+  a face is a contact at every instant, and the sweep ran on without end or was
+  refused with its trims open.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
@@ -15,7 +21,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. A trim that goes round with it and was not found is looked for from
   where its sheets are cut. The tool may have faces that are the image of a ball, a ring, a
-  cylinder or a cone under an affine map, and faces of revolution. It was refused with its trims open.
+  cylinder or a cone under an affine map, and faces of revolution.
+- **`Solid::swept` and `graph::sweep` ask the traced road last**: a tool or a motion that every other
+  road refuses is swept by the trims of its sheets, over seconds and within the build's budget. A sweep
+  that was refused as `Curved`, `Folded`, `Returns` or `Motion` can now be built; where the traced road
+  refuses too, the refusal is the one it was. It was refused with its trims open.
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet

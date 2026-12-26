@@ -1,6 +1,7 @@
 //! Fit every bounding region, dividing the ones no single chart holds.
 use super::assemble::Union;
 use super::chart::{self, Chart, View};
+use super::kept;
 use super::piece::*;
 use super::region::{Region, Station};
 use super::source::Source;
@@ -75,6 +76,9 @@ pub fn align(m: &Material, loops: &mut [Vec<V>]) {
 /// A cap keeps its source surface where the region lies in one sheet of
 /// that surface's own domain.
 fn cap(m: &Material, piece: &Piece, loops: &[Vec<V>]) -> Option<Leaf> {
+    if let Generator::Slid(i) = m.generator {
+        return Some(kept::sheet(m, i, piece, loops));
+    }
     let (Generator::Start(i) | Generator::End(i)) = m.generator else { return None };
     let own = &m.src.tool.faces()[i].surface;
     let mut origin = [0.; 3];
@@ -233,7 +237,10 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
         let (g, r) = &wires[i];
         let m = &materials[i];
         let f = m.flatten(&arcs, r);
-        if let Generator::Start(k) | Generator::End(k) = g {
+        if matches!(g, Generator::Slid(_)) && winds(m, &f).is_some() {
+            return 0.;
+        }
+        if let Generator::Start(k) | Generator::End(k) | Generator::Slid(k) = g {
             let own = |r: &Ring| m.flatten(&arcs, r).iter().map(|a| [a.args[0], a.args[1]]).collect::<Vec<_>>();
             let ring = own(r);
             let hole = wires.iter().enumerate().any(|(j, (h, o))| {
@@ -243,7 +250,14 @@ pub fn orient(src: &Source, traced: &[Vec<Seam>], wires: &mut [(Generator, Ring)
                 }
             });
             // The region is to the right of the ring about the normal.
-            let flip = if src.tool.faces()[*k].reversed { 1. } else { -1. };
+            let against = match g {
+                Generator::Slid(_) => {
+                    let (u, h) = (&r[0], &traced[r[0].arc][0]);
+                    m.jet(h.sides[u.side].args).is_some_and(|j| dot(cross(j.1[0], j.1[1]), h.sides[u.side].normal) < 0.)
+                }
+                _ => src.tool.faces()[*k].reversed,
+            };
+            let flip = if against { 1. } else { -1. };
             return area(&ring).signum() * flip * f.len() as f64 * if hole { 1e-6 } else { 1. };
         }
         if m.plane().is_some() {

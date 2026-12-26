@@ -518,3 +518,54 @@ fn an_ellipsoid_is_swept() {
 fn a_corner_that_just_comes_out_is_seen_from_beside_it() {
     holds(10028);
 }
+
+/// Its top and bottom slide in their planes, and every point of them is a contact
+/// at every instant.
+#[test]
+fn a_block_turned_and_moved_in_a_plane_is_swept() {
+    holds(20071);
+}
+
+/// The outline of a flat face with a round rim, which has no corner.
+#[test]
+fn a_drum_turned_and_moved_in_a_plane_is_swept() {
+    holds(20072);
+}
+
+/// Two flat faces of different sizes, each with what leans on it.
+#[test]
+fn a_cone_turned_and_moved_in_a_plane_is_swept() {
+    holds(20073);
+}
+
+/// A drum and a block in one, with flat faces at three heights.
+#[test]
+fn a_hammer_turned_and_moved_in_a_plane_is_swept() {
+    holds(20079);
+}
+
+/// No face of it slides in itself, but its upright edges do, in a cylinder.
+#[test]
+fn a_block_turned_about_the_way_it_moves_is_swept() {
+    holds(20041);
+}
+
+/// Its side slides in itself all along.
+#[test]
+fn a_drum_turned_about_the_way_it_moves_is_swept() {
+    holds(20042);
+}
+
+/// The upright edges of a block with a hole in it slide in a cylinder.
+#[test]
+fn a_bored_block_turned_about_the_way_it_moves_is_swept() {
+    holds(20047);
+}
+
+/// The rim of a hole through a ball runs over the ball's own seam, whose two
+/// sides are one surface and lie a turn apart in its chart.
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, 32 s")]
+fn a_rim_goes_over_a_faces_own_seam() {
+    holds(10046);
+}
