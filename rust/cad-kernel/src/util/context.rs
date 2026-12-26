@@ -111,7 +111,7 @@ const SHARDS: usize = 8;
 struct Shard([AtomicU64;KINDS]);
 
 /// How many kinds `Count` names.
-const KINDS: usize = 14;
+const KINDS: usize = 15;
 
 /// The shard this thread adds to: the threads dealt round them in the order they first count.
 fn shard() -> usize {
@@ -144,6 +144,8 @@ pub(crate) enum Count {
     /// (`boolean::arriving`).
     Arrivals = 12,
     Crossings = 13,
+    /// Bézier patches read to prove a sheet's foot the nearest (`geom::proved`).
+    Patches = 14,
 }
 
 impl Counts {
@@ -172,6 +174,8 @@ impl Counts {
     /// How often a branch beside a curve two surfaces touch along was followed toward where it crosses
     /// that curve, and how many searches for the crossing that took (#948: one a point, not one a way).
     #[doc(hidden)] pub fn crossings(&self) -> [u64;2] { [self.get(Count::Arrivals),self.get(Count::Crossings)] }
+    /// The Bézier patches read to prove the feet of B-spline sheets the nearest.
+    #[doc(hidden)] pub fn patches(&self) -> u64 { self.get(Count::Patches) }
 }
 
 /// **What a caller sets for the kernel's work** (the module's account).  A clone counts with the one

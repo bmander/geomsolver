@@ -1032,7 +1032,7 @@ the foot stands within that of the nearest span's box, the box is the proof; els
 whose boxes are nearer are read by their Bézier points. A patch comes no nearer than `t` where every
 Bernstein coefficient of `g = |A|² − t² w²` is nought or more, `A` its points about the point asked
 in homogeneous coordinates and `w` its weight, or where `g` is convex over it and its tangent plane
-at the foot is, or where `g` less the square of `A` along the way the patch runs longest is nought
+at its least is, or where `g` less the square of `A` along the way the patch runs longest is nought
 or more, the patch as far off across that way alone; one none settles is halved, and Newton's method
 started from its corners nearer than the foot. Each is held past the rounding of its terms. The
 slack ends the halving, so there is no budget and no answer unproved. **No caller asking for the
@@ -1058,6 +1058,13 @@ The last reading is for a sheet whose two rates run together along a line inside
 its parameters it hardly moves, each place of it as near the point, and by the first two alone a foot
 beside it took 50,000 patches, and a Boolean hours
 (`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
+**A proof reads few patches**: of a net of 32,000 spans the boxes of 600 come nearer a far point than
+its foot does, and a span is passed over by its own poles, all past a plane, before it is written by
+its Bézier points (`a_far_points_foot_on_a_net_of_many_spans_reads_few_of_them`). And a convex patch's
+plane is taken at its least, found by Newton's method: a foot a hair across a knot is not over the
+neighbouring span's least where the sheet's rates lean, and by the plane there the span was halved
+some twenty times over (`a_foot_a_hair_across_a_knot_halves_its_neighbour_little`). Nothing is carried
+from one point to the next, so a proof turns on nothing asked before.
 Gates: also `of_two_layers_a_hair_apart_the_points_own_is_read`,
 `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.

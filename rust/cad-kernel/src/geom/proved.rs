@@ -11,7 +11,8 @@
 //! By the foot itself that takes patches as small as the point is near the sheet: along a sheet
 //! whose two rates lean toward one another the coefficient of `uv` is less than nought however flat
 //! it is. There the patch is read by **its convexity** (`convex`): where the coefficients of the
-//! form's second rates say it is convex, it stands nowhere under its tangent plane at the foot.
+//! form's second rates say it is convex, it stands nowhere under its tangent plane at any place of
+//! it, and the plane is taken at its least.
 //!
 //! The foot is held to a slack, so the halving ends by itself and there is no budget to run out
 //! of: at a patch small enough the distance squared is within the slack all over it. Each reading
@@ -39,6 +40,9 @@ fn binomials(n: usize) -> Vec<f64> {
 /// it is summed from: a few dozen terms, each a few roundings.
 const ROUNDED: f64 = 64.*f64::EPSILON;
 
+/// The places a convex patch's tangent plane is taken at, the first by the foot.
+const LOWERED: usize = 4;
+
 /// What the patches of one sheet are read by: its degrees; the binomials of each, and of twice
 /// each; and the room a patch's coefficients and its de Casteljau's steps are worked out in.
 struct Reader {
@@ -53,7 +57,8 @@ impl Reader {
 
     /// Whether no point of `part` stands nearer the point asked than `t`: past the plane `t` out
     /// toward its middle pole, all of it; or by the coefficients of `|A|² − t² w²`; or by the
-    /// plane that touches it at its place nearest `foot`, where it is convex.
+    /// plane that touches it at its least, where it is convex (sought from `foot`); or across the way
+    /// it runs longest.
     fn clear(&mut self,part: &Part,t: f64,foot: Uv) -> bool {
         let ([du,dv],q) = (self.degrees,&part.q);
         let w = dv+1;
@@ -108,7 +113,7 @@ impl Reader {
     }
 
     /// Whether `g = |A|² − t² w²`, its coefficients in `sum`, is convex over `part` and nought or
-    /// more by its tangent plane at the place of the patch nearest `foot`. Its second rates are
+    /// more by its tangent plane at its least place, sought from the one nearest `foot`. Its second rates are
     /// written as forms of `g`'s own degrees (`raised`), so at every place the matrix of the three
     /// is a mean of the matrices of their coefficients, and is positive where each of those is. (The
     /// least and the most of each rate taken apart say so only of patches as small as the square of
@@ -130,10 +135,52 @@ impl Reader {
             let b = raised(m,1,i,|i| raised(n,1,j,|j| uv(i,j))).abs()+ruv;
             if !(a*c >= b*b) { return false }
         } }
-        let x: Uv = std::array::from_fn(|k| {
+        let mut x: Uv = std::array::from_fn(|k| {
             let [a,z] = part.uv[k];
             ((foot[k]-a)/(z-a)).clamp(0.,1.)
         });
+        // (a convex form stands over its tangent plane at any place, and highest of them all over the
+        // one at its least: a few of Newton's steps from the foot, held to the patch, come to it. A
+        // foot a hair past the patch's edge is not over its least where the two rates lean: the
+        // plane there fell under nought far off, and the patch was halved down to that hair.)
+        for step in 0..LOWERED {
+            let (g,[gu,gv]) = self.plane(part,t,x);
+            let least = |g: f64,x: f64| (-g*x).min(g*(1.-x));
+            if g+least(gu,x[0])+least(gv,x[1]) >= rounded { return true }
+            if step+1 == LOWERED { break }
+            let g = |i: usize,j: usize| self.sum[i*(n+1)+j];
+            let basis = |deg: usize,x: f64| -> Vec<f64> {
+                let c = binomials(deg);
+                (0..=deg).map(|i| c[i]*x.powi(i as i32)*(1.-x).powi((deg-i) as i32)).collect()
+            };
+            let mean = |m: usize,n: usize,of: &dyn Fn(usize,usize) -> f64| -> f64 {
+                let bv = basis(n,x[1]);
+                basis(m,x[0]).iter().enumerate()
+                    .map(|(i,b)| b*bv.iter().enumerate().map(|(j,c)| c*of(i,j)).sum::<f64>()).sum()
+            };
+            let a = mean(m-2,n,&|i,j| mu*(mu-1.)*(g(i,j)-2.*g(i+1,j)+g(i+2,j)));
+            let c = mean(m,n-2,&|i,j| mv*(mv-1.)*(g(i,j)-2.*g(i,j+1)+g(i,j+2)));
+            let b = mean(m-1,n-1,&|i,j| mu*mv*(g(i+1,j+1)-g(i+1,j)-g(i,j+1)+g(i,j)));
+            // (a parameter at a bound its rate runs down past is held there)
+            let held = |g: f64,x: f64| (x == 0. && g >= 0.) || (x == 1. && g <= 0.);
+            let to = match (held(gu,x[0]),held(gv,x[1])) {
+                (true,true) => break,
+                (true,false) => [x[0],x[1]-gv/c],
+                (false,true) => [x[0]-gu/a,x[1]],
+                (false,false) => {
+                    let det = a*c-b*b;
+                    [x[0]-(c*gu-b*gv)/det,x[1]-(a*gv-b*gu)/det]
+                }
+            };
+            if !(to[0].is_finite() && to[1].is_finite()) { break }
+            x = to.map(|x| x.clamp(0.,1.));
+        }
+        false
+    }
+
+    /// `g = |A|² − t² w²` of `part` at `x`, a part of its way along each parameter, and its rates.
+    fn plane(&mut self,part: &Part,t: f64,x: Uv) -> (f64,[f64;2]) {
+        let [du,dv] = self.degrees;
         // de Casteljau's steps to the last two each way: the patch's point there and its two rates
         let (q,w) = (&mut self.room,dv+1);
         q.clear();
@@ -152,8 +199,7 @@ impl Reader {
         let rate = |deg: usize,a: Lift,b: Lift| {
             2.*deg as f64*with(std::array::from_fn(|c| b[c]-a[c]))
         };
-        let least = |g: f64,x: f64| (-g*x).min(g*(1.-x));
-        with(at)+least(rate(du,low,high),x[0])+least(rate(dv,left,right),x[1]) >= rounded
+        (with(at),[rate(du,low,high),rate(dv,left,right)])
     }
 }
 
@@ -199,6 +245,21 @@ fn halves(part: &Part,[du,dv]: [usize;2]) -> [Part;2] {
     [Part {uv:a,q:low},Part {uv:b,q:high}]
 }
 
+/// Whether the `i`th span of `n` stands `t` or more from `p` by its poles alone: each past the plane
+/// `t` out toward the middle of its box, and so the span, a mean of them. Read before the span is
+/// written by Bézier points, at a twentieth of the cost: of a net of many spans hundreds have
+/// boxes nearer than a far point's foot, and all but the few about the foot are settled here.
+fn past(n: &Net,index: &NetIndex,p: V,i: usize,t: f64,rounding: f64) -> bool {
+    let [us,vs] = &index.ways;
+    let (ku,kv) = (us[i/vs.len()].0,vs[i%vs.len()].0);
+    let b = index.boxes[i];
+    let Some(way) = normalised(std::array::from_fn(|k| 0.5*(b.lo[k]+b.hi[k])-p[k])) else { return false };
+    let out = t+rounding;
+    n.poles[ku-n.du..=ku].iter().all(|row| row[kv-n.dv..=kv].iter().all(|q| {
+        (q[0]-p[0])*way[0]+(q[1]-p[1])*way[1]+(q[2]-p[2])*way[2] >= out
+    }))
+}
+
 /// The `i`th span of `n` as its Bézier patch about `p`, by the weights its index keeps.
 fn span(n: &Net,index: &NetIndex,p: V,i: usize) -> Part {
     let (du,dv,w) = (n.du,n.dv,n.dv+1);
@@ -238,13 +299,15 @@ pub(crate) fn nearest(net: &Arc<Net>,p: V,found: (f64,Uv),slack: f64) -> Uv {
     let gap = |b: crate::util::bvh::Bounds<3>| {
         norm(std::array::from_fn(|k| (b.lo[k]-p[k]).max(p[k]-b.hi[k]).max(0.)))
     };
-    let mut parts: Vec<Part> = Vec::new();
+    let (mut parts,mut read): (Vec<Part>,u64) = (Vec::new(),0);
     index.tree.query_nearest(gap,within,|i| {
-        if within() <= 0. { return }
+        let t = within();
+        if t <= 0. || past(n,index,p,i,t,rounding) { return }
         parts.push(span(n,index,p,i));
         while let Some(part) = parts.pop() {
             let t = within();
             if t <= 0. { parts.clear(); return }
+            read += 1;
             if reader.clear(&part,t,best.get().1) { continue }
             for (a,i) in [(0,0),(0,n.dv),(n.du,0),(n.du,n.dv)].into_iter().enumerate() {
                 let c = part.q[i.0*w+i.1];
@@ -258,5 +321,6 @@ pub(crate) fn nearest(net: &Arc<Net>,p: V,found: (f64,Uv),slack: f64) -> Uv {
             parts.extend(halves(&part,degrees));
         }
     });
+    crate::util::context::count(crate::util::context::Count::Patches,read);
     best.get().1
 }
