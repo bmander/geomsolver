@@ -536,7 +536,7 @@ are read so, since a sound operand's edges cross nowhere but at its vertices.
 ## Two edges of one operand are two, however loosely each lies on its faces
 
 **Gate:** `loose_slivers::a_body_with_a_loose_lune_is_cut_away_from_it`,
-`loose_corners::two_edges_of_a_body_side_by_side_are_two`.
+`side_by_side::two_edges_of_a_body_side_by_side_are_two`.
 
 Pieces between the same two vertices are merged as one edge as far apart as either was measured off
 its faces (`tolerant::same_edge`). Two edges of one operand that bound one of its faces are not
@@ -602,6 +602,15 @@ along the use (`CLEAR_OF`), where the gap turns it by an eighth at most.
 A vertex at the point a face narrows to has a node at each end of that point's row, no way apart in space.
 A use ending there is joined to the node at its own parameters, and only where none is to one within reach.
 
+## A loose edge says the gap `Brep::check` reads
+
+**Gate:** `loose_corners::a_loose_edge_says_the_gap_check_reads`.
+
+`Brep::standing` measures an edge along feet each sought from the last, and as `check` reads it, each foot
+sought afresh: beside the point a sheet narrows to the two differ. The loose edges of a result are measured
+once its loops are closed along their poles, which seats their pcurves' ends anew. Either left out, a body
+built right was returned and failed `check` by 7e-12 of a gap of 5.4e-3.
+
 ## The pieces of a face cut at a loose edge add up to it
 
 **Gate:** `loose_edges::a_block_with_a_loose_edge_is_cut_across_it`, whose cuts all pass it.
@@ -625,6 +634,10 @@ A face its cut leaves whole, or cut along one line twice, passes both: nothing i
 is the selection, where a shell is kept on one side of a face and dropped on the other, before a face of the
 result is laid. No gate shows it for a line laid twice: the one body
 known to lay one, 211 at z 85, was refused so before its second line was dropped.
+
+Nor need the two bound one face: the edges of two pairs of faces may run side by side between the same
+two vertices (CADGenBench 242's, 0.0138 mm long). Merged, either four faces were left round one edge and
+the selection refused, or the cut came out short of the body by the sliver between.
 
 ## A piece merged into another edge keeps its own pcurve, carried
 

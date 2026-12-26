@@ -8,6 +8,14 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- **0.43.0 and 0.44.0 could silently lose a sliver of a body.** Two of a body's
+  own edges side by side between the same two vertices, each bounding other
+  faces and nearer one another than either was measured off its faces, were
+  taken for one. Any Boolean on such a body, by a tool that touches nothing
+  too, was refused or gave back a body that passed `Brep::check` without what
+  lay between the two: at most a sliver as wide as the file left the looser
+  edge off its faces, along the edge (0.002 of 2 mm³ at 0.01 mm off, 0.044 at
+  0.2 mm). They are two now.
 - An edge starting a hair outside the sheet it bounds is measured along the
   sheet's border until its foot moves: two pieces of a face cut there
   measured more than the face, and a cut body's parts more than the body.
@@ -16,9 +24,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   measured off, and the pieces of a face cut there are held to add up to it.
   A cut nearly along such an edge (a sine under 0.1) is refused by name.
 - Where a file's loose edges come together, a cut is walked round their corner
-  in order: two of a body's own edges side by side are no longer taken for one
-  (refused, or a cut short of the body by the sliver between), and a side ending
-  short of the point its face narrows to is joined to its own end of it.
+  in order, and a side ending short of the point its face narrows to is joined
+  to its own end of it.
+- A loose edge says a gap `Brep::check` never reads past: measured from other
+  seeds, it was refused by 7e-12 of 5.4e-3 on a body a Boolean built right.
 - A face with a corner on a spline sheet's row collapsed to a point is measured
   across that row, collapsed whole or nearly: its area read up to 1.8% off, the
   feet of its edges leaping along the row.
