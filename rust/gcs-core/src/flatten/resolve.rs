@@ -1129,6 +1129,48 @@ fn rewrite_decl(
     }
 }
 
+/// **A direction word that is also the name of a direction where it is written** (E040, #1580):
+/// `level(up)`, `along: u` read as the word, though a line or an axis the statement could name is
+/// called so.  Asked in the scope of the text that says it: a component's own line or axis, a
+/// formal typed one among them, is refused in its body as a file's is in the file ([0.365]), and a
+/// line of the file is nothing to the body of a component or a word it uses.  Nor are the rows of
+/// a face's set (`Scope::edges`), which no file wrote.
+fn shadowed(
+    st: &Stmt,
+    sc: &Scope,
+    look: Lookup,
+    directions: &BTreeSet<String>,
+) -> Option<(Code, Span, String)> {
+    use crate::syntax::{Arg, OpArg};
+    let StmtKind::Relation(rel) = &st.kind else { return None };
+    if sc.edges() {
+        return None;
+    }
+    let w = rel.form.written()?;
+    let level = w.word.text == "level";
+    let (word, at) = w.args.iter().find_map(|a| match a {
+        OpArg::Ent(r) if level => Some((r.direction_word()?.to_string(), st.span)),
+        OpArg::Named(n, Arg::Word(d)) if n.text == "along" && w.word.text == "distance" =>
+            Some((d.clone(), n.span)),
+        _ => None,
+    })?;
+    crate::constraints::Toward::of(&word)?;
+    let (abs, rest) = look.find(&Ref::new(word.as_str()), sc)?;
+    // a formal is what its component types it, whatever a call gives it
+    let own = sc.prefixes.iter().map(|p| format!("{p}{word}"))
+        .find(|k| look.names.contains(k) || look.alias.alias(k).is_some());
+    let named = rest.is_empty() && directions.contains(&abs);
+    (named || own.is_some_and(|k| directions.contains(&k))).then(|| {
+        let said = match level {
+            true => format!("level({word})"),
+            false => format!("distance(…, along: {word})"),
+        };
+        (Code::E040, at, format!(
+            "`{word}` is a direction word and also the name of a direction here: `{said}` reads it \
+             as the word, so name the direction otherwise"))
+    })
+}
+
 /// A relation's references rewritten (`rewrite`): a defined word's operands as written, a
 /// derivative row's point and line, and its operands and arguments.
 fn rewrite_relation(
@@ -1173,11 +1215,12 @@ fn rewrite_relation(
         for r in w.ops.iter_mut() {
             fix(r, bad);
         }
-        // `level(up)`: a direction word in level's parentheses names nothing to rescope
-        let level = w.word.text == "level";
+        let word = w.word.text.clone();
         for a in w.args.iter_mut() {
+            if directed(a, &word, |r| fix(r, bad)) {
+                continue;
+            }
             match a {
-                crate::syntax::OpArg::Ent(r) if level && r.direction_word().is_some() => {}
                 crate::syntax::OpArg::Ent(r) => fix(r, bad),
                 // a direction an ordinate is measured along, `along: f.axis`; a name that
                 // is nothing is a direction word misspelt, which the elaborator says
@@ -1191,6 +1234,37 @@ fn rewrite_relation(
             }
         }
     }
+}
+
+/// **A direction said as the word or as the thing it names, once and for all** — asked of what the
+/// body says, before its names are the document's: a line called `up`, handed to a formal `l`, is
+/// that line in the body's `along: l` and `level(l)`.  Whether `a` was a direction dealt with here;
+/// `name` puts the document's name for a reference.  An instant's `along:` (`x at(along: l) d`,
+/// stated as a `coincident`) is a line and never a word.
+fn directed(a: &mut crate::syntax::OpArg, word: &str, name: impl FnOnce(&mut Ref)) -> bool {
+    use crate::syntax::{Arg, OpArg};
+    let level = word == "level";
+    match a {
+        // `level(up)`: the word names nothing to rescope
+        OpArg::Ent(r) if level && r.direction_word().is_some() => {}
+        // a thing whose name reads as the word stands under its slot's own, where none is read
+        OpArg::Ent(r) if level => {
+            name(r);
+            if r.direction_word().is_some() {
+                let slot = Name { text: "t".into(), span: r.span };
+                *a = OpArg::Named(slot, Arg::Ref(r.clone()));
+            }
+        }
+        // a word there as a reference is one a use gave the body (`dir: right`): the use's word,
+        // whatever the body calls `right`
+        OpArg::Named(n, v) if n.text == "along" && word != "coincident" => {
+            let Arg::Ref(r) = &*v else { return false };
+            let Some(word) = r.direction_word().map(str::to_string) else { return false };
+            *v = Arg::Word(word);
+        }
+        _ => return false,
+    }
+    true
 }
 
 impl<'a> Walk<'a> {
@@ -1879,6 +1953,12 @@ impl<'a> Walk<'a> {
             _ => None,
         }).collect();
         self.standard.given.settled();
+        // the names an ordinate's direction word could be read as as well (`shadowed`)
+        let directions: BTreeSet<String> = out.iter().filter_map(|(st, ..)| match &st.kind {
+            StmtKind::Decl(d) if matches!(d.kind, EntKind::Axis | EntKind::Line) =>
+                Some(d.name.key().text.clone()),
+            _ => None,
+        }).chain(self.given_directions()).collect();
         let mut flat = Vec::with_capacity(out.len());
         let normals = std::cell::RefCell::new(std::mem::take(&mut self.normals));
         let charts = std::cell::RefCell::new(std::mem::take(&mut self.charts));
@@ -1919,6 +1999,7 @@ impl<'a> Walk<'a> {
                 quiet: &quiet, materials: &materials, unmade: &unmade, hit: &hit, probed: None,
                 faces: &faces,
             };
+            bad.extend(shadowed(&st, &sc, look, &directions));
             rewrite(&mut st.kind, &sc, known, &mut bad, &seen);
             if let StmtKind::Decl(d) = &st.kind {
                 // a centre the circle names, or `None` for one it mints (`c.center`)
@@ -1995,7 +2076,9 @@ impl<'a> Walk<'a> {
             // a curve of a drawn instance's point: the point's name is absolute now, and the
             // instance it belongs to is the innermost one whose component has the formal
             if let StmtKind::Decl(Decl { curve: Some(c), .. }) = &mut st.kind {
-                if let (CurveTarget::Drawn(r), true) = (&c.target, clean) {
+                // (a face family's side is named by what made it, `Walk::swept_side`)
+                let named = c.of.is_some();
+                if let (CurveTarget::Drawn(r), true) = (&c.target, clean && !named) {
                     let abs = ref_text(r);
                     let running = self.parameter(&c.swept.text, &sc).map(|p| p.name.clone());
                     match self.owner_of(&abs, &c.swept.text) {
@@ -2150,11 +2233,17 @@ impl<'a> Walk<'a> {
         if rest.is_empty() && self.sets.made.contains_key(&abs) {
             return Some("a set".into());
         }
+        self.part_kind(&abs, &rest).map(|k| k.a())
+    }
+
+    /// The kind of what `rest` reaches from what is declared as `abs`: a point or an axis of it
+    /// (`l.p1`, `f.u`), or itself — `None` where it is a number, or nothing is declared so.
+    pub(super) fn part_kind(&self, abs: &str, rest: &[String]) -> Option<EntKind> {
         let mut kind = self.out.iter().find_map(|(st, ..)| match &st.kind {
             StmtKind::Decl(d) if d.name.key().text == abs => Some(d.kind),
             _ => None,
-        }).or_else(|| self.datum_kind(&abs))?;
-        for field in &rest {
+        }).or_else(|| self.datum_kind(abs))?;
+        for field in rest {
             kind = match (kind, field.as_str()) {
                 (EntKind::Frame, "u" | "v" | NORMAL) => EntKind::Axis,
                 (k, f) if k.fields().iter().any(|(n, t)| {
@@ -2163,13 +2252,33 @@ impl<'a> Walk<'a> {
                 _ => return None,
             };
         }
-        Some(kind.a())
+        Some(kind)
     }
 
-    /// The kind of a standard datum (`std.origin`), which is declared after the document is walked.
+    /// The names a line or an axis goes by that no statement of the walk declares: each formal
+    /// typed one, whatever its call gives it, and the standard datums' own axes.
+    fn given_directions(&self) -> Vec<String> {
+        let direction = |k: EntKind| matches!(k, EntKind::Axis | EntKind::Line);
+        let formals = self.instances.iter().flat_map(|i| {
+            self.prog.components[i.comp].formals.iter()
+                .filter(|f| matches!(f.ty, Ty::Ent(k) if direction(k)))
+                .map(|f| format!("{}{}", i.prefix, f.name.text))
+        });
+        let datums = self.datums().into_iter().flat_map(|(comp, _)| &comp.body)
+            .filter_map(|st| match &st.kind {
+                StmtKind::Decl(d) if direction(d.kind) =>
+                    Some(format!("std.{}", d.name.key().text)),
+                _ => None,
+            });
+        formals.chain(datums).collect()
+    }
+
+    /// The kind of a standard datum (`std.origin`), which is declared after the document is walked,
+    /// a frame's own by the world's of its name.
     fn datum_kind(&self, abs: &str) -> Option<EntKind> {
         let (comp, _) = self.datums()?;
-        let name = abs.strip_prefix("std.")?;
+        let own = super::keys::frame_datum(abs).map(|(_, name)| name);
+        let name = own.or_else(|| abs.strip_prefix("std."))?;
         comp.body.iter().find_map(|st| match &st.kind {
             StmtKind::Decl(d) if d.name.key().text == name => Some(d.kind),
             _ => None,
@@ -2488,22 +2597,25 @@ impl<'a> Walk<'a> {
 
     /// The instance a curve of the point `abs` is a curve *of*: the innermost drawn instance
     /// whose prefix the name starts with **and whose component declares `swept` as a numeric
-    /// formal** — so `o.i.t over u` sweeps `Outer`'s `u` when `Inner` has none, and `Inner`'s
-    /// own when it does.
+    /// formal of its own** — so `o.i.t over u` sweeps `Outer`'s `u` when `Inner` has none, and
+    /// `Inner`'s when it does.  One the call hands on as itself, `Inner(…, u: u)`, is `Outer`'s:
+    /// run alone it would leave what else `Inner` is given over `u` standing at the drawn place.
     fn owner_of(&self, abs: &str, swept: &str) -> Option<crate::syntax::CurveOf> {
         let mut owners: Vec<&InstanceInfo> =
             self.instances.iter().filter(|i| i.drawn && abs.starts_with(&i.prefix)).collect();
         owners.sort_by_key(|i| std::cmp::Reverse(i.prefix.len()));
-        owners
-            .into_iter()
-            .find(|i| {
-                self.prog.components[i.comp].formals.iter()
-                    .any(|f| f.name.text == swept && !matches!(f.ty, Ty::Ent(_) | Ty::Path | Ty::Group | Ty::Set))
-            })
-            .map(|i| crate::syntax::CurveOf {
-                instance: i.prefix.clone(),
-                point: abs[i.prefix.len()..].to_string(),
-            })
+        let runs = |i: &InstanceInfo| self.prog.components[i.comp].formals.iter()
+            .any(|f| f.name.text == swept && !matches!(f.ty, Ty::Ent(_) | Ty::Path | Ty::Group | Ty::Set));
+        let mut at = owners.iter().position(|i| runs(i))?;
+        while owners[at].handed.iter().any(|f| f == swept)
+            && owners.get(at + 1).is_some_and(|i| runs(i)) {
+            at += 1;
+        }
+        let i = owners[at];
+        Some(crate::syntax::CurveOf {
+            instance: i.prefix.clone(),
+            point: abs[i.prefix.len()..].to_string(),
+        })
     }
 }
 

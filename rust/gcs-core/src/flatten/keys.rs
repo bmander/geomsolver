@@ -164,6 +164,12 @@ pub(super) fn station(end: &str) -> String {
     format!("_{end}")
 }
 
+/// The station a link's side is carried from as a surface, after the instance's name the family
+/// draws on that link (`Walk::swept_side`).
+pub(super) fn carried_from(leg: &str) -> String {
+    format!("{leg}_side")
+}
+
 /// A face of corners' straight run from its corner `k` to the next, as a block walking the face
 /// reads it (#243 L8): `{face}#run{k}`.
 pub(super) fn run(face: &str, k: usize) -> String {
@@ -183,6 +189,27 @@ pub(super) fn side_axis(face: &str, edge: &str) -> String {
 /// A part `k` of what a round side is read off (#162): `{face}#{edge}#round_{k}`.
 pub(super) fn round_part(face: &str, edge: &str, k: &str) -> String {
     format!("{face}#{edge}#round_{k}")
+}
+
+/// A part `k` of the surface a face family's side is, by the edge that sweeps it (#1576): the point
+/// it is traced by (`c`), the surface (`e`), and what places a circle's, the foot and the
+/// radius it is out along (`r`, `l`) and those it is turned from (`a`, `m`): `{edge}#swept#{k}`.
+pub(super) fn swept_part(edge: &str, k: &str) -> String {
+    format!("{edge}#swept#{k}")
+}
+
+/// The edge that sweeps the surface `key` names, as its section writes it (`#f0.sec.bc` is
+/// `sec.bc`, and so is `#f0_2_side.sec.bc`, a link's): `None` for any other key.
+pub(crate) fn swept_edge(key: &str) -> Option<String> {
+    let station = |part: &&str| !part.strip_prefix("#f")
+        .is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
+    let edge = key.strip_suffix("#swept#e")?;
+    Some(edge.split('.').filter(station).collect::<Vec<_>>().join("."))
+}
+
+/// The place along the edge such a surface runs over, spelled as a number's text can name it.
+pub(super) fn swept_place(edge: &str) -> String {
+    format!("{edge}.#swept.t")
 }
 
 /// Whether `key` is what a face's set is read by, or its image's — such an axis, the centre of a

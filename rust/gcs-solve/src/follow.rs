@@ -44,7 +44,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use crate::constraints::Constraint;
+use crate::constraints::{Arg, Constraint};
 use crate::model::{EntKind, EntRef, Running, Sketch};
 use crate::units::Units;
 use crate::vocab::num;
@@ -53,6 +53,43 @@ use crate::system::System;
 thread_local! {
     /// Whether this thread is in `followed`'s march.
     static MARCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+thread_local! {
+    /// Whether this thread solves a drawing with its limits left out (`unlimited`).
+    static UNLIMITED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// **What `run` solves is solved with its limits along a parameter left out** (#74): a station of a
+/// march, which holds the numbers they move, and the drawing `solve::ranged` moves itself.
+pub(crate) fn unlimited<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            UNLIMITED.set(self.0);
+        }
+    }
+    let _restore = Restore(UNLIMITED.replace(true));
+    run()
+}
+
+/// **What `run` asks may be of a march of its own**, asked before one starts: the numbers a drawing
+/// is followed with held, read off the bounds they stand at the edge of (`ranged::at_edges`), one of
+/// them perhaps a limit along another parameter.
+fn before_marching<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MARCHING.set(self.0);
+        }
+    }
+    let _restore = Restore(MARCHING.replace(false));
+    run()
+}
+
+/// Whether a drawing solved here meets its limits (`unlimited`).
+pub(crate) fn limited() -> bool {
+    !UNLIMITED.get()
 }
 
 /// Clears `MARCHING` however the march ends (the ABI catches a panic).
@@ -140,9 +177,17 @@ pub struct Followed {
     /// row reads it, only a placement's value (#697): the stations are the drawing at home, only
     /// the held number moves and nothing is solved.
     still: Option<Still>,
+    /// The drawing's numbers held as it is followed: those its limits along the parameter move
+    /// (`limits::numbers_held`).
+    outer: Vec<u32>,
 }
 
 impl Followed {
+    /// The declared unknowns of `sk` held as it is followed, by name (`limits::numbers_held`).
+    pub(crate) fn outer(&self, sk: &Sketch) -> Vec<String> {
+        sk.free_vars.iter().filter(|(_, p)| self.outer.contains(p)).map(|(n, _)| n.clone()).collect()
+    }
+
     /// The last value of the parameter a station stands at.
     pub fn reached(&self) -> f64 {
         self.stations.last().map_or(self.over.from, |s| s.at)
@@ -170,7 +215,12 @@ impl Followed {
         let w = (t - a.at) / (b.at - a.at);
         let x: Vec<f64> = a.x.iter().zip(&b.x).map(|(p, q)| p + w * (q - p)).collect();
         sk.set_x(&x);
-        settle(sk, self.held, t, &[], still).map(|_| ())
+        let settled = settle(sk, self.held, t, &self.outer, still).map(|_| ());
+        // the numbers held are the drawing's unknowns still
+        for &p in &self.outer {
+            sk.params[p as usize].fixed = false;
+        }
+        settled
     }
 }
 
@@ -218,6 +268,82 @@ pub fn stand(sk: &mut Sketch, name: &str, t: f64) -> Result<(), String> {
         home(sk);
     }
     put
+}
+
+/// Whether the angle `over` runs one whole turn, so that a window of it may pass its start (#74).
+pub fn whole_turn(over: &Running) -> bool {
+    over.turns() && (over.to - over.from - 360.0).abs() < 1e-9
+}
+
+/// **The instant `t` is a turn on from, or before** (#74): `t` itself within the interval of the
+/// declared parameter `name`, and otherwise, of one that runs a whole turn, the same angle within
+/// it — where the drawing comes round (`comes_round`), or why it does not stand there.
+pub fn turned(sk: &Sketch, name: &str, t: f64) -> Result<f64, String> {
+    let Some(over) = sk.parameters.get(name) else { return Ok(t) };
+    if !whole_turn(over) || (over.from..=over.to).contains(&t) {
+        return Ok(t);
+    }
+    let march = followed(sk, name);
+    comes_round(sk, march.as_ref().as_ref().map_err(|e| e.clone())?)?;
+    Ok(over.from + (t - over.from).rem_euclid(360.0))
+}
+
+/// Whether a drawing followed over a whole turn stands at its end where it stood at its start:
+/// every number of it, an angle by whole turns, and what is placed in a frame whose value reads
+/// the parameter (a wheel geared down stands part of a turn on).
+fn comes_round(sk: &Sketch, f: &Followed) -> Result<(), String> {
+    use crate::model::SolidDef;
+    if let Some(s) = &f.singular {
+        return Err(s.text(&f.over, sk.units));
+    }
+    let (Some(a), Some(b)) = (f.stations.first(), f.stations.last()) else {
+        return Err("it is followed nowhere".into());
+    };
+    let angles: BTreeSet<u32> = sk.free_vars.iter()
+        .filter(|(n, _)| sk.free_dimensions.get(*n) == Some(&crate::units::Dim::ANGLE))
+        .map(|(_, &p)| p).collect();
+    let part = |d: f64| d - 360.0 * (d / 360.0).round();
+    let same = a.x.iter().zip(&b.x).enumerate().all(|(i, (&p, &q))| {
+        let i = i as u32;
+        let d = if angles.contains(&i) { part(q - p) } else { q - p };
+        i == f.held || d.abs() <= 1e-6 * (1.0 + p.abs().max(q.abs()))
+    });
+    // each placement the parameter reaches, where its motion has it at either end
+    let placed = || -> Result<Vec<crate::envelope::Motion>, String> {
+        let mut at = Vec::new();
+        let mut copy = sk.clone();
+        home(&mut copy);
+        for s in [a, b] {
+            f.put(&mut copy, s.at)?;
+            for solid in &copy.solids {
+                if let SolidDef::Placed { motion, at: v, .. } = &solid.def {
+                    if reads(sk, &v.text, &f.over.name) {
+                        at.push(crate::motion::Family::read(&copy, *motion as usize)?.at(v.value)?);
+                    }
+                }
+            }
+        }
+        Ok(at)
+    };
+    let placed = if same { placed()? } else { Vec::new() };
+    let (first, last) = placed.split_at(placed.len() / 2);
+    let reach = 1.0 + a.x.iter().fold(0.0, |m: f64, v| m.max(v.abs()));
+    let corners = [[0.0; 3], [reach, 0.0, 0.0], [0.0, reach, 0.0], [0.0, 0.0, reach]];
+    let stands = first.iter().zip(last).all(|(p, q)| corners.iter()
+        .all(|&c| crate::space::distance(p.point(c), q.point(c)) <= 1e-6 * reach));
+    if same && stands { return Ok(()) }
+    Err(format!("the drawing does not come round: at {} it does not stand where it did at {}",
+                at_text(&f.over, f.over.to, sk.units), at_text(&f.over, f.over.from, sk.units)))
+}
+
+/// Where the march along `name` stands within `[from, to]`, a turn on or before where the
+/// parameter runs a whole one: none where it is not followed.
+pub fn stations_in(sk: &Sketch, name: &str, [from, to]: [f64; 2]) -> Vec<f64> {
+    let march = followed(sk, name);
+    let Ok(f) = march.as_ref() else { return Vec::new() };
+    let turns: &[f64] = if whole_turn(&f.over) { &[-360.0, 0.0, 360.0] } else { &[0.0] };
+    turns.iter().flat_map(|d| f.stations.iter().map(move |s| s.at + d))
+        .filter(|t| (from..=to).contains(t)).collect()
 }
 
 /// **An instant of the parameter `name` as written** (#398 L): `90deg` for an angle, `12mm` for a
@@ -298,8 +424,7 @@ impl Scrub {
         let shown = sk.standing.as_ref().filter(|s| s.name == name).map_or(f.over.from, |s| s.at);
         let at = track.partition_point(|s| s.0 <= shown).clamp(1, track.len() - 1) - 1;
         let (a, b) = (track[0].1, track[track.len() - 1].1);
-        let whole_turn = f.over.turns() && (f.over.to - f.over.from - 360.0).abs() < 1e-9;
-        let round = whole_turn && f.singular.is_none()
+        let round = whole_turn(&f.over) && f.singular.is_none()
             && (a[0] - b[0]).hypot(a[1] - b[1]) <= 1e-6 * (1.0 + reach);
         Ok(Scrub { name: name.to_string(), track, at, round })
     }
@@ -486,14 +611,19 @@ pub fn follow(sk: &Sketch, name: &str) -> Result<Followed, String> {
             Station { at, x: sk.get_x() }
         });
         return Ok(Followed { over, stations: stations.into(), singular: None, held,
-                             still: None });
+                             still: None, outer: Vec::new() });
     }
     let elsewhere = over.from + (over.to - over.from) * ELSEWHERE;
+    // the numbers a limit along the parameter moves are held as it runs, and its order read so
+    let outer = before_marching(|| crate::limits::numbers_held(&sk, name));
+    for &p in &outer {
+        sk.params[p as usize].fixed = true;
+    }
     let implied = implied(&sk);
     let mut reading = reading;
     loop {
         let still = Still::of(&sk, held, &reading, elsewhere, &implied);
-        let followed = march(sk.clone(), &over, held, &still);
+        let followed = march(sk.clone(), &over, held, &still, &outer);
         // a row set aside that read otherwise at a station reads the parameter: marched again
         // with it solved, so every orientation is read over the one system
         let missed = still.missed.take();
@@ -505,10 +635,11 @@ pub fn follow(sk: &Sketch, name: &str) -> Result<Followed, String> {
 }
 
 /// The march of `follow`, from the drawing `sk` at home, with what `still` sets aside.
-fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Followed, String> {
+fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still, outer: &[u32])
+    -> Result<Followed, String> {
     let span = over.to - over.from;
     let (coarsest, finest) = (span * COARSEST, span * FINEST);
-    let mut sys = settle(&mut sk, held, over.from, &[], still)
+    let mut sys = settle(&mut sk, held, over.from, outer, still)
         .map_err(|e| format!("the drawing at {}: {e}", at_text(over, over.from, sk.units)))?;
     let jac = Jacobian::read(&mut sys, &sk);
     if let Some(n) = jac.short(&mut sys, &sk) {
@@ -532,7 +663,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
     let stop = |trail: Vec<Station>, kind: Kind| {
         let at = trail.last().map_or(over.from, |s| s.at);
         Ok(Followed { over: over.clone(), stations: trail, singular: Some(Singular { at, kind }),
-                      held, still: Some(still.clone()) })
+                      held, still: Some(still.clone()), outer: outer.to_vec() })
     };
     loop {
         let prev = trail.last().expect("a march starts somewhere").clone();
@@ -554,7 +685,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
             _ => prev.x.clone(),
         };
         sk.set_x(&predicted);
-        let solved = settle(&mut sk, held, t, &[], still);
+        let solved = settle(&mut sk, held, t, outer, still);
         if !still.missed.borrow().is_empty() {
             return Err("a row set aside reads the parameter".into());
         }
@@ -576,7 +707,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
         let o = jac.sign;
         if sign != 0 && o != sign {
             if finest_step {
-                let kind = beyond(&mut sk, held, still, &prev,
+                let kind = beyond(&mut sk, held, still, outer, &prev,
                                   (prev.at + span * PROBE).min(over.to));
                 return stop(trail, kind);
             }
@@ -588,7 +719,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
             continue;
         }
         if jac.short(&mut sys, &sk).is_some() {
-            let kind = beyond(&mut sk, held, still, &prev, (t + span * PROBE).min(over.to));
+            let kind = beyond(&mut sk, held, still, outer, &prev, (t + span * PROBE).min(over.to));
             trail.push(Station { at: t, x });
             return stop(trail, kind);
         }
@@ -602,13 +733,20 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
         trail.push(Station { at: t, x });
     }
     Ok(Followed { over: over.clone(), stations: trail, singular: None, held,
-                  still: Some(still.clone()) })
+                  still: Some(still.clone()), outer: outer.to_vec() })
 }
 
-/// The ids of the constraints whose numbers read the declared parameter `name` (#391 S4): the
-/// relations that say how the drawing moves as it runs.
+/// The ids of the constraints that read the declared parameter `name` (#391 S4), the relations that
+/// say how the drawing moves as it runs: in a number's text, or as the place a contact is pinned
+/// at, `m coincident(t == t) g`, whose slot is the parameter's own column.
 pub fn readers(sk: &Sketch, name: &str) -> Vec<u32> {
-    sk.constraints.iter().filter(|c| reading_slot(sk, c, name).is_some()).map(|c| c.id).collect()
+    let held = sk.held.get(name).map(|h| h.param);
+    let pinned = |c: &crate::constraints::Constraint| c.args.iter()
+        .any(|a| matches!(a, crate::constraints::Arg::Param(p) if Some(*p) == held));
+    // a limit along the parameter reads the drawing, and moves nothing of it as it runs
+    sk.constraints.iter().filter(|c| c.over.is_none())
+        .filter(|c| pinned(c) || reading_slot(sk, c, name).is_some())
+        .map(|c| c.id).collect()
 }
 
 /// How many solids are placed at a value whose text reads the declared parameter `name` (#697):
@@ -644,9 +782,10 @@ pub fn reading(over: &Running, v: f64, units: Units) -> String {
 
 /// What two branches meeting just past station `prev` are, by whether a drawing stands at `probe`
 /// past them: where one goes on they cross, and where none does the motion turns back.
-fn beyond(sk: &mut Sketch, held: u32, still: &Still, prev: &Station, probe: f64) -> Kind {
+fn beyond(sk: &mut Sketch, held: u32, still: &Still, outer: &[u32], prev: &Station,
+          probe: f64) -> Kind {
     sk.set_x(&prev.x);
-    if settle(sk, held, probe, &[], still).is_ok() { Kind::Branch } else { Kind::Limit }
+    if settle(sk, held, probe, outer, still).is_ok() { Kind::Branch } else { Kind::Limit }
 }
 
 /// Why a drawing short of rank where it starts is not followed.
@@ -662,9 +801,14 @@ pub fn not_held(over: &Running, n: usize, units: Units) -> String {
 /// the compiled system, or why it does not solve.  The one station solve of a march along a
 /// number, a declared parameter's here and a face family's (`solid::family`), whose station holds
 /// the drawing's unknowns it was handed.
-pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still: &Still)
+pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[u32], still: &Still)
     -> Result<System, String> {
     sk.params[held as usize].value = t;
+    // one held is where it stands: worked out while fixed, it is one nothing reads, and starts at
+    // its hint again (`expr::free_param`)
+    for &p in outer {
+        sk.params[p as usize].fixed = false;
+    }
     for item in crate::expr::evaluate(sk) {
         if let Some(e) = item.error {
             return Err(format!("`{}` does not work out there: {e}", item.text));
@@ -674,14 +818,12 @@ pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still
         return Err(why);
     }
     // after the texts are worked out, which free and hold the unknowns they read
-    for n in outer {
-        if let Some(&p) = sk.free_vars.get(n) {
-            sk.params[p as usize].fixed = true;
-        }
+    for &p in outer {
+        sk.params[p as usize].fixed = true;
     }
     let aside = still.aside(sk);
     let mut sys = System::new(sk);
-    let solved = sys.solve(sk, crate::solve::SolveOpts::default()).success;
+    let solved = unlimited(|| sys.solve(sk, crate::solve::SolveOpts::default()).success);
     aside.give_back(sk);
     if !solved {
         return Err("does not solve".into());
@@ -791,6 +933,10 @@ fn implied(sk: &Sketch) -> Vec<u32> {
 /// reading of that point is no reach, and each station judges it (`strayed`): a point that moves in
 /// its frame, as a fixed one does in a coupler's, has its contact among the readers and the march
 /// made again.  Solved with the rest, one contact marched the linkage anew at every station.
+///
+/// **So does whatever is held to a trace over the parameter** (#1636): `g coincident(t == 65) path` is
+/// held to one curve, the same from whichever instant the drawing's trace is read.  Only where that
+/// reading starts moves with the march, and it is no reach either.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Still {
     /// The statements set aside, by id, ascending.
@@ -990,8 +1136,17 @@ impl Still {
 
 /// The contacts of `sk` holding a point to where a frame carries another along the parameter held
 /// in `held` (`TracedE::held`), by id, each with the numbers of the point the frame holds and where
-/// they stand.
+/// they stand; and the relations held to a point's own trace over it, which read none.
 fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
+    let traced = |i: usize| {
+        let over = &sk.curve_defs[sk.curves[i].def as usize].param;
+        sk.curve_followed(i) && sk.held.get(over).is_some_and(|h| h.param == held)
+    };
+    let on_a_trace = sk.constraints.iter()
+        .filter(|c| c.args.iter().any(|a| {
+            matches!(a, Arg::Ent(e) if e.kind == EntKind::Curve && traced(e.i()))
+        }))
+        .map(|c| (c.id, Vec::new()));
     sk.constraints.iter().filter(|c| c.kind == crate::constraints::CKind::PointOnTraced)
         .filter_map(|c| {
             let t = &sk.traced[c.args[1].ent().i()];
@@ -1001,6 +1156,7 @@ fn carried(sk: &Sketch, held: u32) -> BTreeMap<u32, Vec<(u32, f64)>> {
             (sk.held.get(over)?.param == held).then(|| (c.id, own.iter()
                 .map(|&p| (p, sk.params[p as usize].value)).collect()))
         })
+        .chain(on_a_trace)
         .collect()
 }
 

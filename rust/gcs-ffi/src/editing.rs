@@ -21,6 +21,7 @@ fn out_edit(e: gcs_core::edit::Edit) -> *mut u8 {
         ("kind", Json::Str(e.kind.as_str().to_string())),
         ("names", Json::Arr(e.names.into_iter().map(Json::Str).collect())),
         ("refused", e.refused.map(Json::Str).unwrap_or(Json::Null)),
+        ("unkept", e.unkept.map(Json::Str).unwrap_or(Json::Null)),
         ("kept", Json::Num(e.kept as f64)),
     ]))
 }
@@ -40,12 +41,20 @@ pub unsafe extern "C" fn gcs_elab_describe(h: *mut Elaborated, s: *mut Sketch, i
     })
 }
 
-/// Put a solved sketch's coordinates back into the seeds they came from.
+/// A gesture takes hold of the drawing: where it stands now is what the release
+/// (`gcs_elab_commit_seeds`) says has moved.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_elab_take_hold(h: *mut Elaborated, s: *mut Sketch) {
+    guard((), move || (*h).held = sk(s).params.iter().map(|p| p.value).collect())
+}
+
+/// Put a solved sketch's coordinates back into the seeds they came from, and say what a gesture
+/// that took hold of it (`gcs_elab_take_hold`) moved that no seed records.
 #[no_mangle]
 pub unsafe extern "C" fn gcs_elab_commit_seeds(h: *mut Elaborated, s: *mut Sketch) -> *mut u8 {
     guard(std::ptr::null_mut(), move || {
-        let e = &*h;
-        out_edit(gcs_core::edit::commit_seeds(e, sk(s), &e.program))
+        let held = std::mem::take(&mut (*h).held);
+        out_edit(gcs_core::edit::let_go(&*h, sk(s), &held))
     })
 }
 

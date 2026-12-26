@@ -28,25 +28,33 @@ pub struct MeasuredJudged {
     pub swept: Option<Swept>,
 }
 
-/// **The sample a swept claim over measurements is reported at** (#74): the one it fails by most
-/// at, or where it holds at every sample the one with the least room — or, where the drawing was
+/// **The place a swept claim over measurements is reported at** (#74): the one it fails by most
+/// at, or where it holds at every one read the one with the least room — or, where the drawing was
 /// not had at one of them and none refutes it, the first of those.
 #[derive(Clone, Debug)]
 pub struct Swept {
     /// What runs, by name, and its value there.
     pub over: String,
     pub at: Valued,
-    /// How many samples it was read at.
+    /// How many places it was read at before closing in between them.
     pub samples: usize,
 }
 
+/// A place a swept claim was read at, and what it read there: its verdict and the room each of its
+/// comparisons leaves, or why the drawing is not there.
+type Read = (f64, Result<(MeasuredJudged, Vec<f64>), String>);
+
 /// **Judge a claim over measurements** at the drawing `sk` solved to, its names read by `map` —
-/// or at every sample of the sweep it stands in (#74), its worst reported.
+/// or along the sweep it stands in (#74), its worst place reported: read at each sample, then
+/// closed in on about each that has less room than those beside it (`closer`).
 pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> MeasuredJudged {
     let Some(over) = &c.over else { return judged_at(sk, map, c).0 };
-    let poses = crate::diagnose::at_samples(sk, over, |s| judged_at(s, map, c));
+    let mut along = crate::diagnose::Along::new(sk, over);
+    let mut poses: Vec<Read> = along.samples().into_iter()
+        .map(|t| (t, along.at(t, |s| judged_at(s, map, c)))).collect();
+    let samples = poses.len();
     // each comparison's room over the most it has or lacks at any sample, so that a claim of a
-    // length and an angle has one worst sample
+    // length and an angle has one worst place
     let mut most: Vec<f64> = Vec::new();
     for (_, p) in &poses {
         let Ok((_, rooms)) = p else { continue };
@@ -57,6 +65,8 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
     }
     let room = |rooms: &[f64]| expr::room(&c.cond, &mut rooms.iter().zip(&most)
         .map(|(r, m)| if *m > 0.0 { r / m } else { 0.0 }));
+    let closer = closer(&poses, &room, |t| along.at(t, |s| judged_at(s, map, c)));
+    poses.extend(closer);
     // refuted before unanswered before held, then the least room, the first of equals
     let rank = |p: &Result<(MeasuredJudged, Vec<f64>), String>| match p {
         Ok((j, rooms)) => match j.holds {
@@ -66,7 +76,6 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
         },
         Err(_) => (1, 0.0),
     };
-    let samples = poses.len();
     let (at, worst) = poses.into_iter().min_by(|(_, p), (_, q)| {
         let ((a, x), (b, y)) = (rank(p), rank(q));
         a.cmp(&b).then(x.total_cmp(&y))
@@ -79,6 +88,37 @@ pub fn judge_measured(sk: &Sketch, map: &SourceMap, c: &MeasuredClaim) -> Measur
     j.swept = Some(Swept { over: over.name().to_string(),
                            at: Valued { value: at, dim: over.dimension() }, samples });
     j
+}
+
+/// How much less room, of the most the claim has, is less and not the solve's rounding.
+const LESS: f64 = 1e-9;
+
+/// **The places between samples a claim has less room at than at any sample beside them** (#74):
+/// about each sample with no more room than its neighbours, the least between those, by Brent's
+/// method.  No bound: a turn both begun and ended between two samples is not seen.
+fn closer(poses: &[Read], room: &dyn Fn(&[f64]) -> f64,
+          read: impl FnMut(f64) -> Result<(MeasuredJudged, Vec<f64>), String>) -> Vec<Read> {
+    let read = std::cell::RefCell::new(read);
+    // no reading there is no least room
+    let at = |t: f64| (read.borrow_mut())(t).map_or(f64::INFINITY, |(_, r)| room(&r));
+    let rooms: Vec<Option<f64>> = poses.iter()
+        .map(|(_, p)| p.as_ref().ok().map(|(_, r)| room(r))).collect();
+    let mut out = Vec::new();
+    for (i, here) in rooms.iter().enumerate() {
+        let Some(here) = *here else { continue };
+        let beside = |k: Option<usize>| k.and_then(|k| Some((poses[k].0, (*rooms.get(k)?)?)));
+        let sides = [beside(i.checked_sub(1)), beside((i + 1 < poses.len()).then_some(i + 1))];
+        // the first of equals, and none where the room is one number along here
+        let least = sides[0].is_none_or(|(_, r)| here < r) && sides[1].is_none_or(|(_, r)| here <= r);
+        if !least || !sides.iter().flatten().any(|(_, r)| r - here > LESS) { continue }
+        let (lo, hi) = (sides[0].map_or(poses[i].0, |s| s.0), sides[1].map_or(poses[i].0, |s| s.0));
+        let found = crate::roots::brent(&at, lo, hi, 1e-9 * (hi - lo), 60, |_, s| s <= LESS);
+        if found.value < here - LESS {
+            let there = (read.borrow_mut())(found.at);
+            out.push((found.at, there));
+        }
+    }
+    out
 }
 
 /// `c` judged at the pose `sk` stands in, and the room each of its comparisons leaves there.

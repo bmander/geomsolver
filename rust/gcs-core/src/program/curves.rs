@@ -1382,7 +1382,13 @@ fn followed(
     let p = res.of.get(point).copied().filter(|e| e.kind == EntKind::Point).ok_or_else(|| {
         (Code::E040, span, format!("`{point}` is traced as `{swept}` runs, and only a point is"))
     })?;
-    let Some(running) = sk.parameters.get(swept).cloned() else {
+    let across = c.second.as_ref().map(|(n, _)| n.text.clone());
+    // a face family's own running number, held with no parameter declared under its name (#1576)
+    let family = across.is_some().then(|| sk.held.get(swept).map(|h| {
+        let end = |t: &str| crate::expr::literal(t).unwrap_or_default();
+        crate::model::Running::new(swept, h.dim, end(&c.domain.0), end(&c.domain.1))
+    })).flatten();
+    let Some(running) = family.or_else(|| sk.parameters.get(swept).cloned()) else {
         return Err((Code::E103, span, format!("`{swept}` is no parameter declared here")));
     };
     let num = |t: &str| crate::expr::literal(t);
@@ -1393,14 +1399,19 @@ fn followed(
             stretch of its interval, `({}, {})`", crate::syntax::num(running.from),
             crate::syntax::num(running.to))));
     }
-    let def = followed_def(sk, &running, swept);
+    let def = followed_def(sk, &running, swept, across.as_deref());
     let over = crate::model::Running::new(swept, running.dim, from, to);
     Ok(followed_curve(def, p, over, d.class.clone()))
 }
 
-/// The definition every point traced over the declared parameter `swept`, `running`, shares.
-pub(super) fn followed_def(sk: &mut Sketch, running: &crate::model::Running, swept: &str) -> usize {
-    let key = format!("followed:{swept}");
+/// The definition every point traced over the declared parameter `swept`, `running`, shares — and
+/// over a second number `across`, where what is traced is a face family's side.
+pub(super) fn followed_def(sk: &mut Sketch, running: &crate::model::Running, swept: &str,
+                           across: Option<&str>) -> usize {
+    let key = match across {
+        Some(a) => format!("followed:{swept},{a}"),
+        None => format!("followed:{swept}"),
+    };
     if let Some(i) = sk.curve_defs.iter().position(|x| x.name == key) {
         return i;
     }
@@ -1413,7 +1424,7 @@ pub(super) fn followed_def(sk: &mut Sketch, running: &crate::model::Running, swe
         values: Vec::new(),
         param: swept.to_string(),
         turns: running.turns(),
-        vars: Vec::new(),
+        vars: across.map(str::to_string).into_iter().collect(),
         body: crate::model::CurveBody::Followed(None),
         pose_of: Vec::new(),
         home: false,

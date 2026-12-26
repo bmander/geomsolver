@@ -14,12 +14,15 @@
 //! Splices run **back to front**, so a span computed before the edit is still valid when its turn
 //! comes.  Nothing here re-parses: the caller applies the returned text and elaborates once.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use crate::lowering::Shape;
 use crate::model::{EntKind, EntRef, Sketch};
 use crate::program::{Elaborated, Made, Site};
 use crate::syntax::{self, num, Decl, Program, Span, Stmt, StmtKind};
 
 mod seeds;
+mod unkept;
 mod append;
 mod entities;
 mod solids;
@@ -34,6 +37,7 @@ mod words;
 mod paste;
 
 pub use seeds::*;
+pub use unkept::let_go;
 pub use append::*;
 pub use entities::*;
 pub use solids::*;
@@ -78,6 +82,9 @@ pub struct Edit {
     pub names: Vec<String>,
     /// Why, when an edit could not be made.
     pub refused: Option<String>,
+    /// Of a gesture let go (`let_go`): what moved that the source cannot record, said with why.
+    /// The edit stands: what it can record, it does.
+    pub unkept: Option<String>,
     /// What a removal was asked to take and left standing: entities a component made, which have
     /// no statement of their own to delete.
     pub kept: usize,
@@ -90,6 +97,7 @@ impl Edit {
             kind: Kind::None,
             names: Vec::new(),
             refused: why,
+            unkept: None,
             kept: 0,
         }
     }
@@ -102,7 +110,7 @@ impl Edit {
 
     /// The source with `edits` applied, an edit of the class `kind`.
     fn spliced(prog: &Program, edits: Vec<Splice>, kind: Kind) -> Edit {
-        Edit { text: splice(prog.text(), edits), kind, names: Vec::new(), refused: None, kept: 0 }
+        Edit { text: splice(prog.text(), edits), kind, names: Vec::new(), refused: None, unkept: None, kept: 0 }
     }
 }
 

@@ -317,6 +317,7 @@ fn word_relation(
         along: None,
         used: None,
         space: false,
+        over: None,
         initially: false,
         within: Vec::new(),
         name: None,

@@ -31,7 +31,8 @@
 //! * what a face family's edge sweeps (#243), `boundary(body.sec.bc.side)`: a point of it is on
 //!   the edge of the family's station at *some* value of its number, so the set is `{ p | p
 //!   coincident e }` over a station of its own, the call as written with that number left to the
-//!   solve (`Walk::station`) — one a use, since two points stand at two stations;
+//!   solve (`Walk::station`) — one a use, since two points stand at two stations; over a chain
+//!   (#1576), a station of the link the point starts nearest (`Walk::leg_read`);
 //! * a family's cap, `body.start` and `body.end`: the plane the station's face is drawn in at
 //!   that end of the interval.
 //!
@@ -45,8 +46,8 @@
 //!   (`Walk::tangent_line`, #162).
 //!
 //! What has no carrier yet is refused at the use, in its words: a `through:` solid's caps (known
-//! only after the solve), a side over a spline drafted, a family's face over a chain, and what a
-//! motion sweeps.
+//! only after the solve), a side over a spline drafted, a side whose frame has to be integrated to
+//! its station (`program::stations::beside`), and what a motion sweeps.
 
 use super::*;
 use super::apply::local;
@@ -94,6 +95,39 @@ pub struct StationBeside {
     pub span: Span,
     /// The face that use names, for that refusal.
     pub face: String,
+    /// The station the family itself holds drawn, which a surface its side is read as is carried
+    /// from (`Walk::swept_side`), and not one beside it.
+    pub home: bool,
+    /// Over a chain, the stations the family draws on the links before this one's, each absolute:
+    /// the frame here is the one they carry on.
+    pub before: Vec<String>,
+    /// Where it starts, one the use drew.
+    pub start: Option<StationStart>,
+}
+
+/// Where a station a use drew starts (`program::stations::begun`).
+#[derive(Clone, Debug)]
+pub struct StationStart {
+    /// Its running number, absolute, and the interval it is begun within.
+    pub number: String,
+    pub ends: (f64, f64),
+    /// The station the family holds drawn there, absolute, at the middle of the interval.
+    pub home: String,
+    /// The point put on it and the paths its call is given, by absolute names, one of which its
+    /// number is taken to be a place on; none of a station whose number is held.
+    pub on: Option<(String, Vec<String>)>,
+}
+
+/// A point put on a side of a face family run over a chain, whose link is the one it starts by
+/// (#1576) — see `Expansion::links_wanted`.
+#[derive(Clone, Debug)]
+pub struct LinkWanted {
+    /// The family's station and the point, `Named::links`' key.
+    pub key: String,
+    /// The point, absolute.
+    pub point: String,
+    /// The links each leg runs, one of each chain run in step, by absolute name.
+    pub legs: Vec<Vec<String>>,
 }
 
 /// Where a hidden axis starts out in its face's plane or off it, by absolute names.
@@ -271,6 +305,19 @@ impl Walk<'_> {
         for (i, k, span, abs, rest) in chosen {
             self.curve_on_set(&table, &alias, (i, k), span, &abs, &rest);
         }
+        // each point a plane touches a face at, by the face: a face family's side is read there as a
+        // surface, and not at one station
+        let touched: BTreeSet<(String, Vec<String>, String)> = wanted.iter()
+            .filter(|(i, ..)| self.touches(*i)).filter_map(|(i, _, _, abs, rest, _)| {
+                let StmtKind::Relation(r) = &self.out[*i].0.kind else { return None };
+                let p = at(r.form.written()?)?;
+                let p = dotted(self.look(&alias).raw(p, &self.out[*i].2)?);
+                Some((abs.clone(), rest.clone(), p))
+            }).collect();
+        let on: BTreeSet<(String, Vec<String>, String)> = wanted.iter()
+            .filter(|(i, ..)| !self.touches(*i))
+            .filter_map(|(.., abs, rest, like)| Some((abs.clone(), rest.clone(), like.clone()?)))
+            .collect();
         // each plane touching what a curve sweeps, once every point is on what it is put on
         let mut touching: Vec<(usize, usize, Span, String, Sweeping, Scope)> = Vec::new();
         for (i, k, span, abs, rest, like) in wanted {
@@ -314,7 +361,23 @@ impl Walk<'_> {
             let key = format!("{abs}.{}{}{one}", face.join("."), Member::Surface.key());
             if !self.sets.made.contains_key(&key) {
                 let touches = self.touches(i);
-                match self.carrier(&table, &alias, &abs, face, span, &from, touches) {
+                let of = |p: String| (abs.clone(), rest.clone(), p);
+                let family = match touches {
+                    true => Touched::Plane { on: self.touched_at(&alias, i)
+                        .is_some_and(|p| on.contains(&of(p))) },
+                    false if like.clone().is_some_and(|p| touched.contains(&of(p))) =>
+                        Touched::Point,
+                    false => Touched::No,
+                };
+                self.faces.by = match touches {
+                    true => self.touched_at(&alias, i),
+                    false => like.clone(),
+                };
+                match self.carrier(&table, &alias, &abs, face, span, &from, (touches, family)) {
+                    Ok(Carrier::Surface(swept)) => {
+                        self.on_swept((i, k), &swept, span);
+                        continue;
+                    }
                     Ok(Carrier::Set(site)) => {
                         self.names.insert(key.clone());
                         self.sets.made.insert(key, site);
@@ -441,12 +504,12 @@ impl Walk<'_> {
                 return true;
             }
             if !self.sets.made.contains_key(&key) {
-                match self.carrier(t, alias, abs, rest, span, &sc, false) {
+                match self.carrier(t, alias, abs, rest, span, &sc, (false, Touched::No)) {
                     Ok(Carrier::Set(site)) => {
                         self.names.insert(key.clone());
                         self.sets.made.insert(key.clone(), site);
                     }
-                    Ok(Carrier::Station(_) | Carrier::Swept(_)) => {}
+                    Ok(Carrier::Station(_) | Carrier::Swept(_) | Carrier::Surface(_)) => {}
                     Err(m) => {
                         // (a face there is none of is claimed on no better)
                         let checked = if m.contains("names no face") { "" } else { &checked };
@@ -651,7 +714,7 @@ impl Walk<'_> {
     /// spline sweeps is told to (`tangent_line`), and makes nothing here.
     #[allow(clippy::too_many_arguments)]
     fn carrier(&mut self, t: &Table, alias: &BTreeMap<String, String>, abs: &str, rest: &[String],
-               at: Span, from: &Scope, touches: bool)
+               at: Span, from: &Scope, (touches, touched): (bool, Touched))
         -> Result<Carrier, String> {
         let used = from;
         let said = format!("{}.{}", public_path(abs), rest.join("."));
@@ -684,7 +747,7 @@ impl Walk<'_> {
                                public_path(&solid)));
         };
         if let Some(Sweep::Family(f)) = &decl.sweep {
-            return self.family_face(t, alias, f, face, sc, *stmt, &said, at, used);
+            return self.family_face(t, alias, f, face, sc, *stmt, &said, at, used, touched);
         }
         // a revolution's side is its edge turned about the axis it turns about (#373)
         if let Some(Sweep::Revolve { axis, .. }) = &decl.sweep {
@@ -1289,13 +1352,15 @@ impl Walk<'_> {
     #[allow(clippy::too_many_arguments)]
     fn family_face(&mut self, t: &Table, alias: &BTreeMap<String, String>,
                    f: &crate::syntax::FamilySpec, path: &str, sc: &Scope,
-                   stmt: crate::syntax::StmtId, said: &str, at: Span, used: &Scope)
-        -> Result<Carrier, String> {
-        let drawn = format!("{}{}", sc.prefix(), f.instance.name.text);
+                   stmt: crate::syntax::StmtId, said: &str, at: Span, used: &Scope,
+                   touched: Touched) -> Result<Carrier, String> {
+        let family = format!("{}{}", sc.prefix(), f.instance.name.text);
+        let by = self.faces.by.clone();
+        let (drawn, before) = self.leg_read(&family, path);
         let Some(call) = self.held.calls.get(&drawn).cloned() else {
-            return Err(format!("`{said}`: a face of a family run over a chain is not yet a set, \
-                                each link's being its own: sketch on a family over one path"));
+            return Err(format!("`{said}`: the family has no station drawn to read it at"));
         };
+        let leg = call.instance.name.text.clone();
         // the face the drawn station sweeps, and each thing it is made of past the station
         let face = format!("{drawn}.{}", ref_text(&f.face));
         let profile = t.faces.get(&face)
@@ -1317,11 +1382,11 @@ impl Walk<'_> {
         };
         let refused = |m: String| not_beside(said, &m);
         if let Some(v) = cap {
-            let name = format!("{}{}", f.instance.name.text, keys::station(path));
+            let name = format!("{leg}{}", keys::station(path));
             let station = format!("{}{name}", sc.prefix());
             let key = keys::face_plane(&format!("{station}.{}", ref_text(&f.face)));
             if !self.names.contains(&key) {
-                self.station(&call, &name, Some(v)).map_err(refused)?;
+                self.station(&call, &name, StationAt::At(v)).map_err(refused)?;
             }
             let edges = placed(&sides).map(|e| at_station(&e.abs, &station)).collect();
             self.plane_of_face(&key, edges, at, said.to_string(), used);
@@ -1340,16 +1405,214 @@ impl Walk<'_> {
         if !(t.lines.contains_key(abs) || t.rounds.contains(abs)) {
             return Err(format!("`{said}`: only what a line, a circle or an arc sweeps is a set yet"));
         }
-        let name = format!("{}{}", f.instance.name.text, keys::use_of(self.instances.len()));
-        let station = self.station(&call, &name, None).map_err(refused)?;
-        self.faces.stations.push(StationBeside { station: station.clone(), span: at,
-                                                 face: said.to_string() });
+        match touched {
+            Touched::Plane { on: false } => return Err(format!("no point `{said}` holds is said to \
+                be where the plane touches it: say `p in boundary({said}.side)` of the point `p` it \
+                is `tangent(at: p)`")),
+            Touched::Plane { .. } | Touched::Point => {
+                // a link past the first has its frame from the ones before, so the station the
+                // family draws there is none the drawing solves (`solids::carry_legs`): one of the
+                // side's own is
+                let name = keys::carried_from(&leg);
+                let own = format!("{}{name}", sc.prefix());
+                if call.link.as_ref().is_none_or(|(k, _)| *k == 0.0) {
+                    return self.swept_side(t, abs, &drawn, &call, before, stmt, said, at, sc, used)
+                        .map(Carrier::Surface);
+                }
+                let number = format!("{own}.{}", call.swept);
+                if !self.held.names.contains_key(&number) {
+                    self.station(&call, &name, StationAt::Run).map_err(refused)?;
+                    self.faces.stations.push(StationBeside {
+                        station: own.clone(), span: at, face: said.to_string(), home: true,
+                        before: before.clone(),
+                        start: Some(StationStart { number, ends: call.ends, home: drawn.clone(),
+                                                   on: None }),
+                    });
+                }
+                let t = self.table(&self.alias_table());
+                return self.swept_side(&t, &at_station(abs, &own), &own, &call, before, stmt, said,
+                                       at, sc, used)
+                    .map(Carrier::Surface);
+            }
+            Touched::No => {}
+        }
+        let name = format!("{leg}{}", keys::use_of(self.instances.len()));
+        let station = self.station(&call, &name, StationAt::Free).map_err(refused)?;
+        let number = format!("{station}.{}", call.swept);
+        let on = by.map(|p| (p, self.paths_given(&call)));
+        self.faces.stations.push(StationBeside {
+            station: station.clone(), span: at, face: said.to_string(), home: false, before,
+            start: Some(StationStart { number, ends: call.ends, home: drawn.clone(), on }),
+        });
         let edge = at_station(abs, &station);
         let within = reading(sc, &edge);
         let edge = Ref::dotted(&edge, at);
         let on = relation("coincident", vec![local("p", at), edge], Vec::new(), at);
         Ok(Carrier::Station(site(vec![on], stmt, at, &within)
             .beside(&format!("boundary({said}.side)"))))
+    }
+
+    /// The paths a family's call is given, by absolute name.
+    fn paths_given(&self, call: &FamilyCall) -> Vec<String> {
+        if let Some((_, links)) = &call.link {
+            return links.clone();
+        }
+        let Ok(comp) = self.prog.resolve_component(&call.instance.component.text,
+                                                   call.scope.module) else { return Vec::new() };
+        let alias = self.alias_table();
+        self.prog.components[comp].formals.iter()
+            .filter(|fo| matches!(fo.ty, Ty::Path | Ty::Ent(EntKind::Line | EntKind::Arc
+                                                            | EntKind::Spline | EntKind::Curve)))
+            .filter_map(|fo| {
+                let at = bindings::arg_index(&self.prog.components[comp], &call.instance, fo)?;
+                match &call.instance.args[at].value {
+                    crate::syntax::InstVal::Ref(r) => {
+                        self.look(&alias).raw(r, &call.scope).map(dotted)
+                    }
+                    _ => None,
+                }
+            }).collect()
+    }
+
+    /// The station a face `path` of the face family drawn at `family` is read off, and those the
+    /// family draws on the links before it: the one station of a family over one path; over a
+    /// chain (#1576), the first link's for `start`, the last one's for `end`, and for a side the
+    /// one the point put on it starts by, which the elaborator says once the points stand
+    /// (`Named::links`), the first until then.
+    fn leg_read(&mut self, family: &str, path: &str) -> (String, Vec<String>) {
+        let Some(legs) = self.held.chained.get(family) else {
+            return (family.to_string(), Vec::new());
+        };
+        let drawn = |(held, _): &(String, f64)| {
+            held.rsplit_once('.').map_or(held.clone(), |(p, _)| p.to_string())
+        };
+        let mut stations: Vec<String> = legs.iter().map(drawn).collect();
+        let k = match (path, self.faces.by.take()) {
+            ("start", _) => 0,
+            ("end", _) => legs.len() - 1,
+            (_, None) => 0,
+            (_, Some(point)) => {
+                let key = format!("{family}@{point}");
+                if let Some(&k) = self.faces.links.get(&key) {
+                    k.min(legs.len() - 1)
+                } else {
+                    let links = |(held, _): &(String, f64)| self.held.legs[held].1.clone();
+                    let legs = legs.iter().map(links).collect();
+                    if !self.faces.links_wanted.iter().any(|w| w.key == key) {
+                        self.faces.links_wanted.push(LinkWanted { key, point, legs });
+                    }
+                    0
+                }
+            }
+        };
+        let leg = stations.swap_remove(k);
+        stations.truncate(k);
+        (leg, stations)
+    }
+
+    /// The point statement `i` is stated at, `tangent(at: p)`, by its absolute name.
+    fn touched_at(&self, alias: &BTreeMap<String, String>, i: usize) -> Option<String> {
+        let StmtKind::Relation(r) = &self.out[i].0.kind else { return None };
+        self.look(alias).raw(at(r.form.written()?)?, &self.out[i].2).map(dotted)
+    }
+
+    /// **A face family's side as a surface** (#1576): what its edge `edge` sweeps as the family's
+    /// number and a place along the edge both run, `trace(q over (s, t))` with `q
+    /// coincident(t == t) edge` on the station the family holds drawn (`followed::lower`).  A
+    /// station of the use's own has no derivative from one station to the next, which a plane
+    /// touching the side needs and the surface has.  Made once a side, and named by its edge: the
+    /// name.
+    #[allow(clippy::too_many_arguments)]
+    fn swept_side(&mut self, t: &Table, edge: &str, drawn: &str, call: &FamilyCall,
+                  before: Vec<String>, stmt: crate::syntax::StmtId, said: &str, at: Span,
+                  sc: &Scope, used: &Scope)
+        -> Result<String, String> {
+        self.curved_here(edge, used, said)?;
+        let key = |k: &str| keys::swept_part(edge, k);
+        let surface = key("e");
+        if !self.names.insert(surface.clone()) {
+            return Ok(surface);
+        }
+        let place = keys::swept_place(edge);
+        self.held.names.insert(place.clone(), (crate::units::Dim::SCALAR, 0.5));
+        self.faces.stations.push(StationBeside { station: drawn.to_string(), span: at,
+                                                 face: said.to_string(), home: true, before,
+                                                 start: None });
+        let within = beside(sc, edge);
+        let hidden = |k: &str, kind, seed: Vec<f64>| {
+            let name = DeclName::Key(Name { text: key(k), span: at });
+            let mut d = Decl::point(name, [0.0; 2], None);
+            (d.kind, d.seed_text, d.seed) = (kind, vec![None; seed.len()], seed);
+            d
+        };
+        let rel = |word: &str, ops, args| StmtKind::Relation(relation(word, ops, args, at));
+        let curve = Ref::dotted(edge, at);
+        let q = local(&key("c"), at);
+        self.names.insert(key("c"));
+        let mut parts = vec![(StmtKind::Decl(hidden("c", EntKind::Point, vec![0.0; 3])), &within)];
+        if t.rounds.contains(edge) && !t.arcs.contains(edge) {
+            // a circle has no ends to be a fraction between: `q` is out along a radius turned from
+            // one across the page, both in its plane, where an angle is signed
+            let (membership, drawn) = &t.curves[edge];
+            let centre = field(&curve, "center", at);
+            for (foot, radius, side) in [("a", "m", 1.0), ("r", "l", -1.0)] {
+                self.names.extend([key(foot), key(radius)]);
+                let mut end = hidden(foot, EntKind::Point, vec![side, 0.0]);
+                end.membership = membership.clone();
+                let mut line = hidden(radius, EntKind::Line, Vec::new());
+                let end_of = local(&key(foot), at);
+                line.children = vec![vec![Kid::Ref(centre.clone())], vec![Kid::Ref(end_of.clone())]];
+                parts.extend([
+                    (StmtKind::Decl(end), drawn),
+                    (StmtKind::Decl(line), &within),
+                    (rel("coincident", vec![end_of, curve.clone()], Vec::new()), &within),
+                ]);
+            }
+            let [m, l, r] = ["m", "l", "r"].map(|k| local(&key(k), at));
+            let turned = vec![OpArg::Dim(format!("360deg * {place}"), at)];
+            parts.extend([
+                (StmtKind::Relation(sets::relation(("horizontal", at), crate::constraints::Fixity::Prefix,
+                                                   vec![m.clone()], Vec::new(), at)), &within),
+                (rel("angle", vec![m, l], turned), &within),
+                (rel("coincident", vec![q.clone(), r], Vec::new()), &within),
+            ]);
+        } else {
+            let slot = OpArg::Slot { key: Name { text: "t".into(), span: at },
+                                     arg: Arg::Tie { name: place.clone(), seed: None, m: 1.0, c: 0.0,
+                                                     span: at } };
+            parts.push((rel("coincident", vec![q.clone(), curve], vec![slot]), &within));
+        }
+        let ends = |(a, b): (f64, f64)| (crate::syntax::num(a), crate::syntax::num(b));
+        let name = |text: String| Name { text, span: at };
+        let curve = crate::syntax::CurveSpec {
+            target: crate::syntax::CurveTarget::Drawn(q),
+            swept: name(format!("{drawn}.{}", call.swept)),
+            domain: ends(call.ends),
+            second: Some((name(place), ends((0.0, 1.0)))),
+            of: Some(crate::syntax::CurveOf { instance: String::new(), point: key("c") }),
+        };
+        parts.push((StmtKind::Decl(Decl::curve(DeclName::Key(name(surface.clone())), curve,
+                                               Default::default(), at)), &within));
+        for (kind, scope) in parts {
+            self.out.push((Stmt { id: stmt, kind, span: at, chained: Chained::No }, Vec::new(),
+                           scope.clone()));
+        }
+        Ok(surface)
+    }
+
+    /// Statement `i`, a point's membership of a face family's side or a plane touching it there,
+    /// its operand `k` the side: said of the surface `swept` the side is (`swept_side`).
+    fn on_swept(&mut self, (i, k): (usize, usize), swept: &str, at: Span) {
+        let within = beside(&self.out[i].2, swept);
+        let (st, _, sc) = &mut self.out[i];
+        let StmtKind::Relation(r) = &mut st.kind else { return };
+        let Some(w) = r.form.written_mut() else { return };
+        w.ops[k] = Ref::dotted(swept, at);
+        if w.word.text == "tangent" && k == 1 {
+            w.ops.swap(0, 1); // a surface is the first operand of its own tangency
+        }
+        w.lowered = Lowered::No;
+        *sc = within;
     }
 
     /// The face solid `solid` sweeps — one named, or one written in place, `solid(face(ab, bc,
@@ -1524,6 +1787,18 @@ enum Carrier {
     Station(sets::Site),
     /// What a spline sweeps, where the use touches it (`Walk::tangent_line`).
     Swept(Sweeping),
+    /// A face family's side as a surface of its own, by name (`Walk::swept_side`).
+    Surface(String),
+}
+
+/// What a use of a face says of a plane touching it, as a face family's side is read by.
+#[derive(Clone, Copy)]
+enum Touched {
+    No,
+    /// A point on the face, where some plane touches it.
+    Point,
+    /// A plane touching it, and whether the point it is said to at is on the face.
+    Plane { on: bool },
 }
 
 /// A spline of a face and how the solid it bounds sweeps it: the solid's statement and scope, the

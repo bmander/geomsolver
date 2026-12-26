@@ -336,15 +336,18 @@ pub fn set_turn_end(e: &Elaborated, prog: &Program, solid: usize, end: crate::mo
         };
         Ok(syntax::Sweep::Revolve { axis: axis.clone(), from, to })
     });
-    // two ends off the face say an interval the elaborator reads either way round: an end moved
-    // past the other is refused here, as one from the face is there
+    // an end moved past the other is refused as the elaborator refuses it written, and one moved
+    // onto the other here: off the face it elaborates, and is no solid only once built
     Edit::refused_or(prog, moved_end.and_then(|edit| {
         let (mut next, _) = syntax::parse(&edit.text);
         crate::modules::relink(&mut next, prog);
-        let sk = crate::program::elaborate(&next).sketch;
-        match crate::solid::defined::turned(&sk, solid) {
+        let moved = crate::program::elaborate(&next);
+        if let Some(d) = moved.errors().find(|d| !e.errors().any(|was| was.message == d.message)) {
+            return Err(d.message.clone());
+        }
+        match crate::solid::defined::turned(&moved.sketch, solid) {
             Some(t) if !(t.ends[0] < t.ends[1]) => Err("a turn runs `from:` the lesser roll `to:` \
-                the greater: that end would be on the other or past it".into()),
+                the greater: that end would be on the other".into()),
             _ => Ok(edit),
         }
     }))

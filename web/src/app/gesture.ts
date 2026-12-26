@@ -302,6 +302,7 @@ function touchNavigation(v: SketchView) {
 
 export function onPointerDown(v: SketchView, e: PointerEvent): void {
   v.stopAnimation();
+  v.doc.takeHold();          // what a drag begun here moves is judged against, at its release
   const sp = local(v, e);
   v.cursor = sp;
   if (e.button !== 0) {

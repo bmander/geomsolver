@@ -154,3 +154,26 @@ fn a_slide_is_said_as_the_length_it_is() {
                       "R coincident o at(along: std.z) 7mm", "T coincident o at(under: up) 90deg"]);
     assert_eq!(diagnose(&mut e.sketch, DiagnoseOptions::default()).dof, 0);
 }
+
+/// **A point is slid whatever it is a point of**: the standard origin, a plane's, a line's end,
+/// one of an instance's, a slid point's own copy, and any of them handed to a component.
+#[test]
+fn a_point_of_anything_is_slid() {
+    let e = solved(&format!("{BRICK}component Post() {{\n  foot := fix((1, 2, 3)) point\n  \
+        head := fix((1, 2, 9)) point\n  spine := line(foot, head)\n}}\n\
+        component Lift(g: point) {{\n  top := g at(along: std.z) 5mm\n  \
+        own := std.origin at(along: std.z) 2mm\n}}\n\
+        post := Post()\norigin := std.origin at(along: std.z) 5mm\n\
+        of_plane := std.top.origin at(along: std.x) 5mm\nof_line := up.p2 at(along: std.z) 5mm\n\
+        again := of_line at(along: std.x) 1mm\nof_post := post.spine.p1 at(along: std.z) 5mm\n\
+        given := Lift(std.origin)\nend := Lift(up.p1)\n\
+        in std.front {{\n  seen := std.origin at(along: std.z) 4mm\n}}\n"));
+    for (name, want) in [
+        ("origin", [0.0, 0.0, 5.0]), ("of_plane", [5.0, 0.0, 0.0]), ("of_line", [2.0, 3.0, 8.0]),
+        ("again", [3.0, 3.0, 8.0]), ("of_post", [1.0, 2.0, 8.0]), ("given.top", [0.0, 0.0, 5.0]),
+        ("given.own", [0.0, 0.0, 2.0]), ("end.top", [1.0, 1.0, 6.0]), ("seen", [0.0, 0.0, 4.0]),
+    ] {
+        let p = e.sketch.world_point(at_path(&e, name).i());
+        assert!((0..3).all(|k| (p[k] - want[k]).abs() < 1e-9), "`{name}`: {p:?}");
+    }
+}

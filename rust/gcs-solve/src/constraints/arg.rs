@@ -88,6 +88,15 @@ pub struct Bound {
     pub hi: Option<f64>,
 }
 
+/// **The stretch of a declared parameter a bound is a limit all along** (§9.6, #74): `over t { m
+/// distance(>= 3mm) g }`, over the parameter's own interval or the part of it written.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stretch {
+    pub name: String,
+    pub from: f64,
+    pub to: f64,
+}
+
 impl Bound {
     /// Whether a reading `m` keeps a bound whose low end is `lo`, within `tol`.
     pub fn holds(&self, lo: f64, m: f64, tol: f64) -> bool {
@@ -96,6 +105,17 @@ impl Bound {
             Cmp::Ge => m >= lo - tol,
             Cmp::Le => m <= lo + tol,
             Cmp::In => m >= lo - tol && m <= self.hi.unwrap_or(lo) + tol,
+        }
+    }
+
+    /// How far a reading `m` is past the edge of a bound whose low end is `lo`: positive where
+    /// it is broken.
+    pub fn over(&self, lo: f64, m: f64) -> f64 {
+        use crate::vocab::Cmp;
+        match self.cmp {
+            Cmp::Ge => lo - m,
+            Cmp::Le => m - lo,
+            Cmp::In => (lo - m).max(m - self.hi.unwrap_or(lo)),
         }
     }
 
@@ -134,3 +154,4 @@ impl Bound {
 crate::choice!(Arg { Ent(a0), Num(a0), Int(a0), Bool(a0), Str(a0), Expr(a0), Param(a0), Seed { value, pinned
     }, Shared { name, seed, m, c } });
 crate::record!(Bound { cmp, hi });
+crate::record!(Stretch { name, from, to });

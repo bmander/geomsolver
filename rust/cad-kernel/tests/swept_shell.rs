@@ -52,3 +52,68 @@ fn a_tumbling_bar_whose_edge_pinches_can_be_meshed_and_read_back() {
     let (text, ..) = step::write_stating(&b, "bar", 1e-3, step::Fit::Exact).unwrap();
     assert_eq!(step_read::read(&text).unwrap().len(), 1);
 }
+
+/// A box whose side at x = 1 lies on a sheet that runs on past the edge of
+/// its face and bends away there: a full crease on the edge itself.
+fn creased() -> (Brep, usize) {
+    use cad_kernel::{geom::Surface, nurbs::Net};
+    let tool = build::block([-1.; 3], [1.; 3]).unwrap();
+    let mut faces = tool.faces().to_vec();
+    let i = faces.iter().position(|f| f.surface.frame().z[0].abs() > 0.99 && f.surface.frame().o[0] > 0.5).unwrap();
+    let Surface::Plane(frame) = faces[i].surface else { panic!() };
+    let ends = |k: usize| {
+        let at = faces[i].loops.iter().flatten().map(|c| {
+            let e = tool.edge(c.edge);
+            c.pcurve.at(e.t[0], e, &faces[i].surface, tool.vertices())[k]
+        });
+        at.fold([f64::INFINITY, f64::NEG_INFINITY], |[a, b], x| [a.min(x), b.max(x)])
+    };
+    let ([a, b], [c, d]) = (ends(0), ends(1));
+    let past = |v: f64| std::array::from_fn(|k| faces[i].surface.point([b, v])[k] + frame.z[k] + frame.x[k]);
+    let poles = vec![
+        [c, d].map(|v| faces[i].surface.point([a, v])).to_vec(),
+        [c, d].map(|v| faces[i].surface.point([b, v])).to_vec(),
+        [c, d].map(past).to_vec(),
+    ];
+    let net = Net::of(1, 1, vec![a, a, b, b + 1., b + 1.], vec![c, c, d, d], poles, None);
+    faces[i].surface = Surface::BSpline(frame, std::sync::Arc::new(net));
+    let mut edit = tool.edit();
+    edit.replace_faces(faces);
+    (edit.finish(), i)
+}
+
+#[test]
+fn a_sheet_ends_at_the_crease_its_face_ends_at() {
+    use cad_kernel::{geom::Surface, swept::degree::end_at_creases};
+    let (tool, i) = creased();
+    let whole = tool.faces()[i].surface.clone();
+    let Surface::BSpline(_, net) = &whole else { panic!() };
+    let [[a, z], [c, d]] = net.domain();
+    let cut = end_at_creases(tool);
+    let sheet = &cut.faces()[i].surface;
+    let Surface::BSpline(_, net) = sheet else { panic!() };
+    assert_eq!(net.domain(), [[a, z - 1.], [c, d]]);
+    let edge = z - 1.;
+    for k in 0..=8 {
+        let uv = [a + (edge - a) * k as f64 / 8., c + (d - c) * 0.3];
+        assert_eq!(sheet.point(uv), whole.point(uv));
+    }
+    // A rounding past the edge the whole sheet has turned; the cut one has not.
+    let beside = [edge * (1. + 1e-15) + 1e-15, 0.5 * (c + d)];
+    let inside = whole.normal([0.5 * (a + edge), beside[1]]).unwrap();
+    let off = |s: &Surface| cad_kernel::util::space::dot(s.normal(beside).unwrap(), inside);
+    assert!(off(&whole) < 0.9 && off(sheet) > 1. - 1e-12);
+    // A second time there is nothing left to cut.
+    assert_eq!(end_at_creases(cut.clone()).faces()[i].surface, cut.faces()[i].surface);
+}
+
+#[test]
+fn what_a_sheet_does_past_its_face_changes_no_sweep() {
+    let (end, turns) = ([6., 1.5, 2.1], [0.9, 0.7, 0.5]);
+    let plain = tumbled(&build::block([-1.; 3], [1.; 3]).unwrap(), end, turns);
+    let b = tumbled(&creased().0, end, turns);
+    assert_eq!(b.check(1e-3), Ok(()));
+    assert_eq!(b.faces().len(), plain.faces().len());
+    let (got, want) = (props::volume(&b), props::volume(&plain));
+    assert!((got - want).abs() < 1e-6 * want, "{got} against {want}");
+}

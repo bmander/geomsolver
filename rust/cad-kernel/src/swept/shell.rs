@@ -50,13 +50,11 @@ const INTERVALS: usize = 192;
 /// The solid `tool` passes through as `path` runs over [0, 1]. `allowance`
 /// is what the edges of the source may be off its faces, in model units.
 pub fn sweep(tool: &Brep, path: &Trajectory, allowance: f64) -> Result<Brep, KernelError> {
-    let aligned;
-    let tool = if allowance > 0. {
-        aligned = degree::align_insets(tool.clone(), allowance)?;
-        &aligned
-    } else {
-        tool
-    };
+    let mut tool = tool.clone();
+    if allowance > 0. {
+        tool = degree::align_insets(tool, allowance)?;
+    }
+    let tool = &degree::end_at_creases(tool);
     let (arcs, net) = timed("trims", || degree::tracing::trims(tool, path, INTERVALS, allowance))?;
     build(tool, path, arcs, &net)
 }

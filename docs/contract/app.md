@@ -23,6 +23,17 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   a seed the definition already writes — no clause is written into a definition, so the Rect
   tool's bare `Rectangle` stays bare; drawn twice, it is two poses of one statement and left
   alone.
+  **What a drag moved is kept, or said not to be** (`edit::let_go`, #61): the point is dragged
+  whatever drew it and the drawing stays where it was left; the release writes the seeds back and
+  gives in `Edit::unkept` the one sentence for what reading the source again would not bring
+  back, naming the statement as the source does: a number that moved since the press
+  (`gcs_elab_take_hold`), that no seed records, and that `diagnose::movable` still finds free with
+  every recorded number held.  A copy that follows a written point is therefore kept, and nothing
+  is said.  Failing one, it is a contact that starts elsewhere when read: each that moved is
+  started where `constraints::seed_param` puts it and the drawing solved from there.  *Not seen*:
+  another discrete solution reached any other way.  The core words the sentence; the page shows it
+  (`syncSeeds`).  `tests/let_go.rs` holds the cases and
+  `guarantees::a_drag_let_go_is_kept_or_said_not_to_be` the law.
   **What is drawn in a plane is written in its block** (`edit::appending`, the one place an
   appended statement is written): a run of declarations in one plane is `in P { … }`, each
   without the clause the block says once, the relations appended among them inside it; a run

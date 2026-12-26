@@ -258,3 +258,48 @@ fn parts_tied_by_what_the_seeds_settle_are_solved_as_each_is_alone() {
     let z = sys.z0(&sk);
     assert!(sys.max_relative_residual(&z) < 1e-9);
 }
+
+/// **A part solved by itself keeps each point on the side it is drawn** (`System::in_order`): a
+/// point over each edge of an icosahedron, on the ray from its centre through the edge's midpoint,
+/// hinted beside where it stands.  The midpoint is hinted by nothing, so minimised together the two
+/// turn over, the point coming to the far end of the ray: a golf ball's dimples were cut so, five
+/// of them twice over and five not at all.
+#[test]
+fn a_point_drawn_on_a_ray_to_a_midpoint_stays_at_its_end_of_the_ray() {
+    let phi = (1.0 + 5f64.sqrt()) / 2.0;
+    let mut corners: Vec<[f64; 3]> = Vec::new();
+    for turn in 0..3 {
+        for (a, b) in [(1.0, phi), (1.0, -phi), (-1.0, phi), (-1.0, -phi)] {
+            let mut v = [0.0; 3];
+            (v[(turn + 1) % 3], v[(turn + 2) % 3]) = (a, b);
+            corners.push(v);
+        }
+    }
+    let at = |v: [f64; 3]| format!("({}, {}, {})", v[0], v[1], v[2]);
+    let mut s = String::from("use std\no := point\nfix((0, 0, 0)) o\n");
+    let mut drawn: Vec<[f64; 3]> = Vec::new();
+    for (i, &a) in corners.iter().enumerate() {
+        for &b in &corners[i + 1..] {
+            if ((0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt() - 2.0).abs() > 1e-9 {
+                continue;
+            }
+            let (n, over) = (drawn.len(), [0, 1, 2].map(|k| 5.5 * (a[k] + b[k]) / 2.0));
+            s += &format!("a{n} := point\nfix({}) a{n}\nb{n} := point\nfix({}) b{n}\n\
+                           m{n} := point\nm{n} midpoint line(a{n}, b{n})\n\
+                           construction r{n} := line(o, m{n})\nc{n} := point hint({})\n\
+                           c{n} coincident r{n}\no distance(10.6) c{n}\n", at(a), at(b), at(over));
+            drawn.push(over);
+        }
+    }
+    assert_eq!(drawn.len(), 30);
+    let e = build(&s);
+    let mut sk = e.sketch.clone();
+    let r = solve(&mut sk, SolveOpts::default());
+    assert!(r.settled() && r.method == "parts", "{r:?}");
+    for (n, over) in drawn.iter().enumerate() {
+        let c = sk.entity_params(ent(&e, &format!("c{n}")));
+        let far = c.iter().zip(over).map(|(&p, h)| (sk.params[p as usize].value - h).powi(2))
+            .sum::<f64>().sqrt();
+        assert!(far < 2.0, "c{n} stands {far} from where it is drawn");
+    }
+}

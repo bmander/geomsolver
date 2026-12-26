@@ -1210,6 +1210,12 @@ test('a tangency left open takes its branch from the geometry', () => {
   assert.ok(solve(sk).success);
   assert.ok(Math.abs(circle.center.y.value + 1) < 1e-6, `${circle.center.y.value}`);
 
+  // one whose statement names no side has the side it is drawn on, which is what a flip turns over
+  t.setValue('side', '');
+  assert.equal(C.drawnSide(t), 'right');
+  assert.ok(solve(sk).success);
+  assert.ok(Math.abs(circle.center.y.value + 1) < 1e-6, `${circle.center.y.value}`);
+
   const big = sk.circle(sk.point(100, 0), 5);
   const inside = sk.circle(sk.point(101, 0), 1);
   const apart = sk.circle(sk.point(200, 0), 2);
@@ -2469,6 +2475,35 @@ test('a solve writes the seeds back and touches nothing else', () => {
     if (before[i].includes(' := point ')) continue;
     assert.equal(after[i], before[i], `line ${i + 1} changed`);
   }
+  d.dispose();
+});
+
+test('a drag of one copy is said not to be kept, and one of a written point is kept', () => {
+  const d = Document.read(`use std
+in std.front {
+  a := point hint((0, 20))
+  repeat 3 as i {
+    p := point hint((10 * i, 0))
+  }
+}
+`);
+  assert.ok(d.ok, JSON.stringify(d.diagnostics));
+  assert.ok(solve(d.sketch).success);
+  const drag = (x: number, y: number) => {
+    const p = d.sketch.points.find((q) => q.x.value === x && q.y.value === y)!;
+    d.takeHold();
+    const pull = new PlanDrag(d.sketch, p, x, y);
+    pull.move(x + 2, y + 3);
+    pull.end();
+    return d.commitSeeds();
+  };
+  assert.equal(drag(10, 0).unkept,
+               '`p` is one statement of 3 copies: where it was dragged is not kept');
+  const kept = drag(0, 20);
+  assert.equal(kept.unkept, null);
+  assert.ok(kept.text.includes('hint((2, 23))'), kept.text);
+  // nothing was taken hold of since, so nothing was dragged
+  assert.equal(d.commitSeeds().unkept, null);
   d.dispose();
 });
 

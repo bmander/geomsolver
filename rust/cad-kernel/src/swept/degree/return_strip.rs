@@ -91,14 +91,17 @@ impl Envelope<'_> {
             if !lu_solve(6, matrix.as_flattened_mut(), &mut d) {
                 return None;
             }
+            // How far the step would move each point. Close to a pinch its
+            // parameters slide along the sheet by rounding alone, and
+            // undo each other: apart they never settle.
+            let moved = |k: usize| {
+                let along = [k, k + 1, k + 2].map(|k| scale(cols[k], d[k]));
+                norm(add(add(along[0], along[1]), along[2]))
+            };
             if norm(t) + distance.abs() < self.tol
                 && f.abs() <= norm(cross(x, y)) * norm(w) * 1e-11
                 && e.abs() <= norm(cross(l, z)) * norm(v) * 1e-11
-                && d.iter()
-                    .zip(cols)
-                    .map(|(a, b)| a.abs() * norm(b))
-                    .sum::<f64>()
-                    < crate::geom::tolerance(self.size)
+                && moved(0) + moved(3) < crate::geom::tolerance(self.size)
             {
                 if !self.domains[i].contains(self.tool, i, [a.args[0], a.args[1]])
                     || !self.domains[j].contains(self.tool, j, [b.args[0], b.args[1]])

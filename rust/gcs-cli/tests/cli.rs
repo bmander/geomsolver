@@ -2502,6 +2502,9 @@ fn a_measure_of_a_solid_not_built_says_so_before_it_is_measured() {
     let measured = text.find(&format!("  {volume} = ")).unwrap_or_else(|| panic!("measured: {text}"));
     assert!(ahead < measured, "said before it is measured: {text}");
     assert_eq!(text.matches("is drawn from its material field").count(), 1, "said once: {text}");
+    // and that the number is the mesh's
+    assert!(text.contains(&format!("note: the volume and the areas of `{solid}` are read off a mesh \
+                                    of it, near and not exact")), "{text}");
     assert!(text.contains(&format!("meshed {solid} from its material field, its exact build refused")), "{text}");
     std::fs::remove_dir_all(dir).unwrap();
 }

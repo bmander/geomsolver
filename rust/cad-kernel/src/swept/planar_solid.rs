@@ -57,6 +57,12 @@ fn read(tool: &Brep,path: &Trajectory,[a,b]: [f64;2]) -> Option<(Prismatic,Vec<[
     })
 }
 
+/// Whether the road takes `tool` under `path` over `roll` (`read`): what its admission asks, read off
+/// the tool's B-rep and the poses of the motion, no region built.
+pub(crate) fn admits(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> bool {
+    read(tool,path,[roll[0].min(roll[1]),roll[0].max(roll[1])]).is_some()
+}
+
 /// **The closed solid `tool` sweeps under `path` over `roll`, where the motion keeps a plane the
 /// tool stands along** (the module's method), built to `tol` and judged by membership read on the
 /// tool meshed within `bar`; none where `read` finds no such plane.

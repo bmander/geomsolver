@@ -129,7 +129,8 @@ fn the_planar_kernels_have_forms() {
     let planar = [
         "coincident", "distance", "midpoint", "horizontal", "vertical", "parallel", "perpendicular",
         "angle", "equal_length", "point_on_line", "point_on_circle", "radius", "equal_radius",
-        "tangent_line_circle", "tangent_circle_circle", "tangent_arc_line", "symmetric",
+        "tangent_line_circle", "tangent_line_circle_magnitude", "tangent_circle_circle",
+        "tangent_arc_line", "symmetric",
         "parallel_distance", "point_line_distance", "annular_distance", "ordinate_u",
         "ordinate_v", "ordinate_line", "ordinate_line_free",
         "distance_free", "angle_free", "radius_free", "parallel_distance_free",

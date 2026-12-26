@@ -25,7 +25,7 @@ pub use meets::{Meeting, Meets};
 pub use path::{face_paths, face_source, one_body_of, FacePath, FaceSource};
 pub(crate) use path::uses_naming;
 pub use path::same_step;
-pub(crate) use path::face_primitive;
+pub(crate) use path::{face_primitive, faces_reached};
 
 /// Whether `body`'s faces as its readers read them (`BodyFaces::read`) are the faces of the whole
 /// body: none of its terms reads them, so its stratum leaves nothing out (`without`).
@@ -264,6 +264,9 @@ impl ListedFaces {
     pub fn off(&self, face: &str, p: [f64; 3]) -> Option<Result<f64, String>> {
         let (_, own) = self.faces.iter().find(|(name, _)| name == face)?;
         let Some(own) = own else { return Some(Err(lays::ROUNDS_OWN.to_string())) };
+        if !super::EVALUATES {
+            return Some(Err(super::UNEVALUATED.to_string()));
+        }
         Some(Ok(own.iter().map(|&k| self.read.patch_distance(k, p)).fold(f64::INFINITY, f64::min)))
     }
 

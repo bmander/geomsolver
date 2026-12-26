@@ -64,6 +64,7 @@ export interface Abi {
   gcs_sketch_may_warn(h: number): number;
   gcs_elab_part_colours_json(h: number, s: number, p: number, n: number): number;
   gcs_elab_retext(h: number, p: number, n: number): number;
+  gcs_elab_take_hold(h: number, sk: number): void;
   gcs_elab_commit_seeds(h: number, sk: number): number;
   gcs_elab_describe(h: number, sk: number, id: number): number;
   gcs_elab_scenarios_json(h: number, sk: number): number;
@@ -210,6 +211,7 @@ export interface Abi {
   gcs_constraint_remove(h: number, id: number): void;
   gcs_constraints_json(h: number): number;
   gcs_constraint_json(h: number, id: number): number;
+  gcs_constraint_drawn_side(h: number, id: number): number;
   gcs_constraint_set_num(h: number, id: number, name: number, nameLen: number,
                          v: number): number;
   gcs_constraint_set_str(h: number, id: number, name: number, nameLen: number,

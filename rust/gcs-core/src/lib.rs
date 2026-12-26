@@ -17,7 +17,8 @@ pub use gcs_solve::{
     csg, curve, decompose, deformed, developable, delaunay, diagnose, eigen, enclosure, envelope, expr,
     extremal, fmath, follow, generate, graft, graph, homotopy, hulls, integral, interior, interval,
     isolate, json, kernels,
-    linalg, lines, locus, measured, mesh, meter, model, motion, newton, ode, par, path, pcg, plane, prisms,
+    limits, linalg, lines, locus, measured, mesh, meter, model, motion, newton, ode, par, path, pcg,
+    plane, prisms,
     progress, rates, rng, roots, semantics, set_trace, solid, solve, space, sparse, system, tape, taylor,
     topology, traced, units, variational, vocab, witness,
 };

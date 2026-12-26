@@ -97,10 +97,15 @@ impl System {
     /// frame stands where it is drawn from the start and everything in the instance reads it, so
     /// two pipes through a hull and the hull's own drawing are tied by their frame's origin alone.
     /// Minimised together they share one trust region, which steps each no further than the worst
-    /// allows, and come to no root inside the iteration limit where each does by itself.  A part
-    /// that comes to none so is taken block by block from where it was drawn, as a drawing that
-    /// is it alone would be, and minimised from there; one that still comes to none leaves the
-    /// others theirs.
+    /// allows, and come to no root inside the iteration limit where each does by itself.
+    ///
+    /// A part is minimised from where its blocks, each solved in order from its own seed, leave it
+    /// (`in_order`): a point hinted beside the ray to a midpoint nothing hints is solved with that
+    /// midpoint placed, where minimised with it, it turns with it to the far end of the ray.  Where
+    /// a block comes to no root so, the part is minimised from where it was drawn.  A part
+    /// that comes to none so is taken block by block from there, its roots searched for, as a
+    /// drawing that is it alone would be, and minimised from there; one that still comes to none
+    /// leaves the others theirs.
     pub(super) fn parts_then_polish(&mut self, sk: &Sketch, z: &mut [f64], opts: &SolveOpts)
         -> Option<(SolveResult, f64)> {
         let (adj, _) = self.structure();
@@ -127,13 +132,17 @@ impl System {
         for (instances, cols) in parts {
             let sub = self.subset(&instances, &cols);
             let start: Vec<f64> = cols.iter().map(|&c| z[c]).collect();
-            let (ok, info) = self.solve_block(&sub, z, &start, opts);
+            let blocks: Vec<&SolveBlock> =
+                order.blocks.iter().filter(|b| cols.binary_search(&b.cols[0]).is_ok()).collect();
+            let from: Option<Vec<f64>> = self.in_order(&mut pass, z, &blocks, opts)
+                .then(|| cols.iter().map(|&c| z[c]).collect());
+            let (ok, info) = self.solve_block(&sub, z, from.as_ref().unwrap_or(&start), opts);
             (pass.nfev, pass.njev) = (pass.nfev + info.nfev, pass.njev + info.njev);
             if !ok {
                 for (&c, &v) in cols.iter().zip(&start) {
                     z[c] = v;
                 }
-                for b in order.blocks.iter().filter(|b| cols.binary_search(&b.cols[0]).is_ok()) {
+                for b in blocks {
                     if !self.pass_or_torn(sk, &mut pass, z, b, opts) {
                         break;
                     }
@@ -152,6 +161,19 @@ impl System {
         res.method = "parts".into();
         (res.nfev, res.njev) = (res.nfev + pass.nfev, res.njev + pass.njev);
         Some((res, rel))
+    }
+
+    /// Each of `blocks` solved in order from where `z` has it, no root searched for: whether every
+    /// one came out, the first that does not ending it.
+    fn in_order(&mut self, p: &mut Pass, z: &mut [f64], blocks: &[&SolveBlock], opts: &SolveOpts)
+        -> bool {
+        blocks.iter().all(|b| {
+            let sub = self.subset(&b.instances, &b.cols);
+            let start: Vec<f64> = b.cols.iter().map(|&c| z[c]).collect();
+            let (ok, info) = self.solve_block(&sub, z, &start, opts);
+            (p.nfev, p.njev) = (p.nfev + info.nfev, p.njev + info.njev);
+            ok
+        })
     }
 
     /// The compiled constants, where some are read off the pose and a pass reads them again.
@@ -900,7 +922,7 @@ impl Pass {
     fn new(sk: &Sketch) -> Pass {
         Pass {
             framed: reads_pose(sk),
-            bounded: sk.constraints.iter().any(|c| c.bound.is_some() && c.kind.steers())
+            bounded: sk.constraints.iter().any(|c| c.steers())
                 || !sk.orientations.is_empty(),
             contacts: holds_contacts(sk),
             searched: sk.constraints.iter().filter(|c| is_searched(c)).map(|c| c.id).collect(),
@@ -1041,7 +1063,7 @@ impl Search {
             Some((Choice::Orientation(k.clone()), cols(super::orientations::params(sk, t))))
         });
         let bounds = sk.constraints.iter().enumerate()
-            .filter(|(_, c)| c.bound.is_some() && c.kind.steers())
+            .filter(|(_, c)| c.steers())
             .map(|(i, c)| (Choice::Bound(i), cols(c.params(sk))))
             .chain(turns)
             .filter(|(_, c)| !c.is_empty())

@@ -25,6 +25,14 @@ use super::*;
 ///
 /// `Kind::Numeric`, always: a seed is not a statement, so nothing recompiles.
 pub fn commit_seeds(e: &Elaborated, sk: &Sketch, prog: &Program) -> Edit {
+    commit(e, sk, prog, &mut Default::default())
+}
+
+/// `commit_seeds`, and in `kept` the numbers the source so written records.  The rest it does not
+/// (`unkept`): a statement's that several copies or instances share, a module's, a clause's that a
+/// definition left out, an expression's.
+pub(super) fn commit(e: &Elaborated, sk: &Sketch, prog: &Program, kept: &mut BTreeSet<u32>)
+    -> Edit {
     // a drawing shown at an instant of its march is not where it is drawn (#398 L): the seeds say
     // where it starts, and what is shown is presentation
     if sk.standing.is_some() {
@@ -52,9 +60,10 @@ pub fn commit_seeds(e: &Elaborated, sk: &Sketch, prog: &Program) -> Edit {
         // a declaration that could not be built made nothing, and has no pose to record
         let Some(parent) = e.map.ents_made_by(st.id).next() else { continue };
         let pose = DeclPose::new(sk, prog, st, d, parent, &radii, &e.map.unseeded);
-        edits.extend(pose.splices(nested));
+        kept.extend(e.map.ents_made_by(st.id).flat_map(|r| sk.own_params(r)));
+        edits.extend(pose.splices(nested, kept));
     }
-    edits.extend(unknown_seeds(sk, prog, &e.map));
+    edits.extend(unknown_seeds(sk, prog, &e.map, kept));
     if edits.is_empty() {
         return Edit::none(prog, None);
     }
@@ -63,7 +72,7 @@ pub fn commit_seeds(e: &Elaborated, sk: &Sketch, prog: &Program) -> Edit {
 
 /// What a driving radius dimension holds: it already records the scalar.  Hints are kept for
 /// free radii and claims, which do not determine it, and so are hints the author wrote.
-fn dimensioned_radii(sk: &Sketch) -> std::collections::BTreeSet<EntRef> {
+fn dimensioned_radii(sk: &Sketch) -> BTreeSet<EntRef> {
     sk.constraints.iter()
         .filter(|c| c.kind == crate::constraints::CKind::Radius
             && c.acts() && c.free.is_none())
@@ -72,7 +81,7 @@ fn dimensioned_radii(sk: &Sketch) -> std::collections::BTreeSet<EntRef> {
 
 /// The statements a solve's pose is written into, each with whether it is a definition's
 /// (`nested`) rather than the root's.
-fn seeded_statements(prog: &Program) -> Vec<(&Stmt, bool)> {
+pub(super) fn seeded_statements(prog: &Program) -> Vec<(&Stmt, bool)> {
     // and a `ring`'s body at the root: one statement however many copies, but the copies are
     // turns of the first, so the first's pose is the one there is to record (§12.4); and a
     // `when`'s, made once if at all, so its statements are the root's (#210)
@@ -112,14 +121,16 @@ struct DeclPose<'a> {
     omit_radius: bool,
     /// The points that would start where they were scattered (`SourceMap::unseeded`), and not at
     /// the zero an omitted scalar reads as.
-    scattered: &'a std::collections::BTreeSet<usize>,
+    scattered: &'a BTreeSet<usize>,
 }
 
 /// The splices recording a pose where the source wrote its seeds, and what they left over.
 struct InPlace {
     mine: Vec<Splice>,
-    /// Something moved that the source never wrote, so there is nowhere to splice it.
-    missing: bool,
+    /// The numbers a seed says as an expression, or as geometry: a solve writes nothing over it.
+    worked: Vec<u32>,
+    /// Those that moved with nowhere to write them.
+    bare: Vec<u32>,
     /// The clause writes a number a `fix` holds.
     redundant: bool,
 }
@@ -131,8 +142,8 @@ impl<'a> DeclPose<'a> {
         st: &'a Stmt,
         d: &'a Decl,
         parent: EntRef,
-        radii: &std::collections::BTreeSet<EntRef>,
-        scattered: &'a std::collections::BTreeSet<usize>,
+        radii: &BTreeSet<EntRef>,
+        scattered: &'a BTreeSet<usize>,
     ) -> Self {
         let omit_radius =
             radii.contains(&parent) && d.seed_spans.first().is_none_or(|span| span.is_empty());
@@ -171,23 +182,23 @@ impl<'a> DeclPose<'a> {
         }
     }
 
-    /// One seed at a time: where the source wrote it, the splice that records it; where it did
-    /// not, the news that something has moved with nowhere to write it.
-    fn one(&self, v: f64, text: Option<&String>, span: Span) -> (Option<Splice>, bool) {
+    /// One seed at a time, the number `p` standing at `v`: where the source wrote it, the splice
+    /// that records it; where it did not, the news that something has moved with nowhere to write
+    /// it.
+    fn one(&self, (p, v): (u32, f64), text: Option<&String>, span: Span, to: &mut InPlace) {
         let now = match text {
             Some(t) => match seed_literal(t, v, self.sk.units) {
                 Some(now) => now,
-                None => return (None, false), // an expression: a solve does not rewrite arithmetic
+                // an expression: a solve does not rewrite arithmetic
+                None => return to.worked.push(p),
             },
             None => num(v),
         };
         if span.is_empty() {
             // an omitted scalar reads as 0, so it needs recording only when it is not 0
-            (None, v != 0.0)
+            if v != 0.0 { to.bare.push(p); }
         } else if span.slice(self.prog.text()) != now {
-            (Some(Splice { at: span, with: now }), false)
-        } else {
-            (None, false)
+            to.mine.push(Splice { at: span, with: now });
         }
     }
 
@@ -217,13 +228,16 @@ impl<'a> DeclPose<'a> {
 
     /// What this declaration gives the writeback: each seed spliced where the source wrote it,
     /// and where it did not, the clause (or the list) written out.
-    fn splices(&self, nested: bool) -> Vec<Splice> {
-        let InPlace { mine, missing, redundant } = self.in_place();
-        if !missing {
+    /// What it leaves unrecorded is taken out of `kept`.
+    fn splices(&self, nested: bool, kept: &mut BTreeSet<u32>) -> Vec<Splice> {
+        let InPlace { mine, worked, bare, redundant } = self.in_place();
+        kept.retain(|p| !worked.contains(p));
+        if bare.is_empty() {
             return self.without_held(mine, redundant);
         }
         // inside a definition, only what it already wrote
         if nested {
+            kept.retain(|p| !bare.contains(p));
             return mine;
         }
         self.unwritten(mine, redundant)
@@ -233,26 +247,26 @@ impl<'a> DeclPose<'a> {
     /// numbers, then each anonymous child's.
     fn in_place(&self) -> InPlace {
         let (sk, d, parent) = (self.sk, self.d, self.parent);
-        let mut mine: Vec<Splice> = Vec::new();
+        let mut to =
+            InPlace { mine: Vec::new(), worked: Vec::new(), bare: Vec::new(), redundant: false };
         let scattered =
             |r: EntRef| r.kind == EntKind::Point && self.scattered.contains(&r.i());
         let free = |p: &u32| !self.held(*p);
         // (its clause may have been written since it was elaborated)
         let bare = (0..d.seed.len()).all(|i| !self.written(i));
-        let mut missing =
-            bare && scattered(parent) && sk.own_params(parent).iter().any(free);
-        let mut redundant = false;
+        if bare && scattered(parent) {
+            to.bare.extend(sk.own_params(parent).into_iter().filter(free));
+        }
         for (i, p) in sk.own_params(parent).iter().enumerate() {
             if self.omit_radius { continue; }
             if self.held(*p) {
-                redundant |= self.written(i);
+                to.redundant |= self.written(i);
                 continue;
             }
             let v = sk.seed_value(parent, *p);
             let text = d.seed_text.get(i).and_then(|t| t.as_ref());
-            let (sp, miss) = self.one(v, text, d.seed_spans.get(i).copied().unwrap_or_default());
-            mine.extend(sp);
-            missing |= miss;
+            let at = d.seed_spans.get(i).copied().unwrap_or_default();
+            self.one((*p, v), text, at, &mut to);
         }
         // An anonymous child's seed lives in the parent's statement, in a slot of its own — and
         // the slots stand in the order `sk.children` hands the children back in, so the two walk
@@ -271,7 +285,10 @@ impl<'a> DeclPose<'a> {
                 Some(syntax::Kid::Ref(_) | syntax::Kid::Face { .. } | syntax::Kid::Trim { .. }) => continue,
                 // a direction read off geometry is a seed given as geometry, as a place is: a
                 // solve writes nothing back over it
-                Some(syntax::Kid::Hint(s)) if s.dir.is_some() => continue,
+                Some(syntax::Kid::Hint(s)) if s.dir.is_some() => {
+                    to.worked.extend(self.seeded(k));
+                    continue;
+                }
                 Some(syntax::Kid::Hint(s)) => Some(s),
                 None => None,
             };
@@ -295,17 +312,18 @@ impl<'a> DeclPose<'a> {
                     }
                     let now = syntax::kid_seed_text(&now);
                     if s.span.slice(self.prog.text()) != now {
-                        mine.push(Splice { at: s.span, with: now });
+                        to.mine.push(Splice { at: s.span, with: now });
                     }
                 }
                 Some(s) => {
-                    for i in 0..v.len() {
-                        let (sp, miss) = self.one(v[i], s.text[i].as_ref(), s.spans[i]);
-                        mine.extend(sp);
-                        missing |= miss;
+                    for (i, p) in self.seeded(k).into_iter().enumerate() {
+                        self.one((p, v[i]), s.text[i].as_ref(), s.spans[i], &mut to);
                     }
                 }
-                None => missing |= scattered(k) || v.iter().any(|&c| c != 0.0),
+                None if scattered(k) || v.iter().any(|&c| c != 0.0) => {
+                    to.bare.extend(self.seeded(k));
+                }
+                None => {}
             }
         }
         // a circle's own normal (#363 S6) is seeded in its `normal:` as a plane's axis is in its
@@ -320,12 +338,10 @@ impl<'a> DeclPose<'a> {
             let said = crate::space::normalised(s.v);
             let turned = said.is_none_or(|w| crate::space::distance(w, now) > 1e-9);
             for (i, &p) in sk.axes[n.i()].d.iter().enumerate().filter(|_| turned) {
-                let (sp, miss) = self.one(sk.seed_value(n, p), s.text[i].as_ref(), s.spans[i]);
-                mine.extend(sp);
-                missing |= miss;
+                self.one((p, sk.seed_value(n, p)), s.text[i].as_ref(), s.spans[i], &mut to);
             }
         }
-        InPlace { mine, missing, redundant }
+        to
     }
 
     /// Nothing is missing: the splices in place, and the clause rewritten without what a `fix`
@@ -495,7 +511,7 @@ impl<'a> DeclPose<'a> {
 /// Whether a statement is reached by exactly one instance path — the third clause of the
 /// writeback rule, asked of a statement in a component's body: everything it made was made under
 /// one path, and no block's copy is on it (a block's copies are one statement however many).
-fn one_path(e: &Elaborated, id: syntax::StmtId) -> bool {
+pub(super) fn one_path(e: &Elaborated, id: syntax::StmtId) -> bool {
     let mut paths =
         e.map.ents_made_by(id).filter_map(|r| e.map.of_entity.get(&r)).map(|s| &s.path.0);
     match paths.next() {
@@ -532,18 +548,23 @@ fn free_clause(kind: EntKind, d: &Decl, text: &str, units: crate::units::Units,
 /// contacts, its seed written as the solve left it: spliced over a literal seed, or a clause
 /// written where none was — and only where the solve moved it, so an unread unknown and an
 /// unmoved one change nothing.  A seed written as an expression is the author's arithmetic, and is
-/// left alone.
-fn unknown_seeds(sk: &Sketch, prog: &Program, map: &crate::program::SourceMap) -> Vec<Splice> {
+/// left alone.  What is so recorded joins `kept`.
+fn unknown_seeds(
+    sk: &Sketch, prog: &Program, map: &crate::program::SourceMap, kept: &mut BTreeSet<u32>,
+) -> Vec<Splice> {
     let solved = |name: &str| {
         let p = *sk.free_vars.get(name)?;
-        Some(sk.params[p as usize].value)
+        Some((p, sk.params[p as usize].value))
     };
     let mut out = Vec::new();
     for st in &prog.root().body {
         match &st.kind {
             StmtKind::Param(p) => {
                 let Some(input) = p.input.as_ref().filter(|_| !p.bound()) else { continue };
-                let Some(v) = solved(&p.name.text) else { continue };
+                let Some((q, v)) = solved(&p.name.text) else { continue };
+                if input.seed.as_ref().is_none_or(|(text, _)| writable_seed(text)) {
+                    kept.insert(q);
+                }
                 match &input.seed {
                     Some((text, span)) => out.extend(seed_splice(sk, prog, text, *span, v)),
                     None if v != 0.0 => {
@@ -566,10 +587,19 @@ fn unknown_seeds(sk: &Sketch, prog: &Program, map: &crate::program::SourceMap) -
                     // a point the instance owns, seeded where the call wrote its place (§5 [0.95])
                     if f.within.is_some() {
                         let named = map.ent_named(&format!("{}.{}", inst.name.text, l.text));
-                        out.extend(named.and_then(|e| owned_splice(sk, prog, text, *span, e)));
+                        let Some(e) = named.filter(|e| e.kind == EntKind::Point) else { continue };
+                        if owned_seed(sk, text, e).is_some() {
+                            kept.extend(sk.point_params(e.i()));
+                        }
+                        out.extend(owned_splice(sk, prog, text, *span, e));
                         continue;
                     }
-                    let Some(v) = solved(&format!("{}.{}", inst.name.text, l.text)) else { continue };
+                    let Some((q, v)) = solved(&format!("{}.{}", inst.name.text, l.text)) else {
+                        continue;
+                    };
+                    if writable_seed(text) {
+                        kept.insert(q);
+                    }
                     out.extend(seed_splice(sk, prog, text, *span, v));
                 }
             }
@@ -584,18 +614,23 @@ fn unknown_seeds(sk: &Sketch, prog: &Program, map: &crate::program::SourceMap) -
 /// this can write, as `seed_splice` says of a number.
 fn owned_splice(sk: &Sketch, prog: &Program, text: &str, span: Span, e: EntRef)
     -> Option<Splice> {
-    let inner = text.trim().strip_prefix('(')?.strip_suffix(')')?;
-    let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
-    let params = sk.point_params(e.i());
-    let held = params.iter().any(|&p| sk.params[p as usize].fixed);
-    if e.kind != EntKind::Point || parts.len() != 2 || params.len() != 2
-        || held || span.is_empty()
-    {
+    let held = sk.point_params(e.i()).iter().any(|&p| sk.params[p as usize].fixed);
+    if held || span.is_empty() {
         return None;
     }
-    let now = |k: usize| seed_literal(parts[k], sk.params[params[k] as usize].value, sk.units);
-    let with = format!("({}, {})", now(0)?, now(1)?);
+    let with = owned_seed(sk, text, e)?;
     (span.slice(prog.text()) != with).then_some(Splice { at: span, with })
+}
+
+/// Where point `e` stands in its plane, as the seed `(x, y)` written `text` says it: `None` where
+/// a coordinate of it is no literal.
+fn owned_seed(sk: &Sketch, text: &str, e: EntRef) -> Option<String> {
+    let inner = text.trim().strip_prefix('(')?.strip_suffix(')')?;
+    let parts: Vec<&str> = inner.split(',').map(str::trim).collect();
+    let &[x, y] = &sk.point_params(e.i())[..] else { return None };
+    let &[tx, ty] = &parts[..] else { return None };
+    let now = |t: &str, p: u32| seed_literal(t, sk.params[p as usize].value, sk.units);
+    Some(format!("({}, {})", now(tx, x)?, now(ty, y)?))
 }
 
 /// A literal seed, `text` at `span`, rewritten to the value `v` a solve left its unknown at, in

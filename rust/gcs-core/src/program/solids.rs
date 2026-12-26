@@ -12,10 +12,11 @@ use std::ops::Range;
 mod claims;
 mod faces;
 mod build;
-pub(super) use claims::solid_claims;
+pub(super) use claims::{solid_claims, stretch};
 use faces::{chain_face,validate_chain,build_face};
 pub(super) use faces::{arcs_looped, arcs_turned_in};
 use build::build_solid;
+pub(super) use build::runs_back;
 pub(super) use build::carry_legs;
 
 /// Build faces and solids in dependency order, then fold body operations into stock solids.

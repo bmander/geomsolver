@@ -143,6 +143,9 @@ fn collapsed_edge_loop_preserves_the_continuing_sector() {
         let (kept, _) = canonicalize((p, net.clone())).unwrap();
         assert_eq!(kept.len(), 3);
     }
+    // The face was solved for at each end, to a tolerance.
+    let mut paths = paths;
+    paths[0][1].sides[1].args[0] += 1.2e-12;
     let (p, n) = canonicalize((paths, net)).unwrap();
     assert_eq!(p.len(), 2);
     assert_eq!(n.vertices[0].1, vec![end(0, false, 0), end(1, true, 0)]);

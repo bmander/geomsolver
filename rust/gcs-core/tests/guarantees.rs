@@ -11,10 +11,10 @@ use gcs_core::model::{EntKind, EntRef, Origin, Sketch, SolidDef};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::rng::Rng;
 use gcs_core::syntax::{self, Program, Stmt, StmtKind};
-use gcs_core::{diagnose, edit, modules, par, solve};
+use gcs_core::{decompose, diagnose, edit, modules, par, solve};
 
 /// A document parsed, and linked to the modules beside it.
-fn linked(text: &str, name: &str, dir: &Path) -> Program {
+pub(crate) fn linked(text: &str, name: &str, dir: &Path) -> Program {
     let (mut prog, errors) = syntax::parse(text);
     assert!(errors.is_empty(), "{name}: {}", errors[0].message);
     let missing = modules::link(&mut prog, &mut |m: &str| fixtures::module_beside(dir, name, m));
@@ -101,9 +101,47 @@ fn named(e: &Elaborated) -> [usize; 6] {
     all
 }
 
+/// `text` with each of its words `words` holds written as it says.
+pub(crate) fn respelt(text: &str, words: &BTreeMap<String, String>) -> String {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    let (mut out, mut rest) = (String::new(), text);
+    while let Some(at) = rest.find(word) {
+        let len = rest[at..].find(|c| !word(c)).unwrap_or(rest.len() - at);
+        let w = &rest[at..at + len];
+        out.push_str(&rest[..at]);
+        out.push_str(words.get(w).map_or(w, String::as_str));
+        rest = &rest[at + len..];
+    }
+    out + rest
+}
+
 /// What two readings of a document differ by, or `None`: what is said of it, what it holds,
 /// whether it solves and where everything it names comes to stand.
 fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
+    // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
+    // whatever is seeded from one; every other start is the document's, whatever its order
+    let scattered = !a.map.unseeded.is_empty() || UNSEEDED.contains(&name);
+    differ_from(name, a, b, &BTreeMap::new(), scattered)
+}
+
+/// `differ`, of a document whose statements stand in the order they stood in: every point starts
+/// where it did.  `b` writes each name of `a`'s that `spelt` holds as it says.
+pub(crate) fn differ_in_order(
+    name: &str, a: &Elaborated, b: &Elaborated, spelt: &BTreeMap<String, String>,
+) -> Option<String> {
+    differ_from(name, a, b, spelt, false)
+}
+
+/// `differ`, the starts of a `scattered` document's points the order's to choose.
+fn differ_from(
+    name: &str, a: &Elaborated, b: &Elaborated, spelt: &BTreeMap<String, String>,
+    scattered: bool,
+) -> Option<String> {
+    let back: BTreeMap<String, String> =
+        spelt.iter().map(|(x, y)| (y.clone(), x.clone())).collect();
+    let numbers_of_b = |sk: &Sketch| -> BTreeMap<String, Vec<f64>> {
+        numbers(b, sk).into_iter().map(|(n, v)| (respelt(&n, &back), v)).collect()
+    };
     let said = |e: &Elaborated| {
         let mut codes: Vec<String> =
             e.diags.iter().map(|d| format!("{} {}", d.code.as_str(), d.message)).collect();
@@ -120,11 +158,8 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
         return Some(format!("holds {:?} and not {:?}", holds(b), holds(a)));
     }
     let (mut ka, mut kb) = (a.sketch.clone(), b.sketch.clone());
-    // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
-    // whatever is seeded from one; every other start is the document's, whatever its order
-    let scattered = !a.map.unseeded.is_empty() || UNSEEDED.contains(&name);
     if !scattered {
-        if let Some(m) = moved(&numbers(a, &a.sketch), &numbers(b, &b.sketch)) {
+        if let Some(m) = moved(&numbers(a, &a.sketch), &numbers_of_b(&b.sketch)) {
             return Some(format!("starts otherwise: it {m}"));
         }
     }
@@ -135,7 +170,7 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     // (one starting where another order does hid two orders of benchy that did not solve), but
     // where the start is no statement's: that one's points are put where the first's were
     if scattered {
-        start_as(&mut kb, b, a);
+        start_as(&mut kb, b, a, &back);
     }
     let ra = solve::solve(&mut ka, Default::default());
     let rb = solve::solve(&mut kb, Default::default());
@@ -154,11 +189,12 @@ fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
     if fa != fb {
         return Some(format!("has {fb:?} freedoms and surpluses and not {fa:?}"));
     }
-    let (na, nb) = (numbers(a, &ka), numbers(b, &kb));
+    let (na, nb) = (numbers(a, &ka), numbers_of_b(&kb));
     // (what two curves share has its own name of whichever is read first, and answers to both)
     let lost = |x: &BTreeMap<String, Vec<f64>>, y: &BTreeMap<String, Vec<f64>>, e: &Elaborated| {
         x.keys().find(|n| !y.contains_key(*n)
-            && !e.map.read_through(n).iter().any(|(_, to)| y.contains_key(to))).cloned()
+            && !e.map.read_through(&respelt(n, spelt)).iter()
+                .any(|(_, to)| y.contains_key(&respelt(to, &back)))).cloned()
     };
     if let Some(name) = lost(&na, &nb, b).or_else(|| lost(&nb, &na, a)) {
         return Some(format!("names `{name}` in one order alone"));
@@ -184,12 +220,12 @@ fn moved(a: &BTreeMap<String, Vec<f64>>, b: &BTreeMap<String, Vec<f64>>) -> Opti
 }
 
 /// `sk`, the drawing `e` elaborated, started where `from`'s stands: every number of what both
-/// name, the keys the source cannot write among them.
-fn start_as(sk: &mut Sketch, e: &Elaborated, from: &Elaborated) {
+/// name, the keys the source cannot write among them, a name of `e`'s respelt by `back`.
+fn start_as(sk: &mut Sketch, e: &Elaborated, from: &Elaborated, back: &BTreeMap<String, String>) {
     let named: BTreeMap<&String, _> =
         from.map.names.iter().flat_map(|(r, ns)| ns.iter().map(move |n| (n, *r))).collect();
     for (r, names) in &e.map.names {
-        let Some(&was) = names.iter().find_map(|n| named.get(n)) else { continue };
+        let Some(&was) = names.iter().find_map(|n| named.get(&respelt(n, back))) else { continue };
         for (p, q) in sk.own_params(*r).into_iter().zip(from.sketch.own_params(was)) {
             sk.params[p as usize].value = from.sketch.params[q as usize].value;
         }
@@ -197,7 +233,7 @@ fn start_as(sk: &mut Sketch, e: &Elaborated, from: &Elaborated) {
 }
 
 /// What each document is held to: its name, and its reading as written.
-type Law = fn(&str, &Program, &Elaborated) -> Option<String>;
+pub(crate) type Law = fn(&str, &Program, &Elaborated) -> Option<String>;
 
 /// The documents whose elaboration, solve or diagnosis takes seconds, held in the slow tier.
 const HEAVY: &[&str] = &[
@@ -212,13 +248,24 @@ const HEAVY: &[&str] = &[
     "spiral_bevel/meshing_problem.sv", "turbine_blade.sv",
 ];
 
-fn examples() -> PathBuf {
+pub(crate) fn examples() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../examples")
 }
 
 /// Every document under `rust/examples/` that `heavy` picks held to a law, each that breaks it
 /// said.
 fn held(heavy: bool, law: Law) {
+    held_of(|_, name| HEAVY.contains(&name) == heavy, law);
+}
+
+/// A quarter of the documents that are not heavy: a law's sample in the fast tier, where every
+/// document takes it past a few seconds.
+pub(crate) fn sampled(at: usize, name: &str) -> bool {
+    at % 4 == 0 && !HEAVY.contains(&name)
+}
+
+/// `held`, over the documents `pick` takes by their place in the library and their name.
+pub(crate) fn held_of(pick: impl Fn(usize, &str) -> bool, law: Law) {
     let root = examples();
     let mut files = Vec::new();
     crate::every_example::sources(&root, &mut files);
@@ -228,8 +275,9 @@ fn held(heavy: bool, law: Law) {
     for name in HEAVY {
         assert!(named.iter().any(|(n, _)| n == name), "no such document: {name}");
     }
-    let picked: Vec<_> =
-        named.into_iter().filter(|(n, _)| HEAVY.contains(&n.as_str()) == heavy).collect();
+    let picked: Vec<_> = named.into_iter().enumerate()
+        .filter(|(at, (n, _))| pick(*at, n)).map(|(_, d)| d).collect();
+    assert!(!picked.is_empty());
     let broken: Vec<String> = par::map(&picked, |(name, path)| {
         let text = std::fs::read_to_string(path).unwrap();
         let prog = linked(&text, name, path.parent().unwrap());
@@ -266,6 +314,28 @@ fn a_document_reads_the_same_in_any_order() {
 #[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: the documents of `HEAVY`")]
 fn a_heavy_document_reads_the_same_in_any_order() {
     held(true, any_order);
+}
+
+/// The hypoid pair's layout is one solution whatever order it is written in: it solves, and the
+/// level line its pinion's axis stands square to points the way the document says.
+#[test]
+fn the_hypoid_drive_is_laid_out_alike_in_any_order() {
+    let name = "hypoid_drive/drive.sv";
+    let path = examples().join(name);
+    let prog = linked(&std::fs::read_to_string(&path).unwrap(), name, path.parent().unwrap());
+    let square = |prog: &Program| {
+        let e = elaborate(prog);
+        let mut sk = e.sketch.clone();
+        let r = solve::solve(&mut sk, Default::default());
+        assert!(r.success, "{}", r.message);
+        numbers(&e, &sk)["pair.pinion_cone.square"].clone()
+    };
+    let as_written = square(&prog);
+    for seed in 1..=12 {
+        let other = square(&shuffled(&prog, seed));
+        let apart = as_written.iter().zip(&other).any(|(a, b)| (a - b).abs() > 1e-6);
+        assert!(!apart, "shuffled by {seed}: {other:?} and not {as_written:?}");
+    }
 }
 
 /// **A solve written back is where the drawing was solved** (§6.4): the source it gives differs
@@ -309,7 +379,83 @@ fn written_back(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
     if over_a_mesh(e) {
         return None;
     }
-    moved(&numbers(e, &sk), &numbers(&e2, &sk2)).map(|m| format!("written back, {m}"))
+    moved(&each(e, &sk), &each(&e2, &sk2)).map(|m| format!("written back, {m}"))
+}
+
+/// **A drag let go is kept, or said not to be** (§6.4): each named point of the document dragged
+/// aside, and the source its release writes read again.  Either the drawing stands where it was
+/// left, or the release said what of it is not kept (`edit::let_go`); never silence, and never a
+/// sentence over a drawing that is all there.
+fn dragged_and_kept(name: &str, e: &Elaborated, most: usize) -> Option<String> {
+    // (a scatter's start is its creation order's, and a mesh's its own: see `written_back`)
+    if SEVERAL.contains(&name) || over_a_mesh(e) {
+        return None;
+    }
+    let mut stood = e.sketch.clone();
+    if !solve::solve(&mut stood, Default::default()).success {
+        return None;
+    }
+    let movable: BTreeSet<u32> =
+        diagnose::movable(&mut stood.clone(), diagnose::NUMERIC_MAX).into_iter().collect();
+    // one point of each statement, the first the diagnosis finds free: its copies are alike
+    let mut seen = BTreeSet::new();
+    let points: Vec<EntRef> = e.map.of_entity.iter()
+        .filter(|(r, _)| r.kind == EntKind::Point && stood.points[r.i()].z.is_none())
+        .filter(|(r, _)| stood.point_params(r.i()).iter().any(|p| movable.contains(p)))
+        .filter(|(_, site)| seen.insert(site.stmt)).map(|(r, _)| *r).collect();
+    let was: Vec<f64> = stood.params.iter().map(|p| p.value).collect();
+    let step = 0.03 * stood.extent();
+    let path = examples().join(name);
+    points.into_iter().take(most).find_map(|r| {
+        let mut sk = stood.clone();
+        let [x, y] = sk.point_params(r.i()).map(|p| sk.params[p as usize].value);
+        let mut drag = decompose::PlanDrag::new(&sk, r.i(), x, y, None, 0.05);
+        for k in 1..=4 {
+            let t = step * k as f64 / 4.0;
+            drag.move_to(&mut sk, None, x + t, y + 0.6 * t);
+        }
+        drag.end();
+        // (a drag that came to no drawing leaves none to be read back)
+        if !solve::solve(&mut sk, Default::default()).success {
+            return None;
+        }
+        let what = e.map.said(r).unwrap_or_else(|| format!("{r:?}"));
+        let edit = edit::let_go(e, &sk, &was);
+        let again = elaborate(&linked(&edit.text, name, path.parent().unwrap()));
+        let mut read = again.sketch.clone();
+        if !solve::solve(&mut read, Default::default()).success {
+            return Some(format!("does not solve let go of `{what}`"));
+        }
+        let apart = moved(&each(e, &sk), &each(&again, &read));
+        match (apart, edit.unkept) {
+            (Some(m), None) => Some(format!("says nothing let go of `{what}`, and read again {m}")),
+            (None, Some(s)) => Some(format!("says of `{what}`, let go: {s}; and it is kept")),
+            _ => None,
+        }
+    })
+}
+
+/// `numbers`, of every copy a block makes as well, which no name says apart from the rest.
+fn each(e: &Elaborated, sk: &Sketch) -> BTreeMap<String, Vec<f64>> {
+    let all = |r: EntRef| match r.kind {
+        EntKind::Point => sk.world_point(r.i()).to_vec(),
+        _ => sk.own_params(r).iter().map(|&p| sk.params[p as usize].value).collect(),
+    };
+    e.map.said_each().into_iter().map(|(r, n)| (n, all(r))).collect()
+}
+
+#[test]
+fn a_drag_let_go_is_kept_or_said_not_to_be() {
+    // each drag a document read and solved again
+    held(false, |name, _, e| dragged_and_kept(name, e, 6));
+}
+
+#[test]
+#[cfg_attr(not(feature = "slow"), ignore = "slow tier, minutes: every point, and `HEAVY`'s")]
+fn every_drag_let_go_is_kept_or_said_not_to_be() {
+    held_of(|_, _| true, |name, _, e| {
+        dragged_and_kept(name, e, if HEAVY.contains(&name) { 3 } else { usize::MAX })
+    });
 }
 
 /// Whether a deflection drives the drawing, read over a mesh of where the solve starts.

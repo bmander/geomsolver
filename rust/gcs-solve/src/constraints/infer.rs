@@ -843,16 +843,6 @@ pub fn infer_value(sk: &Sketch, kind: CKind, args: &[Arg], i: usize) -> Option<A
         (CKind::LineLine3, 3) => {
             (!skew_parallel(sk, args[0].ent(), args[1].ent())).then_some(Arg::Int(0))
         }
-        // the side of the line the round's centre stands on, looking down the round's normal: in
-        // space which way a round faces is no one's choice, so no word is a fixed default
-        (CKind::TangentLineCircle3, 2) => {
-            use crate::space::{cross, dot, sub};
-            let c = sk.round_center(args[1].ent());
-            let n = sk.basis(sk.plane_of(c)?).normal();
-            let (a, b) = world_ends(sk, args[0].ent());
-            let s = dot(cross(sub(b, a), sub(sk.world_point(c), a)), n);
-            Some(Arg::Str(side_word(if s < 0.0 { -1 } else { 1 }).to_string()))
-        }
         _ => None,
     }
 }

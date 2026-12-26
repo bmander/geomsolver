@@ -81,6 +81,7 @@ pub fn add_rectangle(prog: &Program, w: f64, h: f64, plane: &str) -> Edit {
         kind: Kind::Structural,
         names: vec![name, corner],
         refused: None,
+        unkept: None,
         kept: 0,
     }
 }

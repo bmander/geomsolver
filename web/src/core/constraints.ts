@@ -493,6 +493,13 @@ export function wordsFor(c: Constraint, slot: string): string[] {
   return (i < 0 ? null : words?.[i]) ?? [];
 }
 
+/** The side of its line a tangency's circle is drawn on, in the core's word; null for any other
+ *  constraint, and for one no sketch holds. */
+export function drawnSide(c: Constraint): string | null {
+  if (c.id < 0 || !c.sketch) return null;
+  return takeJson<string | null>(core().gcs_constraint_drawn_side(c.sketch.handle, c.id));
+}
+
 /** The constraint type a word (`coincident`, `parallel`, …) means between two things selected,
  *  by their kind ids, in no order — the core's own reading of the word (`word_between`), or null
  *  where it relates them neither way. */

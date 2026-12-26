@@ -28,6 +28,7 @@ impl Envelope<'_> {
         let e = self.tool.edge(id);
         let sides = self.tool.edge_uses(id);
         let [l, r] = sides else { return None };
+        let mut settling = solve::Settling::default();
         for _ in 0..10 {
             if !(self.span[0]..=self.span[1]).contains(&t) {
                 return None;
@@ -73,7 +74,8 @@ impl Envelope<'_> {
                     g,
                 ));
             }
-            if (sum / rate).abs() < 1e-14 * (self.span[1] - self.span[0]) {
+            let goal = [1e-14, 1e-12].map(|k| k * (self.span[1] - self.span[0]));
+            if settling.done((sum / rate).abs(), goal) {
                 if roots[0].1 * roots[1].1 >= 0.
                     || dot(roots[0].0.normal, roots[1].0.normal) < 0.9999
                 {

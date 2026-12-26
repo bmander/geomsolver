@@ -169,6 +169,24 @@ test('losing pointer capture ends the drag too', () => {
   assert.equal(PlanDrag.live, 0);
 });
 
+test('letting go of one copy says once what the source cannot keep', (t) => {
+  const view = new SketchView(fakeCanvas(), Document.read(
+    'use std\nin std.front {\n  repeat 3 as i {\n    p := point hint((10 * i, 0))\n  }\n}\n'));
+  t.after(() => { view.doc.dispose(); });
+  const said: string[] = [];
+  view.onStatus = (m) => { said.push(m); };
+  const cv = canvasOf(view);
+  const p = view.sketch.points.find((q) => q.x.value === 20)!;
+  const [sx, sy] = view.camOf(view.viewOf(p))!.w2s(...p.xy);
+  cv.fire('pointerdown', pointer(sx, sy, { pointerId: 1 }));
+  cv.fire('pointermove', pointer(sx + 15, sy + 10, { pointerId: 1 }));
+  cv.fire('pointermove', pointer(sx + 30, sy + 20, { pointerId: 1 }));
+  assert.deepEqual(said, [], 'nothing is said while it moves');
+  cv.fire('pointerup', pointer(sx + 30, sy + 20, { pointerId: 1 }));
+  assert.deepEqual(said, ['`p` is one statement of 3 copies: where it was dragged is not kept']);
+  assert.notEqual(p.x.value, 20, 'the drawing stays where it was left');
+});
+
 test('a point in space is dragged where the eye sees it', (t) => {
   const view = new SketchView(fakeCanvas(), Document.read('l := line\n'));
   t.after(() => { view.doc.dispose(); });

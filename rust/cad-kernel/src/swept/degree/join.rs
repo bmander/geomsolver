@@ -274,10 +274,13 @@ impl Envelope<'_> {
             return Ok(None);
         };
         let m = self.path.at(t)?;
-        let [mut u, mut v, _] = cap.args;
+        let dom = &self.domains[j];
+        let start = |k: usize| solve::start_in([dom.lo[k], dom.hi[k]], cap.args[k]);
+        let (Some(mut u), Some(mut v)) = (start(0), start(1)) else {
+            return Ok(None);
+        };
         let mut axis = None;
         for _ in 0..16 {
-            let dom = &self.domains[j];
             if !(dom.lo[0]..=dom.hi[0]).contains(&u) || !(dom.lo[1]..=dom.hi[1]).contains(&v) {
                 return Ok(None);
             }
@@ -520,12 +523,31 @@ fn cap_circuit_requires_a_complete_material_winding() {
 // motion changes the height over the tangent plane to first order.
 impl Envelope<'_> {
     fn supported_contact(&self, id: crate::topo::EdgeId, point: V, sides: [Hit; 2]) -> Option<()> {
+        self.support_bracket(point, sides, self.support_loss(id, point, sides)?)
+    }
+
+    /// The same for a point where neither side is at rest itself: a junction solved on a third
+    /// face. Each side's own contact is bracketed there.
+    pub(super) fn supported_by_both(
+        &self,
+        id: crate::topo::EdgeId,
+        point: V,
+        [a, mut b]: [Hit; 2],
+    ) -> Option<()> {
+        b.args[2] = a.args[2];
+        let loss = self.support_loss(id, point, [a, b])?;
+        self.support_bracket(point, [a, b], loss)?;
+        self.support_bracket(point, [b, a], loss)
+    }
+
+    // The height the two tangent planes of a fitted edge can lose of
+    // each other at a common time, if within the source's allowance.
+    fn support_loss(&self, id: crate::topo::EdgeId, point: V, sides: [Hit; 2]) -> Option<f64> {
         use crate::topo::Pcurve;
         let budget = self.source_uncertainty;
         let [a, b] = sides;
-        let t = a.args[2];
         if budget <= 0.
-            || t != b.args[2]
+            || a.args[2] != b.args[2]
             || !matches!(
                 self.tool.edge(id).curve,
                 EdgeCurve::Curve(crate::geom::Curve::BSpline(_))
@@ -542,10 +564,7 @@ impl Envelope<'_> {
             .max(norm(sub(b.point, point)));
         let tilt = norm(sub(a.normal, b.normal));
         let loss = gap + 0.5 * self.size * tilt * tilt;
-        if !(loss < budget) {
-            return None;
-        }
-        self.support_bracket(point, sides, loss)
+        (loss < budget).then_some(loss)
     }
 
     fn support_bracket(&self, point: V, sides: [Hit; 2], loss: f64) -> Option<()> {

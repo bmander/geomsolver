@@ -579,7 +579,7 @@ fn analyse(
             && choices.iter().all(|&(_, t, v)| {
                 crate::solve::orientation_turn(s, t).is_some_and(|a| a * v as f64 > 0.0)
             });
-        let mut roots = search(&mut alone, &own, &made, world, size, &admits);
+        let mut roots = search(&mut alone, &own, &made, world, size, &admits, &mut |_| {});
         roots.moved = generic != base;
         a.roots = Some(roots);
     }
@@ -752,7 +752,8 @@ fn figure(sk: &Sketch, made: &BTreeSet<EntRef>) -> Vec<f64> {
 
 /// DT2 by refutation: `STARTS` starts scattered about the instance's solution at twice its size,
 /// each solved with the inputs held, and the distinct roots counted, the instance's own first.
-/// Two roots are distinct where their figures are (`figure`).
+/// Two roots are distinct where their figures are (`figure`).  Each other one its choices admit is
+/// given to `found`, the sketch standing in it.
 fn search(
     sk: &mut Sketch,
     own: &BTreeSet<u32>,
@@ -760,6 +761,7 @@ fn search(
     world: &World,
     size: f64,
     admits: &dyn Fn(&Sketch) -> bool,
+    found: &mut dyn FnMut(&Sketch),
 ) -> Roots {
     let base = sk.get_x();
     let free: Vec<u32> = sk.free_indices().into_iter().map(|p| p as u32)
@@ -771,7 +773,8 @@ fn search(
         let mut rng = crate::rng::Rng::new(0x4520_0000 ^ (k as u32).wrapping_mul(2_654_435_761));
         nudge(sk, free.iter().copied(), world, &mut rng, 2.0 * size, 1.0);
         let r = solve(sk, probe());
-        if !r.settled() {
+        // nor is a line of no length a root: the document's own solve refuses one (#479)
+        if !r.settled() || !crate::solve::collapsed(sk).is_empty() {
             continue;
         }
         out.solved += 1;
@@ -780,13 +783,194 @@ fn search(
         let tol = 1e-4 * size.max(1.0);
         let apart = |r: &Vec<f64>| r.iter().zip(&y).any(|(a, b)| (a - b).abs() > tol);
         if roots.iter().all(|(r, _)| apart(r)) {
-            roots.push((y, admits(sk)));
+            let admitted = admits(sk);
+            if admitted {
+                found(sk);
+            }
+            roots.push((y, admitted));
         }
     }
     sk.set_x(&base);
     out.admitted = roots.iter().filter(|r| r.1).count();
     out.refused = roots.len() - out.admitted;
     out
+}
+
+/// What the document draws outside every part, one solve component of it: how its root came out.
+pub struct Loose {
+    /// What stands elsewhere in another root its stated choices admit, as the document names it.
+    pub moves: Vec<EntRef>,
+    pub roots: Roots,
+}
+
+/// **The root a document's own drawing takes** (#1596): what it draws outside every part, read as
+/// a part is — its own unknowns against its rows, everything the parts made held where it stands —
+/// one solve component at a time, so a large document is many small searches.  A part may be placed
+/// by what it is read beside, so a root of a component that reads what a part made is kept only
+/// where the whole document, solved from it, holds there; one needing a part to move is not looked
+/// for.  Each component with two roots its stated choices admit is given, those of one
+/// repeated statement once.  Not searched: a component whose rows are linear in its unknowns, which
+/// has one root, one past `SEARCHED` unknowns, and one a row of which is solved at every reading
+/// (`Constraint::solves`), whose dozen probes would take minutes.
+pub fn loose(e: &Elaborated, solved: &Sketch) -> Vec<Loose> {
+    let (map, prog) = (&e.map, &e.program);
+    let world = World::of(solved, map);
+    let drawn: Vec<&Instanced> = map.instances.iter()
+        .filter(|i| i.drawn && prog.components[i.comp].braced()).collect();
+    let paths: BTreeSet<&InstPath> = drawn.iter().map(|i| &i.path).collect();
+    let within = |path: &InstPath, itself: bool| {
+        let n = path.0.len() + itself as usize;
+        (1..n).any(|k| paths.contains(&InstPath(path.0[..k].to_vec())))
+    };
+    // the parts' own unknowns and rows, the outermost's holding every inner one's
+    let (mut theirs, mut stated) = (BTreeSet::new(), BTreeSet::new());
+    for i in drawn.iter().filter(|i| !within(&i.path, false)) {
+        let part = split(map, solved, &world, i);
+        theirs.extend(part.own);
+        stated.extend(part.kept);
+    }
+    let free: BTreeSet<u32> = solved.free_indices().into_iter().map(|p| p as u32)
+        .filter(|p| !theirs.contains(p)).collect();
+    let kept: BTreeSet<u32> = solved.constraints.iter()
+        .filter(|c| !stated.contains(&c.id)).map(|c| c.id).collect();
+    let whole = reduced(solved, &kept, |p, _| !free.contains(&p));
+
+    // its solve components: the free unknowns its rows join, by the least of each
+    let mut of: BTreeMap<u32, u32> = free.iter().map(|&p| (p, p)).collect();
+    fn root(of: &BTreeMap<u32, u32>, mut p: u32) -> u32 {
+        while of[&p] != p { p = of[&p]; }
+        p
+    }
+    let read = |k: usize| world.cols[k].iter().copied().filter(|p| free.contains(p));
+    for (k, c) in solved.constraints.iter().enumerate() {
+        if !kept.contains(&c.id) || !c.acts() {
+            continue;
+        }
+        let mut cols = read(k);
+        let Some(first) = cols.next() else { continue };
+        for p in cols {
+            let (a, b) = (root(&of, first), root(&of, p));
+            of.insert(a.max(b), a.min(b));
+        }
+    }
+    let dear: BTreeSet<u32> = whole.constraints.iter()
+        .filter(|c| c.acts() && c.solves(solved)).map(|c| c.id).collect();
+    let cheap: BTreeSet<u32> = kept.difference(&dear).copied().collect();
+    let bent = bent(&reduced(&whole, &cheap, |p, _| !free.contains(&p)));
+    let mut parts: BTreeMap<u32, (BTreeSet<u32>, BTreeSet<u32>, bool, bool)> = BTreeMap::new();
+    for &p in &free {
+        parts.entry(root(&of, p)).or_default().0.insert(p);
+    }
+    for (k, c) in solved.constraints.iter().enumerate().filter(|(_, c)| kept.contains(&c.id)) {
+        let met: BTreeSet<u32> = read(k).map(|p| root(&of, p)).collect();
+        for r in met {
+            let part = parts.get_mut(&r).expect("a component of its own unknowns");
+            part.1.insert(c.id);
+            part.2 |= bent.contains(&c.id);
+            part.3 |= dear.contains(&c.id);
+        }
+    }
+
+    // the same statements repeated are searched once
+    let mut said: BTreeSet<Vec<crate::syntax::StmtId>> = BTreeSet::new();
+    let searched: Vec<(BTreeSet<u32>, BTreeSet<u32>)> = parts.into_values()
+        .filter(|(own, _, bent, dear)| *bent && !dear && own.len() <= SEARCHED)
+        .filter(|(_, rows, ..)| {
+            let of: BTreeSet<_> = rows.iter()
+                .filter_map(|&id| map.site_of_constraint(id)).map(|s| s.stmt).collect();
+            said.insert(of.into_iter().collect())
+        })
+        .map(|(own, rows, ..)| (own, rows)).collect();
+    let named: Vec<EntRef> = map.of_entity.keys().copied()
+        .filter(|&e| map.of_entity.get(&e).is_some_and(|s| !within(&s.path, true)))
+        .filter(|&e| map.said(e).is_some()).collect();
+    searched.iter().filter_map(|(own, rows)| {
+        let mut alone = reduced(&whole, rows, |p, _| !own.contains(&p));
+        let (n, rank, _) = rank_of(&alone);
+        if n == 0 || rank < n {
+            return None;
+        }
+        let made: BTreeSet<EntRef> = named.iter().copied()
+            .filter(|&e| solved.own_params(e).iter().chain(world.with.get(&e).into_iter().flatten())
+                .any(|p| own.contains(p)))
+            .collect();
+        let inputs = rows_inputs(&alone, own);
+        // across the figure, not from its middle: a point held at a distance from another has its
+        // mirror a whole figure away
+        let size = 2.0 * size_of(&alone, own, &inputs);
+        let choices: Vec<([usize; 3], i32)> = map.chosen.iter()
+            .filter_map(|(k, _)| {
+                Some((crate::decompose::branch_key_points(k)?, *solved.orientations.get(k)?))
+            })
+            .filter(|(t, _)| t.iter().any(|&i| {
+                solved.point_all_params(i).iter().any(|p| own.contains(p))
+            }))
+            .collect();
+        let admits = |s: &Sketch| crate::solve::bounds_hold(s)
+            && choices.iter().all(|&(t, v)| {
+                crate::solve::orientation_turn(s, t).is_some_and(|a| a * v as f64 > 0.0)
+            });
+        let mut others = Vec::new();
+        let mut roots = search(&mut alone, own, &made, &world, size, &admits, &mut |s| {
+            others.push(s.get_x());
+        });
+        let here: BTreeMap<EntRef, Vec<f64>> =
+            made.iter().map(|&e| (e, figure(&alone, &[e].into()))).collect();
+        let tol = 1e-4 * size.max(1.0);
+        let moved = |sk: &Sketch| -> Vec<EntRef> {
+            here.iter().filter(|(&e, was)| {
+                was.iter().zip(&figure(sk, &[e].into())).any(|(a, b)| (a - b).abs() > tol)
+            }).map(|(&e, _)| e).collect()
+        };
+        let fed = inputs.iter().any(|p| theirs.contains(p));
+        let mut moves = BTreeSet::new();
+        roots.admitted = 1;
+        for x in others {
+            let there = if fed {
+                let mut all = solved.clone();
+                all.set_x(&x);
+                if !solve(&mut all, SolveOpts::default()).settled() || !admits(&all) {
+                    continue;
+                }
+                moved(&all)
+            } else {
+                alone.set_x(&x);
+                moved(&alone)
+            };
+            roots.admitted += !there.is_empty() as usize;
+            moves.extend(there);
+        }
+        if moves.is_empty() {
+            return None;
+        }
+        Some(Loose { moves: moves.into_iter().collect(), roots })
+    }).collect()
+}
+
+/// The columns the rows of `sk` read past `own`.
+fn rows_inputs(sk: &Sketch, own: &BTreeSet<u32>) -> BTreeSet<u32> {
+    sk.constraints.iter().flat_map(|c| columns(sk, c))
+        .filter(|p| !own.contains(p) && Some(*p) != sk.zero).collect()
+}
+
+/// The rows of `sk` whose derivatives are not the same everywhere, by constraint id: a component
+/// with none of them is a linear system, and has one root.
+fn bent(sk: &Sketch) -> BTreeSet<u32> {
+    let mut sys = System::new(sk);
+    if sys.n_free == 0 {
+        return BTreeSet::new();
+    }
+    let hard = sys.hard_rows();
+    let z = sys.z0(sk);
+    let here = sys.conditioned_sparse(&z);
+    let mut rng = crate::rng::Rng::new(0x1596);
+    let off: Vec<f64> = z.iter().map(|v| v + rng.uniform(0.5, 1.0) * (1.0 + v.abs())).collect();
+    let there = sys.conditioned_sparse(&off);
+    hard.into_iter()
+        .filter(|&r| here.row(r).zip(there.row(r))
+            .any(|((_, a), (_, b))| (a - b).abs() > 1e-12 * (1.0 + a.abs())))
+        .map(|r| { let (b, i) = sys.instance_of(r); sys.blocks[b].cids[i] })
+        .collect()
 }
 
 /// Whether a row reads the axes of the plane it is drawn in, and which: a line held level in it,

@@ -36,6 +36,8 @@ pub enum Kind {
     Facets,
     /// A claim about solids judged, at every pose it is asked at.
     Claim,
+    /// A claim about solids that holds, proved (`diagnose::certified_solids`, #61).
+    Prove,
     /// Every pair of an assembly's solids read for shared material (`clear::interference`, #539).
     Interfere,
     /// A drawing followed along a declared parameter (`follow::followed`).
@@ -66,7 +68,8 @@ impl Kind {
     /// Whether it is work on the drawing's objects — a solid, a claim about solids or a part's
     /// rows — rather than a stage of the run.
     pub fn is_object(self) -> bool {
-        matches!(self, Kind::Build | Kind::Evaluate | Kind::Field | Kind::Facets | Kind::Claim | Kind::Rank)
+        matches!(self, Kind::Build | Kind::Evaluate | Kind::Field | Kind::Facets | Kind::Claim
+                       | Kind::Prove | Kind::Rank)
     }
 }
 
@@ -175,6 +178,11 @@ impl Work {
         Work::of(Kind::Claim, text, Some(At::Stmt(stmt)))
     }
 
+    /// A claim that holds, proved: `text` as `claim`'s.
+    pub fn proof(text: String, stmt: u32) -> Work {
+        Work::of(Kind::Prove, text, Some(At::Stmt(stmt)))
+    }
+
     /// Every pair of `n` solids read for shared material.
     pub fn interfere(n: usize) -> Work {
         Work::of(Kind::Interfere, format!("{n} solids for interference"), None)
@@ -236,6 +244,7 @@ impl Work {
             Kind::Field => ("meshed", "meshing"),
             Kind::Facets => ("faceted", "faceting"),
             Kind::Claim => ("judged", "judging"),
+            Kind::Prove => ("asked a proof of", "asking a proof of"),
             Kind::Interfere => ("checked", "checking"),
             Kind::Follow => ("followed", "following"),
             Kind::Place => ("placed", "placing"),

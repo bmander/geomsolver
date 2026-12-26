@@ -346,6 +346,25 @@ impl Sketch {
         }
     }
 
+    /// `curve_point` where the curve has one: `None` where a trace's linkage does not close, or a
+    /// formula has no value.  `s` is one curve's, read at many places one beside another.
+    pub fn curve_reaches(&self, i: usize, u: f64, s: &mut crate::locus::Scratch)
+        -> Option<(f64, f64)> {
+        if let Some((r, t)) = self.curve_turn(i) {
+            return self.curve_reaches(r, u, s).map(self.turn_in_view(&t));
+        }
+        let at = match &self.curve_defs[self.curves[i].def as usize].body {
+            CurveBody::Trace(l) | CurveBody::Followed(Some(l)) => {
+                let pose = self.curve_pose(i);
+                let anchor = crate::locus::Anchor { u: self.curve_home(i), pose: pose.as_deref() };
+                let v = crate::locus::eval_beside(&l.flat, &self.curve_vars(i, u), anchor, s);
+                v.ok.then_some((v.x, v.y))?
+            }
+            _ => self.curve_point(i, u),
+        };
+        (at.0.is_finite() && at.1.is_finite()).then_some(at)
+    }
+
     /// **A generated profile's encoding as it is read** (#398 F): with the tables of the frames
     /// the drawing moves it is cut under attached (`generate::with_tables`), each read off the
     /// march in the curve's plane from where the frame now stands (`Ride::planar`) and remembered
@@ -624,6 +643,22 @@ impl Sketch {
         }
     }
 
+    /// Where the body followed curve `i` is held through in space is anchored: its parameter where
+    /// the drawing stands (`curve_home`), and the second number it runs over, where it is a face
+    /// family's side (`CurveDef::vars` of one not lowered), as it is held.
+    pub fn followed_home(&self, i: usize) -> [f64; 2] {
+        let across = self.followed_across(i).and_then(|n| self.held.get(n));
+        [self.curve_home(i), across.map_or(0.0, |h| self.params[h.param as usize].value)]
+    }
+
+    /// The second number followed curve `i` runs over, where it is a surface: the place along its
+    /// station's edge of a face family's side (#1576).
+    pub fn followed_across(&self, i: usize) -> Option<&str> {
+        let def = &self.curve_defs[self.curves[i].def as usize];
+        matches!(def.body, CurveBody::Followed(None)).then(|| def.vars.first())?
+            .map(String::as_str)
+    }
+
     /// The parameter at which a curve's polyline comes nearest by some measure — where a fresh
     /// contact starts: nearest a point for a contact, nearest a line for a tangency.  Over the
     /// drawn polyline, which is what a person points at, and to its resolution; the solve does
@@ -662,6 +697,19 @@ impl Sketch {
             .iter()
             .map(|&(e, j)| self.own_param(e, j).map(|p| self.params[p as usize].value))
             .collect()
+    }
+
+    /// Whether a relation of the drawing is held to a trace marched from where the drawing stands:
+    /// a curve whose instance is drawn, or a followed point's body in space.
+    pub(crate) fn holds_to_a_pose(&self) -> bool {
+        self.constraints.iter().filter(|c| c.states_rows()).flat_map(|c| &c.args).any(|a| {
+            let crate::constraints::Arg::Ent(e) = a else { return false };
+            match e.kind {
+                EntKind::Curve => !self.curves[e.i()].pose.is_empty(),
+                EntKind::Traced => !self.traced[e.i()].pose.is_empty(),
+                _ => false,
+            }
+        })
     }
 
     /// **Where traced curve `i` is anchored as the drawing stands**: its home and its tail — the pose

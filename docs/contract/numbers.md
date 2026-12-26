@@ -205,15 +205,32 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   body every statement is a claim (`P::in_claims`), so a comparison there is a value claim with or
   without the word, and the walk records it as a lone one's `MeasuredClaim`
   (`Walk::swept_measurement`), its place kept in `ClaimOver::measured`; `solid_claims`, which reads
-  the sweep, hands it back for `MeasuredClaim::over`.  `judge_measured` then reads the drawing at
-  each of the poses a swept claim about solids takes (`diagnose::at_samples`: stood along a
-  declared parameter, solved again over an unknown) and reports the worst: refuted before
-  unanswered before held, then the least room (`expr::rooms`, `expr::room`), each comparison's over
-  the most it comes to at any sample.  **Nothing in the body is dropped**: what is neither this nor
-  a claim about solids is E040 (`claims::unswept`), and so is a measurement over a frame's roll,
-  which moves no geometry.  `tests/claim.rs`'s `a_swept_claim_judges_what_the_drawing_measures`,
+  the sweep, hands it back for `MeasuredClaim::over`. `judge_measured` then reads the drawing along
+  the sweep (`diagnose::Along`: stood along a declared parameter, solved again over an unknown) and
+  reports the worst: refuted before unanswered before held, then the least room (`expr::rooms`,
+  `expr::room`), each comparison's over the most it comes to at any sample. **Nothing in the body is
+  dropped**: what is neither this nor a claim about solids is E040 (`claims::unswept`), and so is a
+  measurement over a frame's roll, which moves no geometry. `tests/claim.rs`'s
+  `a_swept_claim_judges_what_the_drawing_measures`,
   `a_swept_measurement_is_solved_at_each_sample_of_an_unknown` and
   `a_swept_claim_refuses_what_it_does_not_judge` are the gates.
+- **The worst place is looked for between the samples** (#74, [0.367]).  The samples are a swept
+  solid claim's 37 and every station of the march (`follow::stations_in`), which stand closer where
+  the drawing turns faster and cost no solve; about each with less room than its neighbours
+  `claimed::closer` finds the least by Brent's method.  **It is a reading and is said as one**,
+  "read at N places and refined": nothing encloses a solved drawing over a stretch of its
+  parameter, so nothing here is a bound
+  (`a_swept_claim_finds_the_worst_place_between_its_samples`).  Claims about solids keep their 37
+  poses, each a solid evaluated.
+- **A swept claim's window may pass the start of a whole turn** (#74, [0.367]): of a parameter that
+  runs 360° (`follow::whole_turn`), a window a turn long at most, for claims over measurements and
+  about solids alike.  An instant outside the interval is the same angle within it (`follow::turned`)
+  only where the drawing comes round (`comes_round`): every number of it the same at both ends, an
+  angle by whole turns, and every placement whose value reads the parameter back in its pose.
+  Otherwise the drawing is not had there, and why is said.  The report gives the instant as the
+  window runs, 410° and not 50°
+  (`a_swept_claims_window_passes_the_start_of_a_whole_turn`,
+  `a_claims_window_about_the_start_of_a_turn_reads_the_solids_placed_there`).
 - **The customary units are SI's definitions** (#940, [0.218]): `lb`, `lbf`, `kip`, `ftlbf`,
   `inlbf`, `psi`, `ksi`, `psf`, `mph` and `kph` are rows of `units::UNITS` like any other, the
   pound 0.45359237 kg and a pound-force that under 9.80665 m/s², read back in SI

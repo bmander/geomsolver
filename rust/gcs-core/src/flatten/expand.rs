@@ -343,10 +343,12 @@ impl<'a> Walk<'a> {
                     Some((abs, rest)) if rest.is_empty() => self.read_of(&abs, &read, &alias),
                     // a member of an instance's image not made yet, what its original is
                     Some((abs, rest)) => {
-                        let full = std::iter::once(abs).chain(rest).collect::<Vec<_>>().join(".");
+                        let full = std::iter::once(abs.clone()).chain(rest.iter().cloned())
+                            .collect::<Vec<_>>().join(".");
                         match self.imaged_by(&full, &alias) {
                             Some(of) => self.read_of(&of, &read, &alias),
-                            None => Some(Read::Frame),
+                            // a point of a line, an arc or a plane is one like another
+                            None => Some(self.part_kind(&abs, &rest).map_or(Read::Frame, Read::of)),
                         }
                     }
                     _ => Some(Read::Frame),
@@ -428,7 +430,9 @@ impl<'a> Walk<'a> {
         if let Some(of) = self.imaged_by(abs, alias) {
             return self.read_of(&of, read, alias);
         }
-        Some(super::carried::Read::Frame)
+        // `std.origin`, a point, and the standard planes
+        Some(self.part_kind(abs, &[]).map_or(super::carried::Read::Frame,
+                                             super::carried::Read::of))
     }
 
     /// A named chain: its name made absolute under the scope, and stamped as its instances say.
@@ -820,19 +824,22 @@ impl<'a> Walk<'a> {
         self.held.names.insert(held, (formal.ty.dim(), 0.5 * (a + b)));
         let call = FamilyCall { instance: inst.clone(), swept, dim: formal.ty.dim(), ends: (a, b),
                                 st: st.clone(), scope: scope.clone(), vals: vals.clone(),
-                                path: path.to_vec(), depth };
+                                path: path.to_vec(), depth, link: None };
         self.held.calls.insert(format!("{}{}", scope.prefix(), inst.name.text), call);
         self.walk_instance(&inst, st, scope, vals, path, depth)
     }
 
     /// **One more station of a face family**, drawn under the name `name` beside the one it holds
-    /// (#243): the call as written with its running formal given the number `at`, or where that is
-    /// `None` left free — the drawing's own unknown, begun at the middle of the interval.  An
-    /// ordinary instance, so its rows are the component's; its absolute name, or the first thing
-    /// refused in it, since what a family solves station by station — a law not linear in its
-    /// number — a drawing's one solve does not read.  A rate it states along its number is kept,
-    /// for the elaborator to say whether anything turns by it (`Expansion::stations_beside`).
-    pub(super) fn station(&mut self, call: &FamilyCall, name: &str, at: Option<f64>)
+    /// (#243): the call as written with its running formal given as `drawn` says.  An ordinary
+    /// instance, so its rows are the component's; its absolute name, or the first thing refused in
+    /// it, since what a family solves station by station — a law not linear in its number — a
+    /// drawing's one solve does not read.  A rate it states along its number is kept, for the
+    /// elaborator to say whether anything turns by it (`Expansion::stations_beside`).
+    ///
+    /// On a link of a chain (`FamilyCall::link`) the number is the leg's own, as the legs' are
+    /// (`walk_legs`), and one it stands at is held there, so that a contact pinned to the formal
+    /// reads the fraction of the link and a law the chain's number.
+    pub(super) fn station(&mut self, call: &FamilyCall, name: &str, drawn: StationAt)
         -> Result<String, String> {
         use crate::syntax::{InstArg, InstVal};
         let FamilyCall { st, scope, vals, path, .. } = call;
@@ -840,17 +847,32 @@ impl<'a> Walk<'a> {
         inst.name.text = name.to_string();
         let span = inst.name.span;
         let text = |v: f64| call.dim.number_text(v, self.units);
-        let value = match at {
-            Some(v) => InstVal::Expr(text(v)),
-            None => InstVal::Hint(text(0.5 * (call.ends.0 + call.ends.1)), span),
+        let held = format!("{}{name}.{}", scope.prefix(), call.swept);
+        let middle = 0.5 * (call.ends.0 + call.ends.1);
+        let given = match drawn {
+            StationAt::Free => Ok(InstVal::Hint(text(middle), span)),
+            StationAt::At(v) if call.link.is_none() => Ok(InstVal::Expr(text(v))),
+            StationAt::At(v) => Err(v),
+            StationAt::Run => Err(middle),
         };
-        let label = Some(Name { text: call.swept.clone(), span });
-        inst.args.push(InstArg { label, value, span });
+        if let Some(link) = &call.link {
+            self.held.legs.insert(held.clone(), link.clone());
+        }
+        match given {
+            Ok(value) => {
+                let label = Some(Name { text: call.swept.clone(), span });
+                inst.args.push(InstArg { label, value, span });
+            }
+            Err(v) => {
+                self.held.names.insert(held.clone(), (call.dim, v));
+            }
+        }
         let (said, made) = (self.diagnostics.len(), self.out.len());
-        let outer = std::mem::replace(&mut self.held.beside,
-            at.is_none().then(|| format!("{}{name}.{}", scope.prefix(), call.swept)));
+        let free = (drawn == StationAt::Free).then(|| held.clone());
+        let outer = std::mem::replace(&mut self.held.beside, free);
+        self.held.stands = matches!(drawn, StationAt::At(_)).then(|| held.clone());
         let _ = self.walk_instance(&inst, st, scope, vals, path, call.depth);
-        self.held.beside = outer;
+        (self.held.beside, self.held.stands) = (outer, None);
         match self.diagnostics.iter().skip(said).position(|d| d.severity() == crate::program::Severity::Error) {
             Some(k) => {
                 let m = self.diagnostics[said + k].message.clone();
@@ -943,8 +965,13 @@ impl<'a> Walk<'a> {
             }
             let held = format!("{}{}.{swept}", scope.prefix(), leg.name.text);
             self.held.names.insert(held.clone(), (ty.dim(), 0.5 * (lo + hi) - k as f64));
-            self.held.legs.insert(held.clone(), (k as f64, abs));
+            self.held.legs.insert(held.clone(), (k as f64, abs.clone()));
             legs.push((held, k as f64));
+            let call = FamilyCall { instance: leg.clone(), swept: swept.to_string(), dim: ty.dim(),
+                                    ends: (lo - k as f64, hi - k as f64), st: st.clone(),
+                                    scope: scope.clone(), vals: vals.clone(), path: path.to_vec(),
+                                    depth, link: Some((k as f64, abs)) };
+            self.held.calls.insert(format!("{}{}", scope.prefix(), leg.name.text), call);
             self.walk_instance(&leg, st, scope, vals, path, depth)?;
         }
         self.held.chained.insert(key, legs);
@@ -1594,13 +1621,21 @@ impl<'a> Walk<'a> {
         // over it has them (`declared_interval`)
         if c.declared {
             let name = Name { text: crate::syntax::ref_text(&c.formal), span: c.formal.span };
-            let refused = format!("a swept claim states its interval, `claim over {0} in (a, b) \
-                                   {{ … }}`, or runs over a `param {0}: Angle over (a, b)`",
-                                  name.text);
+            let refused = match c.claimed {
+                true => format!("a swept claim states its interval, `claim over {0} in (a, b) \
+                                 {{ … }}`, or runs over a `param {0}: Angle over (a, b)`",
+                                name.text),
+                false => format!("limits hold over a parameter the drawing declares, `param {}: \
+                                  Angle over (a, b)`", name.text),
+            };
             let Some((_, ends, _)) = self.declared_ends(&name, scope, &refused) else { return };
             (c2.from, c2.to) = ends;
         }
         for a in [&mut c2.from, &mut c2.to] { self.settle_arg(a, vals, scope); }
+        if !c.claimed {
+            self.walk_limits(&c2, scope, vals, path, depth);
+            return;
+        }
         let mut body = Vec::with_capacity(c.body.len());
         for inner in &c.body {
             if let StmtKind::ValueClaim(v) = &inner.kind {
@@ -1628,6 +1663,54 @@ impl<'a> Walk<'a> {
         }
         c2.body = body;
         self.emit(StmtKind::ClaimOver(c2), st, scope, path);
+    }
+
+    /// **`over t { … }`, limits all along a parameter** (#74): each statement of the body walked
+    /// where the block stands, as any relation is, and what it makes a limit over the stretch.
+    /// Each MUST be a bound: an equation at every instant is no limit, and nothing is declared.
+    fn walk_limits(
+        &mut self,
+        c: &crate::syntax::ClaimOver,
+        scope: &Scope,
+        vals: &Vals,
+        path: &[PathStep],
+        depth: usize,
+    ) {
+        let over = crate::syntax::Stretch {
+            formal: c.formal.clone(), from: c.from.clone(), to: c.to.clone(), span: c.span,
+        };
+        let name = crate::syntax::ref_text(&c.formal);
+        if let Some(g) = &c.seen_from {
+            self.once(Code::E040, g.span, format!(
+                "limits hold over a declared parameter, not a frame's roll: write `over {name} {{ \
+                 … }}`"));
+            return;
+        }
+        for st in &c.body {
+            let from = self.out.len();
+            match &st.kind {
+                StmtKind::Relation(rel) if !rel.claim => {
+                    self.walk_relation(rel, st, scope, vals, path, depth);
+                }
+                _ => {}
+            }
+            let states = |st: &Stmt| matches!(&st.kind, StmtKind::Relation(r)
+                if r.form.written().is_some_and(|w| w.states_bound()));
+            let made = from..self.out.len();
+            if made.is_empty() || !made.clone().all(|k| states(&self.out[k].0)) {
+                self.out.take_from(from);
+                self.once(Code::E040, st.span, format!(
+                    "`over {name} {{ … }}` holds limits, each a bound on a distance or an angle \
+                     (`m distance(>= 3mm) g`), which the drawing's free numbers move to meet; \
+                     this is none: `claim over {name} {{ … }}` judges what the drawing comes to"));
+                continue;
+            }
+            for k in made {
+                if let StmtKind::Relation(r) = &mut self.out[k].0.kind {
+                    r.over = Some(Box::new(over.clone()));
+                }
+            }
+        }
     }
 
     /// A joint's number in a `fix`, held to what it is whoever says it — its ratio a plain number,
@@ -1751,6 +1834,7 @@ impl<'a> Walk<'a> {
         };
         match &a.free {
             None => Ok(None),
+            Some(u) if self.held.stands.as_ref() == Some(u) => Ok(None),
             Some(u) if self.held.names.contains_key(u) && a.m != 0.0 => Ok(Some(u.clone())),
             Some(u) if self.sym.is_some() && a.m == 1.0 && a.c == 0.0 => Ok(Some(u.clone())),
             Some(u) if self.sym.is_some() => Err((Code::E103, format!("`{s}` is given an \

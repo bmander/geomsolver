@@ -1013,7 +1013,7 @@ pub fn field_agreement(sk: &Sketch,body: usize,stl: &[u8],tolerance: Option<Tole
 pub struct Display { pub vertices: Vec<[f64;3]>,pub triangles: Vec<[u32;3]>,pub faces: crate::solid::ExactFaces,pub reads: Vec<f64> }
 
 /// What `Display::bytes` writes first: the format's number, which `Display::read` holds a buffer to.
-const DISPLAY_FORMAT: f64 = 2.;
+const DISPLAY_FORMAT: f64 = 3.;
 /// How many doubles head the buffer.
 const DISPLAY_HEAD: usize = 9;
 
@@ -1021,18 +1021,18 @@ impl Display {
     /// **The surface as one buffer** (little-endian), the form it crosses between cores and is kept
     /// in by a host: nine doubles — the format, the vertices, triangles, faces and edges counted,
     /// the volume, the names' bytes, the edges' words and the numbers read — then three doubles a
-    /// vertex and the numbers read; then 32-bit words: three a triangle, a face a triangle, 0 or 1
+    /// vertex, each face's exact area and the numbers read; then 32-bit words: three a triangle, a face a triangle, 0 or 1
     /// a face (curved), and each edge as its points counted, its two faces, 0 or 1 (smooth) and
     /// its points; then the faces' names in UTF-8, one a line.
     pub fn bytes(&self) -> Vec<u8> {
         let f = &self.faces;
         let names = f.names.join("\n");
         let words: usize = f.edges.iter().map(|e| 4+e.points.len()).sum();
-        let mut out = Vec::with_capacity(8*(DISPLAY_HEAD+3*self.vertices.len()+self.reads.len())
+        let mut out = Vec::with_capacity(8*(DISPLAY_HEAD+3*self.vertices.len()+f.areas.len()+self.reads.len())
             +4*(4*self.triangles.len()+f.smooth.len()+words)+names.len());
         let head = [DISPLAY_FORMAT,self.vertices.len() as f64,self.triangles.len() as f64,f.smooth.len() as f64,
             f.edges.len() as f64,f.volume,names.len() as f64,words as f64,self.reads.len() as f64];
-        for x in head.iter().chain(self.vertices.iter().flatten()).chain(&self.reads) { out.extend(x.to_le_bytes()); }
+        for x in head.iter().chain(self.vertices.iter().flatten()).chain(&f.areas).chain(&self.reads) { out.extend(x.to_le_bytes()); }
         let mut word = |w: u32| out.extend(w.to_le_bytes());
         for &i in self.triangles.iter().flatten() { word(i) }
         for &k in &f.of { word(k) }
@@ -1057,11 +1057,12 @@ impl Display {
             return Err(bad("counts what is no count")) };
         let volume = double(5).filter(|v| v.is_finite()).ok_or_else(|| bad("holds a volume that is no number"))?;
         let words = 3*nt+nt+nf+nw;
-        let at = 8*(DISPLAY_HEAD+3*nv+nr);
+        let at = 8*(DISPLAY_HEAD+3*nv+nf+nr);
         if b.len() != at+4*words+nn { return Err(bad("is not as long as it says")) }
         let vertices: Vec<[f64;3]> = (0..nv).map(|v| std::array::from_fn(|k| double(DISPLAY_HEAD+3*v+k).unwrap_or(f64::NAN))).collect();
         if vertices.iter().flatten().any(|x| !x.is_finite()) { return Err(bad("places a vertex nowhere")) }
-        let reads: Vec<f64> = (0..nr).map(|k| double(DISPLAY_HEAD+3*nv+k).unwrap_or(f64::NAN)).collect();
+        let areas: Vec<f64> = (0..nf).map(|k| double(DISPLAY_HEAD+3*nv+k).unwrap_or(f64::NAN)).collect();
+        let reads: Vec<f64> = (0..nr).map(|k| double(DISPLAY_HEAD+3*nv+nf+k).unwrap_or(f64::NAN)).collect();
         let w: Vec<u32> = b[at..at+4*words].chunks_exact(4).map(|c| u32::from_le_bytes([c[0],c[1],c[2],c[3]])).collect();
         let triangles: Vec<[u32;3]> = w[..3*nt].chunks_exact(3).map(|c| [c[0],c[1],c[2]]).collect();
         let of = w[3*nt..4*nt].to_vec();
@@ -1077,7 +1078,7 @@ impl Display {
         if k != words { return Err(bad("holds more edge words than its edges")) }
         let names = std::str::from_utf8(&b[at+4*words..]).map_err(|_| bad("names a face in what is no text"))?;
         let names: Vec<String> = if names.is_empty() && nf != 1 { Vec::new() } else { names.split('\n').map(str::to_string).collect() };
-        let faces = crate::solid::ExactFaces {of,smooth,volume,names,edges};
+        let faces = crate::solid::ExactFaces {of,smooth,volume,areas,names,edges};
         crate::solid::field_mesh::exact_checked(&vertices,&triangles,&faces).map_err(|e| bad(&e))?;
         Ok(Display {vertices,triangles,faces,reads})
     }
@@ -1438,6 +1439,12 @@ fn display(sk: &Sketch,built: &super::sweep::Built,reads: Vec<f64>) -> Result<Di
         super::sweep::Built::Whole(solid) => (super::mesh::mesh(solid,bar,DISPLAY_ANGULAR).at(Stage::Mesh)?,solid.faces(),
             super::props::volume(solid)),
     };
+    // each face's exact area, a pattern's copies of it together, as the triangles name them
+    let (of,count) = match built {
+        super::sweep::Built::Sector {sector,pattern} => (pattern.sector(),sector.count as f64),
+        super::sweep::Built::Whole(solid) => (solid,1.),
+    };
+    let areas = crate::par::indices(faces.len(),|f| super::props::area(of,&faces[f])*count/(mm*mm));
     // where a face's normal points at `p` (mm) on the copy triangle `t` is of: a pattern's turned
     // back into its sector, read there, and turned out again
     let copies = match built { super::sweep::Built::Sector {sector,pattern} => Some((pattern,m.tris.len()/sector.count.max(1))),_ => None };
@@ -1455,6 +1462,7 @@ fn display(sk: &Sketch,built: &super::sweep::Built,reads: Vec<f64>) -> Result<Di
         faces: crate::solid::ExactFaces {
             smooth: faces.iter().map(|f| !matches!(f.surface,super::geom::Surface::Plane(_))).collect(),
             volume: volume/(mm*mm*mm),
+            areas,
             names: faces.iter().map(|f| crate::solid::exact::joined(&f.name)).collect(),
             edges,
             of: m.of,

@@ -89,12 +89,11 @@ impl<'a> Envelope<'a> {
 
     pub(super) fn lift(&self, base: Hit, p: V, d: V) -> Option<Hit> {
         let seed = index::Seed::local(self, base.generator)?;
-        if !(0..3)
-            .all(|k| base.args[k].is_finite() && (seed.lo[k]..=seed.hi[k]).contains(&base.args[k]))
-        {
-            return None;
+        let mut x = base.args;
+        for k in 0..3 {
+            x[k] = solve::start_in([seed.lo[k], seed.hi[k]], x[k])?;
         }
-        let q = self.solve(&seed, Line::new(p, d)?, base.args)?;
+        let q = self.solve(&seed, Line::new(p, d)?, x)?;
         (dot(q.normal, d) > 1e-6 && dot(q.normal, base.normal) > 0.).then_some(q)
     }
 

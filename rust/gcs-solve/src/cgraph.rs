@@ -585,7 +585,10 @@ pub fn build(sk: &Sketch) -> ConstraintGraph {
                 // gives n·(c − a) = cross(d, c − a)/|d|, which is the kernel's residual)
                 let circle = c.args[1].ent();
                 let param = sk.round_radius(circle) as u32;
-                let side = c.side().unwrap_or(1.0);
+                // with none said, the side it stands on, as a distance's (`signed_gap`)
+                let side = c.side().unwrap_or_else(|| {
+                    if c.drawn_side(sk) == Some("right") { -1.0 } else { 1.0 }
+                });
                 let a = g.point_el(sk.round_center(circle));
                 let b = g.line_el(c.args[0].ent().i());
                 g.edges.push(Edge {

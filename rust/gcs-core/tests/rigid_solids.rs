@@ -289,6 +289,30 @@ fn a_placed_solid_whose_source_stands_in_the_world_is_moved_where_stood() {
     }
 }
 
+/// **A claim about solids has a window past the start of a whole turn** (#74): the cam comes
+/// nearest the peg, 10 apart, where the turn starts, and a window about there reads it.  Turned
+/// half as fast it stands on the far side a turn of the parameter on, so past the end of the turn
+/// the claim is not judged, and says why.
+#[test]
+fn a_claims_window_about_the_start_of_a_turn_reads_the_solids_placed_there() {
+    let judged = |value: &str| {
+        let e = crate::common::read(&CAM.replace("90deg)", "360deg)").replace("value == t", value)
+            .replace("over t {", "over t in (300deg, 420deg) {"));
+        let mut sk = e.sketch.clone();
+        assert!(solve::solve(&mut sk, Default::default()).success);
+        gcs_core::diagnose::judge_solids(&sk).remove(0)
+    };
+    let v = judged("value == t");
+    assert_eq!(v.holds(), Some(true));
+    assert!((v.worst().unwrap() - 360.0).abs() < 1e-9, "{:?}", v.worst());
+    assert!((v.measured().unwrap() - 10.0).abs() < 0.01, "{:?}", v.measured());
+    let half = judged("value == t / 2");
+    assert_eq!(half.holds(), None);
+    assert_eq!(half.failures().count(), 18, "the samples past 360deg");
+    let why = half.failures().next().unwrap().evaluation().unwrap_err();
+    assert!(why.contains("does not come round"), "{why}");
+}
+
 /// A claim over the parameter reads the cam moved at each sample, and what it measures there is
 /// the gap between the two cylinders: the centres' distance less their radii, the cam's centre
 /// ten from the axis it turns about and the peg's thirty.

@@ -132,6 +132,15 @@ impl<'a> Walk<'a> {
                 .map(|f| (f.name.text.clone(), None))
                 .collect(),
             values: sub_vals.clone(),
+            handed: formals_of(comp, inst).into_iter().filter_map(|(f, a)| {
+                let name = &f.filter(|f| f.ty.number())?.name.text;
+                let itself = match &a.value {
+                    crate::syntax::InstVal::Expr(t) => t.trim() == name,
+                    crate::syntax::InstVal::Ref(r) => ref_text(r) == *name,
+                    _ => false,
+                };
+                itself.then(|| name.clone())
+            }).collect(),
             drawn,
             path: Vec::new(),
             binding: None,

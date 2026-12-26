@@ -31,7 +31,8 @@ with the fewest in hand, up to `AHEAD` of them: a worker goes from one job to th
 page, whose thread a solve, a drawing or a timeline's march holds for seconds, and one left idle is
 given the last job of the longest hand (`object-builds.test.ts`, "a worker has its next jobs in
 hand, …", "a worker that dies loses the job it was at, …").  The build crosses as one buffer
-(`Display::bytes`) and is supplied (`Sketch::supply_object`, `from_exact_surface`).  **An object a
+(`Display::bytes`), the volume and each face's area measured of the exact solid in it, and is supplied
+(`Sketch::supply_object`, `from_exact_surface`).  **An object a
 host builds is never validated by the sketch that awaits it** (`Sketch::awaits_supply`): the host
 validated it and says a refusal in its own words, and validating a sweep finds its roll
 (`solid::roll::interval`), a march along its motion that held the page's thread for seconds an
@@ -207,13 +208,20 @@ was left at the basins, a sixty-fourth of the roll each and one search a run of 
 crossing the point between two readings was missed, and the field read material, by up to 0.6 mm,
 where the star of #585 had cut, at 8 points in 10,000 of its wheel.
 - **Proven**: a tool whose every leaf reads a segment as such (`SpatialField::chorded`) — a prism
-  or a turning of lines and arcs, any loop, a draft of a loop of half-planes and disks, and their
+  or a turning of lines and arcs, any loop, drafted or not (a side of a section moves along its
+  own normal and an arc about its own centre, `Sections::along`; past an end, the end's), and their
   Booleans — under a motion of constant twists (a turn, a slide, a screw), alone or one seen from
   another.
-- **Not proven**: a conic's arc, a drafted loop read by its sections, a region's or a built body's
-  faces, and a paced motion (a cam's) or a path, whose acceleration no bound reads. Only the
-  speed bounds these, and proving them by it cost `cam_plate.sv` three times its mesh; they are
-  left at the basins' searches, and a brief second pass within a run of basins may still be missed.
+- **Not proven**: a conic's arc, a region's or a built body's faces, and a paced motion (a cam's) or
+  a path, whose acceleration no bound reads. Only the speed bounds these, and proving them by it
+  cost `cam_plate.sv` three times its mesh; they are left at the basins' searches, and a brief
+  second pass within a run of basins may still be missed.
+- **What reads it**: the field's meshes (`--stl-backend mesh` and `refine`, a picture of a part not
+  built), the accuracy meter, and a lowering's gate, which can only refuse by it. Admission reads
+  the uncut blank, with no roll to miss, but for a ball's tube put on it, read as the ball's sweep: a
+  pass missed there would hide the tube from a sweep admitted beside it. None was provoked: over
+  half a million points from 0.1 to 1e-4 of the radius inside the skin of tubes on helices of up to
+  200 turns and splines of up to 200 legs, neighbouring passes nearly touching, all read material.
 `swept_dips.rs`: the points found by hand, a count that shares no code with the field, and every
 range against the readings it is of.
 

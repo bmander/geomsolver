@@ -131,6 +131,19 @@ fn moved(root: &Elaborated, framed: &Elaborated, inst: &str, pose: &Pose) {
     }
 }
 
+/// The frame's own `std.origin`, and a point of one of its planes, are slid as the world's are.
+#[test]
+fn a_frames_own_origin_is_slid_as_the_worlds_is() {
+    let body = "unit mm\nuse std\ncomponent Up() {\n  a := std.origin at(along: std.z) 5mm\n  \
+                b := std.side.origin at(along: std.x) 3mm\n}\n";
+    let e = solved(&format!("{body}f := frame\np := Up() in f\n{}r := Up()\n",
+                            Pose::MOVED.place("f")));
+    for (name, stands) in [("a", [0.0, 0.0, 5.0]), ("b", [3.0, 0.0, 0.0])] {
+        assert!(near(at(&e, &format!("r.{name}")), stands), "r.{name}");
+        assert!(near(at(&e, &format!("p.{name}")), Pose::MOVED.image(stands)), "p.{name}");
+    }
+}
+
 #[test]
 fn a_body_reading_its_datums_at_the_root_stands_where_one_handed_them_does() {
     let read = solved(&format!("{READS}p := Post(len: 40mm)\n"));

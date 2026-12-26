@@ -1078,7 +1078,7 @@ impl CKind {
             }
             // which side of the line the circle's centre is: the same two words a distance from
             // a line uses, and for the same reason — `side: -1` was a coin only a rendering could
-            // check (§9.2, issue #48 item 4)
+            // check (§9.2, issue #48 item 4); left out, either side touches and the start says
             CKind::TangentLineCircle | CKind::TangentLineCircle3 => {
                 &[("line", S::Line), ("circle", S::CircleOrArc), ("side", S::Str)]
             }
@@ -1507,9 +1507,6 @@ impl CKind {
             (CKind::TangentCircleCircle, 2) => Arg::Bool(true),
             (CKind::TangentArcLine | CKind::TangentArcsAt, 2) => Arg::Str("start".to_string()),
             (CKind::TangentLineCircleAt | CKind::RunsOn | CKind::RunsOn3, 2) => Arg::Str("p1".to_string()),
-            (CKind::TangentLineCircle | CKind::TangentLineCircle3, 2) => {
-                Arg::Str("left".to_string())
-            }
             (CKind::Rate, 4) | (CKind::RateDistance, 5) => Arg::Str("t".to_string()),
             (CKind::Rate, 5) => Arg::Str("parallel".to_string()),
             _ => match self.spec()[i].1 {
@@ -1633,8 +1630,7 @@ impl CKind {
         self.spec()[i].1.is_param()
             || matches!(
                 (self, i),
-                (CKind::TangentLineCircle | CKind::TangentLineCircle3, 2)
-                    | (CKind::TangentCircleCircle, 2)
+                (CKind::TangentLineCircle | CKind::TangentCircleCircle, 2)
                     | (CKind::Project | CKind::ProjectSolved, 2 | 3)
                     | (CKind::LineLine3, 3)
                     // the direction where a word names it, and the form always
@@ -2211,15 +2207,20 @@ impl CKind {
     /// the build here, and `every_dimension_can_be_written_free` checks the arm is the right
     /// one.  Everything that states no number says `None`, and can never be asked.
     /// The kernel for this type when the statement names **no side**: the magnitude form, whose
-    /// solution set is both sides and whose branch the seed picks (issue #48, item 4).  `None`
-    /// for every type that has no side to name — asked only through `side_slot`, so a type
-    /// without one is never asked.
+    /// solution set is both sides and whose branch the seed picks (issue #48, item 4).  A distance
+    /// between two points has no side to name and is a magnitude too: stated it is squared, and
+    /// found it is the length itself, which no negative number meets.  A tangency's number is its
+    /// circle's radius ([0.361]).  `None` for the rest.
     pub fn magnitude_kernel(self, free: bool) -> Option<K> {
         Some(match (self, free) {
             (CKind::PointLineDistance, false) => K::PointLineMagnitude,
             (CKind::PointLineDistance, true) => K::PointLineMagnitudeFree,
             (CKind::ParallelDistance, false) => K::ParallelMagnitude,
             (CKind::ParallelDistance, true) => K::ParallelMagnitudeFree,
+            (CKind::Distance, true) => K::DistanceFound,
+            (CKind::Distance3, true) => K::Distance3Found,
+            (CKind::TangentLineCircle, _) => K::TangentLineCircleMagnitude,
+            (CKind::TangentLineCircle3, _) => K::TangentLineCircle3Magnitude,
             _ => return None,
         })
     }

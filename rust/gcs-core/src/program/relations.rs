@@ -379,6 +379,9 @@ pub(super) fn constrain(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u3
 fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
     // a point a frame carries (#383): its `under:` and `seen_from:` read as the one motion node
     // the carried point's slot names
+    if super::ranging::member(cx, r, st) {
+        return None;
+    }
     if let Some(carried) = carried_motion(cx, r, st) {
         return carried.and_then(|r| settled(cx, &r, st));
     }
@@ -561,7 +564,7 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
     };
     if ckind.word_slot().is_some() {
         if let Err((span, message)) =
-            ordinate_operands(&cx.sk, &cx.res, &r, st, &mut args, &mut left_out)
+            ordinate_operands(&cx.sk, &r, st, &mut args, &mut left_out)
         {
             cx.diags.push(Diag::within(Code::E040, span, st.id, message));
             return None;
@@ -603,6 +606,9 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
         }
     }
     c.bound = bound.map(|(b, _)| b);
+    if let Some(over) = r.over {
+        c.over = Some(super::solids::stretch(cx, over, st)?);
+    }
     c.class = r.class.clone();
     c.written = written(&r.args, r.kind.spec(), st, cx.doc)
         .or_else(|| called(&r.args, r.kind.spec()));
@@ -1004,6 +1010,10 @@ fn swept_term(cx: &mut Elab<'_>, s: &Swept, st: &Stmt)
         return Err((None, format!("`({}, {})` is no interval of angles stated: a roll's ends are \
                                    numbers no unknown reads", lo.0, hi.0)));
     };
+    // one that turns from its face is a sweep of the evaluator's, held to the same (`revolve`)
+    if a > b {
+        return Err((None, super::solids::runs_back(&lo.0, &hi.0)));
+    }
     // over the declared parameter where the interval's roll is that one, and not where it is the
     // set's own (`some r in (a, b)`), which moves nothing of the drawing
     let sole = super::motions::sole(&cx.sk, &cx.map, st)
@@ -1055,6 +1065,10 @@ fn face_or_ends(cx: &mut Elab<'_>, r: &Relation, st: &Stmt, shape: &Shape) -> bo
         }
         Shape::PlaneSide | Shape::Other => return false,
     };
+    // a solid its sweep is refused for says nothing of its own (`solids::build::region`)
+    if let (Shape::Swept(s), Err(_)) = (shape, &term) {
+        cx.probes.refused.extend(cx.res.entity(&cx.sk, &s.point).map(|p| p.i()));
+    }
     match term {
         Ok((probe, t)) => cx.probes.terms.get_mut(&probe).expect("a probe's terms").push(t),
         Err((None, message)) => cx.diags.push(Diag::on(Code::E040, st, message)),
@@ -1596,8 +1610,12 @@ fn derivative(
 /// The constraint added, its id returned — but a bound a set put on a region solid's probe is a
 /// term of the solid, never a row (§6.21), and an offset a set put on its number (F4) one too.
 fn region_or_row(
-    cx: &mut Elab<'_>, r: &ResolvedRelation<'_>, st: &Stmt, c: Constraint, term_name: String,
+    cx: &mut Elab<'_>, r: &ResolvedRelation<'_>, st: &Stmt, mut c: Constraint, term_name: String,
 ) -> Option<u32> {
+    if let Err(message) = super::ranging::range(cx, &mut c) {
+        cx.diags.push(Diag::on(Code::E040, st, message));
+        return None;
+    }
     let grow = match r.written.and_then(|w| w.grow()) {
         None => None,
         Some((text, span)) => {
@@ -1941,12 +1959,11 @@ fn bound_of(
 /// measured from its origin, so `q distance(d, along: u) P` is the ordinate from `P.origin` to
 /// `q` along `P.u` (`P`'s normal for `n`) and the arguments are rewritten so — between two points
 /// `u` and `v` are the view's they are both drawn in, the plane at hand (#268); a direction written
-/// as a reference is an axis or a line, never a plane; a word of the table that is also the name
-/// of a direction in scope is refused as the two readings it has.  Its number is a dimension
-/// whatever it comes to, zero written so as much as one a name or an expression comes to.
+/// as a reference is an axis or a line, never a plane (a word of the table that is also the name of
+/// a direction where it is written is refused before, `flatten::resolve::shadowed`).  Its number is
+/// a dimension whatever it comes to, zero written so as much as one a name or an expression comes to.
 fn ordinate_operands(
     sk: &Sketch,
-    res: &Resolver,
     r: &ResolvedRelation<'_>,
     st: &Stmt,
     args: &mut [CArg],
@@ -1962,19 +1979,6 @@ fn ordinate_operands(
         true => format!("level({d})"),
         false => format!("distance(…, along: {d})"),
     };
-    // the word read as a word, though the scope has a direction by that name
-    if toward.is_some() {
-        let named = res.lookup(&Ref::new(word.as_str())).is_some_and(|e| {
-            matches!(e.kind, EntKind::Axis | EntKind::Line)
-        });
-        if named {
-            return Err((at_key, format!(
-                "`{word}` is a direction word and also the name of a direction here: `{}` reads \
-                 it as the word, so name the direction otherwise",
-                spell(&word)
-            )));
-        }
-    }
     // a direction written as a reference is one a line runs along; a plane's is said in its word
     if let CArg::Ent(t) = &args[2] {
         if t.kind == EntKind::Frame {
@@ -2301,6 +2305,7 @@ impl Relation {
             class: &self.class,
             bound: self.form.bound(),
             worded: self.word.is_some(),
+            over: self.over.as_deref(),
         })
     }
 }

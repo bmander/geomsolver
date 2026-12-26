@@ -368,7 +368,17 @@ pub fn to_json(sk: &Sketch) -> Json {
                 if let Some(hi) = b.hi {
                     j.set("hi", Json::Num(hi));
                 }
+                // a limit all along a declared parameter (§9.6, #74)
+                if let Some(s) = &c.over {
+                    j.set("over", object([("name", Json::Str(s.name.clone())),
+                                          ("from", s.from.into()), ("to", s.to.into())]));
+                }
                 o.set("bound", j);
+            }
+            // read along a curve (#74): its point, the curve, and whether at every point of it
+            if let Some(r) = c.ranged {
+                o.set("ranged", object([("point", ref_json(r.point)), ("on", ref_json(r.on)),
+                                        ("every", Json::Bool(r.every))]));
             }
             // a set's derivative row (§6.21): its use's derivative, by index into `duals`
             if let Some(d) = c.along {
@@ -885,7 +895,24 @@ pub fn from_json(d: &Json) -> Result<Sketch, String> {
             if let Some(cmp) = b.get("cmp").and_then(|v| crate::syntax::Cmp::of(v.as_str())) {
                 let hi = b.get("hi").map(|v| v.as_f64());
                 nc.bound = Some(crate::constraints::Bound { cmp, hi });
+                nc.over = b.get("over").and_then(|s| Some(crate::constraints::Stretch {
+                    name: s.get("name")?.as_str().to_string(),
+                    from: s.get("from")?.as_f64(),
+                    to: s.get("to")?.as_f64(),
+                }));
             }
+        }
+        // read along a curve (#74): a point of its own, and a curve to put it on
+        if let Some(r) = c.get("ranged").filter(|_| nc.bound.is_some()) {
+            let of = |k: &str| ref_from_json(&sk, r.get(k).unwrap_or(&Json::Null), k);
+            let (point, on) = (of("point")?, of("on")?);
+            let curve = on.kind.runs_along() || on.kind == EntKind::Traced;
+            if point.kind != EntKind::Point || !nc.entities().contains(&point) || !curve {
+                return Err("a bound read along a curve is of a point it measures, on a curve"
+                    .into());
+            }
+            let every = r.get("every").is_some_and(|v| v.as_bool());
+            nc.ranged = Some(crate::constraints::Ranged { point, on, every });
         }
         if let Some(a) = c.get("along") {
             nc.along = Some(along_from_json(&sk, &nc, a)?);
@@ -1226,7 +1253,13 @@ pub fn describe_with(
     word: Option<&WordUse>,
     name: &dyn Fn(EntRef) -> Option<String>,
 ) -> String {
-    crate::vocab::public_words(&described(c, word, name))
+    // read along a curve (#74), it is said of the curve's points
+    let of = c.ranged.map_or_else(String::new, |r| {
+        let called = |e| name(e).unwrap_or_else(|| entity_name(e));
+        format!("{} {} in {}: ", if r.every { "every" } else { "some" }, called(r.point),
+                called(r.on))
+    });
+    crate::vocab::public_words(&format!("{of}{}", described(c, word, name)))
 }
 
 fn described(

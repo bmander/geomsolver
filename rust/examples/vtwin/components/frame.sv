@@ -113,30 +113,30 @@ component IntakePassage(f: group) {
 }
 
 // Inset plenum and radial intake feeds; rman leaves a wall beside the exhaust ports.
-component IntakeManifold(o: point, right: line, left: line) {
+component IntakeManifold(o: point, port_r: line, port_l: line) {
   kin := (rman - wch / 2) / rpl
   kout := (rman + wch / 2) / rpl
-  intake_r := std.Turned(o, right.p2)
-  intake_l := std.Turned(o, left.p2)
+  intake_r := std.Turned(o, port_r.p2)
+  intake_l := std.Turned(o, port_l.p2)
   feedR := IntakePassage(intake_r)
   feedL := IntakePassage(intake_l)
-  ci0 := point hint((o.x + (left.p2.x - o.x) * kin, o.y + (left.p2.y - o.y) * kin))
-  ci1 := point hint((o.x + (right.p2.x - o.x) * kin, o.y + (right.p2.y - o.y) * kin))
-  co0 := point hint((o.x + (left.p2.x - o.x) * kout, o.y + (left.p2.y - o.y) * kout))
-  co1 := point hint((o.x + (right.p2.x - o.x) * kout, o.y + (right.p2.y - o.y) * kout))
+  ci0 := point hint((o.x + (port_l.p2.x - o.x) * kin, o.y + (port_l.p2.y - o.y) * kin))
+  ci1 := point hint((o.x + (port_r.p2.x - o.x) * kin, o.y + (port_r.p2.y - o.y) * kin))
+  co0 := point hint((o.x + (port_l.p2.x - o.x) * kout, o.y + (port_l.p2.y - o.y) * kout))
+  co1 := point hint((o.x + (port_r.p2.x - o.x) * kout, o.y + (port_r.p2.y - o.y) * kout))
   ch_in := arc(center: o, start: ci1, end: ci0) hint(r: rman - wch / 2)
   ch_out := arc(center: o, start: co1, end: co0) hint(r: rman + wch / 2)
   radius(rman - wch / 2) ch_in
   radius(rman + wch / 2) ch_out
-  ci0 coincident left
-  ci1 coincident right
-  co0 coincident left
-  co1 coincident right
+  ci0 coincident port_l
+  ci1 coincident port_r
+  co0 coincident port_l
+  co1 coincident port_r
   // each end on its port's side of the crank axis
-  o distance(>= 0, along: left) ci0
-  o distance(>= 0, along: right) ci1
-  o distance(>= 0, along: left) co0
-  o distance(>= 0, along: right) co1
+  o distance(>= 0, along: port_l) ci0
+  o distance(>= 0, along: port_r) ci1
+  o distance(>= 0, along: port_l) co0
+  o distance(>= 0, along: port_r) co1
   claim radius(rman + wch / 2) ch_out
   plenum := solid(std.solids.Prism(face(ch_in, co1, ch_out, ci0), from: -wch / 2, to: wch / 2))
   // what the frame cuts besides the plenum: each bank's feed

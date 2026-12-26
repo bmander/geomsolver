@@ -262,7 +262,9 @@ export function flipBranch(): void {
     // the side is a word now (`left`, `right`, §9.2) — the core's vocabulary, read off the
     // registry rather than restated here, so a flip is "the other one it takes"
     const words = C.wordsFor(c, 'side');
-    c.setValue('side', words.find((w) => w !== c.side) ?? words[0]);
+    // one that names no side is on the side it is drawn on
+    const now = c.side || C.drawnSide(c);
+    c.setValue('side', words.find((w) => w !== now) ?? words[0]);
     view.afterEdit();
     toast(`flipped the tangency side of ${io.describe(c, view.doc)}`);
     return;

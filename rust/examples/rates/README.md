@@ -12,8 +12,8 @@ Read them in this order:
 
 | File | What it shows |
 |---|---|
-| `tractrix.sv` | **One rate row.** A point dragged by a string moves only along the string. Drawn, the home is the cusp and the sheet holds the freedom the rate leaves; written in place, `initially` says it and the march runs both ways, the running formal handed to a nested component as itself. Away from the home the rate row is a claim, and a theorem. |
-| `clothoid.sv` | **A law along a drawn direction.** Unit speed (a rate alone before `distance`) and a curvature growing with arc length: a railway's transition, eased into the bend that osculates its end. The Fresnel integrals. |
+| `tractrix.sv` | **One rate row.** A point dragged by a string moves only along the string. `std.curves.Towed` says so, over any path; here the path is a line. Drawn, the home is the cusp and the curve runs one way from it; written in place the march runs both ways. Away from the home the rate row is a claim, and a theorem. |
+| `clothoid.sv` | **A law along a drawn direction.** `std.curves.Bending` runs along its tangent at unit speed (a rate alone before `distance`) and bends by the law it is given, here a curvature growing with arc length, `k: s / A^2`: a railway's transition, eased into the bend that osculates its end. The Fresnel integrals. |
 | `chain.sv` | **A two-point problem is a drawing.** A hanging chain's pulls left as unknowns, shot to its far end through the flow's sensitivities — beside the free curve of the same length, which hangs the same. The catenary. |
 | `pursuit.sv` | **Rates between moving points, and where they stop.** A dog runs at a hare twice as fast; the line between them is the direction, and where it vanishes the curve is refused: the capture. |
 | `geodesic.sv` | **In space, a rank and not a count.** A filament wound on a cone bends only toward the surface's normal; a `parallel` in space is two rows and the cone already implies one. Written in place, set off by `initially`. A straight line unrolled. |

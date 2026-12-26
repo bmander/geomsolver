@@ -32,6 +32,31 @@ pub(super) fn derivatives(s: &Surface, [u, v]: Uv) -> Option<[V; 6]> {
     Some([p, a, b, aa, ab, bb])
 }
 
+/// When a Newton solve is done: at its goal, or within the tolerance and no
+/// longer closing in. The goal can lie under the rounding of the surfaces it
+/// reads, where a residual gets by luck or never.
+pub(super) struct Settling(f64);
+impl Default for Settling {
+    fn default() -> Self {
+        Self(f64::INFINITY)
+    }
+}
+impl Settling {
+    pub fn done(&mut self, residual: f64, [goal, tol]: [f64; 2]) -> bool {
+        let before = std::mem::replace(&mut self.0, residual);
+        residual < goal || (residual < tol && residual > 0.5 * before)
+    }
+}
+
+/// Where a search in a range starts from `x`. A corner is solved to a
+/// tolerance, so one on the end of the range falls to either side of it by
+/// chance: a start past the end by no more than that is put on it. What the
+/// search finds is tested against the range itself.
+pub(super) fn start_in([lo, hi]: [f64; 2], x: f64) -> Option<f64> {
+    let room = 1e-9 * (hi - lo);
+    (lo - room <= x && x <= hi + room).then(|| x.clamp(lo, hi))
+}
+
 // A regular closed edge may have a nonperiodic spline representation.
 // Continue through its endpoint only if the source vertex is shared
 // and the one-sided tangents agree.
@@ -678,5 +703,30 @@ mod tests {
         }
         assert_eq!(met[0], 0);
         assert!(met[1] > 8, "{met:?}");
+    }
+
+    #[test]
+    fn a_solve_settles_at_the_rounding_it_reads_through_and_no_sooner() {
+        let goals = [1e-14, 1e-11];
+        let run = |r: &[f64]| {
+            let mut s = Settling::default();
+            r.iter().position(|&x| s.done(x, goals))
+        };
+        assert_eq!(run(&[1e-3, 1e-7, 1e-15]), Some(2));
+        // still closing in, then not
+        assert_eq!(run(&[1e-3, 9e-12, 2e-12, 1.9e-12]), Some(3));
+        // stalled, but nowhere near
+        assert_eq!(run(&[1e-3, 1e-7, 1e-7, 1e-7]), None);
+        // a first residual within the tolerance has settled nothing
+        assert_eq!(run(&[9e-12]), None);
+    }
+
+    #[test]
+    fn a_start_a_rounding_past_the_end_is_put_on_it() {
+        assert_eq!(start_in([0., 1.], 1. + 1e-15), Some(1.));
+        assert_eq!(start_in([0., 1.], -1e-15), Some(0.));
+        assert_eq!(start_in([0., 1.], 0.3), Some(0.3));
+        assert_eq!(start_in([0., 1.], 1.001), None);
+        assert_eq!(start_in([0., 1.], f64::NAN), None);
     }
 }

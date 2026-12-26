@@ -1058,12 +1058,14 @@ The last reading is for a sheet whose two rates run together along a line inside
 its parameters it hardly moves, each place of it as near the point, and by the first two alone a foot
 beside it took 50,000 patches, and a Boolean hours
 (`a_foot_beside_rates_run_together_is_proved_in_a_moment`).
-Gates: also `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
+Gates: also `of_two_layers_a_hair_apart_the_points_own_is_read`,
+`a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
 
 ## A wall written on a net has its foot proved there
 
-**Gate:** `family_nets::a_walls_foot_is_the_nearest_of_its_feet`.
+**Gate:** `family_nets::a_walls_foot_is_the_nearest_of_its_feet`,
+`family_nets::of_two_layers_a_hair_apart_the_points_own_is_read`.
 
 **A face family's wall over a line, or over a whole spline, has its foot proved the nearest to a
 billionth of its size** (`Sheet::proved`): the wall is a B-spline sheet exactly (`own_net`, made

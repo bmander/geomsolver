@@ -1,0 +1,9 @@
+{
+  "op": "cut",
+  "tol": 0.000000026338993117265458,
+  "given": [
+    [],
+    []
+  ],
+  "why": "a shell of the arrangement is kept on one side of a plane (`side.under`) and dropped on another: two of its cells joined round an edge"
+}

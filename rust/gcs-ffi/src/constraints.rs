@@ -125,6 +125,17 @@ pub unsafe extern "C" fn gcs_constraint_set_str(
     })
 }
 
+/// The word for the side a line's tangency to a round is drawn on (`Constraint::drawn_side`), as
+/// JSON; `null` for any other constraint.  What turning over one that names no side starts from.
+#[no_mangle]
+pub unsafe extern "C" fn gcs_constraint_drawn_side(h: *mut Sketch, id: i32) -> *mut u8 {
+    json_out(move || {
+        let s = sk(h);
+        s.constraint(id as u32).and_then(|c| c.drawn_side(s))
+            .map_or(Json::Null, |w| Json::Str(w.to_string()))
+    })
+}
+
 /// Write a dimension from text: a bare number is a constant, anything else an expression
 /// (`w = 1`, `h = w * 2`), evaluated with the rest of the document's — see `gcs_core::expr`.
 /// 0 when it was stored and computed; 1 when it was stored but could not be computed yet (a name

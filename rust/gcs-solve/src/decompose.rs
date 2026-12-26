@@ -1509,7 +1509,11 @@ impl PlanSolver {
         // and one turned against an orientation the document states, where the plan's seeds
         // chose the other way (#157)
         let oriented = fallback && !crate::solve::orientations_hold(sk);
-        if (rel > tol || bounded || collapsed || oriented) && fallback {
+        // and one short of a limit along a parameter, which the solve moves it to meet (#74)
+        let limited = fallback && crate::limits::any(sk);
+        // and one with a radius less than nothing, which no circle has
+        let negative = fallback && crate::solve::radius_negative(sk);
+        if (rel > tol || bounded || collapsed || oriented || limited || negative) && fallback {
             fell_back = true;
             // `System::solve` re-homes any curve contact and rebuilds itself if one moved to
             // another span, so this system is current whatever the fallback did
@@ -1529,6 +1533,9 @@ impl PlanSolver {
         let kept = numeric.as_ref().map_or(true, |r: &crate::solve::SolveResult| {
             r.status != crate::solve::BOUND_BROKEN && r.status != crate::solve::COLLAPSED
                 && r.status != crate::solve::ORIENTATION_BROKEN
+                && r.status != crate::solve::LIMIT_BROKEN
+                && r.status != crate::solve::NEGATIVE_RADIUS
+                && r.status != crate::solve::RUN_OFF
         });
         PlanResult {
             success: rel <= 1e-6 && kept,

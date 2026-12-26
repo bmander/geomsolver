@@ -647,7 +647,8 @@ fn the_number_a_free_dimension_shows_follows_the_solver() {
     // reading it is rather than a number anybody stated
     assert_eq!(io::dimension_text(sk.constraint(ids[0]).unwrap()).unwrap(), "q");
     let said = io::describe(sk.constraint(ids[0]).unwrap());
-    assert!(said.contains("q = 20.17") && said.contains(" (free)"), "{said}");
+    // the nearest place both lengths are `q`: the mean of 30, 12 and the 30 `q` starts at
+    assert!(said.contains("q = 24") && said.contains(" (free)"), "{said}");
 }
 
 /// A free variable is not document state: the text and the number are, and evaluating them

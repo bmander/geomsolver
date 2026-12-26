@@ -735,6 +735,15 @@ drawing one could state it from outside.  Not in `DRIFT`, which reads text alone
 (`diagnose::rank_and_null`), so the instance that seats two hundred others is two hundred small
 blocks and `--lint` grows with the drawing, not with the cube of its largest definition
 (`a_definition_seating_many_is_ranked_part_by_part`).
+**A drawing at the document's root is asked it too** (#1596, `boundary::loose`): what is drawn
+outside every part, read as a part is, its own unknowns against its rows and what the parts made
+held, **one solve component at a time**, so a large document is many small searches and not one.  It
+is named at the first thing another pose moves, a repeated statement's once.  A pose is counted only
+where the choices stated admit it, no line in it has shrunk to a point, and, where the component
+reads what a part made, the whole document solved from it holds there.  Not searched, and not said
+to be: rows linear in their unknowns (one root), more than `SEARCHED` unknowns, and a row that is a
+solve at every reading (`Constraint::solves`: an integral over a body, a driven deflection, a free
+curve, a marched front), whose dozen probes took minutes.
 **The diagnosis is read through the parts** (#461 D1–D3, the diagnostic half of #455, from the flat
 solve): `parts::read` takes the solved sketch and its `Diagnosis`, and `solventc` prints
 `parts::text` after the diagnosis's own lines (and `--json` writes `"parts"` where the document
@@ -944,8 +953,19 @@ written against its file's numbers by name (`flatten::file_number_names`, `fault
 `a_traced_body_reads_the_constants_of_its_file`, `a_traced_body_reads_no_unknown_of_its_file`,
 `a_definition_reads_no_unknown_no_instance_number_and_no_preview_value`) and `tests/modules.rs`
 (`a_definition_reads_the_constants_of_the_modules_its_file_uses`,
-`a_definition_reads_no_number_of_its_caller`). A component scope holds only its formals and
-declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
+`a_definition_reads_no_number_of_its_caller`). **What a body says does not turn on what its caller
+calls things** (#1580). The rows of a face's set, which no file wrote, stand beside none of the
+document's names (`Scope::edges`), so the `n` they are stated along is the word; a direction a use
+gives a relation word (`dir: right`) is the use's, whatever the word's body calls `right`; a line
+or an axis called `up`, handed to a body, is that line in its `along: l` and `level(l)`: whether a
+direction is the word or a thing is settled once, by what the body says and before its names are
+the document's (`resolve::directed`, [0.373]); and a
+unit after a number's digits is no name to put a text for (`values::SUBSTITUTED`), so a number
+called `deg` leaves `360deg` alone. **A question asked of a bare name is asked in the flattener,
+where the scope is**: after it, the document's names are the only bare ones. The gate is
+`tests/callers_names.rs`, whose law declares every name the library writes as each kind of thing a
+document can (`no_name_of_a_library_body_is_its_callers`). A component scope holds only its formals
+and declarations; repetitions share it. `dims := {width: 20mm, origin: o}` bundles values and
 geometry aliases; `dims: group` is a required formal. Groups nest, by name or in place
 (`{bar: {at: o}}`, `InstVal::Group`, flattened to dotted members by `members_of`, each nested
 group registered so `Bar(design.bar)` binds); an instance may pass as a layout group. A **`set`
@@ -1258,7 +1278,8 @@ before ports 0.9 s to 0.4 s.
   (`std`: `std.StandardDatums`, `std.FrameDatums`, `std.Turned`), in the Makefile's `RUST_SRC`,
   and **the rest of it is modules under `std`** ([0.195]), `rust/lib/std/*.sv`, each linked by its
   own `use` and nothing more: `std.place` (the placement words), `std.shapes`, `std.sets`,
-  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids` and ([0.283]) `std.gears`.  No name
+  `std.rounds`, `std.panels`, `std.stations`, `std.motion`, ([0.199]) `std.solids`,
+  ([0.283]) `std.gears` and ([0.355]) `std.curves`.  No name
   is defined in two of them, and `library::home(under, name)` says which module under a path
   defines a name, by what a `use` may import (`program::defines`), over the library linked once
   and kept — read only to word a refusal: `std.Sphere` (`resolve_named`), `use std (horizontal)`
@@ -1522,8 +1543,8 @@ before ports 0.9 s to 0.4 s.
 ## The laws
 
 What the language promises of every document, whatever is in it (#61 §3).  Each is held over the
-documents of `rust/examples/` by `tests/guarantees.rs`, the heavy ones in the slow tier; a new
-document joins by being there.
+documents of `rust/examples/` by `tests/guarantees.rs` and `tests/spelling.rs`, the heavy ones in the
+slow tier; a new document joins by being there.
 
 - **A document is a set of statements** (P2, [0.278]): with the statements of every body shuffled —
   the document's, its components', its blocks', its sets' and its modules' — it says the same
@@ -1546,6 +1567,19 @@ document joins by being there.
   open (`SEVERAL`) is held to how it reads and not to its solve.  Nor is where it stops held of a
   drawing that both moves and holds a surplus (`bennett.sv`): which row is set aside on the way
   follows their order, and with it where along the motion the search stops.
+- **A definition may stand anywhere in its file** (P2): the document's components, relation words,
+  interfaces and `use` lines written below everything else and the other way up, it draws the same
+  drawing (`spelling::a_definition_may_stand_anywhere`).  *Not promised of a drawing* (`.svd`), whose
+  later rule overrides an earlier one ([solvent-drawing.md](../solvent-drawing.md)).
+- **A name means what it names, and nothing else** (#1580): every name a document gives, written as
+  another that nobody uses and that sorts the other way about, it draws the same drawing, each thing
+  by its new name (`spelling::a_document_draws_the_same_under_other_names`).  So nothing in the
+  elaborator, the solve or the diagnosis turns on how a name is spelt or where it sorts.  Left as they
+  are: the language's own words and those a module the document reads writes too, which may be the
+  module's.
+- **A statement printed is the statement**: each one the printer writes (`write_stmt_to`), written over
+  the text it was read from, says and draws the same
+  (`spelling::a_document_printed_is_the_document`).
 - **A solve written back is the drawing solved** (§4.3): `commit_seeds` changes seeds and nothing
   the document states; the text it gives solves to where the drawing stood, committing it again
   unmoved changes nothing past round-off, and the text of a statement more than one instance path
@@ -1555,6 +1589,9 @@ document joins by being there.
   accuracy of the mesh laid out where the solve starts, so its document is held to the rest.
   `tests/anonymous.rs`, `tests/seeds.rs`, `tests/make_component.rs` and `tests/open_joint.rs` hold
   the cases.
+- **A drag let go is kept, or said not to be** (#61 §3): the source its release writes, read again
+  and solved, stands where the drawing was left, or the release says what does not
+  (`edit::let_go`; the rule is [app.md](app.md)'s).
 - **A hint states nothing** (P3): with every seed moved, a document states the same relations of
   the same entities.  A hint chooses among solutions and never what they are.  (How many copies a
   round over a body's faces makes is the solution's: one for each pair that meets there.)  *The exception*: a

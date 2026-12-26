@@ -452,6 +452,118 @@ v := Sensed(o, q)
                       ("W207".to_string(), "Unsensed".to_string())]);
 }
 
+/// The W207s of `src`, each as the text it is said at and its message, read where it solves.
+fn left_to_seeds(src: &str) -> Vec<(String, String)> {
+    let e = read(src);
+    let mut sk = e.sketch.clone();
+    assert!(gcs_core::solve::solve(&mut sk, Default::default()).success);
+    gcs_core::parts::roots(&e, &sk).iter()
+        .map(|d| (d.span.slice(e.text()).to_string(), d.message.clone())).collect()
+}
+
+/// **A drawing at the document's root is asked it too** (#1596): the apex of a triangle on a given
+/// base stands on either side of it, and is named where it is drawn, with no component in the
+/// document.  Stated by an orientation, a bound or a distance along a direction, it is not.
+#[test]
+fn a_drawing_at_the_root_that_leaves_its_root_to_its_seeds_is_named() {
+    let triangle = |more: &str| left_to_seeds(&format!("\
+unit m
+use std
+in std.front {{
+  a := point hint((0, 0))
+  a coincident std.front.origin
+  b := point hint((1, 0))
+  a distance(1m, along: right) b
+  b level(up) a
+  c := point hint((0.5, -0.8))
+  a distance(1m) c
+  b distance(1m) c
+  {more}
+}}
+"));
+    let said = triangle("");
+    assert_eq!(said.len(), 1, "{said:#?}");
+    assert_eq!(said[0].0, "c := point hint((0.5, -0.8))");
+    assert!(said[0].1.contains("which root `c` takes") && said[0].1.contains("2 poses"),
+        "{}", said[0].1);
+    for stated in ["ccw(a, c, b)", "a distance(>= 0, along: down) c"] {
+        let said = triangle(stated);
+        assert!(said.is_empty(), "{stated}: {said:#?}");
+    }
+}
+
+/// **One solve component at a time** (#1596): each of a document's figures with two poses is named
+/// for itself, one drawn by a repeated statement once, and one that has a single pose is not.
+#[test]
+fn each_figure_at_the_root_is_named_once() {
+    let said = left_to_seeds("\
+unit mm
+use std
+in std.front {
+  a := point
+  fix((0, 0)) a
+  one := point hint((3, 4))
+  a distance(3mm, along: right) one
+  a distance(4mm, along: up) one
+  two := point hint((5, 0))
+  a level(up) two
+  a distance(5mm) two
+  repeat 3 as i {
+    q := point
+    fix((10 * i, 20)) q
+    r := point hint((10 * i + 3, 20))
+    q level(up) r
+    q distance(3mm) r
+  }
+}
+");
+    let at: Vec<&str> = said.iter().map(|s| s.0.split(' ').next().unwrap()).collect();
+    assert_eq!(at, ["two", "r"], "{said:#?}");
+}
+
+/// **Another pose is one of the whole document** (#1596).  `c` is as far from `q` as the mark
+/// `Above` puts over it, so `c` stands half the mark's rise under `q` and nowhere else; with the
+/// mark held where it is, `c` could stand on it instead.
+#[test]
+fn a_root_the_parts_do_not_follow_is_none() {
+    let said = left_to_seeds("\
+unit mm
+use std
+component Above(c: point) {
+  in c.plane {
+    m := point hint((3, 5))
+    c distance(1mm, along: up) m
+    c distance(0mm, along: right) m
+  }
+}
+in std.front {
+  a := point
+  fix((0, 0)) a
+  q := point
+  fix((6, 4.5)) q
+  c := point hint((3, 4))
+  a distance(3mm, along: right) c
+  up := Above(c)
+  near := line(q, c)
+  far := line(q, up.m)
+  near equal far
+}
+");
+    assert!(said.is_empty(), "{said:#?}");
+}
+
+/// **A row solved at every reading is not searched** (#1596): a rope hung between two points and
+/// touched at one, whose dozen starts took over a minute.
+#[test]
+fn a_rope_is_not_searched_for_another_root() {
+    let rope = gcs_core::examples::source("sag").unwrap();
+    let e = read(rope);
+    assert!(e.sketch.constraints.iter().any(|c| c.solves(&e.sketch)));
+    assert!(left_to_seeds(rope).is_empty());
+    let square = read(TANGENT);
+    assert!(!square.sketch.constraints.iter().any(|c| c.solves(&square.sketch)));
+}
+
 /// **The library's rectangle states its root** (#630): its corners run counter-clockwise from the
 /// lower left, so `--lint` names neither it nor the component that draws one, whose author could
 /// not state it from outside.  One a seed has the wrong way round is solved to the same corners.

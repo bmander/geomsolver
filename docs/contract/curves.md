@@ -204,6 +204,14 @@ beside the free curve, a pursuit refused at its capture, a geodesic on a cone in
 at the closed form its comments give and each claim a theorem, held by `tests/rate_examples.rs`;
 the app lists the folder as one project (`example-catalog.ts`, *Rates*).
 
+**The curves of `std.curves` are bodies that state a rate** ([0.355], `rust/lib/std/curves.sv`), and
+the core knows neither.  `Bending` is a curve by its curvature, a number or a law in its length,
+and `Towed` a point on a bar whose other end runs along a path.  Each is given the way it sets off
+(`along`), since a definition is a function of what it is given (E108).  `tests/curve_words.rs` is
+the gate: arcs either way and a clothoid at every heading against closed forms, in millimetres and
+in inches; a tow over a line, an arc and a spline, its bar set off all round, against an integration
+of its own.
+
 **A frame that moves is a frame read at a roll** (#366, [0.138]; the rule is
 [frames.md](frames.md)'s): a station word's frame (`std.stations.Helix`, `std.stations.OnHelix`,
 `std.stations.Twisted`) is a motion's pose at a roll written over the running number, `X coincident
@@ -654,8 +662,11 @@ curve has its Jacobian in the profile's columns against central differences; and
   instance's *own* unbound formal is its own unknown (`#c12.i.u`), no column of the curve, never
   captured by an outer formal of the same name (`tests/curve_of.rs`).  One expansion per
   `(component, point, formal)` — `CurveDef::key` — shared by every instance.  `Walk::owner_of`:
-  the innermost drawn instance owning the prefix *whose component has the swept formal*, handed
-  on as `CurveSpec::of`.
+  the innermost drawn instance owning the prefix *whose component has the swept formal as its
+  own*, handed on as `CurveSpec::of`.  A formal the call hands on as itself (`Bending(…, k: s / A^2,
+  s: s)`) is the caller's, so `cl.c.p over s` runs `cl`'s `s` and `k` with it
+  (`InstanceInfo::handed`; run alone, `k` stood at its drawn value and a clothoid was a straight
+  line, with nothing said).
   The variable table is the swept formal, then the entity formals' scalars **in `entity_params`
   order** (`EntKind::scalar_names`), then the numeric formals a drawn instance left unbound
   (`CurveDef::columns`, keyed; `CurveE::unknowns` names them in `free_vars`), then the other
@@ -736,8 +747,13 @@ curve has its Jacobian in the profile's columns against central differences; and
   of a predicate), and `solid_diagnostics` reads each curve's where the drawing is solved
   (`Sketch::curve_homeless`, `program::traced::homeless`); a body stating a rate says its own
   (`rate_reach`). `trace::a_traced_body_with_no_home_is_said`. Continuity carries the branch
-  elsewhere — one warm-started march, and a body with predicates never trusts a direct solve *from
-  the seeds* at the target. A carried
+  elsewhere — one warm-started march from the home, as the curve is drawn (`sweep`), and never a
+  direct solve *from the seeds* at the target, which may land on an assembly the curve is not of
+  (#1636).  **A pose is read again where the drawing ends** (`System::retraced`): a trace is
+  anchored where its instance stood when the system was compiled, before anything was assembled, so
+  a document solve that holds is judged again from where it stands and solved on until every row
+  holds there; one still at it after `curve::MAX_REHOME` readings does not solve.
+  `followed_held::a_trace_is_held_to_on_the_assembly_drawn`. A carried
   branch is **kept**: each contact's pose is remembered and the next evaluation *resumes*,
   trusted only as far as `locus::continues` checks it against the tangent `∂C/∂(u, θ)`
   predicted; a failure falls back to the anchor and full march.  A pose is addressed by *where

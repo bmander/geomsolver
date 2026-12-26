@@ -246,3 +246,26 @@ fn a_walls_foot_is_the_nearest_of_its_feet() {
     }
     assert!(off.is_empty(),"{} feet of 7,200: {:#?}",off.len(),&off[..off.len().min(6)]);
 }
+
+/// **Of two layers a hair apart, a point on one has its foot on it** (#1104): a wall doubled back on
+/// itself, its layers from 3e-8 to 3e-6 of its size apart, each asked right after the other, so the
+/// last foot found stands on the wrong one. A foot within a millionth of the size of the point is
+/// no nearest by that.
+#[test]
+fn of_two_layers_a_hair_apart_the_points_own_is_read() {
+    for gap in [3e-7,3e-6,3e-5] {
+        let spans = [[0.,0.5],[0.5,1.]];
+        let at: Vec<[f64;6]> = spans.iter().map(|sp| NODES.map(|t| sp[0]+(sp[1]-sp[0])*(t+1.)/2.)).collect();
+        let nodes = at.iter().flatten()
+            .map(|&s| vec![0.,10.*s,0.,10.,10.*s,0.,10.,10.*s,gap,0.,10.*s,gap,0.,1.]).collect();
+        let run = Run::Spline {degree:3,knots:vec![0.,0.,0.,0.,1.,1.,1.,1.],weights:None};
+        let w = Sheet::new(run,Arc::new(Stations::new(spans.to_vec(),at).unwrap()),nodes,false).unwrap();
+        for i in 1..=8 { for j in 1..=9 { for u in [0.02*i as f64,1.-0.02*i as f64] {
+            let p = w.d1([u,0.1*j as f64]).0;
+            for (how,foot) in [("after another",w.inverse(p)),("cold",SurfaceDefinition::inverse_cold(&w,p))] {
+                let d = distance(p,w.d1(foot).0);
+                assert!(d <= 1.5e-8,"layers {gap:e} apart, {how}: {p:?} read {d:e} off, at {foot:?} for {u}");
+            }
+        } } }
+    }
+}

@@ -95,7 +95,9 @@ length is its degree (`Sweep::Placed::along`), a carried point's is written as t
 carry) and read back as the length wherever the row is said (`syntax::slide_length`).  A number of
 another dimension is E103 (`motions::slid`); `along:` beside `under:` or `seen_from:` is E001; and
 `x` is slid from where it is drawn, whatever it rides on, as `x in f` is.  A row read under a line,
-turned or slid, calls the motion by the line's name (`SourceMap::read_as`).  `tests/slid_along.rs`
+turned or slid, calls the motion by the line's name (`SourceMap::read_as`).  What a
+reading makes is its source's kind, a point of anything a point (`l.p1`, `std.origin`, a frame's own:
+`Walk::part_kind`; `slid_along::a_point_of_anything_is_slid`).  `tests/slid_along.rs`
 is the gate.
 
 `under:` names the frame of an operand that rides on none: naming one for a tool drawn riding is

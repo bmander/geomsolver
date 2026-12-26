@@ -677,6 +677,11 @@ impl Envelope<'_> {
                     let [Face(l), Face(r)] = pair.map(|h| h.generator) else {
                         return None;
                     };
+                    // Of three smooth faces two are not the one the
+                    // contact is solved on, and neither is at rest here.
+                    if transition.is_none() && pair.iter().all(|h| h.generator != anchor[i]) {
+                        return self.supported_by_both(id, point, pair);
+                    }
                     let edge = self.tool.edge(id);
                     let u = x[at].clamp(edge.t[0], edge.t[1]);
                     let q = self
