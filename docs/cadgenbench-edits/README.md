@@ -15,6 +15,8 @@ in volume was worked out by hand from the file's own sizes and the result has it
 measure. Every file written was then opened in OCCT 8.0.1, which finds all valid but 215's and
 202's, and 202's `input.step` is invalid there as it was given. Volumes are mm³.
 
+**Out of date below here:** the counts and the table are of the old build. `write-up.md` has the draft of the new ones.
+
 ## Count
 
 | | tasks |

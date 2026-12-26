@@ -20,5 +20,7 @@ block.close0 round(r: 5mm) block.close1
 block.close1 round(r: 5mm) block.close2
 block.close2 round(r: 5mm) block.close3
 block.close3 round(r: 5mm) block.close0
-block.far round(r: 5mm) block
-block union part
+// (the rim on the block its upright edges already left round, so a ball fills each corner as the file's do)
+turned := solid(block)
+turned.block.far round(r: 5mm) turned
+turned union part
