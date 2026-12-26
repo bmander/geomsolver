@@ -355,7 +355,8 @@ fn lower(sk: &mut Sketch, cid: u32) -> Settled {
     for _ in 0..STEPS {
         // a length at nothing is a magnitude's end, or a signed measure's on its way past
         if dim == Dim::LENGTH && value(sk).abs() <= 1e-6 * size {
-            match past(&pressed(sk, &held, None), p, -1e-3 * size) {
+            let on = pressed(sk, &held, None);
+            match [-1e-3, -1e-5].into_iter().find_map(|v| past(&on, p, v * size)) {
                 Some(there) if keeps(&there, &held, turned) => put(sk, &there),
                 _ => return Settled::none(cid, nothing(sk, p), sk),
             };
@@ -409,7 +410,10 @@ fn lower(sk: &mut Sketch, cid: u32) -> Settled {
             for (dir, far) in probes.chain(mixed) {
                 for s in [far * size, -far * size] {
                     let to: Vec<f64> = dir.iter().map(|x| s * x).collect();
-                    let Some(there) = stepped(&on, &local, &to) else { continue };
+                    let Some(there) = stepped(&on, &local, &to)
+                        .and_then(|t| valley(t, p, &local.n.mul_vec(&dir))) else {
+                        continue;
+                    };
                     let fell = value(&there) - value(sk);
                     if fell < -1e-9 * size && keeps(&there, &held, turned) {
                         lower = Some(there);
@@ -517,6 +521,42 @@ fn stepped(on: &Sketch, local: &Local, to: &[f64]) -> Option<Sketch> {
     let end = sys.z0(&out);
     let back: Vec<f64> = end.iter().zip(&there).map(|(a, b)| a - b).collect();
     (norm(&back) <= 2.0 * norm(&by) + 1e-9 * sys.extent.max(1.0)).then_some(out)
+}
+
+/// `on` brought down the freedoms `L` curves up along, but the one it was stepped by, `off`: a
+/// drawing that swings whole with `L` least is as low wherever it swings, though a straight step off
+/// it need not be.
+fn valley(mut on: Sketch, p: u32, off: &[f64]) -> Option<Sketch> {
+    let size = on.extent().max(1.0);
+    for _ in 0..12 {
+        let mut sys = System::new(&on);
+        let local = Local::read(&on, &mut sys, p).ok()??;
+        let n = local.g.len();
+        let mut u = if off.len() == local.cols.len() { local.n.mul_t_vec(off) } else { vec![0.0; n] };
+        let len = norm(&u).max(f64::MIN_POSITIVE);
+        u.iter_mut().for_each(|x| *x /= len);
+        // the curvature across `u`: `(1 − uuᵀ) H (1 − uuᵀ)`
+        let hu = local.h.mul_vec(&u);
+        let uhu = dot(&u, &hu);
+        let mut h = Mat::zeros(n, n);
+        for i in 0..n {
+            for k in 0..n {
+                h.set(i, k, local.h.at(i, k) - u[i] * hu[k] - hu[i] * u[k] + uhu * u[i] * u[k]);
+            }
+        }
+        let (d, v) = sym_eigen(&h);
+        let mut y = vec![0.0; n];
+        for k in (0..d.len()).filter(|&k| d[k] > FLAT / size) {
+            let v = v.col(k);
+            let t = -dot(&v, &local.g) / d[k];
+            y.iter_mut().zip(&v).for_each(|(y, v)| *y += t * v);
+        }
+        if norm(&y) <= 1e-8 * size {
+            break;
+        }
+        on = stepped(&on, &local, &y)?;
+    }
+    Some(on)
 }
 
 /// The bound broken farthest of those not held, at the edge it is broken over.

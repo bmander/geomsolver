@@ -426,3 +426,92 @@ fn a_least_its_second_order_does_not_show_is_said_so() {
     assert_eq!(d.leasts[0].verdict, Verdict::Degenerate);
     assert_eq!(d.dof, 1, "a freedom not surely taken is not counted taken");
 }
+
+/// A drawing free to swing whole keeps that freedom, and is no less surely at its least for it.
+#[test]
+fn a_drawing_that_swings_whole() {
+    let (sk, d) = solved(&doc("", "
+        a := fix((0, 0)) point
+        b := point hint((14, 14))
+        p := point hint((50, 10))
+        u := line(a, b)
+        v := line(a, p)
+        w := line(b, p)
+        length(20) u
+        length(50) v
+        length(L) w"));
+    assert!((of(&sk, "L") - 30.0).abs() < 1e-9, "{}", of(&sk, "L"));
+    assert_eq!((d.dof, &d.leasts[0].verdict), (1, &Verdict::Least));
+}
+
+/// **Against a search that shares nothing with it**: random four-bars, the least distance from a
+/// place to the coupler's middle, and every least of that distance found by walking the crank round
+/// on both of its branches.
+#[test]
+fn agrees_with_an_independent_search() {
+    let mut rng = gcs_core::rng::Rng::new(74);
+    let mut met = 0;
+    for _ in 0..30 {
+        let (r, s, c) = (rng.uniform(8.0, 14.0), rng.uniform(22.0, 34.0), rng.uniform(34.0, 46.0));
+        let (x, y) = (rng.uniform(-10.0, 45.0), rng.uniform(-35.0, 35.0));
+        let ground = 40.0;
+        // the coupler's middle with the crank at `t`, on the branch `up`
+        let middle = |t: f64, up: f64| -> Option<(f64, f64)> {
+            let (px, py) = (r * t.cos(), r * t.sin());
+            let (dx, dy) = (ground - px, -py);
+            let d = dx.hypot(dy);
+            let a = (c * c - s * s + d * d) / (2.0 * d);
+            let h = c * c - a * a;
+            (h >= 0.0).then(|| {
+                let h = up * h.sqrt();
+                let (qx, qy) = (px + (a * dx - h * dy) / d, py + (a * dy + h * dx) / d);
+                ((px + qx) / 2.0, (py + qy) / 2.0)
+            })
+        };
+        let far = |t: f64, up: f64| middle(t, up).map(|(a, b)| (a - x).hypot(b - y));
+        let n = 4000;
+        let step = std::f64::consts::TAU / n as f64;
+        let mut leasts = Vec::new();
+        for up in [1.0, -1.0] {
+            for i in 0..n {
+                let t = i as f64 * step;
+                let (Some(a), Some(b), Some(c)) = (far(t - step, up), far(t, up), far(t + step, up))
+                    else { continue };
+                if b <= a && b <= c {
+                    let (mut lo, mut hi) = (t - step, t + step);
+                    for _ in 0..100 {
+                        let (u, v) = (lo + (hi - lo) / 3.0, hi - (hi - lo) / 3.0);
+                        if far(u, up) < far(v, up) { hi = v } else { lo = u }
+                    }
+                    leasts.extend(far(lo, up));
+                }
+            }
+        }
+        let t = rng.uniform(0.0, std::f64::consts::TAU);
+        let Some((mx, my)) = middle(t, 1.0) else { continue };
+        let (px, py) = (r * t.cos(), r * t.sin());
+        let mut sk = drawn(&doc("", &format!("
+            a := fix((0, 0)) point
+            b := fix(({ground}, 0)) point
+            o := fix(({x}, {y})) point
+            p := point hint(({px}, {py}))
+            q := point hint(({}, {}))
+            m := point hint(({mx}, {my}))
+            crank := line(a, p)
+            rod := line(p, q)
+            rocker := line(q, b)
+            length({r}) crank
+            length({c}) rod
+            length({s}) rocker
+            m midpoint rod
+            w := line(o, m)
+            length(L) w", 2.0 * mx - px, 2.0 * my - py)));
+        let res = solve(&mut sk, SolveOpts::default());
+        assert!(res.success, "{:?}", sk.leasts);
+        let l = of(&sk, "L");
+        assert!(leasts.iter().any(|m| (m - l).abs() < 1e-7), "{l} is none of {leasts:?}");
+        assert!(l <= (mx - x).hypot(my - y) + 1e-9, "never above where it is drawn");
+        met += 1;
+    }
+    assert!(met >= 20, "{met} drawn");
+}
