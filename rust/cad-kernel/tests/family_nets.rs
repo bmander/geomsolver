@@ -331,3 +331,25 @@ fn of_two_layers_a_hair_apart_the_points_own_is_read() {
         } } }
     }
 }
+
+/// **A foot asked for from a wall's fold is walked off it** (#880): the lines tangent to a cubic, run
+/// on both ways from it, fold along the cubic, where the wall's two rates are parallel. There a
+/// point of either sheet beside it stands square to both, no foot but a saddle, and the walk ended
+/// on it, short by the square of the way left. The walk goes on both ways: the two sheets part by the
+/// cube of it, and a point of one has a foot on the other too.
+#[test]
+fn a_foot_beside_a_fold_is_walked_off_it() {
+    // (the cubic, and its tangent)
+    let c = |s: f64| [10.*s,8.*s*s,5.*s*s*s];
+    let d = |s: f64| [10.,16.*s,15.*s*s];
+    let w = over_thirds(Run::Line,false,|s| [-1.,1.].iter().flat_map(|&u| -> [f64;3] { std::array::from_fn(|k| c(s)[k]+u*d(s)[k]) }).collect());
+    for s in [0.2,0.45,0.8] {
+        for h in [-3e-3,-1e-3,-1e-4,-1e-5,-1e-6,1e-6,1e-5,1e-4,1e-3,3e-3] {
+            // (a place `h` along the line of `s − h`, at the fold beside `s`'s place on it)
+            let p = w.d1([0.5+h/2.,s-h]).0;
+            let foot = SurfaceDefinition::newton(&w,p,[0.5,s]);
+            let off = distance(w.d1(foot).0,p);
+            assert!(off <= 1e-13,"s {s}, {h} along: {foot:?} stands {off} off, from {} off",distance(w.d1([0.5,s]).0,p));
+        }
+    }
+}

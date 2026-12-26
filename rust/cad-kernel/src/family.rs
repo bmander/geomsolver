@@ -31,6 +31,16 @@ use std::sync::Arc;
 const STEPS: usize = 60;
 const CURVED_STEPS: usize = 40;
 
+/// The sine between a wall's two rates under which it is all but folded (`Sheet::off_fold`), where its
+/// two sheets stand apart by the sine's cube and a foot may settle on the wrong one; and how many
+/// times a walk is taken up again off a fold.
+const FOLDED: f64 = 1e-2;
+const OFF_FOLD: usize = 8;
+
+/// Where a walk to a foot ended (`Sheet::walked`): its place, the wall's rates there, and how the
+/// wall stands off the point.
+struct Walked { uv: Uv,su: V,ss: V,e: V }
+
 /// How near a wall a point still walked to after `STEPS` stands to be on it, as a part of how far
 /// out its coordinates reach: their rounding, and the wall's reading's.
 const ON_WALL: f64 = 8.*f64::EPSILON;
@@ -1100,6 +1110,49 @@ impl Sheet {
     /// (Public for the tests, which ask it from starts of their own.)
     #[doc(hidden)]
     pub fn newton(&self,p: V,uv: Uv) -> Uv {
+        let mut foot = self.walked(p,uv);
+        for _ in 0..OFF_FOLD {
+            // (both ways: the two sheets of a fold leave it together, and which is `p`'s is not
+            // to be read at the step)
+            let Some(ways) = self.off_fold(p,&foot) else { break };
+            let off = |w: &Walked| dot(w.e,w.e);
+            let [a,b] = ways.map(|uv| self.walked(p,uv));
+            let next = if off(&b) < off(&a) { b } else { a };
+            if !(off(&next) < off(&foot)) { break }
+            foot = next;
+        }
+        foot.uv
+    }
+    /// **The two steps off a fold** (#880): where the wall's two rates run all but together a walk ends
+    /// where neither leads nearer `p` though the wall does, bending toward it both ways along the
+    /// one direction it all but stands still in. Where the two steps along that direction lead
+    /// that the bend, and what is left of the rates, take to `p`; `None` where the rates stand
+    /// apart, on `p`, or where the wall bends away.
+    fn off_fold(&self,p: V,foot: &Walked) -> Option<[Uv;2]> {
+        let (su,ss,e) = (foot.su,foot.ss,foot.e);
+        let (a11,a12,a22) = (dot(su,su),dot(su,ss),dot(ss,ss));
+        if !(a11 > 0. && a22 > 0.) || a11*a22-a12*a12 > FOLDED*FOLDED*a11*a22 { return None }
+        if dot(e,e).sqrt() <= ON_WALL*norm(p) { return None }
+        // (the direction of the parameters the wall all but stands still in)
+        let (du,ds) = (a22.sqrt(),if a12 > 0. { -a11.sqrt() } else { a11.sqrt() });
+        let [suu,sus,sss] = self.second(foot.uv);
+        let bend = add(add(scale(suu,du*du),scale(sus,2.*du*ds)),scale(sss,ds*ds));
+        // (the bend across the rates' way: what of it runs along them a step of `u` takes back)
+        let along = dot(bend,su)/a11;
+        let bend = sub(bend,scale(su,along));
+        // (where `e + g t + ½ bend t²` stands nought along the bend, `g` what of the rates is left)
+        let g = add(scale(su,du),scale(ss,ds));
+        let (gap,rate,bb) = (dot(e,bend),dot(g,bend),dot(bend,bend));
+        let under = rate*rate-2.*gap*bb;
+        if !(under > 0. && bb > 0.) { return None }
+        Some([under.sqrt(),-under.sqrt()].map(|r| {
+            let t = (r-rate)/bb;
+            let u = foot.uv[0]+t*du-0.5*t*t*along;
+            [if self.closed { u.rem_euclid(1.) } else { u.clamp(0.,1.) },self.held(foot.uv[1]+t*ds)]
+        }))
+    }
+    /// One walk of `newton`'s, and what the wall is where it ends.
+    fn walked(&self,p: V,uv: Uv) -> Walked {
         let [a,b] = self.span();
         let bound = |u: f64| if self.closed { u } else { u.clamp(0.,1.) };
         let mut uv = [bound(uv[0]),self.held(uv[1])];
@@ -1170,7 +1223,7 @@ impl Sheet {
             break
         }
         if self.closed { uv[0] = uv[0].rem_euclid(1.); }
-        uv
+        Walked {uv,su,ss,e}
     }
     /// Near a fold the two rates can be almost parallel. A damped
     /// two-parameter step can stop while still well off the sheet.
