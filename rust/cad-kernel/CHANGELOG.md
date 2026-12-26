@@ -27,6 +27,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   other's sheets for less than the way between two stations, and finds the
   rim of a slit from where its walls come clear. Each was refused with trims
   open or a sheet covered.
+- About a corner of the tool that two faces' contacts pass at nearly one
+  instant, the same sweep tells the two corners of the solid apart however
+  many trims end there, joins them by the edge's sheet or the crossing
+  between them, and parts a trim that stepped over both. A crossing that
+  turns back within a step is followed round, and a contact that goes once
+  round a closed edge at another time is no longer closed by a chord.
 
 ## [0.44.0] - 2026-12-26
 

@@ -483,15 +483,15 @@ impl Envelope<'_> {
             if winding.abs() < 1. - 1e-12 {
                 continue;
             }
-            let seed = if norm(sub(a.point, first.point)) < norm(sub(b.point, first.point)) {
-                a
-            } else {
-                b
-            };
-            if !self.comes_back(seed, first) {
+            let [before, after] = [a, b].map(|s| norm(sub(s.point, first.point)));
+            // Once round the edge can be at another time, and a solve from
+            // there may find the start from any distance.
+            let near = before.max(after) <= 1.1 * norm(sub(b.point, a.point));
+            let seed = if before < after { a } else { b };
+            if !near || !self.comes_back(seed, first) {
                 return None;
             }
-            let drop = usize::from(norm(sub(a.point, first.point)) <= self.tol * 20.);
+            let drop = usize::from(before <= self.tol * 20.);
             return Some(k + 1 - drop);
         }
         None

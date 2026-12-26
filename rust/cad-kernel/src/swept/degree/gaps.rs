@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 /// The loose ends, by the two sheets that meet there.
 type LoosePairs = BTreeMap<[Generator; 2], Vec<EndUse>>;
 
-fn loose_pairs(paths: &[Vec<Seam>], net: &Network) -> LoosePairs {
+pub(super) fn loose_pairs(paths: &[Vec<Seam>], net: &Network) -> LoosePairs {
     let mut pairs = BTreeMap::new();
     for u in net.open_ends() {
         let mut pair = end_seam(paths, u).sides.map(|q| q.generator);
@@ -278,6 +278,7 @@ impl Envelope<'_> {
         self.join_pairs(paths, &mut net, &pairs, reach);
         let remove = self.redundant(paths, &net, reach);
         net = Network::without(paths, net.vertices, &remove)?;
+        net = timed("hairpins", || self.hairpins(paths, net));
         net = timed("dips", || self.dips(paths, net));
         net = timed("missing_branches", || self.missing_branches(paths, net, reach));
         net = timed("one_sided", || self.one_sided(paths, net, reach));

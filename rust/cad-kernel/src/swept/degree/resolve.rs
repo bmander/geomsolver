@@ -1,9 +1,12 @@
 //! Resolve small features bounded by existing analytic trim paths.
 use super::*;
 
+/// The most free ends about two corners.
+const MOST_ENDS: usize = 6;
+
 impl Envelope<'_> {
-    /// Four nearby free ends can be two triple points separated by a
-    /// short exposed arc. Test both diagonals of the cyclic sector order.
+    /// Four nearby free ends or more can be two corners separated by a
+    /// short exposed arc. Test every diagonal of the cyclic sector order.
     /// Accept only a unique solution with regular interior stations.
     /// Also recover shallow concave creases whose two endpoint fans
     /// determine short transitions into a common contact intersection.
@@ -28,12 +31,14 @@ impl Envelope<'_> {
         let mut groups = Vec::new();
         for (i, v) in near.iter().enumerate() {
             if free(i)
-                && v.len() == 3
+                && (3..MOST_ENDS).contains(&v.len())
                 && v.iter().all(|&e| {
-                    e > i && near[e].len() == 3 && near[e].iter().all(|&k| k == i || v.contains(&k))
+                    e > i
+                        && near[e].len() == v.len()
+                        && near[e].iter().all(|&k| k == i || v.contains(&k))
                 })
             {
-                groups.push([i, v[0], v[1], v[2]])
+                groups.push([&[i], &v[..]].concat())
             }
         }
         for group in groups {
@@ -41,19 +46,27 @@ impl Envelope<'_> {
             self.close_fans(paths, &mut vec![EndUse::at(group[0], 0)], &group[1..], &mut fans);
             let mut options = Vec::new();
             for fan in &fans {
-                let mut fan = *fan;
-                for _ in 0..2 {
-                    for kind in [SeamKind::Boundary, SeamKind::Crossing] {
-                        if let Some((path, joints)) =
-                            self.diagonal(fan.map(|u| end_seam(paths, u)), kind, reach)
-                        {
-                            options.push((path, joints, fan))
+                let n = fan.len();
+                // The lesser part of the fan at the one corner, each once.
+                for part in 2..=n / 2 {
+                    for start in 0..if 2 * part == n { part } else { n } {
+                        let mut fan = fan.clone();
+                        fan.rotate_left(start);
+                        let seams = fan.iter().map(|&u| end_seam(paths, u)).collect::<Vec<_>>();
+                        for kind in [SeamKind::Boundary, SeamKind::Crossing] {
+                            let parts = seams.split_at(part);
+                            if let Some((path, joints)) = self.diagonal(parts.into(), kind, reach) {
+                                options.push((path, joints, fan.clone(), part))
+                            }
                         }
                     }
-                    fan.rotate_left(1);
                 }
             }
-            if let (true, &[mut fan]) = (options.is_empty(), fans.as_slice()) {
+            let only = match fans.as_slice() {
+                [fan] if options.is_empty() => <[EndUse; 4]>::try_from(&fan[..]).ok(),
+                _ => None,
+            };
+            if let Some(mut fan) = only {
                 // Orient the unique independent trim from edge to cap.
                 if let Some(k) = fan
                     .iter()
@@ -83,14 +96,15 @@ impl Envelope<'_> {
             if options.len() != 1 {
                 continue;
             }
-            let (path, joints, fan) = options.pop().unwrap();
+            let (path, [l, r], fan, part) = options.pop().unwrap();
             let arc = paths.len();
-            let corners = joints.into_iter().enumerate().map(|(i, j)| {
-                (j, vec![fan[i * 2], fan[i * 2 + 1], EndUse::at(2 * arc + i, i)])
-            });
+            let with = |part: &[EndUse], i: usize| [part, &[EndUse::at(2 * arc + i, i)]].concat();
+            let corners = [(l, with(&fan[..part], 0)), (r, with(&fan[part..], 1))];
             net.graft(paths, corners, [path], []);
         }
         let net = timed("skipped_corners", || self.skipped_corners(paths, net, reach));
+        let net = timed("skipped_turns", || self.skipped_turns(paths, net, reach));
+        let net = timed("corner_strips", || self.corner_strips(paths, net, reach));
         let net = timed("stopped_cuts", || self.stopped_cuts(paths, net, reach));
         let net = timed("bridge_creases", || self.bridge_creases(paths, net, reach));
         let net = timed("bridge_pinches", || self.bridge_pinches(paths, net, reach));
@@ -390,19 +404,19 @@ impl Envelope<'_> {
         Some((path, end))
     }
 
-    /// The orders in which every one of four ends goes on from the sheet the
+    /// The orders in which every one of the ends goes on from the sheet the
     /// one before ends with, at the same visit of it, and the last to the
     /// first. A crossing of a face with itself has both its sides on it.
-    fn close_fans(&self, paths: &[Vec<Seam>], fan: &mut Vec<EndUse>, left: &[usize], out: &mut Vec<[EndUse; 4]>) {
+    fn close_fans(&self, paths: &[Vec<Seam>], fan: &mut Vec<EndUse>, left: &[usize], out: &mut Vec<Vec<EndUse>>) {
         let side = |u: EndUse, k: usize| end_seam(paths, u).sides[k];
         let on = |a: Hit, b: Hit| {
             let apart = lag(a.args[2], b.args[2]).abs();
             a.generator == b.generator && apart <= 0.02 * (self.span[1] - self.span[0])
         };
         let last = side(fan[fan.len() - 1], 1);
-        if let (true, &[a, b, c, d]) = (left.is_empty(), fan.as_slice()) {
-            if on(last, side(a, 0)) {
-                out.push([a, b, c, d]);
+        if left.is_empty() {
+            if on(last, side(fan[0], 0)) {
+                out.push(fan.clone());
             }
             return;
         }
@@ -417,20 +431,23 @@ impl Envelope<'_> {
         }
     }
 
+    /// The arc from the corner of the first of two parts of a fan to that of
+    /// the second.
     fn diagonal(
         &self,
-        [a, b, c, d]: [Seam; 4],
+        parts: [&[Seam]; 2],
         kind: SeamKind,
         reach: f64,
     ) -> Option<(Vec<Seam>, [Junction; 2])> {
-        let corner = |x: Seam, y: Seam| {
+        let corner = |part: &[Seam]| {
+            let (x, y) = (part[0], part[part.len() - 1]);
             let s = Seam {
                 kind,
                 sides: [y.sides[1], x.sides[0]],
                 ..x
             };
-            let j = self.junction(&[x, y, s], reach)?;
-            for (i, t) in [x, y].iter().enumerate() {
+            let j = self.junction(&[part, &[s]].concat(), reach)?;
+            for (i, t) in part.iter().enumerate() {
                 for (p, q) in t.sides.iter().zip(&j.sectors[i..]) {
                     if dot(p.normal, q.normal) < 0.8
                         || lag(p.args[2], q.args[2]).abs() > 0.01 * (self.span[1] - self.span[0])
@@ -441,10 +458,10 @@ impl Envelope<'_> {
             }
             Some(j)
         };
-        let l = corner(a, b)?;
-        let r = corner(c, d)?;
-        let left = [l.sectors[2], l.sectors[0]];
-        let right = [r.sectors[0], r.sectors[2]];
+        let l = corner(parts[0])?;
+        let r = corner(parts[1])?;
+        let left = [l.sectors[parts[0].len()], l.sectors[0]];
+        let right = [r.sectors[0], r.sectors[parts[1].len()]];
         let path = self.short_arc(left, right, kind, reach)?;
         Some((path, [l, r]))
     }
@@ -557,7 +574,13 @@ impl Envelope<'_> {
             let p = scale(add(a.point, b.point), 0.5);
             let step = sub(b.point, a.point);
             let mut s = match kind {
-                SeamKind::Boundary => self.boundary_in(a.sides, p, length / 32.),
+                SeamKind::Boundary => self.boundary_in(a.sides, p, length / 32.).map(|s| {
+                    // Beside a pinch what is about it can stand no higher
+                    // than the source is known to.
+                    let bare = || self.untrimmed_boundary(a.sides, p).ok().flatten();
+                    let clear = |s: &Seam| !self.inactive_boundary(s) && self.clear_above(s);
+                    s.or_else(|| bare().filter(clear))
+                }),
                 SeamKind::Crossing => {
                     let mut guess = a.sides;
                     for (h, g) in guess.iter_mut().zip(b.sides) {

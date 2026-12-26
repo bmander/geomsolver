@@ -98,7 +98,7 @@ impl Envelope<'_> {
 
     // Whether nothing of the motion reaches further over a point than the
     // source is known to.
-    fn clear_above(&self, s: &Seam) -> bool {
+    pub(super) fn clear_above(&self, s: &Seam) -> bool {
         let e = self.source_threshold();
         let Some(d) = normalised(add(s.sides[0].normal, s.sides[1].normal)) else {
             return false;

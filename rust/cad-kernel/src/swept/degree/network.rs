@@ -576,14 +576,32 @@ impl Envelope<'_> {
         if paths.len() != net.ends.len() || paths.iter().any(|p| p.len() < 2) {
             return Vec::new();
         }
-        let loose = |i: usize| net.ends[i / 2][i % 2].is_none();
-        let near = neighbours(paths, reach);
         // Each starting end is independent. Gather in the original endpoint
         // order so that worker scheduling cannot reorder the candidates.
+        self.loose_fans(paths, net, reach, |uses| {
+            let mut fan = uses.iter().map(|&u| end_seam(paths, u)).collect::<Vec<_>>();
+            let mut starts = self.cap_switch(&fan, reach).into_iter().flatten().collect::<Vec<_>>();
+            starts.extend(self.complete_fan(&mut fan, reach));
+            starts
+        })
+    }
+
+    /// What `read` makes of each chain of loose ends about one corner, every
+    /// two neighbours of it on one sheet at one visit. A chain is met once and
+    /// not again the other way round.
+    pub(super) fn loose_fans<T: Send>(
+        &self,
+        paths: &[Vec<Seam>],
+        net: &Network,
+        reach: f64,
+        read: impl Fn(&[EndUse]) -> Vec<T> + Sync,
+    ) -> Vec<T> {
+        let loose = |i: usize| net.ends[i / 2][i % 2].is_none();
+        let near = neighbours(paths, reach);
         crate::util::par::indices(near.len(), |i| {
-            let mut starts = Vec::new();
+            let mut found = Vec::new();
             if !loose(i) {
-                return starts;
+                return found;
             }
             let mut budget = 128;
             let mut stack = vec![vec![EndUse::at(i, 1)], vec![EndUse::at(i, 0)]];
@@ -611,14 +629,7 @@ impl Envelope<'_> {
                         // Reverse traversal of the same chain gives the
                         // same corner. Its smallest end need not be a tip.
                         if j > i {
-                            let mut fan =
-                                uses.iter().map(|&u| end_seam(paths, u)).collect::<Vec<_>>();
-                            if let Some(extra) = self.cap_switch(&fan, reach) {
-                                starts.extend(extra)
-                            }
-                            if let Some(seam) = self.complete_fan(&mut fan, reach) {
-                                starts.push(seam);
-                            }
+                            found.extend(read(&uses));
                         }
                         if uses.len() < 7 {
                             stack.push(uses);
@@ -626,7 +637,7 @@ impl Envelope<'_> {
                     }
                 }
             }
-            starts
+            found
         })
         .into_iter()
         .flatten()
@@ -1643,6 +1654,12 @@ mod multi_visit;
 
 #[path = "corner_fan.rs"]
 mod corner_fan;
+
+#[path = "corner_strip.rs"]
+mod corner_strip;
+
+#[path = "hairpin.rs"]
+mod hairpin;
 
 #[path = "cap_chain.rs"]
 mod cap_chain;

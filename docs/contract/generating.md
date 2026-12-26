@@ -6292,3 +6292,26 @@ by what holds there, and no trim is moved to hide them:
 * **A sheet that the motion covers where no trim was found** (`shell/audit.rs`). The audit walks out
   on the sheet from the covered point to where it comes clear, and the tracing is run again from
   there, `ROUNDS` times at the most. What it still finds then is refused by its place.
+
+### Trims that end about one corner of the tool may end at two of the solid
+
+**Gate:** in the kernel's suite `swept_shell::five_ends_about_two_corners_are_told_apart`,
+`swept_shell::a_trim_that_steps_over_two_corners_is_parted_at_both`,
+`swept_shell::two_edges_that_cross_between_near_corners_are_joined`,
+`swept_shell::a_crossing_that_turns_back_within_a_step_is_followed_round` and
+`swept_shell::a_contact_that_goes_round_its_edge_at_another_time_is_not_closed`.
+
+The contacts of two faces can pass a vertex of the tool a hair apart in time, and leave two corners
+nearer to one another than any step of a trim. The ends there are never welded:
+
+* **Free ends that close one fan** (`bridge_short_trims`) are parted in every way that leaves two or
+  more at each corner, and the one way is taken whose corners solve and have an arc between them.
+  That arc is a boundary or a crossing. Where nothing stands far enough over it for its visibility to
+  be measured, it is taken if neither side is inactive and no pose covers it.
+* **A trim that steps over both corners** (`degree/skipped.rs`) is parted at each.
+* **Two corners with the crossing of two edges' sheets between them** (`degree/corner_strip.rs`) are
+  joined by it, started from the faces' speeds at the vertex.
+
+A crossing that turns back within a step is walked round to the loose end it comes to
+(`degree/hairpin.rs`). A trim is closed on its own start only from a station within a chord of it: a
+solve can find the start from any distance, and a contact may go round its edge at another time.
