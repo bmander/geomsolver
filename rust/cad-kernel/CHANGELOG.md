@@ -8,9 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
-- A point's foot on a face family's wall ruled by a line, or over a whole
-  spline, is proved the nearest as a B-spline sheet's is: one in 1,000 was not,
-  by up to a thousandth of the wall's size.
+- A point's foot on a face family's wall ruled by a line, over a whole spline,
+  of rounds or of a curve carried is proved the nearest as a B-spline sheet's
+  is: one in 1,000 was not on the first two, by up to a thousandth of the
+  wall's size, and up to one in 150 on the others, by up to a fifteenth.
+- A point beside a fold of such a wall has its own foot on it. The walk to it
+  stopped on the fold, and an edge there stood off its wall by up to forty
+  times the tolerance.
 - How deep a sweep buries a point (`swept::member::Swept::deepest`, `buried`)
   is read at the tool's nearest point throughout. It was read on from the part
   of a curved tool the point was last beside: a point a coil passes over was

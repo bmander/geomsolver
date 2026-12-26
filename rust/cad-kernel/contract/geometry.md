@@ -1158,7 +1158,7 @@ Gates: also `of_two_layers_a_hair_apart_the_points_own_is_read`,
 `a_point_on_a_sheet_is_read_there`, `a_canals_foot_on_its_collapsed_edge_is_found`,
 `a_foot_along_an_edge_is_not_the_corner`, `a_foot_is_proved_where_every_place_is_as_near`.
 
-## A wall written on a net has its foot proved there
+## A face family's wall has its foot proved the nearest
 
 **Gate:** `family_nets::a_walls_foot_is_the_nearest_of_its_feet`,
 `family_nets::of_two_layers_a_hair_apart_the_points_own_is_read`.
@@ -1168,10 +1168,26 @@ billionth of its size** (`Sheet::proved`): the wall is a B-spline sheet exactly 
 once), its parameters the net's, so the foot in hand is weighed against it as a sheet's is
 (`geom::proved`) and a nearer place is settled on the wall. A foot was kept within a thousandth of
 the size of the point, or taken from the grid's nearest point: of 83,000 feet on such walls in this
-crate's suite 83 were not the nearest, by up to 1.5e-3 of the size. **A wall of rounds, of a posed
-curve or of a contact has no such net, and its foot is unproved**: of 245,000 on rounds none was
-found wrong, by a grid of 32 a run and 12 a piece walked to its feet; of the other two too few were
-asked to say.
+crate's suite 83 were not the nearest, by up to 1.5e-3 of the size.
+
+**A wall of rounds or of a posed curve has no such net, and is searched by what it encloses**
+(`nearest::nearest`, over the boxes it is smooth in, `smooth_pieces`; its second partials enclosed,
+`Sheet::second_partials`, so a part it is convex toward the point over holds one foot). Of 3,600
+feet each of walls thrown at random, 5 on arcs, 13 on whole rounds and 24 on posed curves were not
+the nearest, by up to 7e-2 of the size. **A contact's wall, and one over part of a spline, are
+unproved**: neither has a net, nor its second partials enclosed. Its foot is the one walked to
+from the last where that settles near the point, else from the nearest of its grid.
+
+## A walk to a foot goes on where the wall folds, down both its sheets
+
+**Gate:** `family_nets::a_foot_beside_a_fold_is_walked_off_it`.
+
+Where a wall's two rates run together (their sine under `FOLDED`) a point beside the fold stands
+square to both with no foot there: a saddle, on which the walk ended, short by the square of the way
+left — a cube tumbling 15° had an edge 8e-8 off its wall so, forty times its tolerance. The walk goes
+on along the one direction the wall all but stands still in, by the step its bend across the rates
+takes to the point (`Sheet::off_fold`), **both ways**: the fold's two sheets part only by the cube of
+that step, a point of one has a foot on the other as well, and the nearer is kept.
 
 ## A sheet's offset at a pole is the limit of its normal along the collapsed row
 
