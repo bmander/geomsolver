@@ -1872,7 +1872,7 @@ the only reader of an unknown. Inside a set's body a bound makes a region (1.13)
 
 **A bound at every point of a curve, or at some** (0.350):
 
-```sv
+```sv part
 every q in path: q distance(<= 4mm) g      // the whole path within 4 of the line g
 every q in path: ground distance(in: (0mm, 0.25mm), along: std.z) q   // and level, over the ground
 some q in path: q distance(<= 2mm) peg     // it comes within 2 of the peg somewhere

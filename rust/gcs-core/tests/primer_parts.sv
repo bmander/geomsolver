@@ -1358,3 +1358,18 @@ R := point hint((0, 48, 0))
 //// as in rust/examples/shaft_drive/drive.sv
 //// pinion_flank regular(>= 0.3, by: gear_tooth.crown) pinion_blank.material
 //// in the Formate pair
+//// every q in path: q distance(<= 4mm) g      // the whole path within 4 of the line g
+unit mm
+use std
+in std.front {
+  ground := fix((0, 0)) point
+  peg := fix((15, 1.5)) point
+  a := point hint((0, 0.1))
+  b := point hint((30, 0.2))
+  ground level(right) a
+  ground distance(30mm, along: right) b
+  path := line(a, b)
+  g1 := fix((0, 3)) point
+  g2 := fix((30, 3)) point
+  g := line(g1, g2)
+}
