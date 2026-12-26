@@ -632,3 +632,10 @@ fn a_rim_no_two_lines_come_to_both_sides_of_is_found() {
 fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
     holds(30064);
 }
+
+/// The ring touches a cylinder all along its equator, where the circle its
+/// closed face is cut by had its vertex.
+#[test]
+fn a_ring_turned_about_the_way_it_moves_is_swept() {
+    holds(20044);
+}

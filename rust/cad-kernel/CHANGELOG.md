@@ -15,7 +15,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   a face is a contact at every instant, and the sweep ran on without end or was
   refused with its trims open. Circles that go round one sheet are turned by
   their order along it, and a closed rim of the first or last pose is found
-  however steep the wall beside it ("no level divides the region").
+  however steep the wall beside it ("no level divides the region"). A torus
+  turned about its own axis is divided with no vertex on its equator, where its
+  contact ran through one.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
