@@ -604,3 +604,28 @@ a distance(in: (0mm, 20mm), along: ax) q })
 pin := solid(std.solids.Prism(face(c), from: -20mm, to: 20mm))
 claim pin clear(5mm) bar\n", &[gap], 0.02);
 }
+
+/// **A cone of a set is certified**, what is grown from one too: the points deeper than 2 mm in a
+/// cone, whose rim is `2√2` in from the cone's own.
+#[test]
+fn a_face_on_a_cone_is_certified() {
+    proved("use std.sets
+in std.top {
+o := point
+fix((0, 0)) o
+q := point hint((40, 0))
+fix((40, 0)) q
+c := radius(5) circle(center: q)
+}
+apex := point hint((0, 0, 20))
+o distance(0mm, along: std.x) apex
+o distance(0mm, along: std.y) apex
+o distance(20mm, along: std.z) apex
+ax := line(apex, o)
+pitch := std.sets.Cone(ax, half: 45deg)
+back := { q | q distance(<= 2mm) { r | r not in pitch } }
+cap := solid({ q | q not in back
+apex distance(in: (5mm, 20mm), along: ax) q })
+pin := solid(std.solids.Prism(face(c), from: -20mm, to: 40mm))
+claim pin clear(5mm) cap\n", &[15.0 + 2.0 * 2f64.sqrt()], 0.02);
+}

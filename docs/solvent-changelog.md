@@ -4,6 +4,10 @@ What each draft of the [specification](../solvent-spec.md) changed, newest first
 mark in the specification points at the entry here that introduced or amended the rule. Entries
 keep the spellings of their day.
 
+**[0.366] Solids bounded by cones certified.** A claim between solids is certified also where a bound
+of a set is a cone, or a distance from one (`q not in { r | r distance(<= 2mm) { s | s not in cone } }`).
+No verdict changes (#61).
+
 **[0.362] Features level with one another certified.** A claim between solids is certified also where
 two features of one run on into one another: a rib level with the plate it is united to, an arm as
 wide as the boss it leaves, a block standing out over another's edge. A turned face that reaches its

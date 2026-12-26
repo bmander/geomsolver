@@ -49,7 +49,8 @@ use crate::brep::mesh::Mesh;
 use crate::brep::geom::Surface;
 use crate::brep::topo::EdgeCurve;
 use crate::interval::{Iv, Num};
-use crate::model::{MotionDef, EntKind, EntRef, RegionShape, SolidDef, SolidRequirement};
+use crate::model::{MotionDef, EntKind, EntRef, RegionShape, RegionTerm, SolidDef, SolidRequirement,
+                   TermNumber};
 use crate::plane::Basis;
 use crate::solid::faces::{faces_reached, BodyFaces};
 use crate::space::{distance, norm, sub};
@@ -170,14 +171,24 @@ enum Key {
     Cap(Option<u32>, f64),
     Side { plane: Option<u32>, about: Option<EntRef>, edge: EntRef },
     Bound { on: EntRef, from: Option<u32>, at: f64, free: Option<u32> },
+    Cone { axis: u32, angle: f64, free: Option<u32>, off: Off },
 }
 
-/// A surface a bound of a set gives: a plane by its unit normal and a point of it, or a cylinder by
-/// its axis and radius, and how far each moves.
+/// How far off a cone a bound stands, as drawn, and the unknown that sets it, with how many times.
+#[derive(Clone, Copy, PartialEq)]
+struct Off {
+    at: f64,
+    free: Option<(u32, f64)>,
+}
+
+/// A surface a bound of a set gives: a plane by its unit normal and a point of it, a cylinder by
+/// its axis and radius, or what stands `off` a cone by its axis, from the apex, and its half angle;
+/// and how far each moves.
 #[derive(Clone, Copy)]
 enum Bound {
     Flat { o: V, n: V, by: [f64; 2] },
     Tube { axis: Axis, r: f64, by: f64 },
+    Cone { axis: Axis, angle: f64, by: f64, off: [f64; 2] },
 }
 
 /// **A surface the drawing gives a face**: a cap of an extrusion, a side of one, a side of a full
@@ -374,6 +385,12 @@ impl Sheet {
                 let (_, rho, out) = meridian(axis, p);
                 return (rho - near(*r, *by), out);
             }
+            Some(Bound::Cone { axis, angle, by, off }) => {
+                let (t, rho, out) = meridian(axis, p);
+                let (s, c) = near::<T>(*angle, *by).sin_cos();
+                let n = mixed(out, c, near3(axis.d, axis.by[1]), -s);
+                return (rho * c - t * s - near(off[0], off[1]), n);
+            }
             None => {}
         }
         let [u, v, n] = self.axes::<T>();
@@ -426,6 +443,7 @@ impl Sheet {
         let it = match (&self.bound, &self.side, &self.axis) {
             (Some(Bound::Flat { o, n, by }), ..) => flat(*o, *n, by[1]),
             (Some(Bound::Tube { axis, r, .. }), ..) => Shape { r: Some(*r), ..flat(axis.a, axis.d, axis.by[1]) },
+            (Some(Bound::Cone { .. }), ..) => return None,
             (None, None, _) => {
                 let Key::Cap(_, h) = self.key else { return None };
                 let n = p.at.normal();
@@ -790,12 +808,34 @@ impl Reader<'_, '_> {
                 let up = if k % 2 == 0 { 0.0 } else { size * mm };
                 std::array::from_fn(|i| at.o[i] + r * (c * at.x[i] + s * at.y[i]) + up * at.z[i])
             }).collect(),
-            _ => return Err("it is no plane and no cylinder of a set".into()),
+            // two rings of it, on the face's own side of the apex
+            Surface::Cone(at, r, a) => {
+                let (sa, ca) = a.sin_cos();
+                let e = *faces.edges_of(f).first().ok_or("it is a cone with no edge")?;
+                let p = faces.middle(e);
+                let p: V = std::array::from_fn(|k| (p[k] - o[k]) * mm - at.o[k]);
+                let side = (r + crate::space::dot(p, at.z) * sa / ca).signum();
+                (0..8).map(|k| {
+                    let (s, c) = (k as f64).sin_cos();
+                    let q = side * size * mm * if k % 2 == 0 { 0.5 } else { 1.0 };
+                    let v = (q - r) / sa * ca;
+                    std::array::from_fn(|i| at.o[i] + q * (c * at.x[i] + s * at.y[i]) + v * at.z[i])
+                }).collect()
+            }
+            _ => return Err("it is no plane, no cylinder and no cone of a set".into()),
         };
         let on: Vec<V> = on.into_iter().map(|q| std::array::from_fn(|k| q[k] / mm + o[k]))
             .map(|q| copy.map_or(q, |c| c.home(q))).collect();
         let mut met: Vec<Sheet> = Vec::new();
         for t in terms {
+            if let RegionShape::Cone { axis } = t.shape {
+                if let Some(s) = self.met_cone(axis, t, &on, size, far)? {
+                    if !met.iter().any(|x| x.key == s.key) {
+                        met.push(s);
+                    }
+                }
+                continue;
+            }
             if !matches!(t.shape, RegionShape::Plane { .. } | RegionShape::Cylinder { .. }) {
                 continue;
             }
@@ -815,9 +855,44 @@ impl Reader<'_, '_> {
         }
         match met.len() {
             1 => Ok(met.pop().expect("one")),
-            0 => Err("no plane and no cylinder of its set is met there".into()),
+            0 => Err("no plane, no cylinder and no cone of its set is met there".into()),
             _ => Err("two bounds of its set are met there".into()),
         }
+    }
+
+    /// The cone bound `t` stands on, about line `axis` from its start, as far off it as it is grown
+    /// by, if it holds every place of `on` as drawn.
+    fn met_cone(&mut self, axis: u32, t: &RegionTerm, on: &[V], size: f64, far: &dyn Fn(V) -> f64)
+        -> Result<Option<Sheet>, String>
+    {
+        let page = Plane { at: Basis::page(), o: 0.0, u: 0.0, v: 0.0 };
+        let l = EntRef::line(axis as usize);
+        let (at, grown) = t.value(self.sk)?;
+        // the unknown a number reads, and how many times
+        let read = |n: &TermNumber| {
+            n.free.as_ref().and_then(|(name, m)| self.sk.free_vars.get(name).map(|&q| (q, *m)))
+        };
+        let free = read(&t.lo);
+        let off = Off { at: grown, free: t.grow.as_ref().and_then(read) };
+        let made = |about: Axis, by: f64, slid: f64, moved: f64, reach: f64| Sheet {
+            key: Key::Cone { axis, angle: at, free: free.map(|f| f.0), off }, plane: page, side: None,
+            axis: None, bound: Some(Bound::Cone { axis: about, angle: at, by, off: [off.at, slid] }),
+            copy: None, by: moved, reach,
+        };
+        let Some((a, d)) = crate::solid::region::line_of(self.sk, l) else { return Ok(None) };
+        let still = made(Axis { a, d, by: [0.0; 2] }, 0.0, 0.0, 0.0, 0.0);
+        if !on.iter().all(|&p| still.read::<f64>(p).0.abs() <= MARGIN * size) {
+            return Ok(None);
+        }
+        let mut moved = |free: Option<(u32, f64)>| {
+            free.map_or(Ok(0.0), |(q, m)| self.stands(q).map(|(_, by)| up(by * m.abs())))
+        };
+        let (by, slid) = (moved(free)?, moved(off.free)?);
+        let about = self.line(l)?;
+        // a place of it slid along its normal, and turned about the apex by as much as the angle opens
+        let reach = far(about.a) + off.at.abs();
+        let all = about.carried(up(reach * by + slid), reach);
+        Ok(Some(made(about, by, slid, all, reach)))
     }
 
     /// The surface where `shape`'s measure is `at`, `free` the unknown its number reads and how many
@@ -1122,7 +1197,7 @@ impl Body {
                         let s = &self.sheets[g];
                         !s.beside(line) || match s.key {
                             Key::Cap(p, _) => about.is_some() || p != plane,
-                            Key::Bound { .. } => true,
+                            Key::Bound { .. } | Key::Cone { .. } => true,
                             Key::Side { plane: p, about: a, .. } => (p, a) != (plane, about)
                                 || !s.side.as_ref().is_some_and(|s| s.corners().iter().any(|d| d.id == c.id)),
                         }

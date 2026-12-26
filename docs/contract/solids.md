@@ -628,13 +628,15 @@ placement carries inside the blank; CLI test readers zero the offset.
   one of two sheets in one plane that face one another, a block standing out over another's edge.
   **A face of a set's solid is the bound it stands on** ([0.358], `Reader::bound`): of the planes and
   cylinders the set's terms state, the one the face's surface is within the build's reach of, found by
-  where it stands and never by its name, and refused where two answer.  **A placed copy's face is its
+  where it stands and never by its name, and refused where two answer.  A cone's ([0.366],
+  `Reader::met_cone`) is read about its axis from the apex, as far off it as the bound is grown by,
+  its half angle and that offset each a number the solve may find.  **A placed copy's face is its
   source's, carried** (`Copied`): two are one sheet only in one copy, and what the axis of each
   placement is proved within moves the copy — its place twice over, its direction by the distance off.
   A copy placed on a joint whose numbers the solve finds, or on a motion of more than one step, is
   named as not proved.
   **What is not proved is named, by the solid and the face**: a face that is no side or cap of an
-  extrusion or a whole turn and no plane or cylinder of a set, or of a mirror image; two faces folded back on one another, or touching where either is no plane
+  extrusion or a whole turn and no plane, cylinder or cone of a set, or of a mirror image; two faces folded back on one another, or touching where either is no plane
   or cylinder; four sheets that cross through a point; a number whose equations are not enclosed; a surface with no
   enclosure; and a room over what is asked that is within the proof's own error.  **What is taken**:
   that the B-rep has the solid's faces and edges, and that the two stand beside or within each other as
