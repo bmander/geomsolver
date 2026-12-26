@@ -8,6 +8,10 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- Two surfaces a hair off touching at a saddle meet in two branches that
+  turn away from each other there: each was carried across onto the other,
+  and a cube and a torus 20 to 100 tolerances off its sides were refused.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's
