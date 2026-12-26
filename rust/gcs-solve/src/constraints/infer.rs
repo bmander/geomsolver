@@ -1,6 +1,7 @@
 //! What the core reads off the geometry for a constraint: seeds, inferred arguments,
 //! validation and scales.
 
+use crate::fmath::Det;
 use super::*;
 
 /// Where a hidden unknown starts when the caller leaves it out — the `Param` counterpart of
@@ -722,7 +723,7 @@ pub fn validate(
             }
             let (f, t) = (sk.point_xy(src[0]), sk.point_xy(src[1]));
             let d1 = [t.0 - f.0, t.1 - f.1];
-            let l1 = d1[0].hypot(d1[1]);
+            let l1 = d1[0].dhypot(d1[1]);
             let pt = |i: usize| name(EntRef::point(src[i]));
             if l1 <= kernels::MIN_LINE_LEN {
                 return Err(format!(
@@ -735,7 +736,7 @@ pub fn validate(
                 let h = sk.point_xy(h);
                 let d2 = [h.0 - f.0, h.1 - f.1];
                 let det = d1[0] * d2[1] - d1[1] * d2[0];
-                if det.abs() <= 1e-9 * l1 * d2[0].hypot(d2[1]).max(l1) {
+                if det.abs() <= 1e-9 * l1 * d2[0].dhypot(d2[1]).max(l1) {
                     return Err(format!(
                         "{}, {} and {} stand in a line, so the map has no place for a point off \
                          it: the source frame is three points not in a line",

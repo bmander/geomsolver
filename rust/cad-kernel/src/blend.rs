@@ -540,7 +540,7 @@ impl Blend {
             let (h,..) = read(x);
             let mut d = h[1]-held[1];
             if let Some(pitch) = pitch { d = (d+0.5*pitch).rem_euclid(pitch)-0.5*pitch }
-            ((h[0]-held[0]).powi(2)+d*d).sqrt()
+            ((h[0]-held[0]).dpowi(2)+d*d).sqrt()
         };
         // along the section: eight points a span, sampled once a section (`carried_samples`); every
         // local least of the samples' gap a seed, the four least closed on (`roots::brent`), each

@@ -353,7 +353,7 @@ pub(crate) fn bends(base: &Surface,[t0,t1]: [f64;2]) -> Option<[f64;2]> {
     let (f,c) = sheet(base)?;
     Some((0..=512).fold([f64::INFINITY,f64::NEG_INFINITY],|[lo,hi],k| {
         let (_,d1,d2) = c.d2(t0+(t1-t0)*k as f64/512.);
-        let kappa = dot(cross(d1,d2),f.z)/norm(d1).powi(3);
+        let kappa = dot(cross(d1,d2),f.z)/norm(d1).dpowi(3);
         [lo.min(kappa),hi.max(kappa)]
     }))
 }
@@ -420,7 +420,7 @@ impl Draft {
     pub(crate) fn offset(&self,e: f64) -> Option<Draft> {
         let [[a,da],[b,db]] = self.ends;
         let (h,k) = (b-a,db-da);
-        let l = h.hypot(k);
+        let l = h.dhypot(k);
         if !(l > 0.) { return None }
         // (a section moved `d` is regular where `1 + d κ` is nowhere nothing: linear in `κ`, so at
         // its least and its most)

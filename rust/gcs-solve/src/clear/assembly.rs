@@ -19,6 +19,7 @@
 //! host can say where it stands between them and drop it for a newer drawing.  Both checks are
 //! this run to the end, so a pair is measured one way whoever asks.
 
+use crate::fmath::Det;
 use super::{measure_pair, Nearest};
 use crate::brep::{boolean, geom, props, topo::Brep};
 use crate::model::{Running, Sketch, SolidRequirement, Sweep};
@@ -599,7 +600,7 @@ fn near(read: &[Read]) -> Vec<(usize, usize)> {
 /// kernel's common of them (model units), or `None` where they share nothing thicker than contact
 /// (`CONTACT`).  Refused where either is not built exactly, or the kernel refuses the common.
 fn shared(sk: &Sketch, a: usize, b: usize) -> Result<Option<(f64, f64)>, String> {
-    Ok(common(sk, a, b)?.map(|c| (c.film / c.a.mm, c.volume / c.a.mm.powi(3))))
+    Ok(common(sk, a, b)?.map(|c| (c.film / c.a.mm, c.volume / c.a.mm.dpowi(3))))
 }
 
 /// Two solids as they are read against each other, `b` moved to stand about `a`'s origin, and what

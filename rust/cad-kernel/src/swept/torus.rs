@@ -129,8 +129,8 @@ impl Orbit {
         // |L'| ≤ ρ |q''|. Bound each term on the full bracket.
         let l = (q[0]*v[1]-q[1]*v[0]).abs()+(rho+reach)*dv;
         let g = (rho-self.radius).dhypot(q[2])+reach;
-        let loss = self.radius*(l/low).powi(2)/low+g*self.accel;
-        if !((speed-dv).powi(2) > loss+HALF_READ*speed*speed) { return None }
+        let loss = self.radius*(l/low).dpowi(2)/low+g*self.accel;
+        if !((speed-dv).dpowi(2) > loss+HALF_READ*speed*speed) { return None }
         let rate = |t| {
             let (q,v) = self.at(t);
             let rho = q[0].dhypot(q[1]);

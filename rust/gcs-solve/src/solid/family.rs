@@ -856,7 +856,7 @@ fn run(
                 if e > rd.tol && step > finest {
                     return Ok(None);
                 }
-                let grow = if e > 0.0 { (rd.tol / e).powf(0.25) * 0.9 } else { 2.0 };
+                let grow = if e > 0.0 { (rd.tol / e).dpowf(0.25) * 0.9 } else { 2.0 };
                 h = (step * grow.clamp(0.5, 2.0)).clamp(finest, coarsest);
             } else if !closing {
                 h = (step * 1.5).min(coarsest);
@@ -1667,7 +1667,7 @@ fn pieces(sk: &mut Sketch, rd: &Reading, runs: &Runs, start: Node, to: f64, tol:
                 }).collect()).collect()
             }).collect();
             let miss = apart(runs, &carried, &check);
-            let grow = if miss > 0.0 { 0.9 * (tol / miss).powf(1.0 / 6.0) } else { 2.0 };
+            let grow = if miss > 0.0 { 0.9 * (tol / miss).dpowf(1.0 / 6.0) } else { 2.0 };
             if miss > tol && step > finest && !limit {
                 h = step * grow.clamp(0.1, 0.5);
                 break 'tries None;

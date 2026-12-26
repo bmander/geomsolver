@@ -12,6 +12,7 @@
 //! dimension, its body's times its set's measure's; each side an expression over the integrals,
 //! numbers and the unknowns the drawing declares, its dimension agreeing with the other's.
 
+use crate::fmath::Det;
 use super::resolve::{Operand, Resolver};
 use super::source_map::{Made, SourceMap};
 use super::{Code, Diag};
@@ -216,7 +217,7 @@ fn constant(a: &Ast) -> Option<f64> {
                 Op::Sub => x - y,
                 Op::Mul => x * y,
                 Op::Div => x / y,
-                Op::Pow => x.powf(y),
+                Op::Pow => x.dpowf(y),
             })
         }
         _ => None,

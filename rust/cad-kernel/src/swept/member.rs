@@ -754,7 +754,7 @@ fn pseudo_normals(pts: &[V],tris: &[[u32;3]]) -> (Vec<Option<V>>,Vec<[Option<V>;
         let [a,b,c] = t.map(|k| pts[k as usize]);
         for (k,(p,q,r)) in [(a,b,c),(b,c,a),(c,a,b)].into_iter().enumerate() {
             let (Some(u),Some(v)) = (normalised(sub(q,p)),normalised(sub(r,p))) else { continue };
-            vertex[t[k] as usize] = add(vertex[t[k] as usize],scale(n,dot(u,v).clamp(-1.,1.).acos()));
+            vertex[t[k] as usize] = add(vertex[t[k] as usize],scale(n,dot(u,v).clamp(-1.,1.).dacos()));
         }
         for (x,y) in [(t[0],t[1]),(t[1],t[2]),(t[2],t[0])] {
             let e = edges.entry(key(x,y)).or_insert(([0.;3],0));

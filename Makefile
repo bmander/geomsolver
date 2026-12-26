@@ -29,7 +29,7 @@ HOST := $(shell rustc -vV | sed -n 's/^host: //p')
 RELEASE := $(CARGO) build --manifest-path rust/Cargo.toml --release -p gcs-ffi
 
 .PHONY: all wasm solventc release test test-rust test-web test-changed test-times test-slow test-ccx \
-        bench fmt clippy clean
+        bench fmt clippy platform-math clean
 
 all: build/libgcs$(EXT)
 
@@ -120,6 +120,10 @@ fmt:
 
 clippy:
 	$(CARGO) clippy --manifest-path rust/Cargo.toml --all-targets -- -D warnings
+
+# No elementary function of the platform's in the kernel or the solver (rust/clippy.toml says why).
+platform-math:
+	$(CARGO) clippy --manifest-path rust/Cargo.toml -p cad-kernel -p gcs-solve --lib -- -A clippy::all -D clippy::disallowed_methods
 
 clean:
 	$(CARGO) clean --manifest-path rust/Cargo.toml

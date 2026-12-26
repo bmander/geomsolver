@@ -5,6 +5,7 @@
 //! else: whether it may be written is decided here.
 // Without the native kernel, only the plain stager is reached.
 #![cfg_attr(not(feature="occt"),allow(dead_code))]
+use gcs_core::fmath::Det;
 use super::progress::{mark,stage,Stage};
 use gcs_core::solid::export::ExportRefusal;
 use std::{path::{Path,PathBuf},sync::atomic::{AtomicU64,Ordering}};
@@ -101,7 +102,7 @@ pub fn field_agreement(sk: &gcs_core::model::Sketch,body: usize,stl: &[u8],toler
     let scale = cad::millimetres(sk);
     let started = std::time::Instant::now();
     let (vertices,triangles) = agreement::stl_triangles(stl,scale).map_err(mesh)?;
-    let under = tolerance.map_or(contracts::TINY_AREA,|t| (t.deflection()/10.).powi(2));
+    let under = tolerance.map_or(contracts::TINY_AREA,|t| (t.deflection()/10.).dpowi(2));
     let tiny = contracts::tiny_triangles_under(&vertices,&triangles,scale,under);
     stage(&format!("mesh: {} of {} triangles under {:.1e} mm², at most {} in a millimetre cube",tiny.count,tiny.total,
         tiny.under,tiny.densest));

@@ -69,7 +69,7 @@ fn apart(at: [&Reading;2]) -> Option<[P;2]> {
     let (a,b) = (at[0].gradient,at[1].gradient);
     let (aa,ab,bb) = (dot(a,a),dot(a,b),dot(b,b));
     let d = aa*bb-ab*ab;
-    if !(d > LEAST_DIHEDRAL.dsin().powi(2)*aa*bb) { return None; }
+    if !(d > LEAST_DIHEDRAL.dsin().dpowi(2)*aa*bb) { return None; }
     Some([std::array::from_fn(|i| (bb*a[i]-ab*b[i])/d),std::array::from_fn(|i| (aa*b[i]-ab*a[i])/d)])
 }
 

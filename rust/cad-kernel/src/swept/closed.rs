@@ -1003,7 +1003,7 @@ fn radial_least(b: &Brep,o: V,z: V) -> f64 {
             match &e.curve {
                 EdgeCurve::Curve(Curve::Line {..}) => {
                     if !(norm(p) > tol && norm(q) > tol) || norm(cross(p,q)) <= tol*norm(sub(p,q)) && dot(p,q) < 0. { return None }
-                    turned += dot(cross(p,q),z).atan2(dot(p,q));
+                    turned += dot(cross(p,q),z).datan2(dot(p,q));
                 }
                 EdgeCurve::Curve(Curve::Circle(fr,_)) if coaxial(fr) => {
                     let way = if c.reversed { -1. } else { 1. };

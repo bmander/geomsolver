@@ -21,6 +21,7 @@
 //! plane's normal, so it moves as that node does, lifted into space, and its rate reaches the
 //! plane node along the plane's two axes.
 
+use crate::fmath::Det;
 use crate::kernels::{Dual, Num};
 use crate::cholesky::{assembled, Cholesky, Ordering};
 
@@ -158,7 +159,7 @@ impl Edge {
                 [q[0] + q[6] * cos, q[1] + q[6] * sin]
             }
             Edge::Circle { .. } => {
-                let (sin, cos) = (std::f64::consts::TAU * s).sin_cos();
+                let (sin, cos) = (std::f64::consts::TAU * s).dsin_cos();
                 [q[0] + q[2] * k(cos), q[1] + q[2] * k(sin)]
             }
         }

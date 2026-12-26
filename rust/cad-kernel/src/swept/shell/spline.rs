@@ -1,5 +1,7 @@
 //! Clamped B-spline bases, banded least squares and knot densities.
 
+use crate::util::fmath::Det;
+
 /// Clamped knot vector over interior breaks with multiplicities.
 #[derive(Clone, Debug)]
 pub struct Basis {
@@ -224,7 +226,7 @@ pub fn residuals(f: &Fibres, basis: &Basis, breaks: &[f64]) -> (Vec<f64>, Vec<us
             let mut e = 0.;
             for c in 0..3 {
                 let y: f64 = row.iter().enumerate().map(|(j, &b)| b * rhs[3 * (first + j) + c]).sum();
-                e += (y + origin[c] - v[c]).powi(2);
+                e += (y + origin[c] - v[c]).dpowi(2);
             }
             err[home[i]] = err[home[i]].max(e.sqrt());
         }
@@ -264,7 +266,7 @@ pub fn place(f: &Fibres, degree: usize, creases: &[f64], domain: [f64; 2], tol: 
         }
         // Errors on neighbouring spans interact, so smooth the density.
         let raw: Vec<f64> = (0..spans)
-            .map(|s| (err[s] / tol).max(1e-4).powf(1. / (degree + 1) as f64) / (breaks[s + 1] - breaks[s]))
+            .map(|s| (err[s] / tol).max(1e-4).dpowf(1. / (degree + 1) as f64) / (breaks[s + 1] - breaks[s]))
             .collect();
         let rho: Vec<f64> = (0..spans)
             .map(|s| {

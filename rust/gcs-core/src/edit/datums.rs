@@ -1,5 +1,6 @@
 //! A datum dropped by a button, constrained to what is selected, and a plane on a face.
 
+use crate::fmath::Det;
 use super::*;
 
 /// `a word b`, written as the source says it: the elaborator reads which relation the word means
@@ -368,7 +369,7 @@ pub(super) fn round_sig(x: f64, digits: i32) -> f64 {
     if x == 0.0 || !x.is_finite() {
         return x;
     }
-    let k = 10f64.powi(digits - 1 - x.abs().log10().floor() as i32);
+    let k = 10f64.dpowi(digits - 1 - x.abs().dlog10().floor() as i32);
     (x * k).round() / k
 }
 
@@ -383,13 +384,13 @@ pub fn placed(x: f64, px: f64) -> f64 {
     if !x.is_finite() || !px.is_finite() || px <= 0.0 {
         return x;
     }
-    let k = px.log10().floor() as i32;
+    let k = px.dlog10().floor() as i32;
     // `+ 0.0`: a place just left of zero rounds to a negative zero, which nobody wrote
     if k >= 0 {
-        let q = 10f64.powi(k);
+        let q = 10f64.dpowi(k);
         (x / q).round() * q + 0.0
     } else {
-        let s = 10f64.powi(-k);
+        let s = 10f64.dpowi(-k);
         (x * s).round() / s + 0.0
     }
 }

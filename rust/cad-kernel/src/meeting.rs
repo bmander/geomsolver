@@ -1681,7 +1681,7 @@ pub(crate) fn crossings_near(a: &Curve,sampled_a: &Chorded,b: &Curve,sampled_b: 
         for _ in 0..30 {
             if last <= part::SETTLED*(1.+norm(pa)) { break }
             let ((qa,da),(qb,db)) = (ja,jb);
-            if !(norm(cross(da,db)).powi(2) > part::PARALLEL_SQUARED*dot(da,da)*dot(db,db)) { break }
+            if !(norm(cross(da,db)).dpowi(2) > part::PARALLEL_SQUARED*dot(da,da)*dot(db,db)) { break }
             let [ds,dt] = super::geom::solved(da,scale(db,-1.),sub(qb,qa));
             let (s2,t2) = (wrap(a,s+ds,ta),wrap(b,t+dt,tb));
             if !(s2.is_finite() && t2.is_finite()) { break }

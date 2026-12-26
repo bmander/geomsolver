@@ -14,6 +14,7 @@
 //! as `SHOWN` of the bodies' extent, rounded down to a 1–2–5 step, and never below true scale.
 //! A host draws `rest + s·moved` for any `s` it likes; nothing here depends on it.
 
+use crate::fmath::Det;
 use crate::model::{Output, Sketch};
 use crate::solid::Box3;
 use crate::space::norm;
@@ -136,7 +137,7 @@ pub fn factor(extent: f64, largest: f64) -> f64 {
     if s <= 1.0 {
         return 1.0;
     }
-    let decade = 10f64.powf(s.log10().floor());
+    let decade = 10f64.dpowf(s.dlog10().floor());
     let step = [5.0, 2.0, 1.0].into_iter().find(|&k| k * decade <= s * (1.0 + 1e-12))
         .unwrap_or(1.0);
     (step * decade).max(1.0)
@@ -156,7 +157,7 @@ pub(crate) fn tube(body: &mut Body, centre: &[(V, V)], e2: V, e3: V, radius: f64
     let first = body.rest.len() as u32;
     let around = |k: usize| {
         let a = std::f64::consts::TAU * k as f64 / SIDES as f64;
-        let (c, s) = (a.cos(), a.sin());
+        let (c, s) = (a.dcos(), a.dsin());
         [0, 1, 2].map(|i| radius * (c * e2[i] + s * e3[i]))
     };
     for &(p, u) in centre {

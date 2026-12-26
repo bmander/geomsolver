@@ -1,4 +1,5 @@
 //! Resolve small features bounded by existing analytic trim paths.
+use crate::util::fmath::Det;
 use super::*;
 
 impl Envelope<'_> {
@@ -286,7 +287,7 @@ impl Envelope<'_> {
         // square root of distance to an ordinary pinch.
         let time = |s: Seam| s.sides[0].args[2] - s.sides[1].args[2];
         for k in 1..steps {
-            let t = 1. - (1. - k as f64 / steps as f64).powi(2);
+            let t = 1. - (1. - k as f64 / steps as f64).dpowi(2);
             let p = add(point, scale(delta, t));
             let mut q = self.intersect(s.sides, p).ok()??;
             q.tangent = scale(q.tangent, sign);

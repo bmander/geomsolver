@@ -12,6 +12,7 @@ mod drag;
 mod orientations;
 mod turn;
 
+use crate::fmath::Det;
 pub use bounds::cross_bounds;
 pub use bounds::{bound_reading, bound_tol, bounds_hold, BoundReading};
 pub use drag::{Drag, PullPolish, RadiusDrag, Triangle};
@@ -131,7 +132,7 @@ fn at_cusps(sk: &Sketch) -> Vec<u32> {
             v[ends..].copy_from_slice(&[0.0, 0.0, d[0], d[1]]);
             c.residual(sk, &v)[1]
         };
-        let speed = across([1.0, 0.0]).hypot(across([0.0, 1.0]));
+        let speed = across([1.0, 0.0]).dhypot(across([0.0, 1.0]));
         speed * (to - from).abs() <= floor
     };
     sk.constraints.iter().filter(|c| c.acts() && c.along.is_none() && slow(c)).map(|c| c.id)

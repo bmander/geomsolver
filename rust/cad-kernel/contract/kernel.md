@@ -162,6 +162,21 @@ Booleans, on two threads or one after the other in either order, are the same bi
 Only `util`, the numerical ground, holds a `static` or a thread-local: the context, the meter, the
 warm starts and the parallel map's marks of its own workers.
 
+## Every elementary function is the crate's own, never the platform's
+
+**Gate:** `fmath::the_trigonometric_functions_are_within_two_ulps`,
+`fmath::the_hyperbolic_functions_are_within_three_ulps`; and, that no other is called, no test:
+test.yml's solver job, which runs make platform-math.
+
+`f64::sin` and its kin are the platform's: the C library picks their code by the processor (glibc's
+for one with FMA and one without differ in the last digit of some hundreds of arguments in a
+million), and a wasm build has another's. So a sine, a power, a `hypot` is `util::fmath`'s (`x.dsin()`,
+by the trait `Det`), the same bits everywhere, `powi` too, whose precision Rust leaves open.
+`sqrt`, `mul_add`, `floor` and the four operations are exact by IEEE and stay the language's. The
+gate is clippy's `disallowed-methods` (`rust/clippy.toml`), which reads types: an interval's or a
+jet's own `sin_cos` is not one of them. An enclosure that takes one of these widens it by a part in
+1e12, far past the two units in the last place they are good to.
+
 ## Work asked of the cores from a worker of theirs is done on that worker
 
 **Gate:** none yet.

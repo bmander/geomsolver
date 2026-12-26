@@ -23,6 +23,7 @@
 //! made), and every turn's entry within `|ω| w / 2` of samples a step `w` apart, `|ω|` bounded
 //! over each span by the hulls — a bound on the fitted motion, which is the motion every reader
 //! reads.  It fails closed past what the march reached.
+use crate::fmath::Det;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -187,7 +188,7 @@ fn reach<const N: usize>(a: [f64; N], m: [f64; N], b: [f64; N]) -> f64 {
 
 /// The farthest any point of the box `[blo, bhi]` stands from any of `[clo, chi]`.
 fn farthest(blo: V, bhi: V, clo: V, chi: V) -> f64 {
-    (0..3).map(|k| (bhi[k] - clo[k]).abs().max((chi[k] - blo[k]).abs()).powi(2)).sum::<f64>()
+    (0..3).map(|k| (bhi[k] - clo[k]).abs().max((chi[k] - blo[k]).abs()).dpowi(2)).sum::<f64>()
         .sqrt()
 }
 
@@ -284,7 +285,7 @@ impl Track {
                 let n = dot4(p, p).sqrt();
                 let q = p.map(|v| v / n);
                 let s = if dot4(q, stood.q) < 0.0 { -1.0 } else { 1.0 };
-                let turned = (0..4).map(|k| (q[k] - s * stood.q[k]).powi(2)).sum::<f64>().sqrt();
+                let turned = (0..4).map(|k| (q[k] - s * stood.q[k]).dpowi(2)).sum::<f64>().sqrt();
                 let off = norm(sub(c, stood.c)) + 2.0 * turned * reach;
                 if off > TOL * reach {
                     added.push(stood);
@@ -526,7 +527,7 @@ impl Ride {
         let (w, z) = along(quaternion(&transpose(&self.turn)))?;
         let local = |p: V| { let d = sub(p, basis.o); [dot(d, basis.u), dot(d, basis.v)] };
         let o = local(self.origin);
-        let mut out = vec![2.0 * z.atan2(w), o[0], o[1], tr.nodes.len() as f64];
+        let mut out = vec![2.0 * z.datan2(w), o[0], o[1], tr.nodes.len() as f64];
         for x in &tr.nodes {
             let (w, z) = along(x.q)?;
             if (dot(sub(x.c, basis.o), n) - level).abs() > 1e-9 * reach {

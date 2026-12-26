@@ -28,6 +28,7 @@
 //!
 //! The branch is marched so outward from its corner, read on the motion and the tool and not on the
 //! sheets fitted to them.
+use crate::util::fmath::Det;
 use super::{Moving,Tool,V,rate,rate2};
 use crate::geom::{Curve,Rigid};
 use crate::family::Sheet;
@@ -203,7 +204,7 @@ impl Pair<'_> {
         if holds { return Ok(None) }
         let (_,j,f3,scales) = read(t,s)?;
         let [f1t,f1s] = j[0];
-        let across = f1t.hypot(f1s);
+        let across = f1t.dhypot(f1s);
         // the way along the path, `F′` held at nought, on which `F″` falls
         let (mut dt,mut ds) = (-f1s/across,f1t/across);
         let mut df2 = j[1][0]*dt+j[1][1]*ds;
@@ -245,7 +246,7 @@ impl Pair<'_> {
             if !(det > 0.) { return None }
             let (l0,l1) = ((at.g[0]*c-at.g[1]*b)/det,(at.g[1]*a-at.g[0]*b)/det);
             let step: Y = std::array::from_fn(|k| (j[0][k]*l0+j[1][k]*l1)/counted[k]);
-            let size = (0..3).map(|k| (step[k]*counted[k]).powi(2)).sum::<f64>().sqrt();
+            let size = (0..3).map(|k| (step[k]*counted[k]).dpowi(2)).sum::<f64>().sqrt();
             if !size.is_finite() { return None }
             // (settled to a millionth of the tolerance, or where a step no longer halves the last:
             // beside the corner the branch is read to the rounding of `d` over `δ²`, along itself)

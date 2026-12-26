@@ -258,8 +258,8 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                     let q = sub(p, a);
                     let z = dot(q, d);
                     let (x, y) = (dot(q, e0), dot(q, e1));
-                    let rho = x.hypot(y);
-                    let phi = if whole { 0.0 } else { y.atan2(x) };
+                    let rho = x.dhypot(y);
+                    let phi = if whole { 0.0 } else { y.datan2(x) };
                     let mut best = f64::INFINITY;
                     for (side, offset) in [(1.0, 0.0), (-1.0, std::f64::consts::PI)] {
                         let m = crate::space::add(a, crate::space::add(scale(d, z), scale(e0, side * rho)));
@@ -269,8 +269,8 @@ fn field_of(sk: &Sketch, name: &str, terms: &[RegionTerm], bounded: bool,
                             // the roll this side of the line is turned to, within the interval
                             let tau = std::f64::consts::TAU;
                             let th = (phi - offset - t0).rem_euclid(tau) + t0;
-                            if th <= t1 { -rho * (th - t0).min(t1 - th).min(FRAC_PI_2).sin() }
-                            else { rho * (th - t1).min(t0 + tau - th).min(FRAC_PI_2).sin() }
+                            if th <= t1 { -rho * (th - t0).min(t1 - th).min(FRAC_PI_2).dsin() }
+                            else { rho * (th - t1).min(t0 + tau - th).min(FRAC_PI_2).dsin() }
                         };
                         best = best.min(inside.max(wedge));
                     }

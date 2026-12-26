@@ -1,6 +1,7 @@
 //! What a constraint reads: its constants and its columns, a lift's and an axis's
 //! included.
 
+use crate::fmath::Det;
 use super::*;
 
 /// A line's two ends lifted, three columns each.
@@ -153,7 +154,7 @@ impl Constraint {
             let now = || {
                 let c = &sk.curves[self.args[0].ent().i()];
                 let (f, g) = (sk.point_xy(c.args[0].i()), sk.point_xy(c.args[1].i()));
-                (g.0 - f.0).hypot(g.1 - f.1)
+                (g.0 - f.0).dhypot(g.1 - f.1)
             };
             return vec![len.unwrap_or_else(now)];
         }

@@ -1068,12 +1068,12 @@ fn traced_piece(tr: &Traced,[a,b]: [f64;2],ends: Option<(V,V)>,depth: usize) -> 
         let eps = da+db+da*db+4.*f64::EPSILON;
         // (the two surfaces clear of tangent all over the set: the rate is read in closed form)
         if !(sin0-eps >= crate::traced::CLEAR) { return None }
-        let phi = (eps/sin0).asin()*(1.+1e-12);
+        let phi = (eps/sin0).dasin()*(1.+1e-12);
         let t0 = scale(w0,if along.is_some_and(|u| dot(w0,u) < 0.) { -1./sin0 } else { 1./sin0 });
-        let c = along.map_or(1.,|u| (dot(u,t0).clamp(-1.,1.).acos()*(1.+1e-12)+phi).cos());
+        let c = along.map_or(1.,|u| (dot(u,t0).clamp(-1.,1.).dacos()*(1.+1e-12)+phi).dcos());
         if !(c > 0.) { return None }
         let len = len(c)?;
-        let t = ball(t0,2.*(0.5*phi).sin()+4.*f64::EPSILON);
+        let t = ball(t0,2.*(0.5*phi).dsin()+4.*f64::EPSILON);
         let margin = round+margin+2.*off/(sin0-eps);
         let reach = Iv::new(0.,len);
         let mut at = meet3(ball(p0,len),ball(p1,len));
@@ -1705,7 +1705,7 @@ pub(crate) fn run_enclosed(run: &crate::family::Run,n: &[Iv],dn: &[Iv],u: Iv) ->
             // stand off the root's by 1.2e-8 of themselves at the most; a hundredth, as first
             // written, left no piece of a rail along the fan it lies on short enough to be proved
             // there, and its search read its budget of boxes)
-            let markov = ((n.len()-CONTACT_SEEDS) as f64).powi(2)*slack;
+            let markov = ((n.len()-CONTACT_SEEDS) as f64).dpowi(2)*slack;
             let (dp,ps) = (widened(dp,1e-6*dp.mag()+markov),widened(ps,1e-6*ps.mag()+markov));
             let (t0,t1,dt0,dt1) = (n[CONTACT_ENDS],n[CONTACT_ENDS+1],dn[CONTACT_ENDS],dn[CONTACT_ENDS+1]);
             let dt = t1-t0;

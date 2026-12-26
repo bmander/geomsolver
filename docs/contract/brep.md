@@ -92,7 +92,7 @@ the field (`sweep::sector`; else `sector::whole`), sector patterned.
 (`gcs_solid_exact`, and `gcs_solid_exact_note` for the sliver its solid holds,
 `brep::export::slivers`, which the page says beside the file as `solventc` does, #836), so native
 and wasm files are byte-identical: the core's trigonometry, `exp`, `ln`, `pow`, `hypot` are its own
-(`fmath`, `x.dsin()` via `Det`; no platform libm). With OCCT and `--verify-step full` the CLI reads
+(`fmath`, `x.dsin()` via `Det`; no platform libm, held by `make platform-math` in CI). With OCCT and `--verify-step full` the CLI reads
 our STEP back (`cad::read_back`). A face met twice is told apart by `cutter::OCCURRENCE`; a trace
 ends off a sheet's patch (`Surface::off_patch`, a revolution's or an extrusion's of a curve too); a
 revolution about the axis is kept by `pattern`'s turns; interpolations past `nurbs::BANDED` points

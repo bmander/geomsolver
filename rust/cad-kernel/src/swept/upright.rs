@@ -40,7 +40,7 @@
 //! birth meeting another curve, a part of a sheet whose neighbours across a curve are both kept.
 #[allow(unused_imports)]
 use crate::util::fmath::Det;
-use crate::util::fmath::{HALF_READ,THIRD_READ};
+use crate::util::fmath::{HALF_READ,HALF_READ_CBRT,THIRD_READ};
 use crate::geom::{Curve,Frame,Surface};
 use crate::nurbs::{BSpline,Net};
 use crate::topo::{Brep,Coedge,EdgeCurve,Face,Pcurve,VertexId};
@@ -444,7 +444,7 @@ impl Stand<'_> {
             let m = [0.5*(lo[0]+hi[0]),0.5*(lo[1]+hi[1]),0.5*(lo[2]+hi[2])];
             let m = self.settle(k,pair,m,w,dot(w,m))?;
             if self.covered(k,pair,m).2 < 0. { hi = m } else { lo = m }
-            if dot(sub(hi,lo),sub(hi,lo)) <= (f64::EPSILON*4.).powi(2) { break }
+            if dot(sub(hi,lo),sub(hi,lo)) <= (f64::EPSILON*4.).dpowi(2) { break }
         }
         // (the third foot read where the cover is plain, at the covered end of the step: at the
         // bracket's end the three feet tie to the rounding)
@@ -710,7 +710,7 @@ impl Stand<'_> {
         // (the divided form's part along the normal is `O(h²)`, read with the rounding's `ε|P|/h`:
         // halved only while it reads to half its digits, `h³` past half the rounding of the roll's)
         let span = self.roll[1]-self.roll[0];
-        let least = HALF_READ.cbrt()*span;
+        let least = HALF_READ_CBRT*span;
         while seen.len() < 3 || 0.5*h >= least {
             h *= 0.5;
             for _ in 0..NEWTON {

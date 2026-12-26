@@ -3,6 +3,7 @@
 //! axis. Start with a central rectangle and rounds up to angle alpha.
 //! Where both ends permit it, continue over the remaining round and
 //! onto the adjacent flat and the cylinder between two exposed flats.
+use crate::util::fmath::Det;
 use super::*;
 use crate::nurbs::interpolate;
 use crate::topo::{Coedge, EdgeCurve, EdgeId, Editor, VertexId};
@@ -43,8 +44,8 @@ impl Profile {
             return None;
         };
         let (s, b) = (source.screw()?, observer.screw()?);
-        let acc = (s.ratio.abs() + b.ratio.abs()).powi(2) * (norm(sub(frame.o, s.origin)) + norm(half))
-            + b.ratio.powi(2) * norm(sub(s.origin, b.origin));
+        let acc = (s.ratio.abs() + b.ratio.abs()).dpowi(2) * (norm(sub(frame.o, s.origin)) + norm(half))
+            + b.ratio.dpowi(2) * norm(sub(s.origin, b.origin));
         let steps = 128;
         let dt = (hi - lo) / steps as f64;
         let poses = (0..=steps).map(|i| a.path.at(lo + dt * i as f64).ok()).collect::<Option<Vec<_>>>()?;
@@ -136,7 +137,7 @@ impl Rim {
     }
     fn at(self, t: f64) -> (V, f64) {
         let m = 2. * self.weight * t * (1. - t);
-        let (l, k) = ((1. - t).powi(2), t * t);
+        let (l, k) = ((1. - t).dpowi(2), t * t);
         let w = l + m + k;
         (scale(add(add(scale(self.a, l), scale(self.b, k)), scale(self.mid, m)), 1. / w), w)
     }

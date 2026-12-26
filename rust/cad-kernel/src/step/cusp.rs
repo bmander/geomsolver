@@ -1,6 +1,7 @@
 //! Some STEP readers require both uses of a seam to lie on periodic
 //! boundaries. At a cusp the two distinct pcurves meet in the interior
 //! of a nonperiodic chart. Separate the uses on the export copy only.
+use crate::util::fmath::Det;
 use crate::geom::{Curve, Surface};
 use crate::space::{norm, sub};
 use crate::topo::{Brep, EdgeCurve};
@@ -40,7 +41,7 @@ fn diagonal(b: &Brep, f: &crate::topo::Face, cycle: &[Coedge]) -> Option<(usize,
     };
     let visible =
         |a: Span, z: Span| (1..64).all(|i| inside([0, 1].map(|k| a[k] + (z[k] - a[k]) * (i as f64 / 64.))));
-    let length = |z: Span| (z[0] - a[0]).powi(2) + (z[1] - a[1]).powi(2);
+    let length = |z: Span| (z[0] - a[0]).dpowi(2) + (z[1] - a[1]).dpowi(2);
     let mut best = None;
     let mut longest = 0.;
     for j in 2..cycle.len() - 1 {

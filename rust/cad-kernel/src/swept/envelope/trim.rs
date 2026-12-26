@@ -1,6 +1,7 @@
 //! Global visibility of the original contact graph. Keep the zero at
 //! its own pose symbolic. Searching for a positive clearance there
 //! would never terminate, even on a perfectly exposed sheet.
+use crate::util::fmath::Det;
 use super::{middle,valid,ContactSheet,EnvelopePoint,Law,Span};
 use crate::{Frame,KernelError,Rigid,V};
 use crate::topo::Brep;
@@ -236,7 +237,7 @@ impl Search<'_> {
             let ddt = (x*ay-y*ax)/r2-(dr*dt).times(2.)/r;
             second = second+ddr.times(ar)+ddt.times(ct);
         }
-        second.lo() > self.eps && 0.5*second.hi()*extent.powi(2) < self.limit
+        second.lo() > self.eps && 0.5*second.hi()*extent.dpowi(2) < self.limit
     }
 
     // Breadth first so a nearly grazing contact on one side cannot

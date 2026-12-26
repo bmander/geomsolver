@@ -58,6 +58,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - The meter counts a curve's crossings of a surface as measured where the
   surface's enclosure was measured (the wall a tool leaves where it touches
   its own motion): they were counted proved, by the curve's alone.
+- Every sine, power, `hypot` and other elementary function is the crate's own,
+  as the README says: some two hundred calls were still the platform's, whose
+  last digit is the processor's. Last digits of what is built may move.
 - Two sheets a screw sweeps that share a path at their ends are given it on the
   ends: at one roll in six or so it was laid up to 6e-11 beside them.
 - A Boolean whose faces' meetings are traced gives the same bits on one core,

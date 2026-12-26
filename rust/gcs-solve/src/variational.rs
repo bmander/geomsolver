@@ -743,7 +743,7 @@ impl Sketch {
         };
         let mut lo: Option<(f64, f64)> = None;
         for n in 0..24 {
-            let len = chord * (1.0 + 1e-3 * 2f64.powi(n));
+            let len = chord * (1.0 + 1e-3 * 2f64.dpowi(n));
             let Some(h) = h_at(len) else { continue };
             match lo {
                 Some((a, ha)) if h.signum() != ha.signum() => {

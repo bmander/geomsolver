@@ -5,6 +5,7 @@
 //! in the document's units — a length in its unit, an angle in degrees, as every number a claim
 //! compares is.
 
+use crate::fmath::Det;
 use super::{Code, Diag, SourceMap};
 use crate::expr::{self, Aff, Measure};
 use crate::flatten::{MeasuredClaim, Valued};
@@ -160,7 +161,7 @@ pub fn length(sk: &Sketch, e: EntRef) -> Option<f64> {
         EntKind::Arc => Some(sk.arc_length(e.i())),
         EntKind::Circle => Some(std::f64::consts::TAU * sk.radius_value(e)),
         EntKind::Curve => Some(sk.curve_polyline(e.i()).windows(2)
-            .map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).sum()),
+            .map(|w| (w[1].0 - w[0].0).dhypot(w[1].1 - w[0].1)).sum()),
         _ => None,
     }
 }
@@ -220,7 +221,7 @@ pub fn measure_of(sk: &Sketch, map: &SourceMap, prefixes: &[String], m: Measure,
             let (u, v) = (space::sub(q, p), space::sub(s, r));
             let n = space::norm(u) * space::norm(v);
             if n == 0.0 { return Err("a line of no length has no direction".into()) }
-            (space::dot(u, v) / n).clamp(-1.0, 1.0).acos().to_degrees()
+            (space::dot(u, v) / n).clamp(-1.0, 1.0).dacos().to_degrees()
         }
         _ => unreachable!("the arity is checked above"),
     };

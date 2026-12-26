@@ -264,7 +264,7 @@ impl Bend {
         for turn in self.turn.map_or(vec![1.0, -1.0], |t| vec![t]) {
             for &b in &ways {
                 let (cross, on) = (a.0 * b.1 - a.1 * b.0, a.0 * b.0 + a.1 * b.1);
-                let by = (turn * cross).atan2(on).rem_euclid(std::f64::consts::TAU);
+                let by = (turn * cross).datan2(on).rem_euclid(std::f64::consts::TAU);
                 // straight on, or, of a round, a half turn or more: no corner to round
                 let half = std::f64::consts::PI;
                 let most = if self.turn.is_none() { half } else { 2.0 * half };

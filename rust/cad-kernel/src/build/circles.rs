@@ -23,6 +23,7 @@
 //! rulings at its ends; each arc's image in a face is its inverse there. At the end of a fold
 //! the ruling runs on from the arc in a straight line, so the face's corner there is a point
 //! where `S_σ` vanishes.
+use crate::util::fmath::Det;
 use crate::KernelError;
 use crate::geom::{tolerance,Curve,Frame,Surface,V};
 use crate::nurbs::{interpolate_on,BSpline,Net};
@@ -44,7 +45,7 @@ impl Ring {
     /// The point a plane of outward normal `m` touches the circle at: the support value's gradient.
     fn foot(&self,m: V) -> V { add(self.f.o,scale(unit(self.flat(m)),self.r)) }
     /// The angle of that point about the circle, in `(−π, π]`.
-    fn angle(&self,m: V) -> f64 { dot(m,self.f.y).atan2(dot(m,self.f.x)) }
+    fn angle(&self,m: V) -> f64 { dot(m,self.f.y).datan2(dot(m,self.f.x)) }
     /// The gradient of `angle` in `m`.
     fn d_angle(&self,m: V) -> V {
         let (x,y) = (dot(m,self.f.x),dot(m,self.f.y));
@@ -190,7 +191,7 @@ impl Stretch {
             let d1 = -(f1*j[1][1]-f2*j[0][1])/det;
             let d2 = -(j[0][0]*f2-j[1][0]*f1)/det;
             m = unit(add(m,add(scale(e1,d1),scale(e2,d2))));
-            if d1.hypot(d2) <= 1e-16 { break }
+            if d1.dhypot(d2) <= 1e-16 { break }
         }
         (m,angles(m))
     }

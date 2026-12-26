@@ -489,7 +489,7 @@ fn hermite_fit<const N: usize>(at: &dyn Fn(f64) -> [f64;N],rate: &dyn Fn(f64) ->
     let mut stops: Vec<f64> = breaks.iter().copied().filter(|&k| k > t0 && k < t1).collect();
     stops.sort_by(f64::total_cmp);
     stops.push(t1);
-    let least = (t1-t0)*0.5f64.powi(30);
+    let least = (t1-t0)*0.5f64.dpowi(30);
     let mut pieces: Vec<(f64,[[f64;N];4],[[f64;N];2])> = Vec::new();
     let mut most = 0f64;
     let (mut a,mut length,mut stop) = (t0,t1-t0,0);
@@ -500,7 +500,7 @@ fn hermite_fit<const N: usize>(at: &dyn Fn(f64) -> [f64;N],rate: &dyn Fn(f64) ->
         let (c,d) = hermite(a,b)?;
         let miss = (1..MEASURED).map(|k| { let s = k as f64/MEASURED as f64; off(bezier(&c,s),a+(b-a)*s) }).fold(0.,f64::max);
         // the length the bar allows, by the fourth power, a tenth short of it
-        let allowed = |most: f64| if miss > 0. { (0.9*(bar/miss).powf(0.25)).min(most) } else { most };
+        let allowed = |most: f64| if miss > 0. { (0.9*(bar/miss).dpowf(0.25)).min(most) } else { most };
         if miss <= bar {
             pieces.push((b,c,d));
             most = most.max(miss);
@@ -950,7 +950,7 @@ pub(crate) fn statement(tol: f64,held: f64) -> f64 {
     if !(held > asked) { return asked }
     // (a power of ten below one as a quotient, so 5e-6 is written as itself)
     let k = held.dlog10().floor() as i32;
-    let at = |m: f64| if k < 0 { m/10f64.powi(-k) } else { m*10f64.powi(k) };
+    let at = |m: f64| if k < 0 { m/10f64.dpowi(-k) } else { m*10f64.dpowi(k) };
     [1.,2.,5.,10.,20.].into_iter().map(at).find(|&x| x >= held).unwrap_or(at(20.))
 }
 

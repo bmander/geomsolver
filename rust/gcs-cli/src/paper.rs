@@ -8,6 +8,8 @@
 //! is a single-stroke hand of the module's own (`glyph`), as a plotter's is: the SVG names the
 //! reader's own font, and a terminal has none to ask for.
 
+use gcs_core::fmath::Det;
+
 /// A sheet's pixels: its width, its height, and three bytes a pixel, row by row from the top.
 pub struct Pixels {
     pub width: usize,
@@ -146,17 +148,17 @@ fn placed(s: &str) -> Result<impl Fn(P) -> P, String> {
             _ => return Err(format!("a sheet's `{part})` cannot be drawn as pixels")),
         }
     }
-    let (s, c) = turn.sin_cos();
+    let (s, c) = turn.dsin_cos();
     Ok(move |p: P| (o.0 + p.0 * c - p.1 * s, o.1 + p.0 * s + p.1 * c))
 }
 
 /// An arc about `c` from angle `a` through `sweep`, in chords a hundredth of a page pixel off it.
 fn arc(c: P, r: f64, a: f64, sweep: f64) -> Vec<P> {
-    let step = 2.0 * (1.0 - 0.01 / r.max(0.02)).acos();
+    let step = 2.0 * (1.0 - 0.01 / r.max(0.02)).dacos();
     let n = (sweep.abs() / step).ceil().clamp(1.0, 4096.0) as usize;
     (0..=n).map(|k| {
         let t = a + sweep * k as f64 / n as f64;
-        (c.0 + r * t.cos(), c.1 + r * t.sin())
+        (c.0 + r * t.dcos(), c.1 + r * t.dsin())
     }).collect()
 }
 
@@ -185,14 +187,14 @@ fn path(d: &str) -> Result<Vec<Vec<P>>, String> {
 /// its angle rising (clockwise on the page) or falling.
 fn circular(a: P, b: P, r: f64, large: bool, rising: bool) -> Vec<P> {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
-    let half = 0.5 * dx.hypot(dy);
+    let half = 0.5 * dx.dhypot(dy);
     if half == 0.0 || r <= 0.0 { return vec![b] }
     // ends farther apart than a diameter are on the circle they are a diameter of
     let r = r.max(half);
     let off = (r * r - half * half).max(0.0).sqrt() * if large == rising { -1.0 } else { 1.0 };
     let c = (0.5 * (a.0 + b.0) - off * dy / (2.0 * half), 0.5 * (a.1 + b.1) + off * dx / (2.0 * half));
-    let from = (a.1 - c.1).atan2(a.0 - c.0);
-    let turn = ((b.1 - c.1).atan2(b.0 - c.0) - from).rem_euclid(std::f64::consts::TAU);
+    let from = (a.1 - c.1).datan2(a.0 - c.0);
+    let turn = ((b.1 - c.1).datan2(b.0 - c.0) - from).rem_euclid(std::f64::consts::TAU);
     let mut out = arc(c, r, from, if rising { turn } else { turn - std::f64::consts::TAU });
     out[0] = a;
     out.push(b);
@@ -208,7 +210,7 @@ fn dashed(run: &[P], dash: &[f64]) -> Vec<Vec<P>> {
     let mut piece: Vec<P> = run.first().copied().into_iter().collect();
     for w in run.windows(2) {
         let (a, b) = (w[0], w[1]);
-        let len = (b.0 - a.0).hypot(b.1 - a.1);
+        let len = (b.0 - a.0).dhypot(b.1 - a.1);
         let mut at = 0.0;
         while len - at > left {
             at += left;
@@ -285,7 +287,7 @@ impl Canvas {
                 for x in xs {
                     let p = (x as f64 + 0.5 - a.0, py - a.1);
                     let t = if dd > 0.0 { ((p.0 * d.0 + p.1 * d.1) / dd).clamp(0.0, 1.0) } else { 0.0 };
-                    let off = (p.0 - t * d.0).hypot(p.1 - t * d.1);
+                    let off = (p.0 - t * d.0).dhypot(p.1 - t * d.1);
                     // a line finer than a pixel covers what it is of one
                     self.wet(x, y, (r + 0.5 - off).clamp(0.0, (2.0 * r).min(1.0)));
                 }

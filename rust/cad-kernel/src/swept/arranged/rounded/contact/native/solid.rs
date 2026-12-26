@@ -2,6 +2,7 @@
 //! Clip every posed source edge once and sew the moving rails by the
 //! pair of incident face identities. The same charts work at arbitrary
 //! dihedral angles and for corners of any valence.
+use crate::util::fmath::Det;
 use super::super::super::polytope::{Polytope, Support};
 use super::super::events::coefficients;
 use super::*;
@@ -107,7 +108,7 @@ impl<'a> Sweep<'a> {
         let c = solid.center;
         let extent = solid.flags.iter().map(|s| norm(sub(s.c, c))).fold(0., f64::max) + solid.radius;
         let center_speed = norm(twist.velocity(c)) - change;
-        let center_acc = spin.powi(2) * norm(sub(c, a.origin)) + b.ratio.powi(2) * offset;
+        let center_acc = spin.dpowi(2) * norm(sub(c, a.origin)) + b.ratio.dpowi(2) * offset;
         let mut tau = span;
         for _ in 0..4 {
             let lower = center_speed - center_acc * tau / 2.;
@@ -144,8 +145,8 @@ impl<'a> Sweep<'a> {
             // cubic Taylor remainder. Only the last depends on tau.
             let (sa, sb) = (a.ratio.abs(), b.ratio.abs());
             let variation = sa * (2. * sa * sb + sb * sb) * (2. * reach + offset) * span / 2.;
-            let jerk = spin.powi(3) * (reach + offset) + sa.powi(3) * offset;
-            let error = variation + spin.powi(2) * solid.radius + jerk * tau / 3.;
+            let jerk = spin.dpowi(3) * (reach + offset) + sa.dpowi(3) * offset;
+            let error = variation + spin.dpowi(2) * solid.radius + jerk * tau / 3.;
             let accel: Vec<_> = solid.flags.iter().map(|s| acceleration(s.c)).collect();
             let acc = accel.iter().map(|&x| norm(x)).fold(0., f64::max) + error;
             // Normal speed is affine on each facet. Require a single strict

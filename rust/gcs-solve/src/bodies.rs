@@ -21,6 +21,7 @@
 //! unbounded at a sharp re-entrant edge (`diagnose::analysis::reentrant`), a buckling load under
 //! loads that press nothing.
 
+use crate::fmath::Det;
 use crate::beams::Read;
 use crate::cholesky::Symmetric;
 use crate::deformed::Body;
@@ -192,7 +193,7 @@ impl Mesh {
             let deep = (w[1] - w[0]) / n as f64;
             for (e, toward) in [(w[0], 1.0), (w[1], -1.0)] {
                 if named.iter().any(|q| q.stressed && (q.h - e).abs() <= tol) {
-                    ends.extend((1..=HALVINGS).map(|j| e + toward * deep * 0.5f64.powi(j)));
+                    ends.extend((1..=HALVINGS).map(|j| e + toward * deep * 0.5f64.dpowi(j)));
                 }
             }
             ends.sort_by(f64::total_cmp);

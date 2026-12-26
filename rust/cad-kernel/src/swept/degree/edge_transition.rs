@@ -2,6 +2,7 @@
 //! fold even if all four endpoint visits are regular. See
 //! lean/EdgeTransition.lean. This is a tolerance-based continuation
 //! test on isolated ends, not a completeness test for a contact set.
+use crate::util::fmath::Det;
 use super::*;
 use crate::topo::EdgeId;
 use Generator::Face;
@@ -80,7 +81,7 @@ impl Envelope<'_> {
         let mut lo = start;
         let mut far = None;
         for k in 0..48 {
-            let u = start + sign.signum() * step * 1.2_f64.powi(k);
+            let u = start + sign.signum() * step * 1.2_f64.dpowi(k);
             let s = contact(u)?;
             if norm(sub(s.point, a.point)) > reach {
                 return None;

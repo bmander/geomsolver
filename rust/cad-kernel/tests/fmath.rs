@@ -95,3 +95,31 @@ fn hypot_is_within_one_ulp_and_never_overflows() {
     assert!((hypot(1e-300,1e-300)-1e-300*2f64.sqrt()).abs() < 1e-315);
     assert_eq!(hypot(f64::INFINITY,f64::NAN),f64::INFINITY);
 }
+
+/// `sinh`, `cosh` and `asinh` (a STEP file's hyperbolas), and what they are made of: good beside
+/// nought, where the exponential's own formula is all rounding, and to the end of the range.
+#[test]
+fn the_hyperbolic_functions_are_within_three_ulps() {
+    let mut xs = samples(-20.,20.,20000);
+    xs.extend(samples(-2.5,2.5,20000));
+    xs.extend(samples(-1e-3,1e-3,5000));
+    xs.extend(samples(-708.,708.,5000));
+    xs.extend([0.,-0.,1e-9,-1e-9,1e-300,709.5,-709.5,710.4,800.,-800.,f64::INFINITY,f64::NEG_INFINITY]);
+    check("exp_m1",&exp_m1,&f64::exp_m1,&xs,2);
+    check("sinh",&sinh,&f64::sinh,&xs,3);
+    check("cosh",&cosh,&f64::cosh,&xs,3);
+    xs.extend(samples(-1e9,1e9,5000));
+    xs.extend(samples(-1e300,1e300,1000));
+    // (the platform's `asinh` in Rust is the library's own formula, coarse beside nought: held to
+    // `sinh`'s inverse there by the round trip)
+    for &x in &xs {
+        let (a,b) = (asinh(x),x.asinh());
+        assert!(a == b || (a-b).abs() <= 1e-15*b.abs(),"asinh({x:e}): {a:e} against {b:e}");
+        if x.abs() < 700. { let y = asinh(sinh(x)); assert!((y-x).abs() <= 1e-15*x.abs(),"asinh(sinh {x:e}) is {y:e}"); }
+    }
+    let mut above = samples(-0.999,3.,20000);
+    above.extend(samples(-1e-3,1e-3,5000));
+    check("ln_1p",&ln_1p,&f64::ln_1p,&above,2);
+    assert_eq!((sinh(0.),cosh(0.),asinh(0.),exp_m1(0.),ln_1p(0.)),(0.,1.,0.,0.,0.));
+    assert!(sinh(f64::NAN).is_nan() && cosh(f64::NAN).is_nan() && asinh(f64::NAN).is_nan());
+}

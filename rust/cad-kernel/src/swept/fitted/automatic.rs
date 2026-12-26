@@ -2,6 +2,7 @@
 //! evaluable field. The caller's length tolerance limits the sampled
 //! envelope residual. Topology and recognition always use the kernel's
 //! much smaller working tolerance.
+use crate::util::fmath::Det;
 use super::{Tool,interval,sampled,stations,field};
 use crate::swept::{arranged::patches,closed::{Unbuilt,BUDGET},member::band::orbit::BandSweep,strips::thread::Thread};
 use crate::{V,geom::{self,Box3,Surface},topo::Brep,trajectory::Trajectory};
@@ -72,7 +73,7 @@ pub(in crate::swept) fn select(blank: Option<&Brep>,tool: &Brep,path: &Trajector
                     return Err(Unbuilt::failed("torus too thin for sweep sections"))
                 }
                 // Even a single pose contains a ball of radius h.
-                if blank.is_none() && (2.*h/spacing).powi(3) > MAX_CELLS {
+                if blank.is_none() && (2.*h/spacing).dpowi(3) > MAX_CELLS {
                     return Err(Unbuilt::failed("torus outside the section budget"))
                 }
                 let shape = Tool::new(tool,spacing)?;

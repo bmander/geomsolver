@@ -1,3 +1,4 @@
+use crate::util::fmath::Det;
 use super::*;
 impl Envelope<'_> {
     // For a rim moving at constant in-plane velocity v, its leading
@@ -22,7 +23,7 @@ impl Envelope<'_> {
         if norm(v) <= 1e-10 * norm(w) {
             return None;
         }
-        let a = solve::unwrap_edge(e, dot(v, f.y).atan2(dot(v, f.x)));
+        let a = solve::unwrap_edge(e, dot(v, f.y).datan2(dot(v, f.x)));
         let dt = r / norm(v);
         let mut b = a + std::f64::consts::PI;
         let mut t0 = t - dt;

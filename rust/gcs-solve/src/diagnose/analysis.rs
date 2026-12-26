@@ -17,6 +17,7 @@
 //! Each reads geometry or numbers already in hand — supports, a body's boundary, the pairs a
 //! solve returned, a row's value and gradient — and no mesh.
 
+use crate::fmath::Det;
 use crate::cholesky::Symmetric;
 use crate::eigen::Pairs;
 use crate::json::fmt_g;
@@ -279,7 +280,7 @@ pub fn williams(alpha: f64) -> f64 {
     if alpha <= PI {
         return 1.0;
     }
-    let f = |l: f64| (l * alpha).sin() + l * alpha.sin();
+    let f = |l: f64| (l * alpha).dsin() + l * alpha.dsin();
     // positive just past zero, `2 sin α < 0` at one: the first change of sign is the least root
     let steps = 400;
     let mut lo = 0.0;
@@ -443,7 +444,7 @@ impl Repeated {
             || (a(1, 0) + a(0, 1)).abs() > 1e-6 {
             return None;
         }
-        let theta = s.atan2(c).abs();
+        let theta = s.datan2(c).abs();
         let k = (theta * order as f64 / (2.0 * PI)).round() as usize;
         let want = 2.0 * PI * k as f64 / order as f64;
         (k > 0 && (theta - want).abs() <= 1e-6).then_some(k)
@@ -508,7 +509,7 @@ pub fn reach(value: f64, target: f64, grad: &[f64], scale: &[f64], free: &[bool]
     if !free.iter().any(|f| *f) {
         return Reach::Held;
     }
-    let rate: f64 = (0..grad.len()).filter(|&i| free[i]).map(|i| (grad[i] * scale[i]).powi(2))
+    let rate: f64 = (0..grad.len()).filter(|&i| free[i]).map(|i| (grad[i] * scale[i]).dpowi(2))
         .sum::<f64>().sqrt();
     if rate <= STATIONARY * (value - target).abs().min(value.abs()) {
         Reach::Extreme { value, least: value > target }

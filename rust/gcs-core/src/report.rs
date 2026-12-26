@@ -938,7 +938,7 @@ pub fn certified_text(margin: f64) -> String {
     let mut s = shown(margin);
     // the nearest two figures may be under it: the next two are not
     if s.parse::<f64>().is_ok_and(|v| v < margin) {
-        let unit = 0.1 * 10f64.powi(margin.log10().floor() as i32);
+        let unit = 0.1 * 10f64.dpowi(margin.dlog10().floor() as i32);
         s = shown(s.parse::<f64>().unwrap_or(margin) + unit);
     }
     format!("certified to {s}")
@@ -1118,7 +1118,7 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
             [f, g] => (place(f), place(g)),
             _ => continue,
         };
-        let (s, c) = (g[1] - f[1]).atan2(g[0] - f[0]).sin_cos();
+        let (s, c) = (g[1] - f[1]).datan2(g[0] - f[0]).dsin_cos();
         let pts: Vec<[f64; 2]> = dev.outline(64).into_iter()
             .map(|p| [f[0] + c * p[0] - s * p[1], f[1] + s * p[0] + c * p[1]]).collect();
         let [la, lb, area] = dev.measures();
@@ -1159,7 +1159,7 @@ pub fn positions_where(sk: &Sketch, map: &crate::program::SourceMap, asked: &dyn
         if sk.given_untouched(e.i()).is_some() && !names.iter().any(boxed) {
             let Ok(x) = sk.exact_solid(e.i()) else { continue };
             let b = &x.brep;
-            let volume = if b.faces().is_empty() { 0.0 } else { crate::brep::props::volume(b) / x.mm.powi(3) };
+            let volume = if b.faces().is_empty() { 0.0 } else { crate::brep::props::volume(b) / x.mm.dpowi(3) };
             let face = |f: usize| crate::brep::props::area(b, &b.faces()[f]);
             let area = crate::par::indices(b.faces().len(), face).into_iter().sum::<f64>()
                 / (x.mm * x.mm);

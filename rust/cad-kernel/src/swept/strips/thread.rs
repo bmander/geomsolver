@@ -2,6 +2,7 @@
 //! helicoids, clipped by two axial planes. At a point carried back by
 //! the observer, the source rotation changes only the phase. No search
 //! for the nearest face or lift of a periodic surface is needed.
+use crate::util::fmath::Det;
 use crate::geom::{Frame,Surface};
 use crate::topo::Brep;
 use crate::trajectory::{Screw,Trajectory};
@@ -53,7 +54,7 @@ impl Thread {
                 Surface::Cone(p,r,_) | Surface::Cylinder(p,r) => {
                     let d = dot(p.z,w.axis);
                     if d.abs() < 1.-1e-13 || w.radius(p.o) > tol { return None }
-                    let k = if let Surface::Cone(_,_,t) = f.surface { d*t.tan() } else { 0. };
+                    let k = if let Surface::Cone(_,_,t) = f.surface { d*t.dtan() } else { 0. };
                     if taper.is_some_and(|x: f64| (x-k).abs() > 1e-10) { return None }
                     taper = Some(k);
                     let r = r-k*w.height(p.o);
@@ -79,7 +80,7 @@ impl Thread {
             // and on the screw. Both are constant for a radial line.
             let (p,u,v) = face.surface.d1([0.5,0.5]);
             let [y,z,x] = frame.local(p);
-            let r = y.hypot(z);
+            let r = y.dhypot(z);
             let e = scale(add(scale(frame.x,y),scale(frame.y,z)),1./r);
             let t = cross(w.axis,e);
             if dot(u,t).abs() > tol { return None }
@@ -90,7 +91,7 @@ impl Thread {
             let angular = dot(v,t)/r;
             let pitch = -angular*dh(u)/det;
             let slope = angular*dx(u)/det;
-            let phase = centred(z.atan2(y)-pitch*x-slope*(r-taper*x));
+            let phase = centred(z.datan2(y)-pitch*x-slope*(r-taper*x));
             let upper = (dot(cross(u,v),t) > 0.) != face.reversed;
             let slot = &mut flanks[usize::from(upper)];
             if let Some(old) = slot {
@@ -124,7 +125,7 @@ impl Thread {
     fn poses(g: &Screw,a: f64,b: f64,n: usize) -> Vec<(f64,f64,f64)> {
         (0..=n).map(|i| {
             let t = if i == n { b } else { a+(b-a)*(i as f64/n as f64) };
-            let (s,c) = (g.ratio*t).sin_cos();
+            let (s,c) = (g.ratio*t).dsin_cos();
             (t,s,c)
         }).collect()
     }
@@ -154,7 +155,7 @@ impl Thread {
         for h in self.axial {
             let o = add(self.frame.o,scale(self.frame.z,h));
             let r = self.radial[1]+self.taper*h;
-            let pad = (norm(sub(o,g.origin))+r)*(g.ratio*dt).powi(2)/8.;
+            let pad = (norm(sub(o,g.origin))+r)*(g.ratio*dt).dpowi(2)/8.;
             for &(t,_,_) in &self.samples {
                 let m = crate::geom::Rigid::turn(g.origin,g.axis,-g.ratio*t);
                 let p = m.point(o);
@@ -177,7 +178,7 @@ impl Thread {
         let d = (self.axial[0]-x).max(x-self.axial[1]).max(self.radial[0]-h).max(h-self.radial[1]);
         let k = self.pitch.abs().max(1./self.radial[1].abs().max(1e-9));
         if d*k > TAU*0.5 { return d }
-        let theta = z.atan2(y)-self.source*t;
+        let theta = z.datan2(y)-self.source*t;
         let arc = centred(theta-self.phase-self.pitch*x-self.slope*h).abs()-self.half-self.opening*h;
         d.max(arc/k)
     }
@@ -191,7 +192,7 @@ impl Thread {
         let (u,v) = (project(sub(offset,along)),project(cross(g.axis,offset)));
         let point = |(_,s,c)| add(base,add(scale(u,c),scale(v,s)));
         let at = |sample: (f64,f64,f64)| self.value(point(sample),sample.0);
-        let eval = |t: f64| { let (s,c) = (t*g.ratio).sin_cos(); at((t,s,c)) };
+        let eval = |t: f64| { let (s,c) = (t*g.ratio).dsin_cos(); at((t,s,c)) };
         // On a long roll most poses cannot reach the point even
         // with the entire annulus filled. Test blocks at their middle.
         // The source turn leaves radius and axial height unchanged.

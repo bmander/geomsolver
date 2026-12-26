@@ -869,7 +869,7 @@ pub fn volume(b: &Brep) -> f64 {
     let (mut lo,mut hi) = ([f64::INFINITY;3],[f64::NEG_INFINITY;3]);
     for v in b.vertices() { for k in 0..3 { lo[k] = lo[k].min(v.p[k]); hi[k] = hi[k].max(v.p[k]); } }
     let c: V = std::array::from_fn(|k| 0.5*(lo[k]+hi[k]));
-    let size = (0..3).map(|k| (hi[k]-lo[k]).powi(2)).sum::<f64>().sqrt();
+    let size = (0..3).map(|k| (hi[k]-lo[k]).dpowi(2)).sum::<f64>().sqrt();
     if b.vertices().is_empty() || !(norm(c) > 10.*size) { return fluxes(b).iter().sum::<f64>()/3. }
     let moved = b.moved(&crate::geom::Rigid {r:crate::geom::Rigid::identity().r,t:c.map(|x| -x)});
     fluxes(&moved).iter().sum::<f64>()/3.
@@ -902,10 +902,10 @@ pub fn moments(b: &Brep,c: V,h: f64,want: [bool;10]) -> [f64;10] {
     let t = move |x: V| -> V { std::array::from_fn(|k| (x[k]-c[k])/h) };
     let fields: [&(dyn Fn(V) -> V + Sync);10] = [
         &|x| [h*t(x)[0],0.,0.],
-        &|x| [h*t(x)[0].powi(2)/2.,0.,0.],
+        &|x| [h*t(x)[0].dpowi(2)/2.,0.,0.],
         &|x| { let t = t(x); [h*t[0]*t[1],0.,0.] },
         &|x| { let t = t(x); [h*t[0]*t[2],0.,0.] },
-        &|x| [h*t(x)[0].powi(3)/3.,0.,0.],
+        &|x| [h*t(x)[0].dpowi(3)/3.,0.,0.],
         &|x| { let t = t(x); [h*t[0]*t[1]*t[1],0.,0.] },
         &|x| { let t = t(x); [h*t[0]*t[2]*t[2],0.,0.] },
         &|x| { let t = t(x); [h*t[0]*t[0]/2.*t[1],0.,0.] },
@@ -926,7 +926,7 @@ pub fn face_moments(b: &Brep,f: &Face,c: V,h: f64,want: [bool;10]) -> [f64;10] {
     let t = move |x: V| -> V { std::array::from_fn(|k| (x[k]-c[k])/h) };
     let weights: [&(dyn Fn(V) -> f64 + Sync);10] = [
         &|_| 1.,&|x| t(x)[0],&|x| t(x)[1],&|x| t(x)[2],
-        &|x| t(x)[0].powi(2),&|x| t(x)[1].powi(2),&|x| t(x)[2].powi(2),
+        &|x| t(x)[0].dpowi(2),&|x| t(x)[1].dpowi(2),&|x| t(x)[2].dpowi(2),
         &|x| { let t = t(x); t[0]*t[1] },&|x| { let t = t(x); t[0]*t[2] },&|x| { let t = t(x); t[1]*t[2] },
     ];
     let read = |k: usize| integrated(b,f,What::Weighed(weights[k])).iter().flatten().map(|t| t.0+t.1).sum::<f64>();

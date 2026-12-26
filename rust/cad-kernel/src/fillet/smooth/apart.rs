@@ -19,6 +19,7 @@
 //! reaching round the corner): the ball is walked from over the middle of its first edge, the faces
 //! it touches there, back to itself, the canal seamed there and no cap. Each side's faces no two of
 //! one surface.
+use crate::util::fmath::Det;
 use super::*;
 use crate::geom::Traced;
 use std::collections::{BTreeMap,BTreeSet};
@@ -581,7 +582,7 @@ pub(super) fn roll(b: &Brep,m: &Meeting,crease: &Crease,r: f64,tol: f64) -> Resu
             let mut faces: Vec<(Surface,Vec<Uv>,Vec<Vec<Coedge>>)> = Vec::new();
             for (surface,l) in found {
                 // (by its point farthest off the other: the two may touch at one, where a crease touches a seam)
-                let off = |outline: &[Uv],p: Uv| outline.iter().map(|q| (p[0]-q[0]).hypot(p[1]-q[1])).fold(f64::INFINITY,f64::min);
+                let off = |outline: &[Uv],p: Uv| outline.iter().map(|q| (p[0]-q[0]).dhypot(p[1]-q[1])).fold(f64::INFINITY,f64::min);
                 let hole = faces.iter().position(|(s,outline,_)| l.pts.iter().copied()
                     .max_by(|&p,&q| off(outline,p).total_cmp(&off(outline,q))).is_some_and(|p| within(outline,p,s.periods())));
                 let loop_ = turned(l.coedges,(l.area > 0.) == (reversed != hole.is_some()));

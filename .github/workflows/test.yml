@@ -122,6 +122,9 @@ jobs:
               --test unevaluated
       - name: It links no B-rep kernel
         run: scripts/solver-size.sh
+      # in this job, the shortest that builds Rust: about forty seconds, nothing linked
+      - name: No elementary function of the platform's in the kernel or the solver
+        run: rustup component add clippy && make platform-math
 
   web:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork

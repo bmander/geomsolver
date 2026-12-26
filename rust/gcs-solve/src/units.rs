@@ -40,6 +40,8 @@
 //! is done in.  Dividing by the unit reads a figure back (`torque / 1Nm` is 27.9 in any
 //! document), and nothing else ever has to know.
 
+use crate::fmath::Det;
+
 /// An exponent: a rational, because `sqrt` halves one and `sqrt(area)` is a length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rat {
@@ -548,7 +550,7 @@ impl Units {
         if len.is_zero() {
             return v * u.per;
         }
-        v * u.per / self.length.1.powf(len.value())
+        v * u.per / self.length.1.dpowf(len.value())
     }
 
     /// A value of dimension `dim` in the document's own units (a length in its length unit, a
@@ -557,13 +559,13 @@ impl Units {
     /// pascal is a pascal in a millimetre document and in an inch one.  Angles are not SI's to
     /// say: `dim` carries none.
     pub fn to_si(&self, v: f64, dim: Dim) -> f64 {
-        v * (self.length.1 / M).powf(dim.len.value())
+        v * (self.length.1 / M).dpowf(dim.len.value())
     }
 
     /// `to_si`'s inverse: an SI value of dimension `dim` in the document's own units — what an
     /// analysis reads a material in (#510 S0), its arithmetic done in the drawing's lengths.
     pub fn from_si(&self, v: f64, dim: Dim) -> f64 {
-        v / (self.length.1 / M).powf(dim.len.value())
+        v / (self.length.1 / M).dpowf(dim.len.value())
     }
 }
 

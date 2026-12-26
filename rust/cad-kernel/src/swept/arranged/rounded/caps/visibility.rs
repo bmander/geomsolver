@@ -1,3 +1,4 @@
+use crate::util::fmath::Det;
 use super::*;
 // Test an endpoint feature in coordinates fixed to the tool. Each point
 // is c + r n, where c is on the inset box and n is a unit normal in
@@ -36,11 +37,11 @@ impl<'a> Visibility<'a> {
         let back = (0..=steps)
             .map(|i| Some(start.then(a.path.at(t - sign * dt * i as f64).ok()?.inverse()).then(local)))
             .collect::<Option<_>>()?;
-        let spin = ((s.ratio.abs() + b.ratio.abs()) * dt).powi(2);
+        let spin = ((s.ratio.abs() + b.ratio.abs()) * dt).dpowi(2);
         let span = norm(sub(s.origin, b.origin));
         let bend =
-            spin * (norm(sub(end.point(f.o), b.origin)) + norm(p.half) + p.radius) + (s.ratio * dt).powi(2) * span;
-        let forward_bend = spin * (norm(sub(f.o, s.origin)) + norm(p.half)) + (b.ratio * dt).powi(2) * span;
+            spin * (norm(sub(end.point(f.o), b.origin)) + norm(p.half) + p.radius) + (s.ratio * dt).dpowi(2) * span;
+        let forward_bend = spin * (norm(sub(f.o, s.origin)) + norm(p.half)) + (b.ratio * dt).dpowi(2) * span;
         Some(Self { p, back, loss: 0.5 * p.radius * spin, bend, forward_bend, normal: scale(Z, sign) })
     }
 

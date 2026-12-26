@@ -1123,7 +1123,7 @@ fn sectors(b: &Brep,faces: [usize;2],side: Side,c: &Curve,t: [f64;2],d: f64,clos
             let at = |th: f64| { let (sn,cs) = th.dsin_cos(); a*cs+e*sn };
             let top = e.datan2(a);
             let inside = (-m..=angle+m).contains(&top) || (-m..=angle+m).contains(&(top+TAU));
-            let most = at(-m).max(at(angle+m)).max(if inside { a.hypot(e) } else { f64::NEG_INFINITY });
+            let most = at(-m).max(at(angle+m)).max(if inside { a.dhypot(e) } else { f64::NEG_INFINITY });
             (d*most).max(-back*at(0.5*angle))
         }).fold(f64::NEG_INFINITY,f64::max)
     };
@@ -1875,7 +1875,7 @@ fn unfolded(b: &Brep,fi: usize,s: [f64;2]) -> Result<[Surface;2],KernelError> {
         let (q,su,sv) = base.d1([u,v]);
         let n = cross(su,sv);
         let area = dot(n,n);
-        if !(area > 1e-24*(dot(su,su)+dot(sv,sv)).powi(2)) { continue }
+        if !(area > 1e-24*(dot(su,su)+dot(sv,sv)).dpowi(2)) { continue }
         // the stretch at each of the three distances, and the quadratic through them over `s`
         let [g0,g1,g2] = [&e0,&e1,&e2].map(|p| { let (_,pu,pv) = p.d1([u,v]); dot(cross(pu,pv),n)/area });
         let (a2,a1) = (2.*(g0-2.*g1+g2),-3.*g0+4.*g1-g2);

@@ -272,7 +272,7 @@ impl Trim {
                     let tangent = |m: usize| {
                         let (a,b) = (self.uv[m.saturating_sub(1)],self.uv[(m+1).min(n-1)]);
                         let d = [b[0]-a[0],b[1]-a[1]];
-                        let l = d[0].hypot(d[1]);
+                        let l = d[0].dhypot(d[1]);
                         if l > 0. { [d[0]/l,d[1]/l] } else { d }
                     };
                     let (t0,t1) = (tangent(j),tangent(j+1));
@@ -1759,11 +1759,11 @@ fn paced([a,b]: [f64;2]) -> impl Fn(f64) -> f64 {
         let k = f.floor();
         let phi = TAU*(f-k);
         let (mut lo,mut hi) = (0.,TAU);
-        for _ in 0..80 { let m = 0.5*(lo+hi); if m+0.5*(2.*m).sin() < phi { lo = m } else { hi = m } }
+        for _ in 0..80 { let m = 0.5*(lo+hi); if m+0.5*(2.*m).dsin() < phi { lo = m } else { hi = m } }
         TAU*k+0.5*(lo+hi)
     };
     let (s0,s1) = (sigma(a),sigma(b));
-    move |s: f64| { let x = s0+(s1-s0)*s; (x+0.5*(2.*x).sin())/TAU }
+    move |s: f64| { let x = s0+(s1-s0)*s; (x+0.5*(2.*x).dsin())/TAU }
 }
 
 /// A point inside a polygon with holes (`rings`, the outer first; even and odd crossings): the

@@ -1,6 +1,7 @@
 //! Distance to the moving convex core. Rigid transforms preserve a ball,
 //! so the union of its radius-r offsets is the radius-r offset of the
 //! union. No meshing of the tool and no time-step inflation are needed.
+use crate::util::fmath::Det;
 use crate::geom::{Frame, Surface};
 use crate::space::{cross, dot, norm, scale, sub};
 use crate::topo::Brep;
@@ -82,8 +83,8 @@ impl<C: Convex> Field<C> {
         // q(t) = Ra^-1 (Rb (p-B) + B-A) + A in the tool frame.
         // Twice differentiating the product costs (|a|+|b|)^2 on
         // p-B, and only |a|^2 on the fixed displacement B-A.
-        let spin2 = (a.ratio.abs() + b.ratio.abs()).powi(2);
-        let offset = a.ratio.powi(2) * norm(sub(b.origin, a.origin));
+        let spin2 = (a.ratio.abs() + b.ratio.abs()).dpowi(2);
+        let offset = a.ratio.dpowi(2) * norm(sub(b.origin, a.origin));
         let f = core.frame();
         let local = Motion::of_parts([f.x, f.y, f.z], [[0.; 3]; 3], f.local([0.; 3]), [0.; 3]);
         let span = hi - lo;
@@ -136,7 +137,7 @@ impl<C: Convex> Field<C> {
         // a fixed squared-distance tolerance proportional to r is too big.
         let threshold = |d: f64| {
             if inside == r {
-                (d.sqrt() - error).max(0.).powi(2)
+                (d.sqrt() - error).max(0.).dpowi(2)
             } else {
                 d - error * r
             }
@@ -154,7 +155,7 @@ impl<C: Convex> Field<C> {
                 best = (d, i << extra, w, self.nodes[i]);
             }
         }
-        while len > 0 && best.0 > (r - inside).max(0.).powi(2) {
+        while len > 0 && best.0 > (r - inside).max(0.).dpowi(2) {
             visits += 1;
             len -= 1;
             let (i, k) = stack[len];
@@ -197,7 +198,7 @@ impl<C: Convex> Field<C> {
             return None;
         }
         let (d, i, w, pose) = best;
-        if !d.is_finite() || (d > (r - inside).max(0.).powi(2) && unresolved.max(0.) < threshold(d)) {
+        if !d.is_finite() || (d > (r - inside).max(0.).dpowi(2) && unresolved.max(0.) < threshold(d)) {
             return None;
         }
         let t = if i == n { self.roll[1] } else { self.roll[0] + self.span * (i as f64 / n as f64) };

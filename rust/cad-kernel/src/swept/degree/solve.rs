@@ -1,3 +1,4 @@
+use crate::util::fmath::Det;
 use super::*;
 use first::{Instant, Starts};
 use index::Seed;
@@ -22,7 +23,7 @@ pub(super) fn derivatives(s: &Surface, [u, v]: Uv) -> Option<[V; 6]> {
             sub(
                 add(
                     f.o,
-                    scale(add(scale(f.x, u.cos()), scale(f.y, u.sin())), *r),
+                    scale(add(scale(f.x, u.dcos()), scale(f.y, u.dsin())), *r),
                 ),
                 p,
             ),

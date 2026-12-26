@@ -1,5 +1,6 @@
 //! Validated, pose-specific solid geometry. Kernel arrays are local to this value; public
 //! coordinate conversions require frame-specific point types. No consumer can construct one.
+use crate::fmath::Det;
 use super::*;
 use crate::model::Naming;
 use crate::{
@@ -1281,7 +1282,7 @@ impl EvaluatedSolid {
         }
         let read = || {
             let (b, mm) = (&exact.brep, exact.mm);
-            let sag = self.sagitta() * FINER.powi(round as i32);
+            let sag = self.sagitta() * FINER.dpowi(round as i32);
             let bar = (sag * mm).min(BREP_RELATIVE_SAG * b.size());
             let kept = |f: usize| f == face as usize;
             let m = crate::brep::mesh::mesh_faces(b, bar, BREP_ANGULAR, &kept).ok()?;

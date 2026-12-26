@@ -11,6 +11,7 @@
 mod clearance;
 pub(in crate::swept::arranged::rounded) mod hull;
 mod solve;
+use crate::util::fmath::Det;
 use solve::{delta, len, solve};
 mod sew;
 mod support;
@@ -122,7 +123,7 @@ impl Boundary {
                     [0, 1].map(|j| dot(n[i], v.map(|r| r[j])))
                 });
                 let s = a / (a - b);
-                let ds = 0.5 * law.screws[0].ratio * (a * db - b * da) / (a - b).powi(2);
+                let ds = 0.5 * law.screws[0].ratio * (a * db - b * da) / (a - b).dpowi(2);
                 let (p, d) = section(law.twist(u), c, n)?;
                 let pose = law.pose(u);
                 let v = pose.velocity(law.f.at(add(p, scale(unit(d), law.r))));
@@ -666,7 +667,7 @@ impl<C: Geometry> Graph<'_, C> {
         let tol = self.field.error * 1e-3;
         for _ in 0..200 {
             let (mut next, d, mut time) = (0..14).find_map(|n| {
-                let step = self.law.step(features, p, dir, 0.02 * 0.5f64.powi(n))?;
+                let step = self.law.step(features, p, dir, 0.02 * 0.5f64.dpowi(n))?;
                 let (d, _, t) = self.field.witness_at(step.0.x, self.law.r, tol)?;
                 (d < -tol || self.clear(step.0, features)).then_some((step, d, t))
             })?;
@@ -914,7 +915,7 @@ impl<C: Geometry> Graph<'_, C> {
                             .take(if k == 0 && !multiple { 2 } else { 1 })
                             .find_map(|s| {
                                 (0..10).find_map(|n| {
-                                    let h = 0.65 * end.min(0.035) * 0.5f64.powi(n);
+                                    let h = 0.65 * end.min(0.035) * 0.5f64.dpowi(n);
                                     let (q, d) = self.law.step(features, p, dir.map(|v| s * v), h)?;
                                     self.clear(q, features).then_some((q, d))
                                 })

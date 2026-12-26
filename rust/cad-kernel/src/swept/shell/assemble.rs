@@ -3,6 +3,7 @@
 //! Each stretch is one cubic spline in seven coordinates: the point in
 //! space and the two chart points of the faces it separates. The three
 //! curves so share a parameter, and its error bounds all their gaps.
+use crate::util::fmath::Det;
 use super::{piece::*, refine, widen};
 use super::solve::{align, creases, Leaf, Sheet};
 use super::source::Source;
@@ -39,7 +40,7 @@ struct Side {
 /// 'tol'. A chart point misses by its image under the tangents of its
 /// surface, as a grazing chart stretches some directions many times.
 fn spline(data: &[Wide], tangents: &[[[V; 2]; 2]], on: &[bool], tol: f64) -> (Basis, Vec<Wide>, f64) {
-    let gap = |a: &Wide, b: &Wide| (0..7).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+    let gap = |a: &Wide, b: &Wide| (0..7).map(|k| (a[k] - b[k]).dpowi(2)).sum::<f64>().sqrt();
     let mut s = vec![0.];
     for w in data.windows(2) {
         s.push(s[s.len() - 1] + gap(&w[0], &w[1]).max(1e-9));
@@ -282,7 +283,7 @@ pub fn brep(
             let most = rate.iter().fold(0., |a: f64, b| a.max(*b));
             let mut s = vec![0.];
             for j in 1..line.len() {
-                let chart = sides.iter().map(|s| (s.chart[j][0] - s.chart[j - 1][0]).hypot(s.chart[j][1] - s.chart[j - 1][1])).fold(0., f64::max);
+                let chart = sides.iter().map(|s| (s.chart[j][0] - s.chart[j - 1][0]).dhypot(s.chart[j][1] - s.chart[j - 1][1])).fold(0., f64::max);
                 s.push(s[j - 1] + chart.max(distance(line[j].point, line[j - 1].point)));
             }
             let mut open = vec![(0, line.len() - 1)];
@@ -385,7 +386,7 @@ pub fn brep(
             let world = |x: &Wide| -> V { [x[0], x[1], x[2]] };
             let on = |x: &Wide| -> Vec<V> { s.iter().take(2).enumerate().map(|(k, s)| faces[s.face].0.point([x[3 + 2 * k], x[4 + 2 * k]])).collect() };
             let m = mix(0.5);
-            let step = |i: usize| (0..7).map(|k| (data[i][k] - data[i - 1][k]).powi(2)).sum::<f64>().sqrt();
+            let step = |i: usize| (0..7).map(|k| (data[i][k] - data[i - 1][k]).dpowi(2)).sum::<f64>().sqrt();
             let sudden = step(j) > 4. * step((j - 1).max(1)).min(step((j + 1).min(count - 1)));
             if s.len() == 2 && distance(world(&p), world(&q)) < 5e-3 && (sudden || on(&m).iter().any(|&x| distance(x, world(&m)) > 4e-4)) {
                 for f in [0.25, 0.5, 0.75] {

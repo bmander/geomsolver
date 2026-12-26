@@ -1,5 +1,6 @@
 //! Global trimming in the parameter of a section, with the contact at
 //! its own pose kept symbolic. Never infer exposure between samples.
+use crate::util::fmath::Det;
 use super::*;
 use crate::swept::envelope::Visibility;
 
@@ -72,10 +73,10 @@ impl Search<'_> {
         let vel = f.dir_local(v);
         for i in 0..3 {
             if w[i].abs() > dq {
-                lower += (vel[i].abs() - dv).max(0.).powi(2)
+                lower += (vel[i].abs() - dv).max(0.).dpowi(2)
             }
         }
-        lower > self.margin * self.size * self.spin.powi(2)
+        lower > self.margin * self.size * self.spin.dpowi(2)
     }
 
     fn classify(&self, s: &RoundedSection, range: [f64; 2]) -> Option<Visibility> {
@@ -98,8 +99,8 @@ impl Search<'_> {
         }
         let local = local && self.local(&arc, m, dt);
         let [a, b] = self.field.screws;
-        let acc = self.spin.powi(2) * (norm(sub(arc.center, b.origin)) + arc.radius)
-            + a.ratio.powi(2) * norm(sub(a.origin, b.origin));
+        let acc = self.spin.dpowi(2) * (norm(sub(arc.center, b.origin)) + arc.radius)
+            + a.ratio.dpowi(2) * norm(sub(a.origin, b.origin));
         let mut queue = vec![];
         if !local {
             // A single interior witness can settle the whole subarc

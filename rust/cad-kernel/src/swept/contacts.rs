@@ -18,6 +18,7 @@
 //! added until every chord is within the tolerance of the curve; and pieces ending on either side of a
 //! seam where the face wraps round its period are joined. Read numerically on every surface: the
 //! closed forms (`contact::Form`) are what it is held to.
+use crate::util::fmath::Det;
 use crate::geom::{Surface,Uv,V};
 use crate::query::Located;
 use crate::topo::Brep;
@@ -373,7 +374,7 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
         let tangent = |uv: Uv| -> Option<Uv> {
             let d = grad(uv)?;
             let (x,y) = (d[0]*span[0],d[1]*span[1]);
-            let l = x.hypot(y);
+            let l = x.dhypot(y);
             (l > 0.).then(|| [-y/l*span[0],x/l*span[1]])
         };
         let Some(t0) = tangent(r) else { continue };
@@ -455,7 +456,7 @@ pub(crate) fn face_contact_within(tool: &Brep,located: &Located,fi: usize,twist:
         // and the points a piece passes straight through a double point at: where `|∇g|` falls to a
         // least a tenth of its middling value along the piece and Newton holds a double point there
         // (the leaning torus's second, which the piece crossed twice without turning)
-        let steep: Vec<f64> = crate::util::par::indices(p.uv.len(),|i| grad(p.uv[i]).map_or(f64::NAN,|d| (d[0]*span[0]).hypot(d[1]*span[1])));
+        let steep: Vec<f64> = crate::util::par::indices(p.uv.len(),|i| grad(p.uv[i]).map_or(f64::NAN,|d| (d[0]*span[0]).dhypot(d[1]*span[1])));
         let middling = { let mut v: Vec<f64> = steep.iter().copied().filter(|x| x.is_finite()).collect(); v.sort_by(f64::total_cmp); v.get(v.len()/2).copied().unwrap_or(0.) };
         let wrap = |k: isize| if p.closed { k.rem_euclid(m as isize-1) as usize } else { k.clamp(0,m as isize-1) as usize };
         let least = |k: usize| steep[k] < 0.1*middling && steep[k] <= steep[wrap(k as isize-1)] && steep[k] <= steep[wrap(k as isize+1)];
@@ -739,7 +740,7 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
         let f = surface.implicit(at(u,v));
         let Some((e,order)) = touch else { return f };
         let w = v-e;
-        let own = || (f-share*(c0+if order == 1 { 0. } else { c1*w }))/w.powi(order as i32);
+        let own = || (f-share*(c0+if order == 1 { 0. } else { c1*w }))/w.dpowi(order as i32);
         let mu = fall(w,0.5*SERIES,SERIES);
         if mu == 0. { return own() }
         let (r1,m1) = (rate(u,e+SERIES),rate(u,e-SERIES));
@@ -803,7 +804,7 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
     // its value over its slope toward the root, four times over
     let rounding = |c: Uv,p: Uv| {
         let (du,dv) = (p[0]-c[0],p[1]-c[1]);
-        let apart = du.hypot(dv);
+        let apart = du.dhypot(dv);
         if !(apart > 0.) { return true }
         let d = 1e-6;
         let hc = h(c[0],c[1]);
@@ -914,7 +915,7 @@ pub(super) fn pose_meeting(sheet: &dyn Rolled,surface: &Surface,within: ([f64;3]
     // listed at both ends, one point, and fitted to nothing — the bottom edge's strip of a bar under
     // a screw whose lead grows, its meeting with the bar's side at the start pose, #880 T1d)
     let snapped = |p: Uv| corners.iter().copied().filter(|&c| rounding(c,p))
-        .min_by(|a,b| (a[0]-p[0]).hypot(a[1]-p[1]).total_cmp(&(b[0]-p[0]).hypot(b[1]-p[1]))).unwrap_or(p);
+        .min_by(|a,b| (a[0]-p[0]).dhypot(a[1]-p[1]).total_cmp(&(b[0]-p[0]).dhypot(b[1]-p[1]))).unwrap_or(p);
     // the sheet's sides that are one point: a section's end on the turn's axis, which the carry holds
     let poles: Vec<(f64,V)> = [0.,1.].into_iter().filter(|&u| sheet.still(u,tol)).map(|u| (u,at(u,0.))).collect();
     let on_pole = |p: Uv| poles.iter().any(|&(u,q)| (p[0]-u).abs() <= 1e-9 || distance(at(p[0],p[1]),q) <= tol);
@@ -1112,8 +1113,8 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
                 let mut uv = s.inverse(x);
                 if let Some(f) = axial {
                     let l = f.local(x);
-                    if l[0].hypot(l[1]) > 0. { uv[0] = l[1].atan2(l[0]) }
-                    if let Surface::Torus(_,big,_) = s { uv[1] = l[2].atan2(l[0].hypot(l[1])-big) }
+                    if l[0].dhypot(l[1]) > 0. { uv[0] = l[1].datan2(l[0]) }
+                    if let Surface::Torus(_,big,_) = s { uv[1] = l[2].datan2(l[0].dhypot(l[1])-big) }
                 }
                 uv
             };
@@ -1196,8 +1197,8 @@ pub(crate) fn carried(curve: &crate::geom::Curve,closed: bool,path: &crate::traj
                 let z = if turn >= 0. { along } else { scale(along,-1.) };
                 let frame = Frame::about(foot,z);
                 let l = frame.local(p);
-                let rho = l[0].hypot(l[1]);
-                let start = l[1].atan2(l[0]);
+                let rho = l[0].dhypot(l[1]);
+                let start = l[1].datan2(l[0]);
                 let edge = b.edge(EdgeCurve::Curve(Curve::Circle(frame,rho)),[start,start+turn.abs()],ends);
                 Some(Coedge {edge,reversed:false,pcurve:rail_on_s(x,y)})
             };
@@ -1249,26 +1250,26 @@ fn meridian_surface(section: &crate::geom::Curve,o: V,z: V,tol: f64,made: &mut V
     if r > tol && within(&|p| p[0]-r) { return Some(Surface::Cylinder(Frame::about(o,z),r)) }
     let (a,b) = (pts[0],pts[N]);
     let chord = [b[0]-a[0],b[1]-a[1]];
-    let length = chord[0].hypot(chord[1]);
+    let length = chord[0].dhypot(chord[1]);
     // a line: a cone about the axis, opening along `z` or against it
     if length > tol && within(&|p| ((p[0]-a[0])*chord[1]-(p[1]-a[1])*chord[0])/length) {
         let (z2,dh) = if chord[1] >= 0. { (z,chord[1]) } else { (scale(z,-1.),-chord[1]) };
-        return Some(Surface::Cone(Frame::about(at(a[1]),z2),a[0],chord[0].atan2(dh)))
+        return Some(Surface::Cone(Frame::about(at(a[1]),z2),a[0],chord[0].datan2(dh)))
     }
     // a circle through three of its points: a ball on the axis, a torus off it (its quarters' where its
     // ends meet: a closed image, the coin's rim in a plane through the axis, round from where it
     // touches the axis back to it)
     let (a,b,m) = if length > 1e-6*(1.+a[0].abs()+a[1].abs()) { (a,b,pts[N/2]) } else { (pts[N/4],pts[3*N/4],pts[N/2]) };
-    let length = (b[0]-a[0]).hypot(b[1]-a[1]).max((m[0]-a[0]).hypot(m[1]-a[1]));
+    let length = (b[0]-a[0]).dhypot(b[1]-a[1]).max((m[0]-a[0]).dhypot(m[1]-a[1]));
     let circle = || -> Option<([f64;2],f64)> {
         let (bx,by,cx,cy) = (b[0]-a[0],b[1]-a[1],m[0]-a[0],m[1]-a[1]);
         let d = 2.*(bx*cy-by*cx);
         if !(d.abs() > 1e-12*length*length) { return None }
         let (b2,c2) = (bx*bx+by*by,cx*cx+cy*cy);
         let c = [a[0]+(cy*b2-by*c2)/d,a[1]+(bx*c2-cx*b2)/d];
-        Some((c,(a[0]-c[0]).hypot(a[1]-c[1])))
+        Some((c,(a[0]-c[0]).dhypot(a[1]-c[1])))
     };
-    if let Some((c,radius)) = circle().filter(|&(c,r)| within(&|p| (p[0]-c[0]).hypot(p[1]-c[1])-r)) {
+    if let Some((c,radius)) = circle().filter(|&(c,r)| within(&|p| (p[0]-c[0]).dhypot(p[1]-c[1])-r)) {
         if c[0].abs() <= tol { return Some(Surface::Sphere(Frame::about(at(c[1]),z),radius)) }
         // (a circle about a centre beyond the axis, its mirror's: revolved, one surface — a ball reaching
         // across the axis, whose great circle's two arcs sweep one spindle torus)
@@ -1284,11 +1285,11 @@ fn meridian_surface(section: &crate::geom::Curve,o: V,z: V,tol: f64,made: &mut V
             let (d,e) = ([w[1][0]-w[0][0],w[1][1]-w[0][1]],[q[0]-w[0][0],q[1]-w[0][1]]);
             let dd = d[0]*d[0]+d[1]*d[1];
             let t = if dd > 0. { ((e[0]*d[0]+e[1]*d[1])/dd).clamp(0.,1.) } else { 0. };
-            (k,(e[0]-t*d[0]).hypot(e[1]-t*d[1]))
+            (k,(e[0]-t*d[0]).dhypot(e[1]-t*d[1]))
         }).fold((0,f64::INFINITY),|a,b| if b.1 < a.1 { b } else { a });
         let Surface::Revolution(_,c) = s else { return d };
         if d <= 2.*tol || d > 1e-3*(1.+q[0].abs()+q[1].abs()) { return d }
-        let at = |t: f64| { let p = image(c.point(t)); (p[0]-q[0]).hypot(p[1]-q[1]) };
+        let at = |t: f64| { let p = image(c.point(t)); (p[0]-q[0]).dhypot(p[1]-q[1]) };
         let (a,b) = (k.saturating_sub(1) as f64/n as f64,((k+2).min(n)) as f64/n as f64);
         crate::util::roots::brent(&at,a,b,1e-12,64,|_,_| false).value.min(d)
     };
@@ -1348,7 +1349,7 @@ fn stretches(piece: &Piece,size: f64,carry: &crate::trajectory::Screw,surface: O
     let inv: Vec<[f64;2]> = pts.iter().map(|&p| invariants(carry,p)).collect();
     let pitch = rise(carry);
     let diff = |x: [f64;2],y: [f64;2]| step(pitch,x,y);
-    let gap = |x: [f64;2],y: [f64;2]| { let d = diff(x,y); d[0].hypot(d[1]) };
+    let gap = |x: [f64;2],y: [f64;2]| { let d = diff(x,y); d[0].dhypot(d[1]) };
     // how clear point `c`'s path stands of the piece's points not within a twentieth of it along it
     let along = |x: usize,y: usize| { let d = (at[x]-at[y]).abs(); if piece.closed { d.min(length-d) } else { d } };
     let clear = |c: usize| (0..pts.len()).step_by(4).filter(|&j| along(j,c) > 0.05*length).map(|j| gap(inv[c],inv[j])).fold(f64::INFINITY,f64::min);
@@ -1458,7 +1459,7 @@ fn seated(tool: &Brep,screw: &crate::trajectory::Screw,contacts: &[Contact],tol:
         for q in pieces {
             for (k,w) in piece_folds(q,&tool.faces()[fi].surface,&screw.twist()) {
                 let d = sub(crate::util::space::lerp(q.points[k],q.points[k+1],w),a.o);
-                angles.push(dot(d,y).atan2(dot(d,x)).rem_euclid(tau));
+                angles.push(dot(d,y).datan2(dot(d,x)).rem_euclid(tau));
             }
         }
     }
@@ -1595,7 +1596,7 @@ fn invariants(carry: &crate::trajectory::Screw,p: V) -> [f64;2] {
     let rho = (l[0]*l[0]+l[1]*l[1]).sqrt();
     if carry.is_turn() { return [rho,l[2]] }
     let lead = carry.advance/(std::f64::consts::TAU*carry.ratio);
-    [rho,l[2]-lead*l[1].atan2(l[0])]
+    [rho,l[2]-lead*l[1].datan2(l[0])]
 }
 
 /// A screw's rise in a turn, which its invariants' height is read modulo; `None` for a slide or a turn.
@@ -1633,7 +1634,7 @@ pub fn piece_folds(piece: &Piece,surface: &Surface,twist: &Twist) -> Vec<(usize,
 
 /// Whether an image turns back at a point, the step into it `a` and out of it `b`, each past `tiny`.
 fn turns_back(a: [f64;2],b: [f64;2],tiny: f64) -> bool {
-    a[0].hypot(a[1]) > tiny && b[0].hypot(b[1]) > tiny && a[0]*b[0]+a[1]*b[1] < 0.
+    a[0].dhypot(a[1]) > tiny && b[0].dhypot(b[1]) > tiny && a[0]*b[0]+a[1]*b[1] < 0.
 }
 
 /// **Where two sections of one carry share a path** (#880 Q1b): the sheets two curves sweep under
@@ -1676,7 +1677,7 @@ fn shared_paths(carry: &crate::trajectory::Screw,a: &crate::geom::Curve,b: &crat
         if let Some(r) = rise { d[1] -= r*(d[1]/r).round(); }
         d
     };
-    let size = |f: [f64;2]| f[0].hypot(f[1]);
+    let size = |f: [f64;2]| f[0].dhypot(f[1]);
     let close = |mut u: f64,mut s: f64| -> Option<[f64;2]> {
         let h = 1e-7;
         let mut f = apart(u,s);
@@ -1721,7 +1722,7 @@ fn shared_paths(carry: &crate::trajectory::Screw,a: &crate::geom::Curve,b: &crat
             if (0. ..=1.).contains(&x) && (0. ..=1.).contains(&y) { return (0.,x,y) }
         }
         let on = |p: [f64;2],q0: [f64;2],d: [f64;2]| { let dd = d[0]*d[0]+d[1]*d[1]; if dd > 0. { (((p[0]-q0[0])*d[0]+(p[1]-q0[1])*d[1])/dd).clamp(0.,1.) } else { 0. } };
-        let gap = |x: f64,y: f64| ((a0[0]+da[0]*x)-(b0[0]+db[0]*y)).hypot((a0[1]+da[1]*x)-(b0[1]+db[1]*y));
+        let gap = |x: f64,y: f64| ((a0[0]+da[0]*x)-(b0[0]+db[0]*y)).dhypot((a0[1]+da[1]*x)-(b0[1]+db[1]*y));
         [(0.,on(a0,b0,db)),(1.,on(a1,b0,db)),(on(b0,a0,da),0.),(on(b1,a0,da),1.)].into_iter()
             .map(|(x,y)| (gap(x,y),x,y)).min_by(|p,q| p.0.total_cmp(&q.0)).unwrap()
     };
@@ -1873,7 +1874,7 @@ fn folds(at: &dyn Fn(f64) -> V,ts: &[f64],o: V,z: V,tol: f64) -> Vec<(f64,bool)>
     let image = |t: f64| meridian_image(at(t),o,z);
     let im: Vec<[f64;2]> = ts.iter().map(|&t| image(t)).collect();
     let step = |i: usize,j: usize| [im[j][0]-im[i][0],im[j][1]-im[i][1]];
-    let scale_of = im.windows(2).map(|w| (w[1][0]-w[0][0]).hypot(w[1][1]-w[0][1])).fold(0f64,f64::max);
+    let scale_of = im.windows(2).map(|w| (w[1][0]-w[0][0]).dhypot(w[1][1]-w[0][1])).fold(0f64,f64::max);
     // where `f` is least between `lo` and `hi`, by golden section
     let least = |f: &dyn Fn(f64) -> f64,mut lo: f64,mut hi: f64| -> f64 {
         for _ in 0..80 {
@@ -1890,7 +1891,7 @@ fn folds(at: &dyn Fn(f64) -> V,ts: &[f64],o: V,z: V,tol: f64) -> Vec<(f64,bool)>
     let tiny = (1e-9*scale_of).max(tol);
     for k in 1..ts.len().saturating_sub(1) {
         let (d1,d2) = (step(k-1,k),step(k,k+1));
-        if d1[0].hypot(d1[1]) <= tiny || d2[0].hypot(d2[1]) <= tiny || d1[0]*d2[0]+d1[1]*d2[1] >= 0. { continue }
+        if d1[0].dhypot(d1[1]) <= tiny || d2[0].dhypot(d2[1]) <= tiny || d1[0]*d2[0]+d1[1]*d2[1] >= 0. { continue }
         // farthest along `d1` between the samples either side
         let along = |t: f64| { let p = image(t); (p[0]-im[k-1][0])*d1[0]+(p[1]-im[k-1][1])*d1[1] };
         out.push((least(&|t| -along(t),ts[k-1],ts[k+1]),false));

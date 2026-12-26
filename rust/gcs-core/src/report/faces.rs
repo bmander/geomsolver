@@ -3,6 +3,7 @@
 //! is, a point well inside it and what it meets — which is what a condition choosing it is
 //! written from.  Never the file's own number or order: another kernel's file of the same solid
 //! numbers its faces otherwise, and reports the same.
+use crate::fmath::Det;
 use crate::constraints::SpecKind;
 use crate::json::{object, Json};
 use crate::model::{EntKind, Sketch};
@@ -93,7 +94,7 @@ fn read(b: &Brep, mm: f64, origin: V, given: &[usize]) -> Vec<FaceRead> {
             Surface::Cylinder(f, r) => (vec![("radius", r / mm)], Some(one_way(f.z)), Some(foot(f.o, f.z))),
             Surface::Cone(f, r, a) => {
                 // from the apex toward the nappe the face is on, read at a point of it
-                let apex: V = std::array::from_fn(|k| f.o[k] - r / a.tan() * f.z[k]);
+                let apex: V = std::array::from_fn(|k| f.o[k] - r / a.dtan() * f.z[k]);
                 let ahead = through.map_or(a.signum(), |p| dot(std::array::from_fn(|k| p[k] - apex[k]), f.z));
                 (vec![("half angle", a.abs().to_degrees())],
                  Some(clean(if ahead < 0.0 { f.z.map(|x| -x) } else { f.z }, 1.0)), Some(world(apex)))

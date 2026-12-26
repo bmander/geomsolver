@@ -665,7 +665,7 @@ impl Tube<'_> {
             let dl = (rr*nb+rr*nth)*dth+(o*rr*nb+rr*nt)*dt;
             let dm = (o*rr*nb+o*rr*nth)*dth+(o*o*rr*nb+o*rr*nt)*dt;
             let dn = (o*o*rr*nb+acc*nth)*dth+(j3*nb+acc*nt)*dt+off*nb;
-            let second = ((l+dl).powi(2)+2.*(m+dm).powi(2)+(nn+dn).powi(2)).sqrt();
+            let second = ((l+dl).dpowi(2)+2.*(m+dm).dpowi(2)+(nn+dn).dpowi(2)).sqrt();
             let margin = wlo*wlo/(rr*rr+vs*vs)-r*second/wlo;
             if margin > 0. {
                 return Some(crate::zero_set::Bound {value:crate::util::interval::Iv::new(margin*margin/(whi*whi),f64::MAX),grad:None})
@@ -681,7 +681,7 @@ impl Tube<'_> {
         let spread = (0.5*(q[0]-q[2])).dhypot(q[1]);
         let (least,most) = (half-spread,half+spread);
         // (`J = det Q / w⁴`, `det Q` the scaled one's times `R² |S_t|²`)
-        let scale = rr*rr*st*st/whi.powi(4);
+        let scale = rr*rr*st*st/whi.dpowi(4);
         let value = if least > delta {
             let l = least-delta;
             crate::util::interval::Iv::new(l*l*scale,f64::MAX)
@@ -1308,7 +1308,7 @@ impl<'a> Tube<'a> {
                 let half = 0.5*p.rho;
                 if rho < half {
                     let x = rho/half;
-                    let h = (rho*rho+half*half*(1.-1./(1.-x*x)).exp()).sqrt();
+                    let h = (rho*rho+half*half*(1.-1./(1.-x*x)).dexp()).sqrt();
                     let sp = self.spine(theta,t)?;
                     let m = self.path.at(t).ok()?;
                     let (s,c) = theta.dsin_cos();

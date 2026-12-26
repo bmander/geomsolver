@@ -1,6 +1,7 @@
 //! Continue a cap through an independent return across a concave
 //! internal spline crease. The two cap contacts land at distinct
 //! parameters on the knot. See lean/KnotCap.lean.
+use crate::util::fmath::Det;
 use super::*;
 use crate::enclose::{add3, c3, cross3, dot3, I3};
 use crate::nurbs::Net;
@@ -336,7 +337,7 @@ impl Envelope<'_> {
         // the second contact. Both ends are solved, not extrapolated.
         const N: usize = 24;
         for j in 0..=N {
-            let target = g0 * ((N - j) as f64 / N as f64).powi(2);
+            let target = g0 * ((N - j) as f64 / N as f64).dpowi(2);
             for _ in 0..20 {
                 let mt = self.pose(t)?;
                 let (a, x, y, w, g) = self.contact_at(cut.jet(from, u)?, t, mt)?;

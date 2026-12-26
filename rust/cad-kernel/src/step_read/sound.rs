@@ -853,7 +853,7 @@ impl<'a> Drawn<'a> {
         let points = |r: usize,e: usize,from: Uv| {
             let mut out = Vec::new();
             for l in 0..60 {
-                let f = 0.5f64.powi(l);
+                let f = 0.5f64.dpowi(l);
                 let p = self.raw_at(r,if e == 0 { f } else { 1.-f });
                 if !p.iter().all(|x| x.is_finite()) { break }
                 out.push(p);
