@@ -247,6 +247,18 @@ pub struct Touch {
     pub over: f64,
 }
 
+impl Touch {
+    /// The same bound at another place of its curve, or another instant.
+    fn moved(self, u: f64) -> Touch {
+        let at = match self.at {
+            At::Own => At::Own,
+            At::Along(_) => At::Along(u),
+            At::When(_) => At::When(u),
+        };
+        Touch { at, over: 0.0, ..self }
+    }
+}
+
 /// A bound's over as a length: an angle's is a turn.
 fn scale(c: &Constraint, size: f64) -> f64 {
     if reads_angle(c) { size } else { 1.0 }
@@ -258,7 +270,7 @@ fn scale(c: &Constraint, size: f64) -> f64 {
 pub fn touches(sk: &Sketch) -> Option<Vec<Touch>> {
     let size = sk.extent().max(f64::MIN_POSITIVE);
     let mut out = Vec::new();
-    for (i, c) in sk.constraints.iter().enumerate().filter(|(_, c)| c.bound.is_some()) {
+    for (i, c) in sk.constraints.iter().enumerate().filter(|(_, c)| c.bound.is_some() && !c.claim) {
         let scale = scale(c, size);
         if c.over.is_some() {
             continue;
@@ -270,7 +282,9 @@ pub fn touches(sk: &Sketch) -> Option<Vec<Touch>> {
             out.push(Touch { c: i, at: At::Own, over: scale * over(c, m) });
         }
     }
-    for l in crate::limits::read(sk) {
+    // a station of a march holds what limits move, and reads none
+    let limits = if crate::follow::limited() { crate::limits::read(sk) } else { Vec::new() };
+    for l in limits {
         let i = sk.constraints.iter().position(|c| c.id == l.id)?;
         let scale = scale(&sk.constraints[i], size);
         out.extend(l.places.ok()?.iter()
@@ -288,14 +302,19 @@ fn broken(sk: &Sketch, touches: &[Touch]) -> (f64, f64) {
     worst.iter().fold((0.0, 0.0), |(sum, most), &w| (sum + w, f64::max(most, w)))
 }
 
-/// How far each of `touches` is past its edge on `sk`, read where it was found; an instant's, which
-/// is no reading of where the drawing stands, nothing.
-fn overs(sk: &Sketch, touches: &[Touch], size: f64) -> Option<Vec<f64>> {
+/// How far each of `touches` is past its edge on `sk`, read where it was found: an instant's with the
+/// drawing stood there.
+pub(crate) fn overs(sk: &Sketch, touches: &[Touch]) -> Option<Vec<f64>> {
+    let size = sk.extent().max(f64::MIN_POSITIVE);
     let mut along: Option<(usize, Along)> = None;
+    let mut stood: Option<Sketch> = None;
     touches.iter().map(|t| {
         let c = &sk.constraints[t.c];
         let v = match t.at {
-            At::When(_) => 0.0,
+            At::When(u) => {
+                let at = stood.get_or_insert_with(|| sk.clone());
+                crate::limits::past(at, t.c, u)?
+            }
             At::Own => over(c, c.reading(sk)?),
             At::Along(u) => {
                 if along.as_ref().is_none_or(|(i, _)| *i != t.c) {
@@ -306,6 +325,78 @@ fn overs(sk: &Sketch, touches: &[Touch], size: f64) -> Option<Vec<f64>> {
         };
         v.is_finite().then_some(scale(c, size) * v)
     }).collect()
+}
+
+/// The same with each place let move along its curve, or its interval, to where the bound is now
+/// nearest to breaking: what a second difference of such a bound is of.
+pub(crate) fn peaks(sk: &Sketch, touches: &[Touch]) -> Option<Vec<f64>> {
+    let mut out = overs(sk, touches)?;
+    for (k, t) in touches.iter().enumerate() {
+        let Some((u, (a, b))) = run(sk, t) else { continue };
+        let by = 1e-3 * (b - a);
+        if u - by <= a || u + by >= b {
+            continue;
+        }
+        let beside = |u: f64| overs(sk, &[t.moved(u)]).map(|v| v[0]);
+        let (l, h) = (beside(u - by)?, beside(u + by)?);
+        let (slope, bend) = (0.5 * (h - l), l - 2.0 * out[k] + h);
+        // the turn of the parabola through the three
+        if bend != 0.0 && slope.abs() < bend.abs() {
+            out[k] -= 0.5 * slope * slope / bend;
+        }
+    }
+    Some(out)
+}
+
+/// Where along a curve or a parameter a touch is, and the interval that runs over.
+fn run(sk: &Sketch, t: &Touch) -> Option<(f64, (f64, f64))> {
+    let c = &sk.constraints[t.c];
+    match t.at {
+        At::Own => None,
+        At::Along(u) => Some((u, domain(sk, c.ranged?.on)?)),
+        At::When(u) => c.over.as_ref().map(|s| (u, (s.from, s.to))),
+    }
+}
+
+/// How many places evenly along a curve a step holds a bound at (`places`), and how many instants of
+/// a limit, each a drawing solved.
+const PLACES: usize = 60;
+const INSTANTS: usize = 24;
+
+/// The drawing's touches, and each bound of every point of a curve, and limit along a parameter, at
+/// places evenly along it too: a path that lies nearly level is nearest to breaking its bound at
+/// places that run far along it as it moves, and a step that held it at those alone would find it
+/// broken between them.  The touches come first, and how many they are.
+pub(crate) fn places(sk: &Sketch) -> Option<(Vec<Touch>, usize)> {
+    let mut at = touches(sk)?;
+    let near = at.len();
+    for (i, c) in sk.constraints.iter().enumerate() {
+        if c.ranged.is_some_and(|r| !r.every) {
+            continue;
+        }
+        let about: Vec<(Touch, f64, (f64, f64))> = at[..near].iter().filter(|t| t.c == i)
+            .filter_map(|t| run(sk, t).map(|(u, ab)| (*t, u, ab))).collect();
+        let Some(&(first, _, (a, b))) = about.first() else { continue };
+        let n = if c.ranged.is_some() { PLACES } else { INSTANTS };
+        let each = (b - a) / n as f64;
+        // and closer to one another about where it is nearest to breaking now
+        let close = about.iter().flat_map(|x| {
+            (1..=4).flat_map(move |k| [-1.0, 1.0].map(|s| x.1 + s * each / f64::from(1 << k)))
+        }).filter(|u| (a..=b).contains(u));
+        let more: Vec<Touch> =
+            (0..=n).map(|k| a + each * k as f64).chain(close).map(|u| first.moved(u)).collect();
+        at.extend(more);
+    }
+    let over = overs(sk, &at[near..])?;
+    at[near..].iter_mut().zip(over).for_each(|(t, o)| t.over = o);
+    Some((at, near))
+}
+
+/// **The freedoms a bound met by moving the drawing may take** (`band_steps`, `least::band`), a
+/// column each: of a drawing that states limits, those that move its free numbers.
+pub(crate) fn freedoms(sk: &Sketch, sys: &mut System, z: &[f64]) -> Mat {
+    let free = crate::limits::ways(sys, z);
+    Measure::of(sk).ways(sys, z, free).0
 }
 
 /// **How far each of `touches` is past its edge as the drawing moves along each of `ways`**, a row
@@ -320,16 +411,18 @@ pub fn gradients(sk: &Sketch, sys: &System, z: &[f64], touches: &[Touch], ways: 
     let free = crate::limits::measured_by(sk);
     let mut rates = Mat::zeros(free.len(), ways.cols);
     let mut moved = sk.clone();
+    let (here, still): (Vec<usize>, Vec<Touch>) = touches.iter().copied().enumerate()
+        .filter(|(_, t)| !matches!(t.at, At::When(_))).unzip();
     for j in 0..ways.cols {
         let mut put = |s: f64| {
             let to: Vec<f64> = z.iter().enumerate().map(|(i, x)| x + s * ways.at(i, j)).collect();
             let x = sys.full_x(&to);
             moved.set_x(&x);
             let _ = crate::expr::evaluate(&mut moved);
-            Some((overs(&moved, touches, size)?, x))
+            Some((overs(&moved, &still)?, x))
         };
         let ((ahead, xa), (back, xb)) = (put(h)?, put(-h)?);
-        for (i, (a, b)) in ahead.iter().zip(&back).enumerate() {
+        for (&i, (a, b)) in here.iter().zip(ahead.iter().zip(&back)) {
             g.set(i, j, (a - b) / (2.0 * h));
         }
         for (k, &(p, scale)) in free.iter().enumerate() {
@@ -382,17 +475,18 @@ pub fn least_step(g: &Mat, over: &[f64]) -> (Vec<f64>, Vec<f64>) {
     let k = over.len();
     let gram = |i: usize, j: usize| dot(g.row(i), g.row(j));
     // touches that cannot all be met share what is left: a slack, small beside the gradients
-    let slack = 1e-10 * (0..k).map(|i| gram(i, i)).fold(0.0, f64::max);
+    let most = (0..k).map(|i| gram(i, i)).fold(0.0, f64::max);
+    let slack: Vec<f64> = (0..k).map(|i| 1e-12 * gram(i, i)).collect();
     let mut on: Vec<usize> = Vec::new();
     let mut lambda = vec![0.0; k];
     // each touch enters once for each that leaves: a bound no drawing comes near
     for _ in 0..8 * k + 8 {
         let short = |i: usize, l: &[f64]| {
-            over[i] - (0..k).map(|j| gram(i, j) * l[j]).sum::<f64>() - slack * l[i]
+            over[i] - (0..k).map(|j| gram(i, j) * l[j]).sum::<f64>() - slack[i] * l[i]
         };
         let next = (0..k).filter(|i| !on.contains(i))
             .map(|i| (i, short(i, &lambda)))
-            .filter(|&(i, s)| s > 1e-13 * (1.0 + over[i].abs()) && gram(i, i) > slack)
+            .filter(|&(i, s)| s > 1e-13 * (1.0 + over[i].abs()) && gram(i, i) > 1e-10 * most)
             .max_by(|a, b| a.1.total_cmp(&b.1));
         let Some((i, _)) = next else { break };
         on.push(i);
@@ -400,7 +494,7 @@ pub fn least_step(g: &Mat, over: &[f64]) -> (Vec<f64>, Vec<f64>) {
             let n = on.len();
             let mut a: Vec<f64> = (0..n * n).map(|x| {
                 let (r, c) = (x / n, x % n);
-                gram(on[r], on[c]) + if r == c { slack } else { 0.0 }
+                gram(on[r], on[c]) + if r == c { slack[on[r]] } else { 0.0 }
             }).collect();
             let mut s: Vec<f64> = on.iter().map(|&i| over[i]).collect();
             if !crate::linalg::lu_solve(n, &mut a, &mut s) {

@@ -50,10 +50,9 @@ family's wall theirs.
 `affine::every_kind_of_face_maps_to_its_image`, `face_family::a_family_mapped_is_its_image`.
 
 **What is measure is measured in space; what is incidence is read in the preimage.** A wrapped
-surface's foot is the nearest point in space's own metric — exact for a sphere's or a cylinder's
-image (`Quadric`, its principal axes by `util::linalg::sym_eigen`, the foot by Eberly's bisection,
-`ellipsoid_foot`, `ellipse_foot`), by Newton from the preimage's foot otherwise — and its signed
-distance the distance there, on the side the preimage's says. Where it meets another surface is
+surface's foot is the nearest point in space's own metric (the next rule), and its signed
+distance the distance there, on the side the preimage's says; past the edge of a patch it is read
+on, a canal's by its own formula, any other's along the normal at the edge. Where it meets another surface is
 where its preimage meets that surface carried back, found in the preimage's closed forms at the
 tolerance shrunk by the map's greatest stretch and mapped back (`ssi::intersect`'s `pulled_back`: a
 plane meets a sphere's image in an ellipse, a box's sheared faces each other in lines); traced where
@@ -78,6 +77,96 @@ reversing map and a similarity: valid, `|det M|` times the volume, mapped back i
 surfaces, read back from STEP, meshed closed),
 `affine::a_boolean_of_images_is_the_image_of_the_boolean`,
 `face_family::a_family_mapped_is_its_image` and the `ellipsoid::` tests are the gate.
+
+## An image's foot is the nearest there is, to a ten-billionth of its size
+
+**Gate:** `affine_feet::an_images_foot_is_its_nearest_point`,
+`affine_feet::a_strongly_stretched_images_foot_is_its_nearest_point`,
+`affine_feet::a_foot_is_found_where_a_whole_circle_is_as_near`,
+`affine_feet::a_foot_is_found_where_one_section_is_as_near`,
+`affine_feet::an_images_edge_is_read_at_its_nearest_point`,
+`ellipsoid::an_ellipsoids_foot_is_its_nearest_point`.
+
+**An image's foot is the nearest there is** (`affine::Mapped::inverse`, `MappedCurve::inverse`,
+#699). The preimage's foot is nearest in the preimage's metric, not in space's: gone down from alone,
+it stopped short of the nearest point or came to rest on another stretch of the surface for one point
+in seven about the kernel's own images, by as much as three times the solid's size. It is a place to
+begin from and no more.
+
+* **A sphere's, a cylinder's and a cone's image has a closed form** (`Quadric`, its principal axes by
+  `util::linalg::sym_eigen`): Eberly's bisection for the first two (`ellipsoid_foot`,
+  `ellipse_foot`), and for the elliptic cone the one root of its own such function on each side of
+  its apex (`cone_feet`), so `Surface::feet` gives a face trimmed to one nappe that nappe's.
+* **An extrusion's is a plane curve's**: its rulings are parallel still, and the foot is that of the
+  curve's shadow along them (`ruled_foot`).
+* **A torus's or a revolution's that is one of revolution still**, stretched along its axis, is its
+  meridian's (`turned_foot`): on the axis every turn is as near.
+* **Any other's, and a curve's, is searched whole** (`nearest`): a part of the patch is passed only
+  where its enclosure proves it no nearer — by its box, its slope, its mean value, or its second
+  partials (`enclose::surface_second`, `curve_second`) — and halved otherwise, to 1e-10 of the
+  image's size. The parts a search begins from are cut once and kept with the image, each with what
+  it encloses (`nearest::Tiles`); what is kept is the image's alone, never what a point asked, so a
+  foot is the same whatever was asked before it. Where a whole curve of the image is as near, to a
+  rounding, the search still ends, proved, in some quarter of a second. A trace's enclosure is measured where it is not proved, and a tube about a spline has
+  none: the first is as good as its measure, the second is read at a grid's places, and the build's
+  profile counts either (`a foot not proved the nearest`).
+
+A foot is held to its patch, as the preimage's is; so a cut of a canal's image is sought over the
+patch alone, as a canal's is (`boolean`, its `unseen` search). `inverse_near` keeps the foot Newton's
+method finds from its hint where that stands on the surface or no other is nearer; `foot_from`
+answers from its hint alone.
+
+## A swept section's foot is the nearest there is, to a ten-billionth of its size
+
+**Gate:** `blend_feet::a_swept_sections_foot_is_its_nearest_point`,
+`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`,
+`blend_feet::a_bar_turned_seven_quarters_is_read_at_its_walls_nearest_points`,
+`blend_feet::every_point_about_a_bar_turned_seven_quarters_is_read_at_its_walls_nearest_points`,
+`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`,
+`swept_closed::a_balls_pipe_is_inverted_off_its_spine`.
+
+**A swept section's foot is the nearest there is** (`blend::Blend::inverse`, #699). Its searches settle
+on a foot (`Blend::foot`) — from the last one, the turns that face the point, or a grid — that is the
+nearest for a point of the patch and was not for a third of the points about one, by up to four fifths
+of the patch's size. That foot is where the whole patch's search begins (`nearest`, as an image's); a
+ball's pipe is read off its spine instead, exactly.
+
+* **The stretches a coil passes near a point in are told for its whole section at once**
+  (`Shape::near`): a box of a coil's patch is as long as the stretch it is carried, one of its section
+  as wide as the section, so the point is carried back along the screw and held to the section's own
+  boxes, kept with the patch, before any curve is read.
+* **A part whose two rates run nearly one way is judged across its valley** (`nearest::valley`): a
+  section a few degrees off the way its screw carries it was halved a thousand times a point, its
+  distance convex by less than its rates' enclosures told.
+* **A stretch that begins on a break is held to its side of it** (`Blend::stretches`): rounded outward
+  past a knot it encloses both sides' rates however short it is.
+
+**What a search encloses is kept with the patch** (`nearest::Tiles`, `blend::Sections`, `Arcs`, `Stretch`),
+since none of it is of the point sought from: a part halved for one point serves every point beside it, and
+a section's edges enclosed over a stretch of `u` serve every place the carry takes them. Kept or enclosed
+again the numbers are the same, so a foot never depends on what was asked before, and there is a bound on
+how much one patch keeps. The section and its carry are halved together, whichever runs the wider in space
+(`Blend::near`): a short section carried far nearly along itself is a strip its coarse boxes all slant
+across, and ten thousand points beside one each enclosed a hundred and thirty of them afresh.
+
+* Beside a fold, and between two sheets a hair apart, the search goes on until every part is told from the
+  nearest, as anywhere (`blend_feet::a_point_between_two_near_arms_is_read_on_the_nearer`); no distance
+  seen to be safe stands in for that.
+
+**A foot carried on from a hint is the hint's, not the nearest** (`Surface::inverse_near`): a point within a
+millionth of the patch's size of it is an edge's point on the face, and where the patch passes through itself
+beside a fold it lies on both sheets, the nearer by rounding and the edge's by the hint. Given the nearer
+there, a groove cut at its sheet's double point was refused as folded
+(`swept_contacts::a_narrow_swallowtail_is_cut_at_its_double_point`). The nearest is `Surface::inverse`'s.
+So what walks along an edge or a curve on a face asks `inverse_near`, and what answers a distance or a side
+asks `inverse`: how far a file's edge stands from its face (`step_read`), and a solid's nearest point
+(`Located`). A point read along a path keeps the distances it stood from each face and edge, by which one far
+enough is passed over, and not its feet: read on from them it stayed on the part it set out beside, and was
+buried 0.30 deep in a coil's wire 0.2 through
+(`burial::a_point_passing_a_coils_turns_is_read_on_the_turn_it_is_nearest`).
+
+**The side of a patch keeps the foot the searches settle on**: it is of the patch carried on past its
+edges, not of its nearest point (`Surface::side`, through `SurfaceDefinition::foot`).
 
 ## A clamped cubic with four poles is evaluated in its Bernstein basis
 

@@ -17,6 +17,21 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   Boolean asks whether an edge lies on a face or along a meeting all the way.
 - `CurveDefinition::turning` (0 by default): how far a curve turns as its parameter runs one unit on.
   A definition that comes round on itself answers it, or is read at even steps alone.
+- How deep a sweep buries a point (`swept::member::Swept::deepest`, `buried`)
+  is read at the tool's nearest point throughout. It was read on from the part
+  of a curved tool the point was last beside: a point a coil passes over was
+  read 0.30 deep in a wire 0.2 through.
+- The nearest point of a swept section's surface (`blend::Blend::inverse`,
+  `Surface::inverse` of one) is the nearest there is, to 1e-10 of its size:
+  a third of the points off such a surface were given another, by up to four
+  fifths of its size. Such a point takes longer to read; one on the surface
+  takes what it did.
+- The nearest point of a cone, torus, revolution, extrusion or blend under
+  an affine map that is no similarity, and of such a map's image of an edge
+  with no closed form, is the nearest there is, to 1e-10 of its size: one
+  point in seven was given another, up to three times the solid's size
+  farther. A point off such a surface takes longer to read, tenths of a
+  millisecond where it took hundredths; one on it takes what it did.
 - A STEP file's curve in a spline face's parameters stays on the sheet beside
   a corner the sheet is collapsed at. Where an edge stood a little off the
   sheet there, the curve ran up to thousands of the sheet's widths off it:

@@ -803,6 +803,35 @@ claim volume(>= 1 * 1mm^3)             immersed
     assert!(rel(here, there) < 1e-6, "{here} against {there}");
 }
 
+/// **A square to a round closed by its two ends** (`square_to_round.sv`'s panel, a face on each
+/// rail).  Every ruling stands on something: the apex of a flat triangle on the round, or a corner
+/// the panel turns about; so where the triangles give way to the cones is where the end that stands
+/// changes, and each is its own sheet.  Closed form: one plane touches both rims along each
+/// ruling, so the section `s` of the way up is `(1 - s)` of the rectangle and `s` of the disc
+/// added point to point, and over the height `h` that is `h (w d / 3 + (w + d) r / 3 + pi r^2 / 3)`.
+#[test]
+fn a_square_to_round_closed_by_its_ends_is_a_solid() {
+    let panel = &SQUARE[..SQUARE.find("skin :=").unwrap()];
+    for (w, d, r, h) in [(200.0, 120.0, 50.0, 150.0), (20.0, 20.0, 10.0, 30.0)] {
+        let mut src = panel.replace("w := 200mm", &format!("w := {w}mm"))
+            .replace("h := 120mm", &format!("h := {d}mm"))
+            .replace("r := 50mm", &format!("r := {r}mm"))
+            .replace("rise := 150mm", &format!("rise := {h}mm"));
+        for (x, y) in [("-", "-"), ("", "-"), ("", ""), ("-", "")] {
+            src = src.replace(&format!("hint(({x}100, {y}60))"),
+                              &format!("hint(({x}{}, {y}{}))", w / 2.0, d / 2.0));
+        }
+        let e = determined(&format!("{src}foot := face(mouth)\ntop := face(round)\n\
+            shell := {{ q | q in panel or q in foot or q in top }}\n\
+            body := solid({{ p | p in shell.side }})\n"));
+        let i = e.map.ent_named("body").unwrap().i();
+        let x = e.sketch.exact_preimage(i).expect("the shell closes");
+        let got = gcs_core::brep::props::volume(&x.brep) / x.mm.powi(3);
+        let want = h * (w * d + (w + d) * r + PI * r * r) / 3.0;
+        assert!(rel(got, want) < 1e-5, "{w} by {d} to {r}: {got} against {want}");
+    }
+}
+
 /* -- the report ------------------------------------------------------------------------------ */
 
 /// `--where flat` and `--where panel`: the laid rails' lengths, the pattern's area and box, the

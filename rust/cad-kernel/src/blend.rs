@@ -9,6 +9,8 @@ use crate::affine::Affine;
 use crate::enclose::{Enclosed,Patch};
 use crate::geom::*;
 use crate::geom::{hull,newton,screwed_over};
+use crate::enclose::Carried;
+use crate::nearest::{cut,gap,nearest,Named,Part,Shape,Tiles};
 
 /// A swept section's face between one of its edges and that edge's image in the section it is
 /// carried to (`build::ruled`): `S(u, v) = carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))`, each
@@ -23,14 +25,62 @@ pub struct Blend {
 
 /// **What is read once of a swept section's patch and kept in it** (`util::kept`, #1082): its reach
 /// (`Blend::reach`, the size a foot is judged by), a fitted section's points, eight a span over
-/// `ta` (`carried_samples`), and the cold search's grid (`Blend::grid`).
+/// `ta` (`carried_samples`), the cold search's grid (`Blend::grid`), and its parts enclosed
+/// (`nearest::Tiles`).
 #[derive(Clone,Debug,Default,PartialEq)]
 pub(crate) struct BlendKept {
     pub(crate) reach: crate::util::kept::Kept<f64>,samples: crate::util::kept::Kept<Vec<(f64,V)>>,
     grid: crate::util::kept::Kept<(Vec<(V,V)>,Vec<V>)>,
+    /// Its sections boxed (`Blend::cells`), and its parts a search of its nearest point begins from
+    /// (`Blend::inverse`).
+    cells: crate::util::kept::Kept<Sections>,stretches: crate::util::kept::Kept<Stretch>,
+    tiles: crate::util::kept::Kept<Tiles<2>>,
     /// The number a thread's last feet on it are kept by (`util::warm`).
     own: crate::util::warm::Own,
 }
+
+/// A swept section's own box parts (`Blend::cells`), and over them the boxes of each two of the row
+/// before, up to the one of them all.
+struct Sections { arcs: Vec<Arcs>,cells: Vec<crate::enclose::Cell>,over: Vec<Vec<crate::enclose::I3>>,room: crate::util::kept::Room }
+
+impl Sections {
+    /// The box of them all.
+    fn all(&self) -> crate::enclose::I3 { self.over.last().map_or(self.cells[0].2,|row| row[0]) }
+    /// The box of the `i`th of the row `row`, 0 the cells'.
+    fn of(&self,row: usize,i: usize) -> &crate::enclose::I3 { if row == 0 { &self.cells[i].2 } else { &self.over[row-1][i] } }
+    /// The two that one is over, or the one.
+    fn under(&self,row: usize,i: usize) -> std::ops::Range<usize> {
+        2*i..(2*i+2).min(if row == 1 { self.cells.len() } else { self.over[row-2].len() })
+    }
+}
+
+/// The two edges of a swept section over a stretch of its `u`, uncarried: enclosed, and their second
+/// rates; and the halves of the stretch. One for every place its carry takes them.
+struct Arcs {
+    u: [f64;2],at: crate::util::kept::Kept<[Patch<1>;2]>,second: crate::util::kept::Kept<Option<[crate::enclose::I3;2]>>,
+    halves: crate::util::kept::Kept<Box<[Arcs;2]>>,
+}
+
+impl Arcs {
+    fn new(u: [f64;2]) -> Arcs { Arcs {u,at:Default::default(),second:Default::default(),halves:Default::default()} }
+}
+
+/// A stretch of a patch's `v`, one of the halves of the halves of the whole, and what a search keeps by
+/// it (`Blend::near`): its turn's sine and cosine, its halves, and its part over each of the
+/// section's cells.
+#[derive(Default)]
+struct Stretch {
+    turn: crate::util::kept::Kept<(crate::util::interval::Iv,crate::util::interval::Iv)>,
+    halves: crate::util::kept::Kept<Box<[Stretch;2]>>,
+    parts: crate::util::kept::Kept<Vec<crate::util::kept::Kept<Box<Part<2>>>>>,
+}
+
+
+/// The most places for parts kept by stretch and cell, two megabytes of them.
+const SLOTS: usize = 1 << 17;
+
+/// What two halves of an `Arcs` take of that, or of a `Stretch`.
+const HALVES: usize = 32;
 
 /// The divisions of each way of the grid a cold search starts from (`Blend::searched`).
 const GRID: usize = 16;
@@ -330,16 +380,38 @@ impl Blend {
     /// **`inverse` read cold** (#1038): as `inverse`, from no foot this thread found before — the
     /// foot a function of `p` and the patch alone, what a place is decided from
     /// (`query::Located::face_place`).
-    pub(crate) fn inverse_cold(&self,p: V) -> Uv { self.inverse_from(p,false) }
-    /// The parameters of the point of the patch nearest `p`: Gauss–Newton from the last foot this
+    pub(crate) fn inverse_cold(&self,p: V) -> Uv { self.nearest_from(p,self.inverse_from(p,false)) }
+    /// **The parameters of the point of the patch nearest `p`** (#699): the foot its searches settle
+    /// on (`foot`) where `p` is on the patch, and off it the nearest there is (`nearest::nearest`)
+    /// — a grid's or a warm start's foot was not the nearest for a third of the points about one,
+    /// by up to the patch's own size.
+    pub fn inverse(&self,p: V) -> Uv { self.nearest_from(p,self.foot(p)) }
+    /// The foot of `p` nearest it, from the foot `uv`.
+    pub(crate) fn nearest_from(&self,p: V,uv: Uv) -> Uv {
+        let d = crate::util::space::distance(self.d1(uv).0,p);
+        // (a build past its budget searches no further, as `inverse_from`)
+        if !d.is_finite() || crate::util::meter::stopped() { return uv }
+        let size = self.reach_kept();
+        // (a point of the patch, to the slack its search ends at)
+        if d <= 1e-10*size { return uv }
+        // (a ball's pipe is read off its spine, exactly, and a point of the spine is as near a whole
+        // circle, which a search halves all along)
+        if self.pipe_uv(p).is_some() { return uv }
+        let tiles = self.kept.tiles.get(|| Tiles::alone(cut([0.,1.],SurfaceDefinition::breaks(self,0,[0.,1.])).into_iter().map(|u| [u,[0.,1.]]).collect()));
+        nearest(self,p,(uv,d),tiles,size).at
+    }
+    /// `reach`, read once.
+    fn reach_kept(&self) -> f64 { *self.kept.reach.get(|| self.reach()) }
+    /// **The foot of `p` its searches settle on**, which off the patch need not be its nearest: what
+    /// the side of the patch carried on past its edges is read from (`Surface::side`). Gauss–Newton from the last foot this
     /// thread found on it where that settles near `p` (a mesh asks of one corner after the next, as
     /// of a face family's wall); else from the nearest of a grid, `v` held to `[0, 1]` and `u` too
     /// unless the patch runs round.  A section screwed through more than a turn has a sheet for
     /// each turn, so beside the grid each `u`'s point is tried where the screw turns it to face `p`
     /// (`turned_to`): a grid spaced along `v` alone would start on the next turn of a coil as
     /// readily as on its own.
-    pub fn inverse(&self,p: V) -> Uv { self.inverse_from(p,true) }
-    /// `inverse`, from the last foot this thread found and keeping its own where `warmed`, from no
+    pub(crate) fn foot(&self,p: V) -> Uv { self.inverse_from(p,true) }
+    /// `foot`, from the last foot this thread found and keeping its own where `warmed`, from no
     /// foot found before and keeping none otherwise (`inverse_cold`).
     fn inverse_from(&self,p: V,warmed: bool) -> Uv {
         let key = crate::util::warm::key(&self.kept.own);
@@ -1104,6 +1176,147 @@ impl Blend {
     }
 }
 
+impl Shape<2> for Blend {
+    fn at(&self,uv: Uv) -> (V,[V;2]) { let (x,a,b) = self.d1(uv); (x,[a,b]) }
+    /// Its second partials in floats, as `second_over` writes them.
+    fn second(&self,[u,v]: Uv) -> [[V;2];2] {
+        let edge = |c: &Curve,t: [f64;2]| { let dt = t[1]-t[0]; let (x,d,dd) = c.d2(t[0]+u*dt); (x,scale(d,dt),scale(dd,dt*dt)) };
+        let ((a,da,aa),(b,db,bb)) = (edge(&self.a,self.ta),edge(&self.b,self.tb));
+        let between = |a: V,b: V| add(scale(a,1.-v),scale(b,v));
+        let (uu,uv,pv) = (between(aa,bb),sub(db,da),sub(b,a));
+        let turned = |d: V| self.carry.dir(d,v);
+        let Carry::Screw {center,axis,angle,..} = self.carry else { return [[uu,uv],[uv,[0.;3]]] };
+        let turn = |d: V| scale(cross(axis,d),angle);
+        let about = turn(turned(sub(between(a,b),center)));
+        let across = add(turned(uv),turn(turned(between(da,db))));
+        [[turned(uu),across],[across,add(scale(turn(turned(pv)),2.),turn(about))]]
+    }
+    fn over(&self,bx: [[f64;2];2]) -> Patch<2> { self.enclosed_between(bx) }
+    fn bent(&self,bx: [[f64;2];2]) -> Option<[[crate::enclose::I3;2];2]> {
+        self.second_over(bx).map(|[a,b,c]| [[a,b],[b,c]])
+    }
+    /// How near `p`, carried back over the box's stretch of `v`, comes to the sections there
+    /// (`BlendKept::cells`), its curves not read.
+    fn clear(&self,[u,v]: [[f64;2];2],p: V) -> f64 {
+        let cells = &self.sections().cells;
+        let back = self.back(v,p);
+        let from = cells.partition_point(|c| c.1[1] < u[0]);
+        cells[from..].iter().take_while(|c| c.1[0] <= u[1]).map(|c| gap(&crate::enclose::sub3(c.2,back),[0.;3])).fold(f64::INFINITY,f64::min)
+    }
+    /// **The parts whose sections come near `p`, carried back over their stretches**: a box of a coil's
+    /// patch is as long as the stretch it is carried, one of its section as wide as the section, so the
+    /// turns that pass far from `p` are told by carrying `p` back along them. The section (`Sections`)
+    /// and the carry are halved together, whichever runs the wider in space, to a cell and a stretch
+    /// no wider, or a 32nd of the section's size: a short section carried far nearly along itself is a
+    /// strip its coarse boxes all slant across.
+    fn near<'s>(&'s self,p: V,need: f64) -> Option<Vec<Named<'s,2>>> {
+        use crate::util::interval::Iv;
+        let sections = self.sections();
+        let far = match self.carry {
+            Carry::Line {delta} => norm(delta),
+            Carry::Screw {angle,advance,..} => advance.abs().max(angle.abs()*self.reach_kept()),
+        };
+        let room = 64.*f64::EPSILON*(norm(p)+need+far+self.reach_kept());
+        let least = self.reach_kept()/32.;
+        let wide = |x: &crate::enclose::I3| x.iter().map(|x| (x.hi()-x.lo()).powi(2)).sum::<f64>().sqrt();
+        let back = |v: [f64;2],kept: Option<&Stretch>| {
+            let v = Iv::new(v[0],v[1]);
+            let read = || Carried::new(&self.carry,v).turn();
+            Carried::turned(&self.carry,v,kept.map_or_else(read,|s| *s.turn.get(read))).back(p)
+        };
+        let mut need = need;
+        let mut out: Vec<Named<'s,2>> = Vec::new();
+        let whole = self.kept.stretches.get(Stretch::default);
+        let first = back([0.,1.],Some(whole));
+        let gapped = |b: &crate::enclose::I3,at: &crate::enclose::I3| gap(&crate::enclose::sub3(*b,*at),[0.;3]);
+        let mut left = vec![(gapped(&sections.all(),&first),(sections.over.len(),0),[0.,1.],first,Some(whole))];
+        while let Some((at,(row,i),v,from,kept)) = left.pop() {
+            if at >= need { continue }
+            let (own,carried) = (wide(sections.of(row,i)),wide(&from));
+            let c = 0.5*(v[0]+v[1]);
+            let mut two = Vec::with_capacity(2);
+            // (far off, no finer than its box can matter to how far that is)
+            if carried > own.max(least).max(at/4.) && c > v[0] && c < v[1] {
+                let halves = kept.filter(|s| s.halves.held().is_some() || sections.room.take(HALVES)).map(|s| s.halves.get(Default::default));
+                for (k,v) in [[v[0],c],[c,v[1]]].into_iter().enumerate() {
+                    let kept = halves.map(|h| &h[k]);
+                    let from = back(v,kept);
+                    two.push((gapped(sections.of(row,i),&from),(row,i),v,from,kept));
+                }
+            } else if row > 0 {
+                two.extend(sections.under(row,i).map(|i| (gapped(sections.of(row-1,i),&from),(row-1,i),v,from,kept)));
+            } else {
+                let cell = &sections.cells[i];
+                // (a point of it is no farther than this, and nothing kept need be)
+                need = need.min(at+own+carried+room);
+                let slot = kept.filter(|s| s.parts.held().is_some() || sections.room.take(sections.cells.len())).map(|s| &s.parts.get(|| sections.cells.iter().map(|_| Default::default()).collect())[i]);
+                out.push(Named {slot,of:cell.0,over:[cell.1,v],gap:at});
+                continue;
+            }
+            // (the nearer last, so read first)
+            two.sort_by(|a,b| b.0.total_cmp(&a.0));
+            left.extend(two);
+        }
+        out.retain(|n| n.gap < need);
+        out.sort_by(|a,b| b.gap.total_cmp(&a.gap));
+        Some(out)
+    }
+}
+
+impl Blend {
+    /// `p` carried back over the stretch `v`, boxed.
+    fn back(&self,v: [f64;2],p: V) -> crate::enclose::I3 {
+        Carried::new(&self.carry,crate::util::interval::Iv::new(v[0],v[1])).back(p)
+    }
+    /// The section's edges over the stretch `u`, where that is one of its cells or a half of a half of
+    /// one, and there is room to keep it.
+    fn arcs(&self,u: [f64;2]) -> Option<&Arcs> {
+        let sections = self.sections();
+        let mut at = sections.arcs.get(sections.arcs.partition_point(|a| a.u[1] <= u[0]))?;
+        while at.u != u {
+            if u[0] < at.u[0] || u[1] > at.u[1] || u[0] == u[1] { return None }
+            let c = 0.5*(at.u[0]+at.u[1]);
+            let k = if u[1] <= c { 0 } else if u[0] >= c { 1 } else { return None };
+            if at.halves.held().is_none() && !sections.room.take(HALVES) { return None }
+            at = &at.halves.get(|| Box::new([Arcs::new([at.u[0],c]),Arcs::new([c,at.u[1]])]))[k];
+        }
+        Some(at)
+    }
+    /// Its two edges over the stretch `u` between two of its breaks, enclosed.
+    pub(crate) fn edges_over(&self,u: [f64;2]) -> [Patch<1>;2] {
+        let read = || {
+            let [ta,tb] = self.stretches(u);
+            let a = self.a.enclose([ta]);
+            [a,if self.one_edge() { a } else { self.b.enclose([tb]) }]
+        };
+        self.arcs(u).map_or_else(read,|arcs| *arcs.at.get(read))
+    }
+    /// Their second rates there.
+    pub(crate) fn edges_bent(&self,u: [f64;2]) -> Option<[crate::enclose::I3;2]> {
+        let read = || {
+            let ([ta,tb],[a,b]) = (self.stretches(u),self.edges_over(u));
+            let aa = crate::enclose::curve_second(&self.a,ta,&a)?;
+            Some([aa,if self.one_edge() { aa } else { crate::enclose::curve_second(&self.b,tb,&b)? }])
+        };
+        self.arcs(u).map_or_else(read,|arcs| *arcs.second.get(read))
+    }
+    /// Whether its section is one curve, not two joined.
+    fn one_edge(&self) -> bool { self.a == self.b && self.ta == self.tb }
+    /// `cells`, read once, and the boxes over them.
+    fn sections(&self) -> &Sections {
+        self.kept.cells.get(|| {
+            let cells = self.cells(&cut([0.,1.],SurfaceDefinition::breaks(self,0,[0.,1.])));
+            let mut over: Vec<Vec<crate::enclose::I3>> = Vec::new();
+            let mut row: Vec<crate::enclose::I3> = cells.iter().map(|c| c.2).collect();
+            while row.len() > 1 {
+                row = row.chunks(2).map(|two| two.iter().copied().reduce(crate::enclose::hull3).expect("one at least")).collect();
+                over.push(row.clone());
+            }
+            Sections {arcs:cells.iter().map(|c| Arcs::new(c.1)).collect(),cells,over,room:crate::util::kept::Room::new(SLOTS)}
+        })
+    }
+}
+
 impl SurfaceDefinition for Blend {
     /// `carry_v((1 − v) A(a₀ + u Δa) + v B(b₀ + u Δb))` read in series (`Blend::series`).
     fn jet(&self,u: crate::jets::M,v: crate::jets::M) -> Option<crate::jets::M3> { self.series(u,v) }
@@ -1136,10 +1349,11 @@ impl SurfaceDefinition for Blend {
         self.bounds_reached(range).map_or(patch,|part| common(part,patch))
     }
     fn feature(&self) -> f64 { Blend::feature(self) }
-    fn reach(&self) -> f64 { *self.kept.reach.get(|| Blend::reach(self)) }
+    fn reach(&self) -> f64 { self.reach_kept() }
     fn newton(&self,p: V,hint: Uv) -> Uv { Blend::newton(self,p,hint) }
     fn inverse(&self,p: V) -> Uv { Blend::inverse(self,p) }
     fn inverse_cold(&self,p: V) -> Uv { Blend::inverse_cold(self,p) }
+    fn foot(&self,p: V) -> Uv { Blend::foot(self,p) }
     fn side(&self,p: V) -> Option<(f64,V)> { Blend::side(self,p) }
     fn moved(&self,m: &Rigid) -> DefinedSurface { DefinedSurface::new(Blend::moved(self,m)) }
     fn reflected(&self,f: &Frame,m: &Rigid) -> Result<(Surface,bool),crate::KernelError> {

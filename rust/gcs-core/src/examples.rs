@@ -185,6 +185,7 @@ pub fn example(name: &str) -> Option<Sketch> {
     Some(match name {
         "solid_flange" | "solid_pulley" | "solid_elbow" | "solid_tray" | "solid_loft" | "nurbs"
         | "catenary" | "cable" | "strip" | "dido" | "sag" | "ring" | "fisheye" | "projectile" | "hyperbolic"
+        | "shortest_ladder"
         | "sized_cantilever" | "reach_cantilever" | "shelf_bracket" | "portal_frame"
         | "weighed_cantilever" | "lightened_web" | "mass_budget_frame" | "sized_gusset"
         | "box_barge" | "sized_plate" | "tuning_fork" | "rounded_bracket" | "pressure_pipe"
@@ -288,7 +289,7 @@ pub fn bracket() -> Sketch {
 }
 
 /// The case library shown in the app: (label, key, one-line description).
-pub const CASES: [(&str, &str, &str); 85] = [
+pub const CASES: [(&str, &str, &str); 86] = [
     ("Mounting flange · solids", "solid_flange", "One stepped radial section turned about its axis, then a circular pattern of through holes; editable dimensions and three solid views."),
     ("V-belt pulley · solids", "solid_pulley", "A full revolution of a stepped section, with a revolved V-groove cutter and a shaft bore."),
     ("Hollow duct elbow · solids", "solid_elbow", "One hollow square section carried round a constrained circular arc; edit the guide angle, bend radius, or wall thickness."),
@@ -323,6 +324,7 @@ pub const CASES: [(&str, &str, &str); 85] = [
     ("Cable between two posts · a free curve in space", "cable", "a cable `curve(head, top)` 13 m long between the heads of two posts standing in space, and `cable minimizes integral(p.z over p)`, its height along it least: it finds the upright plane through both posts and hangs there as a catenary.  Drag the lamp and it runs along the cable, its cord plumb"),
     ("Bent strip · Euler's elastica", "strip", "a springy strip 100 long clamped level at one end and pinned at the other, and `strip minimizes integral(kappa^2 over (p, t, kappa))`: the shape whose curvature squared along it is least — the elastica, which only elliptic functions write down.  The pinned end turns until it carries no moment.  Drag `b` and the strip bends again"),
     ("Dido's problem · most area for its length", "dido", "a strip 130 long on a shore 100 wide, and `strip maximizes` the area the two enclose, written as a line integral of the point and its tangent along the strip: the arc of a circle, reported a maximum"),
+    ("Shortest ladder over a wall · a least length", "shortest_ladder", "a ladder from the ground to a house over a garden wall, its length `L` given no number and `least L` said of it: the drawing finds the shortest that will do, 4.994 m, and with it the lean.  A claim says why that one: as the ladder starts to slide it turns about a point straight across from the wall's coping.  Drag the wall's height or how far out it stands and the ladder is the shortest again"),
     ("Span and sag · a rope's length found", "sag", "a rope hung from two points with no length stated, and its lowest point placed half way across and 30 below them: the point is on the rope, so the drawing determines how long it is, and the solve finds the length a catenary needs to sag that far.  Edit the span or the sag and the rope hangs again"),
     ("A ring on a rod · a corner where the rope chooses", "ring", "a rope 160 long threaded through a ring that slides on a sloping rod below it: `rope touches rod` holds the rope to the rod somewhere, with nothing along the rod holding it, so the rope bends there in a corner, two catenaries, and the ring slides to where the rope's pull along the rod balances — the rope leaving the rod at the angle it met it.  Drag `b` or either end of the rod and the ring slides"),
     ("Maxwell's fish-eye · light in a lens", "fisheye", "a lens whose refractive index falls off from its centre as 2 / (1 + r² / R²), and a ray `minimizes` the index integrated along it — Fermat's principle, its length free: every ray is an arc of a circle, though nothing says so, and every ray from a point meets again opposite it.  Drag `b` and the ray bends to it"),
@@ -460,6 +462,7 @@ pub fn source(key: &str) -> Option<&'static str> {
         "house" => Some(include_str!("../../examples/house.sv")),
         "pyramid" => Some(include_str!("../../examples/pyramid.sv")),
         "catenary" => Some(include_str!("../../examples/catenary.sv")),
+        "shortest_ladder" => Some(include_str!("../../examples/shortest_ladder.sv")),
         "strip" => Some(include_str!("../../examples/strip.sv")),
         "cable" => Some(include_str!("../../examples/cable.sv")),
         "dido" => Some(include_str!("../../examples/dido.sv")),

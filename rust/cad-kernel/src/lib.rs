@@ -31,6 +31,7 @@
 #[doc(hidden)] pub mod geom;
 #[doc(hidden)] pub mod blend;
 #[doc(hidden)] pub mod affine;
+mod nearest;
 #[doc(hidden)] pub mod mesh;
 #[doc(hidden)] pub mod facets;
 #[doc(hidden)] pub mod apart;

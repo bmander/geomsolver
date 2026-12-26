@@ -15,7 +15,9 @@
 //! split by what its rate rows read (`Plan`):
 //!
 //! - **the coordinates the rates move** (`I`): those whose rate along `d` a rate row reads.  They
-//!   are the state, integrated, their rate along `u` read off the nodes;
+//!   are the state, integrated, their rate along `u` read off the nodes.  Rows that hold a point by
+//!   more than would place it tie the moved ones through it, and what they read is integrated too
+//!   (`moved`);
 //! - **the coordinates the rows place** (`A`): the rest, solved at each node and each step from
 //!   where the last left them (a branch, as a trace's), by the rows that read them — square in
 //!   them, and the only rows that may read a rate along `u` — given `I` and its rates along `u`.
@@ -100,6 +102,28 @@ pub struct Body<'a> {
     pub pieces: usize,
 }
 
+/// **The coordinates a march integrates** (the module's docs, `I`), of `n`: the `rated`, those whose
+/// rate along the marched formal a rate row reads, and with them the coordinates `rows` — each the
+/// coordinates it reads and how many equations it is — hold by more than would place them.  Such
+/// rows place what they read *and* tie the moved points through it (a contact in the surface where
+/// a normal drawn at it is square to the sliding there), so they are differentiated along the march
+/// like any row over the moved points alone, and what they read moves with it.
+pub fn moved(n: usize, rated: &[usize], rows: &[(Vec<usize>, usize)]) -> Vec<usize> {
+    let placed: Vec<usize> = (0..n).filter(|k| !rated.contains(k)).collect();
+    let adj: Vec<Vec<usize>> = rows.iter().flat_map(|(cols, n_res)| {
+        let mut at: Vec<usize> =
+            cols.iter().filter_map(|c| placed.iter().position(|k| k == c)).collect();
+        at.sort_unstable();
+        at.dedup();
+        let n = if at.is_empty() { 0 } else { *n_res };
+        std::iter::repeat(at).take(n)
+    }).collect();
+    let over = crate::graph::dulmage_mendelsohn(&adj, placed.len()).over_cols;
+    (0..n).filter(|&k| {
+        placed.iter().position(|&p| p == k).map_or(true, |at| over.contains(&at))
+    }).collect()
+}
+
 /// The split of a body's coordinates (the module's docs): those the rates move (`i`), those its
 /// rows place (`a`), the algebraic rows over `I` alone and those that place `A`, and where the
 /// traced point stands in `I`.
@@ -164,10 +188,15 @@ impl<'a> Body<'a> {
             }
         }
         let all: Vec<usize> = (0..n).collect();
-        let i: Vec<usize> = all.iter().copied()
+        let rated: Vec<usize> = all.iter().copied()
             .filter(|&k| self.rate.iter().any(|r| r.cols.contains(&(rd + k)))).collect();
+        let rows: Vec<(Vec<usize>, usize)> = self.alg.iter().map(|r| {
+            let read = r.cols.iter().filter_map(|c| c.checked_sub(self.n_outer));
+            (read.filter(|&k| k < n).collect(), r.kernel().n_res)
+        }).collect();
+        let i = moved(n, &rated, &rows);
         let a: Vec<usize> = all.iter().copied().filter(|k| !i.contains(k)).collect();
-        if i.is_empty() {
+        if rated.is_empty() {
             return Err("a body over two formals that states a rate states one along the first: \
                         the formal it is marched along".into());
         }

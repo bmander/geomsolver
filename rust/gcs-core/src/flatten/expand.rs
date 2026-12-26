@@ -237,6 +237,7 @@ impl<'a> Walk<'a> {
                 }
                 // an energy: each integrand with the scope's numbers written in (#121)
                 StmtKind::Minimize(m) => self.walk_minimize(m, st, scope, vals, path),
+                StmtKind::Least(_) => self.emit(st.kind.clone(), st, scope, path),
                 // a bound on measurements: the scope's numbers written in, what it measures
                 // resolved with the references (`rewrite`) (#183 F3, #190)
                 StmtKind::Measured(m) => {

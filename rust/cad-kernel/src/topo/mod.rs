@@ -1141,17 +1141,96 @@ impl Brep {
         ([a,b],d,corner,d > corner || (a[0]-b[0]).abs().max((a[1]-b[1]).abs()) > spans.max(1e-3))
     }
 
-    /// **Use `c` of face `f` read against its edge** (`check`'s measure): at the edge's eighths, each
-    /// with the pcurve's point and the edge's — a line on a plane, straight in its parameters, at
-    /// its ends alone, where it is off it most.
-    fn pcurve_readings<'b>(&'b self,f: &'b Face,c: &'b Coedge) -> impl Iterator<Item = (usize,V,V)>+'b {
+    /// **Use `c` of face `f` read against its edge** (`check`'s measure): each place as a share of the
+    /// edge, with the pcurve's point there and the edge's. First the edge's eighths — a line on a
+    /// plane, straight in its parameters, at its ends alone, where it is off it most — and then,
+    /// where those are not enough to refuse it, the marks of its curve and of its pcurve's
+    /// (`Curve::marks`): two splines through the same places agree at every even step and part
+    /// between them, 3.1e-5 off at a tolerance of 4.2e-8 where a mill's two cutters met (#993). A
+    /// meeting as traced is corrected onto both its surfaces wherever it is asked, and has none.
+    fn pcurve_readings<'b>(&'b self,f: &'b Face,c: &'b Coedge) -> impl Iterator<Item = (f64,V,V)>+'b {
         let e = &self.edges[c.edge.index()];
         let flat = matches!((&f.surface,&e.curve),(Surface::Plane(_),EdgeCurve::Curve(Curve::Line {..})))
             && c.pcurve.straight(e,&f.surface);
-        (0..=8).filter(move |&j| !flat || j%8 == 0).map(move |j| {
-            let t = e.t[0]+(e.t[1]-e.t[0])*j as f64/8.;
-            (j,f.surface.point(c.pcurve.at(t,e,&f.surface,&self.vertices)),e.point(t,&self.vertices))
-        })
+        let read = move |s: f64| { let t = e.t[0]+(e.t[1]-e.t[0])*s;
+            (s,f.surface.point(c.pcurve.at(t,e,&f.surface,&self.vertices)),e.point(t,&self.vertices)) };
+        let marks = move || -> Vec<f64> {
+            if flat { return Vec::new() }
+            let mut ts = Vec::new();
+            if let EdgeCurve::Curve(k) = &e.curve { if !matches!(k,Curve::Traced(_)) { ts.extend(k.marks(e.t)) } }
+            if let Pcurve::Curve(k) = &c.pcurve { ts.extend(k.marks(e.t)) }
+            ts.into_iter().map(|(t,_)| (t-e.t[0])/(e.t[1]-e.t[0])).collect()
+        };
+        (0..=8).filter(move |&j| !flat || j%8 == 0).map(|j| j as f64/8.)
+            .chain(std::iter::once(()).flat_map(move |()| marks())).map(read)
+    }
+
+    /// **A fold of its sheet inside face `f`**, farther from the face's edges than they are held to:
+    /// where, in its parameters, and how far from the edge it was sought from. A face lies on one
+    /// leaf of its sheet, so its region in the sheet's parameters holds no place where the sheet
+    /// turns back on itself. An edge laid on the wrong one of two leaves that cross there is on the
+    /// surface and joins its neighbours, and its loop turns the right way; two folds lie between the
+    /// leaves, so neither the sheet's normal at the edge nor the way into the face tells them apart,
+    /// and only the region is wrong, by the tongue between them (#880: a torus's sweep read 0.054
+    /// for 0.696). So the sheet's normal is read from the middle of each edge into the region, at
+    /// steps doubled from a millionth of the face's box: a tongue however small beside its face
+    /// stands from the edge that let it in at its own size, its folds nearer and farther than one of
+    /// the steps. Two normals facing apart are halved between until they stand opposite, which a
+    /// fold's do and a bend's or a crease's do not.
+    fn folded_within(&self,f: &Face,tol: f64) -> Option<(Uv,f64)> {
+        let folds = |s: &Surface| matches!(s,Surface::BSpline(..) | Surface::Offset(..) | Surface::Defined(..) | Surface::Tube(..));
+        if !folds(&f.surface) && !matches!(&f.surface,Surface::Affine(m) if folds(&m.of)) { return None }
+        // each use's places in its loop's order, `n` steps to a use
+        let walked = |n: usize| -> Vec<Vec<(Uv,V)>> {
+            f.loops.iter().map(|l| l.iter().flat_map(|c| {
+                let e = &self.edges[c.edge.index()];
+                (0..n).map(move |j| { let k = if c.reversed { n-j } else { j };
+                    let t = e.t[0]+(e.t[1]-e.t[0])*k as f64/n as f64;
+                    (c.pcurve.at(t,e,&f.surface,&self.vertices),e.point(t,&self.vertices)) })
+            }).collect()).collect()
+        };
+        let holds = |loops: &[Vec<(Uv,V)>],p: Uv| loops.iter().fold(false,|within,l| (0..l.len()).fold(within,|within,i| {
+            let (a,b) = (l[i].0,l[(i+1)%l.len()].0);
+            within != ((a[1] > p[1]) != (b[1] > p[1]) && p[0] < a[0]+(p[1]-a[1])/(b[1]-a[1])*(b[0]-a[0]))
+        }));
+        let coarse = walked(8);
+        let side = [0,1].map(|k| { let (lo,hi) = coarse.iter().flatten().fold((f64::INFINITY,f64::NEG_INFINITY),|(l,h),p| (l.min(p.0[k]),h.max(p.0[k]))); hi-lo });
+        if !(side[0] > 0. && side[1] > 0.) { return None }
+        let turn = if f.reversed { -1. } else { 1. };
+        for (li,l) in f.loops.iter().enumerate() { for i in 0..l.len() {
+            let at = |j: usize| coarse[li][8*i+j];
+            let (o,from) = at(4);
+            let along = [0,1].map(|k| (at(5).0[k]-at(3).0[k])/side[k]);
+            let len = along[0].hypot(along[1]);
+            if !(len > 0.) { continue }
+            let into = [-turn*along[1]/len*side[0],turn*along[0]/len*side[1]];
+            let place = |h: f64| [o[0]+h*into[0],o[1]+h*into[1]];
+            let mut last: Option<(f64,V)> = None;
+            for k in 0..=20 {
+                let h = 0.5f64.powi(20-k);
+                if !holds(&coarse,place(h)) { break }
+                let Some(n) = f.surface.normal(place(h)) else { continue };
+                if let Some((mut a,mut na)) = last { if dot(na,n) < 0. {
+                    let (mut b,mut nb) = (h,n);
+                    for _ in 0..48 {
+                        let m = 0.5*(a+b);
+                        let Some(nm) = f.surface.normal(place(m)) else { break };
+                        if dot(na,nm) >= dot(nb,nm) { a = m; na = nm } else { b = m; nb = nm }
+                    }
+                    let (p,x) = (place(a),f.surface.point(place(a)));
+                    // (its loops read finely, only here: the fold within them, and off every edge
+                    // of theirs by more than an edge may stand off the face)
+                    let held = l.iter().map(|c| self.edges[c.edge.index()].tol).fold(tol,f64::max);
+                    if dot(na,nb) < -FACING && distance(x,from) > FOLD_CLEAR*held {
+                        let fine = walked(64);
+                        let near = fine.iter().flat_map(|l| (0..l.len()).map(move |i| crate::util::space::segment_distance(x,l[i].1,l[(i+1)%l.len()].1))).fold(f64::INFINITY,f64::min);
+                        if near > FOLD_CLEAR*held && holds(&fine,p) { return Some((p,near)) }
+                    }
+                } }
+                last = Some((h,n));
+            }
+        } }
+        None
     }
 
     /// `check`, each face `settled` marks (one carried whole from a solid checked before, #589)
@@ -1209,16 +1288,16 @@ impl Brep {
                     let e = &self.edges[c.edge.index()];
                     // (the edge's tolerance its gap as measured, `standing`, each foot there sought from
                     // the one before: read again here from the line between its ends, `regap`)
-                    for (j,on,of) in self.pcurve_readings(f,c) {
+                    for (s,on,of) in self.pcurve_readings(f,c) {
                         let d = distance(on,of);
                         if d > tol.max(regap(e.tol,of)) {
                             let kind = e.curve.kind();
                             if crate::debug() {
                                 let pk = match &c.pcurve { Pcurve::Line {..} => "line",Pcurve::Inverse {..} => "inverse",Pcurve::Curve(_) => "curve" };
-                                eprintln!("topo: face {fi} ({}) edge {} ({kind} over {:?}) its {pk} pcurve ends {:?}: at {j}/8 {on:?} against {of:?}",f.surface.kind(),c.edge,e.t,
+                                eprintln!("topo: face {fi} ({}) edge {} ({kind} over {:?}) its {pk} pcurve ends {:?}: at {s} {on:?} against {of:?}",f.surface.kind(),c.edge,e.t,
                                     self.uv_ends(f,c));
                             }
-                            return Err(KernelError::failed(format!("face {fi} ({}): edge {}'s pcurve is {d:e} off it, at {j}/8 of its {kind}",f.name,c.edge)))
+                            return Err(KernelError::failed(format!("face {fi} ({}): edge {}'s pcurve is {d:e} off it, at {s} of its {kind}",f.name,c.edge)))
                         }
                     }
                 }
@@ -1227,6 +1306,9 @@ impl Brep {
                     return Err(KernelError::failed(format!("face {fi} ({}): loop {li} turns the wrong way ({area:e} in its parameters)",f.name)))
                 }
             }
+            if !settled { if let Some((at,off)) = self.folded_within(f,tol) {
+                return Err(KernelError::failed(format!("face {fi} ({}): its sheet folds back inside it, at {at:?} in its parameters, {off:e} from its edges",f.name)))
+            } }
             Ok(())
         }).into_iter().collect::<Result<(),_>>()?;
         // (the uses counted off the kept adjacency, as an editor keeps them)
@@ -1478,6 +1560,8 @@ impl Brep {
         // (a pole's edge read against its vertex: a file's sheet may collapse there only to 1e-5)
         if let EdgeCurve::Curve(c) = &e.curve { ts.extend(c.breaks(e.t)); }
         if let Pcurve::Curve(pc) = &u.pcurve { ts.extend(pc.breaks(e.t)); }
+        // (and where `check` reads it, its curves' marks and its eighths)
+        ts.extend(self.pcurve_readings(f,u).map(|(s,..)| e.t[0]+(e.t[1]-e.t[0])*s));
         // (and halfway between each two: an edge may stand off its face at a spike between its
         // knots, `creased.sv`'s 2e-5 where its knots read 4e-6)
         ts.sort_by(f64::total_cmp);
@@ -1535,6 +1619,13 @@ const SPREAD_FACES: usize = 32;
 fn regap(gap: f64,x: V) -> f64 { gap*(1.+FOOT_ROUNDING)+1e-14*(1.+norm(x)) }
 /// The share of a gap its feet's rounding moves it by, read again (`regap`).
 pub(crate) const FOOT_ROUNDING: f64 = 1e-9;
+
+/// How nearly opposite two normals either side of a fold stand once halved between: the cosine less
+/// than which they face apart as a fold's do (`folded_within`), a crease's keeping its angle.
+const FACING: f64 = 0.99;
+/// How many times what an edge may stand off its face a fold must stand from every edge to be
+/// inside the face and not its own edge's (`folded_within`): a face may end along its sheet's fold.
+const FOLD_CLEAR: f64 = 8.;
 
 /// The point of an edge's stretch `t` of `curve` nearest `p`: its parameter and distance (a
 /// closed curve read on the representative nearest the stretch; a degenerate edge is its `pole`).

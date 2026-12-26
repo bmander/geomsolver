@@ -287,6 +287,12 @@ near it; a failed solve seeds the contact again with the flanks where the solve 
 
 ## The pair stated as its meshing problem (#345)
 
+**`formate_contact.sv`** (issue #1637) has the same pinion's flank from its contact alone: no
+tooth is swept. The contact stays where the gear's flank, a cone turned about its shaft, stands
+square to the sliding, and as the pinion sees it each point moves along the sliding, a stated rate
+(`rate(X over phi) parallel SL`). Marched over ten degrees either way it stands on the flank the gear
+would cut to 1e-10 mm. It is `../rates/skew_contact.sv`, a worm and its wheel, on this pair.
+
 **`meshing_problem.sv`** is `formate.sv`'s pair written as the problem a gear engineer states:
 the shafts and the ratio, the blanks, and the contact. The gear is formed and the pinion is its
 blank less the gear's tooth swept under the mesh, so the pinion is conjugate to the face mill's

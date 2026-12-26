@@ -1964,7 +1964,20 @@ pub(crate) fn seen<T: Num>(k: &[f64], c: &[T]) -> Option<([T; 3], [T; 3], [T; 3]
     let mut outer = vec![vals[0], vals[1]];
     outer.extend_from_slice(&vals[3..]);
     outer.extend_from_slice(values);
-    let r = read(flat, &outer, &home, Need::Tangent, c.iter().any(|x| x.moves()))?;
+    // a marched surface whose own columns stand still (a meshing traced after the solve) moves in
+    // its place alone, and there its derivatives are its next order, read off the march itself:
+    // the march of their sensitivities to every column is many times as long
+    let marched = !v.rates.is_empty();
+    let r = if marched && !c[PLACE + 1..].iter().any(|x| x.moves()) {
+        let r = read(flat, &outer, &home, Need::Curvature, false)?;
+        let mut grad = vec![[[0.0; 3]; SLOTS]; PLACE + v.n_theta];
+        for a in 0..PLACE {
+            grad[a][..3].copy_from_slice(&[r.frame.d[a], r.frame.dd[0][a], r.frame.dd[1][a]]);
+        }
+        Read { grad: Some(grad), ..r }
+    } else {
+        read(flat, &outer, &home, Need::Tangent, c.iter().any(|x| x.moves()))?
+    };
     // the place's two columns, then the body's, past the held roll
     let f = r.linear(|q| {
         let at = if q < PLACE { q } else { q + 1 };

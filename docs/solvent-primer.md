@@ -125,6 +125,7 @@ NAME := solid(SET)                      the points of a set: `{ p | … }` or a 
 NAME := solid(std.solids.Prism(FACE, from: E, to: E))   a prism; `Between`, `Drafted`, `Revolution`,
                                         `Through`, `Countersink` likewise, `use std.solids` (1.14)
 NAME := solid({ p | some S: p in Comp(ARGS).FACE at S })   a face family: S declared
+NAME := solid({ p | some S: p in FACE at(under: M) S })   a face carried along a path: S declared (0.372)
 NAME := solid(SOLID)                    a body over a stock                          (1.14)
 NAME := solid()                         an empty body: what is in `union` with it (1.14)
 NAME := REF at[(under: M, seen_from: G)] E   a frame, a solid or a point read at an instant (1.15)
@@ -144,6 +145,7 @@ claim every b in S.faces: CONDITION     a condition of each face of a set or a s
 fix((E, E[, E])) REF | fix(MEMBER == E, ...) REF   hold an entity's own numbers      (1.4)
 ccw(a, b, c) | cw(a, b, c)              choose a root; adds no equation              (1.5)
 K minimizes E | K maximizes E           a free curve's energy                        (1.10)
+least L                                 the declared number L as small as can be      (1.11)
 [NAME :=] Component(ARGS) [in REF]      an instance                                  (1.8)
 component NAME(FORMALS) { statement* }  a definition: a function of its inputs         (1.8)
 a WORD(PARAMS) b := RELATION | { ... }  a relation word                              (1.9)
@@ -1577,7 +1579,8 @@ A point a motion carries (`X coincident(under: m, t == τ) x`, below) is a relat
 in the body or in `initially`: a starting circle may be a drawn point turned about an
 axis, `initially { p coincident(under: spin, t == u) s }` (`rates/geodesic_circles.sv`). A rate as a
 turning member sees it is the rate of the point carried back by its turn, `X coincident(under: m,
-t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`).
+t == -phi) x` and `rate(X over phi) …` (`rates/helical_contact.sv`; with the shafts skew,
+`rates/skew_contact.sv`).
 
 ```sv part
 component Clothoid(from: point, along: line, A: Length, s: Length) {
@@ -1894,7 +1897,45 @@ It takes an ordinate, a point–point distance or a distance from a line (else E
 `in:` only. A point seeded on the wrong side is carried across before the solve, everything seeded
 from it following; off the solution the solve looks for a root where it holds, else fails with `a
 bound does not hold`. The diagnosis lists violated and *active* bounds. Not on a `claim`, and not
-the only reader of an unknown. Inside a set's body a bound makes a region (1.13).
+the only reader of an unknown, but one `least` settles. Inside a set's body a bound makes a region (1.13).
+
+**The least of a number** (0.370). `least L` states that no freedom of the drawing makes the
+declared number `L` smaller, near where it is drawn:
+
+```sv
+use std
+unit m
+param L: Length hint(6m)
+least L                                // the shortest ladder that will do: 4.994 m
+in std.front {
+  corner := fix((0, 0)) point          // where the house meets the ground
+  coping := fix((1.2, 2.4)) point      // the top of the garden wall
+  foot := point hint((3.6, 0))
+  top := point hint((0, 3.6))
+  ladder := line(foot, top)
+  corner distance(0, along: up) foot
+  top distance(0, along: right) corner
+  coping coincident ladder
+  length(L) ladder
+}
+```
+
+It stands at the top of the document, beside the `param` it is of (a number with a value is E040; in
+a component or a block, and `claim least L`, E001). It takes the freedoms `L` depends on and no
+other, so the drawing is held there: a drag keeps it, and a claim is judged at the least. `solventc`
+says `least L: 4.99433m, least near where it is drawn`; hint the drawing toward the least you mean.
+A bound still only rules out: it is `least` that moves, and the bound is where it stops (`held at
+...` names it). A bound may read `L` with no row beside it, so the least of the largest of several
+is `p distance(<= L) q` for each and `least L`. A bound along a curve or a limit in `over t { … }`
+may read it too: `every q in path: ground distance(>= 0mm, along: std.z) q`, `every q in path:
+ground distance(<= L, along: std.z) q` and `least L` is the flattest foot the rods left unbound can
+give (`rust/examples/generation/flattest_stride.sv`). Along one, a drawing with
+many free numbers may be left `as low as is told`, still falling by less than a bound is held to,
+and keeps that freedom. Say what else is wanted of the drawing: the least of one number gives up all
+that nothing states, the step a leg takes too. Where there is none the solve fails and says which
+way: `it falls without end as b runs off`, `nothing holds L up, it shrinks to nothing`, `the least L
+is exactly nothing: state it 0`. Where the rest settles `L` already, W125. Two in one drawing must
+share no freedom. For the greatest of a number there is no word.
 
 **A bound at every point of a curve, or at some** (0.350):
 
@@ -4203,6 +4244,34 @@ groove := solid({ p | some s: p in cutter at(under: along.f) s })
 ```
 
 Two links that meet at an angle are E080 with the place: the frame would stand two ways there.
+
+**A face is carried the same way** (0.372): a section drawn once, square to the path where it starts,
+on it or off it, is swept along it without being drawn again in the frame:
+
+```sv
+unit mm
+use std
+use std.stations
+in std.front {
+  route := line(std.origin, hint((30, 0)))
+  length(30mm) route
+  horizontal route
+}
+in std.side {
+  c := point                                      // where `route` starts
+  fix((0, 0)) c
+  rim := circle(center: c) hint(r: 4)
+  radius(4mm) rim
+}
+f0 := face(rim)
+along := std.stations.Along(route, up: std.z)
+param s: Scalar over (0, 1)
+bar := solid({ p | some s: p in f0 at(under: along.f) s })
+```
+
+Its caps are `start` and `end` and its walls are named by the section's edges (`bar.rim`), as any face
+family's; the section may read `s` (`radius(4mm - 1mm * s) rim`). Over a turn or a slide a face's roll
+is written in place, `some t in (a, b)`.
 
 **A value over a parameter is a drive**: any expression of it, a cam's law, and the frame
 stands at the law's value for every `t`. A reading of its motion over the roll reads the roll as
