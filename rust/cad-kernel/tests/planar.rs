@@ -265,3 +265,14 @@ fn near_tangent_corners_combine_and_close() {
     // and their union closes too, one loop
     assert_eq!(boolean(&a,&b,Op::Union,tol).unwrap().loops.len(),1);
 }
+
+/// A loop of one line, or of nothing, bounds nothing: it is carried, beside a loop that does, and holds
+/// no point (#699; it was a panic, there being no second point to look beside).
+#[test]
+fn a_loop_of_one_line_bounds_nothing() {
+    use cad_kernel::planar::{Region,Seg};
+    let line = |a,b| Seg::Line {a,b};
+    let square = vec![line([0.,0.],[2.,0.]),line([2.,0.],[2.,2.]),line([2.,2.],[0.,2.]),line([0.,2.],[0.,0.])];
+    let r = Region::plain(vec![square,vec![line([5.,5.],[6.,5.])],Vec::new()]);
+    assert!(r.contains([1.,1.2]) && !r.contains([3.,1.2]));
+}

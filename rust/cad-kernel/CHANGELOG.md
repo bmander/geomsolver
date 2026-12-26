@@ -8,6 +8,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- A cutter of revolutions with a hole or a groove beside its axis is
+  sectioned whole by each half-plane (`Sectioned::of_boundary`): the
+  hole's wall was read where the half-plane comes out of it and not
+  where it goes in, and a cutter solid at its axis was left open along
+  it. One face left alone was a panic, "index out of bounds"; a section
+  that does not close is now refused by name.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's

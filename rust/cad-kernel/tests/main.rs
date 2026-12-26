@@ -16,6 +16,7 @@ mod affine;
 mod analytical;
 mod apex_touches;
 mod arrangement;
+mod axis_sections;
 mod blend_sides;
 mod bored_block_grown;
 mod brep;

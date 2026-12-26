@@ -73,6 +73,39 @@ fn looped(steps: Vec<Step>,close: f64) -> Vec<Vec<Step>> {
     loops.into_values().collect()
 }
 
+/// At how many places along an edge a face's span is read, and how far past what they say it is carried
+/// where its end is no circle's, of itself (`Sectioned::of_boundary`).
+const SPAN_READS: usize = 32;
+const SPAN_PAST: f64 = 0.05;
+
+/// Where a cutter's section is solid along its line: between the ends of its `steps` on the line that no
+/// other step shares, paired up it.
+fn on_axis(steps: &[Step],close: f64) -> Result<Vec<[f64;2]>,KernelError> {
+    let ends: Vec<[f64;2]> = steps.iter().flat_map(|s| [s.start(),s.end()]).collect();
+    let near = |p: [f64;2],q: [f64;2]| (p[0]-q[0]).dhypot(p[1]-q[1]) <= close;
+    let mut alone: Vec<f64> = ends.iter().filter(|&&p| p[0].abs() <= close && ends.iter().filter(|&&q| near(p,q)).count() == 1)
+        .map(|p| p[1]).collect();
+    alone.sort_by(f64::total_cmp);
+    if alone.len()%2 == 1 { return Err(KernelError::failed("its meridians do not close on its axis")) }
+    Ok(alone.chunks(2).map(|w| [w[0],w[1]]).collect())
+}
+
+/// The fractions along a step at which it stands `r` from its own line.
+fn standing(seg: &super::planar::Seg,r: f64) -> Vec<f64> {
+    use super::planar::Seg;
+    let at: Vec<f64> = match *seg {
+        Seg::Line {a,b} => if a[0] == b[0] { Vec::new() } else { vec![(r-a[0])/(b[0]-a[0])] },
+        Seg::Arc {c,r: radius,a0,sweep} => {
+            let turn = std::f64::consts::TAU;
+            let w = ((r-c[0])/radius).clamp(-1.,1.).dacos();
+            // each angle at which it does, within a turn on from where the arc starts, the way it runs
+            [w,-w].map(|w| ((w-a0)*sweep.signum()).rem_euclid(turn)/sweep.abs()).to_vec()
+        }
+        Seg::Conic {..} => Vec::new(),
+    };
+    at.into_iter().filter(|t| (0. ..=1.).contains(t)).collect()
+}
+
 /// The tag a revolution's meridian step bounds: its revolution, loop and place.
 fn tag(leaf: usize,l: usize,k: usize) -> u32 { ((leaf as u32+1) << 16) | edge_tag(l,k) }
 
@@ -130,8 +163,8 @@ impl Sectioned {
                 let mut last: Option<[f64;2]> = None;
                 for c in l {
                     let e = &b.edges()[c.edge.index()];
-                    for k in 0..=8 {
-                        let s = k as f64/8.;
+                    for k in 0..=SPAN_READS {
+                        let s = k as f64/SPAN_READS as f64;
                         let t = if c.reversed { e.t[1]-(e.t[1]-e.t[0])*s } else { e.t[0]+(e.t[1]-e.t[0])*s };
                         let mut uv = c.pcurve.at(t,e,&f.surface,b.vertices());
                         if let Some(near) = last { uv = unwrap(uv,near,f.surface.periods()) }
@@ -164,33 +197,37 @@ impl Sectioned {
                     if norm(cross(fr.z,axis)) > 1e-9 { return Err(KernelError::failed(format!("its face `{named}` turns about a line not parallel to its first face's"))) }
                     let whole = u1-u0 >= std::f64::consts::TAU*(1.-1e-9);
                     let line = (fr.o,unit(fr.z));
-                    let seg = match &f.surface {
-                        Surface::Cylinder(_,r) => Seg::Line {a:[*r,v0],b:[*r,v1]},
-                        Surface::Cone(_,r,alpha) => {
-                            let (sn,cs) = alpha.dsin_cos();
-                            Seg::Line {a:[r+v0*sn,v0*cs],b:[r+v1*sn,v1*cs]}
-                        }
-                        // `(r cos v, r sin v)` about the centre
-                        Surface::Sphere(_,r) => Seg::Arc {c:[0.,0.],r:*r,a0:v0,sweep:v1-v0},
-                        Surface::Torus(_,big,r) => Seg::Arc {c:[*big,0.],r:*r,a0:v0,sweep:v1-v0},
-                        Surface::Revolution(_,c) => {
-                            let at = |v: f64| { let l = fr.local(c.point(v)); [l[0],l[2]] };
-                            match **c {
-                                Curve::Line {..} => Seg::Line {a:at(v0),b:at(v1)},
-                                Curve::Circle(cf,r) => {
-                                    let l = fr.local(cf.o);
-                                    let centre = [l[0],l[2]];
-                                    let (p,q) = (at(v0),at(v0+1e-3*(v1-v0)));
-                                    let (dp,dq) = ([p[0]-centre[0],p[1]-centre[1]],[q[0]-centre[0],q[1]-centre[1]]);
-                                    let sense = (dp[0]*dq[1]-dp[1]*dq[0]).signum();
-                                    Seg::Arc {c:centre,r,a0:dp[1].datan2(dp[0]),sweep:sense*(v1-v0)}
-                                }
-                                _ => return Err(KernelError::failed(format!("its face `{named}` turns {} {}, not a line or a circle",
-                                    if c.kind().starts_with(['a','e','i','o','u']) { "an" } else { "a" },c.kind()))),
+                    // its meridian from `v0` to `v1`
+                    let meridian = |v0: f64,v1: f64| -> Result<Seg,KernelError> {
+                        Ok(match &f.surface {
+                            Surface::Cylinder(_,r) => Seg::Line {a:[*r,v0],b:[*r,v1]},
+                            Surface::Cone(_,r,alpha) => {
+                                let (sn,cs) = alpha.dsin_cos();
+                                Seg::Line {a:[r+v0*sn,v0*cs],b:[r+v1*sn,v1*cs]}
                             }
-                        }
-                        _ => unreachable!("a face of revolution"),
+                            // `(r cos v, r sin v)` about the centre
+                            Surface::Sphere(_,r) => Seg::Arc {c:[0.,0.],r:*r,a0:v0,sweep:v1-v0},
+                            Surface::Torus(_,big,r) => Seg::Arc {c:[*big,0.],r:*r,a0:v0,sweep:v1-v0},
+                            Surface::Revolution(_,c) => {
+                                let at = |v: f64| { let l = fr.local(c.point(v)); [l[0],l[2]] };
+                                match **c {
+                                    Curve::Line {..} => Seg::Line {a:at(v0),b:at(v1)},
+                                    Curve::Circle(cf,r) => {
+                                        let l = fr.local(cf.o);
+                                        let centre = [l[0],l[2]];
+                                        let (p,q) = (at(v0),at(v0+1e-3*(v1-v0)));
+                                        let (dp,dq) = ([p[0]-centre[0],p[1]-centre[1]],[q[0]-centre[0],q[1]-centre[1]]);
+                                        let sense = (dp[0]*dq[1]-dp[1]*dq[0]).signum();
+                                        Seg::Arc {c:centre,r,a0:dp[1].datan2(dp[0]),sweep:sense*(v1-v0)}
+                                    }
+                                    _ => return Err(KernelError::failed(format!("its face `{named}` turns {} {}, not a line or a circle",
+                                        if c.kind().starts_with(['a','e','i','o','u']) { "an" } else { "a" },c.kind()))),
+                                }
+                            }
+                            _ => unreachable!("a face of revolution"),
+                        })
                     };
+                    let seg = meridian(v0,v1)?;
                     // its ends on the circles about its line its edges lie on, exactly: the span
                     // read off its loops' parameter curves is only as near as they are
                     let rims: Vec<[f64;2]> = f.loops.iter().flatten().filter_map(|c| match &b.edges()[c.edge.index()].curve {
@@ -200,6 +237,21 @@ impl Sectioned {
                     }).collect();
                     let snap = |p: [f64;2]| rims.iter().copied().filter(|q| (p[0]-q[0]).dhypot(p[1]-q[1]) <= 1e-4*(1.+b.size()))
                         .min_by(|x,y| (p[0]-x[0]).dhypot(p[1]-x[1]).total_cmp(&(p[0]-y[0]).dhypot(p[1]-y[1]))).unwrap_or(p);
+                    // an end no such circle bounds is a point of a crooked edge, whose own farthest lies
+                    // between two of the points read: carried past it, for the face beside it to part
+                    let st = Step::from(seg);
+                    let crooked = [st.start(),st.end()].map(|p| snap(p) == p && !rims.contains(&p));
+                    let mut past = SPAN_PAST*(v1-v0);
+                    if matches!(seg,Seg::Arc {..}) { past = past.min(0.5*(std::f64::consts::TAU-(v1-v0)).max(0.)) }
+                    let seg = if !crooked[0] && !crooked[1] { seg } else { loop {
+                        let on = |k: usize| if crooked[k] { past } else { 0. };
+                        let longer = meridian(v0-on(0),v1+on(1))?;
+                        let st = Step::from(longer);
+                        // (never over the line)
+                        if st.start()[0] >= 0. && st.end()[0] >= 0. { break longer }
+                        if past < SPAN_PAST*1e-3*(v1-v0) { break seg }
+                        past *= 0.5;
+                    } };
                     let seg = match seg {
                         Seg::Line {a,b} => Seg::Line {a:snap(a),b:snap(b)},
                         Seg::Arc {c,r,sweep,..} => {
@@ -254,14 +306,11 @@ impl Sectioned {
         // the line closing the meridians where they end on it: each end on it no other piece
         // shares, paired up the line
         let close = 1e2*tol;
-        let near = |p: [f64;2],q: [f64;2]| (p[0]-q[0]).dhypot(p[1]-q[1]) <= close;
-        let ends: Vec<[f64;2]> = pieces.iter().flat_map(|s| { let st = super::planar::Step::from(*s); [st.start(),st.end()] }).collect();
-        let mut alone: Vec<f64> = ends.iter().filter(|&&p| p[0] <= close && ends.iter().filter(|&&q| near(p,q)).count() == 1)
-            .map(|p| p[1]).collect();
-        alone.sort_by(f64::total_cmp);
-        if alone.len()%2 == 1 { return Err(KernelError::failed("its meridians do not close on its axis")) }
         let mut faces = faces;
-        for w in alone.chunks(2) { pieces.push(Seg::Line {a:[0.,w[0]],b:[0.,w[1]]}); faces.push(Default::default()) }
+        for w in on_axis(&pieces.iter().map(|s| Step::from(*s)).collect::<Vec<_>>(),close)? {
+            pieces.push(Seg::Line {a:[0.,w[0]],b:[0.,w[1]]});
+            faces.push(Default::default())
+        }
         let steps: Vec<Step> = pieces.iter().enumerate().map(|(k,s)| Step {seg:*s,chart:None,tag:edge_tag(0,k)}).collect();
         let mut region = Region::new(looped(steps,close));
         for l in &mut region.loops { if let Some(k) = (0..l.len()).min_by_key(|&k| l[k].tag) { l.rotate_left(k) } }
@@ -272,7 +321,7 @@ impl Sectioned {
     /// The section by the half-plane of the line towards `side` (unit, square to the line), in its
     /// `(s, z)`: along `side` from the line, and along the line from `origin`.
     pub fn section(&self,side: V) -> Result<Region,KernelError> {
-        if let Some(cut) = &self.cut { return Ok(self.cut_section(cut,side)) }
+        if let Some(cut) = &self.cut { return self.cut_section(cut,side) }
         let mut regions: BTreeMap<i64,Region> = BTreeMap::new();
         for (id,node) in &self.nodes {
             let region = match node {
@@ -285,7 +334,7 @@ impl Sectioned {
                     // each step its revolution's and its profile edge's (`edge_tag`)
                     let t = |l: usize,k: usize| tag(*i,0,0) | leaf.region.loops[l][k].tag;
                     if norm(perp) <= self.tol && sign > 0. && along.abs() <= self.tol { leaf.region.tagged(&t) }
-                    else { leaf.region.charted(Chart {beta:dot(side,perp),delta2:dot(perp,perp),shift:along,sign},&t) }
+                    else { leaf.region.charted(Chart {beta:dot(side,perp),delta2:dot(perp,perp),shift:along,sign,near:false},&t) }
                 }
                 Term::Body {stock,ops} => {
                     let mut region = regions.get(stock).ok_or_else(|| KernelError::failed("recipe: a stock before its body"))?.clone();
@@ -302,13 +351,41 @@ impl Sectioned {
 
     /// The half-plane toward `side` sectioned from a B-rep cutter's faces (`Cut`): each face's
     /// meridian carried into it, or its line across it, split where another's meets it; the
-    /// pieces whose middles lie on their B-rep faces kept, and joined into loops.
-    fn cut_section(&self,cut: &Cut,side: V) -> Region {
-        let steps: Vec<Step> = cut.parts.iter().enumerate().map(|(k,p)| Step {seg:p.seg,chart:p.line.map(|l| self.chart(l,side)),
-            tag:edge_tag(0,k)}).collect();
+    /// pieces whose middles lie on their B-rep faces kept, and joined into loops, closed along the
+    /// line where the cutter is solid at it. A face about a line the half-plane passes is met on
+    /// both sides of it, going in and coming out (`Chart::near`); a wall it only grazes, no deeper
+    /// than the tolerance, on neither: what it takes from the faces beside it is not told there. Refused
+    /// where a loop is left open: a meridian there is met where none of these reads it.
+    fn cut_section(&self,cut: &Cut,side: V) -> Result<Region,KernelError> {
+        let close = 1e2*self.tol;
+        // each step, and the part it is of
+        let (mut steps,mut of): (Vec<Step>,Vec<usize>) = Default::default();
+        let mut splits: Vec<Vec<f64>> = Vec::new();
+        for (k,p) in cut.parts.iter().enumerate() {
+            let chart = p.line.map(|l| self.chart(l,side));
+            let mut met = vec![chart];
+            let mut at = vec![0.,1.];
+            if let Some(c) = chart {
+                let [least,own] = c.bounds();
+                if c.beta < 0. {
+                    met.push(Some(Chart {near:true,..c}));
+                    if let super::planar::Seg::Line {a,b} = p.seg {
+                        let r = 0.5*(a[0]+b[0]);
+                        if (a[0]-b[0]).abs() <= self.tol && r-least <= 2.*self.tol { continue }
+                    }
+                }
+                at.extend([least,own].iter().flat_map(|&r| standing(&p.seg,r)));
+            }
+            for chart in met {
+                steps.push(Step {seg:p.seg,chart,tag:edge_tag(0,k)});
+                of.push(k);
+                splits.push(at.clone());
+            }
+        }
         let n = steps.len();
-        let mut splits: Vec<Vec<f64>> = vec![vec![0.,1.];n];
         for i in 0..n { for j in i+1..n {
+            // (a face's two meetings part where the chart's sides do, split at already)
+            if of[i] == of[j] { continue }
             let (a,c) = super::planar::meets_steps(&steps[i],&steps[j],self.tol);
             splits[i].extend(a);
             splits[j].extend(c);
@@ -322,11 +399,13 @@ impl Sectioned {
             // meeting where another face's curve only crosses this one's beyond its face splits
             // nothing, as a Boolean's touch does not
             let mut run: Option<[f64;2]> = None;
+            let first = kept.len();
             for w in ts.windows(2) {
                 let (t0,t1) = (w[0],w[1]);
                 let on = t1-t0 > 1e-9 && {
                     let mid = steps[i].point(0.5*(t0+t1));
-                    mid[0] >= -self.tol && cut.located.face_place(cut.parts[i].face,lift(mid)) != crate::query::Place::Out
+                    let reached = steps[i].chart.is_none_or(|c| steps[i].seg.point(0.5*(t0+t1))[0] >= c.bounds()[0]);
+                    reached && mid[0] >= -self.tol && cut.located.face_place(cut.parts[of[i]].face,lift(mid)) != crate::query::Place::Out
                 };
                 match (on,run) {
                     (true,Some([a,_])) => run = Some([a,t1]),
@@ -337,17 +416,39 @@ impl Sectioned {
                 }
             }
             if let Some([a,b]) = run { kept.push(steps[i].part(a,b)) }
+            // (and a wall that leans, where it is grazed)
+            if let Some(c) = steps[i].chart.filter(|c| c.beta < 0.) {
+                let shallow = |p: &Step| [0.,0.5,1.].iter().all(|&t| p.seg.point(t)[0] <= c.bounds()[0]+self.tol);
+                while kept.len() > first && kept.last().is_some_and(shallow) { kept.pop(); }
+            }
         }
         kept.retain(|p| p.length() > self.tol);
         // each loop begun at its first face about the section's own line, by the faces' order
         // (else its first face): where a recipe's Boolean began it, so a sheet's rows are laid as
         // they were
-        let mut region = Region::new(looped(kept,1e2*self.tol));
+        for [a,b] in on_axis(&kept,close)? {
+            kept.push(Step {seg:super::planar::Seg::Line {a:[0.,a],b:[0.,b]},chart:None,tag:edge_tag(0,cut.parts.len())});
+        }
+        let mut region = Region::new(looped(kept,close));
+        // (where two faces meet tangent, how far along them they part is told only to the root of the
+        // tolerance: a gap that runs along both, no longer than that, leaves no boundary out)
+        let far = region.loops.iter().flatten().map(|s| s.start()).map(|p| p[0].dhypot(p[1])).fold(0.,f64::max);
+        for l in &region.loops { for (i,s) in l.iter().enumerate() {
+            let next = &l[(i+1)%l.len()];
+            let (p,q) = (s.end(),next.start());
+            let gap = [q[0]-p[0],q[1]-p[1]];
+            let long = gap[0].dhypot(gap[1]);
+            let along = |d: [f64;2]| (gap[0]*d[1]-gap[1]*d[0]).abs() <= close*d[0].dhypot(d[1]);
+            if long > 2.*close && !(long <= (2.*far*self.tol).sqrt() && along(s.tangent(1.)) && along(next.tangent(0.))) {
+                return Err(KernelError::failed(format!("a half-plane of its section is left open, from [{:.4}, {:.4}] to [{:.4}, {:.4}]",
+                    p[0],p[1],q[0],q[1])))
+            }
+        } }
         for l in &mut region.loops {
             let first = (0..l.len()).min_by_key(|&k| (l[k].chart.is_some(),l[k].tag));
             if let Some(k) = first { l.rotate_left(k) }
         }
-        region
+        Ok(region)
     }
 
     /// The chart carrying the half-plane toward `side` of `line`'s `(r, z)` into this one's.
@@ -355,7 +456,7 @@ impl Sectioned {
         let d = sub(self.origin,o);
         let along = dot(d,self.axis);
         let perp = sub(d,scale(self.axis,along));
-        Chart {beta:dot(side,perp),delta2:dot(perp,perp),shift:along,sign:dot(a,self.axis).signum()}
+        Chart {beta:dot(side,perp),delta2:dot(perp,perp),shift:along,sign:dot(a,self.axis).signum(),near:false}
     }
 
     /// The face a section step's tag bounds (`tag`, its meeting bits aside): the recipe node of its

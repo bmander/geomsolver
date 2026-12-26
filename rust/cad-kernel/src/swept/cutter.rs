@@ -194,7 +194,7 @@ impl Loop {
     }
     /// Where along the walk each piece starts, and each convex corner's fan (`FAN` and the face
     /// before it), with its face: what a contact at a walk length was made by (#212).
-    pub(crate) fn starts(&self) -> Vec<(f64,u32)> {
+    pub fn starts(&self) -> Vec<(f64,u32)> {
         let mut out = Vec::new();
         for k in 0..self.pieces.len() {
             let start = self.start_of(k);
@@ -719,17 +719,25 @@ impl Cutter {
         let in_plane = |p: V| { let d = sub(p,self.origin); [dot(d,side),dot(d,self.axis)] };
         let on_axis = |p: [f64;2]| p[0].abs() <= ON_AXIS;
         let mut loops = Vec::new();
+        // a loop closing through the axis (a solid touching it) opens there: no face bounds it. One that
+        // does twice, about a hollow over the axis, is a walk each side of it
+        let mut walks: Vec<(Vec<Step>,bool)> = Vec::new();
         for l in &region.loops {
-            // a loop closing through the axis (a solid touching it) opens there: no face bounds it
-            let mut steps: Vec<Step> = l.clone();
-            let axis_closed = if let Some(k) = steps.iter().position(|s| on_axis(s.start()) && on_axis(s.end()) && on_axis(s.point(0.5))) {
-                steps.rotate_left(k+1);
-                steps.pop();
-                true
-            } else { false };
+            let along = |s: &Step| on_axis(s.start()) && on_axis(s.end()) && on_axis(s.point(0.5));
+            let Some(k) = l.iter().position(along) else { walks.push((l.clone(),false)); continue };
+            let mut steps = l.clone();
+            steps.rotate_left(k+1);
+            walks.extend(steps.split(along).filter(|w| !w.is_empty()).map(|w| (w.to_vec(),true)));
+        }
+        // (each meeting of a face numbered over all the walks: a cutter a bar is taken through is two
+        // regions there, one face bounding both)
+        let mut seen: BTreeMap<u32,u32> = BTreeMap::new();
+        let twice = |steps: &[Step]| steps.iter().any(|s| walks.iter().flat_map(|w| &w.0).filter(|q| q.tag == s.tag).count() > 1);
+        for (steps,axis_closed) in &walks {
+            let axis_closed = *axis_closed;
             let mut pieces: Vec<Piece> = Vec::new();
             let mut area = 0.;
-            for step in &steps {
+            for step in steps {
                 let mut points = Vec::with_capacity(SAMPLES_PER_PIECE+1);
                 let mut lengths = vec![0.];
                 for j in 0..=SAMPLES_PER_PIECE {
@@ -747,14 +755,13 @@ impl Cutter {
             // cuts in two) has a piece for each meeting: told apart by their order along the walk
             // from a canonical start — the lowest face met once, where the loop closes round (one
             // through the axis starts there already) — so neighbouring stations name them alike
-            if pieces.iter().enumerate().any(|(i,p)| pieces[..i].iter().any(|q| q.face == p.face)) {
+            if twice(steps) {
                 let once = |f: u32| pieces.iter().filter(|p| p.face == f).count() == 1;
                 if !axis_closed {
                     if let Some(k) = (0..pieces.len()).filter(|&k| once(pieces[k].face)).min_by_key(|&k| pieces[k].face) {
                         pieces.rotate_left(k);
                     }
                 }
-                let mut seen: BTreeMap<u32,u32> = BTreeMap::new();
                 for piece in &mut pieces {
                     let n = seen.entry(piece.face).or_insert(0);
                     piece.face |= *n << OCCURRENCE;
