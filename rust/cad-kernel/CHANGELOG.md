@@ -30,6 +30,9 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   strips between a face's edges and the chords they are sampled by, and a
   gap no two solids' faces are nearer than is proved from it
   (`apart::faces_gap`, not yet on the public surface).
+- That bound is found for a circular edge about a cylinder standing aslant,
+  which was left with none: the box such an edge is held in is widened only
+  in the parameter it does not yet hold.
 - A STEP file's edge along a closed spline whose vertices stand either side
   of the point the spline closes at, or both a hair before it, is read as
   the stretch through that point: it was refused as running against its
