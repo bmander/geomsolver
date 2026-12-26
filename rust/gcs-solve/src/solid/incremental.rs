@@ -161,7 +161,8 @@ impl Incremental {
     /// A lowering reads its terms (including the paths of the faces and the weights of
     /// measurements), their solved numbers and the stratum, the last by identity.
     pub(super) fn round(&self, sk: &Sketch, i: usize, key: MemoKey,
-        build: impl FnOnce() -> Result<Rc<Vec<Piece>>, String>) -> Result<Rc<Vec<Piece>>, String> {
+        build: impl FnOnce() -> Result<Rc<Vec<Piece>>, super::lowering::Refusal>)
+        -> Result<Rc<Vec<Piece>>, super::lowering::Refusal> {
         let SolidDef::Region { terms, .. } = &sk.solids[i].def else { return build() };
         if let Some(pieces) = self.round_kept(sk, i, &key) {
             return Ok(pieces);

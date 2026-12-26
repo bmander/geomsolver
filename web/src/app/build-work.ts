@@ -40,6 +40,9 @@ export interface BuildReply {
   progress?: ExactProgress;
   display?: Uint8Array;
   refused?: string;
+  /** Beside a refusal, the part without the rounds refused in it, where it builds (#961): drawn
+   *  with the reason, and never kept as the object's build. */
+  without?: Uint8Array;
   ms?: number;
   /** Of `ms`, what went on having the page's drawing in hand: nearly nothing but for a worker's
    *  first job of a drawing, which reads it. */
@@ -110,11 +113,33 @@ export class BuildWork {
     return `the worker's drawing does not build \`${job.name}\` as the page's does`;
   }
 
+  /** Job `ask` refused for `e`: said with the part without the rounds refused in it, where that is
+   *  what stopped it and the rest builds, a stage at a time as the build was. */
+  private async refused(ask: Extract<BuildAsk, { kind: 'build' }>, e: unknown, started: number): Promise<void> {
+    const { id, job } = ask;
+    const said = e instanceof Error ? e.message : String(e);
+    let without: Uint8Array | undefined;
+    // (a drawing that could not be read, or is not the page's, has no part of it to draw)
+    if (this.held && !this.unpaired(job)) {
+      const builder = ExactBuilder.without(this.held.doc.sketch, job.solid);
+      try {
+        for (let built = !builder; !built;) {
+          await this.pause();
+          if (this.dropped.delete(id)) return;
+          built = builder!.step();
+        }
+        without = builder?.display();
+      } catch { /* the rest does not build either: the refusal alone */ } finally {
+        builder?.dispose();
+      }
+    }
+    this.post({ id, key: job.key, refused: said, without, ms: performance.now() - started },
+              without ? [without.buffer] : []);
+  }
+
   private async build(ask: Extract<BuildAsk, { kind: 'build' }>): Promise<void> {
     const { id, job } = ask;
     const key = job.key;
-    const refuse = (e: unknown, started: number): void =>
-      this.post({ id, key, refused: e instanceof Error ? e.message : String(e), ms: performance.now() - started });
     await this.pause();
     if (this.dropped.delete(id)) return;
     const started = performance.now();
@@ -130,7 +155,7 @@ export class BuildWork {
       read = performance.now() - started;
       builder = ExactBuilder.create(doc.sketch, job.solid);
     } catch (e) {
-      refuse(e, started);
+      await this.refused(ask, e, started);
       return;
     }
     try {
@@ -149,7 +174,7 @@ export class BuildWork {
         this.post({ id, key, progress });
       }
     } catch (e) {
-      refuse(e, started);
+      await this.refused(ask, e, started);
     } finally {
       builder.dispose();
     }

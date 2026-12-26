@@ -2474,6 +2474,31 @@ fn a_picture_of_a_solid_not_built_says_so() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// **A picture of a part whose round cannot exist is the part without it** (#961): a pocket's floor
+/// rounded wider than its corners is drawn as the same document with no such round is, to the
+/// pixel, and said so with the reason; where nothing is refused, nothing is said.
+#[test]
+fn a_picture_leaves_out_a_round_that_cannot_exist() {
+    let dir = std::env::temp_dir().join(format!("solventc-png-without-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let corner = include_str!("../../examples/rounds/corner.sv");
+    let drawn = |name: &str, src: String| {
+        let (source, png) = (dir.join(format!("{name}.sv")), dir.join(format!("{name}.png")));
+        std::fs::write(&source, src).unwrap();
+        let out = run(&[source.to_str().unwrap(), "--no-check", "--no-progress", "--size", "240", "--png", png.to_str().unwrap()]);
+        let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
+        assert_eq!(out.status.code(), Some(0), "{stderr}");
+        (std::fs::read(&png).unwrap(), stderr)
+    };
+    let (over, said) = drawn("over", corner.replace("\nr := 5mm", "\nr := 6mm"));
+    let (bare, quiet) = drawn("bare", corner.replace("plate.pocket.far round(r: r) plate.pocket", ""));
+    let (round, _) = drawn("round", corner.to_string());
+    assert!(over == bare && over != round, "the part without its round: {said}");
+    assert_eq!(said.matches("is drawn without a round or a chamfer that cannot exist, not built: ").count(), 1, "{said}");
+    assert!(said.contains("tighter than the ball") && !quiet.contains("drawn without"), "{said}");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// **A measure of a stand-in says so, first** (#996): `--where` asked of a solid whose exact build
 /// is refused measures its material field's surface, which takes the run's time; the refusal is
 /// said before that refinement starts — ahead of the measures, on one stream — and `--timings`

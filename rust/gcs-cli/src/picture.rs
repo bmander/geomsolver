@@ -183,9 +183,19 @@ pub fn render(sk: &Sketch, ask: &Ask, ahead: &mut dyn FnMut(String)) -> Result<D
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     let mut any = false;
     for i in chosen {
-        if let Some(u) = sk.field_meshed_ahead(i) {
-            ahead(gcs_core::report::unbuilt_text(sk, i, &u));
+        let refused = sk.field_meshed_ahead(i);
+        // a round that cannot exist is of no shape to look at: the part is drawn without it, every
+        // other step built exactly (#961), and what the drawing's own solid says is not asked
+        let without = refused.as_ref().filter(|u| u.impossible)
+            .and_then(|_| gcs_core::solid::without::refused(sk, i)).map(|(w, _)| w)
+            .filter(|w| w.field_meshed_ahead(i).is_none());
+        let whole = without.is_none();
+        if let Some(u) = &refused {
+            let said = if whole { gcs_core::report::unbuilt_text(sk, i, u) } else { gcs_core::report::without_text(sk, i, u) };
+            ahead(said.clone());
+            if !whole { unbuilt.push(said); }
         }
+        let sk = without.as_ref().unwrap_or(sk);
         let solid = match sk.evaluated_solid(i, ApproximationPolicy::Mesh) {
             Ok(s) => s,
             Err(why) => { missing.push(why); continue; }

@@ -535,16 +535,33 @@ impl Section {
     }
 }
 
+/// **Why a region is not built**: in the core's words, and whether what refused it showed that no
+/// such shape exists (`brep::error::Kind::Impossible`; a corner tighter than the round's ball,
+/// `piece::stands_within`) — else it is a shape this core could not finish, which may well exist.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refusal {
+    pub why: String,
+    pub impossible: bool,
+}
+
+impl From<String> for Refusal {
+    fn from(why: String) -> Refusal { Refusal { why, impossible: false } }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str(&self.why) }
+}
+
 /// Region solid `solid`'s lowering, its pieces (none where it holds nowhere): `None` where no
 /// entry recognises it (it stays the field's), else what it is built as or why the entry that
 /// recognised it refuses it. Remembered against its own terms (`MemoKey::lowered`) and the
 /// stratum it reads, `faces::cached`'s (`Caches::lowering`): a body rounded all over has
 /// hundreds of regions, each reading one body, and a key over the body's every term would walk
 /// them all for each.
-pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, String>> {
+pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Refusal>> {
     let (faces, section, body) = match on_body(sk, solid)? {
         Ok(on) => on,
-        Err(e) => return Some(Err(e)),
+        Err(e) => return Some(Err(e.into())),
     };
     let key = super::MemoKey::lowered(sk, solid, body.clone());
     // its own pieces, and where those are refused, its runs along a whole smooth crease each its
@@ -574,10 +591,11 @@ pub fn lowered(sk: &Sketch, solid: usize) -> Option<Result<Rc<Vec<Piece>>, Strin
 
 /// A region's pieces as they were last read off its body (`Caches::pieces`): the region, its own terms
 /// and that body, whether its runs are stretches of whole creases, and the pieces or why not.
-pub(crate) type ReadOff = (usize, super::MemoKey, bool, Result<Rc<Vec<Piece>>, String>);
+pub(crate) type ReadOff = (usize, super::MemoKey, bool, Result<Rc<Vec<Piece>>, Refusal>);
 
 /// The pieces of region `solid` where `ahead` read them (`Caches::pieces`).
-fn pieces_of(sk: &Sketch, solid: usize, key: &super::MemoKey, whole: bool) -> Option<Result<Rc<Vec<Piece>>, String>> {
+fn pieces_of(sk: &Sketch, solid: usize, key: &super::MemoKey, whole: bool)
+    -> Option<Result<Rc<Vec<Piece>>, Refusal>> {
     sk.caches.pieces.borrow().iter().find(|(o, k, w, _)| *o == solid && *w == whole && k == key).map(|k| k.3.clone())
 }
 
@@ -900,11 +918,11 @@ fn beside_edges(body: &super::faces::BodyFaces, f: &Faces, section: Section) -> 
 /// section on to the end unseen, #962); one holding nowhere, only where the field reads it empty
 /// too.
 fn gate(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<super::faces::BodyFaces>,
-    beside: impl FnOnce() -> Vec<(V, Vec<V>, f64)>) -> Result<(), String> {
+    beside: impl FnOnce() -> Vec<(V, Vec<V>, f64)>) -> Result<(), Refusal> {
     if pieces.is_empty() {
         let empty = matches!(super::region::form(sk, solid), Ok(super::region::Form::General(f)) if f.is_empty());
         return if empty { Ok(()) } else {
-            Err("the field reads material where the faces it reads say there is none".to_string())
+            Err("the field reads material where the faces it reads say there is none".to_string().into())
         };
     }
     let field = super::MaterialField::read(sk, solid, super::cad::AXIS_TOLERANCE)?;
@@ -957,7 +975,7 @@ fn gate(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<super
     found.into_iter().collect::<Result<(), String>>()?;
     let back = |p: V| body.back(p);
     let back = mm.map(|mm| (&back as &dyn Fn(V) -> V, mm));
-    super::agreement::gate_meshed(&field, b, mesh, back, "its exact construction disagrees with the field")
+    Ok(super::agreement::gate_meshed(&field, b, mesh, back, "its exact construction disagrees with the field")?)
 }
 
 /// **A gate's construction** (`gated`): the pieces' boundary — in model units, or a rolled one
@@ -968,7 +986,7 @@ fn gate(sk: &Sketch, solid: usize, pieces: &[Piece], body: &std::sync::Arc<super
 pub(crate) struct Gated {
     key: String,
     stratum: Option<std::sync::Arc<super::faces::BodyFaces>>,
-    made: Result<(crate::brep::topo::Brep, crate::brep::mesh::Mesh), String>,
+    made: Result<(crate::brep::topo::Brep, crate::brep::mesh::Mesh), Refusal>,
     mm: Option<f64>,
 }
 
@@ -1076,11 +1094,17 @@ impl Making {
 
     /// What the kernel says, a place it names said where the drawing has it: a round against a body
     /// is written about the body's own origin, and a place read there is nowhere the reader knows.
-    fn placed(&self, e: crate::brep::KernelError) -> String {
-        let (Some(b), Some(crate::brep::error::Witness::Point(p))) = (&self.stratum, &e.witness) else { return e.msg };
-        let (_, mm, _) = b.brep();
-        // (in millimetres, as the kernel's lengths beside it are)
-        e.msg.replace(&format!("{p:.4?}"), &format!("{:.4?}", b.back(*p).map(|x| x * mm)))
+    fn placed(&self, e: crate::brep::KernelError) -> Refusal {
+        let impossible = e.kind == crate::brep::error::Kind::Impossible;
+        let why = match (&self.stratum, &e.witness) {
+            (Some(b), Some(crate::brep::error::Witness::Point(p))) => {
+                let (_, mm, _) = b.brep();
+                // (in millimetres, as the kernel's lengths beside it are)
+                e.msg.replace(&format!("{p:.4?}"), &format!("{:.4?}", b.back(*p).map(|x| x * mm)))
+            }
+            _ => e.msg,
+        };
+        Refusal { why, impossible }
     }
 
     /// It built and meshed: of the drawing it reads nothing but what it holds.
@@ -1091,7 +1115,7 @@ impl Making {
             self.stratum.iter().map(|b| (0, b.brep().0.clone())).collect();
         let made = crate::brep::recipe::node_named(&self.node, &built, &Default::default(), self.floor())
             .map_err(|e| self.placed(e))
-            .and_then(|brep| super::agreement::gate_mesh(&brep).map(|mesh| (brep, mesh)));
+            .and_then(|brep| Ok(super::agreement::gate_mesh(&brep).map(|mesh| (brep, mesh))?));
         Gated { key: self.key.clone(), stratum: self.stratum.clone(), made, mm: self.mm }
     }
 }

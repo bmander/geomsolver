@@ -135,6 +135,10 @@ pub struct Supplies {
 pub struct Supplied {
     pub reads: Vec<f64>,
     pub surface: Result<std::rc::Rc<FieldSurface>, String>,
+    /// Beside a refusal, the solid's part without its refused rounds, as it is drawn
+    /// (`Sketch::draw_without`, #961): read by what draws and picks (`Sketch::drawn_solid`), and by
+    /// nothing that measures, claims or exports.
+    pub without: Option<std::rc::Rc<super::EvaluatedSolid>>,
 }
 
 /// **One build a host that builds every object elsewhere asks** (`Sketch::object_jobs`, #671):

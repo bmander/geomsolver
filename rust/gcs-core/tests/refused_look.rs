@@ -162,6 +162,8 @@ fn a_solid_whose_round_is_refused_is_drawn_in_bounded_time() {
     let e = solved(&slotted_bracket(true));
     let i = ent(&e, "bracket.body").i();
     let ahead = e.sketch.field_meshed_ahead(i).expect("the field is to be meshed");
+    // a fill the kernel could not finish is never said to be impossible
+    assert!(!ahead.impossible, "{ahead}");
     let (clock, cpu) = (std::time::Instant::now(), thread_seconds());
     let solid = e.sketch.evaluated_solid(i, ApproximationPolicy::Mesh).expect("drawn from its field");
     // the thread's own time where the system keeps it, so a loaded machine is not read as a slow
@@ -375,4 +377,70 @@ fn a_crease_that_comes_to_nothing_is_not_walked_back() {
         }
     }
     assert!(reached >= 1, "no crease followed to its end");
+}
+
+/// **A part is drawn without the round that is refused** (#961): the slotted bracket's fill, which the
+/// kernel cannot finish, and a pocket's floor rounded wider than its corners, which cannot exist, each
+/// left out and everything else built exactly — the volume that of the same document without the
+/// round.  The drawing's own solid is refused as before, so nothing that measures or exports it reads
+/// the part drawn; and a part whose rounds are all built has nothing to leave out.
+#[test]
+fn a_part_is_drawn_without_the_round_that_is_refused() {
+    let volume = |sk: &gcs_core::model::Sketch, i: usize| {
+        let say = gcs_core::brep::sweep::Say { stage: &|_: &str| {}, mark: &|_| {} };
+        gcs_core::brep::props::volume(&gcs_core::brep::export::exact(sk, i, None, None, &say).expect("built").solid)
+    };
+    let corner = include_str!("../../examples/rounds/corner.sv");
+    let over = corner.replace("\nr := 5mm", "\nr := 6mm");
+    let square = corner.replace("plate.pocket.far round(r: r) plate.pocket", "");
+    assert!(square.len() < corner.len() && over != corner);
+    for (src, bare, name) in [(slotted_bracket(true), slotted_bracket(false), "bracket.body"), (over, square, "plate")] {
+        let (e, bare) = (solved(&src), solved(&bare));
+        let i = ent(&e, name).i();
+        let (without, left) = gcs_core::solid::without::refused(&e.sketch, i).unwrap_or_else(|| panic!("{name}"));
+        assert!(!left.is_empty());
+        let (v, plain) = (volume(&without, i), volume(&bare.sketch, ent(&bare, name).i()));
+        assert!((v - plain).abs() < 1e-9 * plain, "{name}: {v} against {plain}");
+        let say = gcs_core::brep::sweep::Say { stage: &|_: &str| {}, mark: &|_| {} };
+        assert!(gcs_core::brep::export::exact(&e.sketch, i, None, None, &say).is_err(), "{name}");
+    }
+    let e = solved(corner);
+    assert!(gcs_core::solid::without::refused(&e.sketch, ent(&e, "plate").i()).is_none());
+}
+
+/// **The part a host drew without a refused round is only drawn** (#961): where a page builds every
+/// object elsewhere, `Builder::without_refused` builds a refused plate without its round, and once
+/// supplied beside the refusal the solid is drawn and picked as that — while its evaluation, which
+/// a measure, a claim and an export read, is refused in the same words still.  It is taken only of
+/// a solid that is refused, and an edit of the drawing drops it with the refusal.
+#[test]
+fn a_part_without_its_refused_round_is_drawn_and_never_measured() {
+    use gcs_core::brep::export::Builder;
+    let corner = include_str!("../../examples/rounds/corner.sv");
+    let mut e = solved(&corner.replace("\nr := 5mm", "\nr := 6mm"));
+    let i = ent(&e, "plate").i();
+    let mut builder = Builder::without_refused(&e.sketch, i).expect("its round is left out");
+    while !builder.step().expect("the rest is built") {}
+    let display = builder.display().unwrap().clone();
+    e.sketch.supply_objects(true);
+    assert_eq!(e.sketch.object_jobs().iter().map(|j| j.solid).collect::<Vec<_>>(), [i]);
+    assert!(e.sketch.draw_without(i, display.clone()).is_err(), "not refused yet");
+    e.sketch.refuse_object(i, "no such round").unwrap();
+    let mesh = ApproximationPolicy::Mesh;
+    assert!(e.sketch.drawn_solid(i, mesh).is_err(), "nothing to draw yet");
+    e.sketch.draw_without(i, display).unwrap();
+    // drawn: the plate less its pocket square-floored, within what the mesh's chords leave
+    let v = e.sketch.drawn_solid(i, mesh).expect("drawn").volume();
+    let exact = 192000.0 - 10.0 * (2400.0 - 25.0 * (4.0 - std::f64::consts::PI));
+    assert!((v - exact).abs() < 20.0, "{v} against {exact}");
+    assert_eq!(gcs_core::overview::unbuilt(&e.sketch), [(i, "no such round".to_string())]);
+    for policy in [mesh, ApproximationPolicy::Report] {
+        assert_eq!(e.sketch.evaluated_solid(i, policy).err().as_deref(), Some("no such round"));
+    }
+    // the drawing moved on: neither the refusal nor the part drawn is of it
+    let p = e.sketch.params.iter().position(|p| (p.value - 60.0).abs() < 1e-9).expect("the plate's width");
+    let mut x = e.sketch.get_x();
+    x[p] += 1.0;
+    e.sketch.set_x(&x);
+    assert!(e.sketch.drawn_solid(i, mesh).is_err());
 }

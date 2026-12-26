@@ -34,7 +34,7 @@ pub(super) fn toward(n: V, within: bool) -> V { if within { scale(n, -1.0) } els
 /// nowhere) — with `whole`, a run along a whole smooth crease its stretch of the crease's one
 /// piece (`rolled_on`).
 pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: Section, spill: &Spill,
-    units: crate::units::Units, whole: bool) -> Result<Vec<Piece>, String> {
+    units: crate::units::Units, whole: bool) -> Result<Vec<Piece>, super::Refusal> {
     // each reference's faces: one, or a face another operand split in pieces (a plate's top a rod
     // is sunk along); one a boolean ate, or none of that name, holds nowhere
     let mut groups = Vec::new();
@@ -43,7 +43,7 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
         if fs.is_empty() {
             return match body.unnamed_over(r) {
                 Some([face, cut]) => Err(format!("`{face}` names a face that its body's exact boundary does not: the faces `{cut}` made there \
-                    are built as one that carries no name of their own, so which of them this is cannot be read")),
+                    are built as one that carries no name of their own, so which of them this is cannot be read").into()),
                 None => Ok(Vec::new()),
             };
         }
@@ -71,7 +71,7 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
     for (vertex, at) in body.vertices_among(&refs) {
         let one = |g: &Vec<usize>| match g[..] { [fi] => Some(fi), _ => None };
         let Some(ids) = at.iter().map(one).collect::<Option<Vec<usize>>>() else {
-            return Err(unbuilt("a corner where two pieces of one face meet"));
+            return Err(unbuilt("a corner where two pieces of one face meet").into());
         };
         let along = f.pairs().iter().map(|&[i, j]| {
             let own = body.edges_between(&[ids[i]], &[ids[j]]);
@@ -114,7 +114,7 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
         let cell = [corner.vertex, corner.centre].into_iter().chain(feet).chain(touches);
         let runs_within = runs.iter().all(|r| r.hull().into_iter().all(|p| within(p, &r.within)));
         if !runs_within || !cell.into_iter().all(|p| within(p, &[])) {
-            return Err(unbuilt("a ball larger than the edges it rounds"));
+            return Err(unbuilt("a ball larger than the edges it rounds").into());
         }
     }
     pieces.extend(corners.into_iter().map(|(c, ..)| Piece::Corner(c)));
@@ -138,7 +138,7 @@ pub(super) fn build(body: &crate::solid::faces::BodyFaces, f: &Faces, section: S
 /// chain no side of which is convex toward the ball is read through its nearest face by the
 /// field, and left to the gate.
 fn stands_within(body: &crate::solid::faces::BodyFaces, f: &Faces, groups: [&[usize]; 2], section: Section,
-    pieces: &[Piece], spill: &Spill, units: crate::units::Units) -> Result<(), String> {
+    pieces: &[Piece], spill: &Spill, units: crate::units::Units) -> Result<(), super::Refusal> {
     // a flat built against the chain beside its edge (#422) measures each point from the chain's
     // nearest piece already, the next face's where it has crossed the seam
     if matches!(section, Section::Flat { .. }) && groups.iter().any(|g| g.iter().any(|fi| spill.contains_key(fi))) {
@@ -257,14 +257,18 @@ fn stands_within(body: &crate::solid::faces::BodyFaces, f: &Faces, groups: [&[us
                 format!("{through} across the seam at {}", super::point_said(at, units))
             });
             let past = format!("{way}{past}");
-            return Err(match section {
+            // (a corner tighter than the ball holds none, whatever it rolls over; one that only comes too
+            // near a face it goes on into might be rolled on over it)
+            let impossible = tight.is_some() && matches!(section, Section::Round(_));
+            let why = match section {
                 Section::Round(r) => format!("its ball, of radius {}, rolled against {own} comes {near} {}, which \
                     {own} goes on into smoothly{past}: no ball of that radius stands there within both faces, and \
                     what none reaches is more than the round of the edge, so none is made of it", length(r), said(g)),
                 Section::Flat { .. } => format!("its flat, reaching {} from {own}, comes {near} {}, which {own} \
                     goes on into smoothly{past}, nearer than to {own} itself, so no chamfer of the edge is made of it",
                     length(need), said(g)),
-            });
+            };
+            return Err(super::Refusal { why, impossible });
         }
     }
     Ok(())

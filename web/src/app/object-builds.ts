@@ -19,7 +19,7 @@
  * stage, and the ones it still wants carry on.  While its new build is made, an object an edit
  * changed is drawn as its last build was, stale (#672). */
 import { published } from './published.js';
-import { objectJobs, refuseObject, supplyObject, supplyObjects, type ObjectJob } from '../core/objects.js';
+import { objectJobs, drawWithout, refuseObject, supplyObject, supplyObjects, type ObjectJob } from '../core/objects.js';
 import type { Sketch } from '../core/model.js';
 import { handed, ModuleOutbox } from '../core/modules.js';
 import type { Document } from '../core/program.js';
@@ -98,6 +98,9 @@ function afterPaint(then: () => void): void {
   else requestAnimationFrame(() => requestAnimationFrame(then));
 }
 
+/** A build refused: the refusal's words, and the part without the rounds refused in it (#961). */
+interface Refused { why: string; without?: Uint8Array }
+
 export class ObjectBuilds {
   private slots: Slot[] = [];
   private sketch: Sketch | null = null;
@@ -109,7 +112,7 @@ export class ObjectBuilds {
   private queue: string[] = [];
   /** Builds and refusals in hand, by key: this drawing's. */
   private built = new Map<string, Uint8Array>();
-  private refused = new Map<string, string>();
+  private refused = new Map<string, Refused>();
   /** The last build of each object by name: offered to the next drawing, which holds it current
    *  where what the object reads is what it read, else draws it stale while the new one is made. */
   private lastByName = new Map<string, Uint8Array>();
@@ -195,7 +198,7 @@ export class ObjectBuilds {
       const row = rows.get(j.key)!;
       const b = this.built.get(j.key);
       const why = this.refused.get(j.key);
-      if (b || why !== undefined) {
+      if (b || why) {
         if (this.given.get(j.solid) !== j.key) supplied = (b ? !!this.give(j, b, true) : this.refuse(j, why!)) || supplied;
         if (b && row.state !== 'built') Object.assign(row, { state: 'built', doing: 'built' });
         continue;
@@ -328,7 +331,7 @@ export class ObjectBuilds {
     }
     if (r.refused !== undefined) {
       slot.hand.splice(at, 1);
-      this.fail(r.key, r.refused, r.ms);
+      this.fail(r.key, r.refused, r.ms, r.without);
       this.dispatch();
       return;
     }
@@ -351,15 +354,17 @@ export class ObjectBuilds {
     return given;
   }
 
-  /** The build of `key` refused (or its worker lost), in the refusal's words. */
-  private fail(key: string, why: string, ms?: number): void {
+  /** The build of `key` refused (or its worker lost), in the refusal's words, with the part
+   *  without the rounds refused in it where the worker built one. */
+  private fail(key: string, why: string, ms?: number, without?: Uint8Array): void {
     const job = this.jobs.get(key);
     if (!job) return;
-    this.refused.set(key, why);
+    const refused = { why, without };
+    this.refused.set(key, refused);
     const row = this.rowsBy.get(key);
     if (row) Object.assign(row, { state: 'refused', doing: 'refused', why, ms });
     performance.mark('gcs:unbuilt', { detail: { name: job.name, error: why } });
-    if (this.refuse(job, why)) this.redraw();
+    if (this.refuse(job, refused)) this.redraw();
     this.told();
   }
 
@@ -380,10 +385,12 @@ export class ObjectBuilds {
     }
   }
 
-  private refuse(job: ObjectJob, why: string): boolean {
+  private refuse(job: ObjectJob, { why, without }: Refused): boolean {
     if (!this.sketch) return false;
-    try { refuseObject(this.sketch, job.solid, why); this.given.set(job.solid, job.key); return true; }
-    catch { return false; }
+    try { refuseObject(this.sketch, job.solid, why); this.given.set(job.solid, job.key); } catch { return false; }
+    // (a part the core will not take is not drawn, and the refusal stands)
+    if (without) try { drawWithout(this.sketch, job.solid, without); } catch { /* the reason alone */ }
+    return true;
   }
 
   /** The rows told, once the frame in hand is painted: a burst of progress, one telling. */

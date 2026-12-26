@@ -141,7 +141,7 @@ fn drawn_side(sk: &Sketch) -> Option<f64> {
 fn side_of(sk: &Sketch, objects: &[usize]) -> Option<f64> {
     let mut b = crate::solid::Box3::empty();
     for &i in objects {
-        let Ok(s) = sk.evaluated_solid(i, crate::solid::ApproximationPolicy::Mesh) else {
+        let Ok(s) = sk.drawn_solid(i, crate::solid::ApproximationPolicy::Mesh) else {
             continue;
         };
         let w = s.world_bounds();
@@ -614,7 +614,7 @@ pub fn scene3d_of(sk: &Sketch, unit: f64, layer: Layer) -> Vec<Item3> {
     // buffer settles that per pixel, which is the whole of why this path exists.
     //
     for i in shown_objects(sk).into_iter().filter(|_| objects_too) {
-        let Ok(solid) = sk.evaluated_solid(i, crate::solid::ApproximationPolicy::Mesh) else { continue };
+        let Ok(solid) = sk.drawn_solid(i, crate::solid::ApproximationPolicy::Mesh) else { continue };
         for e in solid.world_edges() {
             if e.smooth {
                 continue;
@@ -755,7 +755,7 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
         if shaded {
             let mut all: Vec<crate::csg::Piece> = Vec::new();
             for &i in &shown {
-                if let Ok(solid) = sk.evaluated_solid(i, crate::solid::ApproximationPolicy::Mesh) {
+                if let Ok(solid) = sk.drawn_solid(i, crate::solid::ApproximationPolicy::Mesh) {
                     all.extend(solid.world_boundary());
                 }
             }
@@ -764,7 +764,7 @@ pub fn scene_with(sk: &Sketch, unit: f64, az: f64, el: f64, shaded: bool) -> Sce
             }
         }
         for &i in &shown {
-            let Ok(solid) = sk.evaluated_solid(i, crate::solid::ApproximationPolicy::Mesh) else { continue };
+            let Ok(solid) = sk.drawn_solid(i, crate::solid::ApproximationPolicy::Mesh) else { continue };
             let renderer = crate::renderer::Renderer::prepare(&solid);
             // the eye in the solid's own coordinates, where its edges and normals are
             let along = solid.vector_to_local(dir);

@@ -1124,6 +1124,17 @@ placement carries inside the blank; CLI test readers zero the offset.
   (`refused_look::a_refused_round_is_said_before_its_field_is_meshed`).  Asked only whether it builds
   (`--build`, `export::all_built`), an object so refused is answered with that line and its field is
   not meshed at all (`refused_look::a_refused_round_is_said_not_built_without_its_field_meshed`).
+  **And whether the shape can
+  exist at all** (#961, `Unbuilt::impossible`, `lowering::Refusal`): true only where the refusal
+  shows it cannot — the kernel's `Kind::Impossible`, a ball wider than its wall
+  (`round_lowering::a_round_wider_than_its_wall_is_refused_by_the_wall`), or a corner tighter than a
+  round's ball (`tight_corners::the_corner_example_is_its_closed_form`) — and such a refusal is the
+  one said, whatever else of the solid is refused; anything else is a shape not finished
+  (`refused_look::a_solid_whose_round_is_refused_is_drawn_in_bounded_time`).  A picture of a solid
+  whose round cannot exist is the part without it, every other step exact, said so
+  (`solid::without::refused`, `report::without_text`;
+  `refused_look::a_part_is_drawn_without_the_round_that_is_refused`,
+  `cli::a_picture_leaves_out_a_round_that_cannot_exist`); one not finished is still its field's.
   `--where` says it too,
   before the measures (#996: a casting's measures waited minutes on a stand-in said nowhere), and
   where the stand-in could not be made says why rather than that the name measures nothing; and
