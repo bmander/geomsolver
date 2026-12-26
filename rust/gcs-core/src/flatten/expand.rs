@@ -3,6 +3,7 @@
 use super::*;
 use super::apply::Pass;
 use super::sets::Made;
+use crate::model::EntKind;
 use std::ops::ControlFlow;
 
 /// A chain a call gives one of its `path` formals: the argument's index, the argument as
@@ -1653,16 +1654,11 @@ impl<'a> Walk<'a> {
         self.emit(StmtKind::ClaimOver(c2), st, scope, path);
     }
 
-    /// A joint's number in a `fix`, held to what it is whoever says it — its ratio a plain number,
-    /// its advance a length — so a word handing its own on (`f turns(2mm) l`) is refused (E103).
-    fn joint_number(&mut self, key: &crate::syntax::Name, arg: &crate::syntax::Arg, vals: &Vals) {
-        use crate::syntax::Ty;
+    /// A number in a `fix`, held to what it is whoever says it, so a word handing its own on (`f
+    /// turns(2mm) l`) is refused (E103).
+    fn fixed_number(&mut self, key: &crate::syntax::Name, arg: &crate::syntax::Arg, vals: &Vals) {
         let crate::syntax::Arg::SeedExpr { text, span, .. } = arg else { return };
-        let ty = match key.text.as_str() {
-            "ratio" => Ty::Scalar,
-            "advance" => Ty::Length,
-            _ => return,
-        };
+        let Some(ty) = crate::program::member_type(&key.text) else { return };
         // a text that does not work out is said where it settles
         let Ok(a) = super::values::value_aff(text, vals, self.units) else { return };
         if let Err(e) = super::values::typed(a, ty, &key.text) {
@@ -1683,12 +1679,14 @@ impl<'a> Walk<'a> {
                     super::lists::whole_vector(a, vals);
                 }
             }
+            if fix {
+                for (key, arg) in w.slots() {
+                    self.fixed_number(&key, arg, vals);
+                }
+            }
             for a in w.args.iter_mut() {
                 match a {
-                    crate::syntax::OpArg::Slot { key, arg } => {
-                        if fix {
-                            self.joint_number(key, arg, vals);
-                        }
+                    crate::syntax::OpArg::Slot { arg, .. } => {
                         self.settle_arg(arg, vals, scope)
                     }
                     crate::syntax::OpArg::Vector { parts, .. } => {
@@ -1864,24 +1862,25 @@ impl<'a> Walk<'a> {
                 Err(e) => faults.push((w.span, format!("`{t}`: {e}"))),
             }
         }
-        // one seed's text settled into `seed`, or kept, or a mistake to say
-        let mut settle = |text: &mut Option<String>, seed: &mut f64| {
+        // one seed's text settled into `seed`, or kept, or a mistake to say, `of` the member it is
+        let mut settle = |text: &mut Option<String>, seed: &mut f64, of: &str| {
             let Some(t) = text.take() else { return };
-            match self.settle_seed(t, text, vals, scope) {
+            match self.settle_seed(t, text, vals, scope, of) {
                 Ok(Some(v)) => *seed = v,
                 Ok(None) => {}
                 Err(m) => faults.push((span, m)),
             }
         };
-        for (text, seed) in d.seed_text.iter_mut().zip(d.seed.iter_mut()) {
-            settle(text, seed);
+        for (i, (text, seed)) in d.seed_text.iter_mut().zip(d.seed.iter_mut()).enumerate() {
+            settle(text, seed, d.kind.members().get(i).copied().unwrap_or(""));
         }
         // a seed in a child slot — `line l(hint((w / 2, 0)), …)` — is the same clause one
         // level down, and is written over the same parameters
         for kid in d.children.iter_mut().flatten() {
             let crate::syntax::Kid::Hint(ks) = kid else { continue };
-            for (text, seed) in ks.text.iter_mut().zip(ks.v.iter_mut()) {
-                settle(text, seed);
+            let members = if ks.axis { EntKind::Axis } else { EntKind::Point }.members();
+            for ((text, seed), of) in ks.text.iter_mut().zip(ks.v.iter_mut()).zip(members) {
+                settle(text, seed, of);
             }
             // how far a direction read off geometry is turned: a number over the parameters in
             // scope, read by the build as a place's `turn:` is
@@ -1913,10 +1912,17 @@ impl<'a> Walk<'a> {
         keep: &mut Option<String>,
         vals: &dyn Table,
         scope: &Scope,
+        of: &str,
     ) -> Result<Option<f64>, String> {
         let t = self.subst_sym(&t, vals, scope);
         match value_of(&t, vals, self.units) {
-            Ok(v) => Ok(Some(v)),
+            Ok(v) => {
+                if let Some(ty) = crate::program::member_type(of) {
+                    let a = super::values::value_aff(&t, vals, self.units)?;
+                    a.dim.require(ty.dim(), of).map_err(|e| format!("`{t}`: {e}"))?;
+                }
+                Ok(Some(v))
+            }
             Err(_) if self.sym.is_some() => {
                 *keep = Some(t);
                 Ok(None)
@@ -2174,7 +2180,6 @@ impl Walk<'_> {
     /// plane dropped through a point, `edit::add_datum`, may lie on its plane).  A claim, a
     /// derivative, a set's application and a ring's statement say a row as written.
     pub(super) fn drawn_incidences(&mut self, alias: &BTreeMap<String, String>) {
-        use crate::model::EntKind;
         if self.sym.is_some() {
             return; // a traced body is solved for its point, never drawn
         }
@@ -2347,7 +2352,6 @@ impl Walk<'_> {
     /// written, so it is read as a family's instance is (`said`).  A family's instance is read
     /// where it is bound, in its own scope, never here.
     fn said_by_hand(&self, abs: &str, sc: &Scope) -> Option<super::said::Said> {
-        use crate::model::EntKind;
         let site = self.sets.made.get(abs)?;
         if site.scope().prefix() != sc.prefix() {
             return None;

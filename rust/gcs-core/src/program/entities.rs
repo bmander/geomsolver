@@ -10,6 +10,7 @@ use crate::model::{entity_name, EntKind, EntRef, Field, Sketch};
 use crate::rng::Rng;
 use crate::style::Classes;
 use crate::syntax::{AtRef, DirRef, Program, Seg, Span, StmtId};
+use crate::units::Dim;
 use crate::{curve, expr, io};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -111,7 +112,7 @@ fn build_free_curve(sk: &mut Sketch, res: &Resolver, d: &Decl, st: &Stmt, diags:
         args: ends,
         unknowns: Vec::new(),
         values: Vec::new(),
-        over: crate::model::Running::new("u", crate::units::Dim::SCALAR, 0.0, 1.0),
+        over: crate::model::Running::new("u", Dim::SCALAR, 0.0, 1.0),
         home: crate::model::Home::At(0.0),
         pose: Vec::new(),
         class: d.class.clone(),
@@ -729,7 +730,7 @@ pub(super) fn traced_spline(sk: &mut Sketch, i: usize, name: String) -> Option<E
     let n_outer = 1 + 3 * n;
     let vars: Vec<String> = (0..n_outer).map(|k| format!("#v{k}")).collect();
     let zero = crate::tape::Tape::compile_wide(
-        &crate::expr::Ast::Num(0.0, crate::units::Dim::SCALAR), &vars)
+        &crate::expr::Ast::Num(0.0, Dim::SCALAR), &vars)
         .expect("a number always compiles");
     let row = crate::traced::Row { kind: crate::traced::RowKind::Spline,
         cols: (0..n_outer as u32 + 3).collect(), consts };
@@ -740,7 +741,7 @@ pub(super) fn traced_spline(sk: &mut Sketch, i: usize, name: String) -> Option<E
     let t = crate::model::TracedE {
         body, args: s.ctrl.iter().map(|&p| EntRef::point(p as usize)).collect(),
         values: Vec::new(),
-        over: vec![crate::model::Running::new("t", crate::units::Dim::SCALAR, lo, hi)],
+        over: vec![crate::model::Running::new("t", Dim::SCALAR, lo, hi)],
         home: [0.5 * (lo + hi), 0.0],
         pose: Vec::new(),
         name, class: s.class.clone(),
@@ -797,7 +798,7 @@ pub(super) fn ropes_in_space(sk: &mut Sketch, res: &mut Resolver, map: &mut supe
         let traced = EntRef::new(EntKind::Traced, sk.traced.len());
         sk.traced.push(crate::model::TracedE {
             body: crate::traced::Body::hung(None), args: vec![e], values: Vec::new(),
-            over: vec![crate::model::Running::new("u", crate::units::Dim::SCALAR, 0.0, 1.0)],
+            over: vec![crate::model::Running::new("u", Dim::SCALAR, 0.0, 1.0)],
             home: [0.0; 2], pose: Vec::new(), name, class: sk.curves[i].class.clone(),
         });
         for x in res.of.values_mut().filter(|x| **x == e) {
@@ -1342,10 +1343,23 @@ pub(super) enum Deferred {
     Clockwise { arc: usize, span: Span, stmt: StmtId },
 }
 
+/// What a number an entity owns is, by its member's name (`EntKind::members`): a coordinate, a
+/// radius and a joint's advance a length, a joint's ratio a plain number.  `None` for a
+/// direction's components, which are as long as they like.
+pub(crate) fn member_type(member: &str) -> Option<crate::syntax::Ty> {
+    use crate::syntax::Ty;
+    match member {
+        "ratio" => Some(Ty::Scalar),
+        "x" | "y" | "z" | "r" | "advance" => Some(Ty::Length),
+        "origin.x" | "origin.y" | "origin.z" => Some(Ty::Length),
+        _ => None,
+    }
+}
+
 /// The seed a dotted name reads: `pin.x`, `k.center.y`, `base.r`, `e.b` — `dotted` as the
 /// flattener resolved it, its root the entity's absolute name, and the last segment the scalar by
 /// the kind's own `scalar_names`.
-fn seed_read(sk: &Sketch, res: &Resolver, dotted: &str) -> Result<(f64, crate::units::Dim), String> {
+fn seed_read(sk: &Sketch, res: &Resolver, dotted: &str) -> Result<(f64, Dim), String> {
     let (path, scalar) =
         dotted.rsplit_once('.').ok_or_else(|| format!("`{dotted}` is not a number here"))?;
     let segs: Vec<&str> = path.split('.').collect();
@@ -1364,16 +1378,21 @@ fn seed_read(sk: &Sketch, res: &Resolver, dotted: &str) -> Result<(f64, crate::u
         )
     })?;
     let p = *sk.entity_params(e).get(at).ok_or_else(|| format!("`{dotted}` has no seed yet"))?;
-    Ok((sk.params[p as usize].value, crate::units::Dim::LENGTH))
+    // an axis's direction is no length; every other scalar read by name is one
+    let along = e.kind == EntKind::Axis && at < 3;
+    let dim = if along { Dim::SCALAR } else { Dim::LENGTH };
+    Ok((sk.params[p as usize].value, dim))
 }
 
 /// An expression over geometry's seeds, come to its number.  `names` is what each dotted name
-/// in it resolved to (`Decl::seed_names`); one it does not list is read as written.
+/// in it resolved to (`Decl::seed_names`); one it does not list is read as written.  `want` is
+/// what the number is asked for as, where that is one thing.
 fn seed_eval(
     sk: &Sketch,
     res: &Resolver,
     text: &str,
     names: &[(String, String)],
+    want: Option<(&str, Dim)>,
 ) -> Result<f64, String> {
     let p = expr::parse_in(text, sk.units)?;
     let mut env: BTreeMap<String, expr::Aff> = BTreeMap::new();
@@ -1385,6 +1404,9 @@ fn seed_eval(
         }
     }
     let a = expr::eval(&p.body, &env)?;
+    if let Some((what, want)) = want {
+        a.dim.require(want, what)?;
+    }
     match a.number() {
         Some(v) if v.is_finite() => Ok(v),
         Some(v) => Err(format!("comes to {v}")),
@@ -1839,7 +1861,9 @@ fn settle_once(
     for d in deferred {
         let (span, stmt, result) = match d {
             Deferred::Text { param, text, names, span, stmt } => {
-                let r = seed_eval(sk, res, text, names).map(|v| seeds.write(sk, *param, v));
+                let along = sk.axes.iter().any(|a| a.d.contains(param));
+                let want = (!along).then_some(("a seed", Dim::LENGTH));
+                let r = seed_eval(sk, res, text, names, want).map(|v| seeds.write(sk, *param, v));
                 (*span, *stmt, r.map_err(|e| format!("`{text}`: {e}")))
             }
             Deferred::At { point, at, names, span, stmt } => {
@@ -1861,7 +1885,8 @@ fn settle_once(
             Deferred::Height { point, text: Some(text), names, span, stmt, .. } => {
                 // refused already where the point is drawn in a plane (`places`)
                 let Some(param) = sk.points[*point].z else { continue };
-                let r = seed_eval(sk, res, text, names).map(|v| seeds.write(sk, param, v));
+                let want = Some(("z", Dim::LENGTH));
+                let r = seed_eval(sk, res, text, names, want).map(|v| seeds.write(sk, param, v));
                 (*span, *stmt, r.map_err(|e| format!("`{text}`: {e}")))
             }
             Deferred::Along { .. } | Deferred::Height { .. } | Deferred::Scattered { .. }
@@ -1916,8 +1941,10 @@ fn place_in_space(sk: &Sketch, res: &Resolver, a: &AtRef, names: &[(String, Stri
             return Err("a place in a frame is read along its axes, and this frame has none: \
                         name `f.u`, `f.v` or `f.origin` where they are placed".to_string());
         }
-        let number = |t: &Option<(String, Span)>| step_by(sk, res, t, 0.0, names);
-        let p = [number(&a.x)?, number(&a.y)?, number(&a.z)?];
+        let number = |t: &Option<(String, Span)>, of: &str| {
+            step_by(sk, res, t, 0.0, names, Some((of, Dim::LENGTH)))
+        };
+        let p = [number(&a.x, "x")?, number(&a.y, "y")?, number(&a.z, "z")?];
         return Ok(sk.chart_lift(e.i(), p).to_vec());
     }
     // a point in space: the place is read in the plane it is drawn in and lifted from there,
@@ -1930,7 +1957,7 @@ fn place_in_space(sk: &Sketch, res: &Resolver, a: &AtRef, names: &[(String, Stri
         && a.z.is_none();
     if e.kind == EntKind::Point && plain {
         if let Some(step) = step_ends(sk, res, e, a)? {
-            let f = step_by(sk, res, &a.by, 1.0, names)?;
+            let f = step_by(sk, res, &a.by, 1.0, names, step.by())?;
             let (at, d) = (sk.world_point(e.i()), step.world(sk));
             return Ok((0..3).map(|k| at[k] + f * d[k]).collect());
         }
@@ -1995,7 +2022,8 @@ fn direction_of(
     let (Some(about), Some(turn)) = (&d.about, &d.turn) else { return Ok(v) };
     let k = read(about)?;
     // a turn is an angle, and what it comes to is in degrees, as a place's is
-    let (s, c) = step_by(sk, res, &Some(turn.clone()), 0.0, names)?.to_radians().dsin_cos();
+    let (s, c) = step_by(sk, res, &Some(turn.clone()), 0.0, names, Some(("turn", Dim::ANGLE)))?
+        .to_radians().dsin_cos();
     let turned = add(add(scale(v, c), scale(cross(k, v), s)), scale(k, dot(k, v) * (1.0 - c)));
     Ok(scale(turned, 1.0 / norm(turned)))
 }
@@ -2008,6 +2036,12 @@ enum Step {
 }
 
 impl Step {
+    /// What a place's `by:` is: how many times the way between two points, a plain number; along a
+    /// path so much of its own run, which is an angle, a length or a number as the path has it.
+    fn by(&self) -> Option<(&'static str, Dim)> {
+        matches!(self, Step::Between(..)).then_some(("by", Dim::SCALAR))
+    }
+
     /// The step in space.
     fn world(&self, sk: &Sketch) -> [f64; 3] {
         match *self {
@@ -2140,11 +2174,13 @@ fn rate_along(sk: &Sketch, g: EntRef, w: [f64; 3]) -> Result<[f64; 3], String> {
     Ok(d)
 }
 
-/// A place's number: what the text comes to, or what an unwritten key means.
+/// A place's number, `want` what it is asked for as, if one thing: what the text comes to, or what
+/// an unwritten key means.
 fn step_by(sk: &Sketch, res: &Resolver, t: &Option<(String, Span)>, unsaid: f64,
-           names: &[(String, String)]) -> Result<f64, String> {
+           names: &[(String, String)], want: Option<(&str, Dim)>) -> Result<f64, String> {
     match t {
-        Some((text, _)) => seed_eval(sk, res, text, names).map_err(|m| format!("`{text}`: {m}")),
+        Some((text, _)) => seed_eval(sk, res, text, names, want)
+            .map_err(|m| format!("`{text}`: {m}")),
         None => Ok(unsaid),
     }
 }
@@ -2158,7 +2194,9 @@ fn place_in(
     names: &[(String, String)],
 ) -> Result<(f64, f64), String> {
     let e = place(sk, res, &a.what)?;
-    let number = |t: &Option<(String, Span)>, unsaid: f64| step_by(sk, res, t, unsaid, names);
+    let number = |t: &Option<(String, Span)>, unsaid: f64, want: Option<(&str, Dim)>| {
+        step_by(sk, res, t, unsaid, names, want)
+    };
     // the step a place takes: toward a point, or a line's run
     let step = step_ends(sk, res, e, a)?;
     // a place in a plane's own coordinates, read in space and seen where the point is
@@ -2173,7 +2211,8 @@ fn place_in(
             return Err("a place in a plane is its `x:` and `y:`, and one in a spatial frame \
                         three numbers, seeding a point in space".to_string());
         }
-        let (u, v) = (number(&a.x, 0.0)?, number(&a.y, 0.0)?);
+        let u = number(&a.x, 0.0, Some(("x", Dim::LENGTH)))?;
+        let v = number(&a.y, 0.0, Some(("y", Dim::LENGTH)))?;
         let at = sk.basis(e.i()).lift(u, v);
         return Ok(sk.on_view_sheet(at, view));
     }
@@ -2181,13 +2220,14 @@ fn place_in(
         (EntKind::Point, None, None) => Ok(seed_in(sk, e.i(), view)),
         (EntKind::Point, None, Some(step)) => {
             let (ax, ay) = seed_in(sk, e.i(), view);
-            let f = number(&a.by, 1.0)?;
+            let f = number(&a.by, 1.0, step.by())?;
             let (dx, dy) = step.in_view(sk, e.i(), view);
             // a turn is an angle, and what it comes to is in degrees, as a bearing's is
             let (dx, dy) = match &a.turn {
                 None => (dx, dy),
                 Some(_) => {
-                    let (s, c) = number(&a.turn, 0.0)?.to_radians().dsin_cos();
+                    let turn = number(&a.turn, 0.0, Some(("turn", Dim::ANGLE)))?;
+                    let (s, c) = turn.to_radians().dsin_cos();
                     (c * dx - s * dy, s * dx + c * dy)
                 }
             };
@@ -2202,7 +2242,7 @@ fn place_in(
             let r = sk.params[c.radius as usize].value;
             // a bearing is an angle, so the text may say `90deg` or read a `param` already
             // written in; what it comes to is in the document's angle unit, which is degrees
-            let b = number(&a.bearing, 0.0)?.to_radians();
+            let b = number(&a.bearing, 0.0, Some(("bearing", Dim::ANGLE)))?.to_radians();
             Ok((cx + r * b.dcos(), cy + r * b.dsin()))
         }
         (EntKind::Circle, _, Some(_)) => {
