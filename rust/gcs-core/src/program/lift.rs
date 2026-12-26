@@ -630,6 +630,14 @@ pub(crate) fn lift_relation(sk: &Sketch, c: &Constraint) -> Relation {
         let hi = b.hi.and_then(|h| lift_arg(sk, c.kind.dimension_kind(), &CArg::Num(h)));
         *bound = Some((b.cmp, hi));
     }
+    // and a limit along a parameter in its block (#74), the stretch in the units it is written in
+    rel.over = c.over.as_ref().map(|s| {
+        let dim = sk.parameters.get(&s.name).map_or(crate::units::Dim::SCALAR, |p| p.dim);
+        let end = |v: f64| Arg::Dim { text: dim.number_text(v, sk.units),
+                                      span: Span::default() };
+        Box::new(crate::syntax::Stretch { formal: Ref::new(s.name.as_str()), from: end(s.from),
+                                          to: end(s.to), span: Span::default() })
+    });
     rel
 }
 

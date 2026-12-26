@@ -55,6 +55,43 @@ thread_local! {
     static MARCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+thread_local! {
+    /// Whether this thread solves a drawing with its limits left out (`unlimited`).
+    static UNLIMITED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// **What `run` solves is solved with its limits along a parameter left out** (#74): a station of a
+/// march, which holds the numbers they move, and the drawing `solve::ranged` moves itself.
+pub(crate) fn unlimited<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            UNLIMITED.set(self.0);
+        }
+    }
+    let _restore = Restore(UNLIMITED.replace(true));
+    run()
+}
+
+/// **What `run` asks may be of a march of its own**, asked before one starts: the numbers a drawing
+/// is followed with held, read off the bounds they stand at the edge of (`ranged::at_edges`), one of
+/// them perhaps a limit along another parameter.
+fn before_marching<T>(run: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            MARCHING.set(self.0);
+        }
+    }
+    let _restore = Restore(MARCHING.replace(false));
+    run()
+}
+
+/// Whether a drawing solved here meets its limits (`unlimited`).
+pub(crate) fn limited() -> bool {
+    !UNLIMITED.get()
+}
+
 /// Clears `MARCHING` however the march ends (the ABI catches a panic).
 struct Marching;
 
@@ -140,9 +177,17 @@ pub struct Followed {
     /// row reads it, only a placement's value (#697): the stations are the drawing at home, only
     /// the held number moves and nothing is solved.
     still: Option<Still>,
+    /// The drawing's numbers held as it is followed: those its limits along the parameter move
+    /// (`limits::numbers_held`).
+    outer: Vec<u32>,
 }
 
 impl Followed {
+    /// The declared unknowns of `sk` held as it is followed, by name (`limits::numbers_held`).
+    pub(crate) fn outer(&self, sk: &Sketch) -> Vec<String> {
+        sk.free_vars.iter().filter(|(_, p)| self.outer.contains(p)).map(|(n, _)| n.clone()).collect()
+    }
+
     /// The last value of the parameter a station stands at.
     pub fn reached(&self) -> f64 {
         self.stations.last().map_or(self.over.from, |s| s.at)
@@ -170,7 +215,12 @@ impl Followed {
         let w = (t - a.at) / (b.at - a.at);
         let x: Vec<f64> = a.x.iter().zip(&b.x).map(|(p, q)| p + w * (q - p)).collect();
         sk.set_x(&x);
-        settle(sk, self.held, t, &[], still).map(|_| ())
+        let settled = settle(sk, self.held, t, &self.outer, still).map(|_| ());
+        // the numbers held are the drawing's unknowns still
+        for &p in &self.outer {
+            sk.params[p as usize].fixed = false;
+        }
+        settled
     }
 }
 
@@ -561,14 +611,19 @@ pub fn follow(sk: &Sketch, name: &str) -> Result<Followed, String> {
             Station { at, x: sk.get_x() }
         });
         return Ok(Followed { over, stations: stations.into(), singular: None, held,
-                             still: None });
+                             still: None, outer: Vec::new() });
     }
     let elsewhere = over.from + (over.to - over.from) * ELSEWHERE;
+    // the numbers a limit along the parameter moves are held as it runs, and its order read so
+    let outer = before_marching(|| crate::limits::numbers_held(&sk, name));
+    for &p in &outer {
+        sk.params[p as usize].fixed = true;
+    }
     let implied = implied(&sk);
     let mut reading = reading;
     loop {
         let still = Still::of(&sk, held, &reading, elsewhere, &implied);
-        let followed = march(sk.clone(), &over, held, &still);
+        let followed = march(sk.clone(), &over, held, &still, &outer);
         // a row set aside that read otherwise at a station reads the parameter: marched again
         // with it solved, so every orientation is read over the one system
         let missed = still.missed.take();
@@ -580,10 +635,11 @@ pub fn follow(sk: &Sketch, name: &str) -> Result<Followed, String> {
 }
 
 /// The march of `follow`, from the drawing `sk` at home, with what `still` sets aside.
-fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Followed, String> {
+fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still, outer: &[u32])
+    -> Result<Followed, String> {
     let span = over.to - over.from;
     let (coarsest, finest) = (span * COARSEST, span * FINEST);
-    let mut sys = settle(&mut sk, held, over.from, &[], still)
+    let mut sys = settle(&mut sk, held, over.from, outer, still)
         .map_err(|e| format!("the drawing at {}: {e}", at_text(over, over.from, sk.units)))?;
     let jac = Jacobian::read(&mut sys, &sk);
     if let Some(n) = jac.short(&mut sys, &sk) {
@@ -607,7 +663,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
     let stop = |trail: Vec<Station>, kind: Kind| {
         let at = trail.last().map_or(over.from, |s| s.at);
         Ok(Followed { over: over.clone(), stations: trail, singular: Some(Singular { at, kind }),
-                      held, still: Some(still.clone()) })
+                      held, still: Some(still.clone()), outer: outer.to_vec() })
     };
     loop {
         let prev = trail.last().expect("a march starts somewhere").clone();
@@ -629,7 +685,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
             _ => prev.x.clone(),
         };
         sk.set_x(&predicted);
-        let solved = settle(&mut sk, held, t, &[], still);
+        let solved = settle(&mut sk, held, t, outer, still);
         if !still.missed.borrow().is_empty() {
             return Err("a row set aside reads the parameter".into());
         }
@@ -651,7 +707,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
         let o = jac.sign;
         if sign != 0 && o != sign {
             if finest_step {
-                let kind = beyond(&mut sk, held, still, &prev,
+                let kind = beyond(&mut sk, held, still, outer, &prev,
                                   (prev.at + span * PROBE).min(over.to));
                 return stop(trail, kind);
             }
@@ -663,7 +719,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
             continue;
         }
         if jac.short(&mut sys, &sk).is_some() {
-            let kind = beyond(&mut sk, held, still, &prev, (t + span * PROBE).min(over.to));
+            let kind = beyond(&mut sk, held, still, outer, &prev, (t + span * PROBE).min(over.to));
             trail.push(Station { at: t, x });
             return stop(trail, kind);
         }
@@ -677,7 +733,7 @@ fn march(mut sk: Sketch, over: &Running, held: u32, still: &Still) -> Result<Fol
         trail.push(Station { at: t, x });
     }
     Ok(Followed { over: over.clone(), stations: trail, singular: None, held,
-                  still: Some(still.clone()) })
+                  still: Some(still.clone()), outer: outer.to_vec() })
 }
 
 /// The ids of the constraints that read the declared parameter `name` (#391 S4), the relations that
@@ -687,7 +743,9 @@ pub fn readers(sk: &Sketch, name: &str) -> Vec<u32> {
     let held = sk.held.get(name).map(|h| h.param);
     let pinned = |c: &crate::constraints::Constraint| c.args.iter()
         .any(|a| matches!(a, crate::constraints::Arg::Param(p) if Some(*p) == held));
-    sk.constraints.iter().filter(|c| pinned(c) || reading_slot(sk, c, name).is_some())
+    // a limit along the parameter reads the drawing, and moves nothing of it as it runs
+    sk.constraints.iter().filter(|c| c.over.is_none())
+        .filter(|c| pinned(c) || reading_slot(sk, c, name).is_some())
         .map(|c| c.id).collect()
 }
 
@@ -724,9 +782,10 @@ pub fn reading(over: &Running, v: f64, units: Units) -> String {
 
 /// What two branches meeting just past station `prev` are, by whether a drawing stands at `probe`
 /// past them: where one goes on they cross, and where none does the motion turns back.
-fn beyond(sk: &mut Sketch, held: u32, still: &Still, prev: &Station, probe: f64) -> Kind {
+fn beyond(sk: &mut Sketch, held: u32, still: &Still, outer: &[u32], prev: &Station,
+          probe: f64) -> Kind {
     sk.set_x(&prev.x);
-    if settle(sk, held, probe, &[], still).is_ok() { Kind::Branch } else { Kind::Limit }
+    if settle(sk, held, probe, outer, still).is_ok() { Kind::Branch } else { Kind::Limit }
 }
 
 /// Why a drawing short of rank where it starts is not followed.
@@ -742,9 +801,14 @@ pub fn not_held(over: &Running, n: usize, units: Units) -> String {
 /// the compiled system, or why it does not solve.  The one station solve of a march along a
 /// number, a declared parameter's here and a face family's (`solid::family`), whose station holds
 /// the drawing's unknowns it was handed.
-pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still: &Still)
+pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[u32], still: &Still)
     -> Result<System, String> {
     sk.params[held as usize].value = t;
+    // one held is where it stands: worked out while fixed, it is one nothing reads, and starts at
+    // its hint again (`expr::free_param`)
+    for &p in outer {
+        sk.params[p as usize].fixed = false;
+    }
     for item in crate::expr::evaluate(sk) {
         if let Some(e) = item.error {
             return Err(format!("`{}` does not work out there: {e}", item.text));
@@ -754,14 +818,12 @@ pub(crate) fn settle(sk: &mut Sketch, held: u32, t: f64, outer: &[String], still
         return Err(why);
     }
     // after the texts are worked out, which free and hold the unknowns they read
-    for n in outer {
-        if let Some(&p) = sk.free_vars.get(n) {
-            sk.params[p as usize].fixed = true;
-        }
+    for &p in outer {
+        sk.params[p as usize].fixed = true;
     }
     let aside = still.aside(sk);
     let mut sys = System::new(sk);
-    let solved = sys.solve(sk, crate::solve::SolveOpts::default()).success;
+    let solved = unlimited(|| sys.solve(sk, crate::solve::SolveOpts::default()).success);
     aside.give_back(sk);
     if !solved {
         return Err("does not solve".into());

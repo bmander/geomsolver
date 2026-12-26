@@ -606,6 +606,9 @@ fn settled(cx: &mut Elab<'_>, r: &Relation, st: &Stmt) -> Option<u32> {
         }
     }
     c.bound = bound.map(|(b, _)| b);
+    if let Some(over) = r.over {
+        c.over = Some(super::solids::stretch(cx, over, st)?);
+    }
     c.class = r.class.clone();
     c.written = written(&r.args, r.kind.spec(), st, cx.doc)
         .or_else(|| called(&r.args, r.kind.spec()));
@@ -2302,6 +2305,7 @@ impl Relation {
             class: &self.class,
             bound: self.form.bound(),
             worded: self.word.is_some(),
+            over: self.over.as_deref(),
         })
     }
 }

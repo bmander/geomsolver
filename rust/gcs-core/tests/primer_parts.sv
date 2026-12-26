@@ -1370,3 +1370,23 @@ R := point hint((0, 48, 0))
 //// as in rust/examples/shaft_drive/drive.sv
 //// pinion_flank regular(>= 0.3, by: gear_tooth.crown) pinion_blank.material
 //// in the Formate pair
+//// param r: Length hint(10mm)          // free: the crank
+unit mm
+use std
+//// here
+//// …
+in std.front {
+  a := point
+  e := point
+  b := point hint((10, 0))
+  s := point hint((40, 0))
+  fix((0, 0)) a
+  fix((60, 0)) e
+  rail := line(a, e)
+  crank := line(a, b)
+  rod := line(b, s)
+  length(r) crank
+  length(l) rod
+  s coincident rail
+  rail angle(t) crank
+}

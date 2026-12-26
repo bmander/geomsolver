@@ -416,6 +416,44 @@ where a rule came from.
     the march holding it at every station; the point, tangent and curvature contacts' Jacobians
     against differences of their residuals; printing; the refusals.  The drag that stepped
     Jansen's leg went with its free crank (#398 L).
+- **Limits along a parameter drive** (#74, [0.369]): `over t { m distance(>= 3mm) g }`.
+  - **Written**: `syntax::ClaimOver` with `claimed` false (`P::opens_over`), walked away by the
+    flattener (`Walk::walk_limits`): each statement of the body is walked where the block stands,
+    and what it makes carries the stretch (`Relation::over`).  All it makes MUST be bounds
+    (`Written::states_bound`), and something must be made, or it is E040: nothing in the body is
+    dropped.  `solids::stretch` reads the ends as a swept claim's are.
+  - **Held**: `Constraint::over` beside `bound`.  It compiles no row, as a bound, and **is no root
+    choice**: `bound_reading` is none of one, so nothing steers it and `bounds_hold` leaves it
+    out.  No reader of `t` (`follow::readers`), whatever its number reads.
+  - **What moves is what is one number however `t` runs** (`limits::constants`): a declared unknown
+    with a freedom left — the rule of #398 A, that a free value does not run with `t`; one the
+    drawing works out is a measurement and runs — and the free coordinates of what no chain of rows
+    ties to a reader of `t`.  A march over a parameter a limit runs over holds every one of them
+    (`Followed::outer`), so the timeline, a trace and a claim over it are had with freedoms left.
+    `follow::settle` lets them go before the texts are worked out: a fixed unknown is a retired one
+    to `expr::free_param`, which starts it at its hint again.
+  - **A number a bound has set is held for every march** (`ranged::at_edges`): where no limit runs
+    over the parameter, the march holds those of them a bound along a curve, or a limit over another
+    parameter, stands against at its edge.  It stays where the solve put it, so
+    `level_stride.sv`'s three rods and its ground have a claim over the crank.  One no bound stands
+    against (a slack band's) is a free function of `t` still, and the claim says so.
+  - **Met by the one exchange** (`solve::ranged`, with the bounds along a curve): `touches` lists
+    every place a bound is held at, `At::Own`, `At::Along` a curve or `At::When` at an instant;
+    `gradients` is how far each is past its edge along the drawing's ways, an instant's by its slope
+    in the numbers there with the instant held (`limits::slope`, the envelope theorem);
+    `least_step` the least move for all of them to first order (Lawson and Hanson's dual); and
+    `band_steps` takes the drawing to the nearest to where it stood that meets them, the rows solved
+    again and the places looked for afresh, a step kept where an exact penalty comes to less.
+    Nearest is by its numbers where it states a limit (`Measure`): where its points stand is one
+    instant's.  A station of a march meets none of it (`follow::unlimited`) and judges no bound
+    along a curve.
+  - **Where**: the last of `System::steer`, so every caller has it.  Not met, the drawing is left
+    where it is least broken and the status is `BOUND_BROKEN` or `LIMIT_BROKEN`.  A drawing with
+    neither, or whose bounds all hold, solves to the same bits.
+  - **Said** by `report::limits_text`, off `Diagnosis::limits`: read at the solved pose, not kept
+    from the drive.
+  - **Gate**: `tests/limits.rs`, against closed forms: the least move, a hump come up past the one
+    brought down, one out of reach, two against each other, nothing free, several starts, a stretch.
 - **General drives** (#391 S5, [0.143]): a joint's value that reads a declared parameter
   *drives* the frame by it — the value is a law, any expression of the parameter, and the frame
   stands at its joint moved by `law(θ)` at the roll `θ` (a screw risen `advance · law(θ) / 360°`).
