@@ -61,15 +61,9 @@ impl Leaf {
 
 /// The rings of one region on one sheet of its periods.
 pub fn align(m: &Material, loops: &mut [Vec<V>]) {
-    let first = loops[0].clone();
-    for l in &mut loops[1..] {
-        let mid = |l: &[V], k: usize| l.iter().map(|x| x[k]).sum::<f64>() / l.len() as f64;
-        for k in 0..2 {
-            if let Some(p) = m.period[k] {
-                let s = p * ((mid(l, k) - mid(&first, k)) / p).round();
-                l.iter_mut().for_each(|x| x[k] -= s);
-            }
-        }
+    let shifts = shifts(m, loops);
+    for (l, s) in loops.iter_mut().zip(shifts) {
+        l.iter_mut().for_each(|x| *x = sub(*x, s));
     }
 }
 
@@ -785,7 +779,7 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
     if m.divisions.fetch_add(1, Ordering::Relaxed) >= MOST {
         return Err(format!("{name}: no charts in {MOST} divisions"));
     }
-    let flat: Vec<At> = piece.rings.iter().flat_map(|r| m.flatten(arcs, r)).collect();
+    let flat: Vec<At> = m.flats(arcs, &piece.rings).concat();
     let args: Vec<V> = flat.iter().map(|a| a.args).collect();
     let size = m.size(&args);
     let grads: Vec<V> = args

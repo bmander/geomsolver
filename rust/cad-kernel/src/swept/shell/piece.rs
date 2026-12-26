@@ -129,6 +129,16 @@ impl<'a> Material<'a> {
         }
         out
     }
+    /// The same for all the rings of a region, on one sheet of its periods: a
+    /// hole may be written whole periods away from the ring it is in.
+    pub fn flats(&self, arcs: &Arcs, rings: &[Ring]) -> Vec<Vec<At>> {
+        let mut out: Vec<Vec<At>> = rings.iter().map(|r| self.flatten(arcs, r)).collect();
+        let loops: Vec<Vec<V>> = out.iter().map(|f| f.iter().map(|a| a.args).collect()).collect();
+        for (f, s) in out.iter_mut().zip(shifts(self, &loops)) {
+            f.iter_mut().for_each(|a| a.args = sub(a.args, s));
+        }
+        out
+    }
     /// The arguments of each use of a ring, both ends included and
     /// periods unwrapped along the ring.
     pub fn runs(&self, arcs: &Arcs, ring: &Ring) -> Vec<Vec<V>> {
@@ -194,6 +204,16 @@ pub fn edge_curve(tool: &Brep, i: usize) -> &Curve {
         EdgeCurve::Curve(c) => c,
         EdgeCurve::Degenerate => unreachable!("a degenerate edge sweeps no surface"),
     }
+}
+
+/// The whole periods between the middle of each ring and that of the first.
+pub fn shifts(m: &Material, loops: &[Vec<V>]) -> Vec<V> {
+    let mid = |l: &[V], k: usize| l.iter().map(|x| x[k]).sum::<f64>() / l.len() as f64;
+    let one = |l: &Vec<V>| {
+        let turns = |k: usize| m.period[k].map_or(0., |p| p * ((mid(l, k) - mid(&loops[0], k)) / p).round());
+        [turns(0), turns(1), 0.]
+    };
+    loops.iter().map(one).collect()
 }
 
 /// The coordinate a ring winds, with its signed period.
@@ -358,7 +378,7 @@ impl Piece {
     /// A region whose rings wind a period is cut at two levels of that
     /// coordinate, half a period apart.
     pub fn divide(&self, m: &Material, arcs: &mut Arcs, size: V, n: V, c: f64) -> Option<Vec<Ring>> {
-        let flat: Vec<Vec<At>> = self.rings.iter().map(|r| m.flatten(arcs, r)).collect();
+        let flat = m.flats(arcs, &self.rings);
         let wound = flat.iter().find_map(|f| winds(m, f)).map(|(k, p)| (k, p.abs() * size[k]));
         let tr = Tracer::about(m, size, flat.iter().flatten().map(|p| p.args));
         let height = |p: &At| dot(n, tr.scaled(p.args));
