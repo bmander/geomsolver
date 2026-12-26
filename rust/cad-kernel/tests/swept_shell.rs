@@ -416,6 +416,21 @@ fn a_cut_keeps_off_a_pleat_too_shallow_to_have_a_trim() {
     holds(558);
 }
 
+/// A trim grazes a fold of its own sheet, and what is about the graze is cut
+/// off the rest at once. Its other ends at folds held the parts together, and
+/// each division took a sliver more.
+#[test]
+fn a_sheet_whose_trim_grazes_its_fold_is_divided_about_the_graze() {
+    holds(592);
+}
+
+/// A hole of a sheet is written a whole turn of the face away from the ring
+/// it is in, and a cut stops at it all the same.
+#[test]
+fn a_cut_stops_at_a_hole_written_a_turn_away() {
+    holds(483);
+}
+
 /// One step of a trim runs past two corners, where three faces' contacts
 /// leave a vertex within it.
 #[test]
