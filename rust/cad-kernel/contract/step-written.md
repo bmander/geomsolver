@@ -111,6 +111,18 @@ are each found once (`topo::Feet`, a cubic's end read both as a point and for it
 the line between the edge's ends as `Pcurve::at` finds it — sought from a foot found beside it, a
 face read on its sheet's rows had a pcurve written 3.4e-3 off its edge.
 
+## An arc's pcurves start where a reader starts the arc
+
+**Gate:** `step_parameters::an_arc_from_its_circles_start_has_its_pcurves_there`.
+
+**The pcurves of an arc are over the parameters a reader gives the arc** (`step::turns_read`;
+#993). The file states none: a reader finds the first vertex's on the circle or the ellipse, within
+its first turn, and OCCT takes one no more than 1e-7 mm short of the whole turn to stand at the
+curve's own start, 0. So the whole turns taken off an edge's parameter are read from its first
+vertex, snapped as a reader snaps it, and not from the parameter: an arc starting 6e-14 before 0 had
+its pcurves written over `[2π, 2π + a]`, OCCT gave the edge `[0, a]`, and two of a benchmark
+fixture's ball faces read invalid in a file whose given one was valid.
+
 ## A pcurve is written only where the curve in space does not say it
 
 **Gate:** `step_roundtrip::the_curve_in_space_is_the_master_where_it_is_exact`,
@@ -295,6 +307,67 @@ more than `3 MOST + 1` points** (`step::MOST`, 4096 pieces): held to `EXACT` whe
 two written both or neither — an edge needs only its curve in space, and the reader walks a face
 without them — and a traced curve's cubic is written within what `MOST` pieces hold, the file
 stating it.
+
+## A wall closed round is written over the period its face lies on
+
+**Gate:** `step_closed_walls::a_wall_closed_round_is_written_on_the_period_its_face_lies_on`; in the
+solver's suite `helix::a_screwed_wall_is_written_and_meshed`.
+
+A face stands on any period of its surface. The net fitted to a loft's or a face family's wall runs
+over the first, and a reader holds a net to its own knots, so the net is moved by whole periods to
+the one the face lies on (`fit::beside`): its knots are, its points and the face's pcurves are not. A
+spring's wire, its seam's foot found 1.7e-15 short of the seam and walked on from there, lay on
+`[1, 2]`, and its seam's far side was written at 2 on a net over `[0, 1]`. OCCT, which sees that the
+net closes, read the right solid; a reader that does not sees a curve a width off its face. A
+Boolean's faces are cut at the seam, so none lies across two periods; one that did would be refused
+by the file's check.
+
+## A fitted pcurve stays on its sheet, and the file's check reads every pcurve past the domain as a reader does
+
+**Gate:** `step_corner_nets::curves_beside_a_collapsed_corner_stay_on_the_sheet`,
+`step_corner_nets::a_curve_runs_straight_in_where_its_sheet_is_narrower_than_its_gap`,
+`step_corner_nets::a_curve_off_its_sheet_is_not_verified`,
+`step_corner_nets::a_curve_running_on_past_its_edge_is_verified`,
+`step_corner_nets::a_curve_given_off_its_edge_is_stated`,
+`step_corner_nets::chords_follow_an_edge_past_its_joint`.
+
+`Net::point` holds a point at its domain's edge; another reader evaluates the net it was given
+wherever the curve goes, on its end spans' continuation (`Net::d2_continued`). So a fit measured
+through `Net::point` does not see a curve that leaves the sheet beside a corner the sheet is
+collapsed at (a row of its poles one point): held at the edge, every place past it is the corner. An
+edge standing a little off the sheet there makes such a curve: its foot's rate along the row is a
+quotient by next to nothing, finite, and the cubic through it ran thousands of the domain's widths
+off (CADGenBench 243 read and written again: OCCT read 644,553 mm³ of a part of 297,163 and called it
+valid; 215: invalid).
+
+- **At an end where the sheet is collapsed the curve arrives where its feet are heading, at the rate
+  they head there** (`step::arrival`): along the row that is one point every parameter names the
+  end, and the foot found there is any of them. Fitted to that foot, 5e-4 of the width from where
+  the curve came in, a pole lay half the width off (CADGenBench 206, 238 and 242). On the way, a
+  rate is read one-sided where the sheet is collapsed (`step::collapsed`), as where a foot has none.
+- **Where the sheet is narrower on the way than the edge stands off it, the curve runs straight in**
+  (`Arrival::narrow`), from as far back as the sheet is thirty times that wide, an eighth of the
+  edge at the most: a foot there is whichever border is the nearer. Fitted to such feet, the curves
+  of 242's fillets swung across the sheet at the point, and OCCT called four faces' wires
+  self-intersecting. There the image is let stand off the edge by four times what the edge
+  stands off its sheet, and the file states what it does.
+- **A curve a file gave is written as it is, and the file states what it stands off its edge by**
+  (`step::own_miss`), read at eight places between each two of its knots.
+- **Chords, where no cubic closes in, follow the edge at their quarters**, joined at the edge's own
+  breaks: at the middle alone, a bend inside a chord can cancel.
+- **The fit is measured on the continuation, and off the domain nothing is near** (`step::image_off`):
+  a piece past the domain is a miss, and is cut again.
+- **`step_check::pcurves` holds the file to it**: along the edge's own stretch of its curve (a curve
+  may run on past its edge, and there off the face; an arc's from where a reader starts it,
+  `step::start_read`, as its pcurves are written), every pcurve's image, read past a net's domain on
+  its continuation, stands within twice the stated uncertainty of the edge's curve at the same
+  parameter, and on a net it stays on the domain within a hundredth of its width (sound files'
+  own curves run 1.6e-3 past it). A file that does not is refused, naming the edge and the curve. A
+  surface the reader seats by its faces (`Sheet::seat`), or whose parameters are no scaling of the
+  file's, is not compared.
+
+(OCCT's own reading of such a part written again is held to the solid's volume in the native tier,
+by its plain rule and its adaptive one: gcs-cli's `brep_oracle`.)
 
 ## The representation a curve on a surface prefers is the exact one
 

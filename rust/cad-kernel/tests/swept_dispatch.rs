@@ -6,6 +6,7 @@
 //! canal's whatever carries it.
 use cad_kernel::build::{disc,prism,revolve,sphere,Profile,ProfileEdge};
 use cad_kernel::swept::admission::Sampling;
+use cad_kernel::swept::cutter::Cutter;
 use cad_kernel::swept::dispatch::{self,Admitted,Ask,Blank,Class,Refused,Sweep};
 use cad_kernel::swept::subtraction::Names;
 use cad_kernel::topo::Brep;
@@ -40,6 +41,34 @@ fn swept(tool: &Brep,path: &Trajectory) -> Result<Admitted,Refused> {
 fn areas(a: &Admitted) -> Vec<f64> {
     let Class::Subtraction(found) = &a.class else { panic!("the planar subtraction class: {:?}",a.class) };
     found.slabs.iter().flat_map(|s| s.stations.iter().flat_map(|(_,r)| r.loops.iter().map(|l| l.area))).collect()
+}
+
+/// **A slab ends where the tool's section changes how it goes, cap or none** (#880): a mill 10 from
+/// z of radius 1, chamfered at its foot from 0.5 over the half millimetre from z −0.6, swings
+/// through the block. Its chamfer runs into its side with no cap between, so the block is split at
+/// −0.6 and −0.1, the chamfer's slab drafted, and the region at each station is what a drum of the
+/// mill's radius there sweeps.
+#[test]
+fn a_chamfered_mills_slabs_end_where_its_chamfer_does() {
+    let mill = |outline: &[[f64;2]]| {
+        let at = |[r,z]: [f64;2]| [10.+r,0.,z];
+        let n = outline.len();
+        let half = Profile {origin:[10.,0.,0.],normal:[0.,1.,0.],
+            loops:vec![(0..n).map(|k| ProfileEdge::Line {a:at(outline[k]),b:at(outline[(k+1)%n])}).collect()],names:Vec::new()};
+        swept(&revolve(&half,[10.,0.,0.],[0.,0.,1.],std::f64::consts::TAU).unwrap(),&turn()).unwrap()
+    };
+    let chamfered = mill(&[[0.,-0.6],[0.5,-0.6],[1.,-0.1],[1.,1.5],[0.,1.5]]);
+    let Class::Subtraction(found) = &chamfered.class else { panic!("{:?}",chamfered.class) };
+    let heights: Vec<[f64;2]> = found.slabs.iter().map(|s| s.heights).collect();
+    assert_eq!(heights.len(),2,"{heights:?}");
+    for (got,want) in heights.iter().flatten().zip([-0.6,-0.1,-0.1,1.]) { assert!((got-want).abs() < 1e-9,"{heights:?}"); }
+    for (z,region) in found.slabs.iter().flat_map(|s| &s.stations) {
+        let r = if *z < -0.1 { 0.5+(z+0.6) } else { 1. };
+        let drum = areas(&mill(&[[0.,-2.],[r,-2.],[r,2.],[0.,2.]]));
+        let got: Vec<f64> = region.loops.iter().map(|l| l.area).collect();
+        assert_eq!(got.len(),drum.len(),"at {z}: {got:?} against {drum:?}");
+        for (a,b) in got.iter().zip(&drum) { assert!((a-b).abs() <= 1e-5*b.abs(),"at {z}: {got:?} against {drum:?}"); }
+    }
 }
 
 /// **A drum is its set, however it was built**: radius 1 and 1 high, standing 10 from z, built as a
@@ -246,6 +275,39 @@ fn a_racks_region_is_the_same_wherever_the_gear_stands() {
     }
 }
 
+/// **A face's piece read alone is the section's** (#699): the search for a second patch reads a
+/// crossing between two stations on the one face it is on, the rest of the section unread
+/// (`Cutter::sample_alone`), and it is the whole section's there to the last bit. A ring, a cone and a
+/// cylinder end to end outside it, grooved by a cylinder about a line beside theirs: each half-plane through
+/// the groove cuts it its own way, and the faces it leaves are met short, split in two or not at all.
+#[test]
+fn a_face_read_alone_is_its_piece_of_the_whole_section() {
+    use cad_kernel::boolean::{combined,Op};
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let (p,q,r,s,t) = ([3.,0.,0.],[8.,0.,0.],[10.,0.,4.],[10.,0.,9.],[3.,0.,9.]);
+    let edges = vec![line(p,q),line(q,r),line(r,s),line(s,t),line(t,p)];
+    let body = revolve(&Profile {origin:p,normal:[0.,-1.,0.],loops:vec![edges],names:Vec::new()},[0.;3],[0.,0.,1.],std::f64::consts::TAU).unwrap();
+    let groove = prism(&disc([9.,0.,-1.],[0.,0.,1.],2.5),0.,7.).unwrap();
+    let tool = combined(&body,&groove,Op::Cut,0.).unwrap();
+    let cutter = Cutter::of_boundary(&tool).unwrap();
+    let (n,mut alone,mut whole) = (90,0,0);
+    let station = |k: f64| cutter.profile(k*std::f64::consts::TAU/n as f64).unwrap();
+    for k in 0..n {
+        let (before,after) = (station(k as f64+0.21),station(k as f64+1.21));
+        let at = k as f64+0.58;
+        let between = station(at);
+        for (_,tag) in before.iter().flat_map(|l| l.starts()) { for f in [0.,0.3,1.] {
+            let read = cutter.sample_alone(at*std::f64::consts::TAU/n as f64,tag,f,[&before,&after]);
+            let Some(a) = read else { whole += 1; continue };
+            let b = cutter.sample_of(&between,tag,f).expect("the whole section has the face");
+            assert_eq!((a.position,a.normal),(b.position,b.normal),"station {at} face {tag} at {f}");
+            alone += 1;
+        } }
+    }
+    // (a corner's fan is read whole, and a face not at both stations)
+    assert!(alone > 3*n*4 && whole > 0,"{alone} alone, {whole} whole");
+}
+
 /// **A path of slides and turns is taken as the build takes it** (#880): a pin standing square to
 /// its path — along a line, round a quarter turn and along a line again — touches all along itself
 /// at every instant, which the general motion's reading of its contact refuses, and each piece's
@@ -278,4 +340,147 @@ fn a_pin_along_a_path_of_pieces_is_admitted_to_the_closed_builder() {
     let removed = cad_kernel::props::volume(&stock)-cad_kernel::props::volume(&cut);
     let want = 4.*(6.*(35.+7.5*PI)+9.*PI);
     assert!((removed-want).abs() < 1e-9*want,"{removed} against {want}");
+}
+
+/// A frame along the cubic with the poles `control`, in the plane z = 0, over its own number.
+fn along(control: [[f64;2];4]) -> (cad_kernel::nurbs::BSpline,Trajectory) {
+    let poles = control.iter().map(|p| [p[0],p[1],0.]).collect();
+    let curve = cad_kernel::nurbs::BSpline::new(3,vec![0.,0.,0.,0.,1.,1.,1.,1.],poles).unwrap();
+    let path = Trajectory::General(std::sync::Arc::new(cad_kernel::trajectory::Along::new(curve.clone()).unwrap()));
+    (curve,path)
+}
+
+/// A spline nowhere tighter than the tools here, turning one way and then the other.
+const GENTLE: [[f64;2];4] = [[0.,0.],[14.,10.],[24.,6.],[35.,30.]];
+/// One turning back on itself tighter than they are.
+const TIGHT: [[f64;2];4] = [[0.,0.],[26.,2.],[26.,6.],[0.,10.]];
+/// One crossing itself.
+const LOOPED: [[f64;2];4] = [[0.,0.],[60.,30.],[-20.,30.],[35.,0.]];
+
+/// What `tool`, standing 4 deep in a block about the path and through its top, takes from it: asked
+/// of the dispatch as a drawing asks, admitted to the closed class, built and cut.
+fn removed(tool: &Brep,path: &Trajectory) -> f64 {
+    let blank = Boxed([-12.,-12.,-8.],[48.,42.,0.]);
+    let ask = Ask {poses:&[Motion::identity()],revolved:None,sampling:Sampling::default(),margin:1e-6};
+    let s = Sweep {tool:Ok(tool),path,roll:[0.,1.],mm:1.,names:&Names::default(),pocketed:false};
+    let admitted = dispatch::sweep(&s,&blank,&ask).unwrap_or_else(|r| panic!("{r:?}"));
+    let Class::Closed(c) = admitted.class else { panic!("the closed class") };
+    let stock = cad_kernel::build::block(blank.0,blank.1).unwrap();
+    let tol = cad_kernel::geom::tolerance(stock.size());
+    let cut = cad_kernel::sweeps::cut_from(&stock,&c.tool,&c.path,c.roll,2e-3,tol).unwrap();
+    cut.check(tol).unwrap();
+    cad_kernel::props::volume(&stock)-cad_kernel::props::volume(&cut)
+}
+
+/// The area within `r` of `curve`, read line by line apart from the kernel: on each line the union
+/// of the chords of the discs about `poses` points of it.
+fn strip_by_lines(curve: &cad_kernel::nurbs::BSpline,r: f64,poses: usize,[y0,y1]: [f64;2],lines: usize) -> f64 {
+    let at: Vec<V> = (0..=poses).map(|k| curve.point(k as f64/poses as f64)).collect();
+    let ys: Vec<f64> = (0..lines).map(|k| y0+(y1-y0)*(k as f64+0.5)/lines as f64).collect();
+    cad_kernel::util::par::map(&ys,|&y| {
+        let mut spans: Vec<[f64;2]> = at.iter().filter(|p| (p[1]-y).abs() < r).map(|p| {
+            let w = (r*r-(p[1]-y)*(p[1]-y)).sqrt();
+            [p[0]-w,p[0]+w]
+        }).collect();
+        spans.sort_by(|a,b| a[0].total_cmp(&b[0]));
+        let (mut total,mut end) = (0.,f64::NEG_INFINITY);
+        for [a,b] in spans { if b > end { total += b-a.max(end); end = b } }
+        total
+    }).iter().sum::<f64>()*(y1-y0)/lines as f64
+}
+
+/// How long `curve` is, by Simpson's rule on its speed.
+fn length_of(curve: &cad_kernel::nurbs::BSpline) -> f64 {
+    let n = 4000;
+    (0..=n).map(|k| {
+        let d = curve.d1(k as f64/n as f64).1;
+        d[0].hypot(d[1])*if k == 0 || k == n { 1. } else if k%2 == 1 { 4. } else { 2. }
+    }).sum::<f64>()/(3*n) as f64
+}
+
+/// **A pin standing in the block at both ends of a spline is swept closed** (#880 T6): the planar
+/// subtraction, which bounds nothing by an end pose, refuses it (Q3), and the closed class takes it
+/// by the plane its frame keeps. Held to the strip as wide as the pin with half a disc at each end
+/// where the spline is gentle; and there, where the pin's track folds over itself and where the path
+/// crosses itself, to the area read line by line.
+#[test]
+fn a_pin_along_a_spline_is_admitted_to_the_closed_builder() {
+    use std::f64::consts::PI;
+    let pin = prism(&disc([0.,0.,-4.],[0.,0.,1.],3.),0.,6.).unwrap();
+    for (name,control) in [("gentle",GENTLE),("tight",TIGHT),("looped",LOOPED)] {
+        let (curve,path) = along(control);
+        let v = removed(&pin,&path);
+        let read = 4.*strip_by_lines(&curve,3.,20000,[-4.,34.],20000);
+        eprintln!("{name}: {v:.9}, read line by line {read:.9}");
+        assert!((v/read-1.).abs() < 2e-6,"{name}: {v} against {read}");
+        if name == "gentle" {
+            let want = 4.*(6.*length_of(&curve)+9.*PI);
+            assert!((v/want-1.).abs() < 1e-8,"{name}: {v} against {want}");
+        }
+    }
+}
+
+/// **A square bar along a spline is swept closed too**, its sides along the path and askew to it.
+/// Where the gentle spline turns from one way to the other the bar moves without turning for an
+/// instant, an edge lying along its motion: the hairs of that edge and the next kept at the corner
+/// between them once joined into a loop of no length, which refused the region.
+#[test]
+fn a_bar_along_a_spline_is_admitted_to_the_closed_builder() {
+    let paths = [("gentle",GENTLE,0.),("gentle, askew",GENTLE,0.4),("tight",TIGHT,0.),("looped",LOOPED,0.)];
+    for (name,control,askew) in paths {
+        // (the frame carries the bar from where it is drawn, at the path's start)
+        let (sn,cs) = f64::sin_cos(askew-(control[1][1]-control[0][1]).atan2(control[1][0]-control[0][0]));
+        let corners = [[-2.,-3.],[2.,-3.],[2.,3.],[-2.,3.]].map(|[x,y]: [f64;2]| [cs*x+sn*y,cs*y-sn*x]);
+        let bar = prism(&Profile {origin:[0.,0.,-4.],normal:[0.,0.,1.],names:Vec::new(),
+            loops:vec![crate::brep::poly(&corners.map(|[x,y]| [x,y,-4.]))]},0.,6.).unwrap();
+        let (curve,path) = along(control);
+        let v = removed(&bar,&path);
+        let heading = |t: f64| { let d = curve.d1(t).1; d[1].atan2(d[0]) };
+        let pose = |t: f64| {
+            let (x,(s,c)) = (curve.point(t),(heading(t)-heading(0.)).sin_cos());
+            ([[c,-s],[s,c]],[x[0],x[1]])
+        };
+        let read = 4.*crate::swept_planar_solid::area_by_lines(&corners,&pose,[0.,1.],4000,[-6.,36.],8000);
+        eprintln!("{name}: {v:.9}, read line by line {read:.9}");
+        assert!((v/read-1.).abs() < 5e-6,"{name}: {v} against {read}");
+    }
+}
+
+/// **A turned cutter standing up from the plane its frame keeps** is taken as a pin is, whatever its
+/// side: a cone's, and a bull nose's, which the generating class refuses for its motion (M1) before
+/// it asks anything of the tool. Each height's strip is the path's with the radius there.
+#[test]
+fn a_turned_cutter_along_a_spline_is_admitted_to_the_closed_builder() {
+    use std::f64::consts::{FRAC_PI_2,PI};
+    let line = |a: V,b: V| ProfileEdge::Line {a,b};
+    let cutter = |edges: Vec<ProfileEdge>| revolve(&Profile {origin:[0.;3],normal:[0.,-1.,0.],loops:vec![edges],names:Vec::new()},
+        [0.;3],[0.,0.,1.],2.*PI).unwrap();
+    let (foot,top) = ([0.,0.,-4.],[0.,0.,2.]);
+    let cone = cutter(vec![line(foot,[2.,0.,-4.]),line([2.,0.,-4.],[3.,0.,2.]),line([3.,0.,2.],top),line(top,foot)]);
+    // (a quarter of a circle of radius 1 about (2, −3), from its foot round to its side)
+    let round = cad_kernel::geom::Frame {o:[2.,0.,-3.],x:[0.,0.,-1.],y:[1.,0.,0.],z:[0.,-1.,0.]};
+    let bull = cutter(vec![line(foot,[2.,0.,-4.]),ProfileEdge::Arc {frame:round,r:1.,span:Some([0.,FRAC_PI_2])},
+        line([3.,0.,-3.],[3.,0.,2.]),line([3.,0.,2.],top),line(top,foot)]);
+    let (curve,path) = along(GENTLE);
+    let l = length_of(&curve);
+    // ∫ 2ρl + πρ² over the depth: the cone's radius 2 + h/6 for 4; the nose's 2 + √(1 − (1 − h)²)
+    // for 1, and 3 for the 3 above it
+    let cone_cut = 2.*l*(8.+8./6.)+PI*(16.+4.*8./6.+64./108.);
+    let nose = 2.*l*(2.+PI/4.)+PI*(4.+PI+2./3.);
+    for (name,tool,want) in [("cone",cone,cone_cut),("bull nose",bull,nose+3.*(6.*l+9.*PI))] {
+        let v = removed(&tool,&path);
+        eprintln!("{name}: {v:.9} against {want:.9}");
+        assert!((v/want-1.).abs() < 1e-7,"{name}: {v} against {want}");
+    }
+}
+
+/// **A path all but coming to a stop is refused by name**: this spline doubles back so sharply that
+/// its frame turns faster than the region's keeping test can bound a point's way under, and the pin's
+/// sweep, admitted, is refused saying where, never built short.
+#[test]
+fn a_pin_along_a_spline_all_but_cusped_is_refused_by_name() {
+    let pin = prism(&disc([0.,0.,-4.],[0.,0.,1.],2.),0.,6.).unwrap();
+    let (_,path) = along([[0.,0.],[28.,12.],[17.,0.5],[3.,12.]]);
+    let e = cad_kernel::swept::closed::closed(&pin,&path,[0.,1.],2e-3,1e-6).unwrap_err();
+    assert!(format!("{e:?}").contains("reaches past the box held about every pose of it"),"{e:?}");
 }

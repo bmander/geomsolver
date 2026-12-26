@@ -6,7 +6,8 @@
 //!
 //! The path is read off the trajectory. A constant twist (a turn, a screw, a slide) carries it in
 //! closed form — an arc, a helix, a line — and `build::canal` builds the tube on it exactly
-//! (`Spine::Screw`). Any other trajectory carries the centre along a curve read point by point: its
+//! (`Spine::Screw`); a path of such pieces, each heading off as the last arrives, a tube of their
+//! walls (`Spine::Chain`, `build::canal_along`). Any other trajectory carries the centre along a curve read point by point: its
 //! disc is the one round wall of a face family whose stations are read off the trajectory
 //! (`along`), the frame square to the path carried by double reflection
 //! (`trajectory::reflected`), and between them the wall's polynomials are held within
@@ -19,7 +20,7 @@
 use crate::util::fmath::Det;
 use crate::KernelError;
 use crate::family::{EXACT, LONGEST_PIECE, NODES, Run, weights};
-use crate::build::family::{Family as Walls, FamilyWall, Spine};
+use crate::build::family::{Family as Walls, FamilyWall, Link, Spine};
 use crate::trajectory::{Motion, Trajectory, reflected};
 use crate::util::space::{across, add, cross, dot, norm, normalised, scale, sub, Grid};
 use crate::trajectory::twist_of;
@@ -60,8 +61,8 @@ pub enum Seen {
     Returns { distance: f64, from: f64, to: f64, spacing: f64 },
 }
 
-/// A tube refused by a row: the row, what it saw, how many points of the path it was read at, and
-/// a point of the path where it saw it.
+/// A tube refused by a row: the row, what it saw, how many points of the path it was read at (none
+/// where it was read in closed form), and a point of the path where it saw it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Refusal {
     pub row: Row,
@@ -133,6 +134,24 @@ pub fn ball(b: &crate::topo::Brep, mm: f64) -> Option<(V, f64, String)> {
 pub fn tube(path: &Trajectory, ball: V, r: f64, face: &str, [from, to]: [f64; 2]) -> Result<Option<Tube>, Why> {
     let centre = pose(path, from)?.point(ball);
     let Some(turn) = twist_of(path) else {
+        if let Some(links) = links(path, ball, [from, to])? {
+            // B1 in closed form: a screw carries a point on a helix of one curvature
+            for l in &links {
+                let k = &l.link;
+                let off = sub(l.centre, k.origin);
+                let out = norm(sub(off, scale(k.axis, dot(off, k.axis))));
+                if k.angle == 0.0 || out == 0.0 { continue }
+                let radius = out + (k.advance / k.angle).powi(2) / out;
+                if radius <= r * (1.0 + 1e-9) {
+                    return Err(Why::Refused(Refusal { row: Row::Curvature, seen: Seen::Turns { radius, at: l.at },
+                        samples: 0, witness: l.centre }));
+                }
+            }
+            if let Some((pts, along)) = sampled(&Centre { path, ball }, r, [from, to])? {
+                if let Some(why) = returns(&pts, &along, r, false) { return Err(why) }
+            }
+            return Ok(Some(Tube { centre, radius: r, spine: Spine::Chain(links.into_iter().map(|l| l.link).collect()) }));
+        }
         let spine = along(&Centre { path, ball }, r, face, [from, to], false)?.map_or(STILL, Spine::Tube);
         return Ok(Some(Tube { centre, radius: r, spine }));
     };
@@ -157,6 +176,34 @@ pub fn tube(path: &Trajectory, ball: V, r: f64, face: &str, [from, to]: [f64; 2]
 /// by the rows as `tube` is, a return read the shorter way round the loop.
 pub(crate) fn ring(path: &Trajectory, ball: V, r: f64, face: &str, [from, to]: [f64; 2]) -> Result<Option<Walls>, Why> {
     along(&Centre { path, ball }, r, face, [from, to], true)
+}
+
+/// A link of a chain where it takes the ball's centre up: the roll and the centre there.
+struct Taken { at: f64, centre: V, link: Link }
+
+/// **The links a path of pieces carries the ball's centre along** over `[from, to]` (#880 K1): a
+/// constant twist a piece, over its stretch of the roll, a piece the centre stands still in left out.
+/// `None` where the path is no such pieces, moves the centre nowhere, or turns a corner where one
+/// piece hands on to the next: the tube there is no chain of walls.
+fn links(path: &Trajectory, ball: V, [from, to]: [f64; 2]) -> Result<Option<Vec<Taken>>, Why> {
+    let Trajectory::Pieces(pieces) = path else { return Ok(None) };
+    let mut links = Vec::new();
+    let mut heading: Option<V> = None;
+    for piece in pieces.pieces() {
+        let (lo, hi) = (piece.over[0].max(from), piece.over[1].min(to));
+        if !(hi > lo) { continue }
+        let twist = match &piece.path {
+            Trajectory::Placed { twist, .. } => *twist,
+            other => match twist_of(other) { Some(s) => s, None => return Ok(None) },
+        };
+        let (a, b) = (pose(&piece.path, lo)?, pose(&piece.path, hi)?);
+        let (Some(sets_out), Some(leaves)) = (normalised(a.velocity(ball)), normalised(b.velocity(ball))) else { continue };
+        if heading.is_some_and(|h| norm(sub(h, sets_out)) > crate::build::HEADED) { return Ok(None) }
+        heading = Some(leaves);
+        links.push(Taken { at: lo, centre: a.point(ball), link: Link { origin: twist.origin, axis: twist.axis,
+            angle: twist.ratio * (hi - lo), advance: twist.advance * (hi - lo) / TAU } });
+    }
+    Ok((!links.is_empty()).then_some(links))
 }
 
 /// The trajectory's pose at the roll `s`.
@@ -319,17 +366,11 @@ fn along(path: &Centre, r: f64, face: &str, [from, to]: [f64; 2], closed: bool) 
     Ok(Some(Walls { spans, at, vanish: 1e-6 * r, loops: vec![vec![wall]], carry: None }))
 }
 
-/// **The rows of a ball's tube along a path no closed form carries** (#684 D), read at points of
-/// the centre's path over the roll, an eighth of the radius apart along it or as near as
-/// `MOST_SAMPLES` points come: **B1**, the path turns nowhere tighter than the radius `r` (the tube
-/// would fold) and never stops; **B2** (`returns`), the path comes back within the ball's diameter
-/// of itself nowhere it has run half a turn of a circle of the radius from (the tube would cross
-/// itself; along a path that closes on itself, `closed`, read the shorter way round). Sampled, so a
-/// turn or a return between the points is not seen: the caller holds what is
-/// built to the sweep's own reading. The frame square to the path where it starts, its seam off the
-/// path's own normal at the first point it turns at (any square to it where it never does), or
-/// `None` where the centre never moves.
-fn rows(path: &Centre, r: f64, [from, to]: [f64; 2], closed: bool) -> Result<Option<Frame>, Why> {
+/// The centre's path read at points of the roll an eighth of the radius `r` apart along it, or as
+/// near as `MOST_SAMPLES` points come: each point's roll, place and velocity, and the path's length
+/// at each. `None` where the centre never moves.
+#[allow(clippy::type_complexity)]
+fn sampled(path: &Centre, r: f64, [from, to]: [f64; 2]) -> Result<Option<(Vec<(f64, V, V)>, Vec<f64>)>, Why> {
     let span = to - from;
     let read = |n: usize| -> Result<Vec<(f64, V, V)>, Why> {
         (0..=n).map(|i| {
@@ -351,6 +392,23 @@ fn rows(path: &Centre, r: f64, [from, to]: [f64; 2], closed: bool) -> Result<Opt
     }
     let pts = read(((8.0 * total / r).ceil() as usize).clamp(SAMPLES, MOST_SAMPLES))?;
     let along = length(&pts);
+    Ok(Some((pts, along)))
+}
+
+/// **The rows of a ball's tube along a path no closed form carries** (#684 D), read at points of
+/// the centre's path over the roll, an eighth of the radius apart along it or as near as
+/// `MOST_SAMPLES` points come: **B1**, the path turns nowhere tighter than the radius `r` (the tube
+/// would fold) and never stops; **B2** (`returns`), the path comes back within the ball's diameter
+/// of itself nowhere it has run half a turn of a circle of the radius from (the tube would cross
+/// itself; along a path that closes on itself, `closed`, read the shorter way round). Sampled, so a
+/// turn or a return between the points is not seen: the caller holds what is
+/// built to the sweep's own reading. The frame square to the path where it starts, its seam off the
+/// path's own normal at the first point it turns at (any square to it where it never does), or
+/// `None` where the centre never moves.
+fn rows(path: &Centre, r: f64, [from, to]: [f64; 2], closed: bool) -> Result<Option<Frame>, Why> {
+    let span = to - from;
+    let Some((pts, along)) = sampled(path, r, [from, to])? else { return Ok(None) };
+    let total = along[along.len() - 1];
     let refused = |row: Row, seen: Seen, witness: V| Why::Refused(Refusal { row, seen, samples: pts.len(), witness });
     let t0 = normalised(pts[0].2).ok_or_else(|| refused(Row::Curvature, Seen::Stops { at: from }, pts[0].1))?;
     // B1: its radius of curvature at each point, its rate of turning read off its neighbours'

@@ -62,6 +62,15 @@ said:
 until what it missed by was small beside how far out it was: 1.5 mm at 1.65 km, and *solved*. One that
 ends far wider than it began is now judged over the size it began at.
 
+**[0.363] A claim over a file's body may be undecided** (#993). `claim volume(<= 4559.24 * 1mm^3) part`,
+`part` a body a STEP file gives or a solid made from one, is judged with the gaps between the file's
+faces closed, and says beside the number what they can hide: `4559.26 mm^3 ± 0.053 mm^3 <= 4559.24 mm^3:
+claimed, undecided within what the gaps between its faces can hide`. Nearer its bound than that it is
+neither kept nor refuted, and `--json` gives its `holds` as null; further off it is judged as before.
+Through 0.362 the gaps were left open, the number was up to 0.5% off, and it was said to be exact
+(`± 0`). A solid drawn in Solvent has faces that meet as nearly as is read, and its claims are
+judged as they were.
+
 **[0.362] Features level with one another certified.** A claim between solids is certified also where
 two features of one run on into one another: a rib level with the plate it is united to, an arm as
 wide as the boss it leaves, a block standing out over another's edge. A turned face that reaches its

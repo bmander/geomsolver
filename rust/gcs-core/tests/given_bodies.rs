@@ -762,6 +762,42 @@ fn the_librarys_case_drills_a_bought_block() {
     assert_eq!(holds, Some(false));
 }
 
+/// **A claim nearer than a file's gaps hide is undecided** (#993): the drilled block's bore written
+/// a hundredth of a millimetre narrow beside its circles, its faces do not meet. Its volume is the
+/// block less the bore as its wall is written, with what the gap can hide beside it; a bound
+/// further from it than that is kept or refuted, and one within it neither.
+#[test]
+fn a_claim_nearer_than_a_files_gaps_hide_is_undecided() {
+    let at = DRILLED.find("CYLINDRICAL_SURFACE(").unwrap();
+    let end = at + DRILLED[at..].find(");").unwrap();
+    let r = at + DRILLED[at..end].rfind(',').unwrap() + 1;
+    let parted = format!("{}5.99{}", &DRILLED[..r], &DRILLED[end..]);
+    let want = 40.0 * 30.0 * 20.0 - PI * 5.99 * 5.99 * 20.0;
+    let read = |text: &str, claim: &str| {
+        let src = format!("unit mm\nuse bracket\nuse std.measures (volume)\n\
+                           part := solid(bracket)\nclaim volume({claim}) part\n");
+        let (prog, diags) = linked_with(&src, &|m| (m == "bracket").then(|| text.to_string()));
+        assert!(diags.is_empty(), "{diags:?}");
+        let e = solving(elaborate(&prog));
+        gcs_core::report::measure_answers(&e.sketch, &e.measures).remove(0)
+    };
+    let bound = |v: f64| format!("<= {v:.6} * 1mm^3");
+    let a = read(&parted, &bound(want + 1.0));
+    let (v, off) = (a.value.unwrap(), a.error.unwrap());
+    assert!((v - want).abs() <= 1e-9 * want, "{v} against {want}");
+    assert!(off > 1e-3 && off < 0.1, "± {off}");
+    assert!(a.holds == Some(true) && a.text.ends_with("claimed, kept"), "{}", a.text);
+    assert_eq!(read(&parted, &bound(want - 1.0)).holds, Some(false));
+    for near in [0.5 * off, -0.5 * off] {
+        let a = read(&parted, &bound(want + near));
+        assert!(a.holds.is_none() && a.text.contains("claimed, undecided"), "{}", a.text);
+    }
+    // the file as it was written: exact, and judged to its rounding
+    let whole = 40.0 * 30.0 * 20.0 - PI * 36.0 * 20.0;
+    let a = read(DRILLED, &bound(whole + 1e-3));
+    assert!(a.error == Some(0.0) && a.holds == Some(true), "{}", a.text);
+}
+
 /// **The library's case of a file's body changed** (`rust/examples/given/altered_block.sv`): the
 /// bought block 5 mm taller and its bore 2 mm wider, each change a piece of space said by the sides
 /// of the faces round it, chosen by what is true of them. Built exactly, its claims kept.

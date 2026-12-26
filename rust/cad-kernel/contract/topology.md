@@ -67,6 +67,23 @@ It is read once of a boundary an editor has finished and kept by its copies (`Br
 boundary being edited read as it stands
 (`sheet_reads::a_boundary_changed_after_its_box_was_read_is_boxed_again`).
 
+## An edge's nearest point is sought within its stretch
+
+**Gate:** `edge_feet::half_an_ellipse_is_read_inside_its_ends`,
+`edge_feet::a_spline_cut_short_is_read_inside_its_ends`,
+`edge_feet::a_groove_screwed_round_a_rod_is_read_along_its_edges`.
+
+**An edge's nearest point is sought within its stretch** (`topo::nearest_on`, behind
+`Located::nearest` and `nearest_feature`; #699). Where the whole curve's nearest point lies in the
+stretch it is the edge's. Where it lies past an end, the edge may still pass nearer than either end,
+and is searched for it (`nearest_within`): stretches read nearest first by the curve's enclosure, one
+drawing nearer all the way to an end read at the end, one nowhere nearer than the best dropped, any
+other halved, to a billionth of the distance or 256 halvings, whichever is first. A line and an arc
+need no search, and nor does a point whose nearest end is as near as the whole curve comes. A traced
+curve's chords over the stretch are read in place of its enclosure, which is a proof through both its
+surfaces and too dear to ask at every point. Held to the end alone, half an ellipse, 6 by
+3 and its ends those of its longer axis, was read at 6.0008 from a point it passes at 3.1.
+
 ## An edge's gap is measured as a reader measures it
 
 **Gate:** `swept_tube::the_crossed_members_combine`,
@@ -587,6 +604,25 @@ within a rule, and a round's canal a few hundred sections long costs many times 
 stretch) and **closes every loop in the face's parameters** across the kernel's gaps (unclosed, the
 volume moved with the origin).
 
+## An edge starting outside a sheet's border is measured along the border until its foot moves
+
+**Gate:** `measured_past_the_border::the_pieces_of_a_face_cut_across_a_gap_at_its_border_add_up_to_it`.
+
+A file's edge may stand a hair outside the sheet it bounds, its foot there held at the border. An
+edge cut across that gap starts outside: its foot is still, then moves. `props::crossings` cuts the
+use where the foot leaves the border, so a face's pieces add up to it. Uncut, every node of the rule
+fell past the still stretch, two rules agreed on the wrong value, and the loop stayed open by the gap
+times the face's width: two parts of CADGenBench 211 read 2.26 mm³ over the whole.
+
+## A face with a corner on a sheet's collapsed row is measured across that row
+
+**Gate:** `measured_past_the_border::a_face_with_a_corner_on_a_sheets_collapsed_row_is_measured_across_it`.
+
+Beside a row a spline sheet collapses to a point, the feet of an edge standing off the sheet leap
+from one end of the row to the other. The integral is gathered along that row, so a leap weighs
+nothing, whether the row is collapsed whole or nearly: read the other way, three faces of
+CADGenBench 242 were 1.6 to 1.8% off.
+
 ## Phase 2: a one-sector body is turned into the whole by the pattern, never by a union
 
 **Gate:** `brep::a_disc_sliced_through_its_axis_patterned_is_the_disc`,
@@ -616,9 +652,12 @@ along copy k + 1's near edge: the near edge is emitted in every copy, and copy k
 that edge, its pcurve the far use's own ends inverted onto the piece's surface (`Pcurve::Inverse`).
 Before, the pattern refused a side so crossed.
 
-## A face family is built in bands between its creases
+## A face family is built in bands, cut at its creases and where its motion changes
 
-**Gate:** in the solver's suite `loft_examples::the_bottle_is_its_frusta_and_its_rails_integral`,
+**Gate:** `family_chain::a_round_pipes_links_are_cylinders_and_tori`,
+`family_chain::a_box_pipes_flat_walls_stay_whole`,
+`family_chain::a_spline_link_among_lines_is_alone_on_its_sheets`,
+`family_chain::a_smooth_path_is_one_band`; in the solver's suite `loft_examples::the_bottle_is_its_frusta_and_its_rails_integral`,
 `laws::a_law_in_pieces_is_one_expression`.
 
 **Creases** (#243 L7, `creases`): a joint of the pieces at which some wall's `S_s` turns, read from
@@ -628,8 +667,18 @@ solid is built in **bands** between them (`Band`, `Stations::band`/`Sheet::band`
 of the band alone), each wall a face a band under its one name, each band's rims edges shared with
 the next, rails a band at a time; the caps and the vanished ends as before, and each band's walls
 lowered on their own (a ruled bottle's two cones).  A joint within `CREASE_GAP` of another or of an
-end is none: the pieces closing in on a law's kink (`max`) stay in their face. A family in bands is
-never carried rigidly.
+end is none: the pieces closing in on a law's kink (`max`) stay in their face.
+
+**Joints** (`joints`): a section carried along lines and arcs that meet tangent has no crease there,
+yet each link is a rigid motion of its own.  The pieces are gathered into runs, each the longest one
+motion carries (`carried`), and the family is cut where a run begins or ends too — unless the piece
+beside the run strays from its motion by less than `JOINT` times what passes for none, which is a
+path bending smoothly in short pieces and no joint.  Links of one motion (two lines on one line) are
+one run.  **Each band is carried rigidly or not on its own** (`carried`, geometry.md): a pipe's
+straights are cylinders and its bends tori, and a spline among them is the only link on its sheets.
+**A wall that is one plane, cylinder, cone or torus over every band is one face** (a square pipe's
+top), its rails still an edge a band; where such a wall does not stand on that surface after all,
+it is a face a band as any other.
 
 ## A curve closing with no corner is drafted as the blend of its exact parallels, nothing fitted
 
@@ -659,9 +708,12 @@ bend refused.
 
 ## A B-rep is reflected by an improper motion
 
-**Gate:** in the solver's suite
+**Gate:** `family_reflected::a_familys_walls_are_reflected_point_for_point`,
+`family_reflected::a_screwed_sections_faces_are_reflected_point_for_point`,
+`family_reflected::a_reflected_family_is_a_solid_of_the_same_volume`; in the solver's suite
 `mirrored::a_reflected_brep_holds_over_planes_cylinders_cones_and_a_torus`,
-`mirrored::a_reflected_faces_material_side_pcurves_and_loops_follow`.
+`mirrored::a_reflected_faces_material_side_pcurves_and_loops_follow`,
+`mirrored::a_bent_half_and_its_image_are_the_whole_bend`.
 
 **A B-rep is reflected by an improper motion** (#578, `Brep::reflected`): what a mirrored instance's
 solid is, its body's own B-rep moved by a rigid motion of determinant −1. Every point is the
@@ -676,8 +728,12 @@ negated (`Pcurve::u_negated`, a circle's and an ellipse's in its parameters too)
 which way a loop walks about the material, so every loop is walked the other way round
 (`reverse_loop`); and it turns `S_u × S_v` against the material normal, which a revolution's `u` run
 the other way turns back, so a face's sense is turned exactly where its `u` was not. Every edge is
-still used once each way, and `Brep::check` holds. A blend's or a family's face (a swept section's),
-whose carry a reflection would turn the other way, is refused by name. `tests/mirrored.rs` is the
+still used once each way, and `Brep::check` holds. A face family's wall whose edge is a line, a round
+or a spline is linear in its points and directions, so its image is those reflected, `(u, s)` its own,
+and so are its rails and rims. A blend is its edges reflected and carried by the carry's image: a
+line's step reflected, a screw about its axis's image, advanced along it alike and turned the other
+way (`Carry::moved`), so a rail and a plane's cut of a screwed sheet follow it. A wall that poses a
+tool's curve or surface, whose third axis is its first two's cross product, is refused by name. `tests/mirrored.rs` is the
 gate (`a_reflected_brep_holds_over_planes_cylinders_cones_and_a_torus`: the check, every placement
 right-handed, every vertex its preimage's reflection and the volume;
 `a_reflected_faces_material_side_pcurves_and_loops_follow`: on a B-spline sheet and every face of a
@@ -868,6 +924,37 @@ arrives, a hair in, so the region read is the one `sound` judges. A solid farthe
 than ten times its size is measured moved to its middle (`props::volume`). Gates:
 `step_read::the_value_a_use_arrives_at_a_pole_along_weighs_nothing`,
 `a_spindle_torus_reads_to_its_closed_form`.
+
+## A solid whose faces do not quite meet measures one volume
+
+**Gate:** `far_from_origin::a_solid_whose_faces_part_measures_one_volume`,
+`far_from_origin::a_corner_its_edges_stop_short_of_is_closed_to_its_vertex`.
+
+**The gaps in a boundary are closed before it is measured** (`props::strips`; #993). A face read off
+its loops ends at its edges' feet on its own surface, and its neighbour at theirs on its own; a
+file's solid has them its tolerance apart, and an open boundary has no volume: a benchmark's part
+read 4537, 4568 or 4558 mm³ as its flux was taken along x, y or z, and every such solid's reading ran
+with its distance from the origin. So wherever a loop's edges or vertices stand off by more than
+`props::LOOSE` (a hundred-thousandth of a millimetre), the ruled strip from each use's image out to
+its edge's own curve is measured with the face, and at each corner the triangles out to the vertex;
+an edge its faces meet to `LOOSE` is left by both. Both faces' strips end on the one curve, so what
+they complete is closed. The corner's triangles turn as the strips do, against the way the face's own
+loop goes from one image to the next: turned with it, a corner two edges stop short of was counted
+twice, not closed. A solid closed to `LOOSE` is read as it was. Most of the kernel's own are, not
+every one: the crossed reverse member's unaligned fit has one edge 1.56e-5 off its faces, and closing
+it moved the member's volume by 6.8e-8
+(`swept_tube::original_reverse_grid_remains_available`).
+
+**A face beside a gap is measured about its own middle** (`props::middle`): a field constant over a
+closed face flows through it as `½ ∮ X × dX` round its edges' curves says, with nothing read over the
+face, so only what is left once the field's value at the middle is taken off is. A spline's face
+misread at a folded corner then errs by its own size: read about the solid's, one part's volume moved
+4.4 mm³ in 4559 with a metre's travel.
+
+**What the gaps can hide is said beside the number** (`props::moments_within`, `face_hidden`): the
+volume of a tube along each edge as wide as its gap there, with a ball at each vertex, and, for a face
+beside a gap that is itself misread, how far its area by its normal (closed out to its edges) stands
+from `½ ∮ X × dX` round them, by the face's reach. It is nought where the faces meet to `LOOSE`.
 
 ## Each loop turns as its face's sense says, judged against its measured tolerances
 

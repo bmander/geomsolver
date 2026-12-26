@@ -248,11 +248,27 @@ fn wrapped(a: f64) -> f64 {
 }
 
 /// Whether two faces round edge `e` share another edge leaving one of its ends: a curve the two
-/// cross along, beside `e`.
-fn crossed_beside(b: &Brep,uses: &[Vec<crate::topo::EdgeUse>],e: usize,[f,g]: [crate::topo::FaceId;2]) -> bool {
-    let ends = b.edges()[e].v;
-    f != g && b[f].loops.iter().flatten().map(|co| co.edge.index()).any(|o| o != e
-        && b.edges()[o].v.iter().any(|v| ends.contains(v)) && uses[o].iter().any(|u| u.face == g))
+/// cross along, beside `e`. **Not one that runs on out of `e`** the way `e` arrives: that is the
+/// curve `e` lies on, parted at a vertex — a round's contact with its wall, cut where a seam or a
+/// corner stands — and the two cross nowhere along it.
+///
+/// An edge lies within `Tol::on_curve` of its faces, no nearer, and `clear` in is where the order is
+/// read before a crossing: over that length its direction is known to a sine of the one over the
+/// other, an eighth. A curve that leaves within it is not told from the edge there, and is no crossing
+/// to read short of. (Of the edges the kernel's tests meet leaving onward so, a contact's next piece
+/// leaves at a sine of 0.007 or less, where the curve is fitted, and any other at 0.39 or more.)
+fn crossed_beside(b: &Brep,uses: &[Vec<crate::topo::EdgeUse>],e: usize,[f,g]: [crate::topo::FaceId;2],tol: Tol) -> bool {
+    // the way edge `o` leaves its end `k`
+    let leaving = |o: usize,k: usize| {
+        let edge = &b.edges()[o];
+        let EdgeCurve::Curve(c) = &edge.curve else { return None };
+        normalised(c.tangent(edge.t[k])).map(|t| if k == 0 { t } else { scale(t,-1.) })
+    };
+    let runs_on = |a: V,d: V| dot(a,d) < 0. && norm(cross(a,d))*tol.clear() <= tol.on_curve();
+    let beside = |o: usize| (0..2).any(|k| (0..2).any(|l| b.edges()[e].v[k] == b.edges()[o].v[l]
+        && !matches!((leaving(e,k),leaving(o,l)),(Some(a),Some(d)) if runs_on(a,d))));
+    f != g && b[f].loops.iter().flatten().map(|co| co.edge.index())
+        .any(|o| o != e && uses[o].iter().any(|u| u.face == g) && beside(o))
 }
 
 impl Complex {
@@ -373,7 +389,7 @@ impl Complex {
                 let (rx,ry) = (radii[x.2],radii[y.2]);
                 let off = off(x).max(off(y));
                 g <= tie_between(rx,ry,tol).max(off_edge(rx,ry,off,norm(cross(x.4,y.4)))) || turned_back(g,wrapped(y.1-x.1),step,tol)
-                    || rx.is_some() && ry.is_some() && g*tol.clear() <= off && crossed_beside(b,&uses,e,[uses[e][x.2].face,uses[e][y.2].face])
+                    || rx.is_some() && ry.is_some() && g*tol.clear() <= off && crossed_beside(b,&uses,e,[uses[e][x.2].face,uses[e][y.2].face],tol)
             };
             let Some(s) = (0..k).find(|&i| !tied(&round[i],&round[(i+1)%k])) else {
                 return Err(KernelError::failed(format!("edge {e} near {m:?}: every face round it is tangent to every other")))
@@ -435,7 +451,7 @@ impl Complex {
                     // 2.4e-3 in, along the edge of both that leaves its end; their ways, or places,
                     // farther in are past it)
                     let lean = tol.pad()/near;
-                    let crossing = run.windows(2).any(|w| crossed_beside(b,&uses,e,[uses[e][w[0].2].face,uses[e][w[1].2].face]));
+                    let crossing = run.windows(2).any(|w| crossed_beside(b,&uses,e,[uses[e][w[0].2].face,uses[e][w[1].2].face],tol));
                     if crossing { near = tol.clear() }
                     if run.iter().all(|x| radii[x.2].is_some()) && (crossing || run.windows(2).any(|w| wrapped(w[1].1-base)-wrapped(w[0].1-base) <= lean)) {
                         for x in run.iter_mut() {
@@ -571,6 +587,10 @@ impl Complex {
                 }).collect();
                 let mut host = 0;
                 'hosts: for &o in &order {
+                    // (no void is larger than the shell it is in: the outside of the whole has
+                    // points on every cell, and one at an edge its file left off its faces by more
+                    // than the tolerance reads a hair inside the cell it bounds)
+                    if volumes[o] <= -volumes[c] { continue }
                     for &p in &probes {
                         match located[&o].solid_place(p) {
                             Place::In => { host = of_shell[o]; break 'hosts }

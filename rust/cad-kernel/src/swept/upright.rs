@@ -1275,6 +1275,12 @@ impl Stand<'_> {
     }
 }
 
+/// Whether the road takes `tool` under `path` over `roll` (`Stand::read`): what its admission asks,
+/// read off the tool's B-rep and the path, no sheet traced.
+pub(crate) fn admits(tool: &Brep,path: &Trajectory,roll: [f64;2]) -> bool {
+    matches!(Stand::read(tool,path,roll,crate::geom::tolerance(tool.size())),Ok(Some(_)))
+}
+
 /// **The closed solid `tool` sweeps under `path` over `roll`, where the motion keeps a plane square
 /// to the axis of the convex tool of revolution with flat ends** (the module's method), built to
 /// `tol` and judged by membership read on the tool meshed within `bar`; none where the road does
