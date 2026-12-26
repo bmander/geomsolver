@@ -11,8 +11,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A chamfered or drafted tool whose leaning side runs into a straight one
   with no cap between them, swung or rolled in a plane, cuts as it leans:
   its section was read once for both, so the chamfer was cut straight, a
-  wrong solid. A tool whose point ended in its blank under a cap was cut as if it had no
-  point; it is refused now. In every release from 0.5.0 to 0.43.0.
+  wrong solid. A tool whose point ended in its blank under a cap was cut
+  as if it had no point; it is refused now. In every release from 0.5.0 to
+  0.44.0.
+
+## [0.44.0] - 2026-12-26
+
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the
@@ -48,6 +52,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 - A tool swept in its own plane cuts the same region wherever it stands: a
   gear with slight undercut, 40 mm from the world's origin, was refused as
   folding back on itself, where at the origin it was built.
+- `swept::shell::sweep` (hidden) builds a general solid's tumble whichever
+  way the last digits of its source fall: a library's sine was enough to
+  leave trims open, or a trim of no length standing as a face. A search
+  that starts a rounding past the end of its range starts on the end, one
+  at the rounding of what it reads is done, and a sheet that creases on
+  the edge of its face is swept as the face has it.
 - Exact faces tangent beside an edge that lies off one of them by the
   tolerance are ordered round it by where they stand: a ball-end mill's
   pass crossing the last one beside a joint of its moves was refused.
