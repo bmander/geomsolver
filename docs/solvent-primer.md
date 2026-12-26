@@ -1792,6 +1792,29 @@ proof: a hump that begins and ends between two of those places can be missed. A 
 these and claims about solids; a relation there (`l parallel m`) is E040, as is a measurement over a
 frame's roll, which turns solids and no geometry.
 
+**Limits the drawing is moved to meet** (0.369). The same block without `claim` drives:
+
+```sv part
+param t: Angle over (0deg, 360deg)
+param r: Length hint(10mm)          // free: the crank
+param l: Length hint(30mm)          // free: the rod
+…
+over t { s distance(>= 25mm) a }    // the slider never nearer than 25mm, all the way round
+```
+
+Hinted at 10 and 30 the slider comes to 20mm, so the two numbers move, by the least that does it,
+to `r = 7.5mm` and `l = 32.5mm`, and the CLI says `limit just met over t: s distance(>= 25mm) a: at
+t = 180deg`. What moves is what is declared as a number and given no value (`param r: Length`), and a point
+left free that nothing ties to what `t` moves (a guard's height). A length of the mechanism left out
+altogether is neither, and the limit then has no answer. Limits that hold
+already move nothing. The body holds bounds alone (`distance(>= …)`, `distance(<= …)`,
+`distance(in: (a, b))`, `angle(<= …)`, `p in P`): anything else is E040. `over t in (290deg, 350deg)
+{ … }` holds them over a stretch. Two frees and one place met leave a choice, so another hint gives
+another answer, and the report says so: `limits are met by other numbers too`. One not met fails the
+solve, `limit broken over t: s distance(>= 25mm) a: 20mm at t = 180deg, 5mm short`, with why: no
+number free to move, or the limits that cannot be met beside it. Outside such a block a bound only
+chooses which root is meant (below).
+
 **A claim with witnesses of its own.** Some claims need geometry to be stated at all: "the two
 runs of a belt meet on the line of centres" needs a point on both runs. Declared as ordinary
 geometry, that point is part of the drawing — and at equal pulleys, where the runs are parallel,

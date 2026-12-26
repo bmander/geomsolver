@@ -68,6 +68,10 @@ pub fn radius_negative(sk: &Sketch) -> bool {
     !negative_radii(sk).is_empty()
 }
 
+/// A `SolveResult::status` of its own: every row holds, and a limit along a parameter does not, or
+/// has no answer (§9.6, #74).
+pub const LIMIT_BROKEN: i32 = 10;
+
 /// How short, over the drawing's extent, a line a row reads by its direction may be and still be
 /// a line (`collapsed`): the solve's own relative tolerance, as a bound's.
 const COLLAPSE_TOL: f64 = 1e-6;
