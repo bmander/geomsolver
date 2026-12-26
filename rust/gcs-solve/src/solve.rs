@@ -182,10 +182,8 @@ pub fn unreached(sk: &Sketch) -> Vec<(u32, String)> {
     use crate::constraints::SpecKind;
     let stopped = |c: &crate::constraints::Constraint| -> Option<String> {
         let (at, over, stop) = if let Some((e, t)) = c.family_contact() {
-            let (cv, u) = (sk.curves.get(e.i())?, sk.params[t as usize].value);
-            let mut over = cv.over.clone();
-            over.name = sk.curve_defs[cv.def as usize].param.clone();
-            (u, over, sk.curve_halt(e.i(), u)?)
+            let u = sk.params[t as usize].value;
+            (u, sk.curve_over(e.i()), sk.curve_halt(e.i(), u)?)
         } else {
             let (e, t) = c.contact_at(c.kind.contact_on(SpecKind::Traced))?;
             let u = sk.params[t as usize].value;

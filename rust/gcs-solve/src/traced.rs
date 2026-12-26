@@ -1191,20 +1191,23 @@ const CARRIED: usize = 8;
 thread_local! {
     /// The last places posed bodies were carried to, each against all it read: its encoding (the
     /// pose in it), its outer variables and its home.
-    static LAST: std::cell::RefCell<std::collections::VecDeque<([Vec<f64>; 3], Option<Solved>)>> =
+    static LAST: std::cell::RefCell<std::collections::VecDeque<([Vec<f64>; 3], Carried)>> =
         const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
 }
+
+/// Where a posed body's march came to: the place asked for, or the last it stands at short of it.
+type Carried = Result<Solved, Option<(f64, Solved)>>;
 
 /// A posed body's march, made once for a reading asked again of the very same numbers — a
 /// contact's Jacobian where its residual was just read.  A march is a function of what it is
 /// keyed by, so what is remembered is what it would come to.
-fn carried_once(v: &View, flat: &[f64], outer: &[f64], home: &[f64]) -> Option<Solved> {
+fn carried_once(v: &View, pose: &[f64], flat: &[f64], outer: &[f64], home: &[f64]) -> Carried {
     let was = LAST.with(|c| c.borrow().iter()
         .find(|([f, o, h], _)| h == home && o == outer && f == flat).map(|e| e.1.clone()));
     if let Some(s) = was {
         return s;
     }
-    let s = v.solve(outer, home);
+    let s = v.carried(outer, &home[..v.nf], pose);
     LAST.with(|c| {
         let mut c = c.borrow_mut();
         c.truncate(CARRIED - 1);
@@ -1231,7 +1234,7 @@ pub fn read(flat: &[f64], outer: &[f64], home: &[f64], need: Need, grad: bool) -
         return rate_read(flat, &v, outer, home[0], need, grad);
     }
     let s = match v.pose {
-        Some(_) => carried_once(&v, flat, outer, home)?,
+        Some(pose) => carried_once(&v, pose, flat, outer, home).ok()?,
         None => v.solve(outer, home)?,
     };
     let order = match need {
@@ -1289,6 +1292,24 @@ pub fn read(flat: &[f64], outer: &[f64], home: &[f64], need: Need, grad: bool) -
         None
     };
     Some(Read { frame, grad })
+}
+
+/// **Where a posed body stands short of the place asked for** (#1636), with no gradient, as a trace in
+/// its plane is read (`locus::kernel_eval_to`): a solve on its way may ask for such a place and go on,
+/// and one that ends there is judged by it (`solve::unreached`).
+fn stopped(flat: &[f64], outer: &[f64], home: &[f64]) -> Option<Read> {
+    let v = view(flat).filter(|v| v.rates.is_empty())?;
+    if outer.len() != v.n_outer || home.len() < v.nf {
+        return None;
+    }
+    let (_, s) = carried_once(&v, v.pose?, flat, outer, home).err()??;
+    let t = v.n_outer + v.traced;
+    let zero = [0.0; 3];
+    Some(Read {
+        frame: Frame { x: [s.z[t], s.z[t + 1], s.z[t + 2]], d: [zero; MAX_FORMALS],
+                       dd: [[zero; MAX_FORMALS]; MAX_FORMALS] },
+        grad: Some(vec![[zero; SLOTS]; PLACE + v.n_theta]),
+    })
 }
 
 /// A free curve in space read at `outer[0]` of its length (#138): the shape its ends and its
@@ -1560,7 +1581,8 @@ fn residual(c: Contact, cols: &[f64], k: &[f64], out: &mut [f64]) -> Option<()> 
         return None;
     }
     let outer = outer_of(c, cols, values, nf);
-    let r = read(flat, &outer, &home, Need::Point, false)?;
+    let r = read(flat, &outer, &home, Need::Point, false)
+        .or_else(|| stopped(flat, &outer, &home))?;
     rows(c, &cols[..c.lead()], &r.frame, out);
     out.iter().all(|x| x.is_finite()).then_some(())
 }
@@ -1577,7 +1599,8 @@ fn jacobian(c: Contact, cols: &[f64], k: &[f64], j: &mut [f64]) -> Option<()> {
         return None;
     }
     let outer = outer_of(c, cols, values, nf);
-    let r = read(flat, &outer, &home, Need::Point, true)?;
+    let r = read(flat, &outer, &home, Need::Point, true)
+        .or_else(|| stopped(flat, &outer, &home))?;
     let mut lead = vec![Dual::<P>::cst(0.0); c.lead()];
     let mut out = vec![Dual::<P>::cst(0.0); c.rows()];
     for start in (0..w).step_by(P) {

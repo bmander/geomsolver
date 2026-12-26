@@ -962,7 +962,12 @@ fn a_place_past_where_a_motion_in_space_stops_is_said() {
         y := point hint((35, 10, 12))\ny coincident(t == {at}deg) path\n");
     solved(&doc(87.62));
     let mut e = crate::common::read(&doc(87.65));
-    assert!(!gcs_core::solve::solve(&mut e.sketch, Default::default()).settled());
+    let r = gcs_core::solve::solve(&mut e.sketch, Default::default());
+    assert!(!r.settled() && r.status == gcs_core::solve::UNREACHED, "{} {}", r.status, r.message);
+    // the linkage is drawn, and the motion followed as it is with nothing held to its trace
+    assert!(r.max_residual < 1e-9, "{}", r.max_residual);
+    let over = gcs_core::follow::follow(&e.sketch, "t").expect("followed");
+    assert!((over.reached() - 87.6359).abs() < 1e-3, "{}", over.reached());
     let d = gcs_core::diagnose::diagnose(&mut e.sketch, Default::default());
     let why: Vec<&str> = d.out_of_reach.iter().map(|(_, w)| w.as_str()).collect();
     assert_eq!(why, vec!["it asks for the place at t = 87.65deg, and the motion does not come there: \
