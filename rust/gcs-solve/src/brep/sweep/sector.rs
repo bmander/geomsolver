@@ -230,8 +230,8 @@ pub fn construct(recipe: &StaticRecipe,distinct: &[usize],premises: Premises,say
 }
 
 /// A body whose premises for a sector do not hold, built whole: the blank split by every placement of
-/// every sheet that reaches it, the cells judged by the material field and the one material cell
-/// kept. `sheets` and `distinct` as for `premises`.
+/// every sheet that reaches it, the cells judged by the material field and the material ones kept
+/// (`lumps`). `sheets` and `distinct` as for `premises`.
 #[allow(clippy::too_many_arguments)]
 pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct: &[usize],sheets: &[Fitted],scale_mm: f64,say: &Say)
     -> Result<Brep,String> {
@@ -285,8 +285,47 @@ pub fn whole(sk: &Sketch,body: usize,recipe: &StaticRecipe,blank: &Brep,distinct
     let measured = |cells: &[Cell]| cells.iter().map(|c| contracts::CellVolume {volume:c.volume,point:c.point}).collect::<Vec<_>>();
     contracts::cells(&measured(&kept),&measured(&removed),&placements)?;
     (say.mark)(crate::solid::export::Stage::Classify);
-    let [kept] = &kept[..] else { return Err(format!("{} cells of the body are material: this kernel does not unite them",kept.len())) };
-    let mut ed = cells.swap_remove(kept.index).edit();
+    let mut material: Vec<Option<Brep>> = cells.into_iter().map(Some).collect();
+    lumps(kept.iter().filter_map(|c| material[c.index].take()).collect())
+}
+
+/// How finely two lumps are meshed for the gap between them to be proved, of the smaller's size: a
+/// gap as narrow as the first reads nought by it is asked again by the next.
+const APART: [f64;3] = [1e-3,1e-4,1e-5];
+
+/// **The material cells as the one body they are**: a cell alone as it stands, and several, where the
+/// cut parts what it leaves, as many lumps of one solid, each pair of them proved apart (`apart`).
+/// Two that meet would be one lump with a wall through it, or two on one edge: refused.
+pub fn lumps(cells: Vec<Brep>) -> Result<Brep,String> {
+    let mut parts = cells.into_iter();
+    let first = parts.next().ok_or("no cell of the body is material")?;
+    let rest: Vec<Brep> = parts.collect();
+    if rest.is_empty() {
+        let mut ed = first.edit();
+        ed.measure_tolerances();
+        return Ok(ed.finish())
+    }
+    let all: Vec<&Brep> = std::iter::once(&first).chain(&rest).collect();
+    let least = all.iter().map(|b| b.size()).fold(f64::INFINITY,f64::min);
+    let mut open: Vec<[usize;2]> = (0..all.len()).flat_map(|i| (0..i).map(move |j| [j,i])).collect();
+    for fine in APART {
+        let read = crate::par::map(&all,|b| crate::brep::facets::strays(b,fine*least,crate::brep::export::ANGULAR))
+            .into_iter().collect::<Result<Vec<_>,_>>()?;
+        let mut left = Vec::new();
+        for [i,j] in open {
+            let gap = crate::brep::apart::faces_gap((&read[i].0,&read[i].1),(&read[j].0,&read[j].1))
+                .map_err(|kind| format!("{} cells of the body are material, not proved apart: {kind} has no proved bound",all.len()))?;
+            if gap <= 0. { left.push([i,j]) }
+        }
+        open = left;
+        if open.is_empty() { break }
+    }
+    if !open.is_empty() {
+        return Err(format!("{} cells of the body are material and {} pairs of them meet, or are not proved apart: this kernel does not \
+            unite them",all.len(),open.len()))
+    }
+    let mut ed = first.edit();
+    for part in &rest { ed.join(part); }
     ed.measure_tolerances();
-    Ok(ed.finish())
+    Ok(ed.finish_checked(1e-6)?)
 }
