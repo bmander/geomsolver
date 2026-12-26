@@ -75,6 +75,8 @@ mod creased;
 #[doc(hidden)] pub mod canal;
 #[doc(hidden)] pub mod offset;
 #[doc(hidden)] pub mod defeature;
+#[doc(hidden)] pub mod taken_out;
+#[doc(hidden)] pub mod sound;
 #[doc(hidden)] pub mod draft;
 #[doc(hidden)] pub mod turned;
 #[doc(hidden)] pub mod slid;
@@ -112,6 +114,7 @@ pub(crate) mod traced;
 #[doc(inline)] pub use boolean::{combined_known,glued,split,Known,Op};
 #[doc(inline)] pub use sew::sewn;
 #[doc(inline)] pub use defeature::deleted;
+#[doc(inline)] pub use taken_out::taken_out;
 // rounds and chamfers
 #[doc(inline)] pub use rounds::rounded;
 #[doc(inline)] pub use fillet::{corner,corner_at,flat_along,joined,roll,roll_varying_creased,Corner,Rolled};

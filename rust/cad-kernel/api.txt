@@ -851,6 +851,7 @@ fn cad_kernel::sweeps::slid(tool: &Brep, path: &Trajectory, roll: [f64; 2], bar:
 fn cad_kernel::sweeps::sweep(tool: &Brep, path: &Trajectory, roll: [f64; 2], tol: f64) -> Result<Solid, Unbuilt>
 fn cad_kernel::sweeps::sweep_surface(surface: &Surface, path: &Trajectory, domain: [[f64; 2]; 2], roll: [f64; 2], max_cells: usize) -> Result<SurfaceSweep, KernelError>
 fn cad_kernel::sweeps::tube(path: &Trajectory, ball: [f64; 3], r: f64, face: &str, [from, to]: [f64; 2]) -> Result<Option<Tube>, Why>
+fn cad_kernel::taken_out(solid: &Brep, faces: &[usize], tol: f64) -> Result<Brep, KernelError>
 fn cad_kernel::thickened(sheet: &Brep, s: [f64; 2], join: Join) -> Result<Brep, KernelError>
 fn cad_kernel::tolerance(size: f64) -> f64
 fn cad_kernel::tolerance_over(size: f64, floor: f64) -> f64

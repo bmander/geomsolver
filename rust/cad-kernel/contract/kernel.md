@@ -89,10 +89,10 @@ layer refuses by); geometry (`geom`, `nurbs`,
 turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
 topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
 affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `query`,
-`meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, and `fit`, a face's surface
-as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
+`meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, `sound`, whether a boundary
+is a solid's, and `fit`, a face's surface as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
 family bounds, `build::family` — `canal`, `fillet`, `rounds`, `spill`, `corners`, `offset`,
-`draft`, `defeature`, `pattern`, and `section`, a solid of revolutions read from its B-rep and cut
+`draft`, `defeature`, `taken_out`, `pattern`, and `section`, a solid of revolutions read from its B-rep and cut
 by a half-plane); exchange (`step`, `step_read`, `step_file`, `step_check`, `json`); sweeps
 (`swept`, `contact`, `zero_set`); the graph (`recipe` and `graph`, over the sweeps: the front doors
 that write or plan a node are the graph's, `graph::sweep` and `graph::cut_from`, and what reads a

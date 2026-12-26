@@ -178,6 +178,7 @@ mod swept_turned;
 mod swept_upright;
 mod swept_rack;
 mod swept_vertex;
+mod taken_out;
 mod tapered;
 mod tapered_walls;
 mod tolerance;
