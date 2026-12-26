@@ -23,6 +23,11 @@ const APART: f64 = 0.02;
 /// How many readings at least and at most along either side of a chart.
 const COUNT: [f64; 2] = [4., 24.];
 
+/// How many steps from a covered reading to the next, and how near the place
+/// the sheet comes clear at is found.
+const OUT: usize = 8;
+const CLOSE: f64 = 0.02;
+
 /// A leaf's rings, as they were traced and in its chart, and their box there.
 struct Outline {
     flat: Vec<Vec<At>>,
@@ -72,8 +77,8 @@ impl Outline {
     }
 }
 
-/// Where a leaf is covered by more than `deep`, each with a place beside it
-/// that is not.
+/// Where a leaf is covered by more than `deep`, each with the places about it
+/// where the leaf comes clear.
 pub fn covered(m: &Material, arcs: &Arcs, leaf: &Leaf, source: &Located, deep: f64) -> Vec<Missed> {
     let outline = Outline::of(m, arcs, leaf);
     let Outline { flat, domain, .. } = &outline;
@@ -98,24 +103,34 @@ pub fn covered(m: &Material, arcs: &Arcs, leaf: &Leaf, source: &Located, deep: f
         let found = depth.cover(source, m.src.path, [0., 1.], p, deep, near.args[2].clamp(0., 1.));
         Some((p, matches!(found, Ok(Some(_))) && !outline.by_a_trim(p)))
     };
-    let mut seen = vec![None; n[0] * n[1]];
-    for i in 0..n[0] {
-        for j in 0..n[1] {
-            seen[i * n[1] + j] = read(at(i, j));
-        }
-    }
     let mut out = vec![];
     for i in 0..n[0] {
         for j in 0..n[1] {
-            let Some((p, true)) = seen[i * n[1] + j] else { continue };
-            let [a, b] = leaf.tangents(at(i, j));
+            let x = at(i, j);
+            let Some((p, true)) = read(x) else { continue };
+            let [a, b] = leaf.tangents(x);
             let Some(normal) = normalised(cross(a, b)) else { continue };
-            let beside = [(i.wrapping_sub(1), j), (i + 1, j), (i, j.wrapping_sub(1)), (i, j + 1)];
-            let clear = beside.into_iter().filter(|x| x.0 < n[0] && x.1 < n[1]).filter_map(|x| match seen[x.0 * n[1] + x.1] {
-                Some((q, false)) => Some(q),
-                _ => None,
-            });
-            let clear: Vec<V> = clear.collect();
+            // Out from there on the sheet, each way as far as the next
+            // reading, and to where it first comes clear.
+            let room = [0, 1].map(|k| (domain[k][1] - domain[k][0]) / n[k] as f64);
+            let mut clear = vec![];
+            for w in 0..8 {
+                let (sin, cos) = (0.25 * std::f64::consts::PI * w as f64).sin_cos();
+                let on = |f: f64| [x[0] + f * cos * room[0], x[1] + f * sin * room[1]];
+                let Some(k) = (1..=OUT).find(|&k| !matches!(read(on(k as f64 / OUT as f64)), Some((_, true)))) else { continue };
+                let [mut under, mut over] = [k - 1, k].map(|k| k as f64 / OUT as f64);
+                if read(on(over)).is_none() {
+                    continue;
+                }
+                while distance(leaf.point(on(under)), leaf.point(on(over))) > CLOSE {
+                    let f = 0.5 * (under + over);
+                    match read(on(f)) {
+                        Some((_, true)) => under = f,
+                        _ => over = f,
+                    }
+                }
+                clear.push([under, over].map(|f| leaf.point(on(f))));
+            }
             out.push(Missed { under: p, clear, normal });
         }
     }
@@ -208,7 +223,7 @@ pub fn bare(src: &Source, leaves: &[(&Leaf, Arcs)], source: &Located, deep: f64)
                 let at = |k: usize| pose.point(e(k as f64 / STEPS as f64));
                 let mut under = |k: &usize| matches!(depth.cover(source, src.path, [0., 1.], at(*k), deep, t), Ok(Some(_)));
                 if let Some(k) = (1..=STEPS).find(&mut under) {
-                    out.push(Missed { under: at(k), clear: vec![at(k - 1)], normal: way });
+                    out.push(Missed { under: at(k), clear: vec![[at(k), at(k - 1)]], normal: way });
                 }
             }
         }

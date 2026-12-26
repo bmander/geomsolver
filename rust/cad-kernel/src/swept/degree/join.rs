@@ -407,12 +407,17 @@ impl Envelope<'_> {
         if back.sides[0].generator != first.sides[0].generator {
             back.sides.swap(0, 1);
         }
+        // Two sheets place the point they cross at the less sharply the
+        // nearer they are to one another there.
+        let [a, b] = first.sides.map(|h| h.normal);
+        let sharp = if first.kind == Crossing { norm(cross(a, b)).clamp(1e-4, 1.) } else { 1. };
+        let room = self.tol * 20. / sharp;
         back.sides.map(|h| h.generator) == first.sides.map(|h| h.generator)
-            && norm(sub(back.point, first.point)) <= self.tol * 20.
+            && norm(sub(back.point, first.point)) <= room
             && dot(back.tangent, first.tangent) >= 0.999999
             && back.sides.iter().zip(first.sides).all(|(h, q)| {
                 lag(h.args[2], q.args[2]).abs() <= 1e-9 * (self.span[1] - self.span[0])
-                    && norm(sub(h.point, q.point)) <= self.tol * 20.
+                    && norm(sub(h.point, q.point)) <= room
             })
     }
 

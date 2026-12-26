@@ -507,7 +507,9 @@ impl Over<'_, '_> {
     /// The two numbers near `x` where `both` are nought, whose rates are taken
     /// over the time `e`.
     fn solve(&self, mut x: [f64; 2], e: f64, most: f64, both: impl Fn([f64; 2]) -> Option<[f64; 2]>) -> Option<[f64; 2]> {
-        for _ in 0..16 {
+        // A line can run on many times as far as its two instants part.
+        let mut before = f64::INFINITY;
+        for _ in 0..64 {
             let at = both(x)?;
             let mut rates = [[0.; 2]; 2];
             for k in 0..2 {
@@ -527,9 +529,11 @@ impl Over<'_, '_> {
             for i in 0..2 {
                 x[i] -= k * step[i] * self.pace[i];
             }
-            if far < 1e-8 * most {
+            // Near enough, or as near as rounding lets it.
+            if far < 1e-8 * most || far < 1e-2 * most && far >= 0.5 * before {
                 return Some(x);
             }
+            before = far;
         }
         None
     }
