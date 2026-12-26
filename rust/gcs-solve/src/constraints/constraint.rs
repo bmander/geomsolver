@@ -53,7 +53,9 @@ pub struct Constraint {
     /// assembly that uses it.  The number is the part's, edited where the part is open, and a
     /// document drawing every dimension of every part it imports is a thicket that says nothing
     /// about the document.  A module with no drawing of its own is vocabulary (`std.shapes.Hex`,
-    /// `hardware.BoltPattern`), whose dimensions are drawn where the document uses it.  Set by the
+    /// `hardware.BoltPattern`), whose dimensions are drawn where the document uses it.  So is the
+    /// number of a **named set's** body, in each use of the set (§6.21, #108): `ball`'s radius is
+    /// `ball`'s, and a point put on it states none.  Set by the
     /// elaborator (`program::elaborate`'s `finish`); the full callout layout leaves it out, as it
     /// does a repeated copy, and asking for it by id still draws it.  Presentation, like `class`.
     pub elsewhere: bool,
@@ -663,6 +665,12 @@ impl Constraint {
     /// (`measure_made`), a filled body's deflection at its coarsest level (`bodies::COARSEST`).
     pub fn made_row(&self, sk: &Sketch) -> Result<InteriorRow, String> {
         self.made_row_at(sk, crate::bodies::COARSEST)
+    }
+
+    /// **The row a sketch holds** (`Sketch::meshed`): `made_row_at` over the bodies built where the
+    /// drawing stands (`Sketch::unremembered`), so it is made of the drawing's parameters alone.
+    pub fn held_row(&self, sk: &Sketch, coarser: f64) -> Result<InteriorRow, String> {
+        self.made_row_at(&sk.unremembered(), coarser)
     }
 
     /// `made_row`, a filled body's mesh `coarser` times a reading's size (#567):

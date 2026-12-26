@@ -448,6 +448,15 @@ pub enum Fall {
     Close,
 }
 
+impl Chained {
+    /// Whether this is a worded joint that threads, `-> tangent`: two links meeting at a corner,
+    /// and what the word says of them there.
+    pub fn threads(self) -> bool {
+        matches!(self, Chained::Joint | Chained::Close
+            | Chained::Member { fall: Fall::Joint | Fall::Close, .. })
+    }
+}
+
 impl From<Fall> for Chained {
     fn from(f: Fall) -> Chained {
         match f {
@@ -1083,7 +1092,7 @@ pub struct Decl {
     /// dimension's.  It is drawn only as a curve: a component with one is traced, never
     /// instantiated on the sheet.  `None` for every placed declaration.
     pub computed: Option<[(String, Span); 2]>,
-    /// The classes it carries, in written order: `l := line(a, b) class centerline heavy`.
+    /// The classes it carries, in written order: `l := line(a, b) class ghost heavy`.
     /// Presentation, and nothing the core computes reads it (spec §14).
     pub class: Classes,
     /// Where `class …` sits in the source, so a toggle rewrites the words and not the statement
