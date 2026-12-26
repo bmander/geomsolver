@@ -117,13 +117,25 @@ pub(crate) fn respelt(text: &str, words: &BTreeMap<String, String>) -> String {
 
 /// What two readings of a document differ by, or `None`: what is said of it, what it holds,
 /// whether it solves and where everything it names comes to stand.
-pub(crate) fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
-    differ_spelt(name, a, b, &BTreeMap::new())
+fn differ(name: &str, a: &Elaborated, b: &Elaborated) -> Option<String> {
+    // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
+    // whatever is seeded from one; every other start is the document's, whatever its order
+    let scattered = !a.map.unseeded.is_empty() || UNSEEDED.contains(&name);
+    differ_from(name, a, b, &BTreeMap::new(), scattered)
 }
 
-/// `differ`, where `b` writes each name of `a`'s that `spelt` holds as it says.
-pub(crate) fn differ_spelt(
+/// `differ`, of a document whose statements stand in the order they stood in: every point starts
+/// where it did.  `b` writes each name of `a`'s that `spelt` holds as it says.
+pub(crate) fn differ_in_order(
     name: &str, a: &Elaborated, b: &Elaborated, spelt: &BTreeMap<String, String>,
+) -> Option<String> {
+    differ_from(name, a, b, spelt, false)
+}
+
+/// `differ`, the starts of a `scattered` document's points the order's to choose.
+fn differ_from(
+    name: &str, a: &Elaborated, b: &Elaborated, spelt: &BTreeMap<String, String>,
+    scattered: bool,
 ) -> Option<String> {
     let back: BTreeMap<String, String> =
         spelt.iter().map(|(x, y)| (y.clone(), x.clone())).collect();
@@ -146,9 +158,6 @@ pub(crate) fn differ_spelt(
         return Some(format!("holds {:?} and not {:?}", holds(b), holds(a)));
     }
     let (mut ka, mut kb) = (a.sketch.clone(), b.sketch.clone());
-    // where a point nothing seeds starts is its creation order's (`program::scatter`), and so is
-    // whatever is seeded from one; every other start is the document's, whatever its order
-    let scattered = !a.map.unseeded.is_empty() || UNSEEDED.contains(&name);
     if !scattered {
         if let Some(m) = moved(&numbers(a, &a.sketch), &numbers_of_b(&b.sketch)) {
             return Some(format!("starts otherwise: it {m}"));

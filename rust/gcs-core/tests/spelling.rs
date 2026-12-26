@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use gcs_core::program::{elaborate, Elaborated};
 use gcs_core::syntax::{self, Chained, Component, Program, Span, Stmt, StmtKind, Tint};
 
-use crate::guarantees::{differ, differ_spelt, examples, held_of, linked, respelt, sampled};
+use crate::guarantees::{differ_in_order, examples, held_of, linked, respelt, sampled};
 
 /// The document `text`, `name`'s respelt, elaborated beside the modules `name` reads: or why not.
 fn read_as(name: &str, text: &str) -> Result<Elaborated, String> {
@@ -77,7 +77,7 @@ fn renamed(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
     // (a comment is no name's place, but nor is it read)
     match read_as(name, &respelt(prog.text(), &spelt)) {
         Err(why) => Some(format!("{why}, renamed")),
-        Ok(other) => differ_spelt(name, e, &other, &spelt).map(|why| format!("{why}, renamed")),
+        Ok(other) => differ_in_order(name, e, &other, &spelt).map(|why| format!("{why}, renamed")),
     }
 }
 
@@ -95,7 +95,8 @@ fn definitions_moved(name: &str, prog: &Program, e: &Elaborated) -> Option<Strin
     let rest = edited(text, spans.iter().map(|&s| (s, String::new())).collect());
     match read_as(name, &format!("{rest}\n{}\n", moved.join("\n"))) {
         Err(why) => Some(format!("{why}, its definitions moved")),
-        Ok(other) => differ(name, e, &other).map(|why| format!("{why}, its definitions moved")),
+        Ok(other) => differ_in_order(name, e, &other, &BTreeMap::new())
+            .map(|why| format!("{why}, its definitions moved")),
     }
 }
 
@@ -137,7 +138,8 @@ fn printed(prog: &Program) -> Vec<(Span, String)> {
 fn printed_over(name: &str, prog: &Program, e: &Elaborated) -> Option<String> {
     match read_as(name, &edited(prog.text(), printed(prog))) {
         Err(why) => Some(format!("{why}, printed")),
-        Ok(other) => differ(name, e, &other).map(|why| format!("{why}, printed")),
+        Ok(other) => differ_in_order(name, e, &other, &BTreeMap::new())
+            .map(|why| format!("{why}, printed")),
     }
 }
 
