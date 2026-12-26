@@ -19,6 +19,8 @@ L := 80mm
 
 component Clothoid(from: point, along: line, A: Length, s: Length) {
   c := std.curves.Bending(from, along, k: s / A^2, s: s)
+  p := point
+  p coincident c.p
 }
 
 in std.front {
@@ -32,4 +34,4 @@ in std.front {
   transition curvature(t == L) bend          // the bend osculates the transition's end
   claim radius(A^2 / L) bend
 }
-transition := trace(cl.c.p over s in (0mm, L))
+transition := trace(cl.p over s in (0mm, L))

@@ -1593,8 +1593,10 @@ so it has no word of its own. The law reads `s`, so a component of yours states 
 ```
 component Clothoid(from: point, along: line, A: Length, s: Length) {
   c := std.curves.Bending(from, along, k: s / A^2, s: s)
+  p := point
+  p coincident c.p
 }
-transition := trace(Clothoid(o, straight, A: 50mm, s: 0mm).c.p over s in (0mm, 80mm))
+transition := trace(Clothoid(o, straight, A: 50mm, s: 0mm).p over s in (0mm, 80mm))
 ```
 
 **`Towed(g, along, a: a, u: u)`** is a point on a bar `a` long whose other end is at `u` on the path
