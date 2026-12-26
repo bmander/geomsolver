@@ -8,6 +8,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
 
 ## Unreleased
 
+- The nearest point of a cone's or a torus's face
+  (`Located::nearest_feature`, and the signed distance) is sought on both
+  sides of the axis: a face trimmed away from its surface's nearest point
+  (a spindle torus's lemon) was read at its edges, too far.
+
 ## [0.44.0] - 2026-12-26
 
 - A point's foot on a face family's wall is walked on with the wall's
