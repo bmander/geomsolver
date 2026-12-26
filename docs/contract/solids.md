@@ -468,7 +468,10 @@ placement carries inside the blank; CLI test readers zero the offset.
   { axis, from, to }`: which end is nothing, how far and which way are what the ends evaluate to,
   decided in `program/solids/build.rs`'s `revolve` by `model::turn_between` (the reading
   `defined.rs` shares), so `to: 2 * pi * 1rad` is `to: 360deg` and `from: 0rad` is no end at all; a
-  turn from the greater roll to the lesser is E040, one of nothing E080.  The flattener decides
+  turn from the greater roll to the lesser is E040, one of nothing E080.  One off its face is held
+  to the first where it is made a term of its region (`relations::swept_term`, the same words by
+  `build::runs_back`; `tests/revolve.rs`, `a_turn_off_its_face_written_backwards_is_refused`), and
+  its ends are numbers no unknown reads, so no solve turns one round.  The flattener decides
   nothing on text: it keeps the set only where the same number evaluator reads both ends and
   neither is nothing (`Walk::off_its_face`) — a turn off its face, which no sweep of the
   evaluator's is, so it stays the region it was; the turn gesture takes a number for it and sends
