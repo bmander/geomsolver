@@ -177,6 +177,17 @@ fn all(knots: &[f64]) -> Vec<f64> {
     knots.iter().map(|&x| short(x)).collect()
 }
 
+/// The signed area between the origin and a cubic, read off the curve: its
+/// poles stand further out than it does, which can turn a sliver round.
+fn swept_area(q: &BSpline) -> f64 {
+    let rate = |t: f64| {
+        let (x, d) = q.d1(t);
+        0.5 * (x[0] * d[1] - x[1] * d[0])
+    };
+    let knots = crate::nurbs::distinct(&q.knots);
+    knots.windows(2).map(|w| crate::props::gauss(w[0].0, w[1].0, 1, &mut |t| rate(t))).sum()
+}
+
 pub fn brep(
     src: &Source,
     traced: &[Vec<Seam>],
@@ -438,17 +449,12 @@ pub fn brep(
             .into_iter()
             .map(|r| {
                 let r: Vec<Coedge> = r.into_iter().map(|c| c.unwrap()).collect();
-                let mut p = vec![];
-                for c in &r {
+                let turned = r.iter().map(|c| {
                     let Pcurve::Curve(q) = &c.pcurve else { unreachable!() };
                     let Curve::BSpline(q) = &**q else { unreachable!() };
-                    let mut line: Vec<[f64; 2]> = q.poles.iter().map(|p| [p[0], p[1]]).collect();
-                    if c.reversed {
-                        line.reverse();
-                    }
-                    p.extend(line);
-                }
-                (area(&p), r)
+                    if c.reversed { -swept_area(q) } else { swept_area(q) }
+                });
+                (turned.sum(), r)
             })
             .collect();
         rings.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));

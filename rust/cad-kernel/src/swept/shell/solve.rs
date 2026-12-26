@@ -934,7 +934,9 @@ fn divide(m: &Material, arcs: &mut Arcs, piece: &Piece, tol: f64, depth: usize, 
             continue;
         }
         let left = |r: &Ring| doubled(std::slice::from_ref(r)).len();
-        if !pairs.is_empty()
+        // (one that winds a period is opened first)
+        if wound.is_none()
+            && !pairs.is_empty()
             && rings.iter().map(left).sum::<usize>() >= pairs.len()
             && rings.iter().any(|r| tied(arcs, r) >= worst)
         {
