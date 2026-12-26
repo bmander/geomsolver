@@ -185,19 +185,27 @@ impl Rim {
                 };
                 let i = (0..points.len()).min_by(|&i, &j| far(i).total_cmp(&far(j))).unwrap();
                 let mut u = points[i].0;
+                // A closed one goes on over its seam, and any other ends there.
+                let span = self.t[1] - self.t[0];
+                let closed = self.round();
+                let held = |u: f64| if closed {
+                    self.t[0] + (u - self.t[0]).rem_euclid(span)
+                } else {
+                    u.clamp(self.t[0], self.t[1])
+                };
                 let read = |u: f64| {
-                    let (p, d) = self.curve.d1(u);
+                    let (p, d) = self.curve.d1(held(u));
                     (flat.short(sub2(q, flat.at(p))), flat.vector(p, d))
                 };
-                let most = (self.t[1] - self.t[0]) / points.len() as f64;
+                let most = span / points.len() as f64;
                 for _ in 0..12 {
                     let (w, d) = read(u);
                     let (w1, d1) = read(u + 1e-6 * most);
                     let g = dot2(w, d);
                     let slope = (dot2(w1, d1) - g) / (1e-6 * most);
                     let step = if slope < 0. { -g / slope } else { g.signum() * most };
-                    let next = (u + step.clamp(-most, most)).clamp(self.t[0], self.t[1]);
-                    let still = (next - u).abs() < 1e-14 * (self.t[1] - self.t[0]);
+                    let next = held(u + step.clamp(-most, most));
+                    let still = (next - u).abs() < 1e-14 * span;
                     u = next;
                     if still {
                         break;
@@ -207,7 +215,8 @@ impl Rim {
                 let l = d[0].hypot(d[1]);
                 // Past an end it runs straight on.
                 let along = dot2(w, d) / (l * l);
-                let past = (u == self.t[1] && along > 0.) || (u == self.t[0] && along < 0.);
+                let end = (u == self.t[1] && along > 0.) || (u == self.t[0] && along < 0.);
+                let past = end && !closed;
                 (left(d, w) / l, if past { u + along } else { u }, [d[0] / l, d[1] / l])
             }
         }

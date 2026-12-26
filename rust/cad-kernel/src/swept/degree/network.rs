@@ -1106,6 +1106,15 @@ impl Network {
                         sides[1 - u.side] = local;
                     }
                 }
+                // A contact at an end pose is there at the instant of that
+                // pose, also at a point where the tool stands still and
+                // that both end poses have for a corner.
+                if tip.kind == SeamKind::Cap {
+                    let k = usize::from(matches!(sides[0].generator, Generator::Face(_)));
+                    if sides[0].args[..2] == sides[1].args[..2] {
+                        sides[1 - k] = Hit { generator: sides[1 - k].generator, ..sides[k] };
+                    }
+                }
                 *p.last_mut().unwrap() = Seam {
                     sides,
                     point: v.point,
@@ -1704,6 +1713,10 @@ mod swallowtail;
 
 #[path = "overlap.rs"]
 mod overlap;
+#[path = "still.rs"]
+mod still;
+pub(in crate::swept::degree) use still::Still;
+mod touching;
 #[path = "turned.rs"]
 mod turned;
 

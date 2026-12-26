@@ -37,6 +37,52 @@ pub(super) fn nearest(e: &crate::topo::Edge, p: V) -> Option<(f64, f64)> {
 }
 
 impl Envelope<'_> {
+    /// Places on the closed edges of the tool at its first and last poses,
+    /// each between the two faces there. Where a wall is steep no two lines
+    /// come to both of them, and a rim that is a whole circle leaves no end
+    /// loose to say that it was not found.
+    pub(super) fn closed_rims(&self) -> Vec<[Hit; 2]> {
+        const PLACES: usize = 8;
+        let mut out = vec![];
+        if self.turns() {
+            return out;
+        }
+        for &id in &self.edges {
+            let e = self.tool.edge(id);
+            let [a, b] = self.tool.edge_uses(id) else { continue };
+            if e.v[0] != e.v[1] || a.face == b.face {
+                continue;
+            }
+            for (end, cap) in [(0, Start as fn(usize) -> Generator), (1, End)] {
+                let t = self.span[end];
+                let Ok(m) = self.path.at(t) else { continue };
+                for k in 0..PLACES {
+                    let u = e.t[0] + (e.t[1] - e.t[0]) * (k as f64 + 0.5) / PLACES as f64;
+                    let hit = |side: &crate::topo::EdgeUse| {
+                        let f = self.tool.face(side.face);
+                        let c = &f.loops[side.lp][side.at];
+                        let uv = c.pcurve.at(u, e, &f.surface, self.tool.vertices());
+                        let p = f.surface.point(uv);
+                        let n = scale(f.surface.normal(uv)?, if f.reversed { -1. } else { 1. });
+                        let generator = cap(side.face.index());
+                        // A pose shows the faces that leave it.
+                        let speed = dot(n, Twist::body(m).velocity(p));
+                        let shows = !self.lies(generator) && (speed < 0.) == (end == 0);
+                        shows.then(|| Hit {
+                            generator,
+                            args: [uv[0], uv[1], t],
+                            point: m.point(p),
+                            normal: m.vector(n),
+                            distance: 0.,
+                        })
+                    };
+                    out.extend(hit(a).zip(hit(b)).map(|(a, b)| [a, b]));
+                }
+            }
+        }
+        out
+    }
+
     /// Project a nearby point to a shared vertex trajectory or to a
     /// shared edge at the beginning or end of the motion.
     pub fn boundary(&self, sides: [Hit; 2], p: V) -> Result<Option<Seam>, KernelError> {

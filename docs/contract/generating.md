@@ -6356,6 +6356,67 @@ A crossing that turns back within a step is walked round to the loose end it com
 solve can find the start from any distance, and a contact may go round its edge at another time.
 A loose trim every station of which lies on one that is sewn is a second copy of it, and is dropped.
 
+### A motion that is one twist at any pace is swept as the even twist over what it covers
+
+**Gate:** in the kernel's suite `swept_shell::a_motion_that_goes_back_the_way_it_came_is_swept_once`,
+and in its library `swept::degree::twisted::tests`.
+
+A tool carried by `exp(f(t) S)` is at the same poses, whatever the pace `f`, as one carried evenly by
+the twist `S` from the least of `f` to the greatest, and sweeps the same. A motion that turns back
+goes over every pose twice, and each of its trims would be under itself. So `swept::shell::sweep`
+reads the body's twist all along the motion (`degree/twisted.rs`), and where it is one twist but for
+its pace, turn, slide or screw alike, takes the even one. A turn of a whole circle or more is once
+round, and closed. Every station's pose is held to the even twist's to 1e-10 of the tool's size: a
+motion that is only nearly one twist is left as it is.
+
+### Where the axis of a turn comes out of the tool, the sheet has the tip of a cone
+
+**Gate:** in the kernel's suite
+`swept_shell::the_trims_that_end_where_a_part_turn_leaves_a_point_still_are_joined`,
+`swept_shell::a_scrap_of_a_trim_beside_a_still_point_is_not_its_end`,
+`swept_shell::the_cut_of_a_whole_turn_ends_where_a_point_stands_still` and
+`swept_shell::a_sheet_is_parted_at_the_tip_of_a_cone_at_the_instant_asked_for`.
+
+A point of a face on the axis of a turn is where it is at every instant. In the face's arguments it
+is a stretch of all the times at one place, in space one point. No solve for the instants of a corner
+comes to it, so these points are found from the axis (`degree/still.rs`). The boundary has the nappe
+of the cone on the outer side of the face.
+
+* **Part of the way round** three trims end there: the contacts at the first and the last pose, and
+  the crossing of the face at the one with the face at the other. Each is walked to the point by
+  halves. Where two pieces of one trim end near it, the one that comes from further is the trim.
+* **Once round** no trim comes there. The contact at the cut (`degree/cut.rs`) ends at the point, or
+  starts from it if no trim is met at either end. A point that another part of the tool covers is no
+  end of anything.
+* **A sheet parted at a level of time** (`shell/piece.rs`) is cut from the point at that time, though
+  no trim has a station there then. A part with such a point in its ring is seen from outside, and
+  never drawn over its arguments, where one point would be a side.
+
+### An edge's crossing with itself can start where the edge does not move
+
+**Gate:** in the kernel's suite
+`swept_shell::a_crossing_starts_where_an_edge_meets_the_axis_of_an_instant`.
+
+The two visits of an edge that crosses its own sheet come together where the edge moves along
+itself. About a fixed point two visits at one place are the same point of the edge, and they come
+together where it does not move at all: on the axis of that instant. `pinch` solves the one equation
+for both, that the edge's tangent and its velocity have no cross product. It is held to the speeds the
+velocity is a sum of, as the velocity itself is nought there, and the two visits are told apart by
+their times and not by their places on the edge, which are equal.
+
+### Where a sheet touches itself about a fixed point, its crossing has four arms
+
+**Gate:** in the kernel's suite `swept_shell::a_sheet_that_touches_itself_is_crossed_along_four_arms`.
+
+A tool that turns about a fixed point keeps every point of it on a sphere. Where an edge or a face is
+nearest to the fixed point, or farthest, its sheet is tangent to that sphere, so where the way of that
+point crosses itself two visits of the sheet touch. Each is bent across its own way alone. They cross
+along two curves through the point, and a trace along any of the four arms stops there, as the
+crossing has no one direction. `degree/touching.rs` solves for the point from the end of a trace: the
+height of the one visit over the other has no slope there, and is a saddle. The tracing starts again
+on each arm that no known station is on, and the four ends are joined at the point in their order
+round the normal.
+
 ### What slides in its own surface is one sheet, that surface, and its outline is found in it
 
 **Gate:** in the kernel's suite `swept_shell::a_block_turned_and_moved_in_a_plane_is_swept`,
@@ -6363,8 +6424,13 @@ A loose trim every station of which lies on one that is sewn is a second copy of
 `swept_shell::a_cone_turned_and_moved_in_a_plane_is_swept`,
 `swept_shell::a_hammer_turned_and_moved_in_a_plane_is_swept`,
 `swept_shell::a_block_turned_about_the_way_it_moves_is_swept`,
-`swept_shell::a_drum_turned_about_the_way_it_moves_is_swept` and
-`swept_shell::a_bored_block_turned_about_the_way_it_moves_is_swept`.
+`swept_shell::a_drum_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_bored_block_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_cone_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_hammer_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_ring_turned_about_the_way_it_moves_is_swept`,
+`swept_shell::a_rim_no_two_lines_come_to_both_sides_of_is_found` and
+`swept_shell::a_flat_face_with_one_free_edge_is_swept_in_its_plane`.
 
 A motion that turns about a direction and moves only across it keeps every plane square to that
 direction. One that turns about an axis and moves only along it keeps every cylinder about the axis.
@@ -6384,8 +6450,15 @@ and which of them is outside is only rounding. So (`degree/slid.rs`, `degree/sli
   they cross or turn back, and a part is taken where the boundary is on one side of it only. Each
   trim keeps the sheet across it, and at a corner of the outline the crossing of the two sheets
   across is a seed for the rest of the tracing.
-* **A face that crosses the surface square in a circle** bounds the two figures as an edge there
-  does.
+* **A face that crosses the surface in a circle** bounds the two figures as an edge there does.
+* **Rings that go round a sheet bound it by turns** (`shell/solve.rs`, `begins`): the lowest begins a
+  region and the next ends it. That says which way each is taken, and the area of a line that does
+  not close says nothing.
+* **No vertex of a divided face is on its equator** (`degree/divide.rs`, `arc`): a torus or a ball
+  turned about its axis touches a cylinder all along that, and a contact that runs through a vertex
+  at every instant is on neither of the edges there.
+* **A closed edge at the first or the last pose is a start of its own** (`closed_rims`), whether or
+  not two lines come to both sides of it: a whole circle that is missed leaves no end loose.
 
 A motion given by its poses alone is held to keep a surface where the whole of its twist does, to
 rounding, at every one of the instants it is read at. A motion that keeps one for a part of its span

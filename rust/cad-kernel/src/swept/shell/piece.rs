@@ -49,7 +49,8 @@ impl Arcs<'_> {
 }
 
 /// One station of a flattened ring. The last station of each use is
-/// left to the next.
+/// left to the next, except where a point stands still between them: the
+/// sheet is at that one point at all the times from one to the other.
 #[derive(Clone, Copy, Debug)]
 pub struct At {
     pub used: usize,
@@ -57,6 +58,9 @@ pub struct At {
     pub args: V,
     pub world: V,
     pub normal: V,
+    /// It is the last station of its use, and the next is at the same point
+    /// at another time.
+    pub still: bool,
 }
 
 /// The moving generator in its three material coordinates.
@@ -108,10 +112,17 @@ impl<'a> Material<'a> {
     /// Stations with periods unwrapped along the ring.
     pub fn flatten(&self, arcs: &Arcs, ring: &Ring) -> Vec<At> {
         let mut out: Vec<At> = vec![];
+        // The time and the place at either end of a use.
+        let end = |u: &Use, last: bool| {
+            let z = &arcs.get(u.arc)[if u.reversed == last { u.lo } else { u.hi }];
+            (z.sides[u.side].args[2], z.point)
+        };
         for (k, u) in ring.iter().enumerate() {
             let line = arcs.get(u.arc);
             let n = u.hi - u.lo;
-            for i in 0..n {
+            let (here, there) = (end(u, true), end(&ring[(k + 1) % ring.len()], false));
+            let still = (here.0 - there.0).abs() > 1e-6 && distance(here.1, there.1) < 1e-9;
+            for i in 0..n + usize::from(still) {
                 let station = if u.reversed { u.hi - i } else { u.lo + i };
                 let hit = &line[station].sides[u.side];
                 let mut args = hit.args;
@@ -124,7 +135,8 @@ impl<'a> Material<'a> {
                         normal = self.outward(&d);
                     }
                 }
-                out.push(At { used: k, station, args, world: line[station].point, normal });
+                let world = line[station].point;
+                out.push(At { used: k, station, args, world, normal, still: i == n });
             }
         }
         out
@@ -360,11 +372,14 @@ impl<'a> Tracer<'a> {
     }
 }
 
-/// Where a ring crosses a level: the station chosen as the vertex.
+/// Where a ring crosses a level: the station chosen as the vertex, and the
+/// arguments there. Where a point stands still they are the level's own, and
+/// the station is the first after it.
 #[derive(Clone, Copy, Debug)]
 struct Crossing {
     ring: usize,
     at: usize,
+    args: V,
 }
 
 fn ahead(r: &[At], i: usize) -> V {
@@ -400,8 +415,17 @@ impl Piece {
                     (x, y) = (x - base, y - base);
                 }
                 if (x > 0.) != (y > 0.) {
-                    let at = if x.abs() < y.abs() { i } else { (i + 1) % len };
-                    crossings.push(Crossing { ring, at });
+                    let j = (i + 1) % len;
+                    let near = if x.abs() < y.abs() { i } else { j };
+                    crossings.push(if r[i].still {
+                        let (p, mut q) = (r[i].args, r[j].args);
+                        m.near(&mut q, p);
+                        Crossing { ring, at: j, args: add(p, scale(sub(q, p), x / (x - y))) }
+                    } else {
+                        // (no use starts at its own last station)
+                        let at = if r[near].still { i } else { near };
+                        Crossing { ring, at, args: r[at].args }
+                    });
                 }
             }
             let mine = &crossings[start..];
@@ -415,14 +439,14 @@ impl Piece {
         if crossings.is_empty() {
             return None;
         }
-        let point = |x: &Crossing| tr.scaled(flat[x.ring][x.at].args);
+        let point = |x: &Crossing| tr.scaled(x.args);
         let mut partner = vec![usize::MAX; crossings.len()];
         let mut link: Vec<Option<(usize, bool)>> = vec![None; crossings.len()];
         let mut added = vec![];
         // The closest stations first: their plane is nearest to the level.
         let mut order: Vec<usize> = (0..crossings.len()).collect();
         let off = |i: usize| {
-            let x = height(&flat[crossings[i].ring][crossings[i].at]) - c;
+            let x = dot(n, point(&crossings[i])) - c;
             match wound {
                 Some((_, p)) => (x - 0.5 * p * (x / (0.5 * p)).round()).abs(),
                 None => x.abs(),
@@ -461,7 +485,7 @@ impl Piece {
                 }
             }
             let go = ahead(r, x.at);
-            let inward = |d: V| tr.enters(&r[x.at], go, d);
+            let inward = |d: V| tr.enters(&At { args: x.args, ..r[x.at] }, go, d);
             // Where the level leaves along the ring, its side is unsure.
             let back = |d: V| !inward(d);
             let Some((k, first)) =

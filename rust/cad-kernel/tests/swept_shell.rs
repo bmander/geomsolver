@@ -507,6 +507,54 @@ fn a_circle_that_was_not_found_is_looked_for_from_the_cut() {
     holds(20018);
 }
 
+/// A tool that turns about an axis through two of its faces sweeps a cone from
+/// where the axis comes out of each, a corner of three trims that is one point
+/// for all the time.
+#[test]
+fn the_trims_that_end_where_a_part_turn_leaves_a_point_still_are_joined() {
+    holds(20081);
+}
+
+/// The crossing of the two end poses comes to such a corner with a scrap of
+/// itself between.
+#[test]
+fn a_scrap_of_a_trim_beside_a_still_point_is_not_its_end() {
+    holds(20062);
+}
+
+/// Out and back about one axis is once out.
+#[test]
+fn a_motion_that_goes_back_the_way_it_came_is_swept_once() {
+    holds(20060);
+}
+
+/// Once round, no trim comes to the tip of the cone at all.
+#[test]
+fn the_cut_of_a_whole_turn_ends_where_a_point_stands_still() {
+    holds(20012);
+}
+
+/// The sheet about such a tip is parted at instants between those its trims
+/// come to it at. An edge stood 0.1 mm off its faces.
+#[test]
+fn a_sheet_is_parted_at_the_tip_of_a_cone_at_the_instant_asked_for() {
+    holds(20016);
+}
+
+/// An edge that turns about a fixed point crosses its own sheet, the same
+/// point of it at two instants, from where it meets the axis of an instant.
+#[test]
+fn a_crossing_starts_where_an_edge_meets_the_axis_of_an_instant() {
+    holds(20051);
+}
+
+/// Two visits of the rim's nearest point to the fixed point touch there, and
+/// the rim's sheet crosses itself along four arms from it. Two were not found.
+#[test]
+fn a_sheet_that_touches_itself_is_crossed_along_four_arms() {
+    holds(20052);
+}
+
 fn holds_at(seed: u32, size: f64) {
     let c = drawn::case(seed);
     let (kind, said) = drawn::judged_of(&c, drawn::sized(&c, size), false);
@@ -571,4 +619,38 @@ fn a_drum_turned_about_the_way_it_moves_is_swept() {
 #[test]
 fn a_bored_block_turned_about_the_way_it_moves_is_swept() {
     holds(20047);
+}
+
+/// Two circles go round the cone and two round the cylinder its rim sweeps, and
+/// both of a pair were turned the same way.
+#[test]
+fn a_cone_turned_about_the_way_it_moves_is_swept() {
+    holds(20043);
+}
+
+/// The shaft slides in its cylinder, which the underside of the head ends at.
+#[test]
+fn a_hammer_turned_about_the_way_it_moves_is_swept() {
+    holds(20049);
+}
+
+/// The cone is so steep that neighbouring lines meet it nine millimetres apart,
+/// and its upper rim was not found.
+#[test]
+fn a_rim_no_two_lines_come_to_both_sides_of_is_found() {
+    holds(20223);
+}
+
+/// The one edge of a flat face is a closed spline, and a point that crossed it
+/// beside its seam was not counted.
+#[test]
+fn a_flat_face_with_one_free_edge_is_swept_in_its_plane() {
+    holds(30064);
+}
+
+/// The ring touches a cylinder all along its equator, where the circle its
+/// closed face is cut by had its vertex.
+#[test]
+fn a_ring_turned_about_the_way_it_moves_is_swept() {
+    holds(20044);
 }

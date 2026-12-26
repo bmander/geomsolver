@@ -13,7 +13,11 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   moves in x and y, or a turn about an axis with a move along it) gives that
   surface a sheet of its own, with its outline found in it. Every point of such
   a face is a contact at every instant, and the sweep ran on without end or was
-  refused with its trims open.
+  refused with its trims open. Circles that go round one sheet are turned by
+  their order along it, and a closed rim of the first or last pose is found
+  however steep the wall beside it ("no level divides the region"). A torus
+  turned about its own axis is divided with no vertex on its equator, where its
+  contact ran through one.
 - A void with an edge sharper than about 26 degrees, a lens between two
   spheres, is a void: a point stepped off its face beside the edge is
   through its other side, and read it as a solid inside the solid.
@@ -25,6 +29,13 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   goes round, no pose of it is a cap, and what the tool never leaves is no
   hole. A trim that goes round with it and was not found is looked for from
   where its sheets are cut. It was refused with its trims open.
+- A turn about an axis that comes out through the tool's faces is swept
+  (`swept::shell`), part of the way and once round: the tip of the cone about
+  each such point is a corner of the solid. A turn, slide or screw at any
+  pace, out and back too, is swept as the even one over what it covers. A
+  motion about a fixed point is followed to where an edge meets the axis of
+  an instant, and through a point where a sheet touches itself, from which
+  its crossing goes four ways. Each was refused with its trims open.
 - A sweep built from its trims (`swept::shell`): a crossing is followed from
   the pinch it starts at as closely as elsewhere (its first edge stood
   0.08 mm off its faces), a corner that only just comes out through a sheet
