@@ -191,7 +191,8 @@ pub fn moves(sk: &Sketch, name: &str, sets: &[Vec<u32>]) -> Vec<bool> {
     };
     let free: BTreeSet<u32> = sk.free_numbers().map(|(_, p)| p).collect();
     let rows: Vec<&Constraint> = sk.constraints.iter()
-        .filter(|c| c.states_rows() && !c.soft && c.rows_in(sk) > 0).collect();
+        .filter(|c| c.states_rows() && !c.soft && !c.round_unplaced(sk) && c.rows_in(sk) > 0)
+        .collect();
     let reading = |r: usize| rows.get(r).is_some_and(|c| readers.contains(&c.id));
     let start = (0..rows.len()).filter(|&r| reading(r)).collect();
     let cols: Vec<Vec<u32>> = rows.iter().map(|c| c.params(sk))
@@ -241,7 +242,8 @@ pub fn lower(sk: &mut Sketch, i: usize, held: bool) -> Result<Option<usize>, Str
     // the rows the drawing solves, but those held to a followed point and the soft ones a drag adds
     let rows: Vec<usize> = (0..sk.constraints.len()).filter(|&k| {
         let c = &sk.constraints[k];
-        c.states_rows() && !c.soft && c.rows_in(sk) > 0 && !holds_followed(sk, c)
+        c.states_rows() && !c.soft && !c.round_unplaced(sk) && c.rows_in(sk) > 0
+            && !holds_followed(sk, c)
     }).collect();
     let cols: Vec<Vec<u32>> = rows.iter().map(|&k| sk.constraints[k].params(sk)).collect();
     // the rows joined to the readers through what moves: a march's whole block

@@ -119,6 +119,10 @@ pub fn to_program(sk: &Sketch) -> Program {
     let whole = (0..stated.len()).filter(|&i| !said(i)).map(|i| stated[i]);
     for c in whole.chain(along.iter()) {
         p.push(StmtKind::Relation(renamed(lift_relation(sk, c), &names)));
+        if matches!(c.kind, CKind::RunsOn | CKind::RunsOn3 | CKind::TangentArcsAt) {
+            // the walk runs on through a joint alone, which is how these print
+            p.root_mut().body.last_mut().expect("just pushed").chained = crate::syntax::Chained::Joint;
+        }
     }
     // every held number is said, with what it is held at; a plane's origin is not, since the
     // plane holds it at its own `(0, 0)` and no `fix` says so (`holds`)
