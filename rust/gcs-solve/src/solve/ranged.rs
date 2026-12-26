@@ -607,8 +607,13 @@ impl System {
         if !stated(sk) || !crate::follow::limited() {
             return None;
         }
+        let stood = sk.standing.is_some();
         crate::follow::home(sk);
         if all_hold(sk) || !band_steps(sk, opts) {
+            if stood {
+                *self = System::new(sk);
+                self.resync(sk); // back in step with the start it was stood at
+            }
             return None;
         }
         *self = System::new(sk);
