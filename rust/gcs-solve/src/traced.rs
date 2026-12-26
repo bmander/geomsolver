@@ -897,6 +897,15 @@ impl View<'_> {
         self.w.iter().map(|t| crate::tape::eval_num::<f64>(t, outer)).collect()
     }
 
+    /// The rows that hold a point on a spline: the variable its place on the spline is, and the
+    /// spline's knots.
+    fn spline_rows(&self) -> impl Iterator<Item = (usize, &[f64])> {
+        self.rows.iter().filter(|(_, kind, ..)| *kind == RowKind::Spline).filter_map(|(_, _, cols, k)| {
+            let (n, _) = spline_shape(cols.len(), k.len(), k)?;
+            Some((cols[0], &k[..n + crate::curve::DEGREE + 1]))
+        })
+    }
+
     /// The body's residuals over the whole variable table `z`, into `r`.
     fn residual(&self, z: &[f64], r: &mut Vec<f64>) {
         r.resize(self.n_q, 0.0);
@@ -1828,6 +1837,45 @@ pub fn reading(sk: &Sketch, i: usize, place: [f64; 2], need: Need) -> Option<Rea
         k[at] = n;
     }
     at(&k, &theta(sk, t), place, need)
+}
+
+/// The splines traced body `i` holds a point on, each by its knots, in its rows' order: where the
+/// place on one passes a knot of it (`on_spline`), what the body traces is smooth to either side
+/// and no further.
+pub(crate) fn spline_knots(sk: &Sketch, i: usize) -> Vec<Vec<f64>> {
+    let flat = &sk.traced[i].body.flat;
+    let Some(v) = (flat.first() != Some(&HUNG)).then(|| view(flat)).flatten() else {
+        return Vec::new();
+    };
+    v.spline_rows().map(|(_, k)| k.to_vec()).collect()
+}
+
+/// Where along the `row`th of those splines the body stands at a place, as the drawing stands: one
+/// of its formals, or a number the body is solved for.  `None` where it does not solve there, or is
+/// integrated and the place is none of its formals'.
+pub(crate) fn on_spline(sk: &Sketch, i: usize, place: [f64; 2], row: usize) -> Option<f64> {
+    let t = &sk.traced[i];
+    let col = view(&t.body.flat)?.spline_rows().nth(row)?.0;
+    if col < t.formals() {
+        return Some(place[col]);
+    }
+    let k = consts_of(sk, t);
+    let (values, home, flat) = parts(&k)?;
+    let v = view(flat)?;
+    let mut outer = place[..v.nf].to_vec();
+    outer.extend(theta(sk, t));
+    outer.extend_from_slice(values);
+    if col < outer.len() {
+        return Some(outer[col]);
+    }
+    if !v.rates.is_empty() {
+        return None;
+    }
+    let s = match v.pose {
+        Some(_) => carried_once(&v, flat, &outer, &home)?,
+        None => v.solve(&outer, &home)?,
+    };
+    s.z.get(col).copied()
 }
 
 /// How far traced body `i`, where it states a rate (#339 D2), is integrated across its interval

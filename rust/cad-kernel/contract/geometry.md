@@ -151,7 +151,8 @@ normal there (just past a cone's apex it reads the other nappe's), and the point
 **Gate:** `enclosures::every_kind_of_curve_is_held_by_its_enclosure`,
 `enclosures::every_kind_of_surface_is_held_by_its_enclosure`,
 `enclosures::a_sheets_offset_is_held_by_its_enclosure_to_its_poles`,
-`enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`.
+`enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`,
+`enclosures::a_box_across_a_repeated_knot_closes_on_the_nets_point`.
 
 **What a kind of geometry is** (`enclose::Enclosed`): each `Curve` and `Surface` kind encloses,
 once, its point and first derivatives over a box of its parameters — a non-rational B-spline curve
@@ -160,7 +161,10 @@ spans' Bézier forms restricted to the box: their control points blossoms of its
 ends (the patch over the box in their hull), its partials' the difference nets' alike, each hull
 widened by a bound on its rounding (`Net::restricted`, `BSpline::restricted`) — tighter than de Boor
 read in intervals, which loses the blending's dependence on the one parameter, and read in floats;
-over many spans the hulls of its poles and their differences (`Net::hulled`); a long curve's spans
+over many spans the hulls of its poles and their differences (`Net::hulled`), the spans counted and
+never the knots between, so a box a hair wide across a knot five times over is read as its two
+spans' and closes on the point as it narrows
+(`enclosures::a_box_across_a_repeated_knot_closes_on_the_nets_point`); a long curve's spans
 it covers whole read off their Bézier forms blossomed once for the curve and kept
 (`enclose::span_forms`, the same enclosure,
 `enclosures::a_long_curves_kept_span_forms_enclose_as_its_spans_blossomed`); a stretch a rounding
