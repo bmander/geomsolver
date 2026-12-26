@@ -1240,6 +1240,10 @@ fn check_model(s: &Source, opts: &Opts, places: &mut Places) -> (u8, Option<Json
                              io::describe_with(c, e.map.word_of(c.id), &|r| e.map.said(r)));
                 }
             }
+            // what each `least` came to (§9.13, #74)
+            for s in &d.leasts {
+                println!("  {}", gcs_core::report::least_text(&sk, s, &|r| e.map.said(r)));
+            }
             // the claims about solids, in the core's own words: what was asked, what was
             // measured, and — for one the faceting cannot decide — that it could not
             for v in &d.solid_claims {

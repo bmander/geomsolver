@@ -23,6 +23,14 @@ other way, and the point was then on the side across the section, `da` for `bc`,
 It now faces as the family's own does. It starts at the place on the path nearest the point, so the
 point moves out to the side and no longer along it.
 
+**[0.370] The least of a number** (#74). `least L` states that no freedom of the drawing makes the
+declared number `L` smaller, near where it is drawn (§9.13): the shortest ladder over a wall is
+`param L: Length`, `length(L) ladder`, `least L`. It takes the freedoms `L` depends on, so the drawing
+is held where `L` is least and a drag or a claim finds it there. A bound still only rules out: it is
+`least` that moves, and the bound is where it stops. A bound may read a number `least` settles, which
+was E040 where no equation read it. Where there is no least the solve fails and says why; where nothing
+moves the number, W125.
+
 **[0.367] A swept claim over a measurement finds its worst place, and a window passes the start of a
 turn** (#74). `claim over t { distance(toe, ground) <= 2mm }` was read at 37 places and said the worst
 of those; a hump between two of them was missed, and the claim said to hold. It is now read at those

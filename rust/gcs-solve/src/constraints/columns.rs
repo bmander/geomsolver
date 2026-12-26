@@ -120,6 +120,9 @@ impl Constraint {
         if self.kind == CKind::Stationary {
             return crate::variational::pack(sk, self.id);
         }
+        if self.kind == CKind::Least {
+            return crate::least::pack(sk, self.id);
+        }
         // a spline's length reads the whole curve's knots and weights before what it states
         if self.kind == CKind::SplineLength {
             let s = &sk.splines[self.args[0].ent().i()];
@@ -587,6 +590,7 @@ impl Constraint {
             | CKind::SplineLength
             | CKind::CurveLength
             | CKind::Stationary
+            | CKind::Least
             | CKind::CurveTouchesLine
             // a distance from a line is nil from one of no length, so the row is its number
             | CKind::ParallelDistance
@@ -947,6 +951,7 @@ impl Constraint {
             // the curve's own number
             CKind::CurveLength => sk.curves[e(0).i()].length.into_iter().collect(),
             CKind::Stationary => crate::variational::columns(sk, self.id),
+            CKind::Least => crate::least::columns(sk, self.id),
             // what its curve's problem reads: the curve's columns, the line's points among them
             // once the curve has the slide
             CKind::CurveTouchesLine => {

@@ -1569,11 +1569,12 @@ test('the registry the binding generates its classes from matches the kernels', 
     // its structure's (#510 S1, §6.25).  Every other type names a static kernel, and must.
     if (t.kernel === -1) {
       // exactly the kinds with a curve, an envelope, a meshing, a motion, a traced or a carrier
-      // slot, the spline's length and an energy's stationarity
+      // slot, the spline's length, an energy's stationarity and a least's rows (#74)
       const built = C.CONSTRAINT_TYPES[t.name].spec
         .some(([, k]) => k === 'curve' || k === 'envelope' || k === 'meshing' || k === 'motion'
           || k === 'traced' || k === 'carrier');
       assert.ok(built || t.name === 'SplineLength' || t.name === 'Stationary'
+        || t.name === 'Least'
         || t.name === 'Deflection' || t.name === 'Integral',
       `${t.name} has no static kernel`);
     } else {
@@ -1670,6 +1671,26 @@ test('an energy is told what its stationary curve is', () => {
   // the rope's shape is solved inside it and its length is held, so the energy compiles no row:
   // the binding asks the core, not a table
   assert.equal(x.constraint.nResiduals, 0);
+  sk.dispose();
+});
+
+test('a least is met, said in the core\'s words, and kept by a drag', () => {
+  // the shortest ladder over a wall (#74): `least L` takes its one freedom
+  const sk = examples.build('shortest_ladder');
+  assert.ok(solve(sk).success);
+  const d = diagnose(sk);
+  assert.equal(d.dof, 0);
+  assert.equal(d.leasts.length, 1);
+  assert.ok(d.leasts[0].met);
+  assert.equal(io.describe(d.leasts[0].constraint), 'least L');
+  assert.equal(d.leasts[0].text, 'least L: 4.99433m, least near where it is drawn');
+  // its foot does not follow the pointer: anywhere else the ladder is longer
+  const foot = sk.points.find((p) => Math.abs(p.x.value - 3.10488) < 1e-4 && Math.abs(p.y.value) < 1e-6)!;
+  assert.ok(foot, 'the ladder stands on the ground');
+  const drag = new PlanDrag(sk, foot, foot.x.value, foot.y.value);
+  drag.move(4.2, 0);
+  drag.end();
+  assert.ok(Math.abs(foot.x.value - 3.104881262361839) < 1e-4, `${foot.x.value}`);
   sk.dispose();
 });
 
