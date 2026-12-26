@@ -857,7 +857,7 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   the picture never comes back as it stood before the drag.
 - **What is warned of the solved drawing** is said by a worker (#993; `app/solved-warnings.ts`,
   `program::solved_warnings`): the warnings `solventc` says after its solve (W113, W118, W119,
-  W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
+  W123, W124), which may take a Boolean to read, so no edit waits on them.  Asked at the end of an edit
   and at the release of a drag (`readBehind`), never during one, and only where one could be said
   (`program::may_warn`, read off the drawing with no solid made).  Listed after the document's own
   diagnostics in the program panel, each at its statement; taken down when the drawing or its pose

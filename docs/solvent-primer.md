@@ -638,6 +638,8 @@ right (`p1 -> p2` on a line, `start -> end` counter-clockwise on an arc).
   whatever the hints say. A walk that doubles back there, a cusp, is written as a plain corner with
   the tangency beside it, `k1 -> k2` and `k1 tangent(at: P) k2`, which holds either way (of two
   arcs `k1 tangent(at: end) k2` says the same at the first one's end, 0.337).
+  A side shorter than the rounds at its ends is met by looping them, each through 270°: true to
+  every statement, seldom what is meant, and said (**W123**) at each round the outline crosses at.
 - The shared point may be named by either side (or both, agreeing) or by neither, and then the
   chain mints it: `(l1 := line) -> (l2 := line)` is two lines and three points.
 - A joint may state several relations, `A -> equal angle(30deg) B`, the marker on either side.
