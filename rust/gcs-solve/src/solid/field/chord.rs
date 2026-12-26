@@ -195,7 +195,10 @@ impl ExtrudedField {
 }
 
 impl RegionField { pub(super) fn along(&self,a: [f64;3],b: [f64;3]) -> Range { by_ends(self.value(a),self.value(b),dist(a,b)) } }
-impl BuiltField { pub(super) fn along(&self,a: [f64;3],b: [f64;3]) -> Range { by_ends(self.value(a),self.value(b),dist(a,b)) } }
+impl BuiltField { pub(super) fn along(&self,a: [f64;3],b: [f64;3]) -> Range {
+    let [lo,hi] = by_ends(self.value(a),self.value(b),dist(a,b));
+    [lo-self.over(),hi+self.over()]
+} }
 
 impl super::SpatialField {
     /// A number the field is nowhere below on the segment from `a` to `b`, and one it is nowhere

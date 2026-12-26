@@ -2,6 +2,8 @@
 //! whether a point of a face's surface is inside the face, and whether a point of space is inside
 //! a solid.
 pub mod ruled;
+mod nearest;
+pub use nearest::Distances;
 use crate::util::part;
 use super::tolerant::Tol;
 use crate::{KernelError,Kind,Witness};
