@@ -394,3 +394,91 @@ fn an_uncoloured_assembly_styles_nothing() {
         .expect_err("the colours left out");
     assert!(e.msg.contains("is styled by nothing, the part is coloured"), "{e}");
 }
+
+/// The file's parts and components read back (`step_read::assembly`) against the assembly written:
+/// each part once, its volume within `bar` of the one built; and each use of a part, down every
+/// use of the sub-assemblies it is in, a component of its name standing that part there (one a lump
+/// where the part has several), and no component besides.  How many parts and uses were written.
+fn reads_back(a: &step::Assembly, text: &str, bar: f64) -> Result<[usize; 2], String> {
+    let read = gcs_core::brep::step_read::assembly(text).map_err(|r| format!("refused: {r}"))?;
+    let parts: Vec<_> = a.products.iter().filter(|p| p.solid.is_some()).collect();
+    if let Some(b) = read.beside.first() { return Err(format!("#{} ({}) said beside", b.entity, b.what)) }
+    // down from the root, as a reader goes
+    let mut want = Vec::new();
+    let mut down = vec![(0, Frame::WORLD.placing())];
+    while let Some((product, at)) = down.pop() {
+        for u in a.uses.iter().filter(|u| u.parent == product) {
+            let at = u.placement.placing().then(&at);
+            if a.products[u.child].solid.is_some() { want.push((u.name.as_str(), u.child, at)) } else { down.push((u.child, at)) }
+        }
+    }
+    let mut held = 0;
+    for &(name, product, at) in &want {
+        let part = &a.products[product];
+        let b = part.solid.as_ref().unwrap();
+        let size = 1. + (0..3).map(|k| b.bounds().0[k].abs().max(b.bounds().1[k].abs())).fold(0., f64::max);
+        let near = |m: &gcs_core::brep::geom::Rigid| (0..3).all(|i| (m.t[i] - at.t[i]).abs() <= 1e-9 * (1. + at.t[i].abs())
+            && (0..3).all(|j| (m.r[i][j] - at.r[i][j]).abs() <= 1e-9 / size));
+        // a part of several lumps is as many solids of one product, standing together: a magnet ring
+        let there: Vec<usize> = read.components.iter().filter(|c| c.name == name && near(&c.motion)).map(|c| c.part).collect();
+        held += there.len();
+        if there.is_empty() { return Err(format!("no component `{name}` where one was written")) }
+        if there.iter().any(|&k| read.parts[k].name != part.name || there.iter().filter(|&&l| l == k).count() != 1) {
+            return Err(format!("`{name}` is not the part `{}` once", part.name))
+        }
+        let given: f64 = there.iter().map(|&k| props::volume(&read.parts[k].brep)).sum();
+        let built = props::volume(b);
+        if (given - built).abs() > bar * built { return Err(format!("`{name}`: volume {given}, written {built}")) }
+    }
+    if held != read.components.len() { return Err(format!("{} components, {held} of them written", read.components.len())) }
+    if read.parts.len() < parts.len() { return Err(format!("{} parts, {} written", read.parts.len(), parts.len())) }
+    Ok([parts.len(), want.len()])
+}
+
+/// **An assembly written reads back whole** (#1610): its every part once, and every use of each
+/// where it stands, a mirrored part and a ring's copies and a motion's among them.
+#[test]
+fn an_assembly_written_reads_back_whole() {
+    for (what, text, parts) in [("drawing", DRAWING, 4), ("carried", CARRIED, 2)] {
+        let (_, sk) = solved(text);
+        let (a, objects) = built(&sk, &|_| None);
+        let file = export::assembly_step(&a, what, None, &quiet()).unwrap();
+        assert_eq!(reads_back(&a, &file, 1e-9), Ok([parts, objects.len()]), "{what}");
+        // a reading of another assembly is not this one's
+        let moved = file.replacen("CARTESIAN_POINT('',(0.,0.,-50.))", "CARTESIAN_POINT('',(0.,0.,-51.))", 1);
+        if moved != file { assert!(reads_back(&a, &moved, 1e-9).is_err(), "{what}") }
+    }
+}
+
+/// **Every drawing of the library that makes more than one solid, written as an assembly and read
+/// back** (a tool, minutes; `STEP_ASSEMBLY_ONLY` narrows it to the examples whose name holds it): a
+/// line each, and none may read back other than it was written.
+#[test]
+#[ignore = "a tool, minutes: every example of several solids written as an assembly and read back"]
+fn census() {
+    let only = std::env::var("STEP_ASSEMBLY_ONLY").ok();
+    let (mut wrong, mut n) = (Vec::new(), [0; 3]);
+    for name in fixtures::example_names() {
+        if only.as_ref().is_some_and(|o| !name.contains(o.as_str())) { continue }
+        let Some(e) = fixtures::example(&name).filter(|e| e.ok()) else { continue };
+        let mut sk = e.sketch.clone();
+        gcs_core::solve::solve(&mut sk, gcs_core::solve::SolveOpts::default());
+        let objects = gcs_core::overview::objects(&sk);
+        if objects.len() < 2 { continue }
+        let t = std::time::Instant::now();
+        let written = export::assembly(&sk, &objects, &name, None, &|_| None, &quiet(), &mut |_, _| {})
+            .map_err(|(i, e)| format!("{}: {e}", sk.solid_name(i)))
+            .and_then(|a| export::assembly_step(&a, &name, None, &quiet()).map(|t| (a, t)).map_err(|e| format!("{e}")));
+        let (a, text) = match written { Ok(w) => w, Err(e) => { eprintln!("{name}: not written: {e}"); continue } };
+        let (built, t) = (t.elapsed(), std::time::Instant::now());
+        match reads_back(&a, &text, 1e-6) {
+            Ok([parts, components]) => {
+                eprintln!("{name}: {parts} parts, {components} uses, written in {built:.1?}, read in {:.1?}", t.elapsed());
+                n = [n[0] + 1, n[1] + parts, n[2] + components];
+            }
+            Err(e) => { eprintln!("{name}: WRONG: {e}"); wrong.push(name) }
+        }
+    }
+    eprintln!("{} assemblies, {} parts, {} uses read back as written", n[0], n[1], n[2]);
+    assert!(wrong.is_empty(), "read back otherwise: {wrong:?}");
+}

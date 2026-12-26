@@ -1553,6 +1553,155 @@ fn a_round_on_a_side_in_pieces_of_one_surface_is_the_round_on_it_whole() {
     }
 }
 
+/// **An edge whose ball's contact passes the end of the seam its crease crosses** (#948,
+/// CADGenBench 238 cut flat): a block of rounded uprights and a rounded rim, cut square half a
+/// millimetre short of where the rim's round begins, its lower edge rounded by a ball of 1. The ball
+/// touches the rim's round, past the end of the seam between the wall and the corner: refused, "larger
+/// than the wall can hold". What it takes off is the section between the outline and the ball, along
+/// the walls and about each corner's axis (Pappus).
+#[test]
+fn a_round_whose_ball_touches_past_the_end_of_a_seam_is_built() {
+    let (rim, corner, r, up) = (10.0f64, 18.0, 1.0f64, 0.5f64);
+    let doc = |round: &str| format!("unit mm\nuse std\nuse std.solids (cut)\nuse std.rounds (round)\nin std.top {{\n\
+        a := point\n  b := point\n  c := point\n  d := point\n\
+        fix((-80, -60)) a\n  fix((80, -60)) b\n  fix((80, 60)) c\n  fix((-80, 60)) d\n\
+        (south := line(a, b)) -> (se := round(r: 18mm)) (east := line(b, c)) -> (ne := round(r: 18mm)) \
+        (north := line(c, d)) -> (nw := round(r: 18mm)) (west := line(d, a)) -> (sw := round(r: 18mm)) close\n\
+        plan := face(south, se, east, ne, north, nw, west, sw)\n\
+        o := point\n  fix((0, 0)) o\n  k := circle(center: o)\n  radius(200) k\n}}\n\
+        block := solid(std.solids.Prism(plan, from: 0mm, to: 30mm))\n\
+        block.near round(r: 10mm) block\n\
+        below := solid(std.solids.Prism(face(k), from: -1mm, to: 19.5mm))\n\
+        part := solid(block)\nbelow cut part\n{round}\n");
+    // by heights `1 − cos θ` up from the cut: the outline out to the ball, and that times how far out
+    let c = ((rim - r).powi(2) - (r - up).powi(2)).sqrt() - rim;
+    let outer = |z: f64| if z <= up { 0.0 } else { (rim * rim - (z - up).powi(2)).sqrt() - rim };
+    let theta = |z: f64| ((r - z) / r).acos();
+    let (mut area, mut moment) = (0.0, 0.0);
+    for [from, to] in [[0.0, theta(up)], [theta(up), theta(up + rim * (r - up) / (rim - r))]] {
+        let n = 20000;
+        let h = (to - from) / n as f64;
+        for i in 0..n {
+            let t = from + h * (i as f64 + 0.5);
+            let (x1, x0) = (outer(r * (1.0 - t.cos())), c + r * t.sin());
+            area += h * r * t.sin() * (x1 - x0);
+            moment += h * r * t.sin() * 0.5 * (x1 * x1 - x0 * x0);
+        }
+    }
+    let want = 2.0 * (160.0 + 120.0 - 4.0 * corner) * area + 2.0 * PI * (corner * area + moment);
+    let e = solved(&doc("part.below.near round(r: 1mm) part"));
+    let took = props::volume(&exported(&solved(&doc("")), "part")) - props::volume(&exported(&e, "part"));
+    assert!((took - want).abs() < 1e-5 * want, "the round takes {took}, the ball's sections {want}");
+    agrees_with_field(&e, "part", 0.01);
+}
+
+/// **A roof's lower rim, the round under its eaves reaching nearer it than its ball** (#948): a flat
+/// roof standing out 1 over upright walls, the round between them of 0.75, and the rim's of 0.4: the
+/// ball touches the eaves' round, past the end of every seam its crease crosses. Each side and corner
+/// a stretch of the one roll round the roof, so the rim is one face, where some rolled so and some
+/// along themselves left forty more. Held to the drawing's own field.
+#[test]
+fn a_roofs_rim_beside_its_eaves_is_one_roll_round_it() {
+    let plan = |n: &str, [x, y]: [f64; 2], r: f64| {
+        let points: String = [[-x, -y], [x, -y], [x, y], [-x, y]].iter().enumerate()
+            .map(|(i, [a, b])| format!("  {n}{i} := point\n  fix(({a}, {b})) {n}{i}\n")).collect();
+        let sides: String = (0..4).map(|i| format!("({n}s{i} := line({n}{i}, {n}{})) -> ({n}r{i} := round(r: {r}mm)) ", (i + 1) % 4)).collect();
+        let names: Vec<String> = (0..4).flat_map(|i| [format!("{n}s{i}"), format!("{n}r{i}")]).collect();
+        format!("{points}  {sides}close\n  {n}plan := face({})\n", names.join(", "))
+    };
+    let doc = |rim: &str| format!("unit mm\nuse std\nuse std.solids (union)\nuse std.rounds (round)\nin std.top {{\n{}{}}}\n\
+        house := solid(std.solids.Prism(hplan, from: -10mm, to: 1mm))\n\
+        slab := solid(std.solids.Prism(kplan, from: 0mm, to: 3mm))\n\
+        covered := solid(house)\nslab union covered\n\
+        covered.house round(r: 0.75mm) covered.slab.far\n\
+        roofed := solid(covered)\n{rim}\n", plan("h", [10.0, 7.0], 0.5), plan("k", [11.0, 8.0], 1.4));
+    let bare = exported(&solved(&doc("")), "roofed");
+    let e = solved(&doc("roofed.covered.slab.far round(r: 0.4mm) roofed.covered.slab"));
+    let rounded = exported(&e, "roofed");
+    assert_eq!(rounded.faces().len(), bare.faces().len(), "the rim is one face, the underside it takes gone");
+    agrees_with_field(&e, "roofed", 0.01);
+    let took = props::volume(&bare) - props::volume(&rounded);
+    // along the straight sides (73.6 less the corners' arcs) the section between the edge, the ball
+    // and the eaves' round, its centre `√(1.15² − 0.15²) − 0.75` over the underside; as much again
+    // of the corners' at most
+    let (r, flat, eaves) = (0.4f64, 0.25f64, 0.75f64);
+    let up = ((eaves + r).powi(2) - (r - flat).powi(2)).sqrt() - eaves;
+    let to = flat + (r - flat) * eaves / (eaves + r);
+    let n = 20000;
+    let section: f64 = (0..n).map(|i| {
+        let x = to * (i as f64 + 0.5) / n as f64;
+        let under = if x < flat { 0.0 } else { (eaves * eaves - (x - flat).powi(2)).sqrt() - eaves };
+        (up - (r * r - (x - r).powi(2)).sqrt() - under) * to / n as f64
+    }).sum();
+    let (sides, round) = (64.8, 2.0 * PI * 1.4);
+    assert!(took > section * sides && took < section * (sides + round), "the rim takes {took}, a section {section}");
+}
+
+/// **A round or a chamfer on a curved side in pieces is the one on the side whole** (#948): a post out
+/// of a drum of one length or of two flush, the line between them through the post's middle and off it,
+/// its foot and its hole's mouth; and a leaning post on a plate of two flush blocks, its foot no circle.
+/// Each piece's run was built as the whole of the foot and refused, "its exact construction disagrees
+/// with the field". Held to the side of one piece.
+#[test]
+fn a_round_on_a_curved_side_in_pieces_is_the_round_on_it_whole() {
+    let circle = |n: &str, r: f64| format!("  {n}c := point\n  fix((0, 0)) {n}c\n  {n}k := circle(center: {n}c) hint(r: {r})\n  \
+        radius({r}mm) {n}k\n  {n}f := face({n}k)\n");
+    let head = "unit mm\nuse std\nuse std.solids (cut, union)\nuse std.rounds (round, chamfer)\n";
+    // the post square out of the drum's side, 20 up it
+    let drum = |part: Option<f64>, word: &str, rest: &str| {
+        let lengths = match part {
+            None => "a := solid(std.solids.Prism(df, from: 0mm, to: 40mm))\ndrum := solid(a)\n".to_string(),
+            Some(z) => format!("a := solid(std.solids.Prism(df, from: 0mm, to: {z}mm))\nb := solid(std.solids.Prism(df, from: {z}mm, to: 40mm))\n\
+                drum := solid(a)\nb union drum\n"),
+        };
+        format!("{head}in std.top {{\n{}}}\nout := plane\nfix(origin == (0mm, 0mm, 20mm)) out\nfix(dir == (0, 1, 0)) out.u\n\
+            fix(dir == (0, 0, 1)) out.v\nin out {{\n{}}}\n{lengths}post := solid(std.solids.Prism(pf, from: 5mm, to: 35mm))\n\
+            part := solid(drum)\npost {word} part\n{rest}", circle("d", 20.0), circle("p", 5.0))
+    };
+    // the post leaning 30° over a plate, the line between its blocks at `x = part`
+    let leaning = |part: Option<f64>, word: &str, from: f64, rest: &str| {
+        let block = |n: &str, x0: f64, x1: f64| {
+            let c = [(x0, -30.0), (x1, -30.0), (x1, 30.0), (x0, 30.0)];
+            let points: String = (0..4).map(|i| format!("  {n}{i} := point\n  fix(({}, {})) {n}{i}\n", c[i].0, c[i].1)).collect();
+            let sides: String = (0..4).map(|i| format!("  {n}s{i} := line({n}{i}, {n}{})\n", (i + 1) % 4)).collect();
+            format!("in std.top {{\n{points}{sides}  {n}f := face({n}s0, {n}s1, {n}s2, {n}s3)\n}}\n\
+                {n} := solid(std.solids.Prism({n}f, from: -10mm, to: 0mm))\n")
+        };
+        let blocks = match part {
+            None => block("a", -30.0, 30.0) + "drum := solid(a)\n",
+            Some(x) => block("a", -30.0, x) + &block("b", x, 30.0) + "drum := solid(a)\nb union drum\n",
+        };
+        let (s, c) = (0.5, 0.75f64.sqrt());
+        format!("{head}{blocks}out := plane\nfix(origin == (0mm, 0mm, 0mm)) out\nfix(dir == ({c}, 0, {})) out.u\n\
+            fix(dir == (0, 1, 0)) out.v\nin out {{\n{}}}\npost := solid(std.solids.Prism(pf, from: {}mm, to: 25mm))\n\
+            part := solid(drum)\npost {word} part\n{rest}", -s, circle("p", 5.0), from)
+    };
+    let plate = |part: Option<f64>, word: &str, rest: &str| leaning(part, word, if word == "cut" { -20.0 } else { -5.0 }, rest);
+    let took = |doc: &dyn Fn(&str) -> String, rest: &str| {
+        let v = |rest: &str| props::volume(&exported(&solved(&doc(rest)), "part"));
+        (v(rest) - v("")).abs()
+    };
+    for word in ["union", "cut"] {
+        for said in ["part.post round(r: 2mm) part.drum\n", "part.post chamfer(d: 1.5mm) part.drum\n"] {
+            let want = took(&|rest| drum(None, word, rest), said);
+            for part in [20.0, 22.0] {
+                let got = took(&|rest| drum(Some(part), word, rest), said);
+                assert!(want > 1.0 && (got - want).abs() < 1e-5 * want, "{word}, the drum parted at {part}, {said}: {got}, the whole's {want}");
+            }
+            let want = took(&|rest| plate(None, word, rest), said);
+            for part in [0.0, 2.0] {
+                let got = took(&|rest| plate(Some(part), word, rest), said);
+                assert!(want > 1.0 && (got - want).abs() < 1e-5 * want, "{word}, the plate parted at {part}, {said}: {got}, the whole's {want}");
+            }
+        }
+    }
+    agrees_with_field(&solved(&drum(Some(22.0), "union", "part.post round(r: 2mm) part.drum\n")), "part", 0.02);
+    agrees_with_field(&solved(&plate(Some(2.0), "union", "part.post round(r: 2mm) part.drum\n")), "part", 0.02);
+    // a hole shallower on one side than the ball is refused, at its mouth's place in the drawing
+    let why = refused(&solved(&leaning(Some(2.0), "cut", -5.0, "part.post round(r: 2mm) part.drum\n")), "part");
+    assert!(why.contains("larger than the wall at [-5.77"), "{why}");
+}
+
 /// A mixed vertex the stratum leaves to the kernel: `runout.sv`'s lug rounded all over. The boss's
 /// root, rolled along its traced run, touches the boss's own wall along a curve, and the convex
 /// rounds read after it meet that fitted canal there tangent. The meeting, once too ill-conditioned
@@ -1642,6 +1791,50 @@ fn two_rounds_meeting_beside_a_touch_are_searched_for_once() {
     assert!(sought > 0 && sought < 500, "{asked} asked, {sought} sought");
 }
 
+/// **A round is built whatever is written after it** (#948): the corners of a plan of two arcs and two
+/// flats rounded by a `repeat` over its sides, its top rim rounded, and a post on it with a round of
+/// its own. The later round has the document read once more, with the corners' faces in the rim's set,
+/// and each region of the rim was held to the field of the one that had stood at its place: a rim the
+/// drawing alone builds was refused, "its exact construction disagrees with the field".
+#[test]
+fn a_rim_is_rounded_whatever_round_is_written_after_it() {
+    let doc = |corners: &str, after: &str| format!("unit mm\nuse std\nuse std.solids (union)\nuse std.rounds (round)\n\
+        in std.top {{\n  o := point\n  fix((0, 0)) o\n  p1 := point\n  p2 := point\n  p3 := point\n  p4 := point\n  \
+        fix((80, -60)) p1\n  fix((80, 60)) p2\n  fix((-80, 60)) p3\n  fix((-80, -60)) p4\n  \
+        re := arc(center: o, start: p1, end: p2) hint(r: 100)\n  tl := line(p2, p3)\n  \
+        le := arc(center: o, start: p3, end: p4) hint(r: 100)\n  bl := line(p4, p1)\n  \
+        plan := face(re, tl, le, bl)\n  rim := circle(center: o) hint(r: 20)\n  radius(20mm) rim\n}}\n\
+        stock := solid(std.solids.Prism(plan, from: 0mm, to: 30mm))\n{corners}\nouter := solid(stock)\n\
+        outer.stock.near round(r: 10mm) outer.stock\npart := solid(outer)\n\
+        post := solid(std.solids.Prism(face(rim), from: 20mm, to: 45mm))\npost union part\n{after}\n");
+    let each = "up := { f | f in stock.faces; f parallel std.z }\nrepeat f in up {\n  \
+        others := { g | g in stock.faces; g parallel std.z; g != f }\n  repeat g in others { f round(r: 18mm) g }\n}";
+    let named = "stock.re round(r: 18mm) stock.tl\nstock.tl round(r: 18mm) stock.le\n\
+        stock.le round(r: 18mm) stock.bl\nstock.bl round(r: 18mm) stock.re";
+    let volume = |corners: &str, after: &str, solid: &str| props::volume(&exported(&solved(&doc(corners, after)), solid));
+    for after in ["", "part.post round(r: 3mm) part.outer.stock.near", "part.post.near round(r: 2mm) part.post.rim"] {
+        let (got, want) = (volume(each, after, "part"), volume(named, after, "part"));
+        assert!((got - want).abs() < 1e-9 * want, "{after}: {got}, the corners named {want}");
+        let e = solved(&doc(each, after));
+        agrees_with_field(&e, "part", 0.02);
+        // and each region of a round, of 18, of 10 or of the later one, is read as the round it is:
+        // its field as the drawing remembers it the field of a drawing that remembers nothing
+        let fresh = e.sketch.clone();
+        fresh.caches.clear();
+        let mut read = 0;
+        for i in (0..e.sketch.solids.len()).filter(|&i| matches!(e.sketch.solids[i].def, gcs_core::model::SolidDef::Region { .. })) {
+            let [was, is] = [&e.sketch, &fresh].map(|sk| MaterialField::read(sk, i, 1e-10));
+            let (Ok(was), Ok(is)) = (was, is) else { panic!("{}", e.sketch.solids[i].name) };
+            for k in 0..7 * 7 * 5 {
+                let p = [-96.0 + 32.0 * (k % 7) as f64, -58.0 + 19.5 * (k / 7 % 7) as f64, [1.0, 21.0, 27.0, 29.5, 44.5][k / 49]];
+                assert_eq!(was.side(p), is.side(p), "{after}: {} at {p:?}", e.sketch.solids[i].name);
+            }
+            read += 1;
+        }
+        assert!(read >= 18, "{read} regions");
+    }
+}
+
 /// **A round wider than the wall it stands in is refused by the wall** (#948): a hole's mouth 2 from the
 /// plate's rounded edge, asked for a ball 4 across. The place is the drawing's own, off to one side of
 /// the origin a round is built about, and the wall's thickness is said: "rolls off its offsets' meeting"
@@ -1680,7 +1873,9 @@ fn a_round_wider_than_its_wall_is_refused_by_the_wall() {
         part := solid(p0)\n\
         bo cut part\n\
         part.bo round(r: 2mm) part.p0\n");
-    let why = e.sketch.field_meshed_ahead(ent(&e, "part").i()).expect("no ball of 2 stands in a wall of 2").why;
+    let why = e.sketch.field_meshed_ahead(ent(&e, "part").i()).expect("no ball of 2 stands in a wall of 2");
+    assert!(why.impossible, "{why}");
+    let why = why.why;
     assert!(why.contains("it is 2 thick at the most, and the ball is 4 across"), "{why}");
     let at = why.split("larger than the wall at [").nth(1).and_then(|x| x.split(']').next()).unwrap_or_else(|| panic!("{why}"));
     let p: Vec<f64> = at.split(", ").map(|x| x.parse().unwrap()).collect();

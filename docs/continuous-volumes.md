@@ -505,9 +505,9 @@ the separate neighboring-side audit passes all 435 attained witnesses.
 
 `solid::MaterialField` composes static `SpatialField` leaves, completed `SweptField` leaves,
 fixed rigid poses, union, intersection and difference. The immutable graph keeps the
-mathematical material definition separate from numerical query state. Each sweep still
-requires a static spatial source; this API does not discretize an inner continuous sweep
-to enable a nested sweep. Graph depth is capped at 64, separately from static leaf depth.
+mathematical material definition separate from numerical query state. A sweep's source may
+hold sweeps itself, three deep at most (#1548): the inner one is a leaf of it, enclosed over
+its whole roll at every query and never discretized. Graph depth is capped at 64, separately from static leaf depth.
 
 `MaterialEvaluator::bounds(box, options)` now owns the complete member expression, including
 the blank and every indexed cut. Its result contains the final field interval and every

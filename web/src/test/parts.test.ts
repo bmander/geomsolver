@@ -10,6 +10,7 @@ import test from 'node:test';
 import { objects } from '../core/mesh.js';
 import { Document } from '../core/program.js';
 import { initCore } from '../core/wasm.js';
+import { STEPS } from '../app/box3d.js';
 import { SketchView } from '../app/view.js';
 import { fakeCanvas } from './canvas.js';
 
@@ -112,4 +113,47 @@ test('a face selected is tinted over its part\'s colour, not painted in place of
   view.pickSolid({ name: 'one.body', index: one, face: '' });
   box.sync(view);
   assert.ok(box.tints().get(one)?.every((x) => x), 'the body whole, every face');
+});
+
+test('the silhouette pass inks a step in depth, and no facet of a round bending near its outline', () => {
+  const steps = new Function('near', 'before', 'far', 'beyond', 'turn', 'jump', 'max', 'abs',
+    `return ${STEPS};`) as (...a: unknown[]) => boolean;
+  type Px = { w: number; n: [number, number] } | null;   // depth and normal in the scan's plane
+  const JUMP = 2;
+  /** The pixels of one scan line the pass inks away from the ground, as its shader reads them. */
+  const inked = (row: Px[]): number[] => row.flatMap((c, i) => {
+    const [l, r] = [row[i - 1], row[i + 1]];
+    if (!c || !l || !r || l.w + r.w - 2 * c.w <= JUMP) return [];
+    const at = (b: NonNullable<Px>, o: NonNullable<Px>, past: Px | undefined) => steps(c.w, o.w, b.w,
+      past ? past.w : 1e30, c.n[0] * b.n[0] + c.n[1] * b.n[1], JUMP, Math.max, Math.abs);
+    return at(r, l, row[i + 2]) || at(l, r, row[i - 2]) ? [i] : [];
+  });
+  /** A cylinder of `n` flat facets seen square on, `R` pixels its radius, its normals smooth. */
+  const round = (R: number, n: number, turn: number) => (x: number): Px => {
+    for (let k = 0; k < n; k++) {
+      const [a, b] = [k, k + 1].map((j) => turn + (2 * Math.PI * j) / n);
+      const [xa, xb] = [R * Math.sin(a), R * Math.sin(b)];
+      if (Math.cos((a + b) / 2) <= 0 || x < xa || x >= xb) continue;
+      const t = (x - xa) / (xb - xa), at = a + t * (b - a);
+      return { w: -R * (Math.cos(a) * (1 - t) + Math.cos(b) * t), n: [Math.sin(at), Math.cos(at)] };
+    }
+    return null;
+  };
+  let bent = 0;
+  for (const n of [12, 24, 36, 60]) for (const turn of [0, 0.03, 0.07, 0.11]) {
+    const row = Array.from({ length: 200 }, (_, i) => round(90, n, turn)(i - 99.5));
+    assert.deepEqual(inked(row), [], `${n} facets turned ${turn}`);
+    bent += row.filter((c, i) => c && row[i - 1] && row[i + 1]
+      && row[i - 1]!.w + row[i + 1]!.w - 2 * c.w > JUMP).length;
+    // the same round in front of a wall: its two outlines, and nothing between
+    for (const gap of [30, 90]) {
+      const before = row.map((c) => c ?? { w: gap, n: [0, 1] as [number, number] });
+      const ends = [row.findIndex(Boolean), row.length - 1 - [...row].reverse().findIndex(Boolean)];
+      assert.deepEqual(inked(before), ends, `${n} facets turned ${turn}, a wall ${gap} behind`);
+    }
+  }
+  assert.ok(bent > 0, 'some facets do bend as far as a step');
+  // two plates, one a little behind the other
+  const plates = Array.from({ length: 20 }, (_, i): Px => ({ w: i < 10 ? 0 : 5, n: [0, 1] }));
+  assert.deepEqual(inked(plates), [9]);
 });

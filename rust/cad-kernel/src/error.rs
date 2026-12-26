@@ -10,8 +10,10 @@
 //! kind, the witness, what it is about and the phase are for a caller to act on, never part of the
 //! words, and a caller never matches the words.
 
-/// What a kernel error is, where a caller acts on it rather than only saying it.
+/// What a kernel error is, where a caller acts on it rather than only saying it. More kinds may
+/// come, so a match on it outside the crate has an arm for the rest.
 #[derive(Clone,Copy,Debug,PartialEq,Eq)]
+#[non_exhaustive]
 pub enum Kind {
     /// A boundary that is no manifold: an edge used as often along as against, more than once
     /// (`topo::Brep::check`), as where two pieces of material touch along it.
@@ -31,6 +33,10 @@ pub enum Kind {
     /// A build that went past its budget (`util::meter`): counted in steps, so the same build is
     /// stopped the same way every time, and nothing more is read of it.
     Stopped,
+    /// **No such shape exists**: what was asked for is shown not to be there at all, as a round whose
+    /// ball is wider than the wall it would stand in. Only where that is shown: a shape this kernel
+    /// has not learnt to build, or could not finish, is `Failed`.
+    Impossible,
     /// Anything else this kernel could not do.
     Failed,
 }
@@ -56,8 +62,9 @@ pub enum About { Face(usize),Edge(usize),Vertex(usize),Entity(u32),Node(i64) }
 
 /// **An error of this kernel**: what kind it is, what it says, where it is witnessed, what it is
 /// about and the phase it stopped in. Said, it is its message alone, and a caller wanting a
-/// `String` takes that (`From`).
+/// `String` takes that (`From`). Made by `new`, `failed` or `refused`, so it may come to say more.
 #[derive(Clone,PartialEq)]
+#[non_exhaustive]
 pub struct KernelError {
     pub kind: Kind,
     pub msg: String,
@@ -78,6 +85,8 @@ impl KernelError {
     pub fn failed(msg: impl Into<String>) -> KernelError { KernelError::new(Kind::Failed,msg) }
     /// Of another kind than the route asked builds (`Kind::Refused`), saying `msg`.
     pub fn refused(msg: impl Into<String>) -> KernelError { KernelError::new(Kind::Refused,msg) }
+    /// The same error of kind `kind`, everything else kept.
+    pub(crate) fn being(self,kind: Kind) -> KernelError { KernelError {kind,..self} }
     /// The same error saying `f` of what it said, everything else kept.
     pub fn saying(self,f: impl FnOnce(&str) -> String) -> KernelError { KernelError {msg:f(&self.msg),..self} }
     /// The same error witnessed at `w`, unless an inner refusal named a witness already.

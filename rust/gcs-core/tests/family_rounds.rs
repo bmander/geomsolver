@@ -200,7 +200,8 @@ in spare {{
     // the station drawn a hair and more off where it solves, as it is before the drawing is solved:
     // it stands, solved at home, where this one does
     let mut seeds = sk.clone();
-    for e in seeds.stations() {
+    let gcs_core::model::SolidDef::Family { station, .. } = seeds.solids[hull].def.clone() else { panic!("a family") };
+    for e in station {
         for p in seeds.own_params(e) {
             if !seeds.params[p as usize].fixed {
                 seeds.params[p as usize].value += 0.01;

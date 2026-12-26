@@ -49,6 +49,7 @@ pub mod shelled;
 pub mod canal;
 pub mod distributed;
 pub mod paced;
+pub mod without;
 
 /// **`sk` as the body `body` is built from** (#684 C, L): a copy of the drawing that writes each
 /// sweep it reaches under a driven joint as its joint's over the law's reach (`paced`), then each
@@ -562,6 +563,17 @@ fn shells_among(sk: &Sketch, operands: &std::collections::BTreeSet<usize>)
     (shells, under)
 }
 
+/// The first sweep in solid `i`, from it down through what it is made of, whose search of its roll is
+/// not proven to meet every pass of its tool (`SweptField::proven`): what is read of `i`'s field then
+/// rests on that search. None where every one is, or where the field is none it reads.
+pub fn unproven_sweep(sk: &Sketch, i: usize) -> Option<usize> {
+    if matches!(sk.solids[i].def, SolidDef::Swept { .. }) && !canal::is_canal(sk, i)
+        && MaterialField::read(sk, i, cad::AXIS_TOLERANCE).is_ok_and(|f| f.sweep().is_some_and(|s| !s.proven())) {
+        return Some(i);
+    }
+    sk.solids[i].operands().into_iter().find_map(|o| unproven_sweep(sk, o as usize))
+}
+
 /// **Why a solid whose boundary is the field's has no exact construction** (#762): `sweeps_among`'s
 /// test read for its reasons — each of `operands` it finds the field's, in its own words, in
 /// their order: a region's refusal by the entry that recognised it (a round's gate, #194), or that
@@ -569,29 +581,38 @@ fn shells_among(sk: &Sketch, operands: &std::collections::BTreeSet<usize>)
 /// refusal is (`cad::said`): a round or a chamfer, whose pieces no document names, by the faces it
 /// is where they meet (#387).  Nothing is built here
 /// that the test did not build.
-pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTreeSet<usize>) -> Vec<String> {
-    let why = |i: usize| -> Option<String> {
+pub(crate) fn field_only_reasons(sk: &Sketch, operands: &std::collections::BTreeSet<usize>)
+    -> Vec<lowering::Refusal> {
+    let why = |i: usize| -> Option<lowering::Refusal> {
         match &sk.solids[i].def {
+            SolidDef::Swept { .. } if cad::swept_twice(sk, i).is_some() => cad::swept_twice(sk, i).map(Into::into),
             // read by its field where no exact build of it was made (`--png` makes one where the
             // kernel builds it, `brep::export::supply_exact_where`)
             SolidDef::Swept { .. } if !canal::is_canal(sk, i) => Some(format!(
                 "`{}` is a continuous motion sweep, read by its field: no exact build of it was made",
-                sk.solid_name(i))),
-            SolidDef::Region { .. } => region::route(sk, i).ok()?.refusal().map(|e| cad::said(sk, i, e)),
+                sk.solid_name(i)).into()),
+            SolidDef::Region { .. } => {
+                let route = region::route(sk, i).ok()?;
+                let why = cad::said(sk, i, route.refusal()?);
+                Some(lowering::Refusal { why, impossible: route.impossible() })
+            }
             _ => None,
         }
     };
     let (shells, under) = shells_among(sk, operands);
-    let mut out: Vec<String> = operands.iter().filter(|i| !under.contains(i)).filter_map(|&i| why(i)).collect();
+    // a sweep of a sweep before the sweep it is of, which is the lesser half of why
+    let (twice, once): (Vec<usize>, Vec<usize>) = operands.iter().filter(|i| !under.contains(i))
+        .partition(|&&i| matches!(sk.solids[i].def, SolidDef::Swept { .. }) && cad::swept_twice(sk, i).is_some());
+    let mut out: Vec<lowering::Refusal> = twice.into_iter().chain(once).filter_map(why).collect();
     for (i, u) in &shells {
         let built = shelled::built(sk, *i);
         if matches!(built, Some(Ok(_))) { continue }
-        let parts: Vec<String> = u.iter().filter_map(|&x| why(x as usize)).collect();
+        let parts: Vec<lowering::Refusal> = u.iter().filter_map(|&x| why(x as usize)).collect();
         let own = why(*i);
         if own.is_none() && parts.is_empty() { continue }
         // the cavity's own refusal, where its construction refused, says more than its route's
         match built {
-            Some(Err(e)) => out.push(cad::said(sk, *i, e)),
+            Some(Err(e)) => out.push(cad::said(sk, *i, e).into()),
             _ => out.extend(own),
         }
         out.extend(parts);

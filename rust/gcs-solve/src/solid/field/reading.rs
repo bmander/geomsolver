@@ -23,21 +23,31 @@ pub struct OperandId {
     leaf: usize,
     /// The piece of that leaf's boundary (`PlanarField::piece_count`), or none for the leaf whole.
     piece: Option<usize>,
-    /// The roll time a sweep decides the value at.
+    /// The roll time a sweep decides the value at: the outermost, where a sweep's tool is itself
+    /// a sweep (#1548).
     time: Option<f64>,
+    /// The roll times of the sweeps within that one, outermost first.
+    inner: [Option<f64>;SWEEPS-1],
     /// The other piece, by leaf and piece, of a tool's edge that generates a sweep's surface.
     and: Option<(usize,usize)>,
+    /// How many sweeps within the outermost the edge is swept by: 0, the outermost's own.
+    deep: u8,
 }
+
+/// How many sweeps deep a field may be, one the tool of the next: every reading of one is a search
+/// over its roll of readings of the one within, so each multiplies the last's cost. Three clear a
+/// pocket along its three axes.
+pub const SWEEPS: usize = 3;
 
 impl OperandId {
     /// Piece `piece` of leaf `leaf`, at no roll time: for a source of readings other than a
     /// material field (`crease::CreaseSource`), which numbers its own.
-    pub fn new(leaf: usize,piece: usize) -> Self { Self {leaf,piece:Some(piece),time:None,and:None} }
+    pub fn new(leaf: usize,piece: usize) -> Self { Self {leaf,piece:Some(piece),time:None,inner:[None;SWEEPS-1],and:None,deep:0} }
     /// The edge this piece and `other` meet in, sweeping: the same operand whichever is named first.
     pub(super) fn edge(self,other: (usize,usize)) -> Self {
         let own = (self.leaf,self.piece.unwrap_or(usize::MAX));
         let (first,second) = (own.min(other),own.max(other));
-        Self {leaf:first.0,piece:Some(first.1),and:Some(second),..self}
+        Self {leaf:first.0,piece:Some(first.1),and:Some(second),deep:0,..self}
     }
     /// The other piece, by leaf and piece, where this is an edge of a tool, sweeping.
     pub fn and(&self) -> Option<(usize,usize)> { self.and }
@@ -49,8 +59,28 @@ impl OperandId {
     pub fn time(&self) -> Option<f64> { self.time }
     /// The leaf this operand is a piece of, whole: what the field reads of it, trimmed.
     pub fn whole(self) -> Self { Self {piece:None,and:None,..self} }
-    /// The same operand at another contact time (a sweep's contact followed to a new point).
-    pub fn at_time(self,time: Option<f64>) -> Self { Self {time,..self} }
+    /// The same operand at the contact times `r` was read at (a sweep's contact followed to a new
+    /// point), or at none where `r` names no operand.
+    pub fn at_contact(self,r: &Reading) -> Self {
+        let (time,inner) = r.operand.map_or((None,[None;SWEEPS-1]),|o| (o.time,o.inner));
+        Self {time,inner,..self}
+    }
+    /// An operand of a sweep's tool, as the sweep reads it at its own roll time `time`.
+    pub(super) fn swept(self,time: f64) -> Self {
+        let mut inner = [self.time;SWEEPS-1];
+        inner[1..].copy_from_slice(&self.inner[..SWEEPS-2]);
+        Self {time:Some(time),inner,deep:self.deep+self.and.is_some() as u8,..self}
+    }
+    /// An operand of a sweep as one of its tool: at the contact times of the sweeps within it.
+    pub(super) fn within(self) -> Self {
+        let mut inner = [None;SWEEPS-1];
+        inner[..SWEEPS-2].copy_from_slice(&self.inner[1..]);
+        Self {time:self.inner[0],inner,deep:self.deep.saturating_sub(1),..self}
+    }
+    /// The other piece of the edge, where it is the outermost sweep that sweeps it.
+    pub(super) fn own_edge(&self) -> Option<(usize,usize)> { self.and.filter(|_| self.deep == 0) }
+    /// One piece alone at this operand's contact times.
+    pub(super) fn only(self,(leaf,piece): (usize,usize)) -> Self { Self {leaf,piece:Some(piece),and:None,deep:0,..self} }
     /// Both are of one leaf, either of an edge's two counting as its own.
     pub fn same_leaf(&self,other: &Self) -> bool {
         let leaves = |o: &Self| [o.leaf,o.and.map_or(o.leaf,|a| a.0)];
@@ -58,10 +88,11 @@ impl OperandId {
     }
     /// Two operands are different: other pieces, or one sweep's contacts `gap` apart.
     pub fn differs(self,other: Self,gap: f64) -> bool {
-        self.leaf != other.leaf || self.piece != other.piece || self.and != other.and || match (self.time,other.time) {
-            (Some(s),Some(t)) => (s-t).abs() > gap,
-            _ => false,
-        }
+        self.leaf != other.leaf || self.piece != other.piece || self.and != other.and || self.deep != other.deep
+            || std::iter::once((self.time,other.time)).chain(self.inner.into_iter().zip(other.inner)).any(|pair| match pair {
+                (Some(s),Some(t)) => (s-t).abs() > gap,
+                _ => false,
+            })
     }
 }
 

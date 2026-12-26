@@ -73,6 +73,13 @@ Part of the [contract](../../CLAUDE.md) the code is held to. Read it when you to
   value's, and a power after feet and inches, two units, is refused.
   `tests/expr.rs`'s `a_power_after_a_unit_is_the_units` and `tests/measured.rs`'s
   `a_volume_is_written_as_the_report_reads_it` are the gate.  `Aff` carries the dimension beside the value.
+  **A number an entity owns is checked wherever it is given** ([0.377]): `program::member_type`
+  says what each member is (a coordinate, a radius and a joint's advance a length, its ratio a
+  plain number, a direction's components nothing), and a `fix` (`fixed_number`), a `hint`
+  settled in the flattener (`settle_seed`) and one read off geometry (`program::entities`'s
+  `seed_eval`, a place's `by:`, `turn:` and `bearing:` with it; along a path `by:` is of the
+  path's own run, and asked nothing) all ask it, as a slot does, by `Dim::require`.
+  `tests/units.rs`'s `a_coordinate_given_is_checked_against_what_it_is` is the gate.
   **A traced body's numbers are checked alike.**  They are tapes, which carry no dimension, and
   their names have no value yet, so each is asked what it is before it is compiled:
   `expr::dimension`, `eval`'s rules over dimensions alone, its names as the component declares

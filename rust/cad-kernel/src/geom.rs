@@ -2081,14 +2081,21 @@ impl Surface {
     }
     /// **Where parameter `k` crosses a line the surface's curvature may jump across**: a net's
     /// knots, or a swept curve's, of multiplicity its degree less one or more
-    /// (`nurbs::curvature_seams`). None read for any other surface.
+    /// (`nurbs::curvature_seams`). A sheet's offset, and the pipe about a curve, read the normal
+    /// they stand off along, one derivative less smooth than what it is of, so theirs jumps at a
+    /// knot of multiplicity one less: a cubic sheet's offset at every knot. An affine image's are
+    /// its preimage's. None read for any other surface.
     pub(crate) fn curvature_seams(&self,k: usize) -> Vec<f64> {
+        let of = |c: &Curve,order: usize| match c {
+            Curve::BSpline(s) if !s.periodic => super::nurbs::jumps(&s.knots,s.degree,order),
+            _ => Vec::new(),
+        };
         match (self,k) {
-            (Surface::Extrusion(_,c) | Surface::Tube(_,c,_),0) | (Surface::Revolution(_,c),1) => match &**c {
-                Curve::BSpline(s) if !s.periodic => super::nurbs::curvature_seams(&s.knots,s.degree),
-                _ => Vec::new(),
-            },
+            (Surface::Extrusion(_,c),0) | (Surface::Revolution(_,c),1) => of(c,2),
+            (Surface::Tube(_,c,_),0) => of(c,3),
             (Surface::BSpline(_,n),k) => n.curvature_seams(k),
+            (Surface::Offset(_,n,_),k) => n.jumps(k,3),
+            (Surface::Affine(m),k) => m.of.curvature_seams(k),
             _ => Vec::new(),
         }
     }

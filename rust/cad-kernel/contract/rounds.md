@@ -319,7 +319,8 @@ the deleted face had shortened runs on, and is no edge to round for that.
 
 ## Faces cut from one sheet are one side to the ball, which rolls on the offset of their nets joined
 
-**Gate:** `sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_round_it`.
+**Gate:** `sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_round_it`,
+`seams_apart::a_run_on_one_length_of_a_drum_goes_on_round_the_other`.
 
 **A side of faces cut from one sheet** (`fillet::ring`, brep-bench's fillet/nurbs-cylinder-rim): a
 face on a B-spline sheet, and every face across an edge from it whose net goes on where its own ends
@@ -336,6 +337,8 @@ rounded rim to 5e-11 (`sheet_rounds::a_rim_on_a_side_cut_from_one_sheet_rolls_ro
 A caller that names one of those faces alone asks whether the run goes on past it, and where it ends
 (`fillet::sheet_run`), since what is built is along all of them, and has its stretch cut from the whole
 (`recipe::Whole`, a flat's as a ball's: of the parts left in its box, the one its own edge runs along).
+So too of a side in pieces of one surface (`one_surface`: a drum of two flush lengths, a post's foot
+over the line between them), which is one side to the ball as well.
 
 ## A flat along a fitted sheet is fitted between the lines the sheet's curvature jumps along
 
@@ -522,7 +525,8 @@ said to be thinner.
 `seams_apart::a_notch_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
 `seams_apart::a_foot_whose_crease_runs_up_a_housings_seam_is_rounded`,
 `seams_apart::a_closed_foot_beside_a_housings_corner_is_rounded_on_the_faces_its_ball_touches`,
-`seams_apart::a_closed_foot_whose_ball_runs_off_the_body_is_refused`.
+`seams_apart::a_closed_foot_whose_ball_runs_off_the_body_is_refused`,
+`seams_apart::an_edge_whose_contact_passes_the_end_of_its_seam_is_rounded_on_the_faces_beyond`.
 
 **Where four faces of a side meet tangent at a point beside a crease, the crease may pass it on one
 side and the ball's contact on the other** (#948 item 4): a housing's wall, the round of its upright
@@ -542,6 +546,15 @@ stands on another face than the crease's own over an end — rolled on the creas
 ball ran on a surface past its face's edge, and what it added was 0.8% too much with nothing said —
 and otherwise where the crease's own construction refuses it.
 
+**A run is asked where its ball stands, not only whether its contact is in the seam's line**
+(`smooth::carried`, `apart::beyond`, #948): over a vertex where a side goes on tangent, the contact
+may stand in the line of the seam there and past the seam's end, on a face beyond both (a wall and
+its corner's round cut flat half a millimetre short of the rim's round, its edge rounded by a ball
+of 1). No section there joins two runs, so the smooth crease is rolled as one, its contact walked
+apart; asked of the seam's curve alone, run on without end, the round was refused as larger than
+the wall holds. A piece of a surface already there (a plate's top a union left in two) is no such
+face (`rim_rounds::a_rim_over_a_plate_of_pieces_is_the_rim_over_one_top`, the core's).
+
 **A crease that closes round a loop is walked from over the middle of its first edge back to there**
 (a pin square out of the wall, its foot's contact alone reaching round the corner): its canal is
 seamed where it starts, with no cap; a side of one face is a ring between the crease and the
@@ -551,8 +564,7 @@ one of its edges: rolled on the crease's own, the pin's foot was 1.7% too much w
 **Whatever built it is held to the body** (`smooth::on_body`): nothing is cut off a loop, so its
 contacts lie on the body's faces all the way round (or, a convex one's, over a hole in them, below),
 or the round is refused — a ball reaching below
-the wall's foot, or a crease that touches one seam and crosses another, whose contact went on over the
-wall's surface run on past the seam (a hole's rim there 3% too small).
+the wall's foot.
 
 **A smooth concave crease's round lies on faces that are there** (`smooth::over_no_edge`, #948): an edge of a
 side's faces, no tangent seam, that runs into the strip between the crease and a contact is a face
@@ -587,13 +599,20 @@ millionth to either side it differs by as little. Gate:
 `seams_apart::a_closed_crease_beside_a_seam_it_does_not_cross_is_rounded_on_the_faces_its_ball_touches`
 (feet and mouths beside an edge's round and a wall's foot, to 1e-5 of the ball's sections).
 
+**One that touches a seam and crosses another is walked so too** (#948): a pin's foot whose side
+touches a wall's seam with its corner's round and whose top crosses the wall's rim. The touch cuts the
+wall in two, the corner of it between the seams a face apart, so a side of a closed crease is walked over
+its faces as they are, each edge of the crease on its own piece of their surface. Gate:
+`seams_apart::a_closed_crease_touching_one_seam_and_crossing_another_is_rounded` (the foot and the
+mouth, at the touch and to either side of it).
+
 **Such a crease convex rolls over a hole in its face too**, held to the body as any that closes: a
 drum's rim over a bore through its top, a blind one, a slot. A boss under the ball, a lip rounded and
 a bore in the drum's side (its wall going round, `filled`'s loop no hole told of it) are refused as
 before. Gate: `rolled_on_seams::a_drums_rim_rolled_over_a_hole_in_its_top_is_the_rim_rounded_and_then_bored`.
 
-**Not built this way:** a crease that comes to nothing, one that touches one seam and crosses
-another, a side in pieces of one curved surface (of one plane, below), a contact crossing a seam past an end's
+**Not built this way:** a crease that comes to nothing, a side in pieces of one curved surface (of
+one plane, below) of a crease a face cuts off, a contact crossing a seam past an end's
 cut, and a sharp edge running into the strip; each is refused as before. A contact that only touches
 a seam is rolled, and the Boolean joining its piece refuses the tangency it leaves there.
 

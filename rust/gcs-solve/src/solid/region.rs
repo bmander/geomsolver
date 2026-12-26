@@ -117,7 +117,7 @@ pub enum Route {
     Meridian(Rc<Meridian>),
     /// Over a body's faces: the lowering table's pieces (none: it holds nowhere), or why the
     /// entry that recognised it refuses it.
-    Lowered(Result<Rc<Vec<super::lowering::Piece>>, String>),
+    Lowered(Result<Rc<Vec<super::lowering::Piece>>, super::lowering::Refusal>),
     /// In general position: the common of its terms' primitives, or why that construction
     /// refuses it.
     Bounded(Result<Rc<super::bounded::Bounded>, String>),
@@ -146,10 +146,16 @@ impl Route {
     /// entry that recognised it, or that none recognises it.
     pub fn refusal(&self) -> Option<&str> {
         match self {
-            Route::Field(why) | Route::Lowered(Err(why)) | Route::Bounded(Err(why)) | Route::Grown(Err(why))
+            Route::Lowered(Err(e)) => Some(&e.why),
+            Route::Field(why) | Route::Bounded(Err(why)) | Route::Grown(Err(why))
                 | Route::Carried(Err(why)) => Some(why),
             _ => None,
         }
+    }
+
+    /// Whether what refused it showed that no such shape exists (`lowering::Refusal`).
+    pub fn impossible(&self) -> bool {
+        matches!(self, Route::Lowered(Err(e)) if e.impossible)
     }
 
     /// The solid whose recipe node its own reads, where it reads one: a body grown's body.

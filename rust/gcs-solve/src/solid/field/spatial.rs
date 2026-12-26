@@ -1,8 +1,9 @@
 //! Immutable spatial composition of analytic material fields.
-use super::{min,max,union_support,intersection_support,Error,I,V,RevolvedField,ExtrudedField,RegionField,BuiltField};
+use super::{min,max,union_support,intersection_support,Error,I,V,RevolvedField,ExtrudedField,RegionField,BuiltField,SweptField,OperandId};
 use crate::motion::{Family,MotionBounds};
 use super::adf::{Adf,Resolution};
 use super::memo::Memo;
+use crate::interval::minimum::{self,Options};
 use std::{collections::HashMap,sync::Arc};
 
 type Cache = HashMap<(usize,[[u64;2];3]),I>;
@@ -13,6 +14,8 @@ pub(super) enum Node {
     Extruded(ExtrudedField),
     Region(RegionField),
     Built(BuiltField),
+    /// A sweep, as the tool of another (#1548).
+    Swept(SweptField),
     Transformed {source:SpatialField,pose:MotionBounds},
     Union(SpatialField,SpatialField),
     Intersection(SpatialField,SpatialField),
@@ -36,22 +39,32 @@ pub(super) enum Node {
 /// so the searches a surface costs follow the facets drawn rather than every value and gradient
 /// the refinement asks.  Kept with the field, so its clones share it.
 #[derive(Clone,Debug)]
-pub struct SpatialField {node:Arc<Node>,depth:u8,shares:bool,leaves:usize,searched:bool,adfs:Arc<Memo<[u64;3],Adf>>}
+pub struct SpatialField {node:Arc<Node>,depth:u8,shares:bool,leaves:usize,swept:usize,searched:bool,adfs:Arc<Memo<[u64;3],Adf>>}
 
 impl From<RevolvedField> for SpatialField {
-    fn from(source: RevolvedField) -> Self { Self {node:Arc::new(Node::Revolved(source)),depth:1,shares:false,leaves:1,searched:false,adfs:Default::default()} }
+    fn from(source: RevolvedField) -> Self { Self {node:Arc::new(Node::Revolved(source)),depth:1,shares:false,leaves:1,swept:0,searched:false,adfs:Default::default()} }
 }
 impl From<ExtrudedField> for SpatialField {
-    fn from(source: ExtrudedField) -> Self { Self {node:Arc::new(Node::Extruded(source)),depth:1,shares:false,leaves:1,searched:false,adfs:Default::default()} }
+    fn from(source: ExtrudedField) -> Self { Self {node:Arc::new(Node::Extruded(source)),depth:1,shares:false,leaves:1,swept:0,searched:false,adfs:Default::default()} }
 }
 impl From<RegionField> for SpatialField {
     fn from(source: RegionField) -> Self {
         let searched = source.searched();
-        Self {node:Arc::new(Node::Region(source)),depth:1,shares:false,leaves:1,searched,adfs:Default::default()}
+        Self {node:Arc::new(Node::Region(source)),depth:1,shares:false,leaves:1,swept:0,searched,adfs:Default::default()}
     }
 }
 impl From<BuiltField> for SpatialField {
-    fn from(source: BuiltField) -> Self { Self {node:Arc::new(Node::Built(source)),depth:1,shares:false,leaves:1,searched:false,adfs:Default::default()} }
+    fn from(source: BuiltField) -> Self { Self {node:Arc::new(Node::Built(source)),depth:1,shares:false,leaves:1,swept:0,searched:false,adfs:Default::default()} }
+}
+/// A sweep as a leaf, its own source's leaves numbered as its own: read by the search over its roll
+/// at every point asked, and over a box by the interval search over the whole of it, never by poses
+/// sampled of it. Made for a sweep's tool (`MaterialField::tool`) and nothing else: a body's swept
+/// material is a `MaterialField`.
+impl From<SweptField> for SpatialField {
+    fn from(source: SweptField) -> Self {
+        let (leaves,swept) = (source.source().leaf_count(),source.sweeps());
+        Self {node:Arc::new(Node::Swept(source)),depth:1,shares:false,leaves,swept,searched:false,adfs:Default::default()}
+    }
 }
 
 impl SpatialField {
@@ -68,6 +81,7 @@ impl SpatialField {
             Node::Extruded(source) => source.support_bounds()?,
             Node::Region(source) => source.support_bounds()?,
             Node::Built(source) => source.support_bounds()?,
+            Node::Swept(source) => source.support_bounds()?,
             Node::Transformed {source,pose} => source.support(cache)?.map(|b| pose.point(b)).transpose()?,
             Node::Union(a,b) => union_support(a.support(cache)?,b.support(cache)?),
             Node::Intersection(a,b) => intersection_support(a.support(cache)?,b.support(cache)?),
@@ -80,15 +94,22 @@ impl SpatialField {
         if depth > 64 { return Err(Error::OutsideDomain); }
         let leaves = match &node {
             Node::Revolved(_) | Node::Extruded(_) | Node::Region(_) | Node::Built(_) => 1,
+            Node::Swept(source) => source.source().leaf_count(),
             Node::Transformed {source,..} => source.leaves,
             Node::Union(a,b) | Node::Intersection(a,b) | Node::Difference(a,b) => a.leaves+b.leaves,
         };
         let searched = match &node {
-            Node::Revolved(_) | Node::Extruded(_) | Node::Region(_) | Node::Built(_) => false,
+            Node::Revolved(_) | Node::Extruded(_) | Node::Region(_) | Node::Built(_) | Node::Swept(_) => false,
             Node::Transformed {source,..} => source.searched,
             Node::Union(a,b) | Node::Intersection(a,b) | Node::Difference(a,b) => a.searched || b.searched,
         };
-        let mut field = Self {node:Arc::new(node),depth,shares:false,leaves,searched,adfs:Default::default()};
+        let swept = match &node {
+            Node::Revolved(_) | Node::Extruded(_) | Node::Region(_) | Node::Built(_) => 0,
+            Node::Swept(source) => source.sweeps(),
+            Node::Transformed {source,..} => source.swept,
+            Node::Union(a,b) | Node::Intersection(a,b) | Node::Difference(a,b) => a.swept.max(b.swept),
+        };
+        let mut field = Self {node:Arc::new(node),depth,shares:false,leaves,swept,searched,adfs:Default::default()};
         field.shares = field.shares_nodes();
         Ok(field)
     }
@@ -134,10 +155,25 @@ impl SpatialField {
             Node::Extruded(source) => source.value(p),
             Node::Region(source) => source.value(p),
             Node::Built(source) => source.value(p),
+            Node::Swept(source) => source.value(p,[0.;2]),
             Node::Transformed {source,pose} => source.value(pose.inverse_point_mid(p)),
             Node::Union(a,b) => a.value(p).min(b.value(p)),
             Node::Intersection(a,b) => a.value(p).max(b.value(p)),
             Node::Difference(a,b) => a.value(p).max(-b.value(p)),
+        }
+    }
+
+    /// `value(p)`, a sweep in it found to a length, or a share of its
+    /// own value where that is coarser.
+    pub(super) fn value_to(&self,p: [f64;3],accuracy: [f64;2]) -> f64 {
+        if self.swept == 0 { return self.value(p); }
+        match self.node.as_ref() {
+            Node::Swept(source) => source.value(p,accuracy),
+            Node::Transformed {source,pose} => source.value_to(pose.inverse_point_mid(p),accuracy),
+            Node::Union(a,b) => a.value_to(p,accuracy).min(b.value_to(p,accuracy)),
+            Node::Intersection(a,b) => a.value_to(p,accuracy).max(b.value_to(p,accuracy)),
+            Node::Difference(a,b) => a.value_to(p,accuracy).max(-b.value_to(p,accuracy)),
+            _ => self.value(p),
         }
     }
 
@@ -148,7 +184,7 @@ impl SpatialField {
     /// boundary.
     pub fn within(&self,p: [f64;3],lo: f64,hi: f64) -> f64 {
         match self.node.as_ref() {
-            Node::Revolved(_) | Node::Extruded(_) | Node::Built(_) => self.value(p),
+            Node::Revolved(_) | Node::Extruded(_) | Node::Built(_) | Node::Swept(_) => self.value(p),
             Node::Region(source) => source.value_under(p,hi),
             Node::Transformed {source,pose} => source.within(pose.inverse_point_mid(p),lo,hi),
             Node::Union(a,b) => {
@@ -169,7 +205,11 @@ impl SpatialField {
     /// A number with `value(p)`'s sign, a region's terms read no further than settles it
     /// (`RegionField::sign`).
     pub fn sign(&self,p: [f64;3]) -> f64 {
-        match self.node.as_ref() { Node::Region(source) => source.sign(p),_ => self.value(p) }
+        match self.node.as_ref() {
+            Node::Region(source) => source.sign(p),
+            Node::Swept(source) => source.query(p,&super::Query::sign(),f64::INFINITY,&mut None,0).value,
+            _ => self.value(p),
+        }
     }
 
     /// The field at a point enclosed as far as its sign asks (`RegionField::side_bounds`), where it
@@ -187,7 +227,7 @@ impl SpatialField {
         match self.node.as_ref() {
             Node::Extruded(source) => source.side_of(p,t),
             Node::Revolved(source) => source.side(p,t),
-            Node::Region(_) | Node::Built(_) => Side::of(self.value(p),t),
+            Node::Region(_) | Node::Built(_) | Node::Swept(_) => Side::of(self.value(p),t),
             Node::Transformed {source,pose} => source.side(pose.inverse_point_mid(p),t),
             Node::Union(a,b) => a.side(p,t).min(|| b.side(p,t)),
             Node::Intersection(a,b) => a.side(p,t).max(|| b.side(p,t)),
@@ -204,6 +244,7 @@ impl SpatialField {
                 let l = self.leaf().unwrap();
                 leaf(|x| l.value(x),p,q.step,first,l.value_piece(p).1)
             }
+            Node::Swept(source) => source.query(p,q,f64::INFINITY,&mut None,first),
             Node::Transformed {source,pose} => {
                 let r = source.reading(pose.inverse_point_mid(p),q,first);
                 super::Reading {gradient:pose.gradient_mid(r.gradient),..r}
@@ -241,6 +282,18 @@ impl SpatialField {
 
     pub(super) fn node(&self) -> &Node { &self.node }
 
+    /// How many sweeps deep the field is: none for static material.
+    pub(super) fn sweeps(&self) -> usize { self.swept }
+
+    /// The edge that generates the surface `op` names, where its leaf is of a sweep
+    /// (`SweptField::generator`).
+    pub(super) fn generator(&self,p: [f64;3],op: OperandId,accuracy: f64,first: usize) -> Option<OperandId> {
+        match self.find_leaf(p,op.leaf(),first)? {
+            (Leaf::Swept(source,first),x,..) => source.generator(x,op,accuracy,first),
+            _ => None,
+        }
+    }
+
     /// How many leaves the field has, as `reading` numbers them.
     pub fn leaf_count(&self) -> usize { self.leaves }
 
@@ -262,6 +315,7 @@ impl SpatialField {
         if target < first || target >= first+self.leaves { return None; }
         match self.node.as_ref() {
             Node::Revolved(_) | Node::Extruded(_) | Node::Region(_) | Node::Built(_) => Some((self.leaf().unwrap(),p,Vec::new(),false)),
+            Node::Swept(source) => Some((Leaf::Swept(source,first),p,Vec::new(),false)),
             Node::Transformed {source,pose} => source.find_leaf(pose.inverse_point_mid(p),target,first)
                 .map(|(l,x,mut poses,negated)| { poses.push(pose); (l,x,poses,negated) }),
             Node::Union(a,b) | Node::Intersection(a,b) => if target < first+a.leaves { a.find_leaf(p,target,first) }
@@ -273,16 +327,20 @@ impl SpatialField {
 
     /// How many pieces leaf `target` has, leaves numbered from `first`; none for no such leaf.
     pub(crate) fn leaf_pieces(&self,target: usize,first: usize) -> usize {
-        self.find_leaf([0.;3],target,first).map_or(0,|(l,..)| l.piece_count())
+        self.find_leaf([0.;3],target,first).map_or(0,|(l,..)| match l {
+            Leaf::Swept(source,first) => source.source().leaf_pieces(target,first),
+            _ => l.piece_count(),
+        })
     }
 
     /// `leaf_reading`'s value alone, without the gradient's three further evaluations.
-    pub(crate) fn leaf_value(&self,p: [f64;3],op: super::OperandId,first: usize) -> Option<f64> {
+    pub(crate) fn leaf_value(&self,p: [f64;3],op: OperandId,first: usize) -> Option<f64> {
         let (l,x,_,negated) = self.find_leaf(p,op.leaf(),first)?;
-        let v = match op.piece() {
-            None => l.value(x),
-            Some(piece) if piece >= l.piece_count() => return None,
-            Some(piece) => l.carrier(x,piece).unwrap_or(f64::NAN),
+        let v = match (l,op.piece()) {
+            (Leaf::Swept(source,first),_) => source.operand_value(x,op,first),
+            (_,None) => l.value(x),
+            (_,Some(piece)) if piece >= l.piece_count() => return None,
+            (_,Some(piece)) => l.carrier(x,piece).unwrap_or(f64::NAN),
         };
         Some(if negated { -v } else { v })
     }
@@ -292,15 +350,16 @@ impl SpatialField {
     /// it and the sign it enters the field with (turned where it is subtracted), leaves numbered
     /// from `first` as `reading` numbers them; `None` when its leaf is not among this field's or
     /// has no such piece.
-    pub(crate) fn leaf_reading(&self,p: [f64;3],q: &super::Query,op: super::OperandId,first: usize)
+    pub(crate) fn leaf_reading(&self,p: [f64;3],q: &super::Query,op: OperandId,first: usize)
         -> Option<super::Reading> {
         use super::reading::leaf;
         let target = op.leaf();
         let (l,x,poses,negated) = self.find_leaf(p,target,first)?;
-        let r = match op.piece() {
-            None => leaf(|y| l.value(y),x,q.step,target,l.value_piece(x).1),
-            Some(piece) if piece >= l.piece_count() => return None,
-            Some(piece) => leaf(|y| l.carrier(y,piece).unwrap_or(f64::NAN),x,q.step,target,piece),
+        let r = match (l,op.piece()) {
+            (Leaf::Swept(source,first),_) => source.operand(x,op,q,first)?,
+            (_,None) => leaf(|y| l.value(y),x,q.step,target,l.value_piece(x).1),
+            (_,Some(piece)) if piece >= l.piece_count() => return None,
+            (_,Some(piece)) => leaf(|y| l.carrier(y,piece).unwrap_or(f64::NAN),x,q.step,target,piece),
         };
         // the gradient turned back out through each transform, innermost first
         let r = poses.iter().fold(r,|r,pose| super::Reading {gradient:pose.gradient_mid(r.gradient),..r});
@@ -311,10 +370,16 @@ impl SpatialField {
     /// nodes query their source through the inverse pose, including interval
     /// axis normalization, trigonometry and all coordinate arithmetic.
     pub fn bounds(&self,p: V) -> Result<I,Error> {
+        self.bounds_within(p,Options {value_tolerance:1e-6,max_evaluations:1<<14})
+    }
+
+    /// `bounds`, a sweep in it (`Node::Swept`) enclosed to what `options` allow the search over its
+    /// roll: one that ends early has a wider enclosure, and an enclosure still.
+    pub(super) fn bounds_within(&self,p: V,options: Options) -> Result<I,Error> {
         // A tree that shares no node needs no memo: the memo is a hash of the
         // whole box per node, which costs about what a leaf does, and most
         // tools are a handful of leaves under a Boolean or two.
-        if self.shares { self.evaluate(p,&mut Some(Cache::new())) } else { self.evaluate(p,&mut None) }
+        if self.shares { self.evaluate(p,options,&mut Some(Cache::new())) } else { self.evaluate(p,options,&mut None) }
     }
 
     /// Whether any node is reached by more than one path.
@@ -324,7 +389,7 @@ impl SpatialField {
             if seen.contains(&key) { return true; }
             seen.push(key);
             match f.node.as_ref() {
-                Node::Revolved(_) | Node::Extruded(_) | Node::Region(_) | Node::Built(_) => false,
+                Node::Revolved(_) | Node::Extruded(_) | Node::Region(_) | Node::Built(_) | Node::Swept(_) => false,
                 Node::Transformed {source,..} => walk(source,seen),
                 Node::Union(a,b) | Node::Intersection(a,b) | Node::Difference(a,b) => walk(a,seen) || walk(b,seen),
             }
@@ -332,7 +397,7 @@ impl SpatialField {
         walk(self,&mut Vec::new())
     }
 
-    fn evaluate(&self,p: V,cache: &mut Option<Cache>) -> Result<I,Error> {
+    fn evaluate(&self,p: V,options: Options,cache: &mut Option<Cache>) -> Result<I,Error> {
         // Shared Boolean subexpressions must not expand exponentially. Identity
         // is valid for this one query, whose immutable root owns all nodes.
         // The box is part of the key: transforms can query the same source at
@@ -344,10 +409,18 @@ impl SpatialField {
             Node::Extruded(source) => source.bounds(p),
             Node::Region(source) => source.bounds(p),
             Node::Built(source) => source.bounds(p),
-            Node::Transformed {source,pose} => source.evaluate(pose.inverse_point(p)?,cache),
-            Node::Union(a,b) => Ok(min(a.evaluate(p,cache)?,b.evaluate(p,cache)?)),
-            Node::Intersection(a,b) => Ok(max(a.evaluate(p,cache)?,b.evaluate(p,cache)?)),
-            Node::Difference(a,b) => Ok(max(a.evaluate(p,cache)?,b.evaluate(p,cache)?.neg())),
+            // no closer than the box is wide, which no search of the roll can narrow, and else past
+            // what the sweep it is the tool of is asked to
+            Node::Swept(source) => source.evaluator(0).bounds(p,Options {value_tolerance:(0.25*options.value_tolerance)
+                .max(p.iter().map(|x| x.bounds()[1]-x.bounds()[0]).fold(0.,f64::max)),..options}).map(|m| m.value).map_err(|e| match e {
+                minimum::Error::Oracle(e) => e,
+                minimum::Error::InvalidOptions => Error::OutsideDomain,
+                minimum::Error::InconsistentBounds => Error::InvalidBounds,
+            }),
+            Node::Transformed {source,pose} => source.evaluate(pose.inverse_point(p)?,options,cache),
+            Node::Union(a,b) => Ok(min(a.evaluate(p,options,cache)?,b.evaluate(p,options,cache)?)),
+            Node::Intersection(a,b) => Ok(max(a.evaluate(p,options,cache)?,b.evaluate(p,options,cache)?)),
+            Node::Difference(a,b) => Ok(max(a.evaluate(p,options,cache)?,b.evaluate(p,options,cache)?.neg())),
         }?;
         if let Some(cache) = cache { cache.insert(key,value); }
         Ok(value)
@@ -356,19 +429,21 @@ impl SpatialField {
 
 /// A leaf of any kind, read alike.
 #[derive(Clone,Copy)]
-enum Leaf<'a> { Revolved(&'a RevolvedField),Extruded(&'a ExtrudedField),Region(&'a RegionField),Built(&'a BuiltField) }
+enum Leaf<'a> { Revolved(&'a RevolvedField),Extruded(&'a ExtrudedField),Region(&'a RegionField),Built(&'a BuiltField),
+    /// A sweep, and the number its first source leaf takes.
+    Swept(&'a SweptField,usize) }
 
 impl Leaf<'_> {
     fn value(self,p: [f64;3]) -> f64 {
-        match self { Leaf::Revolved(l) => l.value(p),Leaf::Extruded(l) => l.value(p),Leaf::Region(l) => l.value(p),Leaf::Built(l) => l.value(p) }
+        match self { Leaf::Revolved(l) => l.value(p),Leaf::Extruded(l) => l.value(p),Leaf::Region(l) => l.value(p),Leaf::Built(l) => l.value(p),Leaf::Swept(l,_) => l.value(p,[0.;2]) }
     }
     fn value_piece(self,p: [f64;3]) -> (f64,usize) {
-        match self { Leaf::Revolved(l) => l.value_piece(p),Leaf::Extruded(l) => l.value_piece(p),Leaf::Region(l) => l.value_piece(p),Leaf::Built(l) => l.value_piece(p) }
+        match self { Leaf::Revolved(l) => l.value_piece(p),Leaf::Extruded(l) => l.value_piece(p),Leaf::Region(l) => l.value_piece(p),Leaf::Built(l) => l.value_piece(p),Leaf::Swept(l,_) => (l.value(p,[0.;2]),0) }
     }
     fn piece_count(self) -> usize {
-        match self { Leaf::Revolved(l) => l.piece_count(),Leaf::Extruded(l) => l.piece_count(),Leaf::Region(l) => l.piece_count(),Leaf::Built(l) => l.piece_count() }
+        match self { Leaf::Revolved(l) => l.piece_count(),Leaf::Extruded(l) => l.piece_count(),Leaf::Region(l) => l.piece_count(),Leaf::Built(l) => l.piece_count(),Leaf::Swept(..) => 0 }
     }
     fn carrier(self,p: [f64;3],piece: usize) -> Option<f64> {
-        match self { Leaf::Revolved(l) => l.carrier(p,piece),Leaf::Extruded(l) => l.carrier(p,piece),Leaf::Region(l) => l.carrier(p,piece),Leaf::Built(l) => l.carrier(p,piece) }
+        match self { Leaf::Revolved(l) => l.carrier(p,piece),Leaf::Extruded(l) => l.carrier(p,piece),Leaf::Region(l) => l.carrier(p,piece),Leaf::Built(l) => l.carrier(p,piece),Leaf::Swept(..) => None }
     }
 }

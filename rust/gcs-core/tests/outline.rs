@@ -363,3 +363,68 @@ fn a_seated_parts_own_frame_is_the_parts() {
     assert_eq!(json.matches("\"places\":").count(), places.len(), "{json}");
     assert_eq!(json.matches("\"stands\":").count(), 1, "{json}");
 }
+
+/// **A face family's station is out of the way as a part's insides are** (#243): every word of
+/// `std.stations` written in place for a loft is a part of its own, named by its component, and what
+/// it makes — rails, points, the section's plane — is not drawn, where what it is made of is; a
+/// front end that opens it draws it.
+#[test]
+fn a_lofts_station_is_a_part_not_drawn_till_opened() {
+    let square = |n: &str, side: i32| format!("  {n}0 := point\n  {n}1 := point\n  {n}2 := point\n  \
+        {n}3 := point\n  fix((-{side}, -{side})) {n}0\n  fix(({side}, -{side})) {n}1\n  \
+        fix(({side}, {side})) {n}2\n  fix((-{side}, {side})) {n}3\n");
+    let faces = format!("unit mm\nuse std\nuse std.stations\nfar := plane\n\
+        fix(origin == (0mm, 40mm, 0mm)) far\nfix(dir == (1, 0, 0)) far.u\n\
+        fix(dir == (0, 0, 1)) far.v\nin std.front {{\n{}}}\nin far {{\n{}}}\n\
+        inlet := face(a0, a1, a2, a3, -> close)\noutlet := face(b0, b1, b2, b3, -> close)\n\
+        tip := point\nfix((0mm, 60mm, 0mm)) tip\nfoot := point\n\
+        fix((0mm, 0mm, 0mm)) foot\nspine := line(foot, tip)\n\
+        param s: Scalar over (0, 1)\n", square("a", 10), square("b", 6));
+    for (word, body) in [
+        ("Ruled", "some s: p in std.stations.Ruled(inlet, outlet).f at s"),
+        ("Apex", "some s: p in std.stations.Apex(inlet, tip).f at s"),
+    ] {
+        let mut e = build(&format!("{faces}body := solid({{ p | {body} }})\n"));
+        let rows = outline(&e);
+        let label = format!("std.stations.{word}");
+        let row = rows.iter().find(|r| r.station).unwrap_or_else(|| panic!("{word}: no station"));
+        assert!(row.part && row.component.as_deref().is_some_and(|c| label.ends_with(c)),
+                "{word}: {row:?}");
+        let (mut made, mut solids) = (Vec::new(), Vec::new());
+        row.subtree(&mut made, &mut solids);
+        // its face is evaluated and not drawn, and the edges of the faces it joins are theirs
+        let ours = e.sketch.families_own();
+        made.retain(|m| ours.contains(m));
+        assert!(made.iter().any(|m| m.kind == EntKind::Line), "{word}: its rails");
+        let unseen = e.sketch.unseen();
+        assert!(made.iter().all(|m| unseen.contains(m)), "{word}: {made:?} but {unseen:?}");
+        // what the station is made of is the drawing's
+        for n in ["a0", "tip", "spine"] {
+            let r = e.map.entity_path(&e.sketch, n).unwrap_or_else(|| panic!("{n}"));
+            assert!(!unseen.contains(&r) && e.sketch.drawn().contains(&r), "{word}: {n}");
+        }
+        let strokes = |sk: &gcs_core::model::Sketch| scene3d_of(sk, 0.0, Layer::All).into_iter()
+            .filter(|i| i.of.is_some_and(|o| made.contains(&o))).count();
+        assert_eq!(strokes(&e.sketch), 0, "{word}");
+        // opened, it is drawn
+        e.sketch.open_stations(made.iter().copied());
+        assert!(strokes(&e.sketch) > 0 && e.sketch.unseen().iter().all(|u| !made.contains(u)), "{word}");
+    }
+}
+
+/// **A library's frame along a path is a part of the solid it carries** (#243): the points and the
+/// line `std.stations.Along` draws to say how its frame stands are closed with it, and the path and
+/// the section are the drawing's.
+#[test]
+fn a_frame_along_a_path_is_a_part_of_what_it_carries() {
+    let e = build("unit mm\nuse std\nuse std.stations\nin std.front {\n  a := point\n  b := point\n\
+        fix((0, 0)) a\n  fix((30, 0)) b\n  way := line(a, b)\n}\nin std.side {\n  c := point\n  \
+        fix((0, 0)) c\n  rim := circle(center: c) hint(r: 3)\n  radius(3) rim\n}\nsec := face(rim)\n\
+        along := std.stations.Along(way, up: std.z)\nspare := std.stations.Along(way, up: std.z, home: 1)\n\
+        param s: Scalar over (0, 1)\nrod := solid({ p | some s: p in sec at(under: along.f) s })\n");
+    let rows = outline(&e);
+    let row = |n: &str| rows.iter().find(|r| r.path == n).unwrap_or_else(|| panic!("{n}"));
+    assert!(row("along").part && row("along").station);
+    assert!(!row("spare").part, "one that carries nothing is the drawing's");
+    assert!(e.sketch.stations().is_empty(), "the section is the drawing's own");
+}

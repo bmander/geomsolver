@@ -1082,14 +1082,32 @@ impl BodyFaces {
         // (the chain goes on round it only where it bounds it nearer the point than any face not of
         // the chain does: a block's side bowed in under an eye bounds the eye at its far end, its
         // own end and top nearer, and past its foot the floor's own plane is read, #994)
-        let off_chain = |c: usize| self.edges[c].iter().copied()
-            .filter(|&x| self.faces_of(x).iter().any(|&h| h != c && !fs.contains(&h)))
+        // (each such face with the pieces of its surface it goes on into, across the edges between
+        // them: a rounded rim's end stands in the plane of the side beside it, a face of its own)
+        let whole = |c: usize| {
+            let mut on = vec![c];
+            let mut k = 0;
+            while k < on.len() {
+                for &x in &self.edges[on[k]] {
+                    for &h in self.faces_of(x) {
+                        if !on.contains(&h) && !fs.contains(&h) && self.same_surface(h, c) { on.push(h); }
+                    }
+                }
+                k += 1;
+            }
+            on
+        };
+        let off_chain = |on: &[usize]| on.iter().flat_map(|&c| self.edges[c].iter().copied())
+            .filter(|&x| self.faces_of(x).iter().any(|h| !on.contains(h) && !fs.contains(h)))
             .filter_map(|x| self.nearest_edge(&[x], p)).map(|(_, _, d)| d)
             .fold(f64::INFINITY, f64::min);
-        let reach: Vec<(usize, f64)> = between.iter().map(|&c| (c, off_chain(c))).collect();
+        let reach: Vec<(Vec<usize>, f64)> = between.iter().map(|&c| whole(c)).map(|on| {
+            let d = off_chain(&on);
+            (on, d)
+        }).collect();
         let near = |x: u32, d: f64| self.nearest_edge(&[x], p).is_some_and(|(_, _, e)| e <= d);
         let stepped = |g: usize| self.edges[g].iter().any(|&x| self.faces_of(x).iter()
-            .any(|c| reach.iter().any(|&(b, d)| b == *c && near(x, d))));
+            .any(|c| reach.iter().any(|(on, d)| on.contains(c) && near(x, *d))));
         Some(fs.iter().copied().filter(|&g| g != fi && (at_end(g) || stepped(g)) && self.off_face(g, p).is_none())
             .map(|g| (self.side(g, p).abs(), g)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(fi, |(_, g)| g))
     }

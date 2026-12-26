@@ -1294,6 +1294,71 @@ fn a_trace_across_a_curvature_jump_is_fitted_in_pieces() {
     assert!(join <= 1e-10,"no knot stands on the join: {join:e}");
 }
 
+/// **An offset sheet's curvature jumps at a simple knot of its cubic sheet** (`Surface::curvature_seams`,
+/// #880): the offset reads the sheet's normal, one derivative less smooth than the sheet, so a sheet
+/// of two continuous derivatives has an offset whose curvature jumps wherever its third does. A sheet
+/// `z = 4 (x − 2)³` past `x = 2` and flat before it, moved 1 down and cut by a plane leaning across
+/// the knot: the trace is fitted either side of the crossing, and stands on both surfaces between its
+/// points. Fitted as one smooth cubic it was left 1.1e-5 off beside the knot at a tolerance of 1e-8,
+/// as the Benchy's well was ten tolerances off at such a knot, and its edge said nothing of it.
+#[test]
+fn an_offset_sheets_trace_is_fitted_either_side_of_a_simple_knot() {
+    use cad_kernel::geom::{Curve,Surface};
+    use cad_kernel::util::space::distance;
+    use std::sync::Arc;
+    // z = 0 up to x = 2, then 4 (x − 2)³, its knot at 2 simple; straight along y
+    let profile = [[0.,0.],[2./3.,0.],[7./3.,0.],[4.,0.],[5.,108.]];
+    let poles = profile.iter().map(|&[x,z]| vec![[x,0.,z],[x,8.,z]]).collect();
+    let net = cad_kernel::nurbs::Net::of(3,1,vec![0.,0.,0.,0.,2.,5.,5.,5.,5.],vec![0.,0.,1.,1.],poles,None);
+    net.check().unwrap();
+    for x in [0.5,2.,3.,4.5] {
+        let z = if x > 2. { 4.*(x-2.0f64).powi(3) } else { 0. };
+        assert!(distance(net.point(x,0.5),[x,4.,z]) < 1e-11,"the sheet is the one said at {x}");
+    }
+    let moved = Surface::Offset(Frame::WORLD,Arc::new(net),-1.);
+    let plane = Surface::Plane(Frame::about([2.,4.,-1.],[0.6,-0.8,0.3]));
+    let tol = 1e-8;
+    let curves = cad_kernel::ssi::trace(&moved,&plane,&[[0.3,2.725,-1.]],[-1.,-1.,-2.],[6.,9.,9.],tol).unwrap();
+    assert_eq!(curves.len(),1);
+    let Curve::BSpline(b) = &curves[0] else { panic!("a fit, not a {}",curves[0].kind()) };
+    let mut worst = 0f64;
+    for w in b.knots.windows(2).filter(|w| w[1] > w[0]) { for k in 0..=16 {
+        let p = b.point(w[0]+(w[1]-w[0])*k as f64/16.);
+        worst = worst.max(moved.implicit(p).abs()).max(plane.implicit(p).abs());
+    } }
+    let join = b.knots.iter().map(|&t| (b.point(t)[0]-2.).abs()).fold(f64::INFINITY,f64::min);
+    assert!(worst <= 4.*tol,"the fit is {worst:e} off a surface");
+    // (the crossing halved to `PARAM_SLACK` of a step of the trace, not to its last bits)
+    assert!(join <= 1e-9,"no knot stands on the crossing: {join:e}");
+}
+
+/// **A trace no cubic follows is given as itself, not as its nearest miss** (`ssi::fitted`, #880):
+/// the offset 1 above a sheet `z = 4 (x − 2)³`, cut by a plane, runs into its fold a twentieth past
+/// the knot at `x = 2`, where its curvature is without bound. At a tolerance of 1e-9 the fit there was
+/// left 1.4e-7 off, and given with nothing said. What is given stands on both at every
+/// place read.
+#[test]
+fn a_trace_no_cubic_follows_is_given_as_itself() {
+    use cad_kernel::geom::{curve_domain,Surface};
+    use std::sync::Arc;
+    let profile = [[0.,0.],[2./3.,0.],[7./3.,0.],[4.,0.],[5.,108.]];
+    let poles = profile.iter().map(|&[x,z]| vec![[x,0.,z],[x,8.,z]]).collect();
+    let net = cad_kernel::nurbs::Net::of(3,1,vec![0.,0.,0.,0.,2.,5.,5.,5.,5.],vec![0.,0.,1.,1.],poles,None);
+    let moved = Surface::Offset(Frame::WORLD,Arc::new(net),1.);
+    let plane = Surface::Plane(Frame::about([2.,4.,1.],[0.6,-0.8,0.3]));
+    let tol = 1e-9;
+    let curves = cad_kernel::ssi::trace(&moved,&plane,&[[1.1,3.325,1.]],[-1.,-1.,-2.],[6.,9.,9.],tol).unwrap();
+    assert!(!curves.is_empty());
+    for c in &curves {
+        let [a,b] = curve_domain(c).unwrap();
+        let worst = (0..=4096).map(|k| {
+            let p = c.point(a+(b-a)*k as f64/4096.);
+            moved.implicit(p).abs().max(plane.implicit(p).abs())
+        }).fold(0.,f64::max);
+        assert!(worst <= 4.*tol,"a {} given {worst:e} off a surface",c.kind());
+    }
+}
+
 /// **A trace keeps a sharp turn at its end** (#684 E): a sheet whose ridge turns at a radius of
 /// 0.009 mm, cut by a plane in a V 3 mm long whose apex (of radius 0.003 mm, turning 143°) stands
 /// 0.03 mm from where it leaves the sheet's edge, while the march's step `h0`, read off the sheet's

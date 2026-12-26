@@ -89,10 +89,10 @@ layer refuses by); geometry (`geom`, `nurbs`,
 turned, slid, traced and parallel curves, a face family's sheets, the motions of `trajectory`);
 topology (`topo` — a face's name in two halves, the meetings a B-rep is given, its image under an
 affine map — and what is read of a B-rep alone, `props` and `mesh`); operations (`ssi`, `query`,
-`meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, and `fit`, a face's surface
-as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
+`meeting`, `tolerant`, `boolean`, `complex`, `sew`, `flush`, `sliver`, `sound`, whether a boundary
+is a solid's, and `fit`, a face's surface as a net); features (`build` — with a profile as written, `build::written`, and the solid a face
 family bounds, `build::family` — `canal`, `fillet`, `rounds`, `spill`, `corners`, `offset`,
-`draft`, `defeature`, `pattern`, and `section`, a solid of revolutions read from its B-rep and cut
+`draft`, `defeature`, `taken_out`, `pattern`, and `section`, a solid of revolutions read from its B-rep and cut
 by a half-plane); exchange (`step`, `step_read`, `step_file`, `step_check`, `json`); sweeps
 (`swept`, `contact`, `zero_set`); the graph (`recipe` and `graph`, over the sweeps: the front doors
 that write or plan a node are the graph's, `graph::sweep` and `graph::cut_from`, and what reads a
@@ -219,8 +219,15 @@ own failure, which the stratum never reads as rounds meeting;
 `brep::an_edge_used_twice_each_way_touches_and_one_used_once_is_open`), a recipe of another kind
 than a route builds (`Recipe::meridian`, `Sectioned`) or a sweep refused by its road is `Refused`
 (its caller builds it another way), a search that proved nothing `Unproved`, a build past its budget
-`Stopped`; its message is all it says, and it becomes a `String` where a caller outside `brep` wants
-one. Never match an error's text.
+`Stopped`, and a shape shown not to exist at all `Impossible`; its message is all it says, and it
+becomes a `String` where a caller outside `brep` wants one. Never match an error's text.
+
+**`Impossible` is said only where it is shown** (#961): that no ball of a round's radius stands in
+the wall behind its edge (`fillet::smooth::thin`;
+`seams_apart::a_mouth_whose_wall_is_thinner_than_the_ball_is_refused_by_the_wall`). A shape this
+kernel has not learnt to build, or gave up on, is `Failed`, however unlikely it looks: a caller
+tells its reader the one cannot be had, and the other not yet. `Kind` and `KernelError` are
+`#[non_exhaustive]`, so a kind or a field more breaks no caller.
 
 ## The kernel has one error, from the innermost refusal to the door
 

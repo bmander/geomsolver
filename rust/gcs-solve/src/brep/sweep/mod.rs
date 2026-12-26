@@ -317,6 +317,7 @@ pub enum Plan { Sector(sector::Premises),Whole(String) }
 /// Whether the body's sweeps are turns of one placement about one axis with a side through their
 /// gaps (`sector::premises`), or it is built whole.
 pub fn plan(sk: &Sketch,body: usize,recipe: &StaticRecipe,prepared: &Prepared,sheets: &[sheet::Fitted],say: &Say) -> Plan {
+    if sheets.iter().any(|s| !s.parted.is_empty() || !s.patches.is_empty()) { return Plan::Whole("a sweep of several sheets is arranged with the blank whole".into()) }
     match sector::premises(sk,body,recipe,&prepared.blank,&prepared.field,&prepared.distinct,sheets,say) {
         Ok(premises) => Plan::Sector(premises),
         Err(why) => { (say.stage)(&format!("built whole, not as one sector: {why}")); Plan::Whole(why) }
@@ -356,10 +357,10 @@ pub fn finish(cut: Cut,say: &Say) -> Result<Built,ExportRefusal> {
 /// `admission::admit_body` makes) built as its graph by its plan (`planned`): as one sector
 /// patterned where the sheets took every sweep, or — where a sector's premises do not hold, which
 /// is said — whole, or refused with the stage that refused it: the stages above in turn, each
-/// sweep's sheet side by side where the target has threads.
+/// sweep's sheet side by side where the target has threads. With it the blank it was cut from (mm).
 pub fn build(sk: &Sketch,body: usize,recipe: &StaticRecipe,admission: &Admission,tolerance: Option<Tolerance>,say: &Say)
-    -> Result<Built,ExportRefusal> {
+    -> Result<(Built,crate::brep::topo::Brep),ExportRefusal> {
     let prepared = prepare(sk,body,recipe,admission,say)?;
-    planned(sk,body,recipe,&prepared,tolerance,say)
+    Ok((planned(sk,body,recipe,&prepared,tolerance,say)?,prepared.blank))
 }
 

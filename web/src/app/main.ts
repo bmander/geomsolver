@@ -44,7 +44,8 @@
  *             standard plane the eye is most square to.  Plane (N) and Axis (X) drop a datum
  *             constrained to the selection, and Insert ▸ Plane… names the plane first; J
  *             projects two points, one in each of two views, onto one point in space
- *   solids    U extrude and Q revolve the region under a click; M union, Z cut and Y intersect
+ *   solids    U extrude and Q revolve the region under a click, ⇧W sweep it along a path and ⇧U
+ *             loft it to another; M union, Z cut and Y intersect
  *             take the body to change, then the bodies to change it with — the box shows the
  *             result before it is written — and a click back on the first (or Enter) writes it.
  *             ⇧F fillet and ⇧C chamfer the edges selected, or clicked — a face for every edge
@@ -117,6 +118,12 @@ const EDGES = 'click its edges — a chain of them, open or closed — or a face
   + 'write it.  ⌘-click for an edge behind another.  A concave edge is filled, a convex one cut.  ';
 const SOLID_TOOLS = [
   ['Extrude', 'extrude', 'u'], ['Revolve', 'revolve', 'q'],
+  ['Sweep', 'sweep', '⇧w', 'Sweep a section along a path: click inside the section, then the path — '
+    + 'a curve, or any line or arc of a run of them.  The section is drawn in a plane through an end '
+    + 'of the path.  With a body selected it joins it, or ⌥ cuts it.  '],
+  ['Loft', 'loft', '⇧u', 'Loft between two straight-sided sections: click inside the first near a '
+    + 'corner, then inside the second near the corner that joins it.  With a body selected it '
+    + 'joins it, or ⌥ cuts it.  '],
   ['Union', 'union', 'm', `Join bodies: ${BOOLEAN}`],
   ['Cut', 'cut', 'z', `Cut a body with others: ${BOOLEAN}`],
   ['Intersect', 'common', 'y', `Keep what bodies share (common): ${BOOLEAN}`],

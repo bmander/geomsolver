@@ -89,3 +89,31 @@ TDataStd_Name.Set_s(part, TCollection_ExtendedString("moved"))
 w = STEPCAFControl_Writer()
 assert w.Transfer(doc, STEPControl_AsIs)
 assert w.Write(os.path.join(HERE, "placed_ap214.step")) == IFSelect_RetDone
+
+# an assembly in an assembly, one of its components a sheet and no solid
+from OCP.gp import gp_Ax1, gp_Pln
+from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
+def leaning(at, angle=0.):
+    turn = gp_Trsf(); turn.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0.6, 0, 0.8)), angle)
+    move = gp_Trsf(); move.SetTranslation(gp_Vec(*at))
+    return TopLoc_Location(move * turn)
+doc = TDocStd_Document(TCollection_ExtendedString("XmlOcaf"))
+tool = XCAFDoc_DocumentTool.ShapeTool_s(doc.Main())
+def named(label, name):
+    TDataStd_Name.Set_s(label, TCollection_ExtendedString(name))
+    return label
+bench, trestle = named(tool.NewShape(), "bench"), named(tool.NewShape(), "trestle")
+rail = named(tool.AddShape(BRepPrimAPI_MakeBox(10., 20., 30.).Shape(), False), "rail")
+peg = named(tool.AddShape(BRepPrimAPI_MakeCylinder(2., 12.).Shape(), False), "peg")
+sheet = named(tool.AddShape(BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 0., 5., 0., 5.).Shape(), False), "sheet")
+named(tool.AddComponent(trestle, rail, leaning((1, 2, 3))), "rail")
+tool.AddComponent(trestle, peg, leaning((3, 0, 40), 0.7))
+tool.AddComponent(trestle, peg, leaning((-3, 0, 40)))
+tool.AddComponent(bench, trestle, leaning((100, 0, 0), 0.3))
+tool.AddComponent(bench, trestle, leaning((-40, 7, 2), 2.))
+tool.AddComponent(bench, peg, leaning((0, 0, 90), -1.))
+tool.AddComponent(bench, sheet, leaning((0, 0, 1)))
+tool.UpdateAssemblies()
+w = STEPCAFControl_Writer()
+assert w.Transfer(doc, STEPControl_AsIs)
+assert w.Write(os.path.join(HERE, "nested_ap214.step")) == IFSelect_RetDone

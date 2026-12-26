@@ -93,6 +93,8 @@ export interface Abi {
   gcs_sketch_set_prism(h: number, i: number, way: number, d: number): number;
   gcs_sketch_set_prism_end(h: number, i: number, end: number, at: number): number;
   gcs_elab_revolve(h: number, p: number, n: number): number;
+  gcs_elab_sweep(h: number, s: number, p: number, n: number): number;
+  gcs_elab_loft(h: number, s: number, p: number, n: number): number;
   gcs_sketch_set_turn(h: number, i: number, degrees: number): number;
   gcs_sketch_set_turn_end(h: number, i: number, end: number, degrees: number): number;
   gcs_elab_set_turn(h: number, solid: number, p: number, n: number): number;
@@ -257,6 +259,7 @@ export interface Abi {
   gcs_field_mesher_free(m: number): void;
   gcs_derived_detail_free(h: number): number;
   gcs_exact_builder_new(h: number, idx: number): number;
+  gcs_exact_builder_without(h: number, idx: number): number;
   gcs_exact_builder_step(b: number): number;
   gcs_exact_builder_progress(b: number): number;
   gcs_exact_builder_display(b: number): number;
@@ -264,6 +267,7 @@ export interface Abi {
   gcs_sketch_object_jobs(h: number): number;
   gcs_sketch_supply_object(h: number, idx: number, ptr: number, len: number): number;
   gcs_sketch_refuse_object(h: number, idx: number, ptr: number, len: number): number;
+  gcs_sketch_draw_without(h: number, idx: number, ptr: number, len: number): number;
   gcs_sketch_object_states(h: number): number;
   gcs_exact_builder_free(b: number): void;
   gcs_elab_claims_json(h: number, s: number): number;

@@ -146,9 +146,10 @@ diagnosed, and the report says where it stands.
                         core's, or occt as --kernel says, where the build has it), its exact build
                         held to the tolerance, a body with swept cuts included, refused where it is
                         not built; mesh writes the solid as the workspace draws it, a body read by
-                        its material field from the field, said so; refine meshes the material
-                        field by the core's Delaunay refinement, checked by the field-agreement
-                        probe
+                        its material field from the field, said so, and promises no tolerance (none
+                        is measured, and --tolerance does not hold it); refine meshes the
+                        material field by the core's Delaunay refinement, checked by the
+                        field-agreement probe
     --gltf PATH         write a solid as binary glTF: every face a named node
     --png PATH          draw what the workspace shows as a PNG (a part file: its preview), each
                         object shaded in its instance's colour, depth-buffered, with its creases

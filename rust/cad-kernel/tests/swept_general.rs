@@ -710,7 +710,7 @@ fn tolerance_of(b: &cad_kernel::topo::Brep) -> f64 { cad_kernel::geom::tolerance
 /// two fans share, the path where a face's chord reaches an edge of it, over each stretch holding
 /// that end — within a millionth of the cube of both surfaces it is given for, read at seventeen
 /// points along it. (Not yet held: a wall's meeting with the cube at an end of the roll, marched in
-/// the wall's parameters, stands 1.1e-3 off the wall near a corner of the cube there.)
+/// the wall's parameters, ends 2.1e-6 off the wall at a corner of the cube there.)
 #[test]
 fn the_paths_the_general_road_gives_lie_on_both_their_walls() {
     let cube = cube();

@@ -508,9 +508,7 @@ fn a_lintel_thinner_than_the_rings_spacing_is_cut() {
 }
 
 /// The V wheel cutting beside a wall already there, a hair off its flank and parallel to it (#699).
-/// Proving the flank clear of the wall takes more reads than the walk has where it stands 0.01 mm
-/// off, and the walk is refused (`swept_charts::a_tool_too_close_along_the_blank_to_be_proven_clear_is_refused`):
-/// the closed class takes the slide, and the solid is the closed form's, as it is 0.3 mm off.
+/// The solid is the closed form's 0.01 mm off, as it is 0.3 mm off.
 #[test]
 fn a_groove_cut_a_hair_off_a_wall_is_cut() {
     let tan = (PI/6.).tan();
@@ -532,6 +530,46 @@ fn a_groove_cut_a_hair_off_a_wall_is_cut() {
         // (the hollow beside the wall is 1.5 tan 30° + off, and the V takes 2.5 tan 30° more)
         near(exported(&e,"block"),20.*(100.-4.*tan-off),1e-6);
     }
+}
+
+/// A crowned wheel, its rim an arc of radius 3, cutting beside a trough that follows the rim a hair
+/// off it (#699). Read point by point, the walk spent its reads proving the rim clear of the trough
+/// and was refused, 0.3 mm off over 200 mm; and a wheel whose crown is as flat as this, its arc
+/// reaching the wheel's axis, no other class builds. Proven clear along its whole path at once
+/// (`swept_charts::a_tool_a_hair_off_a_wall_is_proven_clear_along_its_whole_path`), it is cut: the
+/// left half of the crown's segment is taken, and the trough stands as it was drawn.
+#[test]
+fn a_crowned_wheel_a_hair_off_a_trough_is_cut() {
+    let (top,depth): (f64,f64) = (8.35,2.65);
+    // half the segment of a circle of radius `r` more than `depth` from its centre
+    let half = |r: f64| 0.5*(r*r*(depth/r).acos()-depth*(r*r-depth*depth).sqrt());
+    for length in [20.,200.] { for gap in [0.01,0.03,0.3] {
+        let r = 3.+gap;
+        let section = [(-5.,0.),(5.,0.),(5.,top),((r*r-depth*depth).sqrt(),top),(0.,8.-gap),(0.,top),(-5.,top)];
+        let points: String = section.iter().enumerate().map(|(k,(u,v))|
+            format!("  private s{k} := point\n  s{k} coords(du: {u}mm, dv: {v}mm) end_on\n")).collect();
+        let sides: String = (0..7).map(|k| if k == 3 { format!("  private t3 := arc(center: middle, start: s4, end: s3) hint(r: {r})\n") }
+            else { format!("  private t{k} := line(s{k}, s{})\n",(k+1)%7) }).collect();
+        let block = format!("private across := axis\nfix(dir == (0, 1, 0)) across\nprivate upward := axis\n\
+            fix(dir == (0, 0, 1)) upward\nend_on := plane(u: across, v: upward)\nfix(origin == (0mm, 0mm, 0mm)) end_on\n\
+            in end_on {{\n{points}  private middle := point\n  middle coords(du: 0mm, dv: 11mm) end_on\n{sides}}}\n\
+            block := solid(std.solids.Prism(face(t0, t1, t2, t3, t4, t5, t6), from: 0mm, to: length))\n\n");
+        // the rim's arc from 1.5 one side of the wheel's plane to 1.5 the other, its sides leaning in
+        let rim = 3.-(9.-2.25_f64).sqrt();
+        let corners: String = [("v0",format!("wheel - {rim}mm"),-1.5),("v1",format!("wheel - {rim}mm"),1.5),
+            ("v2","wheel - vee".to_string(),1.2),("v3","wheel - vee".to_string(),-1.2),("vc","wheel - 3mm".to_string(),0.)].iter()
+            .map(|(n,u,v)| format!("  private {n} := point\n  {n} coords(du: {u}, dv: {v}mm) bench\n")).collect();
+        let wheel = format!("{corners}  private crown := arc(center: vc, start: v0, end: v1) hint(r: 3)\n\
+            \x20 private near := line(v1, v2)\n  private bore := line(v2, v3)\n  private far := line(v3, v0)\n}}\n\
+            construction vwheel := solid(std.solids.Revolution(face(crown, near, bore, far), about: wheel_axis))\n\n");
+        let src = text("vgroove.sv").replace("length := 20mm",&format!("length := {length}mm")).replace("slides(36mm)",&format!("slides({}mm)",length+16.));
+        let at = |mark: &str| src.find(mark).unwrap_or_else(|| panic!("{mark}"));
+        let src = [&src[..at("in std.top {")],&block,&src[at("// the wheel, drawn")..at("  private v0 := point")],&wheel,&src[at("// the slide along")..]].concat();
+        let mut e = crate::common::build(&src);
+        assert!(gcs_core::solve::solve(&mut e.sketch,Default::default()).success);
+        assert!(matches!(class(&e,"block"),Class::ConstantTwist(_)),"{length} long, {gap} off");
+        near(exported(&e,"block"),length*(10.*top-half(3.)-half(r)),1e-6);
+    } }
 }
 
 /// `punch.sv` (#684 W): a drum pushed edge first wholly through a plate, its characteristic closed

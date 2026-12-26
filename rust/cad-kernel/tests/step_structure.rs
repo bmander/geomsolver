@@ -93,9 +93,13 @@ fn a_structure_that_does_not_say_where_a_solid_stands_is_refused() {
     // the first component's placement taken away
     let r = refused(&edit("#372 = CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#373,#375);", ""));
     assert_eq!((r.why, r.entity), (Why::Unsupported, Some(376)), "{r}");
-    // said from the assembly's shape into the part's, the other way about
-    let r = refused(&edit("REPRESENTATION_RELATIONSHIP('','',#36,#10)", "REPRESENTATION_RELATIONSHIP('','',#10,#36)"));
+    // relating the assembly's shape to itself
+    let r = refused(&edit("#373 = ( REPRESENTATION_RELATIONSHIP('','',#36,#10)", "#373 = ( REPRESENTATION_RELATIONSHIP('','',#10,#10)"));
     assert_eq!((r.why, r.entity), (Why::Unsupported, Some(373)), "{r}");
+    // so many of a part, their places not said
+    let r = refused(&edit("#382 = NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','=>[0:1:1:2]','',#5,#31,$);",
+        "#382 = ( ASSEMBLY_COMPONENT_USAGE($) NEXT_ASSEMBLY_USAGE_OCCURRENCE('2','x','',#5,#31,$) QUANTIFIED_ASSEMBLY_COMPONENT_USAGE(#1) );"));
+    assert_eq!((r.why, r.entity), (Why::Unsupported, Some(382)), "{r}");
     // an assembly used in itself has no root, so its solid stands nowhere
     let r = refused(&edit("'=>[0:1:1:2]','',#5,#31,$)", "'x','',#31,#31,$)"));
     assert_eq!(r.why, Why::Unsupported, "{r}");
@@ -116,4 +120,86 @@ fn a_structure_that_does_not_say_where_a_solid_stands_is_refused() {
     let r = refused(&kept.join("\n"));
     assert_eq!(r.why, Why::Unsupported, "{r}");
     assert!(r.msg.contains("nothing uses together"), "{r}");
+}
+
+/// Bench, trestle, rail and peg by XCAF: two trestles of a rail and two pegs, and a peg beside them;
+/// and a component that is a sheet and no solid.
+const NESTED: &str = include_str!("step_file/nested_ap214.step");
+
+/// `text` with `from`, held once, made `to`.
+fn edited(text: &str, from: &str, to: &str) -> String {
+    assert_eq!(text.matches(from).count(), 1, "{from}");
+    text.replace(from, to)
+}
+
+/// Whether two readings stand the same components, by name, at the same places.
+fn alike(a: &step_read::Assembly, b: &step_read::Assembly) -> bool {
+    a.parts.len() == b.parts.len() && a.components.len() == b.components.len()
+        && a.components.iter().zip(&b.components).all(|(x, y)| x.part == y.part && near(&x.motion, &y.motion))
+}
+
+/// The second cube's placement in `PAIR`, its relationship and its transformation.
+const REL: &str = "#379 = ( REPRESENTATION_RELATIONSHIP('','',#36,#10)";
+const ITEMS: &str = "#380 = ITEM_DEFINED_TRANSFORMATION('','',#11,#19);";
+
+/// **A placement's axes are read in the shape that holds each**: `#19` is an item of the assembly's
+/// shape alone, so written first or second, and the relationship written from the part or from the
+/// assembly, it is where the part's origin goes.  Four ways to write one place.
+#[test]
+fn an_axis_is_read_in_the_shape_that_holds_it() {
+    let pair = step_read::assembly(PAIR).unwrap();
+    assert!((pair.components[1].motion.t[0] - 25.).abs() < 1e-12);
+    let swapped = "#380 = ITEM_DEFINED_TRANSFORMATION('','',#19,#11);";
+    let back = "#379 = ( REPRESENTATION_RELATIONSHIP('','',#10,#36)";
+    for text in [edited(PAIR, ITEMS, swapped), edited(PAIR, REL, back), edited(&edited(PAIR, REL, back), ITEMS, swapped)] {
+        let read = step_read::assembly(&text).unwrap();
+        assert!(alike(&read, &pair), "{:?}", read.components);
+    }
+    // two axes of the assembly's shape and none of the part's: which is the part's is not said
+    let r = refused(&edited(PAIR, ITEMS, "#380 = ITEM_DEFINED_TRANSFORMATION('','',#15,#19);"));
+    assert_eq!((r.why, r.entity), (Why::Unsupported, Some(380)), "{r}");
+}
+
+/// **A component placed by a relationship of no transformation stands where its assembly does,
+/// once**: the relationship says the two shapes share a space, and not that the part is the
+/// assembly's own shape besides.
+#[test]
+fn a_component_in_its_assemblys_space_stands_once() {
+    let whole = "#373 = ( REPRESENTATION_RELATIONSHIP('','',#36,#10) \nREPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#374) \nSHAPE_REPRESENTATION_RELATIONSHIP() );";
+    for one in ["#36,#10", "#10,#36"] {
+        let text = edited(PAIR, whole, &format!("#373 = SHAPE_REPRESENTATION_RELATIONSHIP('','',{one});"));
+        let read = step_read::assembly(&text).unwrap();
+        assert!(alike(&read, &step_read::assembly(PAIR).unwrap()), "{:?}", read.components);
+    }
+}
+
+/// **A component is a solid read, said beside them, or refused**: a sheet's is said by its usage, one
+/// of a product with nothing in it is refused naming the usage, and so is one of a stated number of
+/// parts whose places are not each given.
+#[test]
+fn no_component_is_dropped_unsaid() {
+    let read = step_read::assembly(NESTED).unwrap();
+    assert_eq!(read.components.len(), 7);
+    let said: Vec<&str> = read.beside.iter().filter(|b| b.kind == "NEXT_ASSEMBLY_USAGE_OCCURRENCE").map(|b| b.what).collect();
+    assert_eq!(said.len(), 1, "{:?}", read.beside);
+    // the sheet's shape holding nothing
+    let r = refused(&edited(NESTED, "(#11,#557),#631)", "(#11),#631)"));
+    assert_eq!(r.why, Why::Unsupported, "{r}");
+    assert!(r.msg.contains("sheet"), "{r}");
+}
+
+/// **A solid a product's shape holds twice by mapped items stands twice**, though no product uses
+/// another: the shape itself says where.
+#[test]
+fn a_shape_mapped_twice_stands_twice() {
+    // the two cubes with no usage and no product but the pair's: its shape maps the cube's twice
+    let gone = ["#29 =", "#372 =", "#373 =", "#374 =", "#375 =", "#376 =", "#378 =", "#379 =", "#380 =", "#381 =", "#382 ="];
+    let kept: String = PAIR.split_inclusive(";\n").filter(|e| !gone.iter().any(|g| e.starts_with(g))).collect();
+    let text = edited(&kept, "(#11,#15,#19),#23)", "(#901,#902),#23)").replace("ENDSEC;\nEND-ISO",
+        "#900 = REPRESENTATION_MAP(#11,#36);\n#901 = MAPPED_ITEM('',#900,#15);\n#902 = MAPPED_ITEM('',#900,#19);\nENDSEC;\nEND-ISO");
+    let read = step_read::assembly(&text).unwrap();
+    assert!(alike(&read, &step_read::assembly(PAIR).unwrap()), "{:?}", read.components);
+    assert!(read.components.iter().all(|c| c.name == "pair"));
+    // a body a document uses is still one, standing once
+    assert_eq!(step_read::read(&text).unwrap_err().why, Why::Unsupported);
 }

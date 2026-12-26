@@ -74,7 +74,9 @@ form in the plane to write instead. It is told by what it reads, so `seats` and 
 written out are read alike (`a_mate_on_a_plane_the_part_lies_on_is_quiet`); a relation to what the
 instance *draws*, a circle about its `std.origin` among it, is said as ever
 (`a_relation_to_what_a_seated_part_draws_is_still_said`), and so is one to its `std.origin` from
-within it (`a_parts_origin_read_within_it_is_still_said`). `views::place`
+within it (`a_parts_origin_read_within_it_is_still_said`).  **Nor does a point carried by
+a motion** (`a coincident b at(under: g) 0deg`, #1552, `Constraint::motion_reading`): it is turned in
+space whatever the angle comes to (`a_point_carried_by_no_turn_is_quiet`). `views::place`
 settles axes and plane origins before the solve, round by round with seed settlement; they stay
 unknowns.  A round reads of its solve only what moves (`diagnose::movable`): the rest of a
 diagnosis — a conflict searched, the constraints worth removing named — took seconds a round of a

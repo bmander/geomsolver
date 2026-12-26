@@ -18,8 +18,16 @@ impl Snapshot {
     fn static_field(self) -> Result<SpatialField,String> {
         match self {
             Self::Static(f) => Ok(f),
-            Self::Swept(_) => Err("a continuous sweep cannot be used as a static source; nested continuous sweeps are not yet supported".into()),
+            Self::Swept(_) => Err("a continuous sweep is no static material".into()),
         }
+    }
+    /// The tool of a sweep: static material, or material itself swept (#1548).
+    fn tool(self) -> Result<SpatialField,String> {
+        let tool = match self { Self::Static(f) => f,Self::Swept(f) => f.tool().map_err(|e| format!("material field: {e:?}"))? };
+        if tool.sweeps() >= super::SWEEPS {
+            return Err(format!("a sweep of a sweep is read {} deep at most, and this is {}",super::SWEEPS,tool.sweeps()+1));
+        }
+        Ok(tool)
     }
     fn transformed(self,under: &Family,at: f64) -> Result<Self,crate::interval::Error> {
         Ok(match self {
@@ -310,7 +318,7 @@ fn read(sk: &Sketch,solid: usize,axis_tolerance: f64,left_out: &std::collections
                 SolidDef::Mirrored {source,axis} => get(*source).reflected(*axis).map_err(error)?,
                 SolidDef::Swept {source,motion,..} => {
                     let [from,to] = crate::solid::roll::interval(sk,i)?;
-                    Snapshot::Swept(SweptField::new(get(*source).static_field()?,
+                    Snapshot::Swept(SweptField::new(get(*source).tool()?,
                         Family::read(sk,*motion as usize)?,I::new(from,to).map_err(error)?).into())
                 }
                 SolidDef::Body {stock,on,through,bound} => {
@@ -382,7 +390,7 @@ impl MaterialField {
         Ok(body.material())
     }
     /// Read ordinary static solids, continuous motion sweeps and their placed or
-    /// Boolean combinations. Swept sources must themselves be static. This owns
+    /// Boolean combinations, a sweep of a sweep among them (`SWEEPS` deep). This owns
     /// one solved snapshot; no query rereads source parameters or samples a mesh.
     pub fn read(sk: &Sketch,solid: usize,axis_tolerance: f64) -> Result<Self,String> {
         Ok(read(sk,solid,axis_tolerance,&Default::default())?.material())
@@ -398,6 +406,6 @@ impl SweptField {
     /// Roll bounds are radians. Evaluator budgets remain separate from geometry.
     pub fn read(sk: &Sketch,source: usize,motion: usize,domain: I,axis_tolerance: f64)
         -> Result<Self,String> {
-        Ok(Self::new(SpatialField::read(sk,source,axis_tolerance)?,Family::read(sk,motion)?,domain))
+        Ok(Self::new(read(sk,source,axis_tolerance,&Default::default())?.tool()?,Family::read(sk,motion)?,domain))
     }
 }

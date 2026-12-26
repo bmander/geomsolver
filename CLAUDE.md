@@ -99,7 +99,7 @@ their spec version.
 | [intersection.md](rust/cad-kernel/contract/intersection.md) | where surfaces, curves and points meet: closed forms, traces and marches, touches, certified roots, and a point read against a face | you touch `brep/ssi`, `query`, `meeting`, `zero_set`, `isolate.rs`, `interval.rs` |
 | [booleans.md](rust/cad-kernel/contract/booleans.md) | the arrangement of two solids into a cell complex and the selection from it, flush faces, slivers, and a solid cut by a plane | you touch `brep/boolean`, `complex`, `flush`, `sliver`, `section` |
 | [rounds.md](rust/cad-kernel/contract/rounds.md) | the kernel's rounds and chamfers: the rolling ball, runs, corners, spills, a radius that varies (the words and their lowering are [rounds.md](docs/contract/rounds.md)'s) | you touch `brep/fillet`, `rounds`, `spill`, `corners` |
-| [offsets.md](rust/cad-kernel/contract/offsets.md) | a solid grown, shrunk, shelled or thickened, faces drafted, faces deleted | you touch `brep/offset`, `draft`, `defeature` |
+| [offsets.md](rust/cad-kernel/contract/offsets.md) | a solid grown, shrunk, shelled or thickened, faces drafted, faces deleted, rounds taken out | you touch `brep/offset`, `draft`, `defeature`, `taken_out` |
 | [meshing.md](rust/cad-kernel/contract/meshing.md) | the mesh of a B-rep, to a measured sag | you touch `brep/mesh` |
 | [step-written.md](rust/cad-kernel/contract/step-written.md) | the STEP file the kernel writes: what it states, its curves and pcurves, its tolerance | you touch `brep/step`, `fit`, `step_check` |
 | [step-read.md](rust/cad-kernel/contract/step-read.md) | the STEP file the kernel reads: read correctly or refused by name, the corpus and its mutants | you touch `brep/step_read`, `step_file` |

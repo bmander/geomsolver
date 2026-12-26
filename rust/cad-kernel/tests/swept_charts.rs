@@ -20,6 +20,9 @@ use cad_kernel::trajectory::{Motion,Screw,Trajectory};
 
 type V = [f64;3];
 
+/// The least a one-Lipschitz field may be on a segment, by its ends alone.
+fn over(field: &dyn Fn(V) -> f64,p: V,q: V) -> f64 { 0.5*(field(p)+field(q)-(0..3).map(|k| (p[k]-q[k]).powi(2)).sum::<f64>().sqrt()) }
+
 /// The plate x −10 to 10, y −5 to 5, z 0 to 4.
 pub(crate) struct Plate;
 
@@ -112,7 +115,7 @@ fn a_walk_is_the_same_curve_wherever_its_charts_start() {
     let walk = |tool: &Tool| {
         let sweep = Generating {tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
         let extent = Some(Screw {origin:[0.;3],axis:[0.,0.,1.],ratio:0.,advance:16.}.extent([-10.,-5.,0.],[10.,5.,4.],Motion::identity()));
-        check_screw(&sweep,&|p| Plate.inside(p),&|_| None,extent,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
+        check_screw(&sweep,&|p| Plate.inside(p),&|_,_| None,extent,&Sampling::default(),None).unwrap_or_else(|e| panic!("the walk: {e:?}")).0
     };
     alike("read again",&base,&walk(&tool));
     for phase in [0.7,2.9] {
@@ -139,7 +142,7 @@ fn a_wall_thinner_than_a_paths_steps_is_reached() {
         let field = move |p: V| boxed(p,[-10.,100.,-20.],[10.,300.,-7.6]).min(boxed(p,[-10.,wall[0],-7.],[10.,wall[1],-5.]));
         let sweep = Generating {tool:&tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
         let extent = Some(([100.,300.],25.));
-        check_screw(&sweep,&move |p| field(p) < 0.,&move |p| Some(field(p).max(0.)),extent,&Sampling::default(),None).map(|(found,..)| {
+        check_screw(&sweep,&move |p| field(p) < 0.,&move |p,q| Some(over(&field,p,q)),extent,&Sampling::default(),None).map(|(found,..)| {
             let [a,b] = found.reach;
             found.nodes[a..=b].iter().map(|n| n.position[2]).fold(f64::NEG_INFINITY,f64::max)
         }).map_err(|(row,why,_)| format!("{row:?}: {why}"))
@@ -162,7 +165,7 @@ fn a_lid_thinner_than_the_rings_spacing_is_met() {
     let walked = |lid: [f64;2]| {
         let field = move |p: V| boxed(p,[-10.,100.,-20.],[10.,300.,-7.6]).min(boxed(p,[-10.,190.,lid[0]],[10.,195.,lid[1]]));
         let sweep = Generating {tool:&tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
-        check_screw(&sweep,&move |p| field(p) < 0.,&move |p| Some(field(p).max(0.)),Some(([100.,300.],25.)),&Sampling::default(),None)
+        check_screw(&sweep,&move |p| field(p) < 0.,&move |p,q| Some(over(&field,p,q)),Some(([100.,300.],25.)),&Sampling::default(),None)
             .map(|_| ()).map_err(|(row,why,_)| format!("{row:?}: {why}"))
     };
     let thick = walked([-6.,-5.]);
@@ -183,12 +186,41 @@ fn a_tool_too_close_along_the_blank_to_be_proven_clear_is_refused() {
     let walked = |gap: f64| {
         let field = move |p: V| boxed(p,[-10.,100.,-20.],[0.,300.,-7.6]).min(boxed(p,[0.,100.,-20.],[10.,300.,-8.-gap]));
         let sweep = Generating {tool:&tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
-        check_screw(&sweep,&move |p| field(p) < 0.,&move |p| Some(field(p).max(0.)),Some(([100.,300.],25.)),&Sampling::default(),None)
+        check_screw(&sweep,&move |p| field(p) < 0.,&move |p,q| Some(over(&field,p,q)),Some(([100.,300.],25.)),&Sampling::default(),None)
             .map(|_| ()).map_err(|(row,why,_)| format!("{row:?}: {why}"))
     };
     for gap in [1.,0.5] { assert_eq!(walked(gap),Ok(()),"{gap} off") }
     for gap in [1e-3,1e-4] {
         let e = walked(gap).expect_err("too close to be proven clear");
         assert!(e.starts_with("Once") && e.contains("is not ruled out"),"{gap} off: {e}");
+    }
+}
+
+/// **A tool carried along a wall is proven clear of it all the way at once** (#699): the drum over
+/// the stepped block of the test above, the blank read over a segment by its planes, exactly. The
+/// drum's path runs level with the step, so its least distance over the whole slide is what it is
+/// anywhere, and however near the step stands the walk is the one it is 1 off, in fewer reads than
+/// a path read point by point takes.
+#[test]
+fn a_tool_a_hair_off_a_wall_is_proven_clear_along_its_whole_path() {
+    use std::sync::atomic::{AtomicUsize,Ordering::Relaxed};
+    let tool = Tool::read(&drum(0.),1.).unwrap();
+    let path = Trajectory::Twist(Screw {origin:[0.;3],axis:[0.,1.,0.],ratio:0.,advance:400.});
+    // a box is within its six planes, each one's distance straight along a segment
+    let boxed = |p: V,q: V,lo: V,hi: V| (0..3).map(|k| (lo[k]-p[k]).min(lo[k]-q[k]).max((p[k]-hi[k]).min(q[k]-hi[k])))
+        .fold(f64::NEG_INFINITY,f64::max);
+    let walked = |gap: f64| {
+        let over = move |p: V,q: V| boxed(p,q,[-10.,100.,-20.],[0.,300.,-7.6]).min(boxed(p,q,[0.,100.,-20.],[10.,300.,-8.-gap]));
+        let reads = AtomicUsize::new(0);
+        let sweep = Generating {tool:&tool,path:&path,roll:[0.,std::f64::consts::TAU],whole:false,mm:1.};
+        let (found,..) = check_screw(&sweep,&|p| over(p,p) < 0.,&|p,q| { reads.fetch_add(1,Relaxed); Some(over(p,q)) },Some(([100.,300.],25.)),
+            &Sampling::default(),None).unwrap_or_else(|(row,why,_)| panic!("{gap} off: {row:?}: {why}"));
+        (found.nodes.iter().map(|n| n.position).collect::<Vec<V>>(),reads.into_inner())
+    };
+    let (far,_) = walked(1.);
+    for gap in [0.1,0.01,1e-3,1e-4] {
+        let (near,reads) = walked(gap);
+        assert_eq!(near,far,"{gap} off");
+        assert!(reads < 100_000,"{gap} off, {reads} reads");
     }
 }

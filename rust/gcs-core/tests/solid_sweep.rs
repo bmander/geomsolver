@@ -193,10 +193,13 @@ fn invalid_intervals_cycles_and_nested_sweeps_are_explicit() {
         assert!(!errors.is_empty() || !e.ok() ||
             e.sketch.solids.iter().enumerate().any(|(i,_)| solid::validate(&e.sketch,i).is_err()),"{bad}");
     }
-    let e = read(&format!("{SOURCE}inner_sweep := solid({{ p | some t in (-10deg, 10deg): p in tool at(under: generating) t }})\n\
-        outer_sweep := solid({{ p | some t in (-10deg, 10deg): p in inner_sweep at(under: generating) t }})\n"));
-    let i = e.map.ent_named("outer_sweep").unwrap().i();
-    assert!(MaterialField::read(&e.sketch,i,1e-10).unwrap_err().contains("nested continuous sweeps"));
+    // a sweep of a sweep is read (`swept_twice.rs`), three deep and no deeper
+    let over = |name: &str,of: &str| format!("{name} := solid({{ p | some t in (-10deg, 10deg): p in {of} at(under: generating) t }})\n");
+    let e = read(&format!("{SOURCE}{}{}{}{}",over("one","tool"),over("two","one"),over("three","two"),over("four","three")));
+    let at = |name: &str| MaterialField::read(&e.sketch,e.map.ent_named(name).unwrap().i(),1e-10);
+    assert!(at("three").is_ok());
+    let said = at("four").unwrap_err();
+    assert!(said.contains("3 deep at most, and this is 4"),"{said}");
 }
 
 /// A finer mesh is the same surface in more, smaller facets; a fineness the mesher does not
