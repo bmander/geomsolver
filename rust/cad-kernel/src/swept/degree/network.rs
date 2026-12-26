@@ -1676,6 +1676,8 @@ mod knot_cap;
 #[path = "swallowtail.rs"]
 mod swallowtail;
 
+#[path = "overlap.rs"]
+mod overlap;
 #[path = "turned.rs"]
 mod turned;
 

@@ -108,6 +108,7 @@ fn trims_over(
         return Err(KernelError::failed(format!("the trims of the sweep leave {ends} ends and {wires} wires open")));
     }
     let best = timed("part_at_pinches", || env.part_at_pinches(best))?;
+    let best = timed("part_overlaps", || env.part_overlaps(best))?;
     let best = canonicalize(best)?;
     if env.turns() {
         return timed("cut", || env.cut(best));
