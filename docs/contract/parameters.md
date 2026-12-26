@@ -409,6 +409,9 @@ where a rule came from.
     whatever its row reads: `Diagnosis::out_of_reach` names it with the place it asks for, where the
     motion stops, and whether it turns back there or two of its branches cross.  A point held at
     120° of a crank that stops at 87.6° was called solved.
+    A curve traced from a component is drawn by the same walk (`locus::sweep`): past where the body
+    stops its samples stand at the last place it came to
+    (`tests/trace.rs`'s `a_curve_is_drawn_as_far_as_its_body_goes`).
     `tests/followed_held.rs`'s `a_place_past_where_the_motion_stops_is_not_held_and_said` and
     `a_trace_passes_over_no_gap_in_its_motion`; in space `tests/followed_frames.rs`'s
     `a_place_past_where_a_motion_in_space_stops_is_said`.
