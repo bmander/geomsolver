@@ -34,8 +34,13 @@ pub fn given_parts(p: &Program, units: crate::units::Units, asked: &dyn Fn(&str)
             let (b, h) = (body.brep(), body.brep().size().max(f64::MIN_POSITIVE));
             let c = b.vertices().first().map_or([0.0; 3], |v| v.point());
             let m = crate::brep::props::moments(b, c, h, std::array::from_fn(|k| k < 4));
+            // nearer nought than the reading is good to is nought
+            let about = std::array::from_fn(|k| match c[k] + h * m[k + 1] / m[0] {
+                x if x.abs() < 1e-9 * h => 0.0,
+                x => x / mm,
+            });
             out.push(PartRead { name, written: part.written.clone(), volume: m[0] / mm.powi(3),
-                                about: std::array::from_fn(|k| (c[k] + h * m[k + 1] / m[0]) / mm) });
+                                about });
         }
     }
     out

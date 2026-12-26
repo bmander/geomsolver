@@ -184,6 +184,10 @@ fn the_report_lists_each_part_with_its_place_and_both_names() {
     assert!((p.about[0] - 12.0).abs() < 1e-9 && (p.about[2] - 1.0).abs() < 1e-9, "{p:?}");
     let said = report::part_text(p);
     assert!(said.starts_with("box.M6_x_20[1], \"M6 x 20\" in the file; volume 21.7"), "{said}");
+    // a centre at the origin is said to be there, and not a rounding off it
+    let (e, _) = read("unit cm\nuse box\n", &blocks(&[("a", -20.0), ("b", 100.0)]));
+    let parts = report::given_parts(&e.program, e.sketch.units, &|n| n == "box.a");
+    assert_eq!(parts[0].about[0], 0.0);
     // two cubes nobody named are called by their product, not by the label written for each
     assert_eq!(names("unit mm\nuse box\n", PAIR), ["box.cube[0]", "box.cube[1]"]);
 }
