@@ -360,6 +360,10 @@ pub(crate) fn distance_free<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
     r[0] = dist_sq(v) - d * d;
 }
 
+pub(crate) fn distance_found<T: Row>(v: &[T], k: &[f64], r: &mut [T]) {
+    r[0] = dist_sq(v).sqrt().floored(0.0) - free_dim(v, k, 4);
+}
+
 pub(crate) fn parallel<T: Row>(v: &[T], _k: &[f64], r: &mut [T]) {
     let (d1x, d1y, d2x, d2y) = dirs(v);
     r[0] = (d1x * d2y - d1y * d2x) / (line_len(d1x, d1y) * line_len(d2x, d2y));

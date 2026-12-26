@@ -15,11 +15,12 @@ Write each change under **Unreleased** as it lands. `scripts/release-cad-kernel.
   cut's lines end where the edge itself crosses, from as far as the edge was
   measured off, and the pieces of a face cut there are held to add up to it.
   A cut nearly along such an edge (a sine under 0.1) is refused by name.
-- A file's sliver of a face, two loose edges between the same two vertices, keeps its two sides
-  through a cut of the body: they were merged as one edge, and every cut refused.
 - A face with a corner on a spline sheet's row collapsed to a point is measured
   across that row, collapsed whole or nearly: its area read up to 1.8% off, the
   feet of its edges leaping along the row.
+
+## [0.44.0] - 2026-12-26
+
 - A point's foot on a face family's wall is walked on with the wall's
   curvature where sixty steps do not settle it: near the wall's centre of
   curvature the walk stopped 5e-4 of the radius short, nine tenths of the

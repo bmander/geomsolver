@@ -115,9 +115,32 @@ impl Pose<'_> {
     }
 }
 
+/// Why no box is proved about what a number rests on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Open {
+    /// An equation of it has no enclosure, or not over the box.
+    Unread,
+    /// Its equations depend on one another, where they are drawn: a surplus, or a double root.
+    Dependent,
+    /// They are more than `MOST`.
+    Many,
+    /// No box closed.
+    Loose,
+}
+
+impl Open {
+    pub(super) fn why(self) -> String {
+        match self {
+            Open::Unread => "an equation it rests on is not read in intervals".into(),
+            Open::Dependent => "the equations it rests on depend on one another".into(),
+            Open::Many => format!("it rests on more than {MOST} equations"),
+            Open::Loose => "the equations it rests on are too near to depending on one another".into(),
+        }
+    }
+}
+
 /// What some of the claims rest on: equations joined through the columns they share.
 struct Part {
-    rows: Vec<Instance>,
     /// The columns solved for, one an equation.
     cols: Vec<usize>,
     /// Where they stand, enclosed, about `mid`.
@@ -237,23 +260,23 @@ fn inverse(mut a: Vec<f64>, m: usize) -> Option<Vec<f64>> {
     y.iter().all(|v| v.is_finite()).then_some(y)
 }
 
-/// The part's columns enclosed (the module's test), or `None`.
-fn enclose(pose: &Pose, rows: Vec<Instance>, all: &[usize]) -> Option<Part> {
+/// The part's columns enclosed (the module's test), or why not.
+fn enclose(pose: &Pose, rows: Vec<Instance>, all: &[usize]) -> Result<Part, Open> {
     let place = |cols: &[usize]| cols.iter().enumerate().map(|(i, &c)| (c, i)).collect();
     let drawn: Vec<Iv> = pose.x.iter().map(|&v| Iv::point(v)).collect();
-    let (_, j) = read(pose, &rows, &place(all), &drawn)?;
+    let (_, j) = read(pose, &rows, &place(all), &drawn).ok_or(Open::Unread)?;
     let m = j.len();
     if m > all.len() {
-        return None;
+        return Err(Open::Dependent);
     }
-    let kept = pivots(pose.sys, &j, all)?;
+    let kept = pivots(pose.sys, &j, all).ok_or(Open::Dependent)?;
     let mut dense = vec![0.0; m * m];
     for (r, row) in j.iter().enumerate() {
         for (i, c) in kept.iter().enumerate() {
             dense[r * m + i] = row.get(c).map_or(0.0, |&g| middle(g));
         }
     }
-    let y = inverse(dense, m)?;
+    let y = inverse(dense, m).ok_or(Open::Dependent)?;
     let cols: Vec<usize> = kept.iter().map(|&i| all[i]).collect();
     let place = place(&cols);
     let mut mid: Vec<f64> = cols.iter().map(|&c| pose.x[pose.sys.free[c] as usize]).collect();
@@ -264,11 +287,11 @@ fn enclose(pose: &Pose, rows: Vec<Instance>, all: &[usize]) -> Option<Part> {
     };
     // a step or two of Newton's: the closer the middle, the smaller the box that closes
     for _ in 0..2 {
-        let (f, _) = read(pose, &rows, &place, &pose.stood(&cols, &points(&mid)))?;
+        let (f, _) = read(pose, &rows, &place, &pose.stood(&cols, &points(&mid))).ok_or(Open::Unread)?;
         let step = back(&f);
         mid.iter_mut().zip(&step).for_each(|(v, &s)| *v += middle(s));
     }
-    let (f, _) = read(pose, &rows, &place, &pose.stood(&cols, &points(&mid)))?;
+    let (f, _) = read(pose, &rows, &place, &pose.stood(&cols, &points(&mid))).ok_or(Open::Unread)?;
     let step = back(&f);
     // no box is less than a rounding of the drawing: a column at nought is reached through its
     // neighbours, and is no surer than they are
@@ -280,7 +303,7 @@ fn enclose(pose: &Pose, rows: Vec<Instance>, all: &[usize]) -> Option<Part> {
     for _ in 0..TRIES {
         let off: Vec<Iv> = reach.iter().map(|&r| between(-r, r)).collect();
         let at: Vec<Iv> = mid.iter().zip(&off).map(|(&v, &o)| Iv::point(v) + o).collect();
-        let (_, j) = read(pose, &rows, &place, &pose.stood(&cols, &at))?;
+        let (_, j) = read(pose, &rows, &place, &pose.stood(&cols, &at)).ok_or(Open::Unread)?;
         let k: Vec<Iv> = (0..m).map(|i| {
             let mut e = vec![Iv::point(0.0); m];
             e[i] = Iv::point(1.0);
@@ -293,14 +316,14 @@ fn enclose(pose: &Pose, rows: Vec<Instance>, all: &[usize]) -> Option<Part> {
             e.iter().zip(&off).fold(step[i], |s, (&e, &o)| s + e * o)
         }).collect();
         if k.iter().any(|a| a.bounds().is_none()) {
-            return None;
+            return Err(Open::Loose);
         }
         if k.iter().zip(&reach).all(|(&a, &r)| a.lo() > -r && a.hi() < r) {
-            return Some(Part { rows, cols, mid, off: k });
+            return Ok(Part { cols, mid, off: k });
         }
         reach.iter_mut().zip(&k).for_each(|(r, &a)| *r = (2.0 * *r).max(2.0 * most(a)));
     }
-    None
+    Err(Open::Loose)
 }
 
 impl Part {
@@ -324,52 +347,53 @@ impl Part {
     }
 }
 
-/// Each claim of `ids` whose margin is proved, with it: how far out it can be at the pose
-/// enclosed, over its own size to its kernel's power (`Sizes`) — what a tolerance is compared
-/// with — rounded up.
-pub(super) fn margins(sk: &Sketch, sys: &mut System, ids: &[u32]) -> Vec<(u32, f64)> {
-    if ids.is_empty() {
-        return Vec::new();
-    }
-    let z = sys.z0(sk);
-    let x = sys.full_x(&z);
-    let sys = &*sys;
-    let pose = Pose { sys, x };
-    let made: Vec<(usize, usize)> = sys.instances();
-    // the equations that read each column
-    let mut on: Vec<Vec<usize>> = vec![Vec::new(); sys.n_free];
-    let mut reads: Vec<Vec<usize>> = Vec::with_capacity(made.len());
-    for (at, &(b, i)) in made.iter().enumerate() {
-        let cols: BTreeSet<usize> = sys.params_of(b, i).iter()
-            .flat_map(|&p| pose.cols(p as usize)).map(|(c, _)| c).collect();
-        cols.iter().for_each(|&c| on[c].push(at));
-        reads.push(cols.into_iter().collect());
-    }
-    let (extent, sizes) = (sk.extent(), Sizes::of(sk));
-    // a part by the equations it holds: claims of one part share its box
-    let mut parts: BTreeMap<Vec<usize>, Option<Part>> = BTreeMap::new();
-    let mut out = Vec::new();
-    for c in ids.iter().filter_map(|&id| sk.constraint(id)) {
-        let par: Vec<usize> = c.params(sk).into_iter().map(|p| p as usize).collect();
-        let i = Instance { kn: c.kernel_in(sk), k: c.consts(sk), par };
-        if !i.kn.form.is_some_and(|f| !matches!(f, Form::Rows(_, None))) {
-            continue;
+/// **The drawing's equations, and the boxes its numbers are proved to stand in** where they hold:
+/// each part of them enclosed once, whoever asks.
+pub(super) struct Boxes<'a> {
+    pose: Pose<'a>,
+    made: Vec<(usize, usize)>,
+    /// The equations that read each column, and the columns each equation reads.
+    on: Vec<Vec<usize>>,
+    reads: Vec<Vec<usize>>,
+    /// A part by the equations it holds.
+    parts: BTreeMap<Vec<usize>, Result<Part, Open>>,
+}
+
+impl<'a> Boxes<'a> {
+    pub(super) fn new(sk: &Sketch, sys: &'a mut System) -> Boxes<'a> {
+        let z = sys.z0(sk);
+        let x = sys.full_x(&z);
+        let sys = &*sys;
+        let pose = Pose { sys, x };
+        let made: Vec<(usize, usize)> = sys.instances();
+        let mut on: Vec<Vec<usize>> = vec![Vec::new(); sys.n_free];
+        let mut reads: Vec<Vec<usize>> = Vec::with_capacity(made.len());
+        for (at, &(b, i)) in made.iter().enumerate() {
+            let cols: BTreeSet<usize> = sys.params_of(b, i).iter()
+                .flat_map(|&p| pose.cols(p as usize)).map(|(c, _)| c).collect();
+            cols.iter().for_each(|&c| on[c].push(at));
+            reads.push(cols.into_iter().collect());
         }
-        let mut cols: BTreeSet<usize> =
-            i.par.iter().flat_map(|&p| pose.cols(p)).map(|(c, _)| c).collect();
+        Boxes { pose, made, on, reads, parts: BTreeMap::new() }
+    }
+
+    /// The part `cols` rest on, enclosed the first time it is asked for, by its equations: `cols`
+    /// themselves and every equation that reaches one of them through others.
+    fn part(&mut self, mut cols: BTreeSet<usize>) -> (Vec<usize>, Result<&Part, Open>) {
         let (mut held, mut next): (BTreeSet<usize>, Vec<usize>) =
             (BTreeSet::new(), cols.iter().copied().collect());
         while let Some(c) = next.pop() {
-            for &at in &on[c] {
+            for &at in &self.on[c] {
                 if held.insert(at) {
-                    next.extend(reads[at].iter().filter(|&&c| cols.insert(c)));
+                    next.extend(self.reads[at].iter().filter(|&&c| cols.insert(c)));
                 }
             }
         }
         let key: Vec<usize> = held.into_iter().collect();
-        let part = parts.entry(key.clone()).or_insert_with(|| {
+        if !self.parts.contains_key(&key) {
+            let sys = self.pose.sys;
             let rows: Vec<Instance> = key.iter().map(|&at| {
-                let (b, i) = made[at];
+                let (b, i) = self.made[at];
                 let kn = sys.kernel_of(b);
                 Instance {
                     kn,
@@ -377,13 +401,63 @@ pub(super) fn margins(sk: &Sketch, sys: &mut System, ids: &[u32]) -> Vec<(u32, f
                     k: sys.blocks[b].consts[i * kn.n_const..(i + 1) * kn.n_const].to_vec(),
                 }
             }).collect();
-            if rows.iter().map(|r| r.kn.n_res).sum::<usize>() > MOST {
-                return None;
-            }
+            let few = rows.iter().map(|r| r.kn.n_res).sum::<usize>() <= MOST;
             let cols: Vec<usize> = cols.iter().copied().collect();
-            enclose(&pose, rows, &cols)
-        });
-        let Some(margin) = part.as_ref().and_then(|p| p.margin(&pose, &i)) else { continue };
+            let part = if few { enclose(&self.pose, rows, &cols) } else { Err(Open::Many) };
+            self.parts.insert(key.clone(), part);
+        }
+        let part = self.parts[&key].as_ref().map_err(|&why| why);
+        (key, part)
+    }
+
+    /// **Where parameter `p` is proved to stand** at a pose the drawing's equations hold at
+    /// exactly: where it is drawn if no equation reads it, the freedoms the drawing has left held
+    /// there too.  Where no box is proved, why.
+    pub(super) fn stands(&mut self, p: usize) -> Result<Iv, Open> {
+        // a derived one is worked out from its bases, each in the box of its own part
+        if let Some(d) = self.pose.sys.derived().iter().find(|d| d.param as usize == p) {
+            let at = d.terms.iter().try_fold(Iv::point(d.plus), |at, &(b, w)| {
+                Ok(at + self.stands(b as usize)?.times(w))
+            })?;
+            return at.bounds().map(|_| at).ok_or(Open::Loose);
+        }
+        let drawn = Iv::point(self.pose.x[p]);
+        let Some(&(c, _)) = self.pose.cols(p).first() else { return Ok(drawn) };
+        let (key, part) = self.part(BTreeSet::from([c]));
+        if key.is_empty() {
+            return Ok(drawn);
+        }
+        let part = part?;
+        Ok(match part.cols.iter().position(|&q| q == c) {
+            Some(i) => Iv::point(part.mid[i]) + part.off[i],
+            None => drawn,
+        })
+    }
+}
+
+/// Each claim of `ids` whose margin is proved, with it: how far out it can be at the pose
+/// enclosed, over its own size to its kernel's power (`Sizes`) — what a tolerance is compared
+/// with — rounded up.
+pub(super) fn margins(sk: &Sketch, boxes: &mut Boxes, ids: &[u32]) -> Vec<(u32, f64)> {
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let (extent, sizes) = (sk.extent(), Sizes::of(sk));
+    let mut out = Vec::new();
+    for c in ids.iter().filter_map(|&id| sk.constraint(id)) {
+        let par: Vec<usize> = c.params(sk).into_iter().map(|p| p as usize).collect();
+        let i = Instance { kn: c.kernel_in(sk), k: c.consts(sk), par };
+        if !i.kn.form.is_some_and(|f| !matches!(f, Form::Rows(_, None))) {
+            continue;
+        }
+        let cols: BTreeSet<usize> =
+            i.par.iter().flat_map(|&p| boxes.pose.cols(p)).map(|(c, _)| c).collect();
+        // claims of one part share its box
+        let key = boxes.part(cols).0;
+        let pose = &boxes.pose;
+        let Some(margin) = boxes.parts[&key].as_ref().ok().and_then(|p| p.margin(pose, &i)) else {
+            continue;
+        };
         let size = sizes.size(&pose.x, i.par.iter().copied(), extent);
         let unit = (0..i.kn.degree).fold(Iv::point(1.0), |u, _| u * Iv::point(size));
         if let Some([_, hi]) = (margin / unit).bounds() {
