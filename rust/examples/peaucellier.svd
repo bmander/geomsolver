@@ -8,4 +8,6 @@ sheet drawing {
   style m.datum { dash: 7 4 }
   style m.rail { dash: 7 4 }
   style m.orbit { dash: 7 4 }
+  style m.cell.across { dash: 7 4 }
+  style m.cell.spine { dash: 7 4 }
 }
